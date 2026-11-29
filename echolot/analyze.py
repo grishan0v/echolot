@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from . import compare as compare_mod
+from . import critical as critical_mod
 from . import launch as launch_mod
 from . import mapping as mapping_mod
 from . import needs as needs_mod
@@ -1310,6 +1311,9 @@ def _window_info(tp, cfg: Config, procs: list[dict], launch: dict | None = None)
         window["lost_ends"] = lost
     window["startup"] = _startup_info(tp, window, procs[0]["name"], launch,
                                       elsewhere=sorted(lives - {procs[0]["upid"]}))
+    # What the window's end waited for, walked back from the thread that
+    # ended it (#1031). Last: it reads which end anchor closed the window.
+    window["critical_path"] = critical_mod.facts(tp, window, cfg.scenario_end)
     return window
 
 

@@ -1179,9 +1179,66 @@ header shows the ones more than half the repeats had.
 What it does not say is whether the window's end waited for that idle. On
 the same app, taking the delay out brought the init 58 ms earlier and the
 map no earlier: the time went to the system and to a race with another
-init. Only `compare` on two builds says that. And the slices are its only
-evidence: a sleep inside a `Runnable` no slice names reads as idle, which
-`uninstrumented_cpu` and `mark` are for.
+init. The [critical path](#what-the-windows-end-waited-for) says what the
+end waited on in one recording; only `compare` on two builds says what a
+change moved. And the slices are its only evidence: a sleep inside a
+`Runnable` no slice names reads as idle, which `uninstrumented_cpu` and
+`mark` are for.
+
+## What the window's end waited for
+
+The budget says where the main thread's time went, and each detector looks
+at one thread or one kind of wait. Neither says what the end of the window
+waited for, and the two are not the same: on a map app's cold start a build
+that started the native core 55–60 ms earlier on the main thread brought the
+map's first frame no earlier, because the end was waiting on system_server
+and on another init, not on the main thread. The line under the budget walks
+that chain back from the end:
+
+```
+Critical path to the window's end, from the main thread: **226 of 262 ms**, 34 ms of it in other processes — the main thread 171 ms (on a CPU 143.2 · waiting for a CPU 22.9) · system_server 24 ms · `RenderThread` 13 ms · /system/bin/surfaceflinger 6 ms · /system/bin/servicemanager 3 ms · 9 ms elsewhere; the first 41 ms are before the main thread began
+Waited on: **4.8 ms** on `binder:#_#` of system_server, from 75.1 ms into the window, in `AIDL::java::IActivityManager::attachApplication::server` — on a CPU 3.8 · waiting for a CPU 1.1 — while the main thread was in `binder transaction` (10/10 runs)
+Waited on: **9.6 ms** on `RenderThread`, from 247.6 ms into the window, in `flush commands` — on a CPU 9.3 · waiting for a CPU 0.3 — while the main thread was in `traversal` (8/10 runs)
+```
+
+That is ten cold starts of Kiwix on an SM-F711B. The end waited on the
+app's own main thread for most of the launch, 23 ms of it for a CPU; on
+system_server for 24 ms, most of it inside the app's own binder calls; and
+the first 41 ms on the process being made, which is the system's.
+
+- **The walk.** From the thread that ends the window, back to its start:
+  while that thread ran or waited for a CPU, it was the path; while it
+  slept, the path is the thread that woke it, from the moment that one was
+  last woken, and so on back. A lock's waiter is woken by the owner as it
+  lets the lock go, so a `monitor contention` leads to its owner; a binder
+  call to the thread that answered it, in whatever process. The walk is
+  trace_processor's own (`sched.thread_executing_span`), and it needs
+  `sched_waking`, which `collect` records.
+- **The root** is the thread the end anchor that closed the window is a
+  slice on, so a window that ends on a renderer's first present is walked
+  from the renderer. A launch, and a window closed by an async section, are
+  walked from the main thread.
+- **Asleep, woken by no thread** on the path is a sleep the walk had nowhere
+  to go from: a timer coming due, an interrupt, or a wakeup the trace kept
+  no waker for. The end waited for it. A wait for the disk an interrupt
+  ended is `blocked in the kernel`.
+- **`Waited on`** lines are the longest stretches of the path off the root
+  thread, in time order: the thread, the slice it was in, its states, and
+  the slice the root was waiting in, or `waited at its message queue` when
+  the main thread was idle and the end waited for whoever posted its next
+  message. The header shows the three longest; `echolot report --window`
+  every one kept, with every thread and process the path crossed.
+- **No line** when the window has no end to walk back from — the whole
+  trace, or an end anchor that matched nothing — and when the trace has no
+  wakeups: without them the walk is the root thread alone, and it would read
+  as if nothing else had held it.
+
+In a set, each thread's time is the median over the repeats, a thread a
+repeat's path did not cross counted as zero there. A stretch is one across
+repeats when they agree on its thread (another process's by the process
+alone, since system_server answers from whichever binder thread is free),
+the slice it was in and the slice the root waited in. The header shows the
+ones more than half the repeats had.
 
 ## Where a cold start went
 

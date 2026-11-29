@@ -1623,6 +1623,147 @@ def _(report):
     assert "until `loadSettings`" in window_view(once), window_view(once)
 
 
+CRITICAL_CONFIG = {**FIXTURE_CONFIG, "scenario": {
+    "name": "chain", "start": {"name": "bindApplication"}, "end": {"name": "Screen.firstFrame"}}}
+
+
+@functools.cache
+def _critical_report(end: str | None = "Screen.firstFrame", wakings: bool = True) -> dict:
+    """`fixture.critical_chain` analysed, once for each end anchor (None: the
+    scenario has none) and with or without its wakeups."""
+    scenario = {k: v for k, v in CRITICAL_CONFIG["scenario"].items() if k != "end"}
+    if end:
+        scenario["end"] = {"name": end}
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "chain.perfetto-trace"
+        path.write_bytes(fixture.critical_chain(wakings=wakings))
+        return _analyze(path, Config({**CRITICAL_CONFIG, "scenario": scenario}))
+
+
+def _critical_said(rows: list[dict]) -> list[tuple]:
+    """`by_thread` or `segments` as (who, ms, states) for a check to compare."""
+    return [(r.get("thread") or r.get("process"), r["ms"],
+             r.get("states") or {k: r[k] for k in ("on_cpu", "waiting_for_cpu", "in_kernel",
+                                                     "sleeping", "other") if r.get(k)})
+            for r in rows]
+
+
+@check("window: the critical path walks back from the window's end through each thread "
+       "that woke the one before, into another process and to a lock's owner (#1031)")
+def _(report):
+    """A start whose end waits in a chain (`fixture.critical_chain`): of its
+    150 ms the main thread ran 61 and slept 76, and its budget could not say
+    for whom. Walked back from the end of `Screen.firstFrame`, the path is
+    the main thread's for 89 ms, a pool thread's for 30, 15 of them waiting
+    for a CPU, `IoWorker`'s for 13, `DbWriter`'s for 10 and system_server's
+    for 8: the path adds up to the window. `DbWriter` is the lock's owner,
+    as the main thread's contention slice names it, and it was waiting on
+    `IoWorker` itself; the binder thread is named by the call inside its
+    `binder reply`."""
+    cp = _critical_report()["window"]["critical_path"]
+    assert cp["root"] == {"thread": fixture.APP_NAME, "main": True, "by": "end_anchor"}, cp["root"]
+    assert (cp["window_ms"], cp["ms"], cp["app_ms"], cp["outside_ms"]) == (
+        150.0, 150.0, 142.0, 8.0), cp
+    assert "before_ms" not in cp, cp
+    assert _critical_said(cp["by_thread"]) == [
+        (fixture.APP_NAME, 89.0, {"on_cpu": 61.0, "sleeping": 28.0}),
+        ("pool-#-thread-#", 30.0, {"on_cpu": 15.0, "waiting_for_cpu": 15.0}),
+        ("IoWorker", 13.0, {"on_cpu": 12.0, "waiting_for_cpu": 1.0}),
+        ("DbWriter", 10.0, {"on_cpu": 10.0}),
+        ("system_server", 8.0, {"on_cpu": 7.0, "waiting_for_cpu": 1.0}),
+    ], cp["by_thread"]
+    got = [(s["at_ms"], s["thread"], s.get("process"), s["ms"], s["slice"], s["waiting_in"])
+           for s in cp["segments"]]
+    lock = fixture.CRIT_LOCK.replace(str(fixture.CRIT_WRITER), "#").replace("waiters=0", "waiters=#")
+    assert got == [
+        (10.0, "binder:#_#", "system_server", 8.0,
+         "AIDL::java::IPackageManager::getPackageInfo::server", "binder transaction"),
+        (35.0, "pool-#-thread-#", None, 30.0, "readConfig", "loadConfig"),
+        (72.0, "IoWorker", None, 13.0, "fetchRows", lock),
+        (85.0, "DbWriter", None, 10.0, "writeCache", lock),
+    ], got
+    assert "owner DbWriter" in lock, lock
+
+
+@check("window: a sleep no thread ended stays on the critical path as the sleeper's, "
+       "and the path is walked from the thread the end anchor closed on (#1031)")
+def _(report):
+    """The main thread's idle until its own timer, 28 ms, is on its path as
+    asleep: no thread woke it, so there was nobody to walk on to, and the
+    end waited for the timer. With the window closed by `writeCache`, a
+    slice of `DbWriter`, the path is walked from `DbWriter`: its own 24 ms
+    and `IoWorker`'s 13, back to `DbWriter`'s first state 58 ms into the
+    window; the main thread, which waited on both, is not on it."""
+    main = _critical_report()["window"]["critical_path"]["by_thread"][0]
+    assert (main["main"], main["sleeping"]) == (True, 28.0), main
+    cp = _critical_report("writeCache")["window"]["critical_path"]
+    assert cp["root"] == {"thread": "DbWriter", "main": False, "by": "end_anchor"}, cp["root"]
+    assert (cp["window_ms"], cp["ms"], cp["before_ms"]) == (95.0, 37.0, 58.0), cp
+    assert _critical_said(cp["by_thread"]) == [
+        ("DbWriter", 24.0, {"on_cpu": 22.0, "waiting_for_cpu": 2.0}),
+        ("IoWorker", 13.0, {"on_cpu": 12.0, "waiting_for_cpu": 1.0}),
+    ], cp["by_thread"]
+    assert [(s["thread"], s["waiting_in"]) for s in cp["segments"]] == [
+        ("IoWorker", "writeCache")], cp["segments"]
+
+
+@check("window: no critical path without wakeups in the trace or an end to walk back "
+       "from (#1031)")
+def _(report):
+    """The same scene recorded without `sched_waking`, as a macrobenchmark
+    may be: the stdlib's walk would be the main thread alone, every sleep
+    its own, and that reads as nothing else having held it. And a scenario
+    with no end anchor, whose window runs to the process's last slice:
+    there is no end that waited. Both have no path rather than a wrong one."""
+    assert _critical_report(wakings=False)["window"]["critical_path"] is None
+    assert _critical_report(end=None)["window"]["critical_path"] is None
+
+
+@check("report: a line under the budget says what the window's end waited on, and a "
+       "set keeps the stretches its repeats agree on (#1031)")
+def _(report):
+    """The chain in report.md: one line for who the end waited on, the root
+    thread's states with it, then the longest stretches off it with the
+    slice each thread was in and where the main thread waited. Three
+    repeats, one without `IoWorker`'s stretch: it is kept with 2/3, and one
+    had by one repeat only stays in the window view, off the page."""
+    import copy
+    from . import report as report_mod
+    from .render import window_view
+    got = _critical_report()
+    lines = report_mod.to_markdown(got).splitlines()
+    said = [x for x in lines if x.startswith(("Critical path", "Waited on"))]
+    assert said[0] == (
+        "Critical path to the window's end, from the main thread: **150 of 150 ms**, 8 ms "
+        "of it in other processes — the main thread 89 ms (on a CPU 61.0 · asleep, woken "
+        "by no thread 28.0) · `pool-#-thread-#` 30 ms · `IoWorker` 13 ms · `DbWriter` "
+        "10 ms · system_server 8 ms"), said
+    assert said[1:] == [
+        "Waited on: **30.0 ms** on `pool-#-thread-#`, from 35.0 ms into the window, in "
+        "`readConfig` — on a CPU 15.0 · waiting for a CPU 15.0 — while the main thread "
+        "was in `loadConfig`",
+        "Waited on: **13.0 ms** on `IoWorker`, from 72.0 ms into the window, in "
+        "`fetchRows` — on a CPU 12.0 · waiting for a CPU 1.0 — while the main thread "
+        "was in `" + got["window"]["critical_path"]["segments"][2]["waiting_in"] + "`",
+        "Waited on: **10.0 ms** on `DbWriter`, from 85.0 ms into the window, in "
+        "`writeCache` — on a CPU 10.0 — while the main thread was in `"
+        + got["window"]["critical_path"]["segments"][3]["waiting_in"] + "`",
+    ], said[1:]
+    second = copy.deepcopy(got)
+    third = copy.deepcopy(got)
+    third["window"]["critical_path"]["segments"] = [
+        s for s in third["window"]["critical_path"]["segments"] if s["thread"] != "IoWorker"]
+    merged = report_mod.aggregate([got, second, third])["window"]["critical_path"]
+    assert merged["runs"] == "3/3" and merged["ms"] == 150.0, merged
+    assert [(s["thread"], s["runs"]) for s in merged["segments"]] == [
+        ("binder:#_#", "3/3"), ("pool-#-thread-#", "3/3"), ("IoWorker", "2/3"),
+        ("DbWriter", "3/3")], merged["segments"]
+    once = report_mod.aggregate([got, third, copy.deepcopy(third)])
+    page = [x for x in report_mod.to_markdown(once).splitlines() if x.startswith("Waited on")]
+    assert not any("`IoWorker`" in x for x in page), page
+    assert "on `IoWorker`" in window_view(once), window_view(once)
+
+
 LOST_CONFIG = {**FIXTURE_CONFIG, "scenario": {"name": "lost"}}
 
 
@@ -11325,6 +11466,33 @@ def _(report):
     shape = hunter.split("## What to return upward", 1)[-1].split("```")[1]
     assert "(from the code, not measured)" in shape, \
         "the return shape has no mark for a delay read in the code"
+
+
+@check(".claude/ layer: the hunter reads what the window's end waited for before it "
+       "picks what to cut, in the words the report prints (#1031)")
+def _(report):
+    """An init moved 55–60 ms earlier on a map app's main thread brought the
+    map no earlier: the end was waiting on system_server and on another init.
+    The hunter is told that work off the critical path does not bring the end
+    closer, how to read a `Waited on` line's states, and that no line is no
+    path — quoting the lines `critical.lines` prints, so the two cannot drift
+    apart."""
+    from . import critical
+    from .layer import CLAUDE_DIR
+    hunter = (CLAUDE_DIR / "agents" / "perf-hunter.md").read_text(encoding="utf-8")
+    flat = " ".join(hunter.split())
+    rule = flat.split("Read what the end waited for before you pick what to cut.", 1)
+    assert len(rule) == 2, "the hunter is not told to read the critical path"
+    rule = rule[1][:3000]
+    got = critical.lines(_critical_report()["window"]["critical_path"])
+    for quoted in ("Critical path to the window's end, from ", "of it in other processes",
+                   "Waited on: **", "while the main thread was in ",
+                   "asleep, woken by no thread"):
+        assert quoted in rule, f"the rule does not quote {quoted!r}"
+        assert any(quoted in x for x in got), f"the report no longer prints {quoted!r}"
+    for detector in ("runnable_starvation", "io_wait", "monitor_contention", "binder_txn"):
+        assert detector in rule, f"the rule does not send a held-up thread to {detector}"
+    assert "(gap)" in rule, "the rule does not say what to write without a path"
 
 
 @check(".claude/ layer: the hunter leaves a value a person confirmed to them")

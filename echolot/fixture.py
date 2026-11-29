@@ -1994,6 +1994,106 @@ def idle_looper() -> bytes:
     return builder.serialize()
 
 
+# --- what the window's end waited for ------------------------------------------
+#
+# `critical_chain()` only, a scene of its own (#1031): a start whose end waits
+# on other threads in a chain, in the shapes a real cold start has. The main
+# thread runs `bindApplication` and calls system_server inside it; a binder
+# thread there answers. In `loadConfig` it hands the reading to a pool thread
+# and sleeps, and the pool thread waits 15 ms for a CPU before it reads. In
+# `openDatabase` it blocks on a monitor `DbWriter` holds, and `DbWriter` is
+# waiting on `IoWorker` itself, which it woke as the main thread blocked:
+# the lock's owner lets it go 10 ms after `IoWorker` is done. Then the main
+# thread sits idle until its own timer comes due, and draws
+# `Screen.firstFrame`.
+#
+# Walked back from the end of `Screen.firstFrame`, the window's 150 ms are the
+# main thread's 89 (61 on a CPU, 28 asleep with no thread to follow: the
+# timer), the pool thread's 30 (15 waiting for a CPU), `IoWorker`'s 13,
+# `DbWriter`'s 10 and system_server's 8. The main thread's budget says it was
+# asleep 76 ms of them, and nothing said for whom.
+CRIT_SYS_PID, CRIT_SYS_BINDER = 1500, 1531
+CRIT_POOL, CRIT_WRITER, CRIT_IO = 4331, 4332, 4333
+CRIT_THREADS = {TID_MAIN: APP_NAME[-15:], CRIT_POOL: "pool-2-thread-1",
+                CRIT_WRITER: "DbWriter", CRIT_IO: "IoWorker"}
+CRIT_SYS_THREADS = {CRIT_SYS_PID: "system_server", CRIT_SYS_BINDER: f"binder:{CRIT_SYS_PID}_3"}
+CRIT_LOCK = (f"monitor contention with owner DbWriter ({CRIT_WRITER}) at void "
+             "com.example.Db.write()(Db.java:42) waiters=0 blocking from void "
+             "com.example.Db.open()(Db.java:17)")
+CRIT_SLICES = {
+    TID_MAIN: [
+        ("bindApplication", 100, 30, [("binder transaction", 110, 8, [])]),
+        ("loadConfig", 130, 40, []),
+        ("openDatabase", 170, 30, [(CRIT_LOCK, 172, 23, [])]),
+        ("Screen.firstFrame", 230, 20, []),
+    ],
+    CRIT_SYS_BINDER: [
+        ("binder reply", 111, 7, [
+            ("AIDL::java::IPackageManager::getPackageInfo::server", 111.5, 6, [])]),
+    ],
+    CRIT_POOL: [("readConfig", 150, 15, [])],
+    CRIT_WRITER: [("writeCache", 160, 35, [])],
+    CRIT_IO: [("fetchRows", 173, 12, [])],
+}
+# Each thread on a CPU of its own: when it runs, (from, to).
+CRIT_RUNS = {
+    TID_MAIN: [(100, 110), (118, 135), (165, 172), (195, 200), (228, 252)],
+    CRIT_SYS_BINDER: [(98, 99.5), (111, 118)],
+    CRIT_POOL: [(150, 165)],
+    CRIT_WRITER: [(160, 172), (185, 195)],
+    CRIT_IO: [(173, 185)],
+}
+# Who woke whom: (ms, the waker's tid, the wakee's), the waker on a CPU then.
+# None as the waker is the main thread's own timer, raised in an interrupt.
+CRIT_WAKINGS = [
+    (99, CRIT_SYS_BINDER, TID_MAIN),
+    (110, TID_MAIN, CRIT_SYS_BINDER),
+    (118, CRIT_SYS_BINDER, TID_MAIN),
+    (135, TID_MAIN, CRIT_POOL),
+    (158, CRIT_POOL, CRIT_WRITER),
+    (165, CRIT_POOL, TID_MAIN),
+    (172, CRIT_WRITER, CRIT_IO),
+    (185, CRIT_IO, CRIT_WRITER),
+    (195, CRIT_WRITER, TID_MAIN),
+    (228, None, TID_MAIN),
+]
+
+
+def critical_chain(wakings: bool = True) -> bytes:
+    """The scene above: `com.example.app` from `bindApplication` to the end of
+    `Screen.firstFrame`, and system_server beside it. `wakings=False` leaves
+    the `sched_waking` events out, as a recording that did not ask for them
+    has none."""
+    builder = TraceProtoBuilder()
+    process_tree(builder, [(APP_PID, APP_NAME, CRIT_THREADS),
+                           (CRIT_SYS_PID, "system_server", CRIT_SYS_THREADS)])
+    seq = iter(range(10**6))
+    names = {**CRIT_THREADS, **CRIT_SYS_THREADS}
+    cpu = {tid: i for i, tid in enumerate(CRIT_RUNS)}
+    by_cpu: dict[int, list] = {c: [] for c in cpu.values()}
+    for tid, runs in CRIT_RUNS.items():
+        c = cpu[tid]
+        for on, off in runs:
+            by_cpu[c] += [
+                (ms(on), next(seq), "sched", f"swapper/{c}", 0, R, names[tid], tid),
+                (ms(off), next(seq), "sched", names[tid], tid, S, f"swapper/{c}", 0)]
+    if wakings:
+        for at, waker, wakee in CRIT_WAKINGS:
+            if waker is None:
+                by_cpu[cpu[wakee]].append((ms(at) - 1, next(seq), "waking", 0, wakee,
+                                           names[wakee], cpu[wakee], HARDIRQ))
+            else:
+                by_cpu[cpu[waker]].append((ms(at) - 1, next(seq), "waking", waker, wakee,
+                                           names[wakee], cpu[wakee]))
+    for tid, slices in CRIT_SLICES.items():
+        pid = CRIT_SYS_PID if tid in CRIT_SYS_THREADS else APP_PID
+        for ts, order, kind, name in _flatten(slices, [], seq):
+            buf = f"B|{pid}|{name}\n" if kind == "B" else f"E|{pid}\n"
+            by_cpu[cpu[tid]].append((ts, order, "print", tid, buf))
+    ftrace(builder, by_cpu)
+    return builder.serialize()
+
+
 # --- ends the trace lost ---------------------------------------------------------
 #
 # `lost_ends()` only, a scene of its own (#1040, #1043): what trace_processor
