@@ -3243,6 +3243,112 @@ def _(report):
     assert "alias" not in got["window"], got["window"]
 
 
+def _went_on(folder: str, **build) -> tuple[dict, Path]:
+    """`fixture.content_after` written into `folder` and analysed with
+    `window: launch`: the report, and the trace."""
+    trace = Path(folder) / "startup_iter000.perfetto-trace"
+    trace.write_bytes(fixture.content_after(**build))
+    return _analyze(trace, Config(_HANDOVER_CONFIG)), trace
+
+
+@check("launch window: what the app drew after the first frame the window closed on is "
+       "measured and said, with how to end the window on the content")
+def _(report):
+    """A launch closes on its first frame, and an app that draws a
+    placeholder there goes on to its content after the window: on an
+    open-source reader 41 frames over 582 ms and 241 ms of the main thread
+    before the article showed, while the report said nothing of it beyond the
+    missing `reportFullyDrawn` call and the page called 0.2 s the launch.
+    The window stays what it is, the launch, and the stretch after
+    it is measured to where the main thread goes quiet: its frames, its time,
+    the WebView that first drew in it. Where the main thread's time there
+    reaches a tenth of a second, the report, `report --window`, the page and
+    collect's first look say it, with the two ways to end the window on the
+    content; an app whose first frame is its content has it measured and not
+    said."""
+    import argparse
+
+    from . import launch as launch_mod
+    from . import plain as plain_mod
+    from . import render as render_mod
+    from .main import _scenario_ran
+    with tempfile.TemporaryDirectory() as tmp:
+        got, trace = _went_on(tmp)
+        stop, note = _scenario_ran(Config(_HANDOVER_CONFIG), trace,
+                                   argparse.Namespace(tp_binary=_binary))
+    w = got["window"]
+    launched, frames = fixture.CONTENT_LAUNCH_MS, fixture.CONTENT_FRAMES_MS
+    assert _window_ms(got) == launched and w["defined_by"] == launch_mod.LAUNCH, w
+    engine = fixture.CONTENT_ENGINE_MS[1] - fixture.CONTENT_ENGINE_MS[0]
+    web = frames[fixture.CONTENT_WEBVIEW_FROM] + fixture.CONTENT_FRAME_MS + 1
+    # The last frame's draw on the RenderThread ends the stretch, 4 ms after
+    # its 6 ms on the main thread; the frame at 1300 comes after it went quiet.
+    assert w["after"] == {
+        "frames": len(frames), "ms": frames[-1] + fixture.CONTENT_FRAME_MS + 4 - launched[1],
+        "main_cpu_ms": engine + len(frames) * fixture.CONTENT_FRAME_MS,
+        "until": "quiet", "material": True,
+        "content": [{"view": "WebView", "first_ms": web - launched[0],
+                     "end": "WebViewFunctor::drawGl"}]}, w["after"]
+    said = ("After the window: the app drew **20 more frames over 444.0 ms**, its main "
+            "thread on a CPU for 230.0 ms of them, before it went quiet. A `WebView` first "
+            "drew 429 ms after the intent. If the screen was not ready at the first frame")
+    text = render_mod.to_markdown(got)
+    assert said in text and "`end: WebViewFunctor::drawGl`" in text \
+        and "`reportFullyDrawn()`, called once its content is there" in text, text[:1500]
+    assert said in render_mod.window_view(got), "and in `report --window`"
+    page = plain_mod.verdict(got)["text"]
+    assert page.startswith("The launch takes 0.3 s. It closes on a first frame, and the app "
+                           "drew 20 more frames over 0.4 s after it"), page
+    # Over two repeats: the medians, the spread, and the view in both.
+    both = launch_mod.merged([w, w], 2)["after"]
+    assert (both["runs"], both["ms_min"], both["ms_max"], both["content"][0]["runs"]) == \
+        ("2/2", 444.0, 444.0, "2/2"), both
+    assert "(from 444.0 to 444.0 across repeats)" in launch_mod.after_said({"after": both})
+    # collect's first look at the set says it.
+    assert stop is None and note and note.startswith(
+        "repeat 1's window closed on a first frame at 260 ms, and the app drew 20 more "
+        "frames over 444 ms after it, its main thread 230 ms on a CPU"), note
+    # An app whose first frame is its content: measured, said only on request.
+    with tempfile.TemporaryDirectory() as tmp:
+        settled, _ = _went_on(tmp, settled=True)
+    s = settled["window"]["after"]
+    assert (s["frames"], s["material"], "content" in s) == (2, False, False), s
+    assert "After the window" not in render_mod.to_markdown(settled)
+    assert "closes on a first frame" not in plain_mod.verdict(settled)["text"]
+    quiet = render_mod.window_view(settled)
+    assert ("After the window: the app drew **2 more frames over 36.0 ms**" in quiet
+            and "reportFullyDrawn()`, called" not in quiet), quiet
+
+
+@check("launch window: the stretch after it stops at input or at the recording's end, "
+       "and names a surface that first drew in it")
+def _(report):
+    """A tap is a person's doing and not the start's, so the stretch after the
+    window stops at the first input to the app; a recording that stops while
+    the app still draws ends it too, and the line says which. A view other
+    than a WebView, a surface a map or a video draws on, is named by its
+    surface, with the call that presented to it as the end to name."""
+    from . import render as render_mod
+    for build, until, words in (({"touched": True}, "input",
+                                 "up to the first input it was given."),
+                                ({"cut": True}, "trace",
+                                 "and was still at it when the recording stopped.")):
+        with tempfile.TemporaryDirectory() as tmp:
+            got, _ = _went_on(tmp, **build)
+        a = got["window"]["after"]
+        assert (a["frames"], a["ms"], a["until"], a["material"]) == \
+            (11, fixture.CONTENT_TAP_MS - fixture.CONTENT_LAUNCH_MS[1], until, True), (build, a)
+        assert words in render_mod.to_markdown(got), build
+    with tempfile.TemporaryDirectory() as tmp:
+        got, _ = _went_on(tmp, surface=True)
+    content = got["window"]["after"]["content"]
+    first = fixture.CONTENT_SURFACE_MS[0] + 0.7 - fixture.CONTENT_LAUNCH_MS[0]
+    assert content[1] == {"view": fixture.SURFACE, "first_ms": round(first, 2),
+                          "end": "QueuePresentKHR"}, content
+    assert (f"; the surface `{fixture.SURFACE}` first drew 481 ms after the intent."
+            in render_mod.to_markdown(got)), "named after the WebView"
+
+
 # A permission dialog's component as `am start -W` names it, and what
 # `dumpsys package` lists of an app's permissions on an SM-A515F (Android 13),
 # cut to the sections `runner.ungranted` reads (#810).

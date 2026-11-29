@@ -1833,7 +1833,7 @@ def window_view(report: dict[str, Any]) -> str:
                            + ("⚠️ 0 matches" if hit == 0 else f"{hit} match(es)")
                            + (", ⚠️ never closed" if a.get("unfinished") else ""))
     out.extend(anchors)
-    out.extend(launch_mod.lines(w))
+    out.extend(launch_mod.lines(w, every=True))
     alts = w.get("process_alternatives")
     if alts:
         names = ", ".join(f"`{a.get('name')}`" for a in alts if isinstance(a, dict))

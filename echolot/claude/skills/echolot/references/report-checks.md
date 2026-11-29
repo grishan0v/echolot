@@ -61,6 +61,22 @@ anchors carries neither key. `whole` is the whole trace (`analyze
 window a report calls the whole trace, about everything the app did while the
 recording ran, and refused by `compare` against any other.
 
+**`window.after`** — a launch closed at its end (`launch`, `launch+handover`):
+what the app drew after the window, to where its main thread sat idle 200 ms
+with no frame begun, or to the first input, the next launch or the
+recording's end (`until`: `quiet`, `input`, `launch`, `trace`). `frames`,
+`ms` and `main_cpu_ms` are the main thread's frames, the stretch's length and
+the main thread's time on a CPU in it; `content` the views that first drew
+in it, a `WebView` or a surface such as a `SurfaceView`'s, with `first_ms`
+from the intent and the `end` anchor that matches that draw. `material` is
+`main_cpu_ms` at 100 ms or more: then the header says `After the window:`,
+the page adds a sentence and `collect` a note. It moves nothing: the window,
+its rows and `compare` are as without it. It is the trace's answer to
+whether the window may close before the content: when it is material and
+the question is about the content, the cost is outside the window, and the
+human chooses the end (`reportFullyDrawn()`, or `start`/`end` from
+`content[].end`), not you.
+
 The two definitions are two windows. A launch that ran on to
 `reportFullyDrawn()` is longer and holds rows the other does not, so `compare`
 refuses one against the other, and either against a window cut by anchors.

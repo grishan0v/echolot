@@ -2074,6 +2074,90 @@ def handover(*, touched: bool = False, kept: bool = False,
     return builder.serialize()
 
 
+# --- a first frame with the content still to come ----------------------------------
+#
+# `content_after()` only, a scene of its own. A cold start whose first frame
+# is a placeholder: the launch the platform records ends on it, at 300. The
+# main thread then starts a WebView's engine for 110 ms, drawing nothing, and
+# from 430 the app draws 20 frames 16 ms apart, 6 ms of the main thread's
+# each, the RenderThread drawing the WebView's content from the third on.
+# Then the main thread sleeps, and a frame at 1300, long after, is no part of
+# the start. The app calls no `reportFullyDrawn()`.
+CONTENT_ACTIVITY = "com.example.app.MainActivity"
+CONTENT_LAUNCH_MS = (40, 300)
+CONTENT_ENGINE_MS = (310, 420)
+CONTENT_FRAMES_MS = [430 + i * 16 for i in range(20)]
+CONTENT_FRAME_MS = 6
+# Of those frames, the first whose draw holds the WebView's.
+CONTENT_WEBVIEW_FROM = 2
+CONTENT_LATE_MS = 1300
+# Where `touched` taps the app, and where `cut` stops the recording.
+CONTENT_TAP_MS = 600
+# With `surface`: a SurfaceView a native thread presents to, from 520.
+CONTENT_SURFACE_MS = [520 + i * 16 for i in range(10)]
+
+
+def content_after(*, settled: bool = False, touched: bool = False, cut: bool = False,
+                  surface: bool = False) -> bytes:
+    """The scene above. `settled` is an app whose first frame is its content:
+    two frames after it, and nothing more. `touched` puts a tap on the app
+    at 600, `cut` stops the recording there, in the middle of the frames,
+    and `surface` adds a SurfaceView presented to by a thread of its own."""
+    main = [
+        ("bindApplication", 100, 100, []),
+        ("activityStart", 200, 40, [(f"performCreate:{CONTENT_ACTIVITY}", 202, 36, [])]),
+        ("activityResume", 240, 10, []),
+        ("Choreographer#doFrame 1", 255, 40, [("traversal", 256, 38, [])]),
+    ]
+    on_cpu = [(100, 250), (255, 295)]
+    drawn = [("DrawFrames 1", 290, 8, [])]
+    frames = [310, 326] if settled else CONTENT_FRAMES_MS
+    if not settled:
+        main.append(("WebViewChromiumAwInit.startChromiumLockedSync",
+                     CONTENT_ENGINE_MS[0], CONTENT_ENGINE_MS[1] - CONTENT_ENGINE_MS[0], []))
+        on_cpu.append(CONTENT_ENGINE_MS)
+    for i, at in enumerate([*frames, CONTENT_LATE_MS]):
+        main.append((f"Choreographer#doFrame {i + 2}", at, CONTENT_FRAME_MS,
+                     [("traversal", at + 1, CONTENT_FRAME_MS - 2, [])]))
+        on_cpu.append((at, at + CONTENT_FRAME_MS))
+        web = (not settled and CONTENT_WEBVIEW_FROM <= i < len(frames))
+        drawn.append((f"DrawFrames {i + 2}", at + CONTENT_FRAME_MS, 4,
+                      [("WebViewFunctor::drawGl", at + CONTENT_FRAME_MS + 1, 2, [])]
+                      if web else []))
+    if touched:
+        main.append((_input(CONTENT_TAP_MS, 0x3C4D), CONTENT_TAP_MS + 0.5, 2, []))
+        on_cpu.append((CONTENT_TAP_MS + 0.5, CONTENT_TAP_MS + 3))
+    presents = ([_present("QueuePresentKHR", f"{SURFACE}#2", at)
+                 for at in CONTENT_SURFACE_MS] if surface else [])
+
+    builder = TraceProtoBuilder()
+    config(builder, frames=False)
+    process_tree(builder, [(APP_PID, APP_NAME, {TID_MAIN: APP_NAME[-15:],
+                                                TID_RENDER: "RenderThread",
+                                                TID_RENDERER: "Thread-7"}),
+                           (SS_PID, SS_NAME, {SS_PID: SS_NAME})])
+    seq = iter(range(10**6))
+    by_cpu: dict[int, list] = {0: [], 1: [], 2: []}
+    for start, end in sorted(on_cpu):
+        by_cpu[0] += [(ms(start), next(seq), "sched", "swapper/0", 0, R, APP_NAME[-15:], TID_MAIN),
+                      (ms(end), next(seq), "sched", APP_NAME[-15:], TID_MAIN, S, "swapper/0", 0)]
+    for tid, cpu, slices in ((TID_MAIN, 0, main), (TID_RENDER, 2, drawn),
+                             (TID_RENDERER, 2, presents)):
+        for ts, order, kind, name in _flatten(slices, [], seq):
+            buf = f"B|{APP_PID}|{name}\n" if kind == "B" else f"E|{APP_PID}\n"
+            by_cpu[cpu].append((ts, order, "print", tid, buf))
+    name = "launchingActivity#1"
+    began, drew = CONTENT_LAUNCH_MS
+    by_cpu[1] += [(ms(at), next(seq), "print", SS_PID, buf + "\n") for at, buf in (
+        (began, f"S|{SS_PID}|{name}|1"), (drew, f"F|{SS_PID}|{name}|1"),
+        (drew, f"B|{SS_PID}|{name}:completed-cold:{APP_NAME}"), (drew, f"E|{SS_PID}"))]
+    if cut:
+        by_cpu = {cpu: [e for e in events if e[0] <= ms(CONTENT_TAP_MS)]
+                  for cpu, events in by_cpu.items()}
+    ftrace(builder, by_cpu)
+    return builder.serialize()
+
+
 # --- the recording's own account of itself ---------------------------------------
 #
 # The tracing service writes the config a recording ran with at the head of

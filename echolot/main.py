@@ -3809,7 +3809,28 @@ def _scenario_ran(cfg: Config, trace: Path, args=None) -> tuple[str | None, str 
     handed = _handover_said(window)
     if handed:
         notes.append(handed)
+    went_on = _after_said(window)
+    if went_on:
+        notes.append(went_on)
     return None, ("; ".join(notes) or None)
+
+
+def _after_said(window: dict) -> str | None:
+    """What `collect` says when the first repeat's app went on drawing after
+    the first frame its launch window closed on, or None: the window may be
+    shorter than the wait, and the report says how to end it on the content.
+    """
+    a = window.get("after")
+    if not isinstance(a, dict) or not a.get("material"):
+        return None
+    frames = int(a.get("frames") or 0)
+    drew = (f"drew {frames} more frame{'s' if frames != 1 else ''} over "
+            f"{round(a.get('ms') or 0):,} ms" if frames else "went on working")
+    return (f"repeat 1's window closed on a first frame at "
+            f"{round(window.get('duration_ms') or 0):,} ms, and the app {drew} after it, "
+            f"its main thread {round(a.get('main_cpu_ms') or 0):,} ms on a CPU: if the "
+            f"screen was not ready at that frame, analyze says how to end the window on "
+            f"the content")
 
 
 def _handover_said(window: dict) -> str | None:

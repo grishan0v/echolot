@@ -220,12 +220,17 @@ is the first frame, `launch+reportFullyDrawn` the app's own call,
 `window.handover` saying which and where the splash's own frame was.
 
 Ask about the end only if the human says the app is not ready at that
-moment. That happens with an app that draws a placeholder first and never
-calls `reportFullyDrawn()`: its window closes at the first frame, and what
-loads after it is outside. The answer is then an end anchor from the probe,
-with `start` and `end` in place of `window`, or the call added to the app:
-their choice, not yours. A hand-over is not that case: the trace says it,
-and the window already follows it.
+moment, or the dry run's report has `window.after.material: true`, the
+header's `After the window:` line: the app went on drawing after the frame
+the window closed on, with the frames, the time and any `WebView` or surface
+that first drew then. That happens with an app that draws a placeholder
+first and never calls `reportFullyDrawn()`: its window closes at the first
+frame, and what loads after it is outside. Quote the line, and ask whether
+the screen was ready at the first frame. If it was not, the answer is an end
+anchor, `content[].end` from the report or one from the probe, with `start`
+and `end` in place of `window`, or the call added to the app: their choice,
+not yours. A hand-over is not that case: the trace says it, and the window
+already follows it.
 
 ## Provenance
 

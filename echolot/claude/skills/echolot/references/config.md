@@ -194,6 +194,14 @@ is `launch+handover`; `window.handover` names the activities and where the
 first frame was. A screen the app opens over its main one, which stays
 beneath it, is not followed.
 
+A window that closed on a first frame is measured past its end too:
+`window.after` says how many frames the app drew after it, over how long,
+with how much of the main thread, and which `WebView` or surface first drew
+then. Where the main thread's time there reaches 100 ms, the header says so
+and names the two ways to end the window on the content: `reportFullyDrawn()`
+in the app, or `start: bindApplication` and an `end` anchor in place of
+`window: launch`. The window itself is not moved.
+
 `window` takes the place of `start` and `end`: a scenario holds a window or
 anchors, and one with both does not load. It is written as the word, or as a
 block with `name: launch` beside `_source` and `_evidence`, the way an anchor
