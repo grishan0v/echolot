@@ -297,13 +297,17 @@ def test_every_text_lists_what_stands_on_thread_state():
 # --- stale counts, commands and keys in README, docs/ and the example (#248) ---
 
 def test_every_lint_command_lints_what_ci_lints():
+    # CI lints the whole tree (#1066), so a script added outside echolot/,
+    # tests/ and action/ is read without a list to keep. Every text that tells
+    # a person what to run gives the same root, and none still names directories.
     ci = _read(ROOT / ".github" / "workflows" / "checks.yml")
-    check("CI lints action/", "ruff check --output-format=github echolot tests action" in ci, ci)
-    for path in ("CONTRIBUTING.md", ".github/pull_request_template.md", "docs/publishing.md"):
-        text = _read(ROOT / path)
-        check(f"{path}: the same three directories",
-              "ruff check echolot tests action" in text
-              and not re.search(r"ruff check echolot tests(?! action)", text), path)
+    runs = re.findall(r"run: (ruff check[^\n]*)", ci)
+    check("CI lints the whole tree", runs == ["ruff check --output-format=github ."], runs)
+    for path in ("CONTRIBUTING.md", ".github/pull_request_template.md",
+                 "docs/publishing.md", "docs/ru/publishing.md"):
+        commands = [c.strip() for c in re.findall(r"ruff check[^`\n#]*", _read(ROOT / path))]
+        check(f"{path}: the root, the way CI lints it",
+              commands and set(commands) == {"ruff check ."}, commands)
 
 
 def test_the_example_config_lists_every_runner_and_project_key_the_code_reads():

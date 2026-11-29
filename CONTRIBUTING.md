@@ -23,7 +23,7 @@ pip install -e '.[dev]'
 pytest                       # every check, including the ones doctor runs
 pytest -n auto               # the same on every core, the way CI runs it
 pytest -k uninstrumented     # one detector's claims, by name
-ruff check echolot tests action   # the linter, which CI runs beside pytest
+ruff check .                 # the linter, which CI runs beside pytest
 vulture                      # code nothing calls; CI runs it too
 ```
 
