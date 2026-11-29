@@ -878,7 +878,7 @@ gave them, which name their tests; the error lists how many each test wrote
 and whether it passed, and the `analyze` that reads one test's. Left in the
 module's output directory, they would be gone with the task's next run.
 
-A file that does not parse, or one that
+A `collect.json` that does not parse, or one that
 holds what `collect` never writes there, such as text where it writes a time,
 gives no line: it describes no run, and the next `collect` writes it anew.
 
@@ -900,6 +900,28 @@ marked `[!]`. An
 end anchor that did not occur at all is marked and the round goes on, since a
 wrong name in the config reads the same; `echolot probe` on the trace says
 which, and the mark names the trace's slices that read like the anchor.
+
+Ctrl-C, or **Stop** in `echolot ui`, puts the phone back as a failure does
+and ends with one line, `collect interrupted after 2 of 5 repeats: their 2
+traces are kept in .echolot/traces`, and exit code 130. A trace whose copy
+from the phone was cut short is deleted, so the traces kept are whole ones.
+The recordings set aside as not cold are named on the same line, and when no
+repeat was kept yet they are what it names: `collect interrupted before the
+first of 5 repeats was kept: the recording set aside as not cold is kept in
+.echolot/traces: startup_iter000-warm.perfetto-trace`.
+
+The run log, `.echolot/log/runs.jsonl`, keeps the same cause and fix at the
+head of the run's `error`, followed by as much of the full message as fits in
+the 800 characters it keeps.
+
+Four gradle failures come with the one thing that fixes them:
+
+| the output says | what it is | the fix |
+|---|---|---|
+| `Perfetto SDK` / `binary verification` | the SDK half of the tracing could not be set up in the app — usually a stale `libtracing_perfetto.so` in its code_cache | reinstall, or `pm clear` where the device allows it; or turn that half off with `-Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.perfettoSdkTracing.enable=false` in `runner.gradle_args` |
+| `ERRORS (not suppressed): EMULATOR, …` | the benchmark refuses the device or its state | fix the state, or `…androidx.benchmark.suppressErrors=` with the names it lists, `EMULATOR,LOW-BATTERY` for one in `runner.gradle_args` |
+| `No online devices found` / `no devices/emulators found` / `device offline` | gradle found no device it could use | `adb devices` should list one as `device`; a serial named with `--device` or `runner.device` reaches gradle as `ANDROID_SERIAL` and has to be one of those listed |
+| `INSTALL_FAILED` / `signatures do not match` | the APK did not install | uninstall the app from the device first — a build signed differently cannot go over the one that is there |
 
 ### Anchors the code no longer writes
 
@@ -933,28 +955,6 @@ window as it reads the traces, so the same set is read again once the name is
 right. When a report's recordings do not hold an anchor, its warning names
 their slices that read like it, `The trace holds list_shown, which reads like
 it`, where it used to send the reader to `probe`.
-
-Ctrl-C, or **Stop** in `echolot ui`, puts the phone back as a failure does
-and ends with one line, `collect interrupted after 2 of 5 repeats: their 2
-traces are kept in .echolot/traces`, and exit code 130. A trace whose copy
-from the phone was cut short is deleted, so the traces kept are whole ones.
-The recordings set aside as not cold are named on the same line, and when no
-repeat was kept yet they are what it names: `collect interrupted before the
-first of 5 repeats was kept: the recording set aside as not cold is kept in
-.echolot/traces: startup_iter000-warm.perfetto-trace`.
-
-The run log, `.echolot/log/runs.jsonl`, keeps the same cause and fix at the
-head of the run's `error`, followed by as much of the full message as fits in
-the 800 characters it keeps.
-
-Four gradle failures come with the one thing that fixes them:
-
-| the output says | what it is | the fix |
-|---|---|---|
-| `Perfetto SDK` / `binary verification` | the SDK half of the tracing could not be set up in the app — usually a stale `libtracing_perfetto.so` in its code_cache | reinstall, or `pm clear` where the device allows it; or turn that half off with `-Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.perfettoSdkTracing.enable=false` in `runner.gradle_args` |
-| `ERRORS (not suppressed): EMULATOR, …` | the benchmark refuses the device or its state | fix the state, or `…androidx.benchmark.suppressErrors=` with the names it lists, `EMULATOR,LOW-BATTERY` for one in `runner.gradle_args` |
-| `No online devices found` / `no devices/emulators found` / `device offline` | gradle found no device it could use | `adb devices` should list one as `device`; a serial named with `--device` or `runner.device` reaches gradle as `ANDROID_SERIAL` and has to be one of those listed |
-| `INSTALL_FAILED` / `signatures do not match` | the APK did not install | uninstall the app from the device first — a build signed differently cannot go over the one that is there |
 
 ## Android 15: what a force-stop adds to a cold start
 
