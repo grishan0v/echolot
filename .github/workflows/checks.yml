@@ -54,7 +54,15 @@ jobs:
         # shows up on main instead of on the pull request.
         python: ${{ fromJSON(github.event_name == 'pull_request' && '["3.10", "3.14"]' || '["3.10", "3.11", "3.12", "3.13", "3.14"]') }}
     steps:
+      # The whole history on the one leg that compares this pull request with
+      # its base, the coverage of the changed lines below: it needs the base
+      # branch and the commit the two share, and a checkout one commit deep
+      # has neither. Every other leg, and every push to main, takes the one
+      # commit it builds. Written the other way round because 0 is false to an
+      # expression: `… && 0 || 1` would answer 1 on every leg.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: ${{ !(github.event_name == 'pull_request' && matrix.python == '3.14') && 1 || 0 }}
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
@@ -153,6 +161,53 @@ jobs:
             python -m coverage report --fail-under=0
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # The lines this pull request changed that no test ran, each marked on
+      # the diff where it was written.
+      #
+      # The gate in pyproject.toml (`[tool.coverage.report] fail_under`)
+      # guards the package as a whole, and the package sits about six points
+      # above it: a pull request can add some 2,400 statements no test reaches
+      # and still pass. That is the shape a generated change takes when it
+      # goes wrong — a lot of new code, tests next to it, and the branches in
+      # between never run — and the total cannot show it. Seventy-five unrun
+      # lines in one module are a fifth of a point of a total over thirty
+      # thousand statements, and the total does not say which lines they are,
+      # even when they are the messages a user reads.
+      #
+      # diff-cover reads the coverage.xml the step above wrote, asks git which
+      # lines differ from the commit this pull request shares with its base,
+      # and puts a warning on each of those lines that no test reached.
+      # GitHub shows ten warnings a step; the whole list goes to the job
+      # summary, under the coverage table.
+      #
+      # A step on this leg and not a job of its own (#331): it needs the
+      # coverage.xml this leg has already measured, and a second or two of
+      # work is not worth minutes in the runner queue. Pull requests only,
+      # since a push to main has no base to differ from, and only when the
+      # step above found coverage data to write: when pytest died before
+      # that, pytest is the red step and there is nothing here to read.
+      #
+      # It does not fail yet. For two weeks it only points, so the warnings
+      # can be read on real pull requests before anything waits on them; the
+      # gate comes after that as `--fail-under=80`, which none of the last
+      # fifty or so pull requests would have failed and six would have failed
+      # at 90, over defensive branches more than missing tests. A line that
+      # needs no test says so with `# pragma: no cover` and the reason, and
+      # both coverage and diff-cover leave it out.
+      #
+      # The base branch's name comes in through `env:`, like everything a
+      # script here reads from an event: an expression written inside `run:`
+      # is pasted in as shell text, whatever it holds.
+      - name: Coverage of the lines this pull request changed
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && matrix.python == '3.14' && hashFiles('coverage.xml') != '' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          diff-cover coverage.xml \
+            --compare-branch="origin/$BASE_REF" \
+            --format "github-annotations:warning,markdown:$RUNNER_TEMP/diff-cover.md"
+          cat "$RUNNER_TEMP/diff-cover.md" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload coverage report
         if: always() && matrix.python == '3.14'

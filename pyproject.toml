@@ -87,9 +87,15 @@ dependencies = [
 #
 # pytest-xdist spreads the suite over the cores when asked to: CI runs
 # `pytest -n auto`, and a plain `pytest` runs in one process as before.
+#
+# diff-cover reads the coverage.xml pytest-cov writes and names the lines a
+# branch changed that no test ran. CI runs it on a pull request's 3.14 leg,
+# and from here a laptop gets the same tool under the same floor. Version 11
+# wants Python 3.11, and the 3.10 leg installs this same list, hence the
+# marker: on 3.10 it is left out rather than failing the install.
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-cov>=7", "pytest-xdist>=3", "ruff>=0.14", "hypothesis>=6.100",
-       "vulture>=2.14"]
+       "vulture>=2.14", "diff-cover>=11; python_version >= '3.11'"]
 # The documentation site (.github/workflows/docs.yml): the generator and the
 # extension that renders GitHub's callouts, pinned, since zensical is at 0.0.x
 # and moves between releases. Nothing here reaches `pip install echolot`.

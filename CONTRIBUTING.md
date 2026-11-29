@@ -25,6 +25,8 @@ pytest -n auto               # the same on every core, the way CI runs it
 pytest -k uninstrumented     # one detector's claims, by name
 ruff check echolot tests action   # the linter, which CI runs beside pytest
 vulture                      # code nothing calls; CI runs it too
+pytest -n auto --cov=echolot --cov-report=xml        # coverage.xml, for the line below
+diff-cover coverage.xml --compare-branch=origin/main  # the lines you changed that no test ran
 ```
 
 `doctor` stays dependency-free: it walks the same list itself, because it runs
@@ -35,6 +37,10 @@ it reports a name that is used where it cannot see, such as a field set on a
 protobuf message or a method the standard library calls by name, add the name
 to `vulture_whitelist.py` with the reason. `vulture --min-confidence 60` also
 lists the functions nothing names, which need checking by hand.
+
+`diff-cover` is what CI runs on a pull request's 3.14 leg: it puts a warning
+on each changed line no test ran and does not fail the run yet. It needs
+Python 3.11 or newer, so on 3.10 the dev extra installs without it.
 
 A test that holds text committed to the repository — a README sample, a page
 of docs — to what the pinned perfetto prints, byte for byte, is marked
