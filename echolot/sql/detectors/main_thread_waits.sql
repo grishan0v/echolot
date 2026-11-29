@@ -68,10 +68,10 @@
 --
 -- A row is a thread of the app, named with the numbers the runtime chose
 -- folded (`_name_family`, #831), so that `arch_disk_io_0` to `_3` are one
--- row, and `pool-14-thread-` is the same row in a repeat where it is
--- `pool-15-thread-`. The kernel keeps 15
--- characters of a thread's name, so every coroutine worker is
--- `DefaultDispatch` already. `detail` names the slice that was open when
+-- row. The kernel keeps 15 characters of a thread's name, so every
+-- coroutine worker is `DefaultDispatch` already, and `pool-14-thread-` is
+-- the cut of `pool-14-thread-2`: one row with `pool-3-thread-2`, as
+-- `pool-#-thread-#` (#1077). `detail` names the slice that was open when
 -- the main thread went to sleep, the one it waited longest in:
 -- `blocked in loadConfig`. A slice that spans the whole window is the
 -- scenario's anchor and holds the idle moments too, so it is no place to

@@ -74,6 +74,47 @@ _RUNTIME = [
     (re.compile(r"#\d+\b"), "#"),
 ]
 
+# How much of a thread's name the kernel keeps: `TASK_COMM_LEN` is sixteen
+# bytes, the terminating NUL among them.
+COMM_KEPT = 15
+
+# A thread's name the kernel cut, as the name whole folds (#1077). A number
+# the runtime chose is as wide as it happens to be, and a wider one moves the
+# cut: the binder pool of a process with a four-digit pid is `HwBinder:1234_1`,
+# `HwBinder:#_#`, and the same pool under a five-digit pid `HwBinder:12345_`,
+# which folded to `HwBinder:#_`. `compare` of one build against itself read the
+# two as one row gone and another new, and called them moves that hold. Only
+# the shapes of the names the fold above knows, left unfinished by the cut,
+# and each is written the way its name whole folds.
+_CUT = [
+    # A binder thread's, cut after its pid or inside it: `HwBinder:12345_`,
+    # `HwBinder:123456`, `binder:12345678`.
+    (re.compile(r"^((?:Hw)?[Bb]inder:#)_?$"), r"\g<1>_#"),
+    # A worker of `Executors.defaultThreadFactory` and of the factories that
+    # copy its names, cut inside `-thread-`: `pool-12-thread-`,
+    # `pool-123-thread`, `lottie-1-thread`.
+    (re.compile(r"^(.+-#)-t(?:h(?:r(?:e(?:a(?:d-?)?)?)?)?)?$"), r"\g<1>-thread-#"),
+    # A worker's number after its pool's, cut away whole: `FlowExecutor-12-`.
+    (re.compile(r"([-_:]#[-_])$"), r"\g<1>#"),
+]
+
+
+def _whole(raw: str, folded: str) -> str:
+    """`folded`, the fold of `raw`, as the name the kernel cut folds whole.
+
+    Only a name of fifteen bytes can have been cut, and only one of the
+    shapes in `_CUT` is written whole: `DefaultDispatch` is every coroutine
+    worker, whatever its number, and stays as it is. A slice's name of
+    fifteen bytes in one of those shapes reads as a cut one: a slice is
+    named by its code, never after a pool's worker by a number."""
+    if len(raw.encode("utf-8")) != COMM_KEPT:
+        return folded
+    for pattern, to in _CUT:
+        whole, cut = pattern.subn(to, folded)
+        if cut:
+            return whole
+    return folded
+
 
 def runtime_name(name: str, keep: str | None = None,
                  names: frozenset[str] | set[str] = frozenset()) -> str:
@@ -85,15 +126,19 @@ def runtime_name(name: str, keep: str | None = None,
     unnamed thread, started once in each. Merged by the raw name, a 15/15
     wait read as fifteen 1/15 accidents (#504).
 
+    A thread's name the kernel cut is folded as the name whole would be:
+    `pool-12-thread-` is `pool-#-thread-#`, as `pool-3-thread-1` is (#1077).
+
     `keep` is the instrumentation prefix and `names` the project's own marker
     names, which are left as they are: their digits were written by someone
     to tell two things apart — see `across_builds`.
     """
     if name in names or (keep and name.startswith(keep)):
         return name
+    folded = name
     for pattern, to in _RUNTIME:
-        name = pattern.sub(to, name)
-    return name
+        folded = pattern.sub(to, folded)
+    return _whole(name, folded)
 
 
 def across_builds(name: str, keep: str | None = None) -> str:
@@ -120,8 +165,8 @@ def across_builds(name: str, keep: str | None = None) -> str:
     if keep and name.startswith(keep):
         return name
     # One pass: the digits pass after the hex one rewrote its `0x#` as `#x#`.
-    return NUMBER.sub(lambda m: "0x#" if m.group(0).startswith("0x") else "#",
-                      IDENTITY_HASH.sub("@#", name))
+    return _whole(name, NUMBER.sub(lambda m: "0x#" if m.group(0).startswith("0x") else "#",
+                                   IDENTITY_HASH.sub("@#", name)))
 
 
 # Where an installed APK lives: `/data/app/~~<random>==/<package>-<random>==/`
@@ -155,10 +200,10 @@ def slice_across_builds(name: str, keep: str | None = None,
     """
     if name in names or (keep and name.startswith(keep)):
         return name
-    name = _INSTALL.sub(lambda m: f"/data/app/{'~~#/' if m.group(1) else ''}{m.group(2)}-#/",
-                        name)
-    return _DIGITS.sub(lambda m: "0x#" if m.group(0).startswith("0x") else "#",
-                       IDENTITY_HASH.sub("@#", name))
+    folded = _INSTALL.sub(lambda m: f"/data/app/{'~~#/' if m.group(1) else ''}{m.group(2)}-#/",
+                          name)
+    return _whole(name, _DIGITS.sub(lambda m: "0x#" if m.group(0).startswith("0x") else "#",
+                                    IDENTITY_HASH.sub("@#", folded)))
 
 
 # --- a name the user wrote (#1012) ---------------------------------------------

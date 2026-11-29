@@ -116,9 +116,9 @@ def test_each_wait_goes_to_the_thread_of_the_app_that_ended_it(tmp_path: Path) -
     check("blocked in its work until SharedPreferences let it go",
           got[0] == ("SharedPreferenc", 1, 20.0, 20.0, "blocked in bindApplication"),
           got)
-    check("two digits fold to one #, and the slice it waited in is named, the first "
-          "by name of two it waited in as long",
-          got[1] == ("pool-#-thread-", 2, 18.0, 9.0, "blocked in bindRow"), got)
+    check("two digits fold to one #, the kernel's cut is named as the name whole (#1077), "
+          "and the slice it waited in is named, the first by name of two it waited in as long",
+          got[1] == ("pool-#-thread-#", 2, 18.0, 9.0, "blocked in bindRow"), got)
     check("and nothing for Room's 10 ms under the bar, or for the threads that only woke "
           "the idle looper, or for RenderThread, a binder thread, another process or nobody",
           len(got) == 2, got)
@@ -165,7 +165,7 @@ def test_what_other_detectors_explain_is_left_out_whatever_the_bar(tmp_path: Pat
     check("the app's own threads that let the main thread go, and no RenderThread, binder "
           "thread, other process, unknown waker or idle looper",
           sorted(r["location"] for r in rows)
-          == ["SharedPreferenc", "arch_disk_io_#", "pool-#-thread-"], rows)
+          == ["SharedPreferenc", "arch_disk_io_#", "pool-#-thread-#"], rows)
     check("and the lock's wait not in Room's row",
           next(r for r in rows if r["location"] == "arch_disk_io_#")["count"] == 1, rows)
 

@@ -450,6 +450,14 @@ So rows are paired in two passes: exact name first, then by name family, which
 collapses digits and hex the way `echolot names` does when it builds its
 inventory.
 
+A name the cut reached inside a number is named as the name whole before
+either pass. The binder thread of a process with a five-digit pid arrives as
+`HwBinder:12345_`, and the twelfth pool's worker as `pool-12-thread-`; both
+rows are `HwBinder:#_#` and `pool-#-thread-#`, as under a four-digit pid and
+the third pool. One build against itself, started on a day its pid was under
+10000 and on one it was over, read those rows as gone on one side and new on
+the other, and as moves that hold (#1077).
+
 A name carrying the config's `instrumentation.temp_prefix` keeps its digits:
 `AGENTTMP_fill_v4` and `AGENTTMP_fill_v6` are two markers somebody wrote to
 tell two things apart, not one marker renamed. Without the key, or without a

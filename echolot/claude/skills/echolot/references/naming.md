@@ -122,6 +122,15 @@ the fifteenth character arrives as **one** name, so every
 digits fall inside the cut stays several — `arch_disk_io_0` … `arch_disk_io_3`
 are four rows and one pool.
 
+A number before the cut moves it: a wider one leaves less of what follows.
+The binder thread `HwBinder:1234_1` of a four-digit pid is `HwBinder:12345_`
+under a five-digit one, and the twelfth pool's worker is `pool-12-thread-`,
+the hundred-and-first's `pool-101-thread`. The report folds such a name as
+the name whole, `HwBinder:#_#` and `pool-#-thread-#`, so the pid a run
+happened to get moves no row, and keeps the cut one in the row's `variants`.
+A mask still meets the name the trace holds: `pool-*-thread*`, not
+`pool-*-thread-*`.
+
 `Thread-N` has two origins. The JDK gives it to a `Thread(` created without a
 name; ART gives it to a native thread that C or C++ attaches to the VM with
 `AttachCurrentThread(&env, nullptr)`, over any name `pthread_setname_np` set.

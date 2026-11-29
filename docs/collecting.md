@@ -1461,6 +1461,19 @@ had under a folded one, up to twenty, are kept in the row's `variants` in
 `report.json`. Line numbers in a lock note, and the project's own markers,
 keep their digits.
 
+The kernel keeps fifteen characters of a thread's name, and a number in it is
+as wide as the runtime made it, so a wider one moves the cut. A process's
+binder thread is `HwBinder:1234_1` under a four-digit pid and
+`HwBinder:12345_` under a five-digit one; the twelfth pool's worker is
+`pool-12-thread-` where the third's is `pool-3-thread-1`. A name of fifteen
+characters that the cut left in the middle of such a number, or of the
+`-thread-` around it, is folded as the name whole: `HwBinder:#_#` and
+`pool-#-thread-#` (#1077). The same build started on two days, its pid under
+10000 on one and over it on the other, would otherwise read in `compare` as
+rows gone and rows new. The row's `variants` keep the name as the trace had
+it, cut. A name of any other length, or one the cut left on a word
+(`DefaultDispatch`, every coroutine worker), keeps its own fold.
+
 Two warnings come out of merging:
 
 - the runner prints the `am start -W` spread and flags it above 30% — the

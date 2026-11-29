@@ -2448,6 +2448,52 @@ def _(report):
     assert cmp["names"]["before"] == cmp["names"]["after"] == [], cmp["names"]
 
 
+def _cut_sides() -> dict[str, dict]:
+    """`fixture.cut_names` three times under a four-digit pid and the ninth
+    pool, and three times under a five-digit pid and the twelfth, each side
+    merged the way `analyze` merges a set."""
+    from . import report as report_mod
+    out = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for side, pid, pool in zip(("before", "after"), fixture.CUT_PIDS, fixture.CUT_POOLS, strict=True):
+            reports = []
+            for run in range(3):
+                path = Path(tmp) / f"{side}-{run}.perfetto-trace"
+                path.write_bytes(fixture.cut_names(pid, pool))
+                reports.append(_analyze(path, Config(FIXTURE_CONFIG)))
+            out[side] = report_mod.aggregate(reports)
+    return out
+
+
+@check("a thread's name the kernel cut is the same row as the name whole: "
+       "a five-digit pid moves nothing in compare")
+def _(report):
+    """The kernel keeps fifteen bytes of a thread's name. Under a four-digit
+    pid the process's binder thread is `HwBinder:9871_1`, under a five-digit
+    one `HwBinder:10234_`, and the twelfth pool's worker `pool-12-thread-`
+    where the ninth's was `pool-9-thread-1`. Folded as they were cut, one
+    build against itself on one phone, started on two days, read as rows
+    gone and rows new, and as moves that hold (#1077). Here both sides have
+    each thread's row under the name whole folds to, with the name the trace
+    had kept in `variants`; `compare` pairs them by name, steady, and no
+    name is on one side only."""
+    from . import compare as compare_mod
+    sides = _cut_sides()
+    whole = ["HwBinder:#_#", "pool-#-thread-#"]
+    for (side, merged), pid, pool in zip(sides.items(), fixture.CUT_PIDS, fixture.CUT_POOLS, strict=True):
+        kept = [fixture.cut_threads(pid, pool)[pid + k] for k in (1, 2)]
+        for det in ("runnable_starvation", "uninstrumented_cpu"):
+            found = sorted((r["location"], r["runs"], (r.get("variants") or {}).get("location", [None])[0])
+                           for r in rows(merged, det) if r["location"] != "main")
+            assert found == [(w, "3/3", k) for w, k in zip(whole, kept, strict=True)], (side, det, found)
+    cmp = compare_mod.build(sides["before"], sides["after"],
+                            before_path="a.json", after_path="b.json")
+    moved = [(r["detector"], r["location"], r["change"], r.get("holds"))
+             for r in cmp["rows"] if r["change"] != "steady" or r.get("holds")]
+    assert not moved, moved
+    assert cmp["names"]["before"] == cmp["names"]["after"] == [], cmp["names"]
+
+
 @check("compare judges a slice a temporary marker took all the self time of "
        "on its total, and a marker under every floor is a marker")
 def _(report):

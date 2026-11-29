@@ -2185,6 +2185,54 @@ def pool() -> bytes:
     return builder.serialize()
 
 
+# --- names the kernel cut --------------------------------------------------------
+#
+# `cut_names()` only, a scene of its own (#1077). The kernel keeps fifteen
+# bytes of a thread's name, and a number in it is as wide as the runtime made
+# it. One start of `com.example.app` from `AppStart` to the end of
+# `Screen.firstFrame`, and two workers that each wait 30 ms for a CPU and run
+# 150 ms with no slice: the process's HIDL binder thread, `HwBinder:<pid>_1`,
+# and the first worker of an `Executors` pool, `pool-<n>-thread-1`. Under a
+# four-digit pid and the ninth pool both names fit; under a five-digit pid and
+# the twelfth pool the kernel keeps `HwBinder:10234_` and `pool-12-thread-`.
+# The same build on the same phone gets either, by the day it was started on.
+CUT_PIDS = (9871, 10234)
+CUT_POOLS = (9, 12)
+
+
+def cut_threads(pid: int, pool: int) -> dict[int, str]:
+    """`cut_names`' threads under `pid`, each named as the kernel keeps it."""
+    return {pid: APP_NAME[-15:],
+            pid + 1: f"HwBinder:{pid}_1"[:15],
+            pid + 2: f"pool-{pool}-thread-1"[:15]}
+
+
+def cut_names(pid: int = CUT_PIDS[0], pool: int = CUT_POOLS[0]) -> bytes:
+    """The scene above, under `pid` and with the `pool`-th pool's worker."""
+    threads = cut_threads(pid, pool)
+    sched = [(0, pid, 0, 100, S), (0, pid, 130, 200, R), (0, pid, 225, 400, S)]
+    for cpu, tid in enumerate(sorted(threads)[1:], start=1):
+        sched += [(cpu, tid, 10, 50, S), (cpu, tid, 70, 150, R), (cpu, tid, 180, 210, S)]
+
+    builder = TraceProtoBuilder()
+    config(builder, frames=False)
+    process_tree(builder, [(pid, APP_NAME, threads)])
+    seq = iter(range(10**6))
+    by_cpu: dict[int, list] = {}
+    for cpu, tid, start, end, end_state in sched:
+        idle = f"swapper/{cpu}"
+        by_cpu.setdefault(cpu, []).extend([
+            (ms(start), next(seq), "sched", idle, 0, R, threads[tid], tid),
+            (ms(end), next(seq), "sched", threads[tid], tid, end_state, idle, 0),
+        ])
+    tree = [("AppStart", 0, 400, [("Screen.firstFrame", 390, 5, [])])]
+    for ts, order, kind, name in _flatten(tree, [], seq):
+        buf = f"B|{pid}|{name}\n" if kind == "B" else f"E|{pid}\n"
+        by_cpu[0].append((ts, order, "print", pid, buf))
+    ftrace(builder, by_cpu)
+    return builder.serialize()
+
+
 # --- names with brackets ---------------------------------------------------------
 #
 # `bracketed()` only, a scene of its own (#1012). A renderer that names its
