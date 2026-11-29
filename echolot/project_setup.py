@@ -310,8 +310,10 @@ def init_writes(project: Path) -> list[dict[str, Any]]:
             if not dst.exists():
                 agent.append((f".claude/{rel}", ""))
             elif rel in layer.MERGED and layer.merge(src, dst)[0] not in ("current", "unreadable"):
-                # The project's own file: echolot adds its permission and keeps the rest.
-                agent.append((f".claude/{rel}", "yours already: one permission is added to it"))
+                # The project's own file: echolot adds its permission and its
+                # hooks (#1064) and keeps the rest.
+                agent.append((f".claude/{rel}",
+                              "yours already: a permission and two hooks are added to it"))
         agent.append((f".claude/{layer.LAYER_MANIFEST}", ""))
     for host in chosen:
         if host.key == "claude" or not host.path:

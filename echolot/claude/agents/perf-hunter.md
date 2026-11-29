@@ -125,6 +125,13 @@ analysed outside `.echolot/traces`: a macrobenchmark's output directory is
 cleaned by gradle on the next run, and a rename inside it goes with the
 cleaning.
 
+**A refusal that starts `echolot hook:` is this protocol, not a fault.** In
+Claude Code, `echolot hook` refuses an edit outside `instrumentation.allowed`
+or under `build/` and `generated/`, `report.json` read with cat, jq or python,
+and a trace opened directly, and it sends you back once when you stop with a
+verdict `echolot hunt --verdict` refuses or markers left in the sources. Do
+not go round it: take the step its reason names.
+
 ## When the hunt started from an ANR report
 
 The prompt names a report file instead of, or alongside, a regression. Then

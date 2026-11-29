@@ -27,7 +27,7 @@ import pytest
 import yaml
 
 import echolot
-from echolot import hosts, layer, state
+from echolot import hook, hosts, layer, state
 from echolot.main import main
 from tests.support import check
 
@@ -54,8 +54,29 @@ def test_the_plugin_is_the_four_skills_a_manifest_and_a_readme():
     found = sorted(p.parent.name for p in (PLUGIN / "skills").glob("*/SKILL.md"))
     check("the plugin carries the four entry points", found == sorted(SKILLS), found)
     extra = [p.name for p in PLUGIN.iterdir()
-             if p.name not in (".claude-plugin", ".cursor-plugin", "skills", "README.md")]
+             if p.name not in (".claude-plugin", ".cursor-plugin", "skills", "README.md",
+                               "hooks")]
     check("no commands/ or agents/ beside the skills: Codex drops them", not extra, extra)
+
+
+def test_the_hooks_are_claude_codes_alone_and_the_ones_init_writes():
+    """The plugin wires `echolot hook` for Claude Code (#1064), from a file
+    only Claude Code's manifest names. `hooks/hooks.json` is the name Cursor
+    and Codex look for by themselves, each in a format of its own; the hooks
+    are Claude Code's format and Claude Code's events."""
+    files = sorted(p.name for p in (PLUGIN / "hooks").iterdir())
+    check("one hooks file, under a name no host reads by itself",
+          files == ["claude-code.json"], files)
+    manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text("utf-8"))
+    check("Claude Code's manifest names it", manifest.get("hooks") == "./hooks/claude-code.json",
+          manifest.get("hooks"))
+    cursor = json.loads((PLUGIN / ".cursor-plugin" / "plugin.json").read_text("utf-8"))
+    check("Cursor's does not", "hooks" not in cursor, cursor)
+    wired = json.loads((PLUGIN / "hooks" / "claude-code.json").read_text("utf-8"))
+    check("the plugin wires what init writes into settings.json",
+          wired == {"hooks": hook.wiring()}, wired)
+    settings = json.loads((layer.CLAUDE_DIR / "settings.json").read_text("utf-8"))
+    check("and init writes the same", settings.get("hooks") == hook.wiring(), settings)
 
 
 def test_the_readme_says_what_the_plugin_runs_writes_fetches_and_sends():

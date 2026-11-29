@@ -13,5 +13,6 @@
   "repository": "https://github.com/grishan0v/echolot",
   "license": "MIT",
   "keywords": ["android", "performance", "perfetto", "tracing", "profiling",
-               "android-performance", "jank", "anr", "app-startup", "jetpack-compose"]
+               "android-performance", "jank", "anr", "app-startup", "jetpack-compose"],
+  "hooks": "./hooks/claude-code.json"
 }

@@ -5397,7 +5397,7 @@ def cmd_reflect(args) -> int:
 ORDER = ("status", "ui", "init", "uninit", "plugin", "hunt", "doctor", "collect", "analyze",
          "compare",
          "guide", "report", "scan", "anr", "probe", "names", "domains", "mark",
-         "calibrate", "explain", "reflect")
+         "calibrate", "explain", "reflect", "hook")
 
 GROUP_TITLES = {
     "yours": ("Yours", None),
@@ -6098,6 +6098,26 @@ def build_parser() -> argparse.ArgumentParser:
                          "else; without it, .echolot/reflect in --project")
     rf.set_defaults(func=cmd_reflect)
 
+    # Claude Code runs it, wired by `init` and by the plugin; nobody types it.
+    # `main` hands it the call before this parser is built (`_hook_call`):
+    # what is registered here is its line in the list and its `--help`.
+    hk = add("hook", "agent", "<event>",
+             "a Claude Code hook: perf-hunter's steps against the protocol, refused",
+             description="Reads a Claude Code hook event on stdin and answers in Claude "
+                         "Code's hook format. It acts only inside perf-hunter, or a "
+                         "subagent that started on `echolot guide loop`: PreToolUse "
+                         "denies an Edit or Write outside instrumentation.allowed or "
+                         "under build/ or generated/, and a Bash line that reads "
+                         "report.json by hand or opens a trace; SubagentStop sends the "
+                         "hunter back once when `echolot hunt --verdict` would refuse its "
+                         "verdict or markers are left in the sources. Each refusal is a "
+                         "line of .echolot/log/hooks.jsonl, which `reflect` reads. "
+                         "Anything it cannot read lets the step through, and it exits 0 "
+                         "every time.")
+    hk.add_argument("event", choices=("PreToolUse", "SubagentStop"),
+                    help="the hook event, as Claude Code names it")
+    hk.set_defaults(func=cmd_hook)
+
     web = add("ui", "yours", "", "a page in the browser: is the setup ready, check the app, the reports",
               description="Starts a small server on 127.0.0.1, opens the browser on it and "
                           "runs until Ctrl-C. The page shows whether this computer, the "
@@ -6259,7 +6279,32 @@ def _folder_there(project: project_mod.Project) -> Path | None:
     return project.folder if project.folder.is_dir() else None
 
 
+def _hook_call(argv) -> list[str] | None:
+    """The arguments of `echolot hook`, when that is the call and no help is asked.
+
+    It goes round everything else `main` does. A hook runs on every tool call
+    of every session in the project, so it is no run of the tool to log; and
+    argparse refuses a word it does not know with exit 2, which Claude Code
+    reads as a refusal of the call the hook was asked about (`hook.py`).
+    """
+    words = list(sys.argv[1:] if argv is None else argv)
+    if words[:1] != ["hook"] or {"-h", "--help"} & set(words):
+        return None
+    return words[1:]
+
+
+def cmd_hook(args) -> int:
+    """`echolot hook <event>`, should it come through the parser after all."""
+    from . import hook
+    recorder.skip()
+    return hook.main([args.event])
+
+
 def main(argv=None) -> int:
+    hooked = _hook_call(argv)
+    if hooked is not None:
+        from . import hook
+        return hook.main(hooked)
     # First: argparse prints too — a usage line, `--help` — and the first
     # character a stream cannot carry is a traceback wherever it comes.
     _streams_that_carry_the_output()

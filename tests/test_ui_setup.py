@@ -290,11 +290,11 @@ def test_a_file_of_the_projects_is_added_to_and_never_replaced(project):
     notes = {li.one("code").text: li.text for li in fold.all("li") if li.parent.attrs.get("class") == "files"}
     check("the page says which files are the project's own and what is added to them",
           notes[".gitignore"] == ".gitignore yours already: two lines are added to it"
-          and notes[".claude/settings.json"] == ".claude/settings.json yours already: one permission is added to it"
+          and notes[".claude/settings.json"] == ".claude/settings.json yours already: a permission and two hooks are added to it"
           and "AGENTS.md" not in notes, notes)
     check("taken", set_up(site).status == 303)
     check("what was in them is still there", (root / ".gitignore").read_text(encoding="utf-8").startswith("build/\n")
-          and json.loads((root / ".claude" / "settings.json").read_text(encoding="utf-8"))["hooks"] == {"ours": 1}
+          and json.loads((root / ".claude" / "settings.json").read_text(encoding="utf-8"))["hooks"]["ours"] == 1
           and (root / "AGENTS.md").read_text(encoding="utf-8") == "# Ours\n")
 
 

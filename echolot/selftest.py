@@ -10303,7 +10303,9 @@ def _(report):
 
         init()
         after = _json.loads(settings.read_text(encoding="utf-8"))
-        assert after["hooks"] == theirs["hooks"], after
+        # Their hook stays as it was, and echolot's go in beside it (#1064).
+        from .hook import wiring
+        assert after["hooks"] == {**theirs["hooks"], **wiring()}, after
         assert after["enabledPlugins"] == theirs["enabledPlugins"], after
         assert after["permissions"]["allow"] == ["Bash(git status)",
                                                  "Bash(echolot:*)"], after
@@ -10352,6 +10354,430 @@ def _(report):
         routed = next_kind(project_state(project))
         assert routed == "fix-settings", \
             f"an unreadable settings.json routes to {routed!r}"
+
+
+def _hook_answer(event):
+    """What `echolot hook` prints for one event: the parsed JSON, or None."""
+    import contextlib
+    import io
+    import json as _json
+    import sys as _sys
+    from .hook import main as hook_main
+    out = io.StringIO()
+    stdin = _sys.stdin
+    try:
+        _sys.stdin = io.StringIO(event if isinstance(event, str) else _json.dumps(event))
+        with contextlib.redirect_stdout(out):
+            code = hook_main([event["hook_event_name"]] if isinstance(event, dict) else [])
+    finally:
+        _sys.stdin = stdin
+    assert code == 0, f"echolot hook exited {code}"
+    text = out.getvalue().strip()
+    return _json.loads(text) if text else None
+
+
+def _denied(answer):
+    """The reason a PreToolUse answer denies with, None when it lets the call through."""
+    if answer is None:
+        return None
+    out = answer.get("hookSpecificOutput") or {}
+    assert out.get("hookEventName") == "PreToolUse", answer
+    return out.get("permissionDecisionReason") if out.get("permissionDecision") == "deny" \
+        else None
+
+
+@check("hook: perf-hunter's edit outside instrumentation.allowed, or under build/, is "
+       "refused with the allowed folders named; inside them, and for anyone else, it goes through")
+def _(report):
+    """`reflect` warned about edits outside `allowed` after the session, when
+    the round they cost was spent (#1064). The hook refuses them as they are
+    made, with the folders the hunter may write into in the reason it reads
+    instead of the edit's result. Under `build/` and `generated/` is refused
+    even inside `allowed`: the build writes those files over, and a marker
+    there never reaches a trace. The same predicate as `reflect`'s and
+    `mark`'s decides, so the three cannot disagree about a path.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        root = fixture.hook_project(Path(tmp))
+        allowed = fixture.HOOK_ALLOWED
+        inside = f"{allowed}/java/com/example/app/StoreRepository.kt"
+        outside = str(root / "lib/src/main/java/Cache.kt")
+        made = f"{allowed}/build/generated/Binding.kt"
+
+        why = _denied(_hook_answer(fixture.hook_call(root, "Edit", file_path=outside)))
+        assert why and why.startswith("echolot hook:"), why
+        assert "lib/src/main/java/Cache.kt" in why and f"`{allowed}`" in why, why
+        why = _denied(_hook_answer(fixture.hook_call(
+            root, "Write", agent_type=f"echolot:{fixture.HOOK_HUNTER}", file_path=made)))
+        assert why and "`build/`" in why and f"`{allowed}`" in why, \
+            f"a plugin's perf-hunter writing under build/ went through: {why}"
+
+        for path in (inside, str(root / inside), ".echolot/verdict.json", "notes/plan.md"):
+            assert _denied(_hook_answer(fixture.hook_call(root, "Edit", file_path=path))) \
+                is None, f"perf-hunter's edit of {path} was refused"
+        for who in ("Explore", "general-purpose", None):
+            assert _hook_answer(fixture.hook_call(root, "Edit", agent_type=who,
+                                                  file_path=outside)) is None, \
+                f"an edit by {who or 'the main conversation'} was held to the hunt's rules"
+
+
+@check("hook: report.json read with cat, jq or python, or a trace opened, is refused "
+       "with the echolot command that answers the same; echolot's own calls go through")
+def _(report):
+    """perf-hunter.md says never to cat report.json or cut it up with jq or
+    python, and never to open the trace; transcripts show both done anyway.
+    The reason names the view that prints what the one-liner went for —
+    `.window` is `echolot report --window --json` — so the round goes on
+    through echolot instead of around it. A command that names report.json
+    to echolot, or text in a heredoc written to a file, is no read.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        root = fixture.hook_project(Path(tmp))
+
+        def why(command, who=fixture.HOOK_HUNTER):
+            return _denied(_hook_answer(fixture.hook_call(root, "Bash", agent_type=who,
+                                                          command=command)))
+
+        jq = why("jq '.window.duration_ms' .echolot/out/report.json")
+        assert jq and "never with jq" in jq and "`echolot report --window --json`" in jq, jq
+        filed = why("python3 - <<'PY'\nimport json\n"
+                    "print(json.load(open('.echolot/hunts/2/reports/003.json'))['markers'])\nPY")
+        assert filed and "`echolot report .echolot/hunts/2/reports/003.json --markers" in filed, \
+            filed
+        assert "echolot report" in (why("cat .echolot/out/report.json | head -50") or ""), \
+            "cat on report.json went through"
+        tp = why("trace_processor_shell -q q.sql .echolot/traces/cold-1.perfetto-trace")
+        assert tp and "does not open the trace" in tp and "`echolot names <trace>`" in tp, tp
+        assert why("python3 -c 'from perfetto.trace_processor import TraceProcessor'"), \
+            "python opening a trace went through"
+        assert why("strings .echolot/traces/cold-1.perfetto-trace | grep AGENTTMP_"), \
+            "a trace's bytes read went through"
+
+        for fine in ("echolot report --markers",
+                     "echolot compare .echolot/hunts/2/reports/001.json "
+                     ".echolot/out/report.json",
+                     "ls -la .echolot/out/report.json",
+                     "cat > notes.md <<'EOF'\njq . report.json\nEOF",
+                     "trace_processor_shell --version",
+                     "./gradlew :app:installRelease"):
+            assert why(fine) is None, f"perf-hunter's `{fine}` was refused"
+        assert why("cat .echolot/out/report.json", who="Explore") is None, \
+            "another agent's read of the report was refused"
+
+
+@check("hook: the hunter's stop is sent back once over a verdict the check refuses or "
+       "markers left in the sources; the second stop goes through")
+def _(report):
+    """A SubagentStop hook can keep a subagent working with a reason it reads
+    as its next instruction. The hunter is sent back when, with an
+    investigation open, it wrote no verdict since it opened, when
+    `echolot hunt --verdict` would refuse the one it wrote — the same check,
+    the same problems — or when markers are still in the sources and the
+    verdict does not say it left them. `stop_hook_active` is the second stop
+    after a refusal, and it always goes through: a hunt cannot loop on it.
+    """
+    import contextlib
+    import io
+    import json as _json
+    from . import hunt as hunt_mod
+    with tempfile.TemporaryDirectory() as tmp:
+        root = fixture.hook_project(Path(tmp))
+
+        def stop(**fields):
+            answer = _hook_answer(fixture.hook_event(root, "SubagentStop", **fields))
+            if answer is None:
+                return None
+            assert answer.get("decision") == "block", answer
+            return answer["reason"]
+
+        assert stop() is None, "a stop with no investigation open was sent back"
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            hunt_mod.open_new(root, "the launch got slower", "unknown")
+        missing = stop()
+        assert missing and "`.echolot/verdict.json` is not there" in missing, missing
+        verdict = root / ".echolot" / "verdict.json"
+        verdict.write_text(_json.dumps({"summary": "StoreRepository.fill", "causes": [
+            {"title": "fill", "where": ["StoreRepository.kt:2"],
+             "evidence": [{"report": 4, "location": "AGENTTMP_fill"}]}]}), encoding="utf-8")
+        refused = stop()
+        assert refused and "would refuse the verdict" in refused and "report 4" in refused, \
+            refused
+        assert stop(stop_hook_active=True) is None, "the second stop was sent back again"
+
+        verdict.write_text(_json.dumps({"summary": "nothing measured stands out",
+                                        "causes": [], "cleanup": "removed"}),
+                           encoding="utf-8")
+        assert stop() is None, "an accepted verdict over clean sources was sent back"
+        src = root / fixture.HOOK_ALLOWED / "java/com/example/app/StoreRepository.kt"
+        src.write_text('class StoreRepository {\n    fun fill() {\n'
+                       '        android.os.Trace.beginSection("AGENTTMP_fill") // echolot:mark\n'
+                       '    }\n}\n', encoding="utf-8")
+        left = stop()
+        assert left and "AGENTTMP_ marker(s) still in" in left and "`cleanup: removed`" in left \
+            and "echolot mark --remove" in left, left
+        verdict.write_text(_json.dumps({"summary": "nothing measured stands out",
+                                        "causes": [], "cleanup": "left"}), encoding="utf-8")
+        assert stop() is None, "markers the verdict says were left were sent back"
+        assert stop(agent_type="Explore", agent_id="other") is None, \
+            "another subagent's stop was held to the hunt"
+
+        log = (root / ".echolot/log/hooks.jsonl").read_text(encoding="utf-8").splitlines()
+        rules = [_json.loads(line)["rule"] for line in log]
+        assert rules == ["verdict", "verdict", "cleanup_balance"], rules
+
+
+@check("hook: a subagent that runs `echolot guide loop` is held to the loop's rules until "
+       "its stop goes through, by its session and its id")
+def _(report):
+    """The plugin carries no agents (Codex drops them), so its hunt hands the
+    loop to a subagent with no name of its own, whose brief starts it on
+    `echolot guide loop`. A hook keyed on the agent's type alone did nothing
+    there. The hook notes that subagent in a file of its own under
+    `.echolot/hook/`, named by the session and the agent — an agent id from
+    another session is another subagent — and takes the file away when the
+    subagent's stop goes through. No file, or one it cannot read, is no
+    hunter: the call goes through.
+    """
+    from .hook import STATE
+    with tempfile.TemporaryDirectory() as tmp:
+        root = fixture.hook_project(Path(tmp))
+        read = "cat .echolot/out/report.json"
+        plain = fixture.hook_call(root, "Bash", agent_type="general-purpose", command=read)
+        assert _hook_answer(plain) is None, "a subagent not on the loop was refused"
+        guide = fixture.hook_call(root, "Bash", agent_type="general-purpose",
+                                  command="echolot guide loop")
+        assert _hook_answer(guide) is None, "`echolot guide loop` itself was refused"
+        noted = root / STATE / f"{fixture.HOOK_SESSION}.{fixture.HOOK_AGENT}"
+        assert noted.is_file(), sorted(p.name for p in (root / STATE).iterdir())
+        assert _denied(_hook_answer(plain)), "the subagent on the loop read report.json by hand"
+        for other in (dict(plain, agent_id="b52e"), dict(plain, session_id="another")):
+            assert _hook_answer(other) is None, f"{other['session_id']}/{other['agent_id']} " \
+                                                f"was taken for the hunter"
+        main_thread = fixture.hook_call(root, "Bash", agent_type=None, command=read)
+        assert _hook_answer(main_thread) is None, "the main conversation was held to the loop"
+
+        stop = fixture.hook_event(root, "SubagentStop", agent_type="general-purpose")
+        assert _hook_answer(stop) is None, "a stop with no investigation open was sent back"
+        assert not noted.exists(), "the subagent's stop went through and it stayed on the loop"
+        assert _hook_answer(plain) is None, "a subagent that stopped was still held"
+        noted.mkdir(parents=True)          # in the file's place, nothing to read
+        assert _hook_answer(plain) is None, "a state the hook cannot read held the subagent"
+
+
+@check("hook: the wired line leaves before Python for the main conversation, a project with "
+       "no echolot.yml and a subagent no hunt holds, and hands a hunter's call to echolot")
+def _(report):
+    """The hook runs on every Edit, Write and Bash call of every session in
+    the project, and with the plugin, of every project. A few words of sh
+    read the event first and leave without starting Python — some 5 ms
+    against some 110 — unless the call is a subagent's that may be the
+    hunter's. They may let through more than the hunter's calls, never
+    fewer: echolot decides those, and its answer is what Claude Code reads.
+    """
+    import json as _json
+    import shutil
+    import subprocess
+    from .hook import COMMAND, STATE
+    if shutil.which("sh") is None:
+        raise Skipped("no sh here: Claude Code runs the wired line in sh or Git Bash")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = fixture.hook_project(Path(tmp) / "app")
+        bare = Path(tmp) / "elsewhere"
+        bare.mkdir()
+        bin_dir = Path(tmp) / "bin"
+        bin_dir.mkdir()
+        seen = Path(tmp) / "seen"
+        stub = bin_dir / "echolot"
+        stub.write_text(f"#!/bin/sh\ncat > '{seen}'\nexit 2\n", encoding="utf-8")
+        stub.chmod(0o755)
+
+        def reaches(where, event, project_dir=None):
+            seen.unlink(missing_ok=True)
+            env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
+            env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
+            if project_dir:
+                env["CLAUDE_PROJECT_DIR"] = str(project_dir)
+            run = subprocess.run(["sh", "-c", COMMAND.format(event=event["hook_event_name"])],
+                                 input=_json.dumps(event), capture_output=True, text=True,
+                                 cwd=where, env=env, timeout=30)
+            assert run.returncode == 0, ("the line did not exit 0", run.returncode, run.stderr)
+            if not seen.exists():
+                return False
+            assert _json.loads(seen.read_text(encoding="utf-8")) == event, \
+                "echolot was handed something other than the event"
+            return True
+
+        call = fixture.hook_call(root, "Bash", command="cat .echolot/out/report.json")
+        assert reaches(root, call), "perf-hunter's call never reached echolot"
+        assert reaches(root, dict(call, agent_type="echolot:perf-hunter"))
+        assert reaches(root / fixture.HOOK_ALLOWED, call, project_dir=root), \
+            "from a folder inside the project, the session's own folder was not read"
+        assert reaches(root, fixture.hook_event(root, "SubagentStop"))
+        assert reaches(root, fixture.hook_call(root, "Bash", agent_type="general-purpose",
+                                               command="echolot guide loop"))
+        assert not reaches(root, fixture.hook_call(root, "Bash", agent_type=None,
+                                                   command="cat .echolot/out/report.json")), \
+            "the main conversation's call started echolot"
+        assert not reaches(bare, call), "a project with no echolot.yml started echolot"
+        nobody = fixture.hook_call(root, "Edit", agent_type="general-purpose",
+                                   file_path="lib/src/main/java/Cache.kt")
+        assert not reaches(root, nobody), "a subagent no hunt holds started echolot"
+        (root / STATE).mkdir(parents=True)
+        (root / STATE / f"{fixture.HOOK_SESSION}.b52e").write_text("", encoding="utf-8")
+        assert reaches(root, nobody), "with a subagent on the loop, its calls never reached echolot"
+
+
+@check("hook: input it cannot read, a project with no config and an unknown event let the "
+       "step through, and the command never exits 2")
+def _(report):
+    """The hook runs on every Edit, Write and Bash call of every session in the
+    project, and a broken one must not stop anything. It exits 0 and prints
+    nothing on whatever it cannot read. Exit 2 from a PreToolUse hook is a
+    refusal of the call, and argparse exits 2 on a word it does not know — so
+    `main` hands `hook` its arguments before the parser is built, and the
+    command `init` and the plugin wire ends in `; exit 0`, for an echolot
+    from before this command.
+    """
+    import contextlib
+    import io
+    import sys as _sys
+    from .hook import COMMAND, EVENTS, TIMEOUT, wiring
+    from .main import main as cli
+    with tempfile.TemporaryDirectory() as tmp:
+        bare = Path(tmp)
+        for event in ("not json", "[]", "", '{"hook_event_name": "Elsewhere"}',
+                      fixture.hook_call(bare, "Edit", file_path=str(bare / "lib/A.kt"))):
+            assert _hook_answer(event) is None, f"{event!r} was answered"
+        stdin = _sys.stdin
+        try:
+            _sys.stdin = io.StringIO("{")
+            with contextlib.redirect_stdout(io.StringIO()) as out, \
+                    contextlib.redirect_stderr(io.StringIO()):
+                code = cli(["hook", "NoSuchEvent", "--and", "more"])
+        finally:
+            _sys.stdin = stdin
+        assert code == 0 and out.getvalue() == "", (code, out.getvalue())
+    wired = wiring()
+    assert set(wired) == set(EVENTS), wired
+    for event, groups in wired.items():
+        for group in groups:
+            for handler in group["hooks"]:
+                assert handler["command"] == COMMAND.format(event=event), handler
+                assert handler["command"].endswith("; exit 0"), handler
+                assert handler["timeout"] == TIMEOUT[event], handler
+    # PowerShell, which runs hooks on Windows without Git Bash, cannot read
+    # the sh of the line; there a PreToolUse hook that fails blocks the call
+    # unless it says otherwise.
+    assert all(h.get("onFailure") == "continue" for g in wired["PreToolUse"] for h in g["hooks"])
+
+
+@check(".claude/ layer: init wires echolot hook into settings.json beside the permission, "
+       "a layer from before reads stale, and uninit takes the hooks out")
+def _(report):
+    """Claude Code ignores `hooks` in the frontmatter of an agent a plugin
+    ships, so the hooks live in `.claude/settings.json` — merged in, the
+    project's own hooks kept — and in the plugin's hooks file. A layer
+    installed before them has the permission alone: the audit reads it as
+    stale, so `next` asks for the `init` that puts them in.
+    """
+    import argparse
+    import contextlib
+    import io
+    import json as _json
+    from . import uninit as uninit_mod
+    from .hook import wiring
+    from .layer import CLAUDE_DIR, audit
+    from .main import cmd_init
+
+    template = _json.loads((CLAUDE_DIR / "settings.json").read_text(encoding="utf-8"))
+    assert template["hooks"] == wiring(), template
+    with tempfile.TemporaryDirectory() as tmp:
+        project = Path(tmp)
+        with contextlib.redirect_stdout(io.StringIO()):
+            cmd_init(argparse.Namespace(into=str(project), force=False, no_doctor=True))
+        settings = project / ".claude" / "settings.json"
+        written = _json.loads(settings.read_text(encoding="utf-8"))
+        assert written["hooks"] == wiring(), written
+        before = {"permissions": {"allow": ["Bash(echolot:*)"]}}
+        settings.write_text(_json.dumps(before, indent=2), encoding="utf-8")
+        state = {r["file"]: r["state"] for r in audit(project)["rows"]}
+        assert state["settings.json"] == "stale", state
+        assert uninit_mod.unfold(template, written) is uninit_mod._GONE, \
+            "taking echolot's part out of its own settings left something behind"
+        theirs = {**written, "hooks": {**written["hooks"], "SessionStart": [
+            {"hooks": [{"type": "command", "command": "wiki.sh"}]}]}}
+        assert uninit_mod.unfold(template, theirs) == {"hooks": {"SessionStart": [
+            {"hooks": [{"type": "command", "command": "wiki.sh"}]}]}}, \
+            uninit_mod.unfold(template, theirs)
+
+
+@check("reflect: a step the hook refused is marked so, a signal whose every row was refused "
+       "is no warning, and hook_refused lists every refusal")
+def _(report):
+    """The transcript still holds a call the hook refused — the agent tried
+    it — and the call did not run. Read as before, `reflect` warned about a
+    trace opened that was never opened. Each refusal is a line of the hook's
+    log with the call's id; the row of that call says `refused`, a signal
+    with nothing but refused rows is `info`, and `hook_refused` lists them
+    all, the stops that have no call among them.
+    """
+    import json as _json
+    from .hook import RULES
+    from .recorder import HOOK_LOG
+    from .reflect import facts as facts_mod
+    from .reflect import signals as sig_mod
+    from .reflect.model import Call, Session, SubAgent
+
+    assert set(sig_mod._HOOK_RULES) == set(RULES), \
+        "reflect does not name every rule the hook refuses by"
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = fixture.hook_project(Path(tmp))
+        ts = "2026-11-29T10:00:00.000Z"
+        s = Session(id=fixture.HOOK_SESSION, agent="claude-code", cwd=str(root))
+        s.subagents = [SubAgent(id=fixture.HOOK_AGENT, type=fixture.HOOK_HUNTER)]
+        tried = Call(id="toolu_01HOOK0001", ts=ts, tool="Bash", input={},
+                     agent=fixture.HOOK_AGENT,
+                     command="trace_processor_shell .echolot/traces/cold-1.perfetto-trace")
+        ran = Call(id="toolu_01HOOK0002", ts=ts, tool="Bash", input={}, agent=fixture.HOOK_AGENT,
+                   command="strings .echolot/traces/cold-1.perfetto-trace")
+        log = root / HOOK_LOG
+        log.parent.mkdir(parents=True)
+        lines = [{"ts": "2026-11-29T10:00:01+00:00", "event": "PreToolUse",
+                  "rule": "trace_opened_directly", "session": fixture.HOOK_SESSION,
+                  "agent_type": fixture.HOOK_HUNTER, "tool_use_id": tried.id,
+                  "what": tried.command},
+                 {"ts": "2026-11-29T10:05:00+00:00", "event": "SubagentStop",
+                  "rule": "verdict", "session": fixture.HOOK_SESSION,
+                  "agent_type": fixture.HOOK_HUNTER, "what": ".echolot/verdict.json"},
+                 {"ts": "2026-11-29T10:06:00+00:00", "event": "PreToolUse",
+                  "rule": "report_sliced_by_hand", "session": "another-session",
+                  "tool_use_id": "toolu_elsewhere", "what": "cat report.json"}]
+        # The plugin's hook and the layer's both logged the first: one step.
+        log.write_text("\n".join(_json.dumps(x) for x in [lines[0], *lines]) + "\n",
+                       encoding="utf-8")
+
+        s.calls = [tried]
+        f = facts_mod.gather(s, None, [], root)
+        assert [r["rule"] for r in f.refused] == ["trace_opened_directly", "verdict"], f.refused
+        sig = sig_mod.trace_opened_directly(s, f, None)
+        assert sig.severity == "info" and sig.rows[0].get("refused") == "by echolot hook", sig
+        assert all("id" not in r for r in sig.rows), sig.rows
+
+        s.calls = [tried, ran]
+        f = facts_mod.gather(s, None, [], root)
+        sig = sig_mod.trace_opened_directly(s, f, None)
+        assert sig.severity == "warn", "a trace read the hook let through was no warning"
+        assert [r.get("refused") for r in sig.rows] == ["by echolot hook", None], sig.rows
+        assert "1 of the 2" in sig.why, sig.why
+
+        listed = sig_mod.hook_refused(s, f, None)
+        assert listed and listed.severity == "info" and len(listed.rows) == 2, listed
+        assert [r["refused"] for r in listed.rows] == [
+            "the trace opened directly", "a verdict the check refuses, or none"], listed.rows
+        s.id, s.subagents = "nobody", []
+        s.calls = []
+        assert sig_mod.hook_refused(s, facts_mod.gather(s, None, [], root), None) is None
 
 
 @check("status: the next step follows the project's state, first visit to return")

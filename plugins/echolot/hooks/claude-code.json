@@ -1,0 +1,28 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "d=.; [ -f echolot.yml ] || d=\"${CLAUDE_PROJECT_DIR:-.}\"; [ -f \"$d/echolot.yml\" ] || exit 0; e=$(cat); case $e in *'\"agent_id\"'*) ;; *) exit 0;; esac; case $e in *perf-hunter*|*guide*) ;; *) set -- \"$d\"/.echolot/hook/*; [ -e \"$1\" ] || exit 0;; esac; printf '%s' \"$e\" | echolot hook PreToolUse; exit 0",
+            "timeout": 10,
+            "onFailure": "continue"
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "d=.; [ -f echolot.yml ] || d=\"${CLAUDE_PROJECT_DIR:-.}\"; [ -f \"$d/echolot.yml\" ] || exit 0; e=$(cat); case $e in *'\"agent_id\"'*) ;; *) exit 0;; esac; case $e in *perf-hunter*|*guide*) ;; *) set -- \"$d\"/.echolot/hook/*; [ -e \"$1\" ] || exit 0;; esac; printf '%s' \"$e\" | echolot hook SubagentStop; exit 0",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}

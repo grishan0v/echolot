@@ -18,7 +18,8 @@ Installs into the project the knowledge of how to use the tool:
 ├── commands/echolot-setup.md /echolot-setup — build the config (reached from /echolot)
 ├── commands/echolot-hunt.md  /echolot-hunt — find the cause (reached from /echolot)
 ├── commands/echolot-reflect.md /echolot-reflect — how the session went, what to change in the tool
-├── settings.json             permission to call echolot without asking
+├── settings.json             permission to call echolot without asking, and the hooks
+│                             that hold perf-hunter to its protocol
 └── echolot-layer.json        what init installed, file by file — for doctor
 ```
 
@@ -85,8 +86,9 @@ there.
 
 One file in that list is not echolot's copy. `settings.json` is Claude Code's
 own configuration — the project keeps its hooks and its enabled plugins there
-— and the template contributes a single permission to it. So it is **merged,
-never overwritten**, `--all` included: the permission goes in, everything
+— and the template contributes a permission and two hooks to it
+([below](#refused-while-it-runs-echolot-hook)). So it is **merged, never
+overwritten**, `--all` included: the permission and the hooks go in, everything
 else in the file stays, and lists gain what they are missing instead of being
 replaced. A `settings.json` that does not parse as JSON is reported and left
 untouched, with the line to add printed for a human — a file that could not be
@@ -260,8 +262,9 @@ backwards, with `init`'s rules. It takes out:
   The manifest's hashes are what let a layer a newer echolot wrote go cleanly:
   `init` refuses that layer so as not to roll it back, but taking out what the
   newer release wrote, as it wrote it, rolls nothing back.
-- **The permission** in `.claude/settings.json` and
-  `.claude/settings.local.json`: `Bash(echolot:*)` and nothing else. An
+- **The permission and the hooks** in `.claude/settings.json` and
+  `.claude/settings.local.json`: `Bash(echolot:*)`, the two `echolot hook`
+  entries, and nothing else. An
   `allow` list or a `permissions` key that taking it out leaves empty goes
   too; one that was empty before stays. The file goes when nothing else was in
   it. When the last commit holds the same settings, its bytes go back, so the
@@ -892,6 +895,72 @@ into `generated` or `build`; prefix every temporary slice with `AGENTTMP_`;
 clean up on success and on running out of rounds alike. The prefix is what
 makes cleanup deterministic — `grep` and delete, rather than "remember what you
 added".
+
+### Refused while it runs: `echolot hook`
+
+The rules above are written in `perf-hunter.md`, and transcripts show them
+broken anyway: `reflect` finds the step after the session, when the round it
+cost is spent. So Claude Code is asked to stop the step as it is taken.
+`echolot hook <event>` reads a hook event on stdin and answers in Claude
+Code's hook format; `init` wires it into `.claude/settings.json` beside the
+permission, and the plugin into its own hooks file. It acts inside
+perf-hunter alone (`perf-hunter`, or `<plugin>:perf-hunter`), and inside a
+subagent that ran `echolot guide loop`, which is how the plugin's hunt starts
+its loop: the plugin carries no agents, since Codex drops them, so its loop
+runs in a subagent with no type of its own, and only the guide it starts on
+says it is the hunter. That subagent is noted in a file under
+`.echolot/hook/`, named by its session and its id, and the file goes when
+its stop goes through. In every other session and agent the hook answers at
+once and changes nothing.
+
+| Event | What is refused | What the agent reads instead |
+|---|---|---|
+| `PreToolUse`, Edit or Write | a source file outside `instrumentation.allowed`, or under `build/` or `generated/` | the allowed folders, by name |
+| `PreToolUse`, Bash | `report.json`, or a report an investigation filed, read with `cat`, `jq`, python and their kind | the `echolot report` view that prints the same |
+| `PreToolUse`, Bash | `trace_processor` started, code that opens a trace, a trace's bytes read | `echolot report`, `names`, `probe` |
+| `SubagentStop` | a verdict `echolot hunt --verdict` would refuse, or none written since the investigation opened | the check's problems, as it names them |
+| `SubagentStop` | temporary markers still in the sources, and a verdict that does not say `"cleanup": "left"` | what `echolot mark --remove` takes out and what goes by hand |
+
+A refused call does not run; the model reads the reason in its place. A
+refused stop keeps the subagent working once: the second stop
+(`stop_hook_active`) always goes through, so a hunt cannot loop on the hook.
+The rules are `reflect`'s, read off the same predicates — `mark`'s
+`allowed`, the readers `trace_opened_directly` knows — so a step the hook
+lets through is one `reflect` does not count either.
+
+The hooks live in `settings.json` and the plugin's hooks file rather than in
+`perf-hunter.md`'s frontmatter: Claude Code ignores `hooks` in the
+frontmatter of an agent a plugin ships. The plugin's file is
+`hooks/claude-code.json`, named by `.claude-plugin/plugin.json` and by
+nothing Cursor's or Codex's manifest reads: `hooks/hooks.json` is the name
+both look for by themselves, each in a format of its own. Cursor does import
+a project's `.claude/settings.json` hooks; its events carry no `agent_type`
+or `agent_id`, and the hook says nothing to them.
+
+It runs on every Edit, Write and Bash call of every session in the project —
+with the plugin, of every project — so most calls never reach it. The
+command wired is a line of sh that reads the event and leaves before Python
+starts when there is no `echolot.yml`, when the call is the main
+conversation's (no `agent_id`), and when it is a subagent's that names
+neither perf-hunter nor a guide while no subagent is on the loop: about 5 ms
+a call, against about 110 for the interpreter. Inside the hunt `echolot hook`
+answers in about a seventh of a second, never starts `trace_processor`, and
+lets the step through on anything it cannot read: input that is not JSON, a
+config that does not load, an error of its own. It always exits 0, and the
+line ends in `exit 0`: an echolot from before the command exits 2 on a word
+it does not know, and exit 2 from a `PreToolUse` hook is a refusal of the
+call — every call of the session. Claude Code runs the line in sh, and in
+Git Bash on Windows; without Git Bash it runs hooks in PowerShell, which
+cannot read it, so the `PreToolUse` hook says `"onFailure": "continue"` and
+the call goes ahead there too.
+
+Each refusal is a line of `.echolot/log/hooks.jsonl`. `reflect` reads it: a
+row of `trace_opened_directly`, `edits_outside_allowed` or
+`report_sliced_by_hand` that the hook refused says `refused: by echolot
+hook`, a signal whose every row was refused is `info` instead of `warn` —
+the step was tried and did not happen — and `hook_refused` lists them all,
+the stops among them. A layer installed before this has no hooks until
+`init` runs again, which the stale layer line already asks for.
 
 ## Which investigation, and where that is asked
 

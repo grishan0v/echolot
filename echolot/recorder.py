@@ -34,6 +34,10 @@ from . import files
 # writer which one it is.
 LOG_DIR = Path(".echolot") / "log"
 LOG_FILE = LOG_DIR / "runs.jsonl"
+# What `echolot hook` refused while a hunt ran, a line each, and the subagents
+# it saw start on the loop's guide. A file of its own: a hook runs on every
+# tool call, and its lines are no runs of the tool (`hook.py`).
+HOOK_LOG = LOG_DIR / "hooks.jsonl"
 
 _facts: dict[str, Any] = {}
 _root: Path | None = None

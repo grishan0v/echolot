@@ -262,23 +262,30 @@ def trace_opened_directly(s: Session, f: Facts, cfg: Config | None) -> Signal | 
     for c in s.calls:
         if c.tool == "Read" and c.path and RE_TRACE_LITERAL.search(c.path):
             rows.append({"ts": _t(c.ts), "agent": c.agent, "how": "Read",
-                         "command": _short(c.path)})
+                         "command": _short(c.path), "id": c.id})
         # Python through an execute tool, or a trace handed to one as the
         # file it processes (#542).
         elif c.code is not None and (opens_trace(c.code)
                                      or (c.path and RE_TRACE_LITERAL.search(c.path))):
             row = {"ts": _t(c.ts), "agent": c.agent,
                    "how": f"{c.tool} ({c.language or 'code'})",
-                   "command": " ".join((c.code or "").split())[:120]}
+                   "command": " ".join((c.code or "").split())[:120], "id": c.id}
             if sql_tables(c.code or ""):
                 row["queried"] = ", ".join(sql_tables(c.code or ""))
             rows.append(row)
     if not rows:
         return Signal("trace_opened_directly", "ok", "the trace was never opened directly",
                       "Everything went through echolot, as the one rule says.")
+    held = _held_back(rows, f)
+    if held == len(rows):
+        return Signal("trace_opened_directly", "info",
+                      "the agent went to open the trace itself, and the hook refused it",
+                      "The one rule of the skill: the agent never looks at the trace. "
+                      + _refused_note(held, len(rows)), rows, _trace_advice(rows))
     return Signal("trace_opened_directly", "warn", "the agent opened the trace itself",
                   "The one rule of the skill: the agent never looks at the trace. "
-                  "When it does, the window fills and the run becomes unstable.",
+                  "When it does, the window fills and the run becomes unstable."
+                  + (" " + _refused_note(held, len(rows)) if held else ""),
                   rows, _trace_advice(rows))
 
 
@@ -424,15 +431,23 @@ def edits_outside_allowed(s: Session, f: Facts, cfg: Config | None) -> Signal | 
                       "was permitted to write.")
     rows = inst.get("edits_outside_allowed") or []
     if rows:
+        shown = [{"ts": _t(r["ts"]), "file": r["file"], "agent": r["agent"],
+                  "temporary": r["temporary"], "id": r.get("id")} for r in rows]
+        held = _held_back(shown, f)
+        why = ("The agent may write only into the permitted paths. Anything "
+               "else — benchmark code, generated code, third-party modules — "
+               "is off limits even when restored afterwards.")
+        hint = ("If the same path keeps appearing, either add it to "
+                "`allowed` deliberately or say in perf-hunter.md why not.")
+        if held == len(shown):
+            return Signal("edits_outside_allowed", "info",
+                          "edits outside instrumentation.allowed were tried, and the "
+                          "hook refused them",
+                          f"{why} {_refused_note(held, len(shown))}", shown, hint)
         return Signal("edits_outside_allowed", "warn",
                       "source files edited outside instrumentation.allowed",
-                      "The agent may write only into the permitted paths. Anything "
-                      "else — benchmark code, generated code, third-party modules — "
-                      "is off limits even when restored afterwards.",
-                      [{"ts": _t(r["ts"]), "file": r["file"], "agent": r["agent"],
-                        "temporary": r["temporary"]} for r in rows],
-                      "If the same path keeps appearing, either add it to "
-                      "`allowed` deliberately or say in perf-hunter.md why not.")
+                      why + (" " + _refused_note(held, len(shown)) if held else ""),
+                      shown, hint)
     return Signal("edits_outside_allowed", "ok",
                   "all source edits stayed inside instrumentation.allowed",
                   ", ".join(inst["allowed"]))
@@ -769,7 +784,7 @@ def _around(text: str, needle: str, width: int = 110) -> str:
 def report_sliced_by_hand(s: Session, f: Facts, cfg: Config | None) -> Signal | None:
     def row(c, command: str, code: str) -> dict[str, Any]:
         return {"ts": _t(c.ts), "agent": c.agent, "command": command,
-                "selected": ", ".join(report_paths(code)) or None}
+                "selected": ", ".join(report_paths(code)) or None, "id": c.id}
 
     rows = [row(c, _around(c.shell, "report.json"), c.shell)
             for c in s.bash() if RE_REPORT_BY_HAND.search(c.shell)]
@@ -785,11 +800,13 @@ def report_sliced_by_hand(s: Session, f: Facts, cfg: Config | None) -> Signal | 
     rows.sort(key=lambda r: r["ts"])
     if not rows:
         return None
+    held = _held_back(rows, f)
     return Signal("report_sliced_by_hand", "info",
                   f"report.json was cut up by hand {len(rows)} time(s)",
                   "The skill says to read the json; the agent then needed several "
                   "one-liners to get at what it wanted. Each is a view the report "
-                  "does not offer directly.",
+                  "does not offer directly."
+                  + (" " + _refused_note(held, len(rows)) if held else ""),
                   rows, _sliced_advice(rows))
 
 
@@ -1406,6 +1423,69 @@ def context_hogs(s: Session, f: Facts, cfg: Config | None) -> Signal | None:
                    "None of them is echolot's; the agent read something large by hand."))
 
 
+def _held_back(rows: list[dict[str, Any]], f: Facts) -> int:
+    """How many of a signal's rows `echolot hook` refused as they were tried.
+
+    A refused row says so in its `refused` column. The call's id each row
+    carries for this is taken out of it here: it is no column to show.
+    """
+    refused = {r.get("tool_use_id") for r in f.refused if r.get("tool_use_id")}
+    held = 0
+    for row in rows:
+        if row.pop("id", None) in refused:
+            row["refused"] = "by echolot hook"
+            held += 1
+    return held
+
+
+def _refused_note(held: int, total: int) -> str:
+    who = "Every one" if held == total else f"{held} of the {total}"
+    return (f"{who} was refused by `echolot hook` as it was tried: the step did not "
+            f"run, and the agent read why instead. The texts did not keep it from "
+            f"trying.")
+
+
+# What each rule of the hook is about, in the words of the signal that reads
+# the same step from the transcript.
+_HOOK_RULES = {
+    "edits_outside_allowed": "an edit outside instrumentation.allowed",
+    "report_sliced_by_hand": "report.json read by hand",
+    "trace_opened_directly": "the trace opened directly",
+    "verdict": "a verdict the check refuses, or none",
+    "cleanup_balance": "markers left in the sources",
+}
+
+
+def hook_refused(s: Session, f: Facts, cfg: Config | None) -> Signal | None:
+    """What `echolot hook` refused while the session ran (#1064).
+
+    The hook stops perf-hunter's steps against the protocol as they are
+    taken; the signals above read the same steps out of the transcript, and
+    mark the rows it refused. This one lists every refusal, the stops among
+    them: a hunter sent back to put its verdict right or to take its markers
+    out has no tool call to be a row of.
+    """
+    if not f.refused:
+        return None
+    rows = [{"ts": _t(str(r.get("ts") or "")),
+             "agent": r.get("agent_type") or r.get("agent_id"),
+             "refused": _HOOK_RULES.get(str(r.get("rule")), r.get("rule")),
+             "what": r.get("what")} for r in f.refused]
+    counts: dict[str, int] = {}
+    for r in rows:
+        counts[str(r["refused"])] = counts.get(str(r["refused"]), 0) + 1
+    most = max(counts.items(), key=lambda kv: kv[1])
+    return Signal("hook_refused", "info",
+                  f"echolot hook refused {len(rows)} step(s) while the session ran",
+                  "Each is a step against the hunt's protocol that the hook stopped "
+                  "as it was taken: the round it would have cost was not spent, and "
+                  "the agent read the reason instead.",
+                  rows,
+                  (f"Refused most often: {most[0]} ({most[1]}×). A rule the agent "
+                   "runs into again and again is one perf-hunter.md does not get "
+                   "across, or a view echolot does not give it." if most[1] > 1 else None))
+
+
 SIGNALS: list[Detector] = [
     # entry
     entry_fumbling,
@@ -1438,6 +1518,8 @@ SIGNALS: list[Detector] = [
     code_read_by_hand,
     long_gaps,
     context_hogs,
+    # what the hook already stopped
+    hook_refused,
 ]
 
 
@@ -1455,6 +1537,8 @@ FROM_CALLS_ALONE = {
     "retries",
     "help_lookups",
     "long_gaps",
+    # The hook's own log, read by session: no transcript needed.
+    "hook_refused",
 }
 
 # What still means something when the session was building echolot rather

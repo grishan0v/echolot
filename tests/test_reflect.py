@@ -939,7 +939,7 @@ VERDICTS = {
     "report_sliced_by_hand": "info", "help_lookups": "info", "bypass_tools": "info",
     "agent_reported_bugs": "info", "echolot_failures": "info", "report_not_the_scenario": "warn",
     "retries": "info", "env_friction": "info", "code_read_by_hand": "warn", "long_gaps": "info",
-    "context_hogs": None,
+    "context_hogs": None, "hook_refused": None,
 }
 SHAPES_VERDICTS = {
     "entry_fumbling": None, "agent_prompt_gaps": None,
@@ -960,6 +960,8 @@ SHAPES_VERDICTS = {
     # The refused Agent call is the host's friction, not a run: #541.
     "env_friction": "info",
     "code_read_by_hand": None, "long_gaps": "info", "context_hogs": None,
+    # No hook ran in it: a session from before the hook (#1064).
+    "hook_refused": None,
 }
 
 

@@ -13,6 +13,7 @@ number appears the same way in both.
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import re
 import shlex
@@ -25,7 +26,7 @@ from .. import files
 from ..config import DEFAULT_PREFIX, MAX_ROUNDS, PROCESS, SOURCE_ROOT, TEMP_PREFIX, Config
 from ..domains import NATIVE_EXT
 from ..mark import TAG, Markers
-from ..recorder import LOG_FILE
+from ..recorder import HOOK_LOG, LOG_FILE
 from . import shell
 from .model import MAIN, TOOLS, Call, Session, SubAgent, strip_heredocs, ts_to_epoch
 
@@ -269,6 +270,8 @@ class Facts:
     building: dict[str, Any] = field(default_factory=dict)
     conclusion: dict[str, Any] | None = None
     prior_doctor: dict[str, Any] | None = None
+    # What `echolot hook` refused in this session, a line of its log each (#1064).
+    refused: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -958,7 +961,7 @@ def trace_reads(session: Session) -> list[dict[str, Any]]:
     rows = []
 
     def row(c: Call, how: str, code: str) -> dict[str, Any]:
-        out = {"ts": c.ts, "agent": c.agent, "how": how, "command": c.shell[:120]}
+        out = {"ts": c.ts, "agent": c.agent, "how": how, "command": c.shell[:120], "id": c.id}
         tables = sql_tables(code)
         if tables:
             out["queried"] = ", ".join(tables)
@@ -1566,7 +1569,7 @@ def instrumentation(session: Session, cfg: Config | None,
         if _is_source(rel) and not markers.allowed(rel) \
                 and (c.agent != MAIN or temporary):
             outside.append({"ts": c.ts, "file": rel, "agent": c.agent,
-                            "temporary": temporary})
+                            "temporary": temporary, "id": c.id})
     # Edits made through the shell: counted per file, direction unknown.
     shell = shell_edits(session, prefix)
     for e in shell:
@@ -1895,7 +1898,43 @@ def gather(session: Session, cfg: Config | None,
         # Over the whole log: the self-check that counts usually ran before
         # this session started.
         prior_doctor=prior_doctor(calls, runs),
+        refused=hook_refusals(session, project),
     )
+
+
+def hook_refusals(session: Session, project: Path | None) -> list[dict[str, Any]]:
+    """The steps `echolot hook` refused in this session, oldest first (#1064).
+
+    Read from the project's hook log: a line is this session's when its tool
+    call is one of the session's calls, or its session is this one or one of
+    its subagents'. A hook wired twice, by the plugin and by the layer, logs
+    the same refusal twice; it is one step and counted once.
+    """
+    if project is None:
+        return []
+    ids = session_ids(session)
+    calls = {c.id for c in session.calls if c.id}
+    out: list[dict[str, Any]] = []
+    seen: set[tuple[Any, ...]] = set()
+    with contextlib.suppress(OSError):
+        with (project / HOOK_LOG).open(encoding="utf-8") as f:
+            for line in f:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(row, dict) or not row.get("rule"):
+                    continue
+                if row.get("tool_use_id") not in calls and row.get("session") not in ids:
+                    continue
+                key = (row.get("tool_use_id") or row.get("ts"), row.get("rule"),
+                       row.get("agent_id"))
+                if key in seen:
+                    continue
+                seen.add(key)
+                out.append(row)
+    out.sort(key=lambda r: ts_to_epoch(r.get("ts")))
+    return out
 
 
 def conclusion(session: Session) -> dict[str, Any] | None:

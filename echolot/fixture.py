@@ -3220,6 +3220,61 @@ def connected_round(root: Path, iterations: int = 2) -> list[Path]:
     return written
 
 
+# --- what Claude Code hands `echolot hook` (#1064) ---------------------------
+#
+# A hunt's project, and the events of one hunter in it, in the shape Claude
+# Code's hooks reference gives them: the common fields, then the event's. A
+# tool event inside a subagent carries `agent_id` and `agent_type`; a plugin's
+# agent is `<plugin>:<name>`. The checks of `hook` read these, so a field the
+# hook leans on and Claude Code does not send shows here first.
+
+HOOK_ALLOWED = "app/src/main"
+HOOK_HUNTER = "perf-hunter"
+HOOK_SESSION = "0d5a6c1e-7f3b-4a2e-9c1d-2b8e4f6a0c93"
+HOOK_AGENT = "a41f2c9e8b7d6051"
+
+
+def hook_project(root: Path) -> Path:
+    """A project a hunt runs in: its config, an allowed source tree, a module
+    outside it, and what the build generated."""
+    (root / HOOK_ALLOWED / "java/com/example/app").mkdir(parents=True, exist_ok=True)
+    (root / HOOK_ALLOWED / "java/com/example/app/StoreRepository.kt").write_text(
+        "class StoreRepository {\n    fun fill() {}\n}\n", encoding="utf-8")
+    (root / "lib/src/main/java").mkdir(parents=True, exist_ok=True)
+    (root / "lib/src/main/java/Cache.kt").write_text("class Cache\n", encoding="utf-8")
+    (root / HOOK_ALLOWED / "build/generated").mkdir(parents=True, exist_ok=True)
+    (root / "echolot.yml").write_text(
+        f"project:\n  package: {APP_NAME}\n  process: {APP_NAME}\n"
+        "scenario:\n  name: cold\n  start: {name: AppStart}\n"
+        "  end: {name: Screen.firstFrame}\n"
+        f"instrumentation:\n  allowed: [{HOOK_ALLOWED}]\n", encoding="utf-8")
+    return root
+
+
+def hook_event(root: Path, event: str, agent_type: str | None = HOOK_HUNTER,
+               **fields) -> dict:
+    """One hook input. `agent_type=None` is the main conversation, which
+    carries no agent fields at all."""
+    out = {"session_id": HOOK_SESSION,
+           "transcript_path": f"/home/user/.claude/projects/app/{HOOK_SESSION}.jsonl",
+           "cwd": str(root), "permission_mode": "default", "hook_event_name": event}
+    if agent_type is not None:
+        out.update(agent_id=HOOK_AGENT, agent_type=agent_type)
+    if event == "SubagentStop":
+        out.update(stop_hook_active=False, last_assistant_message="Place: StoreRepository.fill",
+                   agent_transcript_path=f"/home/user/.claude/projects/app/{HOOK_SESSION}"
+                                         f"/subagents/agent-{HOOK_AGENT}.jsonl")
+    out.update(fields)
+    return out
+
+
+def hook_call(root: Path, tool: str, agent_type: str | None = HOOK_HUNTER,
+              n: int = 1, **tool_input) -> dict:
+    """A PreToolUse event for one call of `tool`."""
+    return hook_event(root, "PreToolUse", agent_type, tool_name=tool,
+                      tool_input=tool_input, tool_use_id=f"toolu_01HOOK{n:04d}")
+
+
 def main(argv=None) -> int:
     argv = argv or sys.argv[1:]
     out = Path(argv[0]) if argv else Path("fixture.perfetto-trace")

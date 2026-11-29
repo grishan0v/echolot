@@ -73,9 +73,10 @@ DOOR = "skills/echolot/SKILL.md"
 LAYER_MANIFEST = "echolot-layer.json"
 # Files echolot does not own outright. `.claude/settings.json` is Claude
 # Code's, and a project keeps its hooks and its enabled plugins in it; the
-# template contributes one permission line and nothing else. Copying the
-# template over it — which is what `init --force` did — hands the project
-# back that one line and takes the rest of its configuration with it.
+# template contributes one permission and the two `echolot hook` entries
+# (#1064), and nothing else. Copying the template over it — which is what
+# `init --force` did — hands the project back echolot's part and takes the
+# rest of its configuration with it.
 MERGED = ("settings.json",)
 # Where the permission goes in a private install (`init --private`): Claude
 # Code's per-machine settings, which it reads beside settings.json. The

@@ -208,6 +208,8 @@ The ones that ship, by what they watch:
   hand rather than by the report (per activity: echolot, report reading,
   source reading, instrumentation edits, builds — calls and characters, with
   the reads made before the first marker was placed counted separately)
+- **the hook** — `hook_refused`: every step `echolot hook` refused while the
+  session ran, the stops among them (see below)
 
 **Cleanup is read off the tree.** Whether a temporary marker is left is
 answered by reading the checkout when the report is made — under
@@ -263,6 +265,18 @@ session and then run), a tool that reads its bytes such as `strings` — and
 not when a path merely names `trace_processor`. And a config write is one to
 the project's own `echolot.yml` or `local.yml`, not to a copy elsewhere.
 
+**What the hook already refused.** In Claude Code, [`echolot
+hook`](agent-layer.md#refused-while-it-runs-echolot-hook) refuses some of
+these steps while perf-hunter takes them, and writes each refusal to
+`.echolot/log/hooks.jsonl` with the call's id. The step is still in the
+transcript — the agent tried it — but it did not run. So a row of
+`trace_opened_directly`, `edits_outside_allowed` or `report_sliced_by_hand`
+whose call the hook refused says `refused: by echolot hook`, a signal whose
+every row was refused reads `info` instead of `warn`, and `hook_refused`
+lists every refusal of the session, the stops that sent the hunter back to
+its verdict or its markers among them. A rule refused again and again is a
+text that does not get across, or a view echolot does not give.
+
 ## What it cannot see, honestly
 
 `instrumentation.allowed` governs temporary instrumentation. A fix the human
@@ -315,7 +329,7 @@ the facts each attached.
 
 So the checks that read echolot's own calls run unchanged — `doctor_first`,
 `confirmed_changed`, `echolot_failures`, `report_not_the_scenario`,
-`retries`, `help_lookups`, `long_gaps`, the `FROM_CALLS_ALONE` set. The rest
+`retries`, `help_lookups`, `long_gaps`, `hook_refused`, the `FROM_CALLS_ALONE` set. The rest
 have nothing to read.
 
 `confirmed_changed` is there by design rather than by luck. An investigation
