@@ -63,7 +63,9 @@
 -- A slice whose end the trace lost (`_lost_end`, see context.sql) is left
 -- out, of the median and of the candidates: its length is where the next
 -- one of its name began inside it, a bound rather than a measurement, and
--- a row here says that one occurrence took that long (#1043).
+-- a row here says that one occurrence took that long (#1043). So is one
+-- its thread died inside: its length is where the process was killed, and
+-- the frame was cut off rather than slow (#1071).
 --
 -- The occurrences this detector counts, past `factor` times the median for
 -- their name and past the floor, are written down once as its own table:

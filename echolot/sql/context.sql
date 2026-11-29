@@ -34,6 +34,9 @@ WHERE upid = {{upid}};
 -- deep than trace_processor nested it: a frame's lost end put every later
 -- frame of the recording inside it, and `depth = 0`, which `anr_risk` and
 -- `uninstrumented_cpu` read as "no message open", was never true again.
+-- One its thread died inside ends where the thread died, and has nothing
+-- after it to move: a frame the process was killed inside ran to the end of
+-- the trace, and so did the window (#1071).
 -- Only a slice after the first such end is looked up, so a trace with none
 -- costs nothing here.
 DROP TABLE IF EXISTS _slice;
@@ -117,8 +120,10 @@ SELECT COALESCE(
 -- process's first slice to where its last one ends.
 --
 -- A slice still open when the recording stopped (dur = -1) ends with the
--- trace, here as in window.sql; one whose end the trace lost has its end
--- from `_lost_end` in `_slice` already. Read as zero long, an end anchor that never
+-- trace, here as in window.sql; one whose end the trace lost, or whose
+-- thread died inside it, has its end from `_lost_end` in `_slice` already,
+-- so a process killed in the middle of a frame closes the window where it
+-- died rather than where the recording stopped. Read as zero long, an end anchor that never
 -- closed cut the window off where the scenario got stuck, with the stall
 -- itself outside it; and with no end anchor, a main thread that went into a
 -- lock wait as the rest of the process fell quiet got a window that closed

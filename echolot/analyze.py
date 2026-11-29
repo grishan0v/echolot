@@ -747,6 +747,25 @@ def _lost_ends(tp, upid: int) -> None:
     called itself: rarer by far than a lost end, and the cost is one slice
     read short rather than every later one read long.
 
+    A thread that died inside a slice never ends it either, and records
+    nothing after it to end it by. A process killed in the middle of a
+    frame — `Process.killProcess` behind a restart button, a
+    ProcessPhoenix-style restart, the low-memory killer — leaves its
+    `Choreographer#doFrame` open. On the Fire button of DuckDuckGo, which
+    clears the data and restarts the app that way, read as running to the
+    end of the window it was a frame of 14 s, an `anr_risk` row of 14 s, and
+    a window of 29.7 s for a process that lived 16.3 s of it (#1071). The
+    thread's record shows where it ended: the state it died into (`X`, `Z`
+    or `x`, from the switch that took it off its CPU for the last time), or,
+    on a trace without the scheduler, the end trace_processor gives the
+    thread or its process. So a slice of the process left open with no
+    later one of its family inside it ends where its thread died, when it
+    died: `_lost_end` holds it with that end and with `died`, `process` when
+    the whole process ended in the trace and `thread` when the thread alone
+    did. Nothing comes after it on the thread, so no depth moves. Its length
+    is the frame cut off rather than a frame that took that long, so it
+    stays out of `main_thread_outlier` as well.
+
     Built before `context.sql`, whose `_slice` reads `_lost_end`, and
     without the window: what was open is a fact of the trace. A trace with
     nothing open makes both empty.
@@ -770,13 +789,22 @@ def _lost_ends(tp, upid: int) -> None:
         DROP TABLE IF EXISTS _lost_end;
         CREATE TABLE _lost_end (slice_id INTEGER PRIMARY KEY, track_id INTEGER,
                                 ts INTEGER, depth INTEGER, parent_id INTEGER,
-                                end_ts INTEGER);
+                                end_ts INTEGER, died TEXT);
     """)
+    # Where each open slice's thread died, looked up with it: the first
+    # state it died into, and the ends trace_processor gives the thread and
+    # its process. A thread still alive has none of the three.
     opened = tp.query(f"""
-        SELECT s.id, s.ts, s.depth, s.name, s.track_id, s.parent_id
+        SELECT s.id, s.ts, s.depth, s.name, s.track_id, s.parent_id,
+               (SELECT MIN(st.ts) FROM thread_state st
+                WHERE st.utid = t.utid AND st.ts >= s.ts
+                  AND st.state IN ('X', 'Z', 'x'))                     AS dead_ts,
+               t.end_ts                                                AS thread_end,
+               p.end_ts                                                AS process_end
         FROM slice s
         JOIN thread_track tt ON s.track_id = tt.id
         JOIN thread t        ON tt.utid = t.utid
+        JOIN process p       ON p.upid = t.upid
         WHERE t.upid = {upid} AND s.dur < 0 AND s.name IS NOT NULL
         ORDER BY s.ts, s.id
     """)
@@ -791,13 +819,19 @@ def _lost_ends(tp, upid: int) -> None:
             ORDER BY s.ts, s.id LIMIT {_LOST_END_LOOKED_AT}
         """)
         again = next((s for s in inside if names_mod.runtime_name(s["name"]) == family), None)
+        parent = "NULL" if x["parent_id"] is None else x["parent_id"]
+        head = f"({x['id']}, {x['track_id']}, {x['ts']}, {x['depth']}, {parent}"
         if again:
-            parent = "NULL" if x["parent_id"] is None else x["parent_id"]
-            found.append(f"({x['id']}, {x['track_id']}, {x['ts']}, {x['depth']}, "
-                         f"{parent}, {again['ts']})")
+            found.append(f"{head}, {again['ts']}, NULL)")
+            continue
+        died = [v for v in (x["dead_ts"], x["thread_end"], x["process_end"])
+                if v is not None and v >= x["ts"]]
+        if died:
+            why = "process" if x["process_end"] is not None else "thread"
+            found.append(f"{head}, {min(died)}, '{why}')")
     if found:
-        tp.exec_script("INSERT INTO _lost_end (slice_id, track_id, ts, depth, parent_id, end_ts) "
-                       f"VALUES {', '.join(found)};")
+        tp.exec_script("INSERT INTO _lost_end (slice_id, track_id, ts, depth, parent_id, "
+                       f"end_ts, died) VALUES {', '.join(found)};")
 
 
 def _lost_in_window(tp, window: dict) -> dict | None:
@@ -808,12 +842,17 @@ def _lost_in_window(tp, window: dict) -> dict | None:
     Said in the report because each of them is read where the thread's next
     record shows it ended, and that is a reading rather than a measurement:
     a frame that ended where the next one began ended at the latest there.
+
+    The slices whose thread died inside them are counted apart, as `died`
+    with their names in `died_names` and `died_with` saying whether the
+    process died or the thread alone (#1071): a frame cut off by a kill is
+    not a frame the next one closed, and the reader is told which it was.
     """
     start, end = window.get("ts_start"), window.get("ts_end")
     if start is None or end is None:
         return None
     slices = tp.query(f"""
-        SELECT s.name FROM _lost_end l JOIN slice s ON s.id = l.slice_id
+        SELECT s.name, l.died FROM _lost_end l JOIN slice s ON s.id = l.slice_id
         WHERE l.ts < {end} AND l.end_ts > {start}
         ORDER BY l.ts, l.slice_id
     """)
@@ -824,8 +863,17 @@ def _lost_in_window(tp, window: dict) -> dict | None:
     n_states = states[0]["n"] if states else 0
     if not slices and not n_states:
         return None
-    names = sorted({names_mod.runtime_name(s["name"]) for s in slices})
-    return {"slices": len(slices), "names": names, "states": n_states}
+    nexted = [s for s in slices if not s["died"]]
+    died = [s for s in slices if s["died"]]
+    out = {"slices": len(nexted),
+           "names": sorted({names_mod.runtime_name(s["name"]) for s in nexted}),
+           "states": n_states}
+    if died:
+        out["died"] = len(died)
+        out["died_names"] = sorted({names_mod.runtime_name(s["name"]) for s in died})
+        out["died_with"] = ("process" if all(s["died"] == "process" for s in died)
+                            else "thread")
+    return out
 
 
 def _own_composables(tp, cfg: Config) -> None:

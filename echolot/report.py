@@ -922,6 +922,15 @@ def _merge_window_checks(reports: list[dict[str, Any]]) -> dict[str, Any]:
             "names": sorted({n for x in lost for n in x.get("names") or []}),
             "states": max(x.get("states") or 0 for x in lost),
             "runs": f"{len(lost)}/{total}"}
+        # The slices a thread died inside, the same way; the process died
+        # with them only if it did in every repeat that says so (#1071).
+        died = [x for x in lost if x.get("died")]
+        if died:
+            out["lost_ends"].update(
+                died=max(x["died"] for x in died),
+                died_names=sorted({n for x in died for n in x.get("died_names") or []}),
+                died_with=("process" if all(x.get("died_with") == "process" for x in died)
+                           else "thread"))
     out.update(launch_mod.merged(windows, total))
     names = sorted({w["process"] for w in windows if w.get("process")})
     if len(names) > 1:

@@ -2047,6 +2047,84 @@ def lost_ends() -> bytes:
     return builder.serialize()
 
 
+# --- a process killed inside a frame ---------------------------------------------
+#
+# `killed()` only, a scene of its own (#1071): what a process killed in the
+# middle of a frame leaves open — `Process.killProcess` behind a restart
+# button, or DuckDuckGo's Fire button, which clears the data and restarts the
+# app that way. The main thread draws twelve frames, one every 16 ms from
+# 15800, each 4 ms on a CPU with `animation` and `traversal` inside. The
+# thirteenth begins at 15990, and at 16000, inside its `animation`, the
+# process is killed: the main thread's last switch off a CPU leaves it a
+# zombie (`Z`), RenderThread's, a millisecond later inside its `DrawFrames`,
+# dead (`X`). The kernel frees RenderThread at 16010 and the main thread at
+# 16020, which trace_processor reads as the process's end. Another app runs
+# on to 30000, where the recording stops.
+#
+# Read as running to the end of the trace, the last frame is one of 14 s and
+# the window 14.2 s, for a process that lived 201 ms of it. Read where each
+# thread died, the frame is 10 ms, and the window ends with RenderThread at
+# 16001: 201 ms.
+#
+# `whole=False` kills nothing: RenderThread alone exits inside its slice, and
+# the main thread draws on to 16106. `scheduler=False` drops the app's
+# switches, so that the thread's death is known only from the kernel freeing
+# it.
+KILLED_RENDER = 4802
+KILLED_THREADS = {TID_MAIN: APP_NAME[-15:], KILLED_RENDER: "RenderThread"}
+KILLED_FRAMES = 12
+KILLED_FIRST_MS = 15800
+KILLED_FRAME_MS = 15990   # the frame the process is killed inside
+KILLED_AT_MS = 16000      # the main thread's last switch
+KILLED_RENDER_MS = 16001  # RenderThread's
+KILLED_TRACE_MS = 30000
+# EXIT_DEAD and EXIT_ZOMBIE in the kernel's `prev_state` bitmask, after R, S
+# and D above: what a thread that died is switched off its CPU as.
+DEAD, ZOMBIE = 16, 32
+
+
+def killed(*, whole: bool = True, scheduler: bool = True) -> bytes:
+    """The scene above: `com.example.app` with no anchors, its window from
+    the first frame at 15800 to RenderThread's death at 16001."""
+    builder = TraceProtoBuilder()
+    process_tree(builder, [(APP_PID, APP_NAME, KILLED_THREADS),
+                           (OTHER_PID, OTHER_NAME, OTHER_THREADS)])
+    seq = iter(range(10**6))
+    main, render = KILLED_THREADS[TID_MAIN], KILLED_THREADS[KILLED_RENDER]
+    by_cpu: dict[int, list] = {0: [], 1: [], 2: []}
+    frames = [KILLED_FIRST_MS + LOST_EVERY_MS * i for i in range(KILLED_FRAMES)]
+    frames.append(KILLED_FRAME_MS)
+    if not whole:
+        frames += [KILLED_FRAME_MS + LOST_EVERY_MS * i for i in range(1, 8)]
+    for n, at in enumerate(frames):
+        cut = whole and at == KILLED_FRAME_MS
+        lines = [(at, f"B|{APP_PID}|Choreographer#doFrame {1000 + n}\n"),
+                 (at + 0.5, f"B|{APP_PID}|animation\n")]
+        if not cut:
+            lines += [(at + 1.5, f"E|{APP_PID}\n"), (at + 1.5, f"B|{APP_PID}|traversal\n"),
+                      (at + 3.5, f"E|{APP_PID}\n"), (at + 4, f"E|{APP_PID}\n")]
+        by_cpu[0] += [(ms(t), next(seq), "print", TID_MAIN, buf) for t, buf in lines]
+        if scheduler:
+            by_cpu[0] += [
+                (ms(at), next(seq), "sched", "swapper/0", 0, R, main, TID_MAIN),
+                (ms(KILLED_AT_MS if cut else at + 4), next(seq), "sched", main, TID_MAIN,
+                 ZOMBIE if cut else S, "swapper/0", 0)]
+    by_cpu[1] += [(ms(KILLED_FRAME_MS + 5.5), next(seq), "print", KILLED_RENDER,
+                   f"B|{APP_PID}|DrawFrames 2000\n")]
+    if scheduler:
+        by_cpu[1] += [
+            (ms(KILLED_FRAME_MS + 5), next(seq), "sched", "swapper/1", 0, R, render, KILLED_RENDER),
+            (ms(KILLED_RENDER_MS), next(seq), "sched", render, KILLED_RENDER, DEAD, "swapper/1", 0)]
+    by_cpu[1].append((ms(KILLED_RENDER_MS + 9), next(seq), "free", KILLED_RENDER, render))
+    if whole:
+        by_cpu[1].append((ms(KILLED_AT_MS + 20), next(seq), "free", TID_MAIN, main))
+    other = OTHER_THREADS[OTHER_PID]
+    by_cpu[2] += [(ms(16100), next(seq), "sched", "swapper/2", 0, R, other, OTHER_PID),
+                  (ms(KILLED_TRACE_MS), next(seq), "sched", other, OTHER_PID, S, "swapper/2", 0)]
+    ftrace(builder, by_cpu)
+    return builder.serialize()
+
+
 # --- a pool under one name -------------------------------------------------------
 #
 # `pool()` only, a scene of its own (#511). The kernel keeps fifteen characters
@@ -2773,7 +2851,10 @@ def ftrace(builder, by_cpu: dict[int, list]) -> None:
     `common_flags` when it was raised in an interrupt), `blocked` (tid, io_wait),
     `freq` (cpu, khz), `temp` (zone, millidegrees), `cdev` (device, level),
     `binder` (tid, debug id, the process and thread it goes to, whether it is
-    an answer), `received` (tid, debug id) and `print` (tid, atrace line).
+    an answer), `received` (tid, debug id), `free` (tid, its name: the kernel
+    freeing a thread that died, which trace_processor reads as the thread's
+    end, and as its process's end when it is the main thread) and `print`
+    (tid, atrace line).
     """
     for cpu in sorted(by_cpu):
         packet = builder.add_packet()
@@ -2838,6 +2919,11 @@ def ftrace(builder, by_cpu: dict[int, list]) -> None:
                 _, _, _, tid, debug_id = item
                 event.pid = tid
                 event.binder_transaction_received.debug_id = debug_id
+            elif kind == "free":
+                _, _, _, tid, comm = item
+                event.pid = 0
+                event.sched_process_free.pid = tid
+                event.sched_process_free.comm = comm
             else:
                 _, _, _, tid, buf = item
                 event.pid = tid

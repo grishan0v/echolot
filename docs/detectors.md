@@ -263,9 +263,21 @@ shows it had ended. `analyze` writes what does down before `context.sql` runs
   main thread's idle; `_child_sum` gives what began after its end to its
   parent. That end is a bound, not a measurement — the frame ended there at
   the latest — so `main_thread_outlier` leaves the slice out.
+- **a slice whose thread died** inside it has nothing after it, and no end
+  the thread could still write: the process was killed in the middle of it
+  — `Process.killProcess` behind a restart button, the low-memory killer —
+  or the thread exited. It ends where the thread died (`_lost_end`, with
+  `died`): the state the thread died into (`X`, `Z` or `x`), or, on a trace
+  without the scheduler, the end trace_processor gives the thread or its
+  process. On DuckDuckGo's Fire button, which clears the data and restarts
+  the app that way, the frame the process was killed inside read as 14 s, an
+  `anr_risk` row of 14 s, and a window of 29.7 s for a process that lived
+  16.3 s of it (#1071). Read so, the frame is the 24–43 ms its thread ran
+  before it died, and the window, 15.5 s, ends with the process. Cut off
+  rather than slow, the slice is left out of `main_thread_outlier` too.
 
-The window says what it read so: `window.lost_ends`, and a line under the
-report's header. A slice that calls itself and was still in its outer call
+The window says what it read so: `window.lost_ends`, the slices a thread
+died inside counted apart as `died`, and a line under the report's header. A slice that calls itself and was still in its outer call
 when the recording stopped reads as a lost end and ends where it called
 itself, which costs one slice read short rather than every later one read
 long. A lost end the trace closed with its parent's end — a frame inside an

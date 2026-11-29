@@ -1698,6 +1698,67 @@ def _(report):
             in window_view(merged)), window_view(merged)
 
 
+KILLED_CONFIG = {**FIXTURE_CONFIG, "scenario": {"name": "killed"}}
+
+
+@functools.cache
+def _killed_report() -> dict:
+    """`fixture.killed` analysed, once for the checks below."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "killed.perfetto-trace"
+        path.write_bytes(fixture.killed())
+        return _analyze(path, Config(KILLED_CONFIG))
+
+
+@check("slices: what a process killed inside a frame left open ends where its thread died, "
+       "and the window ends with the process, not the trace (#1071)")
+def _(report):
+    """Twelve 4 ms frames, and a thirteenth the process is killed inside, 10
+    ms in, with `animation` open in it; the recording runs on to 30 s
+    (`fixture.killed`). Read as running to the end of the trace, the frame
+    was 14 s, `anr_risk`'s and `main_thread_outlier`'s row, and the window
+    14.2 s; on DuckDuckGo's Fire button, which restarts the app with
+    `Process.killProcess`, 14 s of `anr_risk` and a window of 29.7 s. The
+    frame ends where the main thread died, at 10 ms, RenderThread's
+    `DrawFrames` where it died, and the window with the last of them: 201
+    ms. Cut off rather than slow, the frame is no outlier."""
+    got = _killed_report()
+    assert got["window"]["duration_ms"] == 201.0, got["window"]["duration_ms"]
+    assert not rows(got, "anr_risk"), rows(got, "anr_risk")
+    assert not rows(got, "main_thread_outlier"), rows(got, "main_thread_outlier")
+    block = {r["location"]: r["max_ms"] for r in rows(got, "main_thread_block")}
+    assert block.get("animation") == 9.5, block
+    assert got["window"]["lost_ends"] == {
+        "slices": 0, "names": [], "states": 0, "died": 3,
+        "died_names": ["Choreographer#doFrame #", "DrawFrames 2000", "animation"],
+        "died_with": "process"}, got["window"]["lost_ends"]
+
+
+@check("report: a line says the process died with slices open, and how they are read (#1071)")
+def _(report):
+    """The scene's report.md, the window view, and a set of five where
+    every recording was killed the same way: the line names the slices and
+    says the process died, once for the set."""
+    import copy
+    from . import report as report_mod
+    from .render import window_view
+    got = _killed_report()
+    lines = [x for x in report_mod.to_markdown(got).splitlines() if "died with" in x]
+    assert lines == [
+        "> The process died with 3 slices (`Choreographer#doFrame #`, `DrawFrames 2000`, "
+        "`animation`) still open inside the window: each is read as ending where its thread "
+        "died, rather than as running to the end of the window, and is no occurrence for "
+        "`main_thread_outlier`."], lines
+    assert not [x for x in report_mod.to_markdown(got).splitlines() if "lost the end" in x]
+    merged = report_mod.aggregate([copy.deepcopy(got) for _ in range(5)])
+    assert merged["window"]["lost_ends"]["died_with"] == "process", merged["window"]["lost_ends"]
+    said = [x for x in report_mod.to_markdown(merged).splitlines() if "died with" in x]
+    assert len(said) == 1 and ", in each of the 5 recordings:" in said[0], said
+    assert ("The process died with 3 slices (`Choreographer#doFrame #`, `DrawFrames 2000`, "
+            "`animation`) open, each read where its thread died" in window_view(merged)), \
+        window_view(merged)
+
+
 # A start where the other side of each wait is in every state a thread can
 # be in (#417, #418), as `(name, from ms, to ms, children)` per thread and
 # `(cpu, ms, tid in, tid out, the state it left in)` for the scheduler.
