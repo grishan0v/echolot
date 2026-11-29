@@ -242,7 +242,6 @@ SHORTER_ON_PURPOSE: dict[str, str] = {
     "docs/ru/collecting.md": "fell behind through pull requests that changed only the English page; being completed under #1060",
     "docs/ru/compare.md": "translated in part (#563), then fell behind; being completed under #1060",
     "docs/ru/detectors.md": "translated in part when docs/ru/ was added (#563); being completed under #1060",
-    "docs/ru/determinism.md": "translated in part when docs/ru/ was added (#563); being completed under #1060",
 }
 
 _FENCE = re.compile(r"\s*(`{3,}|~{3,})")
