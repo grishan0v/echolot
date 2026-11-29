@@ -313,7 +313,7 @@ each on one line, to grep. The words are the detector's own, from its file
 
 ## Detectors for code nobody traced
 
-Three of the detectors find a problem where nobody wrote a `trace{}` call,
+Five of the detectors find a problem where nobody wrote a `trace{}` call,
 which makes them the ones to read first on a project with none.
 
 `uninstrumented_cpu` does not guess — it states a fact:
@@ -394,7 +394,7 @@ from the worst repeat that has stacks: one recording of six can lose every
 stack. A recording without samples gets the row it always got.
 
 `io_wait` needs none either, and it is the one that answers a question the
-other two cannot even ask. A thread waiting for the disk burns no CPU, holds
+others cannot even ask. A thread waiting for the disk burns no CPU, holds
 no lock of yours and has no slice around it: there is nothing to profile and
 nothing to instrument, so a cold start can spend hundreds of milliseconds
 there with every other detector silent. The kernel is the only witness, and
@@ -1247,8 +1247,8 @@ frame the app hands over on. A set where the app handed over in some repeats
 and not in others measured two starts: the header says so and `compare`
 refuses it, as it refuses a `launch+handover` report against a `launch` one.
 
-The line ends with the activity the launch ended on, `The launch ended on
-`org.example.MainActivity`.`, where the trace names it: Android 12 and on
+The line ends with the activity the launch ended on, ``The launch ended on
+`org.example.MainActivity`.``, where the trace names it: Android 12 and on
 write a `performCreate:<class>` slice for every activity created, and the
 last one inside the window is it (`window.activity` in `report.json`). A
 launcher that is an `<activity-alias>` is created under the alias's name,
