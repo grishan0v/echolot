@@ -1,0 +1,20 @@
+# zizmor's settings for this repository. The workflowlint workflow runs it
+# with this file, and .github/workflows/workflowlint.yml says what it checks;
+# a local `zizmor .github/workflows action.yml` finds the file on its own.
+
+rules:
+  # `self-repository` asks for `uses: $/` where a workflow calls an action of
+  # this repository, in place of `uses: ./`. The new form loads the action
+  # from the commit the workflow runs at, not from whatever the workspace
+  # holds by the time the step starts, so an earlier step cannot swap the
+  # action out. The one such call here is the action that
+  # .github/workflows/action.yml tests, and before it that job checks out the
+  # commit it runs at and runs nothing but this repository's own code.
+  #
+  # It stays `./` for actionlint, the other check in that workflow. Its
+  # current release, 1.7.12, refuses `$/` as an action named without a ref,
+  # and `./` is what lets it read the root action.yml and check each `with:`
+  # of the call against the inputs declared there — the reason action.yml is
+  # in workflowlint's paths filter. Off until actionlint reads `$/`.
+  self-repository:
+    disable: true

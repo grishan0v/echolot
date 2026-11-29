@@ -30,7 +30,7 @@ name: labels
 # holds it to that.
 
 on:
-  pull_request_target:
+  pull_request_target:  # zizmor: ignore[dangerous-triggers] nothing of the pull request runs here; the header above says why
     types: [opened, edited, reopened, closed]
 
 permissions: {}

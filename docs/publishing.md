@@ -75,6 +75,13 @@ That distinction cost four releases: the licence badge pointed at a relative
 `LICENSE` path, which resolves against `pypi.org` and does not exist there,
 while every build stayed green.
 
+A pull request that changes a workflow or the root `action.yml` also runs
+`workflowlint`: actionlint, for whether GitHub can run each file as written,
+and zizmor, for what a file leaves open — a checkout that keeps the job's
+token in `.git/config`, a `pull_request_target` trigger, a pinned commit that
+exists only on a fork. `publish.yml`, the workflow PyPI trusts, is one of the
+files it reads, so a change to it is audited before a tag can run it.
+
 ## Cutting a release
 
 The bump goes through a pull request like any other change, because the

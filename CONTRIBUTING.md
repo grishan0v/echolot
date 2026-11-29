@@ -36,6 +36,13 @@ protobuf message or a method the standard library calls by name, add the name
 to `vulture_whitelist.py` with the reason. `vulture --min-confidence 60` also
 lists the functions nothing names, which need checking by hand.
 
+A pull request that changes a workflow or the root `action.yml` also runs
+`workflowlint`: actionlint and then zizmor, and any finding of either fails
+it; `.github/workflows/workflowlint.yml` says what each one answers.
+`pipx run zizmor .github/workflows action.yml` runs zizmor here with the
+settings CI uses, from `.github/zizmor.yml`, and `GH_TOKEN=$(gh auth token)`
+in front of it adds the audits that ask GitHub about each pinned action.
+
 A test that holds text committed to the repository — a README sample, a page
 of docs — to what the pinned perfetto prints, byte for byte, is marked
 `@pytest.mark.pinned_output`. Raising the pin moves such text by design, and
