@@ -543,9 +543,10 @@ def test_the_base_class_is_named_for_java_as_for_kotlin(tmp_path):
     check("the note names where the override may be",
           any("inherits from BaseActivity" in n for n in notes), notes)
     check("a Kotlin constructor's parameter types are not the base",
-          mark.base_class("class Main(val a: Int) : Base() {}", "Main") == "Base")
+          mark.base_classes("class Main(val a: Int) : Base() {}", "Main") == ["Base"])
     check("and Kotlin's plain form still reads",
-          mark.base_class("class Main : AppCompatActivity() {", "Main") == "AppCompatActivity")
+          mark.base_classes("class Main : AppCompatActivity() {", "Main")
+          == ["AppCompatActivity"])
 
 
 # --- instrumentation.allowed ---------------------------------------------------

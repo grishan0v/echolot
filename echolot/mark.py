@@ -627,18 +627,232 @@ def find_class_file(root: Path, module_dir: Path | None, name: str,
     return hits[0]
 
 
-def base_class(text: str, name: str) -> str | None:
-    """The class `name` inherits from, as its declaration writes it.
+# --- a class's declaration ------------------------------------------------------
 
-    Kotlin's `class Main : Base()` and Java's `class Main extends Base` both;
-    only the first was read, so a Java launcher that does not override
-    onCreate got the note without the one name that says where to look. A
-    Kotlin primary constructor is stepped over whole, so the type of a
-    parameter in it is not taken for the base.
+_WORD = re.compile(r"[A-Za-z_]\w*")
+_TYPE_NAME = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*")
+# What may stand between a Kotlin class's name and its primary constructor.
+_KOTLIN_BEFORE_PARAMS = {"private", "protected", "internal", "public", "constructor"}
+_JAVA_CLAUSES = ("extends", "implements", "permits")
+
+
+@dataclass
+class ClassHeader:
+    """A class declaration up to its body, read from text with the noise blanked.
+
+    `supertypes` in the order written, each with what the declaration says
+    it is: "class" — Kotlin's written with a constructor call, `Base()`,
+    and Java's `extends`; "interface" — Kotlin's delegated with `by`, and
+    Java's `implements`, and Kotlin's name alone where a primary constructor
+    is written; "bare" — Kotlin's name alone where none is: an interface, or
+    the superclass of a class that calls `super` from a secondary
+    constructor. `open_at` is the body's `{`; None when the declaration has
+    no body.
     """
-    m = re.search(r"\bclass\s+" + re.escape(name)
-                  + r"\b(?:\([^)]*\)|[^{(])*?(?::|\bextends\b)\s*([A-Za-z_][\w.]*)", text)
-    return m.group(1) if m else None
+    supertypes: list[tuple[str, str]]
+    open_at: int | None
+
+
+def _ws(clean: str, i: int) -> int:
+    while i < len(clean) and clean[i].isspace():
+        i += 1
+    return i
+
+
+def _word_at(clean: str, i: int) -> str:
+    m = _WORD.match(clean, i)
+    return m.group() if m else ""
+
+
+def _closing(clean: str, i: int) -> int:
+    """Just past the bracket that closes the `(`, `[` or `<` at i.
+
+    Only that kind is counted: a `<` in a default value inside a primary
+    constructor is a comparison, and a `(` inside type arguments is a
+    function type's. The `>` of an arrow, `->`, closes nothing. The end of
+    the text when nothing closes it.
+    """
+    opening = clean[i]
+    closing = {"(": ")", "[": "]", "<": ">"}[opening]
+    depth = 0
+    for k in range(i, len(clean)):
+        c = clean[k]
+        if c == opening:
+            depth += 1
+        elif c == closing and not (c == ">" and clean[k - 1] == "-"):
+            depth -= 1
+            if depth == 0:
+                return k + 1
+    return len(clean)
+
+
+def _past_annotations(clean: str, i: int) -> int:
+    """Past the annotations from i — `@Ann`, `@Ann(…)`, `@[A B]` — and the
+    whitespace after them."""
+    while True:
+        i = _ws(clean, i)
+        if not clean.startswith("@", i):
+            return i
+        if clean.startswith("[", i + 1):
+            i = _closing(clean, i + 1)
+            continue
+        m = _TYPE_NAME.match(clean, i + 1)
+        if m is None:
+            return i
+        i = _closing(clean, m.end()) if clean.startswith("(", m.end()) else m.end()
+
+
+def _past_type(clean: str, i: int) -> tuple[str | None, int]:
+    """The type written at i — its name, and where it ends.
+
+    `Base`, `com.example.Base<T>`, `Base?`, annotations before it skipped.
+    A function type, `(A) -> B`, has no name to give.
+    """
+    i = _past_annotations(clean, i)
+    if clean.startswith("(", i):
+        end = _closing(clean, i)
+        if clean.startswith("->", arrow := _ws(clean, end)):
+            end = _past_type(clean, arrow + 2)[1]
+        return None, end
+    m = _TYPE_NAME.match(clean, i)
+    if m is None:
+        return None, i
+    j = m.end()
+    if clean.startswith("<", j):
+        j = _closing(clean, j)
+    if clean.startswith("?", j):
+        j += 1
+    return m.group(), j
+
+
+def _past_delegate(clean: str, i: int) -> int:
+    """Past the expression after `by`: names, calls, indexing, member access."""
+    i = _ws(clean, i)
+    while i < len(clean):
+        if m := _WORD.match(clean, i):
+            i = m.end()
+        elif clean[i] in "([<":
+            i = _closing(clean, i)
+        elif clean[i] in ".?!":
+            i += 1
+        else:
+            break
+    return i
+
+
+def _kotlin_supertypes(clean: str, i: int) -> tuple[list[tuple[str, str]], int]:
+    """The list after a Kotlin class's `:`, and where it ends.
+
+    A comma, and the newlines around one, is what continues it; a body-less
+    declaration ends at its last supertype, not at the next `{` in the file.
+    """
+    out: list[tuple[str, str]] = []
+    while True:
+        name, j = _past_type(clean, i)
+        k = _ws(clean, j)
+        kind = "bare"
+        if clean.startswith("(", k):
+            kind, k = "class", _ws(clean, _closing(clean, k))
+        elif _word_at(clean, k) == "by":
+            kind, k = "interface", _ws(clean, _past_delegate(clean, k + 2))
+        if name:
+            out.append((name, kind))
+        if not clean.startswith(",", k):
+            return out, k
+        i = k + 1
+
+
+def _past_constraints(clean: str, i: int) -> int:
+    """Past Kotlin's `where T : A, U : B` from i, which holds the `where`."""
+    i = _ws(clean, i + len("where"))
+    while True:
+        j = _past_annotations(clean, i)
+        k = _ws(clean, j + len(_word_at(clean, j)))
+        if not clean.startswith(":", k):
+            return i
+        i = _ws(clean, _past_type(clean, k + 1)[1])
+        if not clean.startswith(",", i):
+            return i
+        i = _ws(clean, i + 1)
+
+
+def _java_supertypes(clean: str, i: int) -> tuple[list[tuple[str, str]], int]:
+    """`extends`, `implements` and `permits` from i, and where they end.
+
+    The classes after `permits` are subclasses, not supertypes.
+    """
+    out: list[tuple[str, str]] = []
+    while (clause := _word_at(clean, i)) in _JAVA_CLAUSES:
+        i += len(clause)
+        while True:
+            name, j = _past_type(clean, i)
+            if name and clause != "permits":
+                out.append((name, "class" if clause == "extends" else "interface"))
+            i = _ws(clean, j)
+            if not clean.startswith(",", i):
+                break
+            i += 1
+    return out, i
+
+
+def class_header(clean: str, name: str) -> ClassHeader | None:
+    """Class or object `name`'s declaration in `clean`; None when it has none.
+
+    Read token by token from the name: type parameters, whose `T : Bound`
+    and `T extends Bound` are not supertypes; Kotlin's annotations,
+    visibility and `constructor` before a primary constructor, which is
+    stepped over whole, its nested parentheses included; then the
+    supertypes, across lines and comments.
+    """
+    m = re.search(r"\b(?:class|object)\s+" + re.escape(name) + r"\b", clean)
+    if m is None:
+        return None
+    i = _ws(clean, m.end())
+    if clean.startswith("<", i):
+        i = _ws(clean, _closing(clean, i))
+    if _word_at(clean, i) in _JAVA_CLAUSES:
+        supertypes, i = _java_supertypes(clean, i)
+    else:
+        while (word := _word_at(clean, i := _past_annotations(clean, i))) \
+                in _KOTLIN_BEFORE_PARAMS:
+            i += len(word)
+        primary = clean.startswith("(", i)
+        if primary:
+            i = _ws(clean, _closing(clean, i))
+        supertypes = []
+        if clean.startswith(":", i):
+            supertypes, i = _kotlin_supertypes(clean, i + 1)
+        if primary:
+            # A primary constructor calls the superclass's in the list: a
+            # name without a call next to it is an interface.
+            supertypes = [(n, "interface" if kind == "bare" else kind)
+                          for n, kind in supertypes]
+        if _word_at(clean, i) == "where":
+            i = _past_constraints(clean, i)
+    return ClassHeader(supertypes, i if clean.startswith("{", i) else None)
+
+
+def base_classes(text: str, name: str) -> list[str]:
+    """What class `name` can inherit from, as its declaration writes it.
+
+    The supertype the declaration says is the class: in Kotlin the one
+    written with a constructor call, wherever it stands in the list —
+    `class App : HasInjector, BaseApp()` — and in Java the one after
+    `extends`. The first name after the colon was taken, so an Application
+    that lists an interface first was told it does not override onCreate,
+    with no base looked in, though its base does (#1075).
+
+    With no call in the list, the bare supertypes, in order: a Kotlin class
+    with no primary constructor writes its superclass bare, as it writes
+    its interfaces, and only their declarations say which is which.
+    Delegated supertypes (`by`) and Java's `implements` are interfaces and
+    are never in it.
+    """
+    head = class_header(strip_noise(text), name)
+    if head is None:
+        return []
+    called = [n for n, kind in head.supertypes if kind == "class"]
+    return called[:1] or [n for n, kind in head.supertypes if kind == "bare"]
 
 
 def inherited_on_create(root: Path, module_dir: Path | None, name: str, text: str,
@@ -652,21 +866,21 @@ def inherited_on_create(root: Path, module_dir: Path | None, name: str, text: st
     an in-repo base that declares `final override fun onCreate()` was told it
     does not override onCreate, and nothing was proposed for bindApplication
     (#924). The walk stops at a base no source declares — `Application`, a
-    library's — and at a cycle.
+    library's — and at a cycle. Of the bare supertypes a Kotlin class with
+    no primary constructor lists, the first the sources declare as a class
+    is its base; an interface is never declared as one.
     """
     walked: list[str] = []
     seen = {name}
     while True:
-        base = base_class(text, name)
-        if base is None:
+        for base in map(simple_name, base_classes(text, name)):
+            if base not in seen and (f := find_class_file(root, module_dir, base,
+                                                           sources)) is not None:
+                break
+        else:
             return walked
-        name = simple_name(base)
-        if name in seen:
-            return walked
+        name = base
         seen.add(name)
-        f = find_class_file(root, module_dir, name, sources)
-        if f is None:
-            return walked
         walked.append(name)
         text = sources[f]
         oc = find_on_create(text, name)
@@ -697,27 +911,6 @@ def leaves(body: str, name: str, java: bool = False) -> bool:
     return any(m.group(1) in (None, name) for m in _RETURN.finditer(body))
 
 
-def class_body(clean: str, name: str) -> tuple[int, int] | None:
-    """The `{` and `}` of class `name`'s body, in text with the noise blanked.
-
-    Past a primary constructor and the supertypes, to the first `{` outside
-    parentheses. None when the class is not declared here or has no body.
-    """
-    m = re.search(r"\b(?:class|object)\s+" + re.escape(name) + r"\b", clean)
-    if not m:
-        return None
-    depth = 0
-    for i in range(m.end(), len(clean)):
-        if clean[i] == "(":
-            depth += 1
-        elif clean[i] == ")":
-            depth -= 1
-        elif clean[i] == "{" and depth == 0:
-            k = match_brace(clean, i)
-            return (i, k) if k is not None else None
-    return None
-
-
 def find_on_create(text: str, cls: str | None = None
                    ) -> tuple[int, int | None, int | None, bool] | None:
     """(line, open_at, close_at, has_return) of `cls`'s own onCreate override.
@@ -729,9 +922,19 @@ def find_on_create(text: str, cls: str | None = None
     in the code alone: an old `onCreate` kept in a comment made the next `{`
     in code the block, inside another function. Without a class, or with one
     this file does not declare, the first in the file.
+
+    The body is the `{` that ends `class_header`'s reading. The first `{`
+    after the name used to be: a base declared without a body,
+    `abstract class Middle : Base()`, took the body of the next class in its
+    file for its own, and that class's onCreate with it.
     """
     clean = strip_noise(text)
-    body = class_body(clean, cls) if cls else None
+    body = None
+    if cls and (head := class_header(clean, cls)) is not None:
+        if head.open_at is None:
+            return None
+        close = match_brace(clean, head.open_at)
+        body = (head.open_at, close) if close is not None else None
     lo, hi = (body[0] + 1, body[1]) if body else (0, len(clean))
     for m in _ON_CREATE.finditer(clean, lo, hi):
         before = clean[lo:m.start()]
@@ -1196,10 +1399,11 @@ class _Planner:
         t = self.sources[f]
         oc = find_on_create(t, simple_name(act))
         if oc is None:
-            base = base_class(t, simple_name(act))
+            bases = base_classes(t, simple_name(act))
             self.out.notes.append(
                 f"{_rel(f, root)}: {simple_name(act)} does not override onCreate"
-                + (f" — it inherits from {base}; the override, if any, is there" if base else ""))
+                + (f" — it inherits from {'one of ' if len(bases) > 1 else ''}"
+                   f"{', '.join(bases)}; the override, if any, is there" if bases else ""))
         else:
             line, o, c, _ = oc
             why = _why_not(o, False, one_line_body(t, o, c), c, t)

@@ -7971,6 +7971,61 @@ def _(report):
         assert a == b
 
 
+@check("mark: the base class is the supertype written with a constructor call, wherever "
+       "it stands in the list, and a base without a body has no onCreate of its own")
+def _(report):
+    """`class App : Injectable, Middle()` names an interface first. The first
+    name after the colon was taken for the base, no source declares it as a
+    class, and the walk to the onCreate the app inherits never started: on
+    DuckDuckGo's browser, "does not override onCreate" over the method that
+    holds its cold start (#1075). And `abstract class Middle : BaseApp()`,
+    written without a body, took the body of the next class in its file —
+    an Activity's onCreate would have been the Application's row."""
+    from . import mark as mk
+    files = {
+        "app/src/main/AndroidManifest.xml":
+            '<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n'
+            '  <application android:name=".App">\n'
+            '    <activity android:name=".Settings" android:exported="true"><intent-filter>'
+            '<action android:name="android.intent.action.MAIN" />'
+            '<category android:name="android.intent.category.LAUNCHER" />'
+            '</intent-filter></activity>\n  </application>\n</manifest>\n',
+        "app/src/main/kotlin/x/App.kt":
+            "@Keep\nopen class App :\n    Injectable, // an interface, written first\n"
+            "    Middle<Component>() {\n    override fun hook() {}\n}\n",
+        "app/src/main/kotlin/x/Middle.kt":
+            "abstract class Middle<T : Any> : BaseApp()\n\n"
+            "class Settings : Activity() {\n"
+            "    override fun onCreate(state: Bundle?) {\n        super.onCreate(state)\n    }\n}\n",
+        "app/src/main/kotlin/x/BaseApp.kt":
+            "abstract class BaseApp : Application() {\n"
+            "    final override fun onCreate() {\n        super.onCreate()\n        hook()\n    }\n\n"
+            "    abstract fun hook()\n}\n",
+        "app/src/main/kotlin/x/Injectable.kt": "interface Injectable\n",
+    }
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        for rel, text in files.items():
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_text(text, encoding="utf-8")
+        pl = mk.plan(root)
+        app = next((p for p in pl.proposals if p.kind == "app_oncreate"), None)
+        assert app is not None and app.file == "app/src/main/kotlin/x/BaseApp.kt" \
+            and app.line == 2 and app.applicable and "which App inherits" in app.what, \
+            (app, pl.notes)
+        act = next((p for p in pl.proposals if p.kind == "activity_oncreate"), None)
+        assert act is not None and act.file == "app/src/main/kotlin/x/Middle.kt", act
+    # Java: the base after `extends`, not a type parameter's bound, nor a
+    # comment's word; `implements` and `permits` name no base.
+    assert mk.base_classes("public class A<T extends Bound> extends /* Old */ Base<T>"
+                           " implements I, J {", "A") == ["Base"]
+    assert mk.base_classes("public sealed class A implements I permits B, C {", "A") == []
+    # Kotlin: delegation is to an interface; a primary constructor calls the base.
+    assert mk.base_classes("class A(val f: () -> Int = { g(h()) }) : I by impl(), J, Base() {",
+                           "A") == ["Base"]
+    assert mk.base_classes("class A(val x: Int) : I, J {", "A") == []
+
+
 @check("mark: what the project has for composition tracing is looked up, not assumed")
 def _(report):
     """The note read two build scripts and spoke about the whole project.

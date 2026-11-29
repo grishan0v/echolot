@@ -410,3 +410,143 @@ def test_a_cycle_of_bases_ends(tmp_path: Path) -> None:
     write(tmp_path, f"{PKG}/A.kt", "open class A : B()\nopen class B : A()\n")
     notes = mark.plan(tmp_path).notes
     check("said, not looped", any("does not override onCreate" in n for n in notes), notes)
+
+
+def _app_row(pl: mark.Plan) -> mark.Proposal | None:
+    return next((p for p in pl.proposals if p.kind == "app_oncreate"), None)
+
+
+def test_an_interface_written_before_the_base_does_not_stop_the_walk(tmp_path: Path) -> None:
+    """#1075: the issue's two files. The interface is the first name after
+    the colon; the base is the supertype written with a constructor call."""
+    _project(tmp_path, "class App : SomeInterface, Base() {\n"
+                       "    override fun hook() {}\n"
+                       "}\n")
+    base = ("abstract class Base : Application() {\n"
+            "    final override fun onCreate() {\n"
+            "        super.onCreate()\n"
+            "        hook()\n"
+            "    }\n\n"
+            "    abstract fun hook()\n"
+            "}\n")
+    write(tmp_path, f"{PKG}/Base.kt", base)
+    write(tmp_path, f"{PKG}/SomeInterface.kt", "interface SomeInterface\n")
+    pl = mark.plan(tmp_path)
+    app = _app_row(pl)
+    check("Base.onCreate, which App inherits",
+          app is not None and app.file == f"{PKG}/Base.kt"
+          and app.line == _line(base, "final override fun onCreate()")
+          and app.applicable and app.what.startswith("Base.onCreate, which App inherits"),
+          (app, pl.notes))
+    check("and no note that it is not overridden",
+          not any("does not override onCreate" in n for n in pl.notes), pl.notes)
+
+
+def test_a_java_base_is_read_past_a_comment(tmp_path: Path) -> None:
+    write(tmp_path, "app/src/main/AndroidManifest.xml", manifest(LAUNCHER, application=".App"))
+    write(tmp_path, "app/src/main/java/com/example/app/App.java",
+          "public class App extends /* was MultiDexApplication */ BaseApp\n"
+          "        implements Injectable {\n}\n")
+    write(tmp_path, "app/src/main/java/com/example/app/BaseApp.java",
+          "public abstract class BaseApp extends Application {\n"
+          "    @Override\n"
+          "    public final void onCreate() {\n"
+          "        super.onCreate();\n"
+          "    }\n"
+          "}\n")
+    app = _app_row(mark.plan(tmp_path))
+    check("the base's onCreate",
+          app is not None and app.file.endswith("BaseApp.java") and app.line == 3, app)
+
+
+def test_a_base_without_a_body_does_not_take_the_next_class_s(tmp_path: Path) -> None:
+    """The body was the first `{` after the name: a base declared without
+    one took the next class's in its file, and that class's onCreate."""
+    _project(tmp_path, "class App : MiddleApplication()\n")
+    write(tmp_path, f"{PKG}/MiddleApplication.kt",
+          "abstract class MiddleApplication : BaseApplication()\n\n"
+          "class Settings : Activity() {\n"
+          "    override fun onCreate(state: Bundle?) {\n"
+          "        super.onCreate(state)\n"
+          "    }\n"
+          "}\n")
+    write(tmp_path, f"{PKG}/BaseApplication.kt", BASE_APP)
+    app = _app_row(mark.plan(tmp_path))
+    check("the walk goes on to the base that has it",
+          app is not None and app.file == f"{PKG}/BaseApplication.kt", app)
+
+
+def test_without_a_primary_constructor_the_base_is_the_one_declared_as_a_class(
+        tmp_path: Path) -> None:
+    """A class with only secondary constructors writes its base with no call,
+    as it writes its interfaces; the sources say which one is a class."""
+    _project(tmp_path, "class App : Injectable, BaseApplication {\n"
+                       "    constructor() : super()\n"
+                       "}\n")
+    write(tmp_path, f"{PKG}/Injectable.kt", "interface Injectable\n")
+    write(tmp_path, f"{PKG}/BaseApplication.kt", BASE_APP)
+    app = _app_row(mark.plan(tmp_path))
+    check("BaseApplication's onCreate",
+          app is not None and app.file == f"{PKG}/BaseApplication.kt", app)
+
+
+def test_the_launcher_note_names_the_base_written_after_an_interface(tmp_path: Path) -> None:
+    _project(tmp_path, "class App : Application()\n",
+             activity="class MainActivity : Screen, BaseActivity() {\n}\n")
+    notes = mark.plan(tmp_path).notes
+    check("the base, not the interface",
+          any("it inherits from BaseActivity;" in n for n in notes), notes)
+    write(tmp_path, f"{PKG}/MainActivity.kt",
+          "class MainActivity : Screen, BaseActivity {\n    constructor() : super()\n}\n")
+    notes = mark.plan(tmp_path).notes
+    check("with no call to tell, both, as candidates",
+          any("it inherits from one of Screen, BaseActivity;" in n for n in notes), notes)
+
+
+@pytest.mark.parametrize("declaration, bases", [
+    ("class A : I, Base() {", ["Base"]),
+    ("@Keep\nopen class A :\n    I, // the first\n    Base<C>(),\n    J by j {", ["Base"]),
+    ("class A\n    : I\n    , com.example.Base(1, f(2))\n{", ["com.example.Base"]),
+    ("class A<T : Any>(val a: Int = f(g()), val b: Map<K, V>) : I, Base<T>()"
+     " where T : Comparable<T> {", ["Base"]),
+    ("class A @Inject constructor(private val x: X) : @Suppress(\"x\") Base() {", ["Base"]),
+    ("class A(val f: (Int) -> Unit) : (Int) -> Unit, Base() {", ["Base"]),
+    ("class A : I by Impl(), J by lazyThing, Base() {", ["Base"]),
+    ("object A : I, Base() {", ["Base"]),
+    ("class A : I, J {\n    constructor() : super()\n}", ["I", "J"]),
+    ("class A(val x: Int) : I, J {", []),
+    ("class A(val x: Int)\nfun f(): Int = 1\nclass B : C()", []),
+    ("public class A extends Base implements I {", ["Base"]),
+    ("public class A<T extends Bound<T>> extends Base<T> implements I {", ["Base"]),
+    ("public class A extends /* Old */ @NonNull Base {", ["Base"]),
+    ("public class A implements I, J {", []),
+    ("public sealed class A permits B, C {", []),
+    ("class A : @[Ann Two] Base() {", ["Base"]),
+    ("class A(h: H) : I by h.impl!!, Base() {", ["Base"]),
+    ("class AB : Base() {", []),
+    # caught mid-edit: read up to where it breaks, and no further
+    ("class A : Base(", ["Base"]),
+    ("class A : @ Base() {", []),
+    ("class A<T> : Base() where {", ["Base"]),
+])
+def test_the_base_is_read_from_the_whole_declaration(declaration: str, bases: list[str]) -> None:
+    """The supertype written with a call in Kotlin, the one after `extends`
+    in Java; type parameters' bounds, constructor parameters' types,
+    interfaces and delegations are none of it."""
+    assert mark.base_classes(declaration, "A") == bases
+
+
+@pytest.mark.parametrize("header", [
+    "class A<T>(t: T) : I, Base() where T : Any?, T : Comparable<T>",
+    "class A @[Inject Named] constructor(x: X)\n    : Base()\n",
+    "public class A<T extends Comparable<T>>\n        extends Base<T>\n        implements I",
+])
+def test_the_body_is_found_past_the_whole_header(header: str) -> None:
+    """The body is the `{` that ends the header, on its own line or not."""
+    text = (header + " {\n"
+            "    override fun onCreate() {\n"
+            "        super.onCreate()\n"
+            "    }\n"
+            "}\n")
+    got = mark.find_on_create(text, "A")
+    assert got is not None and got[0] == _line(text, "onCreate()"), got

@@ -68,8 +68,7 @@ in a test is not where the app opens its database.
   `targetActivity`, not a second activity, and an `<activity … />` that
   closes itself has no intent-filter to be the launcher with
 - the launcher Activity does not override `onCreate` — said, with the base
-  class it inherits from (`: Base()` in Kotlin, `extends Base` in Java),
-  because the override may live there
+  class it inherits from, because the override may live there
 - the Application class is not in the manifest, or neither it nor a base
   class of this project's own overrides `onCreate` — said, with what runs at
   `bindApplication` all the same: the Application's constructor, the
@@ -85,6 +84,19 @@ in a test is not where the app opens its database.
 - a composable, a Room builder, a Koin block — proposed with the reason it
   is not applied mechanically (a call site, a builder chain), and where to
   wrap by hand
+
+The base class is read from the whole declaration. In Kotlin it is the
+supertype written with a constructor call, wherever it stands in the list:
+in `class App : Injectable, BaseApp()` the base is `BaseApp`, and
+`Injectable`, written without a call, is an interface. A class with no
+primary constructor writes its base without a call, the same as its
+interfaces; then the base is the first of them that the project declares as
+a class, and the Activity's note names them all as "one of". In Java the
+base comes after `extends`. Type parameters' bounds (`<T : Bound>`,
+`<T extends Bound>`), constructor parameters, delegations (`by`),
+annotations and comments are skipped. A base declared without a body
+(`abstract class Middle : BaseApp()`) has no `onCreate` of its own, so the
+walk goes on to `BaseApp`.
 
 Each row carries its source, so the reader sees how firm the ground is. The
 output is sorted by kind, then path, then line, and is byte-identical for
