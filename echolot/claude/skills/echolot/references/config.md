@@ -95,8 +95,10 @@ taken from the config's directory, and R8 writes the file to
 `build/outputs/mapping/<variant>/mapping.txt`.
 
 `echolot scan` names it in the config it drafts when the variant to measure
-is minified: its build type sets `minifyEnabled`, or starts with `initWith`
-from one that does, or is the `benchmarkRelease` the `androidx.baselineprofile`
+is minified: its build type sets `minifyEnabled`, in the app's script or in
+a plugin of the project's `buildSrc` or `build-logic` the script applies, or
+starts with `initWith` from one that does, or is the `benchmarkRelease` the
+`androidx.baselineprofile`
 plugin adds, minified as `release` is. The file is written when the variant is built, so it may
 not be there yet: `gradle` mode builds the variant with the first collect,
 and in `launch` mode the person does. A mapping not there yet is said on
@@ -289,7 +291,9 @@ frame-timing macrobenchmark (`FrameTimingMetric`) in `gradle` mode, which
 `echolot scan` lists among the benchmarks. For a benchmark module with
 several classes `scan` drafts `scenarios:` itself, a scenario for each named
 after its class, the class filter in that scenario's `runner.gradle_args`,
-the cold start first; a frame-timing class's window is `whole`, since the
+the cold start first; a class whose tests start the app in different ways
+(`StartupMode`, `CompilationMode`) is a scenario for each test instead,
+named after it, its filter `<Class>#<test>`; a frame-timing class's window is `whole`, since the
 sections its test writes (`trace(…)`, `traced(…)`) are slices of the
 benchmark's own process, not the app's. A question about a journey no
 scenario measures gets one of these before it is hunted, never the one

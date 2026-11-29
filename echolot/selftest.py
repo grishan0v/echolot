@@ -6357,6 +6357,222 @@ def _(report):
     assert any("has no <profileable" in n for n in bare.notes), bare.notes
 
 
+def _plugin_build_types_repo(root: Path) -> None:
+    """A Kotlin app that sets no applicationId, and whose `release` a plugin
+    of `buildSrc` minifies: the plugin is applied by its class and hands the
+    app's configuration to a class of its own, and configures the libraries'
+    `release` too, under their extension. The app's script derives `store`
+    and `beta` from `release` with `initWith`, and its main manifest is
+    profileable."""
+    plugin = root / "buildSrc/src/main/kotlin/plugin"
+    plugin.mkdir(parents=True)
+    (root / "buildSrc/build.gradle.kts").write_text("plugins { `kotlin-dsl` }\n", encoding="utf-8")
+    (plugin / "AppPlugin.kt").write_text(
+        "package plugin\n\n"
+        "class AppPlugin : Plugin<Project> {\n"
+        "  private val appConfigurer = AppConfigurer()\n\n"
+        "  override fun apply(target: Project) {\n"
+        '    target.pluginManager.withPlugin("com.android.library") { configureLibrary(target) }\n'
+        '    target.pluginManager.withPlugin("com.android.application") { appConfigurer.configure(target) }\n'
+        "  }\n\n"
+        "  private fun configureLibrary(target: Project) {\n"
+        "    target.extensions.configure<LibraryExtension> {\n"
+        '      buildTypes { getByName("release") { isMinifyEnabled = false } }\n'
+        "    }\n  }\n}\n", encoding="utf-8")
+    (plugin / "AppConfigurer.kt").write_text(
+        "package plugin\n\n"
+        "class AppConfigurer {\n"
+        "  fun configure(target: Project) {\n"
+        "    target.configureExtension<ApplicationExtension> {\n"
+        "      buildTypes {\n"
+        '        getByName("release") {\n'
+        "          isMinifyEnabled = true\n"
+        "          isShrinkResources = true\n"
+        "        }\n"
+        '        getByName("debug") { isDebuggable = true }\n'
+        "      }\n    }\n  }\n}\n", encoding="utf-8")
+    app = root / "app"
+    (app / "src/main/java/com/example/app").mkdir(parents=True)
+    (app / "build.gradle.kts").write_text(
+        "import plugin.AppPlugin\n\n"
+        'plugins { id("com.android.application") }\n'
+        "plugins.apply(AppPlugin::class)\n\n"
+        "android {\n"
+        '  namespace = "com.example.app"\n'
+        "  defaultConfig { versionCode = 1 }\n"
+        "  buildTypes {\n"
+        '    getByName("release") { buildConfigField("boolean", "STORE", "false") }\n'
+        '    create("store") {\n'
+        '      initWith(getByName("release"))\n'
+        '      matchingFallbacks += "release"\n'
+        "    }\n"
+        '    create("beta") {\n'
+        '      initWith(getByName("release"))\n'
+        '      applicationIdSuffix = ".beta"\n'
+        "    }\n  }\n}\n", encoding="utf-8")
+    (app / "src/main/AndroidManifest.xml").write_text(
+        '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application>'
+        '<profileable android:shell="true" />'
+        f'<activity android:name=".MainActivity">{_LAUNCHER_FILTER}</activity>'
+        '</application></manifest>\n', encoding="utf-8")
+    (app / "src/main/java/com/example/app/MainActivity.kt").write_text(
+        "package com.example.app\nclass MainActivity\n", encoding="utf-8")
+
+
+@check("scan: an app that sets no applicationId installs as its namespace, and the draft names it so")
+def _(report):
+    """AGP installs an app that sets no applicationId as its namespace. Read
+    for the applicationId alone, every variant of such an app installed as
+    `?`, and the draft said `com.example.app`'s placeholder with a note that
+    blamed a constant or a convention plugin, while the namespace was printed
+    on the line above (#1033). Before namespace existed, the manifest's
+    `package` was the default. Where the build code does set one, in a way
+    not read, nothing is taken and the note quotes it.
+    """
+    from . import scan
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _plugin_build_types_repo(root)
+        facts = scan.describe(root, devices=False)
+        draft = "\n".join(scan.skeleton(facts))
+        text = scan.render(facts)
+        configurer = root / "buildSrc/src/main/kotlin/plugin/AppConfigurer.kt"
+        configurer.write_text(configurer.read_text(encoding="utf-8").replace(
+            "      buildTypes {", "      defaultConfig { applicationId = Ids.APP }\n      buildTypes {"),
+            encoding="utf-8")
+        elsewhere = scan.describe(root, devices=False)
+        placeholder = "\n".join(scan.skeleton(elsewhere))
+        configurer.write_text(configurer.read_text(encoding="utf-8").replace(
+            "      defaultConfig { applicationId = Ids.APP }\n", ""), encoding="utf-8")
+        script = root / "app/build.gradle.kts"
+        script.write_text(script.read_text(encoding="utf-8").replace('  namespace = "com.example.app"\n', ""),
+                          encoding="utf-8")
+        manifest = root / "app/src/main/AndroidManifest.xml"
+        manifest.write_text(manifest.read_text(encoding="utf-8").replace(
+            "<manifest ", '<manifest package="com.example.legacy" '), encoding="utf-8")
+        legacy = scan.describe(root, devices=False)
+    assert facts.app["application_id"] == "com.example.app", facts.app
+    assert facts.app["application_id_by"] == "namespace", facts.app
+    by = {v["name"]: v["application_id"] for v in facts.variants}
+    assert by == {"release": "com.example.app", "store": "com.example.app", "beta": "com.example.app.beta",
+                  "debug": "com.example.app"}, by
+    assert "applicationId `com.example.app` (the namespace: no applicationId is set" in text, text[:400]
+    assert "  package: com.example.app\n" in draft and "  _source: derived" in draft, draft
+    assert ("no applicationId in app/build.gradle.kts or in the build code it runs, and AGP installs the "
+            "app as its namespace, `com.example.app` in app/build.gradle.kts") in draft, draft
+    assert not any("could not be read" in n for n in facts.notes), facts.notes
+    # Set where this does not read it: said, and nothing taken.
+    assert elsewhere.app["application_id"] is None, elsewhere.app
+    assert any("applicationId = Ids.APP }` in buildSrc/src/main/kotlin/plugin/AppConfigurer.kt" in n
+               for n in elsewhere.notes), elsewhere.notes
+    assert "  _source: default" in placeholder and "constant or a convention" not in placeholder, placeholder
+    assert legacy.app["application_id"] == "com.example.legacy", legacy.app
+    assert legacy.app["application_id_by"] == "manifest", legacy.app
+
+
+@check("scan: what a plugin of buildSrc sets of release is read, initWith carries it, and the main "
+       "manifest makes every variant profileable")
+def _(report):
+    """A plugin applied by its class, `plugins.apply(AppPlugin::class)`,
+    minified `release` in a class of its own, and the app's `store` and
+    `beta` start from `release`. None of it was read: `release` came out
+    `debuggable ?`, the two others `unknown`, every variant not profileable
+    though the main manifest said so, and the draft named no mapping, so the
+    first report left R8's names as they were (#1034). The libraries'
+    `release`, configured by the same plugin under their own extension, is
+    not the app's. A build type the build code configures in a way not read
+    is said, in the notes and in the draft.
+    """
+    from . import scan
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _plugin_build_types_repo(root)
+        facts = scan.describe(root, devices=False)
+        draft = "\n".join(scan.skeleton(facts))
+        text = scan.render(facts)
+        configurer = root / "buildSrc/src/main/kotlin/plugin/AppConfigurer.kt"
+        configurer.write_text(configurer.read_text(encoding="utf-8").replace(
+            "      buildTypes {", "      buildTypes.configureEach { isProfileable = wanted }\n      buildTypes {"),
+            encoding="utf-8")
+        wide = scan.describe(root, devices=False)
+        wide_draft = "\n".join(scan.skeleton(wide))
+    by = {v["name"]: v for v in facts.variants}
+    configurer_rel = "buildSrc/src/main/kotlin/plugin/AppConfigurer.kt"
+    for name in ("release", "store", "beta"):
+        v = by[name]
+        assert v["debuggable"] is False and v["profileable"] and v["minified"], v
+        assert v["minified_by"] == "release" and v["minified_in"] == configurer_rel, v
+        assert v["measure"] == "yes — release-like, and profileable by app/src/main/AndroidManifest.xml", v
+    assert by["debug"]["debuggable"] is True and not by["debug"]["minified"], by["debug"]
+    assert scan.preferred(facts.variants)["name"] == "release", facts.variants
+    assert "  mapping: app/build/outputs/mapping/release/mapping.txt" in draft, draft
+    assert (f"minifyEnabled in buildTypes.release of {configurer_rel}, run by the plugin `AppPlugin` "
+            "app/build.gradle.kts applies") in draft, draft
+    assert f"buildTypes.release in {configurer_rel}, run by the plugin `AppPlugin`" in text, text
+    assert "| store | `com.example.app` | no | yes — release-like" in text, text
+    assert not any("not read here" in n for n in facts.notes), facts.notes
+    assert any("`buildTypes.configureEach { … }` in " + configurer_rel in n for n in wide.notes), wide.notes
+    assert "not read: `buildTypes.configureEach { … }` in " + configurer_rel in wide_draft, wide_draft
+
+
+@check("scan: a benchmark class whose tests start the app in different ways is a scenario for each test")
+def _(report):
+    """One class held a cold start with no compiled code, a cold start, a
+    warm one and a hot one. The draft named its one scenario after the first
+    test, and its filter was the class: `collect` ran all four for 26 minutes
+    on a phone, and `analyze` refused the set the window could not read as
+    one (#1045). Each test is now a scenario of its own with a filter for
+    that test alone, a cold start first; the page sets the first up. How a
+    test starts the app may be in a function it calls. A class whose tests
+    all start the app one way stays one scenario, named after the class its
+    filter runs.
+    """
+    from . import project_setup, scan
+    from .config import Config
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _android_repo(root)
+        (root / "benchmark/src/main/java/StartupBenchmark.kt").write_text(
+            "package com.example.benchmark\n"
+            "import androidx.benchmark.macro.junit4.MacrobenchmarkRule\n"
+            "class StartupBenchmark {\n"
+            "  @Test\n  fun hot() = rule.measureRepeated(packageName = \"com.example.app.beta\",\n"
+            "    metrics = listOf(StartupTimingMetric()), startupMode = StartupMode.HOT) { startActivityAndWait() }\n\n"
+            "  @Test\n  fun coldNone() = start(CompilationMode.None())\n\n"
+            "  @Test\n  fun cold() = start(CompilationMode.Partial())\n\n"
+            "  private fun start(mode: CompilationMode) = rule.measureRepeated(\n"
+            "    packageName = \"com.example.app.beta\", metrics = listOf(StartupTimingMetric()),\n"
+            "    compilationMode = mode, startupMode = StartupMode.COLD,\n"
+            "  ) { pressHome(); startActivityAndWait() }\n"
+            "}\n", encoding="utf-8")
+        facts = scan.describe(root, devices=False)
+        draft = "\n".join(scan.skeleton(facts))
+        text = scan.render(facts)
+        path = root / "echolot.yml"
+        path.write_text(draft + "\n", encoding="utf-8")
+        cfg = Config.load(path)
+        hot = Config.load(path, scenario="hot")
+        drafted = project_setup.draft(facts)
+        written = project_setup.config_text(drafted, 1500) if drafted["can"] else ""
+    modes = {t["name"]: (t["start"], t["compilation"]) for t in facts.benchmarks[0]["classes"][0]["modes"]}
+    assert modes == {"hot": ("HOT", None), "coldNone": ("COLD", "None()"), "cold": ("COLD", "Partial()")}, modes
+    assert cfg.scenarios == ["cold", "coldNone", "hot"] and cfg.scenario_window == "launch", cfg.raw
+    assert cfg.runner["gradle_args"] == [
+        "-Pandroid.testInstrumentationRunnerArguments.class=com.example.benchmark.StartupBenchmark#cold"], cfg.runner
+    assert hot.runner["gradle_args"][0].endswith("StartupBenchmark#hot"), hot.runner
+    assert "the platform may record no launch for it" in draft, draft
+    assert "drives `com.example.app.beta`, cold and hot starts" in text, text
+    assert "Its tests start the app in different ways (`hot` HOT; `coldNone` COLD, None(); " in text, text
+    assert drafted["can"], drafted
+    assert "scenarios:\n  cold:\n    window: {name: launch" in written and "\n    budget_ms: 1500  #" in written, \
+        written
+    # Which build of the app the module installs, where its own build type
+    # is not the app's: the one its matchingFallbacks names.
+    variants = [{"name": n, "build_type": n, "flavor_names": []} for n in ("debug", "release")]
+    assert scan.app_build_types({"build_types": ["benchmark"], "fallbacks": {"benchmark": ["release"]}},
+                                variants) == {"benchmark": "release"}
+
+
 @check("collect: several launchers are listed and the project's own is named; runner.activity takes a class name")
 def _(report):
     """`… has more than one launcher activity … Set runner.activity` was all

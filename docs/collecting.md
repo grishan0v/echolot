@@ -468,6 +468,25 @@ first and then across the project's sources, so a constants object in
 another module is read too. When no declaration is found, the draft keeps
 `end: "?"` and its `_evidence` names the constant to look up.
 
+A class whose tests start the app in different ways is a scenario for each
+test instead: one test with `StartupMode.COLD`, another with `WARM` or `HOT`,
+or two with different `CompilationMode`s. A filter by the class ran them all,
+and one set of traces held ten cold starts with no compiled code, ten cold,
+ten warm and ten hot: a median over them is none of the four. Each test's
+scenario is named after it, and its filter, `…class=<Class>#<test>`, runs that
+test alone. `scan` reads the modes in the test's own body, or in a function of
+the same file the test calls, `startup(CompilationMode.None())` beside a
+`startup` that passes `StartupMode.COLD`. A cold start comes first, and of the
+cold ones the compilation an installed app has, `Partial` (Macrobenchmark's
+default), before `None`. The platform may record no launch for a hot start,
+which brings back an activity that is still there; that scenario's
+`_evidence` says so. A class with several tests that all start the app one
+way stays one scenario, named after the class, since its filter runs them
+all; a class with one test is named after the test. A benchmark module whose
+build type the app does not have, `benchmark { matchingFallbacks += "release" }`,
+installs the app's `release` to run against, and `scan` names that build in
+the module's lines.
+
 The class filter in `gradle_args` runs every test of the class. A test that
 starts no launch inside its recording writes a trace with no launch in it,
 and `analyze` refuses such a trace under this window, naming it. In a set it
@@ -1175,7 +1194,15 @@ project:
 `echolot scan` writes the key into the config it drafts when the variant to
 measure is minified: its build type sets `minifyEnabled`, or starts with
 `initWith` from one that does, as a benchmark build type started from release
-usually is. The `benchmarkRelease` that the `androidx.baselineprofile` plugin
+usually is. The flag may be set in the project's build code rather than in
+the app's script: a plugin of `buildSrc` or `build-logic` that the script
+applies, by its id or by its class (`plugins.apply(AppPlugin::class)`), and
+that configures `buildTypes { getByName("release") { … } }`, itself or in a
+class it makes. `scan` reads that block, leaves out one under a library's
+extension, and the `_evidence` names its file. Build types the build code
+configures all at once (`buildTypes.configureEach { … }`), and a flag set to
+an expression, are not read; the notes and the draft say which. The
+`benchmarkRelease` that the `androidx.baselineprofile` plugin
 adds, which no build script names, is minified as `release` is, and `scan`
 takes it as the variant to measure: it is profileable whatever the manifest
 says. The path is where AGP writes the mapping when the variant is

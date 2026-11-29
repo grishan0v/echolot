@@ -31,7 +31,9 @@ echolot scan
 One command, not a reading of the build scripts. It prints, each with where
 it came from:
 
-- the app module, its `applicationId` and `namespace`, `android:process` if
+- the app module, its `applicationId` and `namespace` — an app that sets no
+  `applicationId` installs as its namespace, AGP's default, and the line
+  says that is where the name came from — `android:process` if
   the manifest sets one, and whether `<profileable android:shell="true" />`
   is there — **without it there will be no application slices in the
   trace**; the note says so, repeat it to the human immediately. A build
@@ -65,8 +67,14 @@ it came from:
   code decides is read too, `buildSrc` or an included `build-logic`: a
   suffix or an applicationId that is a constant or an enum entry's argument,
   a string the root build script keeps in `ext` (`applicationId
-  rootProject.ext.appId`), and flavours a convention plugin registers for
-  each entry of an enum; the
+  rootProject.ext.appId`), flavours a convention plugin registers for
+  each entry of an enum, and what a plugin applied by its id or its class
+  (`plugins.apply(AppPlugin::class)`) sets in `buildTypes` — `release`
+  minified there is minified, and so is every build type that starts from
+  it with `initWith`. The main manifest's `<profileable>` makes every
+  variant profileable, and `release` stays the one to start from among
+  them. Build types configured all at once (`buildTypes.configureEach`)
+  or a flag set to an expression are not read, and a note says which; the
   lines under the table say where each came from. A part set any other way
   shows as `+ ?` in the table and in a note; when the variant to measure is
   one of those, the draft's package says `_source: default` — ask the human
@@ -102,7 +110,12 @@ it came from:
   benchmark's own process, which no window is read from. A module with
   several classes is a scenario for each under `scenarios:`, named after
   the class, its class filter in its own `runner.gradle_args`; the cold
-  start is first, the one taken without `--scenario`. Where the benchmark
+  start is first, the one taken without `--scenario`. A class whose tests
+  start the app in different ways (`StartupMode.COLD` beside `WARM` or
+  `HOT`, or two `CompilationMode`s) is a scenario for each test, named
+  after it, its filter `<Class>#<test>`: a filter by the class runs them
+  all into one set, and its median is none of them. A hot start may leave
+  no launch for the window, and its `_evidence` says so. Where the benchmark
   module's own package begins with the app's, as
   `com.example.app.benchmark` does, `process` is the app's exact name, or
   stays the mask when a manifest declares another process of the app, and
