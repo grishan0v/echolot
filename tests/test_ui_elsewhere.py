@@ -158,13 +158,17 @@ def test_recordings_named_by_collect_are_one_scenario(project):
                  "-o .echolot/out/elsewhere", pre)
 
 
-def test_a_macrobenchmarks_folder_is_one_kind_per_test_and_repeats_are_said(project):
+# As Macrobenchmark names them: `<Class>_<method>_iterNNN_<yyyy-MM-dd-HH-mm-ss>`.
+# Its own date form, which this page's names once read in another (#1090).
+STARTUP = ["StartupBenchmark_startup_iter000_2026-11-08-09-30-01.perfetto-trace",
+           "StartupBenchmark_startup_iter000_2026-11-20-14-02-12.perfetto-trace",
+           "StartupBenchmark_startup_iter001_2026-11-20-14-02-30.perfetto-trace"]
+
+
+def test_a_macrobenchmarks_folder_is_one_kind_per_test_and_its_latest_sitting_is_said(project):
     site = site_of(project.ready())
-    folder = recordings(project.root.parent / "macro",
-                        "StartupBenchmark_startup_iter000_2026-11-20-140212.perfetto-trace",
-                        "StartupBenchmark_startup_iter001_2026-11-20-140230.perfetto-trace",
-                        "StartupBenchmark_startup_iter000_2026-11-08-093001.perfetto-trace",
-                        "ScrollBenchmark_scroll_iter000_2026-11-20-141000.trace",
+    folder = recordings(project.root.parent / "macro", *STARTUP,
+                        "ScrollBenchmark_scroll_iter000_2026-11-20-14-10-00.trace",
                         "trace-from-a-colleague.pftrace")
     status, page = look(site, folder)
     check("several kinds: choose one", lead(page) == (
@@ -176,10 +180,35 @@ def test_a_macrobenchmarks_folder_is_one_kind_per_test_and_repeats_are_said(proj
           and titles[-1] == "Names that say no scenario", titles)
     startup = next(o for o in page.all("label", "opt") if "StartupBenchmark_startup" in o.text)
     check("a test is said to be a macrobenchmark's", "A macrobenchmark's: the test StartupBenchmark_startup." in startup.text)
-    check("and a repeated iteration is several sittings", "The names repeat (iteration 0 is there more than once)"
-          in startup.text, startup.text)
+    check("and of several sittings, the latest is the one read",
+          "more than one sitting, and the latest, 2 recordings, is the one read" in startup.text, startup.text)
     checked = [o.one("input").attrs["value"] for o in page.all("label", "opt") if "checked" in o.one("input").attrs]
     check("one is chosen", len(checked) == 1, checked)
+
+
+def test_read_them_hands_analyze_the_folder_and_the_test(project):
+    """The test's files named one by one were every sitting in one median;
+    the folder and `--test` are read as its latest sitting (#1090)."""
+    site, echolot = serving(project.ready())
+    folder = recordings(project.root.parent / "macro", *STARTUP,
+                        "ScrollBenchmark_scroll_iter000_2026-11-20-14-10-00.perfetto-trace")
+    reply = press(site, "elsewhere/read", {"folder": str(folder), "group": "StartupBenchmark_startup",
+                                           "scenario": "coldStart"})
+    check("started", reply.status == 303, (reply.status, reply.body[:400]))
+    check("the folder and the test", echolot.ran == [[
+        "analyze", str(folder), "--test", "StartupBenchmark_startup", "-c", str(project.root / "echolot.yml"),
+        "--html", "-o", str(project.root / ".echolot" / "out" / "elsewhere")]], echolot.ran)
+    run = job.read(project.root, "check")
+    check("counted as the sitting it reads", run is not None and run["what"]["count"] == 2, run)
+
+
+def test_the_command_shown_is_one_a_shell_takes(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    folder = recordings(tmp_path / "ci runs" / "out", *STARTUP)
+    found = elsewhere.look(tmp_path / "app", folder)
+    step = elsewhere.command(tmp_path / "app", "echolot.yml", found, found.groups[0], None, False)
+    check("the home folder outside the quotes, the space inside them", step["shown"].startswith(
+        "echolot analyze ~/'ci runs/out' --test StartupBenchmark_startup -c echolot.yml"), step["shown"])
 
 
 def test_a_recording_named_by_itself_is_a_folder_of_one(project):

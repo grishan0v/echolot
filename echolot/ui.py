@@ -516,7 +516,8 @@ def _look(visit: Visit, params: dict[str, str]) -> Page:
     each_s = check.read_s(site.project, scenario)
     view.update(
         action=site.url("far"), group=group.key if group else "", scenario=scenario, why=why,
-        groups=[{"key": g.key, "title": elsewhere.group_title(g), "text": elsewhere.group_text(g, scenarios, each_s)}
+        groups=[{"key": g.key, "title": elsewhere.group_title(g),
+                 "text": elsewhere.group_text(g, scenarios, each_s, elsewhere.sitting(found, g))}
                 for g in found.groups],
         hint="The phone is not needed, nothing in your code changes, and nothing in the folder is written.",
         whose=(f"They become a report of their own, in `{elsewhere.OUT.as_posix()}`: the reports of your scenarios, "

@@ -13571,7 +13571,8 @@ def _(report):
         folder = root / "ci"
         folder.mkdir()
         for name in ("coldStart_iter000.perfetto-trace", "coldStart_iter001.perfetto-trace",
-                     "Startup_cold_iter000_2026-11-20-140212.trace", "Startup_cold_iter000_2026-11-08-093001.trace",
+                     "Startup_cold_iter000_2026-11-20-14-02-12.trace",
+                     "Startup_cold_iter000_2026-11-08-09-30-01.trace",
                      "sent.pftrace", "notes.txt"):
             (folder / name).write_bytes(b"x")
         (folder / "coldStart_iter000.perfetto-trace").chmod(0)

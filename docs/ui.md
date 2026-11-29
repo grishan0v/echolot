@@ -288,7 +288,7 @@ the names of its files:
 | what is there | the screen says |
 |---|---|
 | recordings `collect` named, `coldStart_iter002.perfetto-trace` | how many of the scenario `coldStart`, how large, how recent, and whether your config names that scenario |
-| a macrobenchmark's, `StartupBenchmark_startup_iter002_2026-11-20-140212.perfetto-trace` (or `.trace`) | the same, of the test `StartupBenchmark_startup`; an iteration there more than once is said: those are several sittings, and one report of them all mixes them into one median |
+| a macrobenchmark's, `StartupBenchmark_startup_iter002_2026-11-20-14-02-12.perfetto-trace` (or `.trace`) | the same, of the test `StartupBenchmark_startup`; a folder of several sittings is said, and how many recordings the latest holds: that one is read, as [`analyze` reads such a folder](analysing.md#a-sets-directory) |
 | names that say no scenario | how many, under **Names that say no scenario** |
 | several of these | a card each, to choose one: a report is of one scenario |
 | none in the folder, some in folders inside it | a button for each such folder, which looks in it |
@@ -303,6 +303,11 @@ so the report is the one the terminal gives:
 ```bash
 echolot analyze ~/Downloads/ci/coldStart_iter*.perfetto-trace -c echolot.yml --html -o .echolot/out/elsewhere
 ```
+
+A macrobenchmark's test is read from its folder, `analyze ~/Downloads/ci
+--test StartupBenchmark_startup …`, so that `analyze` takes its latest
+sitting and says what it left out. Its files named one by one were every
+sitting in one median (#1090).
 
 They become **a report of their own**, in `.echolot/out/elsewhere`, never
 the report of a scenario. Someone else's recordings read as your scenario's

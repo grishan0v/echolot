@@ -43,9 +43,10 @@ SUFFIXES = (".perfetto-trace", ".pftrace", ".trace")
 # What Macrobenchmark names the trace of one iteration: the test's class's
 # simple name, its method (a parameterized one with its parameters,
 # `startup[mode=COLD]`), the iteration, and when, in the phone's own time.
-_MACRO = re.compile(r"^(?P<test>.+)_iter(?P<iter>\d+)_"
-                    r"(?P<when>\d{4}-\d\d-\d\d-\d\d-\d\d-\d\d)(?:-\d+)*"
-                    r"\.(?:perfetto-trace|pftrace|trace)$")
+# `echolot ui`'s Analyse trace files reads names with it too (elsewhere.py).
+MACRO_NAME = re.compile(r"^(?P<test>.+)_iter(?P<iter>\d+)_"
+                        r"(?P<when>\d{4}-\d\d-\d\d-\d\d-\d\d-\d\d)(?:-\d+)*"
+                        r"\.(?:perfetto-trace|pftrace|trace)$")
 
 # The instrumentation filter gradle mode runs a scenario's tests by, as
 # `echolot scan` writes it into `runner.gradle_args`.
@@ -123,7 +124,7 @@ def read(path: str) -> Folder | None:
         return Folder(path, COLLECT, scenarios, _rest(files, scenarios), below)
     tests: dict[str, list[Path]] = {}
     for p in files:
-        m = _MACRO.match(p.name)
+        m = MACRO_NAME.match(p.name)
         if m:
             tests.setdefault(m["test"], []).append(p)
     if tests:
@@ -260,7 +261,7 @@ def _tests(n: int) -> str:
 
 
 def _when(p: Path) -> tuple[str, int]:
-    m = _MACRO.match(p.name)
+    m = MACRO_NAME.match(p.name)
     return (m["when"], int(m["iter"])) if m else ("", 0)
 
 

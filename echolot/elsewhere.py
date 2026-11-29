@@ -14,7 +14,9 @@ page takes them in three steps:
    large and how recent, and whether the names repeat, which is several
    sittings in one folder.
 3. A press of Read them (`start`) runs `analyze` over the recordings chosen,
-   as the button runs it, so the report is the one the terminal gives.
+   as the button runs it, so the report is the one the terminal gives. A
+   macrobenchmark's test goes as its folder and `--test`, which `analyze`
+   reads as the test's latest sitting (sets.py, #1090).
 
 Three things decided here:
 
@@ -50,7 +52,8 @@ from itertools import islice
 from pathlib import Path
 from typing import Any, Callable
 
-from . import check, job, project_setup, ready, state, when
+from . import check, job, project_setup, ready, sets, state, when
+from .config import ConfigError
 from .words import counted_in_words as _counted
 
 SUFFIXES = (".perfetto-trace", ".pftrace", ".trace")
@@ -65,12 +68,13 @@ PATH_CAP = 512
 LISTED = 5000
 INSIDE = 40
 
-# The names `collect` gives (`coldStart_iter002.perfetto-trace`) and the ones
-# a macrobenchmark gives (`StartupBenchmark_startup_iter002_2026-11-20-140212
-# .perfetto-trace`, and `.trace` from its older releases): what is before
-# `_iter` names the scenario or the test.
-_NAME = re.compile(r"^(?P<name>.+?)_iter(?P<i>\d+)(?:_(?P<date>\d{4}-\d{2}-\d{2}-\d{6}))?"
-                   r"\.(?:perfetto-trace|pftrace|trace)$")
+# The names `collect` gives (`coldStart_iter002.perfetto-trace`): what is
+# before `_iter` names the scenario. A macrobenchmark's
+# (`StartupBenchmark_startup_iter002_2026-09-09-12-29-00.perfetto-trace`) are
+# read with `sets.MACRO_NAME`, the pattern `analyze` reads a directory with: a
+# copy of it here knew a date form no release writes, `2026-11-20-140212`, and
+# a real output folder read as names that say no scenario (#1090).
+_NAME = re.compile(r"^(?P<name>.+?)_iter(?P<i>\d+)\.(?:perfetto-trace|pftrace|trace)$")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
@@ -165,15 +169,17 @@ def _groups(files: list[tuple[Path, int, float]]) -> list[Group]:
     by: dict[str, Group] = {}
     seen: dict[str, list[int]] = {}
     for path, size, mtime in sorted(files, key=lambda f: f[0].name):
+        test = sets.MACRO_NAME.match(path.name)
         m = _NAME.match(path.name)
-        name = m.group("name") if m else None
-        group = by.setdefault(name or "", Group(name=name, test=bool(m and m.group("date"))))
-        group.test = group.test or bool(m and m.group("date"))
+        name, i = ((test["test"], int(test["iter"])) if test
+                   else (m["name"], int(m["i"])) if m else (None, None))
+        group = by.setdefault(name or "", Group(name=name, test=bool(test)))
+        group.test = group.test or bool(test)
         group.files.append(path)
         group.size += size
         group.newest = max(group.newest, mtime)
-        if m:
-            seen.setdefault(name or "", []).append(int(m.group("i")))
+        if i is not None:
+            seen.setdefault(name or "", []).append(i)
     for key, numbers in seen.items():
         by[key].repeats = sorted({i for i in numbers if numbers.count(i) > 1})
     # Named ones before the ones whose names say nothing, the newest first.
@@ -246,9 +252,12 @@ def group_title(group: Group) -> str:
     return group.name
 
 
-def group_text(group: Group, scenarios: list[str], each_s: float | None = None) -> str:
+def group_text(group: Group, scenarios: list[str], each_s: float | None = None,
+               read: list[str] | None = None) -> str:
     """What one group is, in a sentence or two; with how long reading it
-    takes where `each_s` says what one recording takes."""
+    takes where `each_s` says what one recording takes. `read` is what a
+    press reads of a macrobenchmark's test (`sitting`), where that is not
+    every file of it."""
     n = len(group.files)
     made = ready._ago(group.newest)
     count = _counted(n, "recording", "recordings")
@@ -263,7 +272,11 @@ def group_text(group: Group, scenarios: list[str], each_s: float | None = None) 
     else:
         what = f"Named after the scenario `{group.name}`, which your config does not name."
     text = f"{head} {what}"
-    if group.repeats:
+    if read is not None and len(read) < n:
+        text += (f" These are recordings of more than one sitting, and the latest, {_counted(len(read), 'recording', 'recordings')}, "
+                 "is the one read, as `analyze` reads a macrobenchmark's folder.")
+        n = len(read)
+    elif group.repeats and read is None:
         first = group.repeats[0]
         text += (f" The names repeat (iteration {first} is there more than once): these are recordings of more "
                  "than one sitting, and one report of them all mixes the sittings into one median. A folder that "
@@ -327,15 +340,44 @@ def scenarios_of(st: dict[str, Any]) -> tuple[list[str], str | None]:
     return names, known.get("scenario")
 
 
+def _typed(text: str) -> str:
+    """A path as a shell takes it: quoted where it needs to be, with a
+    leading `~/` left outside the quotes, where the shell still expands it."""
+    if text.startswith("~/") and len(text) > 2:
+        return "~/" + shlex.quote(text[2:])
+    return shlex.quote(text)
+
+
+def sitting(found: Found, group: Group) -> list[str] | None:
+    """The traces `analyze <folder> --test <test>` reads of a macrobenchmark's
+    test: its latest sitting, as sets.py picks it, which a press hands
+    `analyze` as the folder and the test, so that it says what it left out.
+    The test's files named one by one were every sitting in one median
+    (#1090). None where the folder is not read so: a recording named by
+    itself, a folder `collect`'s names make a set of scenarios, a name
+    another test's also starts with."""
+    if not group.test or group.name is None or not found.path.is_dir():
+        return None
+    try:
+        folder = sets.read(str(found.path))
+        if folder is None or folder.shape != sets.MACRO or group.name not in folder.groups:
+            return None
+        return sets.pick_test(folder, group.name, [], None).traces
+    except (ConfigError, OSError):
+        return None
+
+
 def command(project: Path, config: str, found: Found, group: Group, scenario: str | None,
             several: bool) -> dict[str, Any]:
     """The one command a press runs, as the job runs it and as a person would
     type it in the project's folder."""
     named = ["--scenario", scenario] if several and scenario else []
     out = project / OUT
-    argv = [sys.executable, "-m", "echolot", "analyze", *[str(p) for p in group.files], "-c", config, *named,
-            "--html", "-o", str(out)]
-    if group.name is not None and len(group.files) > 1:
+    given = [str(p) for p in group.files]
+    if sitting(found, group) is not None:
+        given = [str(found.path), "--test", str(group.name)]
+        files = [found.shown, "--test", str(group.name)]
+    elif group.name is not None and len(group.files) > 1:
         suffixes = {next(s for s in SUFFIXES if p.name.endswith(s)) for p in group.files}
         tail = suffixes.pop() if len(suffixes) == 1 else "*"
         files = [f"{found.shown.rstrip('/')}/{group.name}_iter*{tail}"]
@@ -343,7 +385,8 @@ def command(project: Path, config: str, found: Found, group: Group, scenario: st
         files = [shown(project, p) for p in group.files]
     else:
         files = [shown(project, p) for p in group.files[:2]] + [f"… ({len(group.files)} files)"]
-    said = " ".join(["echolot", "analyze", *[f if "*" in f or "…" in f else shlex.quote(f) for f in files],
+    argv = [sys.executable, "-m", "echolot", "analyze", *given, "-c", config, *named, "--html", "-o", str(out)]
+    said = " ".join(["echolot", "analyze", *[f if "*" in f or "…" in f else _typed(f) for f in files],
                      shlex.join(["-c", Path(config).name, *named, "--html", "-o", OUT.as_posix()])])
     return {"id": "analyze", "argv": argv, "shown": said}
 
@@ -398,8 +441,10 @@ def start(project: Path, config: str, st: dict[str, Any], form: dict[str, str], 
                             "again and press Read them there.", 400)
     step = command(project, str((st.get("config") or {}).get("path") or config), found, group, scenario,
                    len(scenarios) > 1)
+    read = sitting(found, group)
     what = {"do": "elsewhere", "scenario": scenario, "mode": None, "folder": found.shown,
-            "count": len(group.files), "report": str(project / OUT / "report.json"), "before": None}
+            "count": len(group.files) if read is None else len(read),
+            "report": str(project / OUT / "report.json"), "before": None}
     try:
         return job.start(project, check.JOB, [step], what, spawn=spawn)
     except job.Refused as e:
