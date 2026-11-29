@@ -815,9 +815,9 @@ link under its rows.
 
 ## What trips people up
 
-Three things that cost an afternoon each. All three are about trace_processor
+Four things that cost an afternoon each. All four are about trace_processor
 rather than about SQL, which is why knowing SQL does not save you from them,
-and all three were checked against the pinned version rather than taken on
+and all four were checked against the pinned version rather than taken on
 trust.
 
 ### `SPAN_JOIN` does not fail on overlapping input — it double-counts
