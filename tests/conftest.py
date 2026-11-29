@@ -41,6 +41,13 @@ from echolot import recorder, selftest  # noqa: E402
 # test_*_hypothesis.py either carries `@example` cases for the inputs it
 # exists to check or builds that input into every example it draws, so the
 # case that matters is never left to the seed.
+#
+# "Changed nothing" is narrower than it sounds. Hypothesis also draws the
+# literals of echolot's own modules (strings, numbers), so a pull request
+# that adds one anywhere can move what a test here draws and turn it red on
+# every run, with the test and the code it covers untouched (#1053). And the
+# same pin draws differently on each hypothesis release: the 3.10 leg stays
+# on the last release that installs there while the newest leg moves on.
 settings.register_profile("echolot", derandomize=True, database=None,
                            deadline=None, print_blob=True)
 settings.load_profile("echolot")

@@ -1060,6 +1060,21 @@ def _handover(report: dict[str, Any]) -> str:
             f"the app went on to {then} by itself, and the start was not over.")
 
 
+def _after(report: dict[str, Any]) -> str:
+    """The sentence after "The launch takes …" when the app went on drawing
+    after the frame the window closed on: the window may be shorter than
+    the wait, and the time limit is held against the window all the same.
+    Empty when what came after is too little to matter."""
+    went_on = (report.get("window") or {}).get("after")
+    if not isinstance(went_on, dict) or not went_on.get("material"):
+        return ""
+    frames = int(went_on.get("frames") or 0)
+    drew = (f"drew {frames} more frame{'s' if frames != 1 else ''} over "
+            f"{hum(float(went_on.get('ms') or 0))}" if frames else "went on working")
+    return (f" It closes on a first frame, and the app {drew} after it: if the screen "
+            f"was not ready at that frame, the wait was longer.")
+
+
 def verdict(report: dict[str, Any], ctx: _Ctx | None = None) -> dict[str, Any]:
     """The launch against the budget: how long it takes and what that means.
 
@@ -1087,7 +1102,7 @@ def verdict(report: dict[str, Any], ctx: _Ctx | None = None) -> dict[str, Any]:
     if ctx.window_ms <= 0:
         return {"level": NOT_CHECKED, "budget_ms": budget, "ratio": None, "warning": None,
                 "text": f"This recording has no measured {ctx.noun} to judge."}
-    handed = _handover(report)
+    handed = _handover(report) + _after(report)
     if budget is None:
         lead = f"The {ctx.noun} takes {hum(ctx.window_ms)}.{handed}"
         return {"level": NO_LIMIT, "budget_ms": None, "ratio": None, "warning": None,

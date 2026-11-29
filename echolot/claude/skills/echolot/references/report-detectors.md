@@ -357,8 +357,35 @@ ones. On a live startup there were 76 transactions of about 1 ms — 66 ms
 together, 8.5% of the cold start, and not one of them stood out alone.
 Its `detail` says where the calls went, by share of the row's time: `main
 thread · to system_server 94%, surfaceflinger 2%`. A process alone means the
-recording had no `aidl` category; with it, the method follows the process
-(`system_server IPackageManager.getPackageInfo 89%`).
+recording had no `aidl` category; with it, the process's two longest
+methods follow it in parentheses, each with its own share of the row's time
+(`system_server 88% (IWindowSession.relayout 9%,
+IActivityManager.attachApplication 8%, 50 more)`), or the one method it was
+asked for straight after it (`system_server IPackageManager.getPackageInfo
+89%`). The process's share is what to weigh; a method's share says which
+call to look at first.
+
+Who answered does not say what the answering thread did with the time, and
+`detail` ends with that, by share of the row's time: `· answered: running
+54%, waiting for a CPU 5%, waiting on its own lock 14%, in another call
+11%`. Read it before you look for the cost in the app:
+
+- `running` high: the other process did the work it was asked for. The call
+  itself is expensive; fewer or cheaper calls are the fix.
+- `waiting on its own lock`: the other process slept on a lock of its own,
+  held by another of its threads. The call landed while it was busy with
+  something else; the app's fix is to call at another moment, or none.
+- `in another call`: the other process asked a third one and waited.
+- `waiting for a CPU`: the answering thread was in the queue for a core —
+  the device was busy, not the call.
+- `waiting for a GC`, `reclaiming memory`, `on the disk`, `in the kernel`,
+  `asleep`: what else held the answering thread; `unknown` is time the trace
+  has no state of it for.
+
+The shares add up to less than the row: the rest is the calling side, the
+call on its way and the caller waking to the answer, which
+`runnable_starvation` and the main thread's states say. A row whose
+answering threads have no state in the trace says nothing of them.
 
 Who answered does not say whose the call was. The main thread's row says
 where in the launch its calls were made, in `phase`, by share: `before the

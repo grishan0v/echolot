@@ -84,6 +84,14 @@ CREATE PERFETTO INDEX _slice_win_id ON _slice_win(slice_id);
 -- length stops there, and a child it opened after the window is not part of
 -- it. One pass over the whole trace; a correlated subquery per slice would
 -- cost an order of magnitude more.
+--
+-- A slice whose end the trace lost (`_lost_end`, see context.sql) has as
+-- children only what began before its end; what began after is its
+-- parent's, as `_slice` reads its depth. A child that is such a slice
+-- itself ends where it ended. Looking that up for every slice costs three
+-- times the sum, so a trace with nothing lost takes the first branch, the
+-- sum as it always was, and the other only when something was: a constant
+-- condition, which SQLite checks once, before the scan.
 DROP TABLE IF EXISTS _child_sum;
 CREATE PERFETTO TABLE _child_sum AS
 SELECT
@@ -92,6 +100,28 @@ SELECT
     SUM(MAX(MIN(CASE WHEN dur < 0 THEN {{ts_end}} ELSE ts + dur END,
                 {{ts_end}}) - ts, 0))                                   AS ns_win
 FROM slice
+WHERE parent_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM _lost_end)
+GROUP BY parent_id
+UNION ALL
+SELECT
+    parent_id,
+    SUM(CASE WHEN dur < 0 THEN MAX({{ts_end}} - ts, 0) ELSE dur END)    AS ns,
+    SUM(MAX(MIN(CASE WHEN dur < 0 THEN {{ts_end}} ELSE ts + dur END,
+                {{ts_end}}) - ts, 0))                                   AS ns_win
+FROM (
+    SELECT CASE WHEN c.parent_id IN (SELECT slice_id FROM _lost_end)
+                 AND c.ts >= (SELECT end_ts FROM _lost_end WHERE slice_id = c.parent_id)
+                THEN (SELECT parent_id FROM _lost_end WHERE slice_id = c.parent_id)
+                ELSE c.parent_id END                                    AS parent_id,
+           c.ts,
+           CASE WHEN c.id IN (SELECT slice_id FROM _lost_end)
+                THEN (SELECT end_ts FROM _lost_end WHERE slice_id = c.id) - c.ts
+                ELSE c.dur END                                          AS dur
+    FROM slice c
+    WHERE c.parent_id IS NOT NULL
+      AND EXISTS (SELECT 1 FROM _lost_end)
+)
 WHERE parent_id IS NOT NULL
 GROUP BY parent_id;
 
@@ -136,6 +166,12 @@ WHERE a.ts < {{ts_end}}
 -- open slice does above. Dropped, it took each thread's last stretch with it:
 -- a main thread asleep from before the window to the end had no budget at
 -- all, and the report put the gap down to a thread that was not there.
+--
+-- Open is not the same as last. A state the thread left, though the event
+-- that said so was lost, has the thread's next state after it, and ends
+-- where that one begins (`_state_end`, made by analyze.py's `_lost_ends`):
+-- read to the end of the window, 1.4 ms of a pool thread's wait for a CPU
+-- was 39 s of it (#1040).
 DROP TABLE IF EXISTS _tstate_win;
 CREATE PERFETTO TABLE _tstate_win AS
 SELECT
@@ -147,14 +183,17 @@ SELECT
     ts.io_wait,
     ts.blocked_function,
     MAX(ts.ts, {{ts_start}})                                        AS ts,
-    MIN(CASE WHEN ts.dur < 0 THEN {{ts_end}} ELSE ts.ts + ts.dur END, {{ts_end}})
+    MIN(CASE WHEN ts.dur < 0 THEN COALESCE(e.end_ts, {{ts_end}})
+             ELSE ts.ts + ts.dur END, {{ts_end}})
         - MAX(ts.ts, {{ts_start}})                                  AS dur
 FROM thread_state ts
 JOIN thread th ON ts.utid = th.utid
 JOIN _proc p   ON th.upid = p.upid
+LEFT JOIN _state_end e ON e.id = ts.id
 WHERE ts.dur != 0
   AND ts.ts < {{ts_end}}
-  AND CASE WHEN ts.dur < 0 THEN {{ts_end}} ELSE ts.ts + ts.dur END > {{ts_start}};
+  AND CASE WHEN ts.dur < 0 THEN COALESCE(e.end_ts, {{ts_end}})
+           ELSE ts.ts + ts.dur END > {{ts_start}};
 
 -- --- intersecting "thread on CPU" with "top-level slices" ------------------
 --

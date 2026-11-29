@@ -40,6 +40,20 @@ idle at the message queue looks identical in the state alone — on one real
 scenario it sat there for 1615 ms waiting for a finger — and that is the app
 working, not a stall.
 
+**`window.lost_ends`** — the trace lost the end of a slice or a thread state
+of the app inside the window: trace_processor left it open (`dur = -1`)
+though its thread went on. `states` is how many states a later state of the
+same thread followed; each ends where that one begins, which is exact.
+`slices` is how many slices had a later slice of their own name family
+nested inside them, `names` those families: each ends where that one began,
+a bound rather than a measurement, and is left out of `main_thread_outlier`.
+Merged, the most any repeat lost, and `runs`. Read as running to the end of
+the window, one such state was a 39 s row of `runnable_starvation` and one
+such frame a 13 s `Choreographer#doFrame`; read this way they are what the
+thread did. A frame lost in every recording of a set recorded with
+composable names is the Perfetto SDK's slices interleaved with atrace's, not
+the app.
+
 **`window.defined_by`** — only for a scenario with `window: launch`: what
 closed the window. `launch` is the launch's end, the first frame.
 `launch+reportFullyDrawn` is the end of the app's `reportFullyDrawn()` call,
@@ -60,6 +74,22 @@ anchors carries neither key. `whole` is the whole trace (`analyze
 --whole-trace`, `window: whole`), with no `report_fully_drawn`: the one
 window a report calls the whole trace, about everything the app did while the
 recording ran, and refused by `compare` against any other.
+
+**`window.after`** — a launch closed at its end (`launch`, `launch+handover`):
+what the app drew after the window, to where its main thread sat idle 200 ms
+with no frame begun, or to the first input, the next launch or the
+recording's end (`until`: `quiet`, `input`, `launch`, `trace`). `frames`,
+`ms` and `main_cpu_ms` are the main thread's frames, the stretch's length and
+the main thread's time on a CPU in it; `content` the views that first drew
+in it, a `WebView` or a surface such as a `SurfaceView`'s, with `first_ms`
+from the intent and the `end` anchor that matches that draw. `material` is
+`main_cpu_ms` at 100 ms or more: then the header says `After the window:`,
+the page adds a sentence and `collect` a note. It moves nothing: the window,
+its rows and `compare` are as without it. It is the trace's answer to
+whether the window may close before the content: when it is material and
+the question is about the content, the cost is outside the window, and the
+human chooses the end (`reportFullyDrawn()`, or `start`/`end` from
+`content[].end`), not you.
 
 The two definitions are two windows. A launch that ran on to
 `reportFullyDrawn()` is longer and holds rows the other does not, so `compare`

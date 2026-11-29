@@ -856,8 +856,9 @@ def _merge_window_checks(reports: list[dict[str, Any]]) -> dict[str, Any]:
     window ran from the process's first slice, its rows were in the medians, and the warning
     that has to be shouted never was. So the worst case speaks: the fewest
     matches per anchor, with `missed` counting the repeats where it found
-    nothing; `opened_inside` from a repeat where it is material; and the
-    process names, when the repeats measured more than one.
+    nothing; `opened_inside` from a repeat where it is material; `lost_ends`
+    from the repeats that lost an end; and the process names, when the
+    repeats measured more than one.
     """
     total = len(reports)
     windows = [r.get("window") or {} for r in reports]
@@ -880,6 +881,16 @@ def _merge_window_checks(reports: list[dict[str, Any]]) -> dict[str, Any]:
     if material:
         out["opened_inside"] = dict(max(material, key=lambda o: o.get("before_ms") or 0),
                                     runs=f"{len(material)}/{total}")
+    # What the traces lost the end of: the most any repeat lost, every name
+    # one of them lost, and in how many repeats. A frame lost in each of
+    # three recordings is one rule of the recording, said once (#1043).
+    lost = [w["lost_ends"] for w in windows if w.get("lost_ends")]
+    if lost:
+        out["lost_ends"] = {
+            "slices": max(x.get("slices") or 0 for x in lost),
+            "names": sorted({n for x in lost for n in x.get("names") or []}),
+            "states": max(x.get("states") or 0 for x in lost),
+            "runs": f"{len(lost)}/{total}"}
     out.update(launch_mod.merged(windows, total))
     names = sorted({w["process"] for w in windows if w.get("process")})
     if len(names) > 1:

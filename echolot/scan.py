@@ -299,6 +299,7 @@ def app_module(root: Path, facts: Facts) -> dict[str, Any] | None:
     default_config = block(stripped, "defaultConfig")
     namespace = _value(stripped, "namespace")
     started = launcher_components(text, namespace or mark.module_package(mdir, text))
+    package = mark._MANIFEST_PACKAGE.search(mark._XML_COMMENT.sub("", text))
     app = {
         "module": chosen["module"],
         "dir": chosen["rel"],
@@ -311,6 +312,9 @@ def app_module(root: Path, facts: Facts) -> dict[str, Any] | None:
         "launcher_components": [c["name"] for c in started if c["name"]],
         "application_id": _value(default_config or stripped, "applicationId"),
         "namespace": namespace,
+        # What AGP installs the app as where neither an applicationId nor a
+        # namespace is set, as it did before namespace existed (#1033).
+        "manifest_package": package.group(1) if package else None,
         "process": _application_process(text),
         "profileable": profileable_tag(text),
         "application_class": mark.application_class(text),
@@ -524,37 +528,135 @@ def _is_default(body: str) -> bool:
     return bool(_IS_DEFAULT.search(body))
 
 
-def build_types_of(stext: str, baseline_profile: bool = False) -> list[dict[str, Any]]:
+# `buildTypes.getByName("release") { … }`: one build type, named from outside
+# the container. A plugin of the project's build code writes it so as often
+# as a script writes the block.
+_TYPE_ENTRY = re.compile(
+    r"\bbuildTypes\s*\.\s*(?:getByName|named|create|register|maybeCreate)\s*\(\s*[\"']([\w-]+)[\"']\s*\)"
+    r"(?:\s*\.\s*(?:apply|configure))?\s*\{")
+# Every build type at once, or those a predicate picks: no named block, and
+# not read here. Said rather than dropped, and never taken for a build type
+# called `all` (#1034).
+_ALL_TYPES = ("all", "configureEach", "forEach", "onEach", "whenObjectAdded", "matching", "withType")
+_TYPES_WIDE = re.compile(rf"\bbuildTypes\s*\.\s*({'|'.join(_ALL_TYPES)})\b")
+# `matchingFallbacks += "release"`, `+= listOf(…)`, `= ['release']`, `.add(…)`.
+_FALLBACKS = re.compile(r"\bmatchingFallbacks\b\s*(?:\+=|=|\.\s*(?:add|addAll)\s*\()([^\n;]*)")
+# A key a build type sets to something that is no `true` or `false`.
+_TYPE_FLAGS = {"debuggable": "debuggable", "profileable": "profileable", "minify": "minifyEnabled"}
+
+
+def build_type_blocks(text: str) -> tuple[list[tuple[str, str, int]], list[tuple[str, int]]]:
+    """The build types a script or a piece of build code configures by name,
+    in its order: (name, body, where in the text) for each entry of every
+    `buildTypes { … }` and each `buildTypes.getByName("…") { … }`. And how it
+    configures them in a way not read, with where: `buildTypes.configureEach`,
+    or an `all { … }` among the entries."""
+    named: list[tuple[str, str, int]] = []
+    wide: list[tuple[str, int]] = []
+    for m in re.finditer(r"\bbuildTypes\s*\{", text):
+        body = _balanced(text, m.end())
+        for name, inner in entries(body or ""):
+            if name in _ALL_TYPES:
+                wide.append((f"buildTypes {{ {name} {{ … }} }}", m.start()))
+            else:
+                named.append((name, inner, m.start()))
+    for m in _TYPE_ENTRY.finditer(text):
+        inner = _balanced(text, m.end())
+        if inner is not None:
+            named.append((m.group(1), inner, m.start()))
+    wide += [(f"buildTypes.{m.group(1)} {{ … }}", m.start()) for m in _TYPES_WIDE.finditer(text)]
+    named.sort(key=lambda n: n[2])
+    return named, wide
+
+
+def _type_fields(inner: str) -> dict[str, Any]:
+    """What one build type's block sets, the keys it does not set left out.
+
+    `unread`: a flag set to an expression, `isMinifyEnabled = target.
+    hasProperty("minify")`, quoted as written: set, and not to a value read
+    here."""
+    out: dict[str, Any] = {}
+    for key, gradle in _TYPE_FLAGS.items():
+        flag = _flag(inner, gradle)
+        if flag is not None:
+            out[key] = flag
+            continue
+        found = _assignment(inner, "is" + _cap(gradle)) or _assignment(inner, gradle)
+        if found:
+            out.setdefault("unread", []).append(found[1])
+    suffix = _value(inner, "applicationIdSuffix")
+    if suffix is not None:
+        out["application_id_suffix"] = suffix
+    else:
+        expr = _assignment(inner, "applicationIdSuffix")
+        if expr:
+            # Read through the build code later (`settle`): set to an
+            # expression is set, and the build type it starts from with
+            # `initWith` no longer decides.
+            out["application_id_suffix_expr"], out["application_id_suffix_written"] = expr
+    init = _init_with(inner)
+    if init:
+        out["init_with"] = init
+    fallbacks = [n for m in _FALLBACKS.finditer(inner) for n in re.findall(r"[\"']([\w-]+)[\"']", m.group(1))]
+    if fallbacks:
+        out["fallbacks"] = fallbacks
+    return out
+
+
+# The keys a later block replaces when it sets one of them: a literal suffix
+# and an expression for it are one setting.
+_SAME_SETTING = {"application_id_suffix": ("application_id_suffix_expr", "application_id_suffix_written")}
+
+
+def build_types_of(stext: str, baseline_profile: bool = False,
+                   coded: list[tuple[str, str, str, str]] | None = None) -> list[dict[str, Any]]:
     """The build types of a module: those its script declares, `debug` and
     `release`, and, where it applies androidx.baselineprofile, the ones that
-    plugin adds (`baseline_profile_types`)."""
-    body = block(stext, "buildTypes")
-    found = {}
-    if body is not None:
-        for name, inner in entries(body):
-            debuggable = _flag(inner, "debuggable")
-            found[name] = {
-                "name": name,
-                "application_id_suffix": _value(inner, "applicationIdSuffix"),
-                # AGP's `debug` is debuggable unless the script says otherwise,
-                # declared or not.
-                "debuggable": True if debuggable is None and name == "debug" else debuggable,
-                "profileable": _flag(inner, "profileable"),
-                "minify": _flag(inner, "minifyEnabled"),
-                "init_with": _init_with(inner),
-            }
-            expr = None if found[name]["application_id_suffix"] is not None \
-                else _assignment(inner, "applicationIdSuffix")
-            if expr:
-                # Read through the build code later (`settle`): set to an
-                # expression is set, and the build type it starts from with
-                # `initWith` no longer decides.
-                found[name]["application_id_suffix_expr"], found[name]["application_id_suffix_written"] = expr
+    plugin adds (`baseline_profile_types`).
+
+    `coded` are the blocks of the project's build code the script runs, as
+    (name, body, file, how it is run): a convention plugin that configures
+    `release` (`coded_build_types`). They come first, as such a plugin is
+    applied before the script's `android` block, and the script's own keys
+    are laid over them. A key taken from the build code says where
+    (`set_in`, the file by key, and `set_by`, how the script reaches it).
+    Read off the script alone, a `release` that a plugin in `buildSrc`
+    minifies was not minified, and the draft named no mapping (#1034).
+
+    What no block sets is AGP's: `debug` is debuggable, and every other
+    build type is not unless it says so or starts from one that does.
+    """
+    found: dict[str, dict[str, Any]] = {}
+    script, _ = build_type_blocks(stext)
+    for name, inner, file, how in [*(coded or []), *((n, b, None, None) for n, b, _ in script)]:
+        bt = found.setdefault(name, {"name": name, "application_id_suffix": None, "debuggable": None,
+                                     "profileable": None, "minify": None, "init_with": None})
+        fields = _type_fields(inner)
+        for key, value in fields.items():
+            if key == "unread":
+                bt.setdefault("unread_flags", []).extend(f"`{w}` in buildTypes.{name}"
+                                                         + (f" of {file}" if file else "") for w in value)
+                continue
+            bt[key] = value
+            for other in _SAME_SETTING.get(key, ()):
+                bt.pop(other, None)
+            if key == "application_id_suffix_expr":
+                bt["application_id_suffix"] = None
+            if file:
+                bt.setdefault("set_in", {})[key] = file
+                bt.setdefault("set_by", {})[file] = how
+            elif key in (bt.get("set_in") or {}):
+                del bt["set_in"][key]
     # `debug` and `release` exist whether or not the script names them.
     for name in ("debug", "release"):
         found.setdefault(name, {"name": name, "application_id_suffix": None,
-                                "debuggable": name == "debug", "profileable": None,
+                                "debuggable": None, "profileable": None,
                                 "minify": None, "init_with": None, "implicit": True})
+    for bt in found.values():
+        if bt["debuggable"] is None and not bt.get("init_with"):
+            # AGP's own default, at the start of an `initWith` chain: those
+            # that start from another take its value (`inherited`).
+            bt["debuggable"] = bt["name"] == "debug"
     if baseline_profile:
         baseline_profile_types(found)
     return list(found.values())
@@ -563,10 +665,76 @@ def build_types_of(stext: str, baseline_profile: bool = False) -> list[dict[str,
 def _init_with(body: str) -> str | None:
     """The build type `initWith` starts from: `initWith release`, and the
     Kotlin DSL's `initWith(getByName("release"))`, whose first word is a
-    function and was read as the build type."""
+    function and was read as the build type, and Groovy's `initWith(
+    buildTypes.release)`, whose first word is the container."""
     m = re.search(r"initWith\s*\(\s*(?:\w+\.)?(?:getByName|named)\s*\(\s*[\"']([\w-]+)[\"']", body) \
-        or re.search(r"initWith\s*\(?\s*(\w+)", body)
+        or re.search(r"initWith\s*\(?\s*(?:buildTypes\s*\.\s*)?(\w+)", body)
     return m.group(1) if m else None
+
+
+# A block of build code that configures another kind of module: a convention
+# plugin applied to every module, the libraries' among them, configures their
+# build types under one of these, and they are not the app's.
+_OTHER_MODULE = re.compile(
+    r"\b(?:LibraryExtension|TestExtension|DynamicFeatureExtension|LibraryAndroidComponentsExtension"
+    r"|TestAndroidComponentsExtension|KotlinMultiplatformAndroidLibrary\w*)\b"
+    r"|com\.android\.(?:library|test|dynamic-feature)\b")
+
+
+def _heads(text: str, pos: int) -> list[str]:
+    """What opens each block `pos` is inside, outermost first: the words
+    before its brace, back to the line the statement begins on —
+    `target.configureExtension<ApplicationExtension>`, `fun configure(
+    ext: LibraryExtension)`."""
+    stack: list[int] = []
+    i = 0
+    while i < pos:
+        ch = text[i]
+        if ch in "\"'":
+            s = _STRING.match(text, i)
+            if s:
+                i = s.end()
+                continue
+        if ch == "{":
+            stack.append(i)
+        elif ch == "}" and stack:
+            stack.pop()
+        i += 1
+    heads = []
+    for brace in stack:
+        start = max(text.rfind(c, 0, brace) for c in "{};") + 1
+        depth, k = 0, brace - 1
+        while k >= start:
+            ch = text[k]
+            if ch in ")]>":
+                depth += 1
+            elif ch in "([<":
+                depth -= 1
+            elif ch == "\n" and depth <= 0:
+                break
+            k -= 1
+        heads.append(text[k + 1:brace])
+    return heads
+
+
+def coded_build_types(runs: list[tuple[str, str, str | None]],
+                      script: str) -> tuple[list[tuple[str, str, str, str]], list[str]]:
+    """The build types the project's build code configures for the app, from
+    what the app's script runs (`reached`): (name, body, file, how the script
+    reaches it) for `build_types_of`, and, in words, each place it configures
+    them in a way not read. A block under a library's or a test module's
+    extension is another module's."""
+    coded: list[tuple[str, str, str, str]] = []
+    unread: list[str] = []
+    for rel, body, via in runs:
+        how = f"the plugin `{via}` {script} applies" if via else f"a call in {script}"
+        named, wide = build_type_blocks(body)
+        for name, inner, pos in named:
+            if not any(_OTHER_MODULE.search(h) for h in _heads(body, pos)):
+                coded.append((name, inner, rel, how))
+        unread += [f"`{w}` in {rel}, which {how} runs" for w, pos in wide
+                   if not any(_OTHER_MODULE.search(h) for h in _heads(body, pos))]
+    return coded, list(dict.fromkeys(unread))
 
 
 def _flag(body: str, key: str) -> bool | None:
@@ -1057,15 +1225,41 @@ def _functions(code: BuildCode) -> dict[str, list[tuple[str, str]]]:
     return out
 
 
+# A plugin applied by its class, which `buildSrc` lets a script name:
+# `plugins.apply(AppPlugin::class)`, `apply<AppPlugin>()`, Groovy's `apply
+# plugin: AppPlugin`.
+_APPLIED_CLASS = re.compile(
+    r"\bapply\s*(?:<\s*([A-Za-z_]\w*)\s*>\s*\(\s*\)"
+    r"|\(\s*(?:plugin\s*=\s*)?([A-Za-z_]\w*)\s*::\s*class(?:\s*\.\s*java)?\s*\)"
+    r"|[ \t]+plugin\s*:\s*([A-Z]\w*)\b(?!\s*\.))")
+_CLASS_DECL = re.compile(r"(?<![\w.:])class[ \t]+([A-Za-z_]\w*)")
+
+
+def _classes(code: BuildCode) -> dict[str, tuple[str, str]]:
+    """Class name → (file, text) of the build code that declares it. Two
+    files that declare one name are neither: which one runs is not read."""
+    out: dict[str, tuple[str, str] | None] = {}
+    for rel, text in code.texts.items():
+        for name in _CLASS_DECL.findall(text):
+            out[name] = (rel, text) if name not in out or out[name] == (rel, text) else None
+    return {n: v for n, v in out.items() if v is not None}
+
+
 def reached(script: str, code: BuildCode) -> list[tuple[str, str, str | None]]:
     """The build code a module's script runs, as (file, text, plugin): the
-    convention plugins it applies, by id or by catalog alias, the plugins
-    those apply, and the functions of the build code any of them calls.
-    `plugin` is the one the script applied to get there, None for a call
-    of its own (`configureFlavors(this)` in the script)."""
+    convention plugins it applies, by id or by catalog alias, or by its class
+    (`plugins.apply(AppPlugin::class)`), the plugins those apply, the
+    functions of the build code any of them calls, and the classes of the
+    build code they make (`AppConfigurer()`), each with its file. `plugin` is
+    the one the script applied to get there, None for a call of its own
+    (`configureFlavors(this)` in the script).
+
+    A plugin applied by its class that hands the app's configuration to a
+    class of its own was not followed: what it set of the app's `release`
+    was never read (#1034)."""
     if not code.texts:
         return []
-    plugins, functions = _plugins(code), _functions(code)
+    plugins, functions, classes = _plugins(code), _functions(code), _classes(code)
     out: list[tuple[str, str, str | None]] = []
     seen: set[tuple[str, str]] = set()
     todo: list[tuple[str, str | None, int]] = [(script, None, 0)]
@@ -1074,9 +1268,12 @@ def reached(script: str, code: BuildCode) -> list[tuple[str, str, str | None]]:
         if depth > 4:
             continue
         found = [(pid, *plugins[pid]) for pid in _applied(text, code.catalog) if pid in plugins]
+        found += [(cls, *classes[cls]) for m in _APPLIED_CLASS.finditer(text)
+                  for cls in [m.group(1) or m.group(2) or m.group(3)] if cls in classes]
         called = set(_CALL.findall(text))
         found += [(None, rel, body) for name in sorted(called & functions.keys())
                   for rel, body in functions[name]]
+        found += [(None, *classes[name]) for name in sorted(called & classes.keys())]
         for pid, rel, body in found:
             if (rel, body) in seen:
                 continue
@@ -1324,11 +1521,17 @@ def variants_of(app: dict[str, Any] | None, flavors: list[dict], build_types: li
     `stagingBenchmark`. None at all when that cannot be read. A minified one
     carries where its mapping will be. `manifests` are the source sets whose
     own manifest makes the app profileable (`profileable_source_sets`): a
-    variant is when one of its own is.
+    variant is when one of its own is. The tag in the app's `src/main`
+    manifest is merged into every variant, and makes each profileable
+    (`profileable_main`): read off the source sets alone, every variant of
+    an app whose main manifest has it was not, the measured one included
+    (#1034).
     """
     base = (app or {}).get("application_id")
+    main = (app or {}).get("manifest") if (app or {}).get("profileable") else None
     combos = flavor_combinations(flavors, dimensions or [])
     sets = manifests or {}
+    by_name = {b["name"]: b for b in build_types}
     out = []
     for bt in build_types:
         # What `initWith` copies, read through the chain: see `inherited`.
@@ -1351,17 +1554,26 @@ def variants_of(app: dict[str, Any] | None, flavors: list[dict], build_types: li
             own = [name, bt["name"], _flavor_word([f["name"] for f in combo]) if len(combo) > 1 else "",
                    *(f["name"] for f in combo)]
             manifest = next((sets[s] for s in own if s and s in sets), None)
+            made = bool(inherited(bt, build_types, "profileable") or manifest)
+            # The build type that says it is minified, and the file of the
+            # build code that does, where that is not the script (#1034).
+            said = by_name.get(minified_by or "") or {}
+            minified_in = (said.get("set_in") or {}).get("minify")
             variant = {"name": name,
                        "flavor": _flavor_word([f["name"] for f in combo]) or None,
                        "flavor_names": [f["name"] for f in combo],
                        "build_type": bt["name"], "application_id": app_id,
                        "debuggable": debuggable,
-                       "profileable": bool(inherited(bt, build_types, "profileable") or manifest),
+                       "profileable": made or bool(main),
                        "profileable_manifest": manifest,
+                       "profileable_main": None if made else main,
                        "default_flavors": [f["name"] for f in combo if f.get("default")],
                        "measure": _measures({**bt, "debuggable": debuggable,
-                                             "profileable_manifest": manifest}),
+                                             "profileable_manifest": manifest,
+                                             "profileable_main": None if made else main}),
                        "minified": minify, "minified_by": minified_by,
+                       "minified_in": minified_in,
+                       "minified_via": (said.get("set_by") or {}).get(minified_in or ""),
                        "mapping": mapping_path(app, name) if minify else None,
                        "added_by": bt.get("added_by")}
             read, unread = _id_parts(app, owner, combo, setter)
@@ -1424,11 +1636,15 @@ def _minify_evidence(variant: dict, script: str) -> str:
     """Why a variant is called minified: the script, the build type and, if
     it inherits the flag, how."""
     bt, by = variant["build_type"], variant["minified_by"]
+    # Set by the project's build code, the file and how the script runs it
+    # (#1034).
+    where = (f"{variant['minified_in']}, run by {variant['minified_via']}" if variant.get("minified_in")
+             else script)
     if by == bt:
-        return f"minifyEnabled in buildTypes.{bt} of {script}"
+        return f"minifyEnabled in buildTypes.{bt} of {where}"
     if variant.get("added_by"):
-        return f"minifyEnabled in buildTypes.{by} of {script}, which {variant['added_by']}'s {bt} starts from"
-    return f"minifyEnabled in buildTypes.{by} of {script}, which {bt} starts from with initWith"
+        return f"minifyEnabled in buildTypes.{by} of {where}, which {variant['added_by']}'s {bt} starts from"
+    return f"minifyEnabled in buildTypes.{by} of {where}, which {bt} starts from with initWith"
 
 
 def _measures(bt: dict) -> str:
@@ -1445,6 +1661,9 @@ def _measures(bt: dict) -> str:
         return "yes — release-like and profileable"
     if bt.get("profileable_manifest"):
         return f"yes — release-like, and profileable by its own manifest, {bt['profileable_manifest']}"
+    if bt.get("profileable_main") and bt.get("debuggable") is False:
+        # The tag in `src/main`, merged into every variant (#1034).
+        return f"yes — release-like, and profileable by {bt['profileable_main']}"
     if bt.get("name") == "release":
         return "release — profileable only if the manifest says so"
     return "unknown"
@@ -1459,14 +1678,18 @@ def _rank(variant: dict) -> tuple:
 
     A build type made profileable by its own flag or its own source set's
     manifest is made to be measured on: release is profileable only where
-    the manifest says so, and it ranked over such a build type (#1006).
+    the manifest says so, and it ranked over such a build type (#1006). The
+    main manifest's tag makes every variant profileable and none of them
+    made to measure on: among those, release first, as without the tag
+    (#1034).
     """
     bt = variant["build_type"]
     if bt == "benchmark":
         order = 0
     elif variant.get("added_by") and bt.startswith(BENCHMARK_PREFIX):
         order = 1
-    elif variant.get("profileable") and variant.get("debuggable") is not True and not for_profiles(variant):
+    elif variant.get("profileable") and not variant.get("profileable_main") \
+            and variant.get("debuggable") is not True and not for_profiles(variant):
         order = 2
     elif bt == "release":
         order = 3
@@ -1487,6 +1710,20 @@ def preferred(variants: list[dict]) -> dict | None:
 # --- the benchmark ------------------------------------------------------------
 
 _TEST = re.compile(r"@Test\b[^\n]*\n\s*(?:public\s+)?(?:fun|void)\s+(\w+)")
+# A test method with where its parameters open: `@Test fun cold() = …`, with
+# other annotations between, Java's `@Test public void cold() { … }`.
+_TEST_FUN = re.compile(
+    r"@Test\b(?:\s*\([^)]*\))?(?:\s*@[\w.]+(?:\s*\([^)]*\))?)*\s*"
+    r"(?:(?:public|override|open|suspend|final)\s+)*(?:fun|void)\s+(\w+)\s*\(")
+# How a test starts the app and how its code is compiled first, as
+# Macrobenchmark's `measureRepeated` takes them.
+_START_MODE = re.compile(r"\bStartupMode\s*\.\s*(COLD|WARM|HOT)\b")
+_COMPILATION_MODE = re.compile(r"\bCompilationMode\s*\.\s*(\w+)")
+# The order the draft takes a class's tests in: a cold start first, the one
+# the launch window was decided on; of those, the compilation a user's
+# install has, a profile's (`Partial`, Macrobenchmark's default), first.
+_MODE_ORDER = {"COLD": 0, "WARM": 1, "HOT": 2}
+_COMPILATION_ORDER = {"Partial": 0, "DEFAULT": 0, "Full": 1, "None": 2, "Ignore": 3}
 _CLASS = re.compile(r"\bclass\s+(\w+)")
 _PACKAGE = re.compile(r"^\s*package\s+([\w.]+)", re.MULTILINE)
 _METRIC = re.compile(r"TraceSectionMetric\s*\(\s*(?:\"([^\"]+)\"|([\w.]+))")
@@ -1550,6 +1787,96 @@ def _kind(code: str, metrics: list[str]) -> str | None:
     if _STARTUP_MODE.search(code):
         return STARTUP_MODE
     return None
+
+
+def _member_body(code: str, k: int) -> str:
+    """The body of the function whose parameters close at `k`: its braces,
+    or, for Kotlin's `fun cold() = rule.measureRepeated(…) { … }`, the
+    expression up to the line the next member begins on."""
+    head = re.match(r"\s*(?::\s*[^{=\n]+)?\s*([{=])", code[k:])
+    if not head:
+        return ""
+    i = k + head.end()
+    if head.group(1) == "{":
+        return _balanced(code, i) or ""
+    depth, j = 0, i
+    while j < len(code):
+        ch = code[j]
+        if ch in "\"'":
+            s = _STRING.match(code, j)
+            if s:
+                j = s.end()
+                continue
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            if depth == 0:
+                break  # the class's own brace
+            depth -= 1
+        elif ch == "\n" and depth == 0:
+            # A line that goes on with the expression, `.let { … }`, `?: x`.
+            more = re.match(r"\s*([.?:+\-*/|&{=])", code[j:])
+            if not more:
+                break
+        j += 1
+    return code[i:j]
+
+
+def _modes_in(body: str) -> tuple[str | None, str | None]:
+    """How one body starts the app and how it compiles it first: `COLD`,
+    `Partial()`; either None where the body says nothing of it, both of
+    several joined by ` or `."""
+    starts = list(dict.fromkeys(_START_MODE.findall(body)))
+    compiled = []
+    for m in _COMPILATION_MODE.finditer(body):
+        args = _inside(body, m.end()) if body[m.end():m.end() + 1] == "(" else None
+        word = m.group(1) + (f"({' '.join(args.split())})" if args is not None else "")
+        if word not in compiled:
+            compiled.append(word)
+    return (" or ".join(starts) or None, " or ".join(compiled) or None)
+
+
+def test_modes(code: str) -> list[dict[str, Any]]:
+    """Each test of a benchmark class, in the file's order: its name, how it
+    starts the app (`start`: COLD, WARM, HOT) and how its code is compiled
+    first (`compilation`: `None()`, `Partial()`), as its own body says them,
+    else as a function of the same file it calls does: `fun startupNone() =
+    startup(CompilationMode.None())` beside a `startup` that passes
+    `StartupMode.COLD`. None for what neither says."""
+    helpers: dict[str, str] = {}
+    for m in _FUN.finditer(code):
+        params = _inside(code, m.end() - 1)
+        if params is not None:
+            helpers.setdefault(m.group(1), _member_body(code, m.end() + len(params) + 1))
+    out = []
+    for m in _TEST_FUN.finditer(code):
+        params = _inside(code, m.end() - 1)
+        if params is None:
+            continue
+        body = _member_body(code, m.end() + len(params) + 1)
+        start, compilation = _modes_in(body)
+        called = [helpers[n] for n in dict.fromkeys(_CALL.findall(body)) if n in helpers and n != m.group(1)]
+        for helper in called:
+            more = _modes_in(helper)
+            start, compilation = start or more[0], compilation or more[1]
+        out.append({"name": m.group(1), "start": start, "compilation": compilation})
+    return out
+
+
+def mixed_starts(cls: dict) -> bool:
+    """Whether a benchmark class's tests start the app, or compile it, in
+    different ways: a filter by the class runs every one of them, and one
+    set of traces would hold cold starts, warm ones and hot ones, of code
+    compiled two ways, a median over them none of these (#1045). Told by the
+    tests that say either: a test that says neither, `fun scroll() { }`
+    beside the startup test, is no other way of starting the app."""
+    said = {(t["start"], t["compilation"]) for t in cls.get("modes") or [] if t["start"] or t["compilation"]}
+    return len(said) > 1
+
+
+def _test_order(t: dict) -> tuple:
+    compiled = (t.get("compilation") or "Partial").split("(", 1)[0]
+    return (_MODE_ORDER.get(t.get("start") or "", 3), _COMPILATION_ORDER.get(compiled, 2))
 
 
 def _as_glob(section: str) -> str:
@@ -1640,10 +1967,14 @@ def benchmarks_of(root: Path, build: BuildCode | None = None,
                 traced.append(name)
         # Each class keeps its own metrics, so the skeleton takes the class,
         # its test and its end anchor from one file.
+        # Each test with how it starts the app (#1045); the tests by name as
+        # before where a test is no shape read for that.
+        modes = test_modes(code)
         entry["classes"].append({
             "file": mark._rel(path, root),
             "name": (pkg.group(1) + "." if pkg else "") + (cls.group(1) if cls else path.stem),
-            "tests": _TEST.findall(text),
+            "tests": [t["name"] for t in modes] or _TEST.findall(text),
+            "modes": modes,
             "metrics": metrics,
             "unresolved": unresolved,
             "startup": "StartupTimingMetric" in text or "StartupMode" in text,
@@ -1683,8 +2014,12 @@ def benchmarks_of(root: Path, build: BuildCode | None = None,
         # `nonMinifiedRelease` whatever it declares, and the benchmark runs
         # in the first: its task is `connectedBenchmarkReleaseAndroidTest`.
         entry["baseline_profile"] = applies_baseline_profile(whole, aliases)
-        entry["build_types"] = [b["name"] for b in build_types_of(s, entry["baseline_profile"])
-                                if not b.get("implicit") or b.get("added_by")]
+        own_types = [b for b in build_types_of(s, entry["baseline_profile"])
+                     if not b.get("implicit") or b.get("added_by")]
+        entry["build_types"] = [b["name"] for b in own_types]
+        # The app's build type each of its own falls back to where the app
+        # has none of that name: `benchmark { matchingFallbacks += "release" }`.
+        entry["fallbacks"] = {b["name"]: b["fallbacks"] for b in own_types if b.get("fallbacks")}
         # Its own package, the process its tests run in: its applicationId,
         # else its namespace, which a test module installs as when it names
         # none. Android Studio's template gives `<the app's>.benchmark`, and
@@ -1798,13 +2133,29 @@ def measuring_task(bench: dict, variants: list[dict], chosen: dict | None) -> st
                 tasks[0] if tasks else None)
 
 
+def app_build_types(bench: dict, variants: list[dict]) -> dict[str, str]:
+    """The app's build type each build type of a benchmark module builds:
+    its own name where the app has one, else the first of its
+    `matchingFallbacks` the app has. A `benchmark` build type of the module
+    alone, `matchingFallbacks += "release"`, builds the app's `release`."""
+    app = {v["build_type"] for v in variants}
+    fallbacks = bench.get("fallbacks") or {}
+    out = {}
+    for t in bench.get("build_types") or []:
+        built = t if t in app else next((f for f in fallbacks.get(t, []) if f in app), None)
+        if built:
+            out[t] = built
+    return out
+
+
 def _driven(bench: dict, variants: list[dict]) -> list[dict]:
     """The app's variants a benchmark module runs against: of the flavours
     its `missingDimensionStrategy` picks, in the build types it has where it
-    names its own."""
+    names its own, or that those fall back to (`app_build_types`)."""
     pinned, types = _pinned(bench), set(bench.get("build_types") or [])
+    built = set(app_build_types(bench, variants).values())
     return [v for v in variants if pinned <= set(v.get("flavor_names") or [])
-            and (not types or v["build_type"] in types)]
+            and (not types or v["build_type"] in types or v["build_type"] in built)]
 
 
 def _benchmark_targets(facts: Facts) -> None:
@@ -1914,11 +2265,27 @@ def _app_and_variants(root: Path, facts: Facts) -> BuildCode:
     script = (facts.app or {}).get("build_script") or "build.gradle"
     flavors, dims = module_flavors(whole, stext, code, script, facts.notes)
     facts.flavors = flavors
-    facts.build_types = build_types_of(stext, plugin)
+    runs = reached(whole, code) if whole else []
+    coded, unread_types = coded_build_types(runs, script)
+    facts.build_types = build_types_of(stext, plugin, coded)
     if facts.app:
         settle(facts.app, "application_id", code, whole, f"defaultConfig of {script}")
+        default_application_id(facts.app, whole, script, runs)
     for bt in facts.build_types:
-        settle(bt, "application_id_suffix", code, whole, f"buildTypes.{bt['name']} of {script}")
+        where = (bt.get("set_in") or {}).get("application_id_suffix_expr") or script
+        settle(bt, "application_id_suffix", code, whole, f"buildTypes.{bt['name']} of {where}")
+    if unread_types and facts.app:
+        # For the draft too: the mapping and the package it names stand on them.
+        facts.app["build_types_unread"] = unread_types
+    if unread_types:
+        facts.notes.append("the project's build code configures build types in a way not read here: "
+                           + "; ".join(unread_types) + ". What the variants below say of debuggable, "
+                           "minified and the package may be incomplete")
+    flags = [u for bt in facts.build_types if inherited(bt, facts.build_types, "debuggable") is not True
+             for u in bt.get("unread_flags") or []]
+    if flags:
+        facts.notes.append("set to something not read here: " + "; ".join(flags)
+                           + ". The variants below take AGP's default for it, which that may change")
     for f in facts.flavors:
         for key in _GRADLE_KEY:
             settle(f, key, code, whole, f"productFlavors.{f['name']} of {script}")
@@ -2028,10 +2395,70 @@ def install_tasks(root: Path, package: str | None) -> list[str]:
             for v in sorted(found, key=_rank)]
 
 
+# Where a script or the build code sets the applicationId, in any form: a
+# string read already, an expression, `defaultConfig.applicationId = …`,
+# `applicationId.set(…)`. A read of it, `variant.applicationId.get()`, sets
+# nothing.
+_SETS_ID = re.compile(
+    r"(?<![\w.])applicationId\s*(?:=(?!=)|\(\s*\S)|(?<![\w.])applicationId[ \t]+[\"'\w]"
+    r"|\.\s*applicationId\s*(?:=(?!=)|\.\s*set\s*\()")
+# How the draft and the output say where an applicationId AGP decided came from.
+_ID_BY = {"namespace": "the namespace: no applicationId is set, and AGP installs the app as its namespace",
+          "manifest": "the manifest's package: no applicationId or namespace is set, and AGP installs "
+                      "the app as the package its manifest names"}
+
+
+def default_application_id(app: dict[str, Any], whole: str, script: str,
+                           runs: list[tuple[str, str, str | None]]) -> None:
+    """The applicationId AGP gives an app that sets none: its namespace, and
+    where there is none either, its manifest's `package` (`application_id_by`).
+
+    That is AGP's documented default, and an app that relies on it installs
+    as its namespace. Read for the applicationId alone, such an app's was
+    `?`, every variant installed as `?`, and the draft said `com.example.app`
+    while the module line printed the namespace beside it (#1033). Taken
+    only where nothing sets one: not the script outside its flavours, not
+    the build code it runs. Where something does in a way not read, that is
+    kept for the note (`application_id_seen`) and nothing is taken."""
+    if app.get("application_id") or app.get("application_id_expr"):
+        return
+    flavors = block(whole, "productFlavors")
+    own = whole.replace(flavors, "") if flavors else whole
+    seen = [(f"`{_line_of(own, m.start())}` in {script}") for m in _SETS_ID.finditer(own)][:1]
+    seen += [f"`{_line_of(body, m.start())}` in {rel}" for rel, body, _ in runs
+             for m in _SETS_ID.finditer(body)][:1]
+    if seen:
+        app["application_id_seen"] = seen[0]
+        return
+    if app.get("namespace"):
+        app["application_id"], app["application_id_by"] = app["namespace"], "namespace"
+    elif app.get("manifest_package"):
+        app["application_id"], app["application_id_by"] = app["manifest_package"], "manifest"
+
+
+def _line_of(text: str, i: int) -> str:
+    """The line of `text` at `i`, its spaces closed up."""
+    start = text.rfind("\n", 0, i) + 1
+    end = text.find("\n", i)
+    return " ".join(text[start:end if end >= 0 else len(text)].split())
+
+
 def _read_id(facts: Facts) -> str | None:
     """The applicationId the draft config names: the chosen variant's, else the module's."""
     chosen = preferred(facts.variants)
     return (chosen or {}).get("application_id") or (facts.app or {}).get("application_id")
+
+
+def _id_unread(app: dict[str, Any]) -> str:
+    """Why the applicationId was not read, in words: what sets it where it
+    is not read, else that nothing names the package at all."""
+    where = app.get("build_script") or "build.gradle"
+    if app.get("application_id_unread"):
+        return f"it is set to an expression not read here, {app['application_id_unread']}"
+    if app.get("application_id_seen"):
+        return f"it is set where this does not read it, {app['application_id_seen']}"
+    return (f"neither an applicationId nor a namespace is read from {where}, nor a package from "
+            f"{app.get('manifest') or 'the manifest'}")
 
 
 def _id_note(facts: Facts) -> None:
@@ -2040,13 +2467,13 @@ def _id_note(facts: Facts) -> None:
     Added here, with the other notes, so `render` prints it under "## Notes".
     `skeleton` used to add it, and `render` calls `skeleton` after it has
     printed that section: the note was never shown, and every further
-    `skeleton` of the same facts added it once more (#550).
+    `skeleton` of the same facts added it once more (#550). It says what
+    sets it: "a constant or a convention plugin" was said of an app where
+    nothing did (#1033).
     """
     if facts.app and not _read_id(facts):
-        where = facts.app.get("build_script") or "build.gradle"
-        facts.notes.append(f"the applicationId could not be read from {where}: it is set "
-                           f"through a constant or a convention plugin. The config below holds "
-                           f"a placeholder")
+        facts.notes.append(f"the applicationId could not be read: {_id_unread(facts.app)}. "
+                           "The config below holds a placeholder")
 
 
 def describe(root: Path, *, devices: bool = True) -> Facts:
@@ -2118,13 +2545,40 @@ def _ordered(bench: dict | None) -> list[dict]:
                                                    c.get("kind") != LAUNCH))
 
 
+def _units(bench: dict | None) -> list[dict]:
+    """What the draft makes a scenario of, in its order: each class as
+    `_ordered` takes them, and in place of a class whose tests start the app
+    in different ways (`mixed_starts`), each of its tests, a cold start
+    first: the class with `test`, `start` and `compilation` of that test.
+
+    One filter by the class ran all four tests of such a class, ten cold
+    starts with no compiled code, ten cold, ten warm and ten hot, under the
+    name of the first: 26 minutes on a phone, and a set no window read as
+    one (#1045). A test's filter is `<class>#<test>`, which runs it alone.
+    """
+    out = []
+    for cls in _ordered(bench):
+        if mixed_starts(cls):
+            out += [{**cls, "test": t["name"], "start": t["start"], "compilation": t["compilation"]}
+                    for t in sorted(cls["modes"], key=_test_order)]
+        else:
+            out.append(cls)
+    return out
+
+
+def _unit_filter(unit: dict) -> str:
+    """The instrumentation filter that runs one scenario's tests and no other's."""
+    return unit["name"] + (f"#{unit['test']}" if unit.get("test") else "")
+
+
 def _scenario_names(classes: list[dict]) -> list[str]:
     """One scenario name for each class: its simple name, which a trace's
-    file name carries; a second class of the same name gets a number."""
+    file name carries, or the test's for one test of a class; a second of
+    the same name gets a number."""
     seen: set[str] = set()
     out = []
     for c in classes:
-        base = re.sub(r"[^A-Za-z0-9_.-]", "_", c["name"].rsplit(".", 1)[-1]) or "benchmark"
+        base = re.sub(r"[^A-Za-z0-9_.-]", "_", c.get("test") or c["name"].rsplit(".", 1)[-1]) or "benchmark"
         name, n = base, 2
         while name in seen:
             name, n = f"{base}_{n}", n + 1
@@ -2160,6 +2614,25 @@ def _process_mask(facts: Facts, read_id: str) -> tuple[str, str]:
     return (read_id,
             f"; the process by its exact name, not `{read_id}*`: the benchmark's own, {them}, "
             f"begins with it, and no manifest here declares another process of the app")
+
+
+def _id_evidence(facts: Facts, chosen: dict | None) -> str:
+    """Where the draft's package comes from, as its evidence begins: the
+    script's applicationId, or AGP's default where none is set (#1033). A
+    flavour with an applicationId of its own is the script's again."""
+    app = facts.app or {}
+    where = app.get("build_script") or "build.gradle"
+    by = app.get("application_id_by")
+    own = set((chosen or {}).get("flavor_names") or [])
+    if any(f.get("application_id") for f in facts.flavors if f["name"] in own):
+        by = None
+    if by == "namespace":
+        return (f"no applicationId in {where} or in the build code it runs, and AGP installs the app "
+                f"as its namespace, `{app['namespace']}` in {where}")
+    if by == "manifest":
+        return (f"no applicationId or namespace in {where}, and AGP installs the app as the package "
+                f"its manifest names, `{app['manifest_package']}` in {app['manifest']}")
+    return f"applicationId in {where}"
 
 
 def _frames_evidence(cls: dict, own: str | None) -> str:
@@ -2209,6 +2682,19 @@ def _window(pick: dict | None, bench: dict | None, facts: Facts, pad: str) -> li
         # measures the launch and names no section. `StartupMode` alone may
         # be a scroll that starts cold, and a report about the launch would
         # answer a person who asked about the scroll.
+        if pick.get("test"):
+            # One test of a class whose tests start the app differently
+            # (#1045): which start this one is, and what a hot one may lack.
+            how = ", ".join(w for w in (f"StartupMode.{pick['start']}" if pick.get("start") else None,
+                                        f"CompilationMode.{pick['compilation']}" if pick.get("compilation")
+                                        else None) if w)
+            hot = ("; a hot start brings back an activity that is still there, and the platform may "
+                   "record no launch for it: analyze then says it found none"
+                   if pick.get("start") == "HOT" else "")
+            return [f'{pad}window: {{name: launch, _source: derived, _evidence: "StartupTimingMetric '
+                    f'in {pick["file"]}, in {pick["test"]}' + (f" ({how})" if how else "")
+                    + ': the benchmark measures the launch, and the runner runs this test alone'
+                    + hot + '; ' + _THE_TRACE_DECIDES + '"}']
         return [f'{pad}window: {{name: launch, _source: derived, _evidence: "StartupTimingMetric '
                 f'in {pick["file"]}: the benchmark measures the launch, and the runner below runs '
                 f'it; ' + _THE_TRACE_DECIDES + '"}']
@@ -2246,8 +2732,10 @@ def skeleton(facts: Facts) -> list[str]:
     # one file. The pieces used to come from different classes of one
     # module. One class is `scenario:`, as it always was; several are one
     # scenario each under `scenarios:`, so that a scroll benchmark beside
-    # the startup one is drafted rather than listed and left (#517).
-    classes = _ordered(bench)
+    # the startup one is drafted rather than listed and left (#517). A class
+    # whose tests start the app differently is one scenario for each test
+    # (#1045).
+    classes = _units(bench)
     pick = classes[0] if classes else None
     # A minified variant's frames come back as R8 named them, and the first
     # round would go on reading `a.b.c`. So its mapping is named, built or
@@ -2261,6 +2749,10 @@ def skeleton(facts: Facts) -> list[str]:
     plugin = (f', whose {chosen["build_type"]} {chosen["added_by"]} adds'
               if chosen and chosen.get("added_by") else "")
     plugin += "".join(f"; {part}" for part in (chosen or {}).get("id_read") or []).replace('"', "'")
+    # Build types the build code configures where this does not read them:
+    # what the variant is said to be may lack what they set (#1034).
+    why += "".join(f"; not read: {u}" for u in app.get("build_types_unread") or []).replace('"', "'")
+    named = _id_evidence(facts, chosen)
     if read_id and chosen and chosen.get("unread"):
         # Part of the package is set where this does not read it (#816): the
         # name below may lack a suffix, and a person picks theirs from what
@@ -2270,7 +2762,7 @@ def skeleton(facts: Facts) -> list[str]:
                f'  process: "{read_id}*"',
                *mapping,
                "  _source: default",
-               f'  _evidence: "applicationId in {where}, variant {chosen["name"]}{plugin}; not read: '
+               f'  _evidence: "{named}, variant {chosen["name"]}{plugin}; not read: '
                + "; ".join(chosen["unread"]).replace('"', "'")
                + f' — the package may be longer: `adb shell pm list packages {read_id}` lists the '
                  f'installed ones; put yours' + why + '"']
@@ -2281,22 +2773,21 @@ def skeleton(facts: Facts) -> list[str]:
                f'  process: "{mask}"',
                *mapping,
                "  _source: derived",
-               f'  _evidence: "applicationId in {where}'
+               f'  _evidence: "{named}'
                + (f', variant {chosen["name"]}{plugin}' if chosen else "")
                + (f' — the others: {", ".join(others[:6])}' if others else "")
                + narrowed + why + '"']
     else:
-        # Not read is not derived: a constant or a convention plugin sets it,
-        # and a placeholder written as `derived` was taken on trust. The note
-        # that says so is `describe`'s: this reads the facts, never adds to them.
+        # Not read is not derived: a placeholder written as `derived` was
+        # taken on trust. The note that says so is `describe`'s: this reads
+        # the facts, never adds to them.
         out = ["project:",
                "  package: com.example.app",
                '  process: "com.example.app*"',
                *mapping,
                "  _source: default",
-               f'  _evidence: "applicationId not read from {where} — set through a constant '
-               f'or a convention plugin; find it there, or in `adb shell pm list packages`'
-               + why + '"']
+               '  _evidence: "applicationId not read: ' + _id_unread(app).replace('"', "'")
+               + '; find it there, or in `adb shell pm list packages`' + why + '"']
     if len(classes) > 1:
         # Each with its own window and its own class filter, laid over the
         # one runner below. The first is the one taken when none is named.
@@ -2304,11 +2795,16 @@ def skeleton(facts: Facts) -> list[str]:
         for name, cls in zip(_scenario_names(classes), classes, strict=True):
             out.append(f"  {name}:")
             out += _window(cls, bench, facts, "    ")
-            out += ["    runner:", "      gradle_args:", f'        - "{_CLASS_ARG}{cls["name"]}"']
+            out += ["    runner:", "      gradle_args:", f'        - "{_CLASS_ARG}{_unit_filter(cls)}"']
     else:
+        # The name says what the filter below runs: its one test, else the
+        # class, whose tests all run.
+        tests = (pick or {}).get("tests") or []
+        name = (pick.get("test") or (tests[0] if len(tests) == 1 else _scenario_names([pick])[0])) \
+            if pick and tests else "coldStart"
         out += ["",
                 "scenario:",
-                f"  name: {pick['tests'][0] if pick and pick['tests'] else 'coldStart'}",
+                f"  name: {name}",
                 ]
         out += _window(pick, bench, facts, "  ")
     out.append("")
@@ -2323,7 +2819,7 @@ def skeleton(facts: Facts) -> list[str]:
             out.append(f'  project_root: "{app["gradle_root"]}"')
         if pick and len(classes) == 1:
             out.append("  gradle_args:")
-            out.append(f'    - "{_CLASS_ARG}{pick["name"]}"')
+            out.append(f'    - "{_CLASS_ARG}{_unit_filter(pick)}"')
         # No `iterations`: the benchmark's measureRepeated sets the count, and
         # collect warns that the key does not reach it.
         if bench.get("baseline_profile"):
@@ -2336,8 +2832,12 @@ def skeleton(facts: Facts) -> list[str]:
             whose += "; missingDimensionStrategy runs it against " + ", ".join(sorted(_pinned(bench)))
         if app.get("gradle_root"):
             whose += f"; the Gradle build is in {app['gradle_root']}/, where gradle mode runs"
-        if len(classes) > 1:
-            rule = (f"MacrobenchmarkRule in {len(classes)} classes of {bench['module']}: each "
+        files = list(dict.fromkeys(c["file"] for c in classes))
+        if len(classes) > 1 and len(files) == 1:
+            rule = (f"MacrobenchmarkRule in {files[0]}: its tests start the app in different ways, and "
+                    "each scenario above runs its own test")
+        elif len(classes) > 1:
+            rule = (f"MacrobenchmarkRule in {len(files)} classes of {bench['module']}: each "
                     "scenario above runs its own")
         else:
             rule = f'MacrobenchmarkRule in {pick["file"] if pick else bench["module"]}'
@@ -2381,6 +2881,17 @@ def _build_code_words(facts: Facts) -> list[str]:
             if d.get(key + "_from"):
                 said.append(f"{gradle} of {where} is {d[key + '_from']}: "
                             + (f"`{d[key]}`" if d.get(key) is not None else "null, so none"))
+    # What the build code sets of a build type besides its suffix (#1034).
+    words = {"debuggable": ("debuggable", "not debuggable"), "profileable": ("profileable", "not profileable"),
+             "minify": ("minified", "not minified")}
+    for b in facts.build_types:
+        by_file: dict[str, list[str]] = {}
+        for key, (yes, no) in words.items():
+            file = (b.get("set_in") or {}).get(key)
+            if file:
+                by_file.setdefault(file, []).append(yes if b.get(key) else no)
+        for file, set_there in by_file.items():
+            said.append(f"buildTypes.{b['name']} in {file}, run by {b['set_by'][file]}: " + ", ".join(set_there))
     if said:
         out += ["", "Read from the project's build code: " + "; ".join(said) + "."]
     return out
@@ -2433,6 +2944,30 @@ def _kind_words(cls: dict, own: str | None = None) -> str:
             "file: its window needs an end picked from a probe")
 
 
+def _starts_word(cls: dict) -> str:
+    """The starts a startup class measures, in words: `a cold start`, or
+    each kind its tests make, `cold, warm and hot starts`."""
+    starts = sorted({t["start"] for t in cls.get("modes") or [] if t.get("start") in _MODE_ORDER},
+                    key=_MODE_ORDER.get)
+    if not starts:
+        return "a cold start"
+    if len(starts) == 1:
+        return f"a {starts[0].lower()} start"
+    return ", ".join(s.lower() for s in starts[:-1]) + f" and {starts[-1].lower()} starts"
+
+
+def _mixed_words(cls: dict) -> str:
+    """For a class whose tests start the app differently, which test is
+    which, and that the draft makes a scenario of each (#1045)."""
+    if not mixed_starts(cls):
+        return ""
+    each = "; ".join(f"`{t['name']}` " + ", ".join(w for w in (t.get("start"), t.get("compilation")) if w)
+                     if t.get("start") or t.get("compilation") else f"`{t['name']}` neither read"
+                     for t in cls["modes"])
+    return (f". Its tests start the app in different ways ({each}): the draft has a scenario for each, "
+            "its filter that test alone — a filter by the class runs them all into one set")
+
+
 def render(facts: Facts) -> str:
     out = ["# The repository", ""]
     app = facts.app
@@ -2440,6 +2975,7 @@ def render(facts: Facts) -> str:
         out.append(f"App module `{app['module']}` ({app['dir']})"
                    + (f" · Gradle build in `{app['gradle_root']}/`" if app.get("gradle_root") else "")
                    + f" · applicationId `{app.get('application_id') or '?'}`"
+                   + (f" ({_ID_BY[app['application_id_by']]})" if app.get("application_id_by") else "")
                    + (f" · namespace `{app['namespace']}`" if app.get("namespace") else "")
                    + (f" · process `{app['process']}`" if app.get("process") else "")
                    + f" · launcher `{app['launcher']}`")
@@ -2518,11 +3054,17 @@ def render(facts: Facts) -> str:
         # What its classes measure, each kind once: a scroll beside the
         # startup benchmark was summed up as "a cold start" (#517).
         kinds = list(dict.fromkeys(
-            "frame timing" if c.get("kind") == FRAMES else "a cold start"
+            "frame timing" if c.get("kind") == FRAMES else _starts_word(c)
             for c in _ordered(b) if c.get("kind") == FRAMES or c.get("startup")))
         out.append(f"`{b['module']}` — drives `{b.get('package_name') or '?'}`"
                    + (", " + " and ".join(kinds) if kinds else "")
                    + (f"; its own process is `{b['own_package']}`" if b.get("own_package") else ""))
+        falls = {own: app_type for own, app_type in app_build_types(b, facts.variants).items() if own != app_type}
+        if falls and app:
+            # Which build of the app the gradle runner installs (#1045).
+            out.append("- installs the app's " + ", ".join(
+                f"`{t}` build, which its `{own}` build type falls back to" for own, t in falls.items())
+                + " (`matchingFallbacks`)")
         if b.get("package_by"):
             by = b["package_by"]
             out.append(f"- no string in its code names the package: `{b['package_name']}` is what "
@@ -2530,7 +3072,7 @@ def render(facts: Facts) -> str:
                        "names, installs as")
         for c in b["classes"]:
             out.append(f"- `{c['name']}` ({c['file']}): " + (", ".join(c["tests"]) or "no @Test")
-                       + " — " + _kind_words(c, b.get("own_package")))
+                       + " — " + _kind_words(c, b.get("own_package")) + _mixed_words(c))
         if b["metrics"]:
             out.append("- measures the sections: " + ", ".join(f"`{m}`" for m in b["metrics"])
                        + " — anchor candidates, and `domains` entries")

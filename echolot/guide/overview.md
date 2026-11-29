@@ -141,6 +141,9 @@ A scenario with `window: launch` has no anchors: `window.defined_by` says
 what closed it, the launch's end, the end of the launch a splash handed
 the start over to, or the app's `reportFullyDrawn()`, and
 `defined_by_runs` in a merged report means the repeats did not agree.
+`window.after` is what the app drew after a launch closed on its first
+frame; with `material: true` the header's `After the window:` line says the
+content may have come after the window.
 Same for `process_alternatives` — you may be analysing the wrong process. Fix
 the config rather than hunting a problem.
 

@@ -253,6 +253,9 @@ three ways:
    the launch window did not close the  → two windows in one set, and `compare`
      same way in every repeat             refuses it. Find the repeat without
      (window.defined_by_runs)             `reportFullyDrawn`
+   the app drew on after the launch     → the content came after the window, and
+     window closed (`After the window:`,  no row holds its cost. Say so, quote
+     window.after.material)               the line; the end is the human's choice
    other processes matched the mask, or → possibly the wrong process
      the repeats measured different ones
      (window.process_alternatives,

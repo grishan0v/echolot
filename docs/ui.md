@@ -88,10 +88,13 @@ own, with `echolot scan`'s words under it, and the step stays the one under
 | what `scan` found | the page says |
 |---|---|
 | no module with a launcher Activity | that no Android app is in this folder |
-| an `applicationId`, or a suffix of the build to measure, set in a way `scan` does not read (a constant or an enum entry of `buildSrc` or `build-logic`, or a string in the root build script's `ext`, it does read) | that it could not read the app's name from the build files |
+| an `applicationId`, or a suffix of the build to measure, set in a way `scan` does not read (a constant or an enum entry of `buildSrc` or `build-logic`, or a string in the root build script's `ext`, it does read; an app that sets none installs as its namespace, which `scan` takes) | that it could not read the app's name from the build files |
 
 A macrobenchmark that measures the launch (`StartupTimingMetric`) is set up
-like an app with none: the same window, run by the benchmark. One that
+like an app with none: the same window, run by the benchmark. Where `scan`
+drafts several scenarios, one for each test of a class that starts the app
+in different ways or one for each class, the file holds them all and the
+time limit goes under the first, the one a check takes. A macrobenchmark that
 measures a section of its own, or names no metric `scan` reads, needs where
 its window begins and ends picked from a trial recording, so the page sets up
 how the app opens instead, as for an app with no benchmark: echolot opens the
