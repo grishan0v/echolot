@@ -148,6 +148,20 @@ def test_without_late_frames_the_window_says_why_it_says_nothing():
     check("a report written before they were counted", "analyse the recordings again" in v["text"], v["text"])
 
 
+def test_a_recording_that_ran_longer_short_of_a_change_is_judged_by_its_frames():
+    """A window that runs to the end of the recording is as long as the
+    recording: a move of it that holds, short of a change, is not named
+    slower (#1076), and the late frames judge it as ever."""
+    longer = (15900.0, 15905.0, 15910.0, 15915.0)
+    before = drag((640, 650, 660, 655), (20, 21, 22, 21), launches=GESTURE + (14915.0,),
+                  window={"values": [*GESTURE, 14915.0]})
+    after = drag((640, 650, 660, 655), (20, 21, 22, 21), launches=longer, window={"values": list(longer)})
+    got = reading(before, after)
+    v = got["verdict"]
+    check("no clear change, by the frames", v["movement"] == moves.NO_CHANGE and v["by"] == "frames"
+          and v["headline"] == "No clear change", v)
+
+
 def test_a_window_that_moved_keeps_its_verdict_and_says_the_frames_beside_it():
     slower = (19900.0, 19905.0, 19910.0)
     v = verdict(GOOD, drag((600, 612, 620), (125, 128, 132), launches=slower))

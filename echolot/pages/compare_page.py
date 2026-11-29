@@ -89,8 +89,8 @@ def _colours(noted: bool) -> str:
     verdict, where there are any, carry a level of attention as the report
     does, so the sentence names them."""
     where = "On the report, and beside the notes above," if noted else "On the report"
-    return ("A colour on this page says which way something moved: green got better, grey did not change, "
-            f"red got worse. {where} a colour says how much attention something needs.")
+    return ("A colour on this page says which way something moved: green got better, red got worse, grey "
+            f"was not called a change. {where} a colour says how much attention something needs.")
 
 
 def _verdict(reading: dict[str, Any]) -> str:
@@ -346,7 +346,9 @@ def _rule(noun: str, plural: str) -> str:
             f"seen in one {noun} of three adds nothing. The verdict at the top is decided the same way, by the "
             f"whole {noun}: a change of at least {share}, with more than half of the faster side's {plural} "
             f"beating the fastest {noun} of the slower side, and, where both reports keep each {noun}'s window, a "
-            f"move that holds as the technical comparison's rows do, 95% sure. A window that runs to the end of "
+            f"move that holds as the technical comparison's rows do, 95% sure. A move that holds past "
+            f"{launch} of the {noun}, 95% sure, and is not called a change, under {share} or with single "
+            f"{plural} of the two sides overlapping, is slower or faster. A window that runs to the end of "
             f"the recording is as "
             f"long as the recording, and is judged by the share of frames the app made late instead, the same way "
             f"and by at least one frame in a hundred.</p>")

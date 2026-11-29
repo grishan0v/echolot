@@ -108,7 +108,12 @@ too old to keep per-run windows (analyse it again). `startup` is null unless
 both sides have one; its `reasons` are the platform's split of the launch,
 judged as rows but not added to `rows` — the detectors already count that
 time. `compare --plain` calls no window better or worse whose move does not
-hold.
+hold, and no window "no clear change" whose move holds past a twentieth of
+the launch: that one is `slower` or `faster`, a move under a fifth (or with
+single launches overlapping) that is not called a change — the same build
+recorded on two days moved up to 18%. Report it with its range and the
+checks the verdict names; do not call it a regression on its own, nor
+noise.
 
 **`count` before and after** separates "called more often" from "became slower
 inside". `inflate` at 12 → 31 occurrences and `loadAll` growing 73× at one

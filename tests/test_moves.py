@@ -379,8 +379,91 @@ def test_a_window_whose_move_holds_is_judged_by_the_fifth_as_before():
     v = kept((1418.0, 1421.0, 1477.0, 1450.0), (1968.0, 2118.0, 2166.0, 2050.0))
     check("worse, in the same sentence", v["movement"] == moves.WORSE and v["headline"] == "Slower by 0.7 s", v)
     v = kept((2035.0, 2041.0, 2079.0, 2060.0), (2378.0, 2388.0, 2596.0, 2400.0))
-    check("a move that holds and is under a fifth is still no change",
-          v["movement"] == moves.NO_CHANGE and "a change under 20% is not counted" in v["text"], v)
+    check("a move that holds and is under a fifth is not called worse", v["movement"] == moves.SLOWER
+          and v["headline"] == "Slower by 340 ms, under 20%", v)
+
+
+# Fifteen cold starts of one build and ten of the same build with 150 ms more
+# in `Application.onCreate`: every launch after slower than every launch
+# before, 14%, under the fifth (#1076).
+CLEAN = (1118.0, 1125.0, 1129.0, 1133.0, 1144.0, 1150.0, 1157.0, 1160.0, 1163.0, 1165.0, 1168.0, 1170.0,
+         1178.0, 1210.0, 1214.0)
+PLANTED = (1284.0, 1296.0, 1308.0, 1316.0, 1318.0, 1321.0, 1327.0, 1333.0, 1335.0, 1346.0)
+# Ten more cold starts of the clean build, recorded after the fifteen: 3%
+# faster, a move that holds against zero, and inside a twentieth.
+CLEAN_AGAIN = (1056.0, 1102.0, 1117.0, 1119.0, 1120.0, 1128.0, 1137.0, 1141.0, 1142.0, 1166.0)
+
+
+def test_a_move_that_holds_under_a_fifth_is_named_with_its_range_and_not_called_a_change():
+    """#1076: the verdict said "No clear change … a change under 20% is not
+    counted" over a window that held +158 ms in every launch."""
+    v = kept(CLEAN, PLANTED)
+    check("slower, not worse", v["movement"] == moves.SLOWER and v["by"] == "window", v)
+    check("the headline is the move, in milliseconds, and the fifth it is under",
+          v["headline"] == "Slower by 161 ms, under 20%", v["headline"])
+    check("the sentence has the two times, the range and why it is not a change", v["text"]
+          == "The launch went from 1.2 s to 1.3 s, 14% more, and the move holds: 95% sure, it lies between "
+             "+140 ms and +183 ms, more than 5% of the launch. A move under 20% is not called a change: the same "
+             "build recorded on two days was up to 18% apart, every launch of one day slower than every launch "
+             "of the other. Two sets of the build before, compared, show how far it moves by itself. Measured "
+             "on 15 launches before and 10 after.", v["text"])
+    v = kept(PLANTED, CLEAN)
+    check("and the other way, faster", v["movement"] == moves.FASTER and v["headline"]
+          == "Faster by 161 ms, under 20%" and "it lies between -183 ms and -140 ms" in v["text"], v)
+
+
+def test_a_move_that_holds_inside_a_twentieth_of_the_launch_is_still_no_change():
+    """The window is held against zero, one pair in twenty of an unchanged
+    app by chance: the clean build's next ten held -37 ms, -59 to -9 ms."""
+    reps = []
+    for launches in (CLEAN, CLEAN_AGAIN):
+        rep = report([], launches=launches)
+        rep["window"]["values"] = list(launches)
+        reps.append(rep)
+    cmp = compare_mod.build(*reps, before_path="before.json", after_path="after.json")
+    check("the table says it holds", cmp["window"]["holds"] is True and cmp["window"]["shift"]["high_ms"] < 0,
+          cmp["window"])
+    v = moves.read(*reps, cmp)["verdict"]
+    check("the verdict says no clear change, as before", v["movement"] == moves.NO_CHANGE and v["text"]
+          == "The launch took 1.2 s before and 1.1 s after, 3% less. The same app differs by that much between "
+             "two rounds of recordings, so a change under 20% is not counted. Measured on 15 launches before "
+             "and 10 after.", v)
+
+
+def test_a_move_that_holds_past_a_fifth_with_launches_that_overlap_says_so():
+    v = kept((1000.0, 1010.0, 1020.0, 1030.0, 1040.0, 1050.0, 1060.0),
+             (900.0, 1300.0, 1310.0, 1320.0, 1330.0, 1340.0, 1350.0))
+    check("slower, and why it is not worse", v["movement"] == moves.SLOWER
+          and v["headline"] == "Slower by 290 ms, but single launches overlap"
+          and "That is more than 20%, but single launches of the two sides overlap, so it is not called a change."
+          in v["text"], v)
+
+
+def test_without_a_range_no_move_is_named_short_of_a_change():
+    """Three launches a side give the window no range, and the rule above
+    decides alone: the two days, 17% apart, stay no clear change."""
+    v = kept((2035.0, 2041.0, 2079.0), (2378.0, 2388.0, 2596.0))
+    check("no change", v["movement"] == moves.NO_CHANGE and "a change under 20% is not counted" in v["text"], v)
+
+
+def test_a_move_short_of_a_change_names_the_checks_that_moved_with_it():
+    def side(launches, ms):
+        rep = report([entry("main_thread_block", [steady("bindApplication", ms, n=len(launches), step=1.0)]),
+                      entry("gc_pressure")], launches=launches)
+        rep["window"]["values"] = list(launches)
+        return rep
+    got = reading(side(CLEAN, 180), side(PLANTED, 400))
+    v, title = got["verdict"], got["checks"][0]["title"]
+    check("slower, with the headline as it was", v["movement"] == moves.SLOWER
+          and v["headline"] == "Slower by 161 ms, under 20%", v)
+    check("and the check, where the time went", v["text"].endswith(
+          f"This check moved with it, every launch of one side past every launch of the other: {title}, "
+          "worse: 0.2 s to 0.4 s. Measured on 15 launches before and 10 after.") and v["checks_moved"]
+          == ["main_thread_block"], v)
+    view = moves.render(got, width=96)
+    check("the terminal says SLOWER", view.startswith("SLOWER        Slower by 161 ms, under 20%. The launch went"), view)
+    check("the same reports, the same bytes",
+          view == moves.render(reading(side(CLEAN, 180), side(PLANTED, 400)), width=96))
 
 
 def test_fewer_than_three_launches_a_side_give_no_verdict():

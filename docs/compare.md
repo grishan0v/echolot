@@ -1165,9 +1165,57 @@ checks it emptied read as gone. A fifth, because the same build recorded on
 two days differed by up to 18% with every launch of one day slower than every
 launch of the other: at 10%, the floor a row has, half of those pairs read as
 a change. A change smaller than a fifth is said with its two times and called
-no clear change. All of this is one app on one phone; the numbers are
-`SHARE`, `LAUNCH_SHARE` and `LEAST_RUNS` in `echolot/moves.py`, with the
-reasoning beside them.
+no clear change, unless its move holds past a twentieth of the launch
+([below](#a-move-that-holds-short-of-a-change)). All of this is one app on
+one phone; the numbers are `SHARE`, `LAUNCH_SHARE` and `LEAST_RUNS` in
+`echolot/moves.py`, with the reasoning beside them.
+
+### A move that holds, short of a change
+
+A move of the window that holds and is not called a change is not called no
+change either. 150 ms planted in the `Application.onCreate` of the DuckDuckGo
+browser made its cold start 158 ms longer, 1.16 s to 1.32 s: 14%, every one
+of the ten launches after slower than every one of the fifteen before, and
+the window's line said `holds: yes, +139.6 … +182.4`. The verdict said "No
+clear change … a change under 20% is not counted". Such a move is `slower` or
+`faster` now, with its range and the reason it is not a change:
+
+```
+SLOWER        Slower by 158 ms, under 20%. The launch went from 1.2 s to 1.3 s, 14% more, and the
+              move holds: 95% sure, it lies between +140 ms and +182 ms, more than 5% of the launch.
+              A move under 20% is not called a change: the same build recorded on two days was up to
+              18% apart, every launch of one day slower than every launch of the other. Two sets of
+              the build before, compared, show how far it moves by itself. This check moved with it,
+              every launch of one side past every launch of the other: What runs before the first
+              screen is created, worse: 0.2 s to 0.4 s. Measured on 15 launches before and 10 after.
+```
+
+Holds alone is not the bar. The window is held against zero, so about one
+pair in twenty of an unchanged app holds it, and the same build's next ten
+launches held too: −37 ms, −59 to −9 ms. The bar is the one a check's sum
+clears to be news: the range stays past a twentieth of the larger window.
+The 25 cold starts of that one build, split at random 1,500 times at each
+size, as they are and with every launch after made longer:
+
+| the two sides | 15 against 10 | 7 against 8 | 5 against 5 | 4 against 4 |
+|---|---|---|---|---|
+| as they are, held | 4.5% | 4.1% | 3.5% | 3.1% |
+| as they are, named | 0 | 0 | 0 | 0 |
+| 8% longer, named | 53% | 29% | 18% | 13% |
+| 10% longer, named | 98% | 73% | 45% | 35% |
+| 14% longer, named | 100% | 100% | 83% | 69% |
+
+Asking for every launch past every launch of the other side instead named
+fewer moves the more launches a side had: 61% of the 14% at 15 against 10,
+95% at 4 against 4. The fifth stays what a change is: `better` and `worse`
+mean what they meant, and the pairs above are theirs. A move that holds past
+a fifth while single launches of the two sides overlap is `slower` or
+`faster` too, with that reason. Nothing is named this way without a range —
+fewer than four launches a side, or a report that keeps no per-run windows —
+nor for a window that runs to the end of the recording, which its late
+frames judge (below). On [the page](#the-comparison-as-a-page) the verdict's
+pill is grey, with the arrow of its direction. The bar is `HELD_SHARE` in
+`echolot/moves.py`.
 
 ### A window that runs to the end of the recording
 
@@ -1244,8 +1292,8 @@ Top to bottom:
 - three folds: how a movement is decided, every row of the comparison on one
   axis, and `comparison.md` itself as HTML, every line of it.
 
-A colour on this page says which way something moved: green got better, grey
-did not change, red got worse. On [the report's page](analysing.md#the-report-as-a-page)
+A colour on this page says which way something moved: green got better, red
+got worse, grey was not called a change. On [the report's page](analysing.md#the-report-as-a-page)
 the same colours say how much attention a check needs. The page says so in
 words under the verdict, and a movement is always an icon with a shape of its
 own and a word, never a colour alone.
@@ -1382,9 +1430,10 @@ few runs. `confidence` is the level the ranges are drawn at.
 
 With `--plain` or `--html` the file holds one more key, `plain`, after all the
 others: `scenario` and `process`, what the two reports are of; `verdict`
-(`movement`: `better`, `worse`, `no_change` or `not_compared`; a
-`headline` and the sentence, `text`; `checks_moved`, the ids of the checks
-that moved under a verdict of no clear change; `by`, `window` or `frames`, what it was
+(`movement`: `better`, `worse`, `slower`, `faster`, `no_change` or
+`not_compared`; a `headline` and the sentence, `text`; `checks_moved`, the ids
+of the checks that moved under a verdict of no clear change, slower or
+faster; `by`, `window` or `frames`, what it was
 read from, and `frames`, each side's late frames — `late` and `count`, the
 medians, `share` and its `low` and `high` over the runs, `runs`, and `middle`,
 the `late` and `count` of the run the share is of, or of the two it is halfway
@@ -1525,8 +1574,10 @@ Its outputs are:
   `delta_ms`, the interval's `low_ms` and `high_ms`, `floor_ms`, the floor
   they cleared, and `on_main`;
 - `verdict`: the verdict of [the plain reading](#a-plain-reading), by the
-  scenario's window: `better`, `worse`, `no_change` or `not_compared`; and
-  `headline`, the same in words, such as `Slower by 1.2 s`;
+  scenario's window: `better`, `worse`, `slower`, `faster`, `no_change` or
+  `not_compared`; and `headline`, the same in words, such as
+  `Slower by 1.2 s`. `slower` and `faster` are a move that holds and is not
+  called a change ([A move that holds, short of a change](#a-move-that-holds-short-of-a-change));
 - `window-delta-ms`: how far the window moved, after minus before, in ms;
 - `window-holds`: `true` or `false`, whether that move holds as a row's
   does ([the window and the startup](#the-window-and-the-startup)); empty
@@ -1594,6 +1645,8 @@ stop on a slower build has the outputs to do it with, in a step of its own:
 gets `not_compared`. A verdict of `no_change` with rows that hold, as on the
 demo, is a change inside a launch that did not get a fifth longer; whether
 that should stop a build is the project's call, and `held` is there for it.
+So is `slower`: a launch longer in a move that holds, by less than a fifth,
+which the same build recorded on two days can be too.
 
 ### Several scenarios
 

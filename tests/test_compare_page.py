@@ -258,7 +258,7 @@ def test_what_a_colour_means_is_said_once_where_the_first_pill_is():
     said = [p for p in page.all("p") if p.text.startswith("A colour on this page says which way something moved")]
     check("once", len(said) == 1 and text.count("A colour on this page") == 1)
     check("in words: the three directions, and that the report means something else",
-          "green got better, grey did not change, red got worse" in said[0].text
+          "green got better, red got worse, grey was not called a change" in said[0].text
           and "On the report, and beside the notes above, a colour says how much attention" in said[0].text, said[0].text)
     check("in the verdict's own block, under its pill", said[0].parent is page.one("h1").parent)
 
@@ -271,6 +271,22 @@ def test_a_verdict_with_nothing_to_note_has_no_list():
           in page.text and "notes above" not in page.text)
     check("and the verdict is grey: no change", "grey" in page.one("span", "lg").attrs["class"]
           and page.one("span", "lg").text == "No change" and page.one("h1").text == "No clear change")
+
+
+def test_a_launch_slower_short_of_a_change_is_grey_with_the_arrow_of_its_direction():
+    """#1076: a move that holds under a fifth is named, and not called worse."""
+    from tests.test_moves import CLEAN, PLANTED
+    sides = []
+    for launches in (CLEAN, PLANTED):
+        rep = report([entry("gc_pressure")], launches=launches)
+        rep["window"]["values"] = list(launches)
+        sides.append(rep)
+    pill = page_of(*sides).one("span", "lg")
+    check("the word, in grey", pill.text == "Slower" and "grey" in pill.attrs["class"], pill.attrs)
+    shapes = {m: kit.move_icon(m) for m in (moves.SLOWER, moves.FASTER, moves.NO_CHANGE, moves.WORSE, moves.BETTER)}
+    check("each with a shape of its own", len(set(shapes.values())) == 5)
+    check("drawn in grey, the tint of no change called", all("var(--grey)" in shapes[m] and "var(--red)" not in shapes[m]
+                                                             for m in (moves.SLOWER, moves.FASTER)), shapes)
 
 
 def test_the_whole_window_before_and_after():

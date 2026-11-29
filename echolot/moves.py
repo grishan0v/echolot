@@ -6,7 +6,9 @@ shrank, appeared and vanished, with a Holds column. A person who pressed
 the same two reports give the same words every time.
 
   - a verdict by the scenario's window: better, worse, or no clear change, in
-    a sentence with the two times and how many launches a side. A window
+    a sentence with the two times and how many launches a side; slower or
+    faster when the window's move holds and is not called a change
+    (`HELD_SHARE`). A window
     that runs to the end of the recording is as long as the recording, and
     is judged by the share of frames the app made late (`FRAMES_FLOOR`);
   - notes under it, when they apply: whether the time limit is met
@@ -33,6 +35,11 @@ Here it says which way a check moved (`movement`):
                or the app was compiled differently, so whatever moved may
                be the compile's (#808)
 
+and two that only the verdict has:
+
+  slower       the window's move holds, past a twentieth of it, and is not
+  faster       called a change: under a fifth, or single launches overlap
+
 The two words are kept apart in the keys: a check's item carries `movement`,
 and what each report said of it stays under `before` and `after` as
 `attention`.
@@ -47,7 +54,8 @@ others is judged by the main thread's alone when those moved and the sum did
 not move their way (`_threads`).
 
 When a move is called, and what that rule was measured on, is by `SHARE`,
-`LAUNCH_SHARE` and `LEAST_RUNS` below.
+`LAUNCH_SHARE` and `LEAST_RUNS` below; when a move that is not called one
+is still named, by `HELD_SHARE`.
 
 `read` is the reading of two reports and the comparison built from them.
 `annotate` puts it into the comparison under `plain`. `render` is the same
@@ -73,7 +81,10 @@ BETTER, WORSE, NO_CHANGE, GONE, NEW, FINE_BOTH, NOT_CHECKED = (
 # The verdict's own fourth answer: two reports that are not of one thing. A
 # check's too: one not measured alike on the two sides.
 NOT_COMPARED = "not_compared"
-MOVEMENTS = (WORSE, NEW, BETTER, GONE, NO_CHANGE, FINE_BOTH, NOT_CHECKED, NOT_COMPARED)
+# The verdict's alone: a window whose move holds and is not called a change
+# (`HELD_SHARE`). No check is ever said to have one.
+SLOWER, FASTER = "slower", "faster"
+MOVEMENTS = (WORSE, NEW, BETTER, GONE, NO_CHANGE, FINE_BOTH, NOT_CHECKED, NOT_COMPARED, SLOWER, FASTER)
 
 # When a move is called. The same three conditions for the window and for a
 # check's sum:
@@ -114,6 +125,35 @@ MOVEMENTS = (WORSE, NEW, BETTER, GONE, NO_CHANGE, FINE_BOTH, NOT_CHECKED, NOT_CO
 SHARE = 0.20
 LAUNCH_SHARE = 0.05
 LEAST_RUNS = 3
+
+# A move of the window that is not called a change is still named, slower
+# or faster, when its range holds past a twentieth of the larger window:
+# the bar a check's sum already has to clear to be news. 150 ms planted in
+# a browser's `Application.onCreate` moved its 1.16 s cold start by 158 ms,
+# 14%, every one of 10 launches after slower than every one of 15 before,
+# the range +140 to +182 ms; the verdict said "No clear change … a change
+# under 20% is not counted" over a table that said the move held (#1076).
+#
+# Holds alone is not the bar. The window is held against zero (`compare`
+# says why), so about one pair in twenty of an unchanged app holds it, and
+# the same build's next set of ten held too: -37 ms, -59 to -9 ms. The 25
+# cold starts of that one build, split at random 1,500 times at each size,
+# as they are and with every launch after made longer:
+#
+#                               15 v 10   7 v 8   5 v 5   4 v 4
+#   as they are: held             4.5%     4.1%    3.5%    3.1%
+#                named            0        0       0       0
+#   8% longer:   named           53%      29%     18%     13%
+#   10% longer:  named           98%      73%     45%     35%
+#   14% longer:  named          100%     100%     83%     69%
+#
+# Asking instead for every launch past every launch of the other side named
+# fewer moves the more launches a side had: 61% of the 14% at 15 against
+# 10, 95% at 4 against 4. The fifth stays what a change is: such a move is
+# named with the reason it is not one, the share the same build moved by
+# between two days (`TWO_DAYS`, measured with `SHARE`).
+HELD_SHARE = LAUNCH_SHARE
+TWO_DAYS = 0.18
 
 # A window that runs to the end of the recording is as long as the recording,
 # and a scripted scroll or drag is recorded for a fixed time: five pairs of
@@ -454,8 +494,28 @@ def _by_frames(b: dict[str, Any], a: dict[str, Any], ctx: _Ctx) -> tuple[str, st
     return (BETTER if a["share"] < b["share"] else WORSE), ""
 
 
+def _holds_past(tested: dict[str, Any] | None, delta: float, slow_ms: float) -> dict[str, float] | None:
+    """The window's range, when its move holds past `HELD_SHARE` of the
+    larger window the way the medians moved; None otherwise. Read off the
+    rounded ends, as `compare` reads Holds, so the sentence and the numbers
+    printed beside the window cannot disagree."""
+    shift = (tested or {}).get("shift")
+    if not shift or (tested or {}).get("holds") is not True or not delta:
+        return None
+    near = shift["low_ms"] if delta > 0 else -shift["high_ms"]
+    return shift if near > HELD_SHARE * slow_ms else None
+
+
+def _ms(ms: float) -> str:
+    """A move of the window in whole milliseconds, `+158 ms`, or in seconds
+    with two places from one on: `hum`'s tenth of a second said the 158 ms
+    above as 0.2 s, and the range beside it as 0.1 s to 0.2 s."""
+    sign = "-" if ms < 0 else "+"
+    return f"{sign}{abs(ms):.0f} ms" if abs(ms) < 1000 else f"{sign}{abs(ms) / 1000:.2f} s"
+
+
 def _by_window(b: dict[str, Any], a: dict[str, Any], ctx: _Ctx,
-               tested: dict[str, Any] | None = None) -> dict[str, Any]:
+               tested: dict[str, Any] | None = None, named: bool = True) -> dict[str, Any]:
     """Better, worse or no clear change, by the window's length: the
     movement, the headline, what the window did (`took`) and why that is not
     a change (`why`). `few` when the launches are too few for any.
@@ -468,7 +528,13 @@ def _by_window(b: dict[str, Any], a: dict[str, Any], ctx: _Ctx,
     of one day slower than every launch of the other, a move that holds and
     is not the app's, which is what the fifth is for. Without a range — too
     few runs, a report that keeps no per-run windows — the rule is the one
-    above alone."""
+    above alone.
+
+    Nor is a move that holds called no change (#1076): one whose range
+    stays past `HELD_SHARE` of the window is slower or faster, with its
+    range and why it is not called a change. Not when `named` is False: a
+    window that runs to the end of the recording is as long as the
+    recording, and its late frames judge it."""
     was, now = plain.hum(b["ms"]), plain.hum(a["ms"])
     pct = _percent(b["ms"], a["ms"])
     fast, slow = (a, b) if a["ms"] < b["ms"] else (b, a)
@@ -483,6 +549,28 @@ def _by_window(b: dict[str, Any], a: dict[str, Any], ctx: _Ctx,
         return {"movement": BETTER if faster else WORSE,
                 "headline": f"{'Faster' if faster else 'Slower'} by {gap}",
                 "took": f"The {ctx.noun} went from {was} to {now}, {pct}.", "why": "", "few": False}
+    held = _holds_past(tested, a["ms"] - b["ms"], slow["ms"]) if named and ctx.enough else None
+    if held:
+        faster = a["ms"] < b["ms"]
+        said_b, said_a = plain.hum_apart(b["ms"], a["ms"])
+        took = (f"The {ctx.noun} went from {said_b} to {said_a}" + (f", {pct}" if pct else "")
+                + f", and the move holds: {stats.CONFIDENCE_PCT}% sure, it lies between "
+                f"{_ms(held['low_ms'])} and {_ms(held['high_ms'])}, more than {HELD_SHARE:.0%} of the "
+                f"{ctx.noun}.")
+        if far:
+            # Past the fifth, and a launch of the slower side as fast as half of the other's.
+            but = f"but single {ctx.plural} overlap"
+            why = (f"That is more than {SHARE:.0%}, but single {ctx.plural} of the two sides overlap, so it "
+                   "is not called a change.")
+        else:
+            but = f"under {SHARE:.0%}"
+            why = (f"A move under {SHARE:.0%} is not called a change: the same build recorded on two days "
+                   f"was up to {TWO_DAYS:.0%} apart, every {ctx.noun} of one day slower than every "
+                   f"{ctx.noun} of the other. Two sets of the build before, compared, show how far it "
+                   "moves by itself.")
+        return {"movement": FASTER if faster else SLOWER,
+                "headline": f"{'Faster' if faster else 'Slower'} by {_ms(abs(a['ms'] - b['ms']))[1:]}, {but}",
+                "took": took, "why": why, "few": False}
     # Two times that read alike are said without the few percent between them:
     # "1.1 s before and 1.1 s after, 4% more" asks a reader which of the two to believe.
     alike = was == now
@@ -615,11 +703,12 @@ def _verdict(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any],
                               "The same code runs at another speed compiled another way, a cold launch by "
                               "30% or more on one phone, so no move here is called a change: record both on "
                               "builds compiled the same way.", measured)}
-    w = _by_window(b, a, ctx, cmp.get("window"))
+    opened = _open(before.get("window") or {}) or _open(after.get("window") or {})
+    w = _by_window(b, a, ctx, cmp.get("window"), named=not opened)
     out["by"] = "window"
     by_window = {**out, "movement": w["movement"], "headline": w["headline"],
                  "text": _said(w["took"], w["why"], "" if w["few"] else measured)}
-    if not (_open(before.get("window") or {}) or _open(after.get("window") or {})):
+    if not opened:
         return by_window
     # The window runs to the end of the recording: its length is the
     # recording's, which a script may fix whatever the app does.
@@ -1003,22 +1092,31 @@ def _with_checks(verdict: dict[str, Any], checks: list[dict[str, Any]], ctx: _Ct
     launch of the other. The headline said "No clear change" over a list
     with two checks worse. The verdict stays no change: a move under the
     fifth is not called one, for the reason `SHARE` gives. It says the
-    checks that moved, so that the headline and the list agree."""
-    if verdict.get("movement") != NO_CHANGE or verdict.get("headline") != "No clear change":
+    checks that moved, so that the headline and the list agree.
+
+    A window that moved slower or faster, short of a change, names them too,
+    as where that time went: 150 ms planted in `Application.onCreate` is the
+    158 ms the launch took longer and the 0.2 s to 0.4 s of what runs before
+    the first screen (#1076)."""
+    held = verdict.get("movement") in (SLOWER, FASTER)
+    if not held and (verdict.get("movement") != NO_CHANGE or verdict.get("headline") != "No clear change"):
         return
     moved = [c for c in checks if c["movement"] in _WAY]
     if not moved:
         return
     verdict["checks_moved"] = [c["id"] for c in moved]
-    verdict["headline"] = (f"No clear change in the {ctx.noun}, but "
-                           + ("one check moved" if len(moved) == 1 else f"{len(moved)} checks moved"))
+    if not held:
+        verdict["headline"] = (f"No clear change in the {ctx.noun}, but "
+                               + ("one check moved" if len(moved) == 1 else f"{len(moved)} checks moved"))
 
     def said(c: dict[str, Any]) -> str:
         sides = c.get("main") or {k: c[k]["ms"] for k in ("before", "after")}
         b, a = ({"ms": sides[k]} for k in ("before", "after"))
         return f"{c['title']}, {_WAY[c['movement']]}: {_amount(b)} to {_amount(a)}"
-    but = (f"But {'this check' if len(moved) == 1 else 'these checks'} moved, every {ctx.noun} of one side "
-           f"past every {ctx.noun} of the other: " + "; ".join(said(c) for c in moved) + ".")
+    which = "this check" if len(moved) == 1 else "these checks"
+    lead = f"{which[0].upper()}{which[1:]} moved with it" if held else f"But {which} moved"
+    but = (f"{lead}, every {ctx.noun} of one side past every {ctx.noun} of the other: "
+           + "; ".join(said(c) for c in moved) + ".")
     measured = f"Measured on {ctx.a_side}."
     text = str(verdict.get("text") or "")
     if text.endswith(measured):
@@ -1037,7 +1135,8 @@ def annotate(cmp: dict[str, Any], before: dict[str, Any], after: dict[str, Any])
 # for a terminal
 
 LABEL = {BETTER: "BETTER", WORSE: "WORSE", NO_CHANGE: "NO CHANGE", GONE: "GONE", NEW: "NEW",
-         FINE_BOTH: "FINE BOTH TIMES", NOT_CHECKED: "NOT CHECKED", NOT_COMPARED: "NOT COMPARED"}
+         FINE_BOTH: "FINE BOTH TIMES", NOT_CHECKED: "NOT CHECKED", NOT_COMPARED: "NOT COMPARED",
+         SLOWER: "SLOWER", FASTER: "FASTER"}
 _NOTE_MARK = {plain.NEEDS_ATTENTION: "!", plain.WORTH_A_LOOK: "~", plain.FINE: "ok"}
 
 

@@ -484,13 +484,16 @@ def place(text: Any) -> str:
 # styled by `compare.css`, so a page without them keeps the bytes it had.
 
 # A movement's colour family and its icon. Green is a move for the better and
-# red one for the worse; grey is no move. On a report the same three colours
+# red one for the worse; grey is no move called, and a verdict's slower or
+# faster is grey with the arrow of its direction. On a report the same three colours
 # say how much attention a check needs, so a page that shows movements says
 # in words which of the two it means.
 MOVE_TONE = {"better": "green", "gone": "green", "worse": "red", "new": "red", "no_change": "grey",
-             "fine_both": "green", "not_checked": "grey", "not_compared": "grey"}
+             "fine_both": "green", "not_checked": "grey", "not_compared": "grey",
+             "slower": "grey", "faster": "grey"}
 MOVE_WORD = {"better": "Better", "gone": "Gone", "worse": "Worse", "new": "New", "no_change": "No change",
-             "fine_both": "Fine both times", "not_checked": "Not checked", "not_compared": "Not compared"}
+             "fine_both": "Fine both times", "not_checked": "Not checked", "not_compared": "Not compared",
+             "slower": "Slower", "faster": "Faster"}
 _ARROW = 'stroke="var(--glyph)" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"'
 _MOVE = {
     # an arrow down: less time
@@ -500,6 +503,14 @@ _MOVE = {
     # an equals sign: no move
     "no_change": ('<circle cx="8" cy="8" r="6.2" fill="none" stroke="var(--grey)" stroke-width="1.6"/>'
                   '<path d="M5.4 6.6h5.2M5.4 9.4h5.2" stroke="var(--grey)" stroke-width="1.5" stroke-linecap="round"/>'),
+    # a verdict's move that holds and is not called a change (#1076): the
+    # arrow of its direction in grey, the ring of no change around it
+    "faster": ('<circle cx="8" cy="8" r="6.2" fill="none" stroke="var(--grey)" stroke-width="1.6"/>'
+               '<path d="M8 4.8v6M5.6 8.6 8 11l2.4-2.4" stroke="var(--grey)" stroke-width="1.5" fill="none" '
+               'stroke-linecap="round" stroke-linejoin="round"/>'),
+    "slower": ('<circle cx="8" cy="8" r="6.2" fill="none" stroke="var(--grey)" stroke-width="1.6"/>'
+               '<path d="M8 11.2v-6M5.6 7.4 8 5l2.4 2.4" stroke="var(--grey)" stroke-width="1.5" fill="none" '
+               'stroke-linecap="round" stroke-linejoin="round"/>'),
     # the rest are the shapes a level has: gone and fine are a tick, new is an
     # exclamation mark, what could not be looked at is a dash
     "gone": _SHAPE["green"], "fine_both": _SHAPE["green"], "new": _SHAPE["red"],

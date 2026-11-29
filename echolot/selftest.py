@@ -9646,6 +9646,35 @@ def _(report):
     assert "Startup (platform): **1072.0 → 1373.5 ms**" in page, page
 
 
+@check("compare --plain names a launch slower in every launch, short of a fifth, "
+       "and does not call it worse")
+def _(report):
+    """150 ms planted in a browser's `Application.onCreate` made its 1.16 s
+    cold start 158 ms slower, every launch after slower than every launch
+    before, and the verdict said "No clear change … a change under 20% is
+    not counted" over a window the table held at +140 to +182 ms (#1076).
+    The eight runs here against the same eight 130 ms slower, 13%: the move
+    holds past a twentieth of the launch, so it is named slower, with its
+    range, and not worse. One build four against four holds nothing and
+    stays no clear change. On `main` both read no clear change."""
+    from . import compare as compare_mod
+    from . import moves
+    from .report import aggregate
+    before = aggregate(_windowed_runs(report, _WINDOWS))
+    slower = aggregate(_windowed_runs(report, _WINDOWS, plus=130.0, at=8))
+    cmp = compare_mod.build(before, slower, before_path="a.json", after_path="b.json")
+    v = moves.read(before, slower, cmp)["verdict"]
+    assert (v["movement"], v["headline"]) == (moves.SLOWER, "Slower by 130 ms, under 20%"), v
+    low, high = cmp["window"]["shift"]["low_ms"], cmp["window"]["shift"]["high_ms"]
+    assert f"it lies between +{low:.0f} ms and +{high:.0f} ms" in v["text"], (v["text"], cmp["window"])
+    assert "A move under 20% is not called a change" in v["text"], v["text"]
+    assert moves.render(moves.read(before, slower, cmp)).startswith("SLOWER "), v
+    one = aggregate(_windowed_runs(report, _WINDOWS[0::2]))
+    alike = aggregate(_windowed_runs(report, _WINDOWS[1::2], at=4))
+    same = compare_mod.build(one, alike, before_path="a.json", after_path="b.json")
+    assert moves.read(one, alike, same)["verdict"]["movement"] == moves.NO_CHANGE, same["window"]
+
+
 @check("merging repeats: a single trace stays itself")
 def _(report):
     from .report import aggregate
