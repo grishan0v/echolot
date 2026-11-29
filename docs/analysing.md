@@ -299,7 +299,7 @@ Thresholds, as echolot.yml runs them:
 
 Columns, a row per location:
   …
-  max_ms    bends the contract: the worst frame's overrun past its deadline, not its duration, which is `longest` in detail; 0 on a Buffer Stuffing row
+  max_ms    bends the contract: the worst frame's overrun past its deadline, not its duration, which is `longest` in detail; 0 on a Buffer Stuffing row and on a Dropped Frame row
 ```
 
 The values are planned as `analyze` plans them — the default, then the
@@ -448,7 +448,10 @@ production build; on a userdebug kernel `detail` names the function.
 frame's deadline and what it actually took, and says whose fault a miss was.
 Frames it tags `Buffer Stuffing` only waited in a queue behind the frame
 before: they reach the screen late and smoothly, so their row counts them
-with nothing past the deadline, after every late frame.
+with nothing past the deadline, after every late frame. Frames dropped for
+a later one were never shown: their row, `Dropped Frame`, counts them the
+same way, says `never shown`, and neither it nor the plain reading calls
+them late.
 Android 12 and up — see [requirements](../README.md#requirements).
 It judges the frames of the app's windows, the ones the timeline holds. A
 map, a game or a video a thread of the app draws into a `SurfaceView` with

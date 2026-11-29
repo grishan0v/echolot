@@ -4009,8 +4009,9 @@ def _(report):
     frames; their evidence says what they are and how far behind they were.
     The frames that missed while queued stay the app's late frames, and say
     that their overrun holds the wait. The plain reading leads with the
-    app's late frames and is worth a look: 80 ms of them is under the floor.
-    On `main`'s query the queued row came first, at 288 ms.
+    app's late frames, all 7 of them as the window counts them, and is worth
+    a look: 80 ms of the costliest kind is under the floor. On `main`'s
+    query the queued row came first, at 288 ms.
     """
     from . import plain
     got = _recorded(stuffed=True)
@@ -4029,9 +4030,52 @@ def _(report):
     det = next(d for d in plain.annotate(got)["detectors"] if d["id"] == "frame_jank")
     assert det["attention"] == plain.WORTH_A_LOOK, det["attention"]
     said = det["plain"]["found"]
-    assert said.startswith("4 of 25 frames came late because of the app: 80 ms past "
-                           "their deadlines together"), said
+    assert got["window"]["frames"]["late"] == 7, got["window"]["frames"]
+    assert said.startswith("7 of 25 frames came late because of the app. The 4 of the kind "
+                           "that cost the most were 80 ms past their deadlines together"), said
     assert "12 of 25 frames waited in a queue" in said and "without a stutter" in said, said
+
+
+@check("frame_jank: frames never shown are a row of their own after the late "
+       "ones, with nothing past a deadline, and none of them is a late frame")
+def _(report):
+    """A scroll whose RenderThread skips draws (`fixture.DROPPED_FRAMES`): 6
+    frames dropped for a later one, whose slices end where the replacement
+    came, 30 ms past the deadline each, 180 ms; 1 more dropped that the
+    platform also gave `App Deadline Missed`, which trace_processor tags
+    Self Jank by; 2 dropped whose replacement came in time; and 4 the app
+    was late for and showed, 20 ms over each. On a WebView article the
+    dropped frames were the first row, 209 ms "past the deadline", and the
+    plain reading said 21 frames came late where the window kept 13 (#1044).
+
+    The frames never shown are one row by their present type, whatever
+    their tag: the 7, nothing past a deadline, after the late frames, their
+    evidence saying what they are and how late the replacement came. The
+    window's late frames and the plain reading's are the 4 the app showed
+    late, and the dropped ones a sentence of their own. On `main` the
+    dropped row came first at 180 ms, the plain reading said "6 of 21
+    frames came late" and needed attention, and the window kept 5 late.
+    """
+    from . import plain
+    got = _recorded(dropped=True)
+    found = [(r["location"], r["count"], r["total_ms"], r["max_ms"], r["detail"])
+             for r in rows(got, "frame_jank")]
+    assert found == [
+        ("App Deadline Missed", 4, 80.0, 20.0,
+         "Self Jank · 4 of 21 frames · longest 36.0 ms"),
+        ("Dropped Frame", 7, 0.0, 0.0,
+         "never shown · 7 of 21 frames dropped for a later one"
+         " · replaced up to 30.0 ms after the deadline"),
+    ], found
+    assert got["window"]["frames"] == {"count": 21, "late": 4}, got["window"]["frames"]
+    det = next(d for d in plain.annotate(got)["detectors"] if d["id"] == "frame_jank")
+    assert det["attention"] == plain.WORTH_A_LOOK, det["attention"]
+    said = det["plain"]["found"]
+    assert said.startswith("4 of 21 frames came late because of the app: 80 ms past "
+                           "their deadlines together, 20 ms at worst."), said
+    assert said.endswith(" 7 of 21 frames were never shown. Each was dropped for a later "
+                         "one: whatever moved on the screen skipped a step there. Whose "
+                         "that was, the platform does not say."), said
 
 
 @check("frame_jank: the window keeps how many of its frames the app made late")

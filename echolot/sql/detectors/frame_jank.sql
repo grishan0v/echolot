@@ -14,20 +14,23 @@
 -- @shape: min_overrun_ms
 -- @calibrate: min_frames = top10(count) * 1.5
 -- @column: location — why the frames missed, the platform's jank_type: a
---       comma-joined set, `App Deadline Missed, Buffer Stuffing` being one
+--       comma-joined set, `App Deadline Missed, Buffer Stuffing` being one;
+--       `Dropped Frame` for the frames that were never shown
 -- @column: count — frames of that type in the window
 -- @column: total_ms — bends the contract: their time past the deadline,
---       summed, which is what the jank cost; 0 on a Buffer Stuffing row
+--       summed, which is what the jank cost; 0 on a Buffer Stuffing row and
+--       on a Dropped Frame row
 -- @column: max_ms — bends the contract: the worst frame's overrun past its
 --       deadline, not its duration, which is `longest` in detail; 0 on a
---       Buffer Stuffing row
+--       Buffer Stuffing row and on a Dropped Frame row
 -- @column: detail — whose fault (`Self Jank` the app's, `Other Jank` the
 --       system's), how many of all the app's frames, and the longest frame's
 --       own duration — the number a benchmark's percentiles are quoted in. A
---       Buffer Stuffing row leads with `latency, not jank` instead
--- @column: verdict_frames — the late frames of its verdict in the window,
---       `Self Jank` or `Other Jank`, all its types together: what
---       `min_frames` is held against
+--       Buffer Stuffing row leads with `latency, not jank` instead, and a
+--       Dropped Frame row with `never shown`
+-- @column: verdict_frames — the frames of its verdict in the window, `Self
+--       Jank` or `Other Jank` late, `Dropped Frame` never shown, all its
+--       types together: what `min_frames` is held against
 -- @plain_title: Frames that came late
 -- @plain_why: The screen is redrawn many times a second. A frame that is not
 --       ready in time makes the picture stutter.
@@ -90,6 +93,30 @@
 -- includes the wait in the queue, which nothing in the timeline separates,
 -- and its evidence says so.
 --
+-- A frame that was never shown is not a late one either (#1044). The
+-- timeline gives it present_type 'Dropped Frame': SurfaceFlinger dropped it
+-- for a later frame of the same window, a buffer replaced before it was
+-- latched, or a vsync the RenderThread skipped drawing for and reported with
+-- its next frame (`Is Buffer?` is No in its args). Its slice ends where it
+-- was dropped, which is where the later frame arrived, so its end past its
+-- deadline is how late its replacement came, not a frame anyone waited for.
+-- SurfaceFlinger also writes 'Dropped Frame' over whatever reason it had, so
+-- whose it was is not in the timeline, and trace_processor tags it neither
+-- Self nor Other Jank. Read as late frames, on a WebView article scrolled by
+-- two flings, the skipped draws were 21 of 462 frames a run and 209 ms
+-- "past the deadline": the first row, and the frames the plain reading said
+-- came late, above the 13 the app made late. So the frames never shown are
+-- one row, by present_type, whatever their tag: trace_processor tags a
+-- dropped frame by a reason of its own when the platform gave it one. The
+-- row keeps its count and counts nothing past a deadline, ranks after the
+-- late frames and before the queued ones, and its evidence leads with
+-- `never shown` and says how late the replacement came. The floor still
+-- holds: a frame replaced by one that came before its own deadline was not
+-- missed by anyone. SurfaceFlinger's own count of janky frames leaves the
+-- dropped ones out too; the standard library's
+-- `android_is_missed_frame_type` counts them as missed, and this keeps them
+-- apart rather than lose them.
+--
 -- `min_frames` is a number of late frames, and it is held against all the
 -- frames of one verdict in the window, not against each jank_type: a type is
 -- a set of reasons, and one bad frame often has a set of its own (#726).
@@ -108,8 +135,12 @@ WITH win AS (
 ),
 frames AS (
     SELECT
-        a.jank_type,
-        a.jank_tag,
+        -- A frame never shown is the one row of them whatever it is tagged,
+        -- and its verdict of its own (see above).
+        CASE WHEN a.present_type = 'Dropped Frame' THEN 'Dropped Frame'
+             ELSE a.jank_type END                AS jank_type,
+        CASE WHEN a.present_type = 'Dropped Frame' THEN 'Dropped Frame'
+             ELSE a.jank_tag END                 AS jank_tag,
         a.dur           AS actual_ns,
         -- A frame whose expected slice is missing cannot be measured against
         -- a deadline it does not have. It still counts in the denominator
@@ -142,14 +173,18 @@ kinds AS (
 SELECT
     f.jank_type                                          AS location,
     COUNT(*)                                             AS count,
-    CASE WHEN f.jank_tag = 'Buffer Stuffing' THEN 0.0
+    CASE WHEN f.jank_tag IN ('Buffer Stuffing', 'Dropped Frame') THEN 0.0
          ELSE ROUND(SUM(f.over_ns) / 1e6, 2) END         AS total_ms,
-    CASE WHEN f.jank_tag = 'Buffer Stuffing' THEN 0.0
+    CASE WHEN f.jank_tag IN ('Buffer Stuffing', 'Dropped Frame') THEN 0.0
          ELSE ROUND(MAX(f.over_ns) / 1e6, 2) END         AS max_ms,
     CASE WHEN f.jank_tag = 'Buffer Stuffing' THEN
         'latency, not jank · ' || COUNT(*) || ' of ' || (SELECT n FROM counted)
         || ' frames queued behind the one before · up to '
         || ROUND(MAX(f.over_ns) / 1e6, 1) || ' ms late'
+    WHEN f.jank_tag = 'Dropped Frame' THEN
+        'never shown · ' || COUNT(*) || ' of ' || (SELECT n FROM counted)
+        || ' frames dropped for a later one · replaced up to '
+        || ROUND(MAX(f.over_ns) / 1e6, 1) || ' ms after the deadline'
     ELSE
         f.jank_tag
         || ' · ' || COUNT(*) || ' of ' || (SELECT n FROM counted) || ' frames'
@@ -157,14 +192,15 @@ SELECT
         || CASE WHEN f.jank_type LIKE '%Buffer Stuffing%'
                 THEN ' · the overrun includes the wait in the queue' ELSE '' END
     END                                                  AS detail,
-    f.jank_tag = 'Buffer Stuffing'                       AS queued,
+    CASE f.jank_tag WHEN 'Dropped Frame' THEN 1
+                    WHEN 'Buffer Stuffing' THEN 2 ELSE 0 END AS kind,
     -- The bar counts the late frames of one verdict together, whatever
     -- their reasons. Counted per jank_type, a cold start of three frames,
     -- all three the app's and hundreds of ms late, made three rows of one
     -- frame each, since 'App Deadline Missed', 'App Deadline Missed, Buffer
     -- Stuffing' and 'Display HAL, App Deadline Missed' are three types; and
     -- the detector said nothing (#726). Buffer Stuffing is its own verdict
-    -- and stays apart, as #537 has it.
+    -- and stays apart, as #537 has it, and so are the frames never shown.
     SUM(COUNT(*)) OVER (PARTITION BY f.jank_tag)         AS verdict_frames
 FROM frames f
 WHERE f.jank_tag != 'No Jank'
@@ -173,8 +209,9 @@ GROUP BY f.jank_type, f.jank_tag
 )
 SELECT location, count, total_ms, max_ms, detail, verdict_frames
 FROM kinds
--- Late frames first, by what they cost; frames that only queued after them.
-ORDER BY queued, total_ms DESC;
+-- Late frames first, by what they cost; the frames never shown after them,
+-- and the frames that only queued last.
+ORDER BY kind, total_ms DESC, location;
 
 -- @intervals
 --
@@ -189,11 +226,14 @@ SELECT NULL AS ts, NULL AS dur LIMIT 0;
 --
 -- The frame of each row that overran its deadline the most, the one `max_ms`
 -- is: its actual slice on the frame timeline. A row of frames that only
--- queued, with nothing past a deadline, has the frame that waited longest.
+-- queued, with nothing past a deadline, has the frame that waited longest,
+-- and a row of frames never shown the one replaced latest.
 -- No thread: a frame is the process's, on its own track.
 
 WITH frames AS (
-    SELECT a.jank_type, a.jank_tag, a.ts, a.dur,
+    SELECT CASE WHEN a.present_type = 'Dropped Frame' THEN 'Dropped Frame'
+                ELSE a.jank_type END AS jank_type,
+           a.ts, a.dur,
            (a.ts + a.dur) - (e.ts + e.dur) AS over_ns
     FROM actual_frame_timeline_slice a
     JOIN _proc p ON p.upid = a.upid

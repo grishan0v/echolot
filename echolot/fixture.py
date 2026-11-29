@@ -200,8 +200,10 @@ class _FrameTimelineConstants:
     JANK_SF_CPU_DEADLINE_MISSED = 16
     JANK_APP_DEADLINE_MISSED = 64
     JANK_BUFFER_STUFFING = 128
+    JANK_DROPPED = 1024
     PRESENT_ON_TIME = 1
     PRESENT_LATE = 2
+    PRESENT_DROPPED = 4
     PREDICTION_VALID = 1
 
 
@@ -258,6 +260,27 @@ STUFFED_FRAMES = [
     *[(30 + i, 820 + i * 30, 16, 34,
        FT.JANK_APP_DEADLINE_MISSED | FT.JANK_BUFFER_STUFFING) for i in range(3)],
     *[(40 + i, 920 + i * 20, 16, 14, FT.JANK_NONE) for i in range(6)],
+]
+
+# The app's frames of a scroll whose RenderThread skips draws (#1044), in
+# place of the ones above with `build(dropped=True)`. A frame dropped for a
+# later one never reached the screen; the timeline's slice of it ends where
+# it was dropped, at the later frame, so its end past the deadline is how
+# late the replacement came. Here 6 such frames, 30 ms "over" each, 180 ms,
+# against 4 the app was late for and showed, 20 ms over each, 80 ms: read as
+# late frames, as on a WebView article, the dropped ones were the first row
+# and what the plain reading said came late. One more dropped frame carries
+# a reason of the platform's, `App Deadline Missed`, which trace_processor
+# tags it Self Jank by: what says it was never shown is its present type.
+# Negative control: 2 dropped frames whose replacement came 6 ms before
+# their deadline, which nobody missed. The 8 healthy frames make 21 in all.
+DROPPED = "dropped"
+DROPPED_FRAMES = [
+    *[(1 + i, 150 + i * 40, 16, 36, FT.JANK_APP_DEADLINE_MISSED) for i in range(4)],
+    *[(10 + i, 330 + i * 60, 16, 46, FT.JANK_DROPPED, 0, DROPPED) for i in range(6)],
+    (20, 700, 16, 46, FT.JANK_APP_DEADLINE_MISSED, 0, DROPPED),
+    *[(30 + i, 760 + i * 30, 16, 10, FT.JANK_DROPPED, 0, DROPPED) for i in range(2)],
+    *[(40 + i, 830 + i * 20, 16, 14, FT.JANK_NONE) for i in range(8)],
 ]
 
 # The app's frames of a build that keeps up (#586), in place of the ones
@@ -1160,15 +1183,17 @@ def _frames(builder, app_frames=APP_FRAMES, surface_frames=()) -> None:
                                (surface_frames, APP_PID, f"TX - {SURFACE_LAYER}"),
                                (OTHER_FRAMES, OTHER_PID, OTHER_LAYER)):
         # An optional sixth field: how late the actual frame started after
-        # the expected one.
-        for token, start, expected_ms, actual_ms, jank, *late in frames:
+        # the expected one; and a seventh, `DROPPED`, for a frame never shown.
+        for token, start, expected_ms, actual_ms, jank, *rest in frames:
+            late, shown = (rest + [0, None])[:2]
             surface = dict(token=token, display_frame_token=token + 1000,
                            pid=pid, layer_name=layer)
             _span(builder, cookies, "expected_surface_frame_start",
                   start, expected_ms, **surface)
             _span(builder, cookies, "actual_surface_frame_start",
-                  start + sum(late), actual_ms, **surface, jank_type=jank,
-                  present_type=(FT.PRESENT_ON_TIME if jank == FT.JANK_NONE
+                  start + late, actual_ms, **surface, jank_type=jank,
+                  present_type=(FT.PRESENT_DROPPED if shown == DROPPED
+                                else FT.PRESENT_ON_TIME if jank == FT.JANK_NONE
                                 else FT.PRESENT_LATE),
                   on_time_finish=(jank == FT.JANK_NONE),
                   gpu_composition=False, prediction_type=FT.PREDICTION_VALID)
@@ -2132,7 +2157,8 @@ def build(frames: bool = True, environment: bool = True,
           sampling: str | None = None, names: bool = False,
           crowded: bool = False, categories=None, composables: bool = True,
           fully_drawn: str | None = None, stuffed: bool = False,
-          smooth: bool = False, answered: bool = True, heap: bool = True,
+          smooth: bool = False, dropped: bool = False,
+          answered: bool = True, heap: bool = True,
           activities: tuple[str, ...] = (), boot: bool = False,
           drawing: bool = False, realtime_ns: int | None = None,
           unfinished: bool = False, surface: str | None = None,
@@ -2179,7 +2205,8 @@ def build(frames: bool = True, environment: bool = True,
 
     `stuffed=True` draws the app's frames from `STUFFED_FRAMES`, a list that
     runs a frame behind, in place of `APP_FRAMES`; `smooth=True` from
-    `SMOOTH_FRAMES`, a build that keeps up.
+    `SMOOTH_FRAMES`, a build that keeps up; `dropped=True` from
+    `DROPPED_FRAMES`, a scroll whose RenderThread skips draws.
 
     `answered=False` writes the main thread's binder transactions as plain
     atrace slices, the same names and times with no server behind them, and
@@ -2241,7 +2268,8 @@ def build(frames: bool = True, environment: bool = True,
                            (KS_PID, KS_NAME, KS_THREADS)])
 
     if frames:
-        _frames(builder, STUFFED_FRAMES if stuffed else SMOOTH_FRAMES if smooth else APP_FRAMES,
+        _frames(builder, STUFFED_FRAMES if stuffed else SMOOTH_FRAMES if smooth
+                else DROPPED_FRAMES if dropped else APP_FRAMES,
                 SURFACE_FRAMES if surface == "judged" else ())
     if sampling:
         _samples(builder, arrived=sampling in ("arrived", "minified", "benchmark"),

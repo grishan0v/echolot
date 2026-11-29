@@ -188,7 +188,8 @@ three ways:
   or any journey a script paces: the frames the app made late,
   `window.frames.late` of `count` in `echolot report --window --json`, and
   `frame_jank`'s `Self Jank` rows with the worst overrun; `Buffer Stuffing` is
-  latency, a frame behind the finger, not a stutter. "Late on 3% of frames"
+  latency, a frame behind the finger, not a stutter, and `Dropped Frame` is
+  frames never shown, not late ones. "Late on 3% of frames"
   is the answer's first line, before any place. Those are the app's windows'
   frames only: when `window.frames.unjudged` lists a surface (a map or a game
   in a `SurfaceView`), its frames are in none of them, so say that, and judge

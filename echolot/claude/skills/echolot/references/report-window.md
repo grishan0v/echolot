@@ -112,8 +112,9 @@ frame timeline (`count`; merged, the median with each run's in `values`).
 `null` without a frame timeline. `compare` reads it: in a scripted scroll or
 drag the window is the gesture's length, and a build that janks draws fewer
 frames in it, so work done once a frame shrinks with them. `late` is how many
-of them the app made late — the frames `frame_jank`'s rows tag `Self Jank` —
-with each run's in `late_values`; `compare --plain` judges a window that runs
+of them the app made late — the frames `frame_jank`'s rows tag `Self Jank`,
+not the ones never shown (`Dropped Frame`) — with each run's in
+`late_values`; `compare --plain` judges a window that runs
 to the end of the recording by their share, since its length cannot move.
 `unjudged`, when there is one, is a surface a thread of the app presented
 frames on that the timeline does not hold — a `SurfaceView` a map or a game

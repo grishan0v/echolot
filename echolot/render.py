@@ -1472,7 +1472,8 @@ EVIDENCE_LEGEND = {
                   "window's frames had it, and the longest of them from start "
                   "to end. Total and Max are the time past each frame's "
                   "deadline, which a frame queued behind others can run far "
-                  "beyond its own length",
+                  "beyond its own length. Frames never shown, dropped for a "
+                  "later one, and frames that only queued count none of it",
 }
 
 
