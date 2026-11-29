@@ -197,7 +197,11 @@ refuses to start:
 ```
 
 The task name is often ambiguous (the baselineprofile plugin adds flavours) —
-`./gradlew :benchmark:tasks | grep -i connected` lists the options.
+`./gradlew :benchmark:tasks | grep -i connected` lists the options. A
+variant the module's script turns off (`beforeVariants { variant.enable =
+… }`, `variantFilter { setIgnore(true) }`) has no task: `echolot scan` drafts
+one that remains, on the app build it installs, and says when the condition
+is one it does not read.
 
 A Compose app that ships `androidx.compose.runtime:runtime-tracing` names its
 composables in the trace only when the run switches its Perfetto SDK on:

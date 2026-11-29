@@ -487,6 +487,24 @@ build type the app does not have, `benchmark { matchingFallbacks += "release" }`
 installs the app's `release` to run against, and `scan` names that build in
 the module's lines.
 
+A benchmark module whose script turns some of its variants off has no task
+for them, and `scan` lists and drafts only the tasks that remain. It reads
+`androidComponents { beforeVariants { variant.enable = … } }` and the older
+`variantFilter { setIgnore(true) }`, with their selectors, for each variant:
+its build type, flavours and name, so `variant.buildType in ["release",
+"nonMinifiedRelease"]` is decided rather than guessed. Where that turns off
+the build the draft would start from, androidx.baselineprofile's
+`benchmarkRelease` say, the draft starts from the app's build a remaining task
+runs against, its package and mapping with it, and the output says what to let
+the script build to measure the other. A condition on anything else, a
+property or a file, is not read: the tasks stay listed, and the output and the
+runner's `_evidence` say which may not exist. A filter in the build code the
+script runs is not read either, and a note says where it is. The app's own
+filter leaves its variants out of the table the same way. Where the build to
+start from sets `signingConfig = null`, outright or in one branch of an `if`,
+the output and the draft say it is, or may be, built unsigned: an unsigned APK
+does not install.
+
 The class filter in `gradle_args` runs every test of the class. A test that
 starts no launch inside its recording writes a trace with no launch in it,
 and `analyze` refuses such a trace under this window, naming it. In a set it

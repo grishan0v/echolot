@@ -597,7 +597,10 @@ def _type_fields(inner: str) -> dict[str, Any]:
     init = _init_with(inner)
     if init:
         out["init_with"] = init
-    fallbacks = [n for m in _FALLBACKS.finditer(inner) for n in re.findall(r"[\"']([\w-]+)[\"']", m.group(1))]
+    signing = _signing(inner)
+    if signing:
+        out["signing"] = signing
+    fallbacks =[n for m in _FALLBACKS.finditer(inner) for n in re.findall(r"[\"']([\w-]+)[\"']", m.group(1))]
     if fallbacks:
         out["fallbacks"] = fallbacks
     return out
@@ -660,6 +663,26 @@ def build_types_of(stext: str, baseline_profile: bool = False,
     if baseline_profile:
         baseline_profile_types(found)
     return list(found.values())
+
+
+_SIGNING = re.compile(r"(?<![.\w])signingConfig\s*(?:=(?!=)\s*|\s+)([^\n;]+)")
+
+
+def _signing(body: str) -> str | None:
+    """How a build type's block sets its signingConfig: `set`, `null` where
+    it sets none, `null in a branch` where one branch of an `if` sets none
+    and another may set one. None where the block does not say. An
+    unsigned APK does not install, and the gradle runner fails on it."""
+    found = [(m.start(), m.group(1).strip()) for m in _SIGNING.finditer(body)]
+    if not found:
+        return None
+    nulls = [(pos, value) for pos, value in found if re.search(r"\bnull\b", value)]
+    if not nulls:
+        return "set"
+    pos, value = nulls[0]
+    # `signingConfig = if (keys) … else null`, or `= null` inside an `if`.
+    nested = body[:pos].count("{") > body[:pos].count("}") or value != "null"
+    return "null in a branch" if nested or len(found) > len(nulls) else "null"
 
 
 def _init_with(body: str) -> str | None:
@@ -1682,6 +1705,10 @@ def _rank(variant: dict) -> tuple:
     main manifest's tag makes every variant profileable and none of them
     made to measure on: among those, release first, as without the tag
     (#1034).
+
+    A variant no task of the benchmark module runs against, where its
+    script turns the others off (`benchmark_off`), comes after all of
+    these: the draft's gradle task would install another (#1074).
     """
     bt = variant["build_type"]
     if bt == "benchmark":
@@ -1695,6 +1722,8 @@ def _rank(variant: dict) -> tuple:
         order = 3
     else:
         order = 4
+    if variant.get("benchmark_off"):
+        order += 5
     return (order, variant.get("debuggable") is True, not variant.get("benchmarked"),
             -len(variant.get("default_flavors") or []), variant["name"])
 
@@ -1705,6 +1734,634 @@ def preferred(variants: list[dict]) -> dict | None:
     profileable one, then release; of the flavours, the default one."""
     ranked = sorted(variants, key=_rank)
     return ranked[0] if ranked else None
+
+
+# --- the variants a script turns off ------------------------------------------
+
+# `androidComponents { beforeVariants(selector()…) { v -> v.enable = … } }`, and
+# the older `android { variantFilter { v -> if (…) setIgnore(true) } }`: a
+# module's script says which of its variants gradle does not build, and a task
+# of one of those is one `./gradlew` does not have (#1074).
+#
+# The condition is read for each variant as the lambda would see it: its
+# build type, flavours and name are strings this has, so `variant.buildType
+# in ["release", "nonMinifiedRelease"]` is decided rather than guessed. A
+# condition on anything else — a property, a file, the project — is not
+# read, and the variants it decides are said to be unsure.
+_FILTER_CALL = re.compile(r"\b(beforeVariants|variantFilter)\s*(?=[({])")
+_SELECTOR_STEP = re.compile(r"\s*\.\s*(all|withBuildType|withFlavor|withName)\s*\(")
+_IF = re.compile(r"if\s*\(")
+_ELSE = re.compile(r"\s*else\b")
+_LET = re.compile(r"(?:def|val|var|final)\s+(\w+)\s*(?::\s*[\w<>?,. ]+?)?\s*=(?!=)")
+# A line that goes on into the next: it ends in an operator, or the next
+# begins with one.
+_GOES_ON = re.compile(r"(?:&&|\|\||[=,(+\-*/]|\bin|\bto)\s*$")
+_GOES_ON_NEXT = re.compile(r"\s*(?:&&|\|\||\?:|\?\.|\.(?!\.))")
+# What a statement switches, once its receiver is cut off: whether the
+# variant is built at all, and its instrumented or local tests. `ignore`
+# says the opposite of `enable`.
+_SWITCHES = (
+    (re.compile(r"(?:enabled?|isEnabled)\s*=(?!=)(.+)", re.S), "enable", False),
+    (re.compile(r"setEnabled?\s*\((.+)\)\s*", re.S), "enable", False),
+    (re.compile(r"(?:ignore|isIgnore)\s*=(?!=)(.+)", re.S), "enable", True),
+    (re.compile(r"setIgnore\s*\((.+)\)\s*", re.S), "enable", True),
+    (re.compile(r"(?:enableAndroidTest|androidTest\s*\.\s*enable|deviceTests\s*(?:\[[^\]]*\]|\.\s*get\s*\([^)]*\))"
+                r"\s*[?!]*\s*\.\s*enable)\s*=(?!=)(.+)", re.S), "android_test", False),
+    (re.compile(r"(?:enableUnitTest|unitTest\s*\.\s*enable|hostTests\s*(?:\[[^\]]*\]|\.\s*get\s*\([^)]*\))"
+                r"\s*[?!]*\s*\.\s*enable)\s*=(?!=)(.+)", re.S), "unit_test", False),
+)
+_TOUCHES = re.compile(r"\b(?:enabled?|isEnabled|setEnabled?|enableAndroidTest|enableUnitTest|ignore|isIgnore|setIgnore)\b"
+                      r"|\.\s*enable\b")
+_TOKEN = re.compile(r"""\s*(?:("(?:[^"\\$]|\\.)*"|'(?:[^'\\]|\\.)*')|(==|!=|&&|\|\||->|\*\.|\?\.|!!|[!.,()\[\]{}])"""
+                    r"""|([A-Za-z_]\w*))""")
+_LISTS = frozenset({"listOf", "setOf", "arrayOf", "mutableListOf", "mutableSetOf", "hashSetOf", "listOfNotNull"})
+_CLOSURES = frozenset({"map", "collect", "any", "every", "all", "none", "filter", "findAll", "find"})
+
+
+class _Unread(Exception):
+    """A piece of a variant filter not read here."""
+
+
+class _Variant:
+    """The variant a filter's lambda is handed: what it has of it is its
+    build type, flavours, flavour name and name, and the switches so far."""
+
+    def __init__(self, v: dict[str, Any], state: dict[str, bool | None]):
+        self.v, self.state = v, state
+
+    def get(self, name: str) -> Any:
+        v = self.v
+        known = {"buildType": v["build_type"], "flavors": list(v.get("flavor_names") or []),
+                 "productFlavors": list(v.get("flavor_names") or []),
+                 "flavorName": v.get("flavor") or "", "name": v["name"],
+                 "enable": self.state.get("enable"), "enabled": self.state.get("enable"),
+                 "enableAndroidTest": self.state.get("android_test"),
+                 "enableUnitTest": self.state.get("unit_test")}
+        if known.get(name) is None:
+            raise _Unread(name)
+        return known[name]
+
+
+def _closer(text: str, start: int) -> int | None:
+    """Where the bracket opened at `start` closes, strings skipped."""
+    depth, i = 0, start
+    while i < len(text):
+        ch = text[i]
+        if ch in "\"'":
+            s = _STRING.match(text, i)
+            if s:
+                i = s.end()
+                continue
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return None
+
+
+def variant_filters(text: str) -> list[dict[str, Any]]:
+    """Each `beforeVariants` and `variantFilter` of a script, comments out:
+    its kind, its selector as written and as steps (`select`, None where
+    not read), its lambda's parameter and its statements."""
+    out = []
+    for m in _FILTER_CALL.finditer(text):
+        i, selector = m.end(), ""
+        if text[i] == "(":
+            j = _closer(text, i)
+            if j is None:
+                continue
+            selector, i = text[i + 1:j].strip(), j + 1
+            while i < len(text) and text[i].isspace():
+                i += 1
+        body = _balanced(text, i + 1) if i < len(text) and text[i] == "{" else None
+        if body is None:
+            # `beforeVariants(selector().all(), callback)`: a lambda passed
+            # some other way, read as nothing but there.
+            out.append({"kind": m.group(1), "selector": selector, "select": None, "param": None,
+                        "stmts": [("do", "enable = ?")]})
+            continue
+        param = re.match(r"\s*(\w+)\s*->", body)
+        out.append({"kind": m.group(1), "selector": selector,
+                    "select": _selector(selector) if selector else [],
+                    "param": param.group(1) if param else None,
+                    "stmts": _statements(body[param.end():] if param else body)})
+    return out
+
+
+def _selector(text: str) -> list[tuple[str, str]] | None:
+    """The steps of `selector().withBuildType("release").withFlavor("store" to
+    "play")`, as (what, value): `withName` with a string is the variant's
+    name, with a pattern its `pattern`. None for anything else."""
+    m = re.match(r"\s*selector\s*\(\s*\)", text)
+    if not m:
+        return None
+    steps: list[tuple[str, str]] = []
+    i = m.end()
+    while text[i:].strip():
+        s = _SELECTOR_STEP.match(text, i)
+        j = _closer(text, s.end() - 1) if s else None
+        if not s or j is None:
+            return None
+        arg, i = text[s.end():j].strip(), j + 1
+        strings = [a or b for a, b in re.findall(r'"([^"$\\]*)"|\'([^\'\\]*)\'', arg)]
+        what = s.group(1)
+        if what == "all" and not arg:
+            continue
+        if what == "withBuildType" and re.fullmatch(r"([\"']).*\1", arg) and len(strings) == 1:
+            steps.append(("build_type", strings[0]))
+        elif what == "withFlavor" and len(strings) == 2:
+            # `"store" to "play"`, `new kotlin.Pair("store", "play")`: the
+            # flavour, its dimension aside, as flavour names are one set.
+            steps.append(("flavor", strings[1]))
+        elif what == "withName" and re.fullmatch(r"([\"']).*\1", arg) and len(strings) == 1:
+            steps.append(("name", strings[0]))
+        elif what == "withName" and len(strings) == 1 and re.match(r"(?:[\w.]*Pattern\s*\.\s*compile|~)", arg):
+            steps.append(("pattern", strings[0]))
+        else:
+            return None
+    return steps
+
+
+def _selects(steps: list[tuple[str, str]], v: dict[str, Any]) -> bool:
+    for what, value in steps:
+        if what == "build_type" and v["build_type"] != value:
+            return False
+        if what == "flavor" and value not in (v.get("flavor_names") or []):
+            return False
+        if what == "name" and v["name"] != value:
+            return False
+        if what == "pattern":
+            try:
+                if not re.fullmatch(value, v["name"]):
+                    return False
+            except re.error:
+                raise _Unread(value) from None
+    return True
+
+
+def _statements(text: str) -> list[tuple]:
+    """A lambda's body as statements: ("if", condition, then, else), ("let",
+    name, expression) for a local, ("do", text) for anything else."""
+    out = []
+    i = 0
+    while True:
+        stmt, i = _statement(text, i)
+        if stmt is None:
+            return out
+        out.append(stmt)
+
+
+def _statement(text: str, i: int) -> tuple[tuple | None, int]:
+    n = len(text)
+    while i < n and (text[i].isspace() or text[i] == ";"):
+        i += 1
+    if i >= n:
+        return None, n
+    m = _IF.match(text, i)
+    if m:
+        j = _closer(text, m.end() - 1)
+        if j is None:
+            return ("do", text[i:]), n
+        cond = text[m.end():j]
+        then, k = _branch(text, j + 1)
+        orelse: list[tuple] = []
+        e = _ELSE.match(text, k)
+        if e:
+            orelse, k = _branch(text, e.end())
+        return ("if", cond, then, orelse), k
+    # A stray closing bracket is a statement of its own, so that this
+    # always moves on.
+    end = max(_statement_end(text, i), i + 1)
+    stmt = text[i:end].strip()
+    let = _LET.match(stmt)
+    if let:
+        return ("let", let.group(1), stmt[let.end():]), end
+    return ("do", stmt), end
+
+
+def _branch(text: str, i: int) -> tuple[list[tuple], int]:
+    while i < len(text) and text[i].isspace():
+        i += 1
+    if i < len(text) and text[i] == "{":
+        j = _closer(text, i)
+        if j is None:
+            return [("do", text[i:])], len(text)
+        return _statements(text[i + 1:j]), j + 1
+    stmt, k = _statement(text, i)
+    return ([stmt] if stmt else []), k
+
+
+def _statement_end(text: str, i: int) -> int:
+    """Where a simple statement that starts at `i` ends: a `;` or the end of
+    a line outside brackets, unless the line goes on into the next."""
+    depth, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch in "\"'":
+            s = _STRING.match(text, i)
+            if s:
+                i = s.end()
+                continue
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+            if depth < 0:
+                return i
+        elif depth == 0 and ch == ";":
+            return i
+        elif depth == 0 and ch == "\n":
+            line = text[text.rfind("\n", 0, i) + 1:i]
+            if not _GOES_ON.search(line) and not _GOES_ON_NEXT.match(text, i + 1):
+                return i
+        i += 1
+    return n
+
+
+def _tokens(expr: str) -> list[str]:
+    out, i, expr = [], 0, expr.strip()
+    while i < len(expr):
+        m = _TOKEN.match(expr, i)
+        if not m:
+            raise _Unread(expr)
+        out.append(m.group(1) or m.group(2) or m.group(3))
+        i = m.end()
+    return out
+
+
+class _Parse:
+    """An expression of a filter as a tree: `||` and `&&` over `==`, `!=`,
+    `in` and `!in`, over Kotlin's `to`, `!`, then calls, properties and
+    closures on strings, lists and the variant."""
+
+    def __init__(self, expr: str):
+        self.t, self.i = _tokens(expr), 0
+
+    def peek(self, k: int = 0) -> str | None:
+        return self.t[self.i + k] if self.i + k < len(self.t) else None
+
+    def take(self, want: str | None = None) -> str:
+        tok = self.peek()
+        if tok is None or (want is not None and tok != want):
+            raise _Unread(want or "the end")
+        self.i += 1
+        return tok
+
+    def whole(self) -> tuple:
+        node = self.either()
+        if self.peek() is not None:
+            raise _Unread(self.peek())
+        return node
+
+    def either(self) -> tuple:
+        node = self.both()
+        while self.peek() == "||":
+            self.take()
+            node = ("or", node, self.both())
+        return node
+
+    def both(self) -> tuple:
+        node = self.equal()
+        while self.peek() == "&&":
+            self.take()
+            node = ("and", node, self.equal())
+        return node
+
+    def equal(self) -> tuple:
+        node = self.member()
+        if self.peek() in ("==", "!="):
+            op = "eq" if self.take() == "==" else "ne"
+            node = (op, node, self.member())
+        return node
+
+    def member(self) -> tuple:
+        node = self.infix()
+        if self.peek() == "in":
+            self.take()
+            node = ("in", node, self.infix())
+        elif self.peek() == "!" and self.peek(1) == "in":
+            self.take("!")
+            self.take("in")
+            node = ("not", ("in", node, self.infix()))
+        return node
+
+    def infix(self) -> tuple:
+        node = self.prefix()
+        while self.peek() == "to":
+            self.take()
+            # A pair is the flavour it names: flavour names are one set
+            # across dimensions.
+            node = self.prefix()
+        return node
+
+    def prefix(self) -> tuple:
+        if self.peek() == "!":
+            self.take()
+            return ("not", self.prefix())
+        return self.postfix(self.primary())
+
+    def primary(self) -> tuple:
+        tok = self.take()
+        if tok[0] in "\"'":
+            return ("lit", tok[1:-1])
+        if tok in ("true", "false"):
+            return ("lit", tok == "true")
+        if tok == "null":
+            return ("lit", None)
+        if tok == "(":
+            node = self.either()
+            self.take(")")
+            return node
+        if tok == "[":
+            return ("list", self.args("]"))
+        if tok == "new":
+            return self.primary()
+        if tok == "kotlin" and self.peek() == ".":
+            self.take()
+            tok = self.take()
+        if tok == "Pair" and self.peek() == "(":
+            self.take()
+            items = self.args(")")
+            if len(items) != 2:
+                raise _Unread("Pair")
+            return items[1]
+        if tok in _LISTS and self.peek() == "(":
+            self.take()
+            return ("list", self.args(")"))
+        if re.fullmatch(r"[A-Za-z_]\w*", tok):
+            return ("var", tok)
+        raise _Unread(tok)
+
+    def args(self, close: str) -> list[tuple]:
+        items: list[tuple] = []
+        while self.peek() != close:
+            items.append(self.either())
+            if self.peek() == ",":
+                self.take()
+        self.take(close)
+        return items
+
+    def postfix(self, node: tuple) -> tuple:
+        while self.peek() in (".", "?.", "*.", "!!"):
+            if self.take() == "!!":
+                continue
+            name = self.take()
+            if self.peek() == "(":
+                self.take()
+                node = ("call", node, name, self.args(")"))
+            elif self.peek() == "{" and name in _CLOSURES:
+                self.take()
+                param = "it"
+                if self.peek(1) == "->":
+                    param = self.take()
+                    self.take("->")
+                body = self.either()
+                self.take("}")
+                node = ("closure", node, name, param, body)
+            else:
+                node = ("get", node, name)
+        return node
+
+
+def _truth(value: Any) -> bool:
+    if not isinstance(value, bool):
+        raise _Unread(str(value))
+    return value
+
+
+def _eval(node: tuple, env: dict[str, Any]) -> Any:
+    kind = node[0]
+    if kind == "lit":
+        return node[1]
+    if kind == "list":
+        return [_eval(n, env) for n in node[1]]
+    if kind == "var":
+        if node[1] in env:
+            if env[node[1]] is _Unread:
+                raise _Unread(node[1])
+            return env[node[1]]
+        # Kotlin's `variantFilter { if (buildType.name == …) ignore = true }`
+        # reads the variant as `this`.
+        if isinstance(env.get("this"), _Variant):
+            return env["this"].get(node[1])
+        raise _Unread(node[1])
+    if kind in ("or", "and"):
+        # Either side that decides alone does, though the other is not
+        # read: `buildType == "debug" || project.hasProperty("x")` is true
+        # of debug.
+        stop = kind == "or"
+        try:
+            first: bool | None = _truth(_eval(node[1], env))
+        except _Unread:
+            first = None
+        if first is stop:
+            return stop
+        second = _truth(_eval(node[2], env))
+        if second is stop:
+            return stop
+        if first is None:
+            raise _Unread(kind)
+        return not stop
+    if kind == "not":
+        return not _truth(_eval(node[1], env))
+    if kind in ("eq", "ne"):
+        a, b = _eval(node[1], env), _eval(node[2], env)
+        if isinstance(a, _Variant) or isinstance(b, _Variant):
+            raise _Unread(kind)
+        return (a == b) == (kind == "eq")
+    if kind == "in":
+        a, b = _eval(node[1], env), _eval(node[2], env)
+        if not isinstance(a, str) or not isinstance(b, (str, list)):
+            raise _Unread("in")
+        return a in b
+    on = _eval(node[1], env)
+    if kind == "get":
+        return _attribute(on, node[2])
+    if kind == "call":
+        return _method(on, node[2], [_eval(a, env) for a in node[3]])
+    if kind == "closure":
+        _, _, name, param, body = node
+        if not isinstance(on, list):
+            raise _Unread(name)
+        got = [_eval(body, {**env, param: item}) for item in on]
+        if name in ("map", "collect"):
+            return got
+        if name == "any":
+            return any(_truth(g) for g in got)
+        if name in ("every", "all"):
+            return all(_truth(g) for g in got)
+        if name == "none":
+            return not any(_truth(g) for g in got)
+        kept = [item for item, g in zip(on, got, strict=True) if _truth(g)]
+        return kept if name in ("filter", "findAll") else (kept[0] if kept else None)
+    raise _Unread(kind)
+
+
+def _attribute(on: Any, name: str) -> Any:
+    if isinstance(on, _Variant):
+        return on.get(name)
+    # `buildType.name` of the old API, where the build type is an object;
+    # `flavors.name` and `flavors*.name`, a list of the names; a pair's
+    # `second`, which is its flavour.
+    if name in ("name", "second") and isinstance(on, (str, list)):
+        return on
+    raise _Unread(name)
+
+
+def _method(on: Any, name: str, args: list[Any]) -> Any:
+    getter = re.fullmatch(r"get([A-Z]\w*)", name)
+    if getter and not args:
+        return _attribute(on, getter.group(1)[:1].lower() + getter.group(1)[1:])
+    if isinstance(on, list) and name == "contains" and len(args) == 1:
+        return args[0] in on
+    if isinstance(on, list) and name in ("isEmpty", "isNotEmpty") and not args:
+        return (not on) == (name == "isEmpty")
+    if not isinstance(on, str):
+        raise _Unread(name)
+    if name in ("equals", "contains", "startsWith", "endsWith") and len(args) == 1 \
+            and isinstance(args[0], str):
+        return {"equals": on == args[0], "contains": args[0] in on,
+                "startsWith": on.startswith(args[0]), "endsWith": on.endswith(args[0])}[name]
+    if name == "equalsIgnoreCase" and len(args) == 1 and isinstance(args[0], str):
+        return on.lower() == args[0].lower()
+    if name in ("toLowerCase", "lowercase") and not args:
+        return on.lower()
+    if name in ("toUpperCase", "uppercase") and not args:
+        return on.upper()
+    if name in ("isEmpty", "isNotEmpty") and not args:
+        return (not on) == (name == "isEmpty")
+    raise _Unread(name)
+
+
+def _evaluate(expr: str, env: dict[str, Any]) -> Any:
+    return _eval(_Parse(expr).whole(), env)
+
+
+def _touched(stmts: list[tuple]) -> set[str]:
+    """The switches some statement among these sets."""
+    out: set[str] = set()
+    for st in stmts:
+        if st[0] == "if":
+            out |= _touched(st[2]) | _touched(st[3])
+        elif st[0] == "do" and _TOUCHES.search(st[1]):
+            out.add(_which(st[1]))
+    return out
+
+
+def _strings_in(stmts: list[tuple]) -> set[str]:
+    """The quoted names in a filter's statements: the build types and
+    flavours it speaks of."""
+    out: set[str] = set()
+    for st in stmts:
+        out |= set(re.findall(r"[\"']([\w-]+)[\"']", st[1] if st[0] == "if" else st[-1]))
+        if st[0] == "if":
+            out |= _strings_in(st[2]) | _strings_in(st[3])
+    return out
+
+
+def _which(text: str) -> str:
+    if re.search(r"AndroidTest|androidTest|deviceTests", text):
+        return "android_test"
+    if re.search(r"UnitTest|unitTest|hostTests", text):
+        return "unit_test"
+    return "enable"
+
+
+def _run(stmts: list[tuple], env: dict[str, Any], state: dict[str, bool | None],
+         unread: list[str], receiver: re.Pattern) -> None:
+    for st in stmts:
+        if st[0] == "let":
+            try:
+                env[st[1]] = _evaluate(st[2], env)
+            except _Unread:
+                env[st[1]] = _Unread
+        elif st[0] == "if":
+            try:
+                taken = _truth(_evaluate(st[1], env))
+            except _Unread:
+                touched = _touched(st[2]) | _touched(st[3])
+                if touched:
+                    unread.append(f"if ({' '.join(st[1].split())})")
+                    for key in touched:
+                        state[key] = None
+                continue
+            _run(st[2] if taken else st[3], env, state, unread, receiver)
+        else:
+            _switch(st[1], env, state, unread, receiver)
+
+
+def _switch(text: str, env: dict[str, Any], state: dict[str, bool | None],
+            unread: list[str], receiver: re.Pattern) -> None:
+    bare = receiver.sub("", text, count=1)
+    for pattern, key, negated in _SWITCHES:
+        m = pattern.fullmatch(bare)
+        if not m:
+            continue
+        try:
+            value: bool | None = _truth(_evaluate(m.group(1), env))
+        except _Unread:
+            value = None
+            unread.append(" ".join(text.split()))
+        state[key] = value if value is None or not negated else not value
+        return
+    if _TOUCHES.search(text):
+        unread.append(" ".join(text.split()))
+        state[_which(text)] = None
+
+
+def switches(filters: list[dict[str, Any]], v: dict[str, Any]) -> tuple[dict[str, bool | None], list[str]]:
+    """What the filters of a script leave of one variant: whether it is
+    built (`enable`), and its instrumented (`android_test`) and local
+    (`unit_test`) tests, each True, False or None where a condition not
+    read decides; and those conditions, quoted."""
+    state: dict[str, bool | None] = {"enable": True, "android_test": True, "unit_test": True}
+    unread: list[str] = []
+    for f in filters:
+        try:
+            chosen = f["select"] is not None and _selects(f["select"], v)
+        except _Unread:
+            chosen = None
+        if f["select"] is None or chosen is None:
+            touched = _touched(f["stmts"])
+            if touched:
+                unread.append(f"{f['kind']}({f['selector']})")
+                for key in touched:
+                    state[key] = None
+            continue
+        if not chosen:
+            continue
+        names = [n for n in (f["param"], "it", "this") if n]
+        seen = _Variant(v, state)
+        env: dict[str, Any] = dict.fromkeys(names, seen)
+        receiver = re.compile(rf"^\s*(?:\(\s*(?:{'|'.join(names)})\s+as\s+[\w.<>?]+\s*\)|(?:{'|'.join(names)}))"
+                              rf"\s*[?!]*\.\s*")
+        _run(f["stmts"], env, state, unread, receiver)
+    return state, list(dict.fromkeys(unread))
+
+
+def turned_off(text: str, variants: list[dict[str, Any]],
+               keys: tuple[str, ...] = ("enable",)) -> dict[str, Any]:
+    """Which of `variants` a script's filters turn off: `off`, the names
+    whose `keys` some filter sets to false; `unsure`, those a condition not
+    read decides; `by`, the kinds of filter the script has; `unread`, those
+    conditions quoted. Empty lists where the script has no filter."""
+    out: dict[str, Any] = {"off": [], "unsure": [], "by": [], "unread": []}
+    filters = [f for f in variant_filters(text) if _touched(f["stmts"]) & set(keys)]
+    if not filters:
+        return out
+    out["by"] = list(dict.fromkeys(f["kind"] for f in filters))
+    for v in variants:
+        state, unread = switches(filters, v)
+        values = [state[k] for k in keys]
+        if False in values:
+            out["off"].append(v["name"])
+        elif None in values:
+            out["unsure"].append(v["name"])
+            out["unread"] += [u for u in unread if u not in out["unread"]]
+    return out
 
 
 # --- the benchmark ------------------------------------------------------------
@@ -1891,13 +2548,15 @@ def _as_glob(section: str) -> str:
 
 
 def benchmarks_of(root: Path, build: BuildCode | None = None,
-                  gradle: Path | None = None) -> list[dict[str, Any]]:
+                  gradle: Path | None = None, variants: list[dict] | None = None) -> list[dict[str, Any]]:
     """Every source with a MacrobenchmarkRule: the tests, what they measure, who they drive.
 
     A module's own flavours are read as the app's are (`module_flavors`): a
     benchmark module that calls the build code's flavour function has the
     app's flavours in its task names. Of the Gradle build in `gradle`, the
-    root's by default: module paths are that build's, files from the root."""
+    root's by default: module paths are that build's, files from the root.
+    With the app's `variants`, which of its own variants the module's script
+    turns off (`_module_filters`)."""
     gradle = gradle or root
     out = []
     by_module: dict[str, dict] = {}
@@ -2010,6 +2669,7 @@ def benchmarks_of(root: Path, build: BuildCode | None = None,
         flavors, dims = module_flavors(whole, s, build, entry["dir"], [])
         combos = flavor_combinations(flavors, dims) or []
         entry["flavors"] = [_flavor_word([f["name"] for f in c]) for c in combos if c]
+        entry["flavor_sets"] = [[f["name"] for f in c] for c in combos if c]
         # The plugin gives a test module `benchmarkRelease` and
         # `nonMinifiedRelease` whatever it declares, and the benchmark runs
         # in the first: its task is `connectedBenchmarkReleaseAndroidTest`.
@@ -2034,8 +2694,43 @@ def benchmarks_of(root: Path, build: BuildCode | None = None,
         # a dimension the module names here is one its variants do not have.
         entry["target"] = _value(s, "targetProjectPath")
         entry["missing_dimensions"] = dict(_MISSING_DIMENSION.findall(s))
+        if variants is not None and spath:
+            _module_filters(entry, whole, mark._rel(spath, root), reached(whole, build), variants)
         out.append(entry)
     return out
+
+
+def _module_filters(bench: dict, whole: str, script: str,
+                    runs: list[tuple[str, str, str | None]], variants: list[dict]) -> None:
+    """Which of a benchmark module's variants its script turns off (`off`),
+    and which a condition not read decides (`unsure`), with the filter
+    that does (`filtered_by`) and those conditions (`filter_unread`).
+
+    A task of a variant turned off is one `./gradlew` does not have. In a
+    `com.android.test` module a variant is its tests; in any other its
+    instrumented tests can be turned off apart, `enableAndroidTest`."""
+    keys = ("enable",) if _TEST_PLUGIN.search(whole) else ("enable", "android_test")
+    # `debug` and `release` the module has whether or not it declares them,
+    # and its build types leave out unless declared. One the filter names
+    # and keeps is one its tasks run: `variant.buildType in ["release", …]`.
+    named = {s for f in variant_filters(whole) for s in _strings_in(f["stmts"]) | {v for _, v in f["select"] or []}}
+    kept = [t for t in ("debug", "release") if t in named and t not in (bench.get("build_types") or [])]
+    if kept and bench.get("build_types"):
+        extra = _module_variants({**bench, "build_types": kept}, variants)
+        probe = turned_off(whole, extra, keys)
+        bench["build_types"] = [t for t in kept if any(
+            v["build_type"] == t and v["name"] not in probe["off"] for v in extra)] + bench["build_types"]
+    mine = _module_variants(bench, variants)
+    found = turned_off(whole, mine, keys)
+    bench["off"], bench["unsure"] = found["off"], found["unsure"]
+    if found["by"]:
+        bench["filtered_by"] = " and ".join(found["by"]) + f" in {script}"
+    bench["filter_unread"] = [f"`{u}` of {bench['filtered_by']}" for u in found["unread"]]
+    coded = _coded_filters(runs, script, keys)
+    if coded:
+        # Every task is unsure then, the module's own turned off aside.
+        bench["filter_unread"] += coded
+        bench["unsure"] = [v["name"] for v in mine if v["name"] not in bench["off"]]
 
 
 # The plugin applied, in every way a build script applies one. `android.test`
@@ -2078,16 +2773,27 @@ def gradle_tasks(bench: dict, variants: list[dict]) -> list[str]:
     gradle will name, less the dimensions its `missingDimensionStrategy`
     settles. Its build types include those androidx.baselineprofile gives
     it. Either way `./gradlew :<module>:tasks --all | grep connected` is the
-    list that exists.
+    list that exists. Less the variants the module's script turns off
+    (`_module_filters`): their tasks are not in that list (#1074).
     """
-    module = bench["module"]
-    names = []
-    flavors = _module_flavors(bench, variants)
+    off = set(bench.get("off") or [])
+    return [f"{bench['module']}:connected{_cap(v['name'])}AndroidTest"
+            for v in _module_variants(bench, variants) if v["name"] not in off]
+
+
+def _module_variants(bench: dict, variants: list[dict]) -> list[dict]:
+    """A benchmark module's own variants, as gradle names them: each build
+    type of its own, else of the app, with each set of flavours in its task
+    names (`_module_flavors`). In the keys the app's variants have."""
     types = bench.get("build_types") or sorted({v["build_type"] for v in variants})
+    sets = _module_flavor_sets(bench, variants) or [[]]
+    out = []
     for bt in types:
-        for fl in flavors or [None]:
-            names.append(f"{module}:connected{_cap(fl) if fl else ''}{_cap(bt)}AndroidTest")
-    return names
+        for names in sets:
+            word = _flavor_word(names)
+            out.append({"name": word + _cap(bt) if word else bt, "build_type": bt,
+                        "flavor_names": names, "flavor": word or None})
+    return out
 
 
 def _pinned(bench: dict) -> set[str]:
@@ -2095,8 +2801,9 @@ def _pinned(bench: dict) -> set[str]:
     return set((bench.get("missing_dimensions") or {}).values())
 
 
-def _module_flavors(bench: dict, variants: list[dict]) -> list[str]:
-    """The flavours in a benchmark module's task names.
+def _module_flavor_sets(bench: dict, variants: list[dict]) -> list[list[str]]:
+    """The flavours in a benchmark module's task names, as the names of
+    each set.
 
     Its own where it declares them. Else the app's, from the variants it
     can run against, without the flavours `missingDimensionStrategy` picks:
@@ -2105,12 +2812,37 @@ def _module_flavors(bench: dict, variants: list[dict]) -> list[str]:
     `:baselineprofile:connectedBenchmarkReleaseAndroidTest` on an app whose
     every variant has one.
     """
+    if bench.get("flavor_sets"):
+        return bench["flavor_sets"]
     if bench.get("flavors"):
-        return bench["flavors"]
+        return [[w] for w in bench["flavors"]]
     pinned = _pinned(bench)
-    words = {_flavor_word([n for n in v.get("flavor_names") or [] if n not in pinned])
-             for v in variants if pinned <= set(v.get("flavor_names") or [])}
-    return sorted(words - {""})
+    sets = {tuple(n for n in v.get("flavor_names") or [] if n not in pinned)
+            for v in variants if pinned <= set(v.get("flavor_names") or [])}
+    return [list(s) for s in sorted(sets - {()}, key=lambda s: _flavor_word(list(s)))]
+
+
+def _module_flavors(bench: dict, variants: list[dict]) -> list[str]:
+    """The flavours in a benchmark module's task names, each set as one word."""
+    return [_flavor_word(s) for s in _module_flavor_sets(bench, variants)]
+
+
+def _run_against(bench: dict, variants: list[dict]) -> set[str]:
+    """The app's variants a task of the benchmark module runs against, of
+    the module's variants its script does not turn off: the app's build
+    type of each (`app_build_types`), of the flavours it names and those
+    `missingDimensionStrategy` takes."""
+    built = app_build_types(bench, variants)
+    pinned, off = _pinned(bench), set(bench.get("off") or [])
+    out = set()
+    for mine in _module_variants(bench, variants):
+        if mine["name"] in off:
+            continue
+        app_type = built.get(mine["build_type"], mine["build_type"])
+        out |= {v["name"] for v in variants
+                if v["build_type"] == app_type
+                and pinned | set(mine["flavor_names"]) <= set(v.get("flavor_names") or [])}
+    return out
 
 
 def measuring_task(bench: dict, variants: list[dict], chosen: dict | None) -> str | None:
@@ -2170,6 +2902,12 @@ def _benchmark_targets(facts: Facts) -> None:
     `missingDimensionStrategy` runs against that flavour only: among
     variants of one build type, the one to start from is of it, or the
     config would name a package the benchmark never starts.
+
+    A module whose script turns some of its variants off names the builds
+    it runs against: a variant of the app none of its other tasks runs
+    against is `benchmark_off`, and the one to start from is one they do:
+    the draft's package and mapping are those of the build its task
+    installs.
     """
     app = facts.app
     if not app:
@@ -2177,14 +2915,85 @@ def _benchmark_targets(facts: Facts) -> None:
     for bench in facts.benchmarks:
         if not bench.get("target") or bench["target"] != app["module"]:
             continue
+        on = _run_against(bench, facts.variants) if bench.get("off") else set()
+        for v in facts.variants if on else []:
+            if v["name"] not in on:
+                v["benchmark_off"] = bench["module"]
         driven = _driven(bench, facts.variants)
         if _pinned(bench):
+            # Those turned off too: of them, the one the draft would start
+            # from but for the module is of this flavour (`_passed_over`).
             for v in driven:
                 v["benchmarked"] = True
-        target = preferred(driven)
+        target = preferred([v for v in driven if not v.get("benchmark_off")])
         if not bench.get("package_name") and target and target.get("application_id"):
             bench["package_name"] = target["application_id"]
             bench["package_by"] = {"target": bench["target"], "variant": target["name"]}
+
+
+def _passed_over(facts: Facts, chosen: dict) -> dict[str, str] | None:
+    """The variant that would be the one to start from but for the
+    benchmark module, which turns off its own variant that runs against it
+    (#1074): that variant, the module's, the filter, and the task that runs
+    against `chosen` and the one that would run against it. None where
+    `chosen` is the one anyway, or the module never had such a variant."""
+    would = min(facts.variants, key=lambda v: _rank({**v, "benchmark_off": None}))
+    if not would.get("benchmark_off") or would["name"] == chosen["name"]:
+        return None
+    bench = next((b for b in facts.benchmarks if b["module"] == would["benchmark_off"]), None)
+    if not bench:
+        return None
+    built = app_build_types(bench, facts.variants)
+    own = next((m["name"] for m in _module_variants(bench, facts.variants)
+                if m["name"] in (bench.get("off") or [])
+                and built.get(m["build_type"], m["build_type"]) == would["build_type"]
+                and set(m["flavor_names"]) <= set(would.get("flavor_names") or [])), None)
+    task = measuring_task(bench, facts.variants, chosen)
+    if not own or not task:
+        return None
+    return {"variant": would["name"], "module": bench["module"], "own": own,
+            "by": bench.get("filtered_by") or "its script", "task": task,
+            "own_task": f"{bench['module']}:connected{_cap(own)}AndroidTest"}
+
+
+def _unsure_words(bench: dict) -> str:
+    """Where the benchmark module's script decides which of its variants are
+    built by something not read here."""
+    return ("which of its variants gradle builds is decided where this does not read it, "
+            + "; ".join(bench.get("filter_unread") or []))
+
+
+def _unsigned(variant: dict, build_types: list[dict]) -> dict | None:
+    """The build type whose `signingConfig = null` a variant is built with,
+    its own or the one it starts from with `initWith`; None where it sets
+    one, says nothing, or is a build type androidx.baselineprofile adds,
+    which is not built as its block says."""
+    if variant.get("added_by"):
+        return None
+    by_name = {b["name"]: b for b in build_types}
+    seen: set[str] = set()
+    current = by_name.get(variant["build_type"])
+    while current is not None and current["name"] not in seen:
+        seen.add(current["name"])
+        if current.get("signing"):
+            return current if current["signing"].startswith("null") else None
+        current = by_name.get(current.get("init_with") or "")
+    return None
+
+
+def _unsigned_words(bt: dict, variant: dict, script: str | None, draft: bool = False) -> str:
+    """That a variant may be built unsigned, which nothing installs: in the
+    output, or for the draft's evidence."""
+    where = f"buildTypes.{bt['name']} of {(bt.get('set_in') or {}).get('signing') or script or 'build.gradle'}"
+    branch = bt["signing"] == "null in a branch"
+    if draft:
+        return (f"{where} sets signingConfig = null"
+                + (" in one branch of an if: where that branch is taken," if branch else ":")
+                + " the APK is unsigned and does not install")
+    if branch:
+        return (f"It may be built unsigned: {where} sets `signingConfig = null` in one branch of an `if`, "
+                f"and where that branch is taken `{variant['name']}` is unsigned and does not install.")
+    return f"It is built unsigned: {where} sets `signingConfig = null`, and an unsigned APK does not install."
 
 
 # --- the rest -----------------------------------------------------------------
@@ -2294,6 +3103,7 @@ def _app_and_variants(root: Path, facts: Facts) -> BuildCode:
         if bt["name"] in manifests:
             bt["profileable_manifest"] = manifests[bt["name"]]
     facts.variants = variants_of(facts.app, facts.flavors, facts.build_types, dims, manifests)
+    _variants_built(facts, whole, script, runs)
     if facts.flavors and flavor_combinations(facts.flavors, dims) is None:
         facts.notes.append("the flavours span several dimensions and flavorDimensions could "
                            "not be read, so no variant is named: `./gradlew :app:tasks --all` "
@@ -2306,6 +3116,46 @@ def _app_and_variants(root: Path, facts: Facts) -> BuildCode:
             + f". The variants that take it install under a name not shown here — on a phone, "
               f"`adb shell pm list packages {base}` lists the installed ones")
     return code
+
+
+def _variants_built(facts: Facts, whole: str, script: str,
+                    runs: list[tuple[str, str, str | None]]) -> None:
+    """The app's variants less those its script turns off, which gradle
+    does not build (#1074). A variant a condition not read decides stays,
+    and the note says so; so does a filter in the build code the script
+    runs, which is not read."""
+    app = facts.app
+    if not app:
+        return
+    found = turned_off(whole, facts.variants)
+    tasks = f"`./gradlew {'' if app['module'] == ':' else app['module']}:tasks --all` lists those that are"
+    if found["off"]:
+        app["variants_off"] = {"names": found["off"], "by": " and ".join(found["by"]) + f" in {script}"}
+        facts.variants = [v for v in facts.variants if v["name"] not in found["off"]]
+    if found["unsure"]:
+        facts.notes.append(" and ".join(found["by"]) + f" in {script} turns variants off by a condition not "
+                           "read here, " + "; ".join(f"`{u}`" for u in found["unread"]) + ": "
+                           + ", ".join(found["unsure"][:6]) + (" …" if len(found["unsure"]) > 6 else "")
+                           + f" may not be built — {tasks}")
+    coded = _coded_filters(runs, script, ("enable",))
+    if coded:
+        facts.notes.append("; ".join(coded) + ", decides which variants are built in a way not read "
+                           f"here: the variants below may include some that are not — {tasks}")
+
+
+def _coded_filters(runs: list[tuple[str, str, str | None]], script: str,
+                   keys: tuple[str, ...]) -> list[str]:
+    """The build code a script runs that turns variants off, in words:
+    `beforeVariants in X, which the plugin y that script applies runs`. Not
+    read: a convention plugin is applied to modules of every kind, and
+    which of them its filter is for is not in its text."""
+    out = []
+    for rel, body, via in runs:
+        kinds = [f["kind"] for f in variant_filters(_strip(body)) if _touched(f["stmts"]) & set(keys)]
+        if kinds:
+            how = f"the plugin `{via}` {script} applies" if via else f"a call in {script}"
+            out.append(" and ".join(dict.fromkeys(kinds)) + f" in {rel}, which {how} runs")
+    return list(dict.fromkeys(out))
 
 
 def module_flavors(whole: str, stext: str, code: BuildCode, script: str,
@@ -2484,7 +3334,7 @@ def describe(root: Path, *, devices: bool = True) -> Facts:
     gradle = gradle_dir(root, facts.app)
     # Before the notes: which flavour a benchmark module runs against
     # decides the variant the applicationId note reads.
-    facts.benchmarks = benchmarks_of(root, code, gradle)
+    facts.benchmarks = benchmarks_of(root, code, gradle, facts.variants)
     _benchmark_targets(facts)
     if facts.app and any(b.get("own_package") for b in facts.benchmarks):
         # Whether the draft can name the app's process exactly, and leave
@@ -2752,6 +3602,10 @@ def skeleton(facts: Facts) -> list[str]:
     # Build types the build code configures where this does not read them:
     # what the variant is said to be may lack what they set (#1034).
     why += "".join(f"; not read: {u}" for u in app.get("build_types_unread") or []).replace('"', "'")
+    # A build that nothing installs, where the keys are not (#1074).
+    unsigned = _unsigned(chosen, facts.build_types) if chosen else None
+    if unsigned:
+        why += "; " + _unsigned_words(unsigned, chosen, where, draft=True)
     named = _id_evidence(facts, chosen)
     if read_id and chosen and chosen.get("unread"):
         # Part of the package is set where this does not read it (#816): the
@@ -2830,6 +3684,16 @@ def skeleton(facts: Facts) -> list[str]:
             whose = ""
         if _pinned(bench):
             whose += "; missingDimensionStrategy runs it against " + ", ".join(sorted(_pinned(bench)))
+        # The variants its script turns off have no task (#1074).
+        passed = _passed_over(facts, chosen) if chosen else None
+        if passed:
+            whose += (f"; {passed['by']} turns its {passed['own']} off, so the task runs against "
+                      f"{chosen['name']}, not {passed['variant']}")
+        elif bench.get("off") and not task:
+            whose += f"; {bench['filtered_by']} turns off every variant of the module: no task runs it"
+        if task and any(task == f"{bench['module']}:connected{_cap(n)}AndroidTest" for n in bench.get("unsure") or []):
+            whose += ("; " + _unsure_words(bench) + f" — `./gradlew {bench['module']}:tasks --all | grep "
+                      "connected` lists the tasks there are").replace('"', "'")
         if app.get("gradle_root"):
             whose += f"; the Gradle build is in {app['gradle_root']}/, where gradle mode runs"
         files = list(dict.fromkeys(c["file"] for c in classes))
@@ -3017,10 +3881,28 @@ def render(facts: Facts) -> str:
                        "not debuggable — not debuggable and profileable, the benchmark one "
                        "minified as its build type is, the other built without R8 to generate "
                        "profiles.")
+        gone = (app or {}).get("variants_off")
+        if gone:
+            # Not in the table: gradle does not build them (#1074).
+            names = gone["names"]
+            out.append("")
+            out.append(", ".join(f"`{n}`" for n in names[:6]) + (" …" if len(names) > 6 else "")
+                       + f" {'is' if len(names) == 1 else 'are'} not built: {gone['by']} turns "
+                       + f"{'it' if len(names) == 1 else 'them'} off.")
         chosen = preferred(facts.variants)
         if chosen:
             out.append("")
             out.append(f"Start from **{chosen['name']}**: {chosen['measure']}.")
+            passed = _passed_over(facts, chosen)
+            if passed:
+                out.append(f"`{passed['module']}` turns its `{passed['own']}` off ({passed['by']}), so none "
+                           f"of its tasks runs against `{passed['variant']}`: the draft starts from "
+                           f"`{chosen['name']}`, which `{passed['task']}` runs against. To measure "
+                           f"`{passed['variant']}`, let that script build `{passed['own']}` too; "
+                           f"`{passed['own_task']}` then runs against it.")
+            unsigned = _unsigned(chosen, facts.build_types)
+            if unsigned:
+                out.append(_unsigned_words(unsigned, chosen, (app or {}).get("build_script")))
             flavours = {v.get("flavor") for v in facts.variants}
             if chosen.get("default_flavors") and len(flavours) > 1:
                 # Of its flavours, the one the project marks (#1006).
@@ -3084,6 +3966,16 @@ def render(facts: Facts) -> str:
             out.append("- gradle tasks, by the variants: " + ", ".join(f"`{t}`" for t in tasks[:6])
                        + (" …" if len(tasks) > 6 else "")
                        + f" — `./gradlew {b['module']}:tasks --all | grep connected` lists what exists")
+        if b.get("off"):
+            # Their tasks are not in that list (#1074).
+            out.append(f"- {b['filtered_by']} turns off " + ", ".join(f"`{n}`" for n in b["off"][:6])
+                       + (" …" if len(b["off"]) > 6 else "") + ": gradle has no "
+                       + ", ".join(f"`{b['module']}:connected{_cap(n)}AndroidTest`" for n in b["off"][:3])
+                       + (" …" if len(b["off"]) > 3 else ""))
+        if b.get("unsure"):
+            out.append(f"- {_unsure_words(b)}: of the tasks above, those of "
+                       + ", ".join(f"`{n}`" for n in b["unsure"][:6]) + (" …" if len(b["unsure"]) > 6 else "")
+                       + " may not exist")
     out += ["", "## Devices", ""]
     if facts.devices is None:
         out.append("_not asked_")

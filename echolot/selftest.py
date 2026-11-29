@@ -6648,6 +6648,59 @@ def _(report):
     assert facts.allowed == ["app/src/main"], facts.allowed
 
 
+@check("scan: a variant the benchmark module's script turns off has no task in the draft")
+def _(report):
+    """The task of a variant `beforeVariants` turns off is one gradle does not have (#1074).
+
+    A benchmark module of an open-source browser applies
+    androidx.baselineprofile and builds `release` and `nonMinifiedRelease`
+    only. `scan` drafted `connectedBenchmarkReleaseAndroidTest`, which
+    `./gradlew` does not list. The filter is read for each variant now: the
+    draft's task is one that exists, its variant the app's build that task
+    installs, and the output says what was turned off and how to measure it.
+    """
+    from . import scan
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "settings.gradle").write_text("include ':app', ':bench'\n", encoding="utf-8")
+        app = root / "app"
+        (app / "src/main").mkdir(parents=True)
+        (app / "build.gradle").write_text(
+            "plugins { id 'com.android.application'; id 'androidx.baselineprofile' }\n"
+            "android {\n  defaultConfig { applicationId \"com.example.app\" }\n"
+            "  buildTypes { release { minifyEnabled true } }\n}\n", encoding="utf-8")
+        (app / "src/main/AndroidManifest.xml").write_text(
+            '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application>'
+            '<profileable android:shell="true" /><activity android:name=".Main"><intent-filter>'
+            '<action android:name="android.intent.action.MAIN" />'
+            '<category android:name="android.intent.category.LAUNCHER" />'
+            '</intent-filter></activity></application></manifest>\n', encoding="utf-8")
+        bench = root / "bench"
+        (bench / "src/main/java").mkdir(parents=True)
+        (bench / "build.gradle").write_text(
+            "plugins { id 'com.android.test'; id 'androidx.baselineprofile' }\n"
+            "android { buildTypes { release { } }\n  targetProjectPath = \":app\" }\n"
+            "androidComponents {\n  beforeVariants(selector().all()) { variant ->\n"
+            "    variant.enable = variant.buildType in [\"release\", \"nonMinifiedRelease\"]\n  }\n}\n",
+            encoding="utf-8")
+        (bench / "src/main/java/Startup.kt").write_text(
+            "class Startup {\n  @Test\n  fun cold() = rule.measureRepeated(packageName = \"com.example.app\",\n"
+            "    metrics = listOf(StartupTimingMetric()), startupMode = StartupMode.COLD) {}\n}\n"
+            "val rule = MacrobenchmarkRule()\n", encoding="utf-8")
+        facts = scan.describe(root, devices=False)
+        text = "\n".join(scan.skeleton(facts))
+        words = scan.render(facts)
+    b = facts.benchmarks[0]
+    assert b["off"] == ["benchmarkRelease"], b
+    assert scan.gradle_tasks(b, facts.variants) == [":bench:connectedReleaseAndroidTest",
+                                                    ":bench:connectedNonMinifiedReleaseAndroidTest"], b
+    assert scan.preferred(facts.variants)["name"] == "release", facts.variants
+    assert 'gradle_task: ":bench:connectedReleaseAndroidTest"' in text, text
+    assert "mapping: app/build/outputs/mapping/release/mapping.txt" in text, text
+    assert "turns its benchmarkRelease off, so the task runs against release, not benchmarkRelease" in text, text
+    assert "let that script build `benchmarkRelease` too" in words, words
+
+
 @check("scan: a benchmark whose own package begins with the app's is left out of the process")
 def _(report):
     """`com.example.app*` matched the benchmark's own process too (#467).
