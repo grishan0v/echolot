@@ -54,6 +54,17 @@ thread did. A frame lost in every recording of a set recorded with
 composable names is the Perfetto SDK's slices interleaved with atrace's, not
 the app.
 
+`died` is how many slices their thread died inside, `died_names` their
+families, and `died_with` is `process` when the process died in the trace —
+killed in the middle of a frame by `Process.killProcess` behind a restart
+button, a crash, the low-memory killer — and `thread` when the thread alone
+exited. Each ends where its thread died, and is left out of
+`main_thread_outlier`: cut off, not slow. Merged, the most any repeat had,
+every name, and `process` only if every repeat that had them said so. Read
+as running to the end of the window, the frame DuckDuckGo's Fire button
+kills the app inside was a 14 s `anr_risk` row, and the window twice as long
+as the process lived.
+
 **`window.defined_by`** — only for a scenario with `window: launch`: what
 closed the window. `launch` is the launch's end, the first frame.
 `launch+reportFullyDrawn` is the end of the app's `reportFullyDrawn()` call,

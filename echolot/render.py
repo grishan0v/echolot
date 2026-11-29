@@ -1488,33 +1488,58 @@ def lost_end_said(lost: dict[str, Any]) -> str:
     return " and ".join(parts)
 
 
+def died_said(lost: dict[str, Any]) -> tuple[str, str]:
+    """The slices a thread died inside, as `window.lost_ends` has them, and
+    who died: (`2 slices (`Choreographer#doFrame #`, `animation`)`, `The
+    process died`) (#1071). Empty when none did."""
+    k = lost.get("died") or 0
+    if not k:
+        return "", ""
+    names = ", ".join(f"`{x}`" for x in lost.get("died_names") or [])
+    who = ("The process died" if lost.get("died_with") == "process"
+           else "A thread of the app exited")
+    return f"{k} slice{'' if k == 1 else 's'}" + (f" ({names})" if names else ""), who
+
+
 def _lost_end_lines(w: dict[str, Any]) -> list[str]:
     """One line when the trace lost the end of a slice or a thread state
-    inside the window (#1040, #1043).
+    inside the window (#1040, #1043), and one when a thread died inside a
+    slice (#1071).
 
-    Each is read where its thread's next record shows it ended, rather than
+    Each is read where its thread's own record shows it ended, rather than
     to the end of the window, and that is a reading the reader should know
     was made: a frame that never closed read as one of 13 s, and as a bound
-    it is at most the time to the next frame.
+    it is at most the time to the next frame. A frame the process was
+    killed inside read as one of 14 s, and is the part of it the thread ran
+    before it died.
     """
     lost = w.get("lost_ends")
-    said = lost_end_said(lost) if isinstance(lost, dict) else ""
-    if not said:
+    if not isinstance(lost, dict):
         return []
-    how = []
-    if lost.get("slices"):
-        how.append("a slice where the next one of its name began inside it")
-    if lost.get("states"):
-        how.append("a state where its thread's next state began")
     k_n = str(lost.get("runs") or "").split("/")
     where = ""
     if len(k_n) == 2 and k_n[1] != "1":
         short = short_runs(lost.get("runs"))
         where = (f", in {short[0]} of {short[1]} recordings" if short
                  else f", in each of the {k_n[1]} recordings")
-    return [f"> The trace lost the end of {said} of the app inside the window{where}: "
-            f"each is read as ending where its thread's own record shows it ended — "
-            f"{'; '.join(how)} — rather than as running to the end of the window."]
+    out = []
+    said = lost_end_said(lost)
+    if said:
+        how = []
+        if lost.get("slices"):
+            how.append("a slice where the next one of its name began inside it")
+        if lost.get("states"):
+            how.append("a state where its thread's next state began")
+        out.append(f"> The trace lost the end of {said} of the app inside the window{where}: "
+                   f"each is read as ending where its thread's own record shows it ended — "
+                   f"{'; '.join(how)} — rather than as running to the end of the window.")
+    died, who = died_said(lost)
+    if died:
+        each = "it is" if lost.get("died") == 1 else "each is"
+        out.append(f"> {who} with {died} still open inside the window{where}: {each} read "
+                   f"as ending where its thread died, rather than as running to the end of "
+                   f"the window, and is no occurrence for `main_thread_outlier`.")
+    return out
 
 
 # --- views: what `echolot report` prints ---------------------------------------
@@ -1957,6 +1982,9 @@ def window_view(report: dict[str, Any]) -> str:
     if isinstance(lost, dict) and lost_end_said(lost):
         out.append(f"Ends the trace lost: {lost_end_said(lost)}, each read where its "
                    f"thread's next record began")
+    died, who = died_said(lost) if isinstance(lost, dict) else ("", "")
+    if died:
+        out.append(f"{who} with {died} open, each read where its thread died")
     return "\n".join(out)
 
 
