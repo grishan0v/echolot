@@ -1041,10 +1041,12 @@ def _(report):
 
 
 def _unsampled(found: list[dict]) -> list[dict]:
-    """Rows as a trace without samples gives them: `stacks` and its words gone."""
+    """Rows as a trace without samples gives them: `stacks`, its words and
+    `functions` gone."""
     out = []
     for row in found:
         row = dict(row)
+        row.pop("functions", None)
         if row.pop("stacks", None) is not None:
             row["detail"] = str(row["detail"]).split(" · ", 1)[0]
         out.append(row)
@@ -2695,6 +2697,216 @@ def _(report):
     s = row["stacks"]
     assert (s["samples"], s["with_stack"]) == (10, 10), s
     assert [e["frame"] for e in s["leaf"]] == ["com.example.app.Disk.checksum"], s
+
+
+@check("uninstrumented_cpu: a row keeps each function's share of its stacks, self and inclusive, for compare")
+def _(report):
+    """What `compare` sets against the other side's (#1065): each function's
+    share of the worker's 28 stacks. Self is what ran, the evidence's rule:
+    GzipSink.write 15, the read barrier 6, Store.parse 5, the unnamed
+    framework 2. Inclusive is every method anywhere on a stack, once a stack:
+    the pool's two frames under the 20 stacks that reach the thread's start,
+    GzipSink.write 15, Store.save 10, Store.load and Store.parse 5. In the
+    shape of a set of one run, and nothing left out of either list."""
+    row = next(r for r in rows(sampled_report(), "uninstrumented_cpu")
+               if r["location"] == "DefaultDispatcher-worker-#")
+    fx = row["functions"]
+    assert (fx["runs"], fx["stacks"]) == (1, [28]), fx
+    assert [(e["frame"], e["values"]) for e in fx["self"]] == [
+        ("okio.GzipSink.write", [53.6]), ("art::ReadBarrier::Mark", [21.4]),
+        ("com.example.app.Store.parse", [17.9]), ("[boot-framework.oat]", [7.1])], fx["self"]
+    assert [(e["frame"], e["values"]) for e in fx["inclusive"]] == [
+        ("kotlinx.coroutines.DispatchedTask.run", [71.4]),
+        ("kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.run", [71.4]),
+        ("okio.GzipSink.write", [53.6]), ("com.example.app.Store.save", [35.7]),
+        ("com.example.app.Store.load", [17.9]), ("com.example.app.Store.parse", [17.9])], \
+        fx["inclusive"]
+    assert fx["under_pct"] == {"self": [0.0], "inclusive": [0.0]}, fx["under_pct"]
+
+
+# Two sets of four sampled repeats of the fixture (#1065), each repeat's worker
+# stacks a little apart from the next: (saved, cut, pooled, interpreted,
+# unnamed, compacted) of the 28. After, Store.save is under twice the stacks,
+# the parser under fewer, and a task the pool never ran before, Store.compact,
+# is under two. The main thread is sampled inside the window, (load, save):
+# its share moves from loading the store to saving it.
+_WORKER_ORDER = ("saved", "cut", "pooled", "interpreted", "unnamed", "compacted")
+_WORKER_BEFORE = ((9, 6, 6, 5, 2, 0), (10, 6, 5, 5, 2, 0), (11, 6, 4, 5, 2, 0),
+                  (10, 5, 6, 5, 2, 0))
+_WORKER_AFTER = ((19, 5, 0, 2, 0, 2), (20, 4, 0, 2, 0, 2), (21, 4, 0, 1, 0, 2),
+                 (20, 5, 0, 1, 0, 2))
+_MAIN_BEFORE = ((10, 5), (11, 5), (10, 4), (9, 5))
+_MAIN_AFTER = ((5, 10), (6, 10), (5, 9), (4, 10))
+
+
+def sampled_set(tag: str, after: bool, sampling: str | None = "arrived",
+                bar_ms: float | None = None) -> dict:
+    """Four sampled repeats merged, the stacks of `_WORKER_AFTER` when `after`.
+
+    The fixture's CPU time is the same whatever its samples say, so an after
+    set's worker row is made 150 ms longer and its window 200 ms longer by
+    hand: the row and the window moved, and the stacks say how. `bar_ms`
+    sets `uninstrumented_cpu`'s bar, which puts the worker under it at 400.
+    A copy, since checks write to what they are given.
+    """
+    import copy
+    return copy.deepcopy(_sampled_set(_binary, tag, after, sampling, bar_ms))
+
+
+@functools.lru_cache(maxsize=8)
+def _sampled_set(binary: str | None, tag: str, after: bool, sampling: str | None,
+                 bar_ms: float | None) -> dict:
+    from .analyze import analyze_trace
+    from . import report as report_mod
+    overrides = {"uninstrumented_cpu": {"min_running_ms": bar_ms}} if bar_ms else None
+    workers, mains = (_WORKER_AFTER, _MAIN_AFTER) if after else (_WORKER_BEFORE, _MAIN_BEFORE)
+    found = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for i, (mix, (load, save)) in enumerate(zip(workers, mains, strict=True)):
+            # Named by the set: under one set of names two sets are the same
+            # recordings to `compare` (#713).
+            trace = Path(tmp) / f"{tag}{i}.perfetto-trace"
+            trace.write_bytes(fixture.build(
+                sampling=sampling,
+                worker=tuple(k for k, n in zip(_WORKER_ORDER, mix, strict=True) for _ in range(n)),
+                main=("main_load",) * load + ("main_save",) * save))
+            one = analyze_trace(trace, Config(FIXTURE_CONFIG), binary, cli_overrides=overrides)
+            if after:
+                for d in one["detectors"]:
+                    for r in d["rows"] if d["id"] == "uninstrumented_cpu" else []:
+                        if r["location"] == "DefaultDispatcher-worker-#":
+                            r["total_ms"] += 150.0
+                one["window"]["duration_ms"] += 200.0
+            # A millisecond apart, so that each set's windows spread.
+            one["window"]["duration_ms"] += i
+            found.append(one)
+    return report_mod.aggregate(found)
+
+
+@check("compare: with sampled stacks on both sides, a row that moved names the functions "
+       "inside it whose share moved, with a range and a verdict")
+def _(report):
+    """The worker's blind spot grew by 150 ms, and its stacks say where (#1065).
+
+    Every function's share is read in every run and the two sides' runs are
+    set against each other as a row's are: listed past 5 points, holding
+    where the range clears them. Store.save went from under 36% of the
+    stacks to 71%, holding at +28.6 points at least; Store.compact, under no
+    stack before, is new; the framework's unnamed code, on no stack after,
+    is gone; the read barrier moved 5.3 points and its range runs to zero,
+    so it does not hold. GzipSink.write ran itself, with nothing of the
+    stack's above it, so its self share and its inclusive one moved alike,
+    and print as one line.
+    """
+    from . import compare as compare_mod
+    cmp = compare_mod.build(sampled_set("a", False), sampled_set("b", True),
+                            before_path="a.json", after_path="b.json")
+    assert cmp["stacks"]["compared"] is True and cmp["stacks"]["floor_pp"] == 5.0, cmp["stacks"]
+    row = next(r for r in cmp["rows"] if r["location"] == "DefaultDispatcher-worker-#")
+    assert row["change"] == "grew" and row["holds"], row
+    fx = row["functions"]
+    assert fx["runs"] == {"before": 4, "after": 4}, fx["runs"]
+    got = {(f["kind"], f["frame"]): f for f in fx["moved"]}
+    save = got[("inclusive", "com.example.app.Store.save")]
+    assert (save["change"], save["before"]["pct"], save["after"]["pct"], save["delta_pp"],
+            save["holds"]) == ("grew", 35.7, 71.4, 35.7, True), save
+    assert (save["shift"]["low_pp"], save["shift"]["high_pp"]) == (28.6, 42.9), save["shift"]
+    assert save["before"]["values"] == [32.1, 35.7, 39.3, 35.7], save["before"]
+    compact = got[("self", "com.example.app.Store.compact")]
+    assert (compact["change"], compact["before"]["listed"], compact["after"]["pct"],
+            compact["holds"]) == ("appeared", "0/4", 7.1, True), compact
+    unnamed = got[("self", "[boot-framework.oat]")]
+    assert (unnamed["change"], unnamed["after"]["listed"]) == ("vanished", "0/4"), unnamed
+    barrier = got[("self", "art::ReadBarrier::Mark")]
+    assert (barrier["delta_pp"], barrier["holds"]) == (-5.3, False), barrier
+    # Those that hold first, the largest move first among them.
+    assert fx["moved"][0] is save and fx["moved"][-1] is barrier, \
+        [(f["kind"], f["frame"]) for f in fx["moved"]]
+    assert cmp["summary"]["functions_held"] == 15, cmp["summary"]
+    text = compare_mod.to_markdown(cmp)
+    for line in ("**`DefaultDispatcher-worker-#` · uninstrumented_cpu** · stacks a run 28 before, "
+                 "28 after",
+                 "- `Store.save` (inclusive) 36% → 71%, +35.7 points · holds: yes, +28.6 … +42.9",
+                 "- `GzipSink.write` (self and inclusive) 54% → 71%, +17.8 points · holds: yes, "
+                 "+10.8 … +21.4",
+                 "- and 4 more in comparison.json"):
+        assert line in text, (line, text)
+
+
+@check("compare: under a window that moved, the main thread's functions whose share moved")
+def _(report):
+    """The main thread's samples in the whole window, in slices and out of
+    them, are its functions (#1065): the window grew by 200 ms, and its main
+    thread went from loading the store on two stacks of three to saving it.
+    Both functions are on top of their stacks, so self and inclusive say the
+    same, and the activity's onCreate under both moved not at all."""
+    from . import compare as compare_mod
+    cmp = compare_mod.build(sampled_set("a", False), sampled_set("b", True),
+                            before_path="a.json", after_path="b.json")
+    w = cmp["window"]
+    assert w["change"] == "grew" and w["functions"]["stacks"] == {
+        "before": [15, 16, 14, 14], "after": [15, 16, 14, 14]}, w
+    moved = [(f["kind"], f["frame"], f["delta_pp"], f["holds"]) for f in w["functions"]["moved"]]
+    assert moved == [("inclusive", "com.example.app.Store.load", -33.2, True),
+                     ("inclusive", "com.example.app.Store.save", 33.2, True),
+                     ("self", "com.example.app.Store.load", -33.2, True),
+                     ("self", "com.example.app.Store.save", 33.2, True)], moved
+    text = compare_mod.to_markdown(cmp)
+    assert ("**Scenario window, the main thread** · stacks a run 14–16 before, 14–16 after\n\n"
+            "- `Store.load` (self and inclusive) 68% → 35%, -33.2 points · holds: yes, "
+            "-42.8 … -26.8") in text, text
+
+
+@check("compare: a blind spot under the bar on one side keeps its functions, "
+       "and they are set against the other side's")
+def _(report):
+    """A row `compare` finds under the other side's bar is held against that
+    row (#715), and its functions with it (#1065): `analyze` reads each
+    function's share for every blind spot it measured, shown or not. With
+    the bar at 400 ms the worker's 300 is under it before; after it grew to
+    450, and Store.save inside it with it."""
+    from . import compare as compare_mod
+    before = sampled_set("c", False, bar_ms=400)
+    below = next(r for d in before["detectors"] if d["id"] == "uninstrumented_cpu"
+                 for r in d["below"]["rows"] if r["location"] == "DefaultDispatcher-worker-#")
+    assert "stacks" not in below and below["functions"]["runs"] == 4, below
+    cmp = compare_mod.build(before, sampled_set("b", True), before_path="c.json",
+                            after_path="b.json")
+    row = next(r for r in cmp["rows"] if r["location"] == "DefaultDispatcher-worker-#")
+    assert (row["change"], row.get("under_bar")) == ("grew", "before"), row
+    assert ("inclusive", "com.example.app.Store.save", True) in [
+        (f["kind"], f["frame"], f["holds"]) for f in row["functions"]["moved"]], row["functions"]
+
+
+@check("compare: a sampler on one side only gives its warning and no function's share")
+def _(report):
+    """Without samples on a side there is nothing to hold the other side's
+    stacks against (#1065). The sampler's warning says why the two differ,
+    `stacks` says why nothing was compared, and no row or window lists a
+    function."""
+    from . import compare as compare_mod
+    cmp = compare_mod.build(sampled_set("a", False), sampled_set("e", True, sampling=None),
+                            before_path="a.json", after_path="e.json")
+    assert "sampling" in [w["id"] for w in cmp["warnings"]], cmp["warnings"]
+    assert cmp["stacks"]["compared"] is False and cmp["stacks"]["reason"] == \
+        "the sampler ran on the before side only", cmp["stacks"]
+    assert not any(r.get("functions") for r in [cmp["window"], *cmp["rows"]]), cmp["rows"]
+    assert "Inside what moved" not in compare_mod.to_markdown(cmp)
+
+
+@check("compare: stacks named as R8 left them are not set against each other, and it says so")
+def _(report):
+    """A minified build's methods carry the letters R8 gave them, and another
+    build gives the same letters to other methods: paired by name, two
+    unrelated functions would read as one that moved (#1065). With no mapping
+    on the after side, nothing is compared and a warning says what to do."""
+    from . import compare as compare_mod
+    cmp = compare_mod.build(sampled_set("a", False), sampled_set("f", True, sampling="minified"),
+                            before_path="a.json", after_path="f.json")
+    warning = next(w for w in cmp["warnings"] if w["id"] == "stacks-minified")
+    assert "on the after side" in warning["text"] and "project.mapping" in warning["text"], warning
+    assert cmp["stacks"]["compared"] is False, cmp["stacks"]
+    assert not any(r.get("functions") for r in [cmp["window"], *cmp["rows"]]), cmp["rows"]
 
 
 @check("R8 mapping: a minified build's frames come back by their names")

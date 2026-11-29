@@ -1053,6 +1053,14 @@ SAMPLE_STACKS = {
               ("com.example.app.Disk.checksum", APP_CODE)],
     # The main thread, outside the window.
     "main": [(None, FRAMEWORK), ("com.example.app.Store.load", APP_CODE)],
+    # Only where a check asks for them (`build`'s `worker` and `main`): a
+    # task the pool runs for the first time, and the main thread inside the
+    # window, loading the store and saving it under the activity's onCreate.
+    "compacted": [*_POOL, ("com.example.app.Store.compact", APP_CODE)],
+    "main_load": [(None, FRAMEWORK), ("com.example.app.MainActivity.onCreate", APP_CODE),
+                  ("com.example.app.Store.load", APP_CODE)],
+    "main_save": [(None, FRAMEWORK), ("com.example.app.MainActivity.onCreate", APP_CODE),
+                  ("com.example.app.Store.save", APP_CODE)],
 }
 
 # What the worker's 28 stacks are. What ran: GzipSink.write 15,
@@ -1128,6 +1136,27 @@ SAMPLES = [
     *[(0, APP_PID, TID_MAIN, at, "main") for at in (60, 80, 1150, 1200)],
     *[(9, OTHER_PID, OTHER_PID, at, None) for at in (300, 500, 700)],
 ]
+
+
+# Where the main thread's samples inside the window begin, when a check asks
+# for them (`build`'s `main`): one every 10 ms from here, inside the window
+# and on the main thread's core.
+MAIN_SAMPLED_FROM = 400
+
+
+def _sampled(worker: tuple[str, ...] | None, main: tuple[str, ...]) -> list:
+    """`SAMPLES`, the worker's 28 stacks in the order `worker` gives them,
+    and the main thread's `main` inside the window after them."""
+    out = list(SAMPLES)
+    if worker is not None:
+        if len(worker) != len(WORKER_STACKS):
+            raise ValueError(f"the worker has {len(WORKER_STACKS)} stacks, not {len(worker)}")
+        given = iter(worker)
+        out = [(cpu, pid, tid, at, next(given) if tid == TID_WORKER and stack else stack)
+               for cpu, pid, tid, at, stack in out]
+    out += [(0, APP_PID, TID_MAIN, MAIN_SAMPLED_FROM + 10 * i, stack)
+            for i, stack in enumerate(main)]
+    return out
 
 
 def _flatten(slices, out, seq):
@@ -1220,14 +1249,16 @@ def _frames(builder, app_frames=APP_FRAMES, surface_frames=()) -> None:
 
 
 def _samples(builder, arrived: bool = True, minified: bool = False,
-             installed: str | None = None) -> None:
+             installed: str | None = None, worker: tuple[str, ...] | None = None,
+             main: tuple[str, ...] = ()) -> None:
     """Callstack sampling: what the sampler wrote. The config that asked for it
     is `config`'s.
 
     `arrived=False` writes nothing — a recording that asked for samples on a
     device whose sampler never ran. `minified` writes the frames under the
     names R8 gave them, `MINIFIED`. `installed` is the package the app's code
-    was installed under, when it is not `APP_NAME`.
+    was installed under, when it is not `APP_NAME`. `worker` and `main` are
+    `build`'s.
     """
     if not arrived:
         return
@@ -1279,7 +1310,8 @@ def _samples(builder, arrived: bool = True, minified: bool = False,
         callstack.iid = callstacks[key] = iid
         callstack.frame_ids.extend(frames[frame] for frame in stack)
 
-    for cpu, pid, tid, at, stack in SAMPLES:
+    for cpu, pid, tid, at, stack in (SAMPLES if worker is None and not main
+                                     else _sampled(worker, main)):
         packet = builder.add_packet()
         packet.trusted_packet_sequence_id = 3000
         packet.timestamp = ms(at)
@@ -2706,7 +2738,8 @@ def build(frames: bool = True, environment: bool = True,
           activities: tuple[str, ...] = (), boot: bool = False,
           drawing: bool = False, realtime_ns: int | None = None,
           unfinished: bool = False, surface: str | None = None,
-          cut: bool = False, topology: bool = True) -> bytes:
+          cut: bool = False, topology: bool = True,
+          worker: tuple[str, ...] | None = None, main: tuple[str, ...] = ()) -> bytes:
     """The fixture trace. `frames=False` leaves out the frame timeline.
 
     Android 11 and below, and any trace recorded without the
@@ -2794,6 +2827,12 @@ def build(frames: bool = True, environment: bool = True,
     in the config, as every trace `collect` recorded before it asked for them
     (#1022): trace_processor then knows no kind of core, and the report has
     no `environment.cores`.
+
+    With `sampling`, `worker` gives the worker's 28 sampled stacks by their
+    keys in `SAMPLE_STACKS`, in place of `WORKER_STACKS`, and `main` samples
+    the main thread inside the window, one stack every 10 ms from
+    `MAIN_SAMPLED_FROM`: what a set whose repeats ran a little differently
+    looks like, for `compare` to set function against function (#1065).
     """
     sched, threads, other_threads = list(SCHED), dict(THREADS), dict(OTHER_THREADS)
     if crowded:
@@ -2826,7 +2865,8 @@ def build(frames: bool = True, environment: bool = True,
     if sampling:
         _samples(builder, arrived=sampling in ("arrived", "minified", "benchmark"),
                  minified=sampling in ("minified", "benchmark"),
-                 installed=BENCHMARK if sampling == "benchmark" else None)
+                 installed=BENCHMARK if sampling == "benchmark" else None,
+                 worker=worker, main=main)
 
     # Collect ftrace events per CPU.
     by_cpu: dict[int, list] = {}

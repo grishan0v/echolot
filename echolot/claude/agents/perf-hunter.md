@@ -303,6 +303,11 @@ three ways:
    than it moved — record another round before concluding, as many runs
    a side as the cell says. Hundreds means another round will not settle
    it: say the move is below what these runs resolve.
+   Both rounds sampled (runner.sampling): under a blind spot that grew,
+   **Inside what moved** lists the functions whose share of its stacks
+   moved. An inclusive method of ours that grew with holds `yes` is the
+   place — read it in the code before any marker; `self` names what ran
+   on top, a library's or the runtime's
    "nothing to compare" means no investigation is open in the project the
    config names, or the rounds ran without `--hunt <n>`, and nothing kept the
    previous round's report. Analyze the
@@ -312,7 +317,9 @@ three ways:
    — and say in your conclusion that no investigation was open
 
 5. otherwise pick a blind spot (usually uninstrumented_cpu; its row on the
-   main thread first, when there is one — that time is the window's own):
+   main thread first, when there is one — that time is the window's own;
+   with both rounds sampled, the one whose **Inside what moved** names a
+   function of ours that holds):
    its evidence names what ran (a recording with runner.sampling) →
      `ours: Store.save 36%`: AGENTTMP_ markers inside that method, in the
      file `code` names. `ours: none` is work a pool ran with its caller off

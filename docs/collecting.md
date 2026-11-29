@@ -1198,7 +1198,9 @@ sampler, 95% sure between 68 and 263 ms. The two kinds of start alternated,
 so the device's heat fell on both alike. A sampled set therefore compares
 only with another sampled at the same rate. The report says on its header
 whether a sampler ran, and `compare` warns when two rounds were not recorded
-alike.
+alike. Two sampled rounds give `compare` more than rows: under a blind spot
+that moved, the functions whose share of its stacks moved
+([Inside what moved](compare.md#inside-what-moved)).
 
 Three choices in the recording are deliberate, and the first two were
 settled on that device:

@@ -509,6 +509,9 @@ class Row(TypedDict, total=False):
     holds: bool | None
     detail: str
     shares: dict[str, str]
+    # The functions inside the row whose share of its stacks moved, with
+    # sampled stacks on both sides (#1065).
+    functions: dict[str, Any]
 
 
 class Comparison(TypedDict, total=False):
@@ -530,6 +533,7 @@ class Comparison(TypedDict, total=False):
     rows: list[Row]
     markers: list[Row]
     names: dict[str, Any] | None
+    stacks: dict[str, Any]
     plain: dict[str, Any]
 
 

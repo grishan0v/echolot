@@ -398,6 +398,12 @@ not name reads as the project's. When repeats are merged, the evidence comes
 from the worst repeat that has stacks: one recording of six can lose every
 stack. A recording without samples gets the row it always got.
 
+Beside `stacks` a row keeps `functions`: each function's share of its stacks,
+self and inclusive, in every run, which `compare` sets against the other
+side's ([Inside what moved](compare.md#inside-what-moved)). So does every
+blind spot under the bar, and the main thread in the whole window, under
+`window.main_thread`.
+
 `io_wait` needs none either, and it is the one that answers a question the
 others cannot even ask. A thread waiting for the disk burns no CPU, holds
 no lock of yours and has no slice around it: there is nothing to profile and

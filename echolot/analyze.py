@@ -213,6 +213,16 @@ def analyze_trace(trace, cfg: Config, tp_binary: str | None = None, *,
         # for a config that lives in memory.
         sampled = bool((environment.get("sampling") or {}).get("started"))
         root = Path(cfg.path).resolve().parent if cfg.path else None
+        # What the main thread ran in the whole window, function by function,
+        # for `compare` to set against the other side's (#1065).
+        if sampled and window.get("main_thread"):
+            try:
+                fx = _main_thread_functions(tp)
+            except Exception as e:  # the window stands without it
+                fx = None
+                print(f"[!] main thread stacks: {e}", file=sys.stderr)
+            if fx is not None:
+                window["main_thread"]["functions"] = fx
 
         _include_modules(tp, [d for d, _, _ in plan])
         # The names each folded name stands for, for the rows' `variants`.
@@ -252,14 +262,14 @@ def analyze_trace(trace, cfg: Config, tp_binary: str | None = None, *,
                     uncounted.append(d.id)
                 else:
                     spans.extend(behind)
-                # What ran behind a row, only for the rows shown: the
-                # samples are the costly part, and a row under the bar is
-                # read for its number.
-                if sampled and d.samples_sql:
-                    try:
-                        _stacks_behind(tp, d, params, rows, package, root)
-                    except Exception as e:  # the rows stand without it
-                        print(f"[!] {d.id} @samples: {e}", file=sys.stderr)
+            # What ran behind a row: the evidence for the rows shown, and each
+            # function's share for those under the bar too, which `compare`
+            # sets a row of the other side against (#1065).
+            if sampled and d.samples_sql and (rows or under):
+                try:
+                    _stacks_behind(tp, d, params, rows, package, root, under or [])
+                except Exception as e:  # the rows stand without it
+                    print(f"[!] {d.id} @samples: {e}", file=sys.stderr)
             # Where each row's longest occurrence is, for the link that opens
             # the trace on it (#132): every row measured, under the bar too,
             # since the merge takes the place from the repeat whose longest
@@ -2679,7 +2689,7 @@ def _spans_behind(tp, d, params: dict,
 
 
 def _stacks_behind(tp, d, params: dict, rows: list[dict], package: str,
-                   root: Path | None) -> None:
+                   root: Path | None, under: list[dict] | None = None) -> None:
     """What ran behind one detector's rows, from its `@samples`.
 
     Every row gets `stacks` — what ran on its samples' stacks and the nearest
@@ -2689,13 +2699,20 @@ def _stacks_behind(tp, d, params: dict, rows: list[dict], package: str,
     row's name, and a name that changed with the samples would not merge
     across repeats. Its rows carry `stacks` alone.
 
+    Every row gets `functions` too, each function's share of its stacks, and
+    so does a row `under` the bar (#1065): `compare` sets a row of one side
+    against the other side's below the bar, and a blind spot that grew past
+    the bar has its functions on both sides only so. Evidence is for the
+    rows shown.
+
     Nothing is written until every row has been read, so a failure leaves the
     rows as the first query returned them. See stacks.py.
     """
     sql = d.render_samples(params)
     if sql is None:
         return
-    _rows_table(tp, rows, d.identity)
+    under = under or []
+    _rows_table(tp, rows + under, d.identity)
     behind: dict[Any, list[int | None]] = {}
     for r in tp.query(sql):
         c = r.get("callsite_id")
@@ -2705,10 +2722,31 @@ def _stacks_behind(tp, d, params: dict, rows: list[dict], package: str,
     ours = stacks_mod.ownership(package, root) if chains else None
     read = [stacks_mod.read(behind.get(row.get("location"), []), chains, ours)
             for row in rows]
+    shares = [stacks_mod.functions(behind.get(row.get("location"), []), chains)
+              for row in rows + under]
+    for row, fx in zip(rows + under, shares, strict=True):
+        # Each function's share of the row's stacks, for `compare` (#1065).
+        if fx is not None:
+            row["functions"] = fx
     for row, (block, words) in zip(rows, read, strict=True):
         row["stacks"] = block
         if "detail" not in d.identity:
             row["detail"] = f"{row['detail']} · {words}" if row.get("detail") else words
+
+
+def _main_thread_functions(tp) -> dict | None:
+    """Each function's share of the main thread's stacks in the window (#1065).
+
+    Every sample of the thread whose tid is the pid, inside the window, in
+    slices and out of them: a row names a blind spot, and the main thread's
+    window is where the rest of its time went. See `stacks.functions`.
+    """
+    found = [r.get("callsite_id") for r in tp.query(
+        "SELECT s.callsite_id FROM _samples_win s JOIN thread t ON t.utid = s.utid "
+        "CROSS JOIN _proc p WHERE t.tid = p.pid")]
+    samples = [None if c is None else int(c) for c in found]
+    chains = stacks_mod.chains(tp, {c for c in samples if c is not None})
+    return stacks_mod.functions(samples, chains)
 
 
 def _longest_behind(tp, d, params: dict, rows: list[dict]) -> None:

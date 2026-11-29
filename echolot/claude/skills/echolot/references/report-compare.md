@@ -141,6 +141,23 @@ for any time at all is not listed. Three runs a side at least, or `too_few`
 says nothing was looked for. `comparison.md` shows ten a side as **Names on
 one side only**; `echolot compare … --names` prints every one.
 
+**`functions`** is what ran inside a row that moved, when both rounds were
+recorded with `runner.sampling`: under a blind spot that grew or shrank
+(`uninstrumented_cpu`), and under `window` for the main thread's whole
+window. `moved` lists each function whose share of the row's stacks moved by
+more than `stacks.floor_pp` (5) points — `kind` `self` (what ran, on top) or
+`inclusive` (anywhere on the stack), `before.pct` and `after.pct` the median
+shares, `delta_pp`, and `shift`/`holds` read from every run's share as a
+row's are. `change` `appeared`/`vanished` is a function no run of the other
+side listed. `comparison.md` prints them as **Inside what moved**, five a
+row: `Store.save` (inclusive) 36% → 71%, +35.7 points · holds: yes. An
+inclusive method of the project's own that grew and holds is where the
+markers would have gone — the round that places them can be skipped. A
+row whose stacks all grew alike says no function's share moved: the whole
+thread got slower. No `functions` at all, and `stacks.reason` says why: the
+sampler ran on one side only (the `sampling` warning), or a side's methods
+still carry R8's names (`stacks-minified`).
+
 **`matched_by`** is `exact` or `family`. Rows are paired by name first and by
 name family second — `arch_disk_io_0` and `arch_disk_io_3` are one pool.
 The family pass only fires when exactly one row on each side is unmatched;
@@ -168,6 +185,7 @@ that pass: `AGENTTMP_fill_v4` is never taken for `AGENTTMP_fill_v6`.
 | `environment-load` | other processes took 40% or more of the CPUs' time in one round's window, 15 points or more above the other. That side ran on a busy device; the warning names the largest load. Record it again with nothing else running. The processes that draw the app are not counted (`platform_pct`), and a report from before they were left out gets no warning against one after |
 | `environment-cores` | 20 points or more of the app's CPU time ran on another kind of core (little, medium, big) on the two sides. The clock can hold while the work moved: it is weighted by where the threads ran. A row can move for this alone; the scheduler moves threads with load and heat, and with work the app moved between threads. Only when both sides carry `environment.cores` |
 | `sampling` | a callstack sampler ran in one round and not the other, or at another rate, or in only some repeats of one. The sampled side is slower for a reason outside the code. A round whose sampler never started counts as plain, and a report from before the field gets no warning |
+| `stacks-minified` | both rounds were sampled, but a side's methods carry the names R8 gave them, so no function is compared: two builds give the same letters to unrelated methods. Point `project.mapping` at each build's mapping.txt and analyze again |
 | `compile` | the two rounds ran the app compiled differently — another `filter`, or the same filter from another profile (`reason`) — or one side's repeats did. Code compiled ahead of time runs faster than code the JIT compiles as the app runs, so a row can move for that reason alone. A side whose traces held no state (the process was already running) is judged by its JIT count instead: three times the other side's methods or more, and 50 or more apart, warns. A report from before the field gets no warning |
 | `instrumentation-removed` | temporary markers that are gone were taken out between the rounds, not work that went away; the slices they sat in got their self time back and are judged on their total |
 | `instrumentation` | markers that appeared, each named once, carry the config's `instrumentation.temp_prefix` — markers added between the rounds, a breakdown of a blind spot, not new work: every one only the after side has, under the floor too, and none of them is in `names`. Needs that key in the config |

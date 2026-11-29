@@ -191,6 +191,67 @@ names a side and counts the rest; `echolot compare … --names` prints every one
 in place of the comparison, and `comparison.json` has them under `names`. A
 report written before the names were kept is compared without the section.
 
+### Inside what moved
+
+A blind spot that grew says which thread, and nothing about what it ran.
+When both sides were recorded with `runner.sampling`
+([Callstack sampling](collecting.md#callstack-sampling)), their stacks say
+it, and `compare` sets them against each other. Under each row that moved
+and has samples on both sides — `uninstrumented_cpu`'s blind spots — and
+under a window that moved, for its main thread, it lists the functions
+whose share of the stacks moved:
+
+```
+## Inside what moved
+
+**`DefaultDispatcher-worker-#` · uninstrumented_cpu** · stacks a run 28 before, 28 after
+
+- `Store.save` (inclusive) 36% → 71%, +35.7 points · holds: yes, +28.6 … +42.9
+- `GzipSink.write` (self and inclusive) 54% → 71%, +17.8 points · holds: yes, +10.8 … +21.4
+- **new** `Store.compact` (self and inclusive) 0% → 7%, +7.1 points · holds: yes, +7.1 … +7.1
+- `ReadBarrier::Mark` (self) 21% → 16%, -5.3 points · holds: no, -7.1 … +0.0
+```
+
+Self is what ran: the first method from the top of a stack, by the rule the
+row's evidence uses ([Analysing](analysing.md#detectors-for-code-nobody-traced)).
+Inclusive is every method anywhere on the stack, once a stack, so a caller
+whose callees grew grows with them; only methods of Kotlin and Java are
+inclusive. Names are whole, after the build's mapping. A function whose self
+and inclusive shares moved alike is one line.
+
+A share rather than a count, because the number of samples a row gets varies
+from run to run with its length and with how the sampler kept up; a share of
+the stacks does not. A row that grew evenly, all through, keeps every share
+and says that no function's share moved. Each function has a share in every
+run, and the two sides' runs are set against each other as a row's are
+([the Holds column](#the-holds-column)): listed when the medians move by
+more than 5 points, holding when the range clears those 5 points, in the
+order of the rows — those that hold first, the largest move first. A
+function no run of one side listed is **new** or **gone**, as a row is. The
+Markdown shows five lines a row; `comparison.json` has all of them.
+
+`analyze` reads the shares for every blind spot it measured, under the bar
+too, since `compare` sets a row against the other side's under its bar: a
+blind spot that grew past the bar has its functions on both sides only so.
+
+What `report.json` keeps is bounded: 25 functions a list a row, those from 1%
+of the stacks up, in a set the 25 with the largest share any run gave them.
+Twenty-five is where self can hide nothing the floor would show: past the
+25th function on top of the stacks none can hold more than 100/26, 3.8%, of
+them, under the 5 points. Each run says the most a function it left out had
+(`under_pct`), and a run that did not list a function counts it at that, so
+a move away from it reads no larger than it was. An inclusive list can be cut
+higher, by a chain of frames that always run together; where 25 falls among
+equal shares, all of them go, so that which frame of a chain stays is never
+the alphabet's choice.
+
+Two cases give no stack comparison. The sampler ran on one side only: the
+`sampling` warning says why the two differ, and there are no stacks to hold
+the other side's against. Or a side's methods still carry the names R8 gave
+them: two builds give the same letters to unrelated methods, so pairing by
+name would pair those, and the `stacks-minified` warning says to point
+`project.mapping` at each build's `mapping.txt`.
+
 ## The Holds column
 
 This is the column that decides whether a row is worth acting on. It gives
@@ -565,6 +626,7 @@ top, the way the Marker Report already states an anchor that never matched.
 | `environment-load` | other processes took 40% or more of the CPUs' time in one round's window, 15 points or more above the other round. That round ran on a busy device. The processes that draw the app and record it — SurfaceFlinger, the composer HAL, system_server, SystemUI, the home screen — are not counted: a launch keeps them busy on a quiet phone. Both reports have to carry the share (`window.crowding.outside`), counted the same way: a report from before they were left out gets no warning against one after |
 | `environment-cores` | 20 points or more of the app's CPU time ran on another kind of core — little, medium or big — on the two sides, counted as half the sum of each kind's change. The clock is weighted by where the threads ran, and a fast core at a low clock reads like a slow one at its own, so the clock can hold while the work moved. The scheduler moves threads with the device's load and heat and with what the app asks of it. Only when both sides say which cores were which (`environment.cores`) |
 | `sampling` | a callstack sampler ran during one round and not the other, or at another rate, or in only some repeats of one — see below |
+| `stacks-minified` | both rounds were sampled, but a side's methods carry the names R8 gave them, so the stacks are not set against each other function by function — see [Inside what moved](#inside-what-moved) |
 | `compose_names` | one round was recorded with composable names and the other not, or only some of its repeats were. The names come with the app's Perfetto SDK loaded at its start, which cost a cold start 67 ms on the device it was measured on |
 | `compile` | the app was compiled differently in the two rounds, or in the repeats of one, or — where the traces could not say how — the JIT compiled several times more methods on one side — see below |
 | `recording` | the two sides were not recorded the same way: another runner or reset policy, a force-stop that found the app running on one side and already stopped on the other, the phone charging on one side and on battery on the other or in battery saver on one side only, another trace config — data sources, atrace categories and ftrace events, each named on the side that had it — or a device set otherwise: other animation scales, or "Don't keep activities" on one side only. The detectors that read what one side recorded and the other did not are named — see [How the two were recorded](#how-the-two-were-recorded) |
@@ -1319,10 +1381,12 @@ says so.
 [The page in the browser](ui.md#the-other-pages)).
 
 What the page does not draw: a timeline of the window, and a flamegraph of the
-difference. A comparison holds rows, each a name and a time before and after;
-it does not hold when a row began, nor what was inside it. A timeline needs
-each row's start within the window, per launch, in the report; a flamegraph
-needs the slices under a row, or the sampled stacks, kept for both sides.
+difference. A comparison holds rows, each a name and a time before and after,
+and, with sampled stacks on both sides, the functions inside a row whose
+share moved ([Inside what moved](#inside-what-moved)), which the Markdown
+lists; it does not hold when a row began. A timeline needs each row's start
+within the window, per launch, in the report; a flamegraph needs every
+frame of every stack, where the report keeps the 25 largest shares a list.
 
 ## The comparison JSON
 
@@ -1388,6 +1452,19 @@ window. `untested` names a side of more than one run whose report keeps no
 per-run values: its move is the medians' alone. `startup` is null unless
 both sides have one; its `reasons` are sorted by how far they moved, and a
 reason on one side only is `appeared` or `vanished`.
+
+`stacks` says whether the sampled stacks were set against each other
+([Inside what moved](#inside-what-moved)): `compared`, and where not, the
+`reason`; `floor_pp`, the points a share has to move by; `listed_pct` and
+`top`, what a list keeps. Under a row that moved, and under `window` for its
+main thread, `functions` holds `runs` and `stacks`, each side's runs with
+stacks and the stacks in each, and `moved`: a function a line, with `frame`
+(the name whole; `frame_after` beside it where the pair was matched by
+family), `kind` (`self` or `inclusive`), `change`, `matched_by`, `before` and
+`after` (`pct`, the median share; `values`, every run's, a run that did not
+list it at the most it had there; `listed`, in how many runs it was listed),
+`delta_pp`, `shift` (`pp`, `low_pp`, `high_pp`, `floor_pp`) and `holds`.
+`summary.functions_held` counts the functions that hold.
 
 `summary.not_compared` lists the detectors one side or both could not run,
 with each side's reason, `null` for a side that could. Their rows are not in
