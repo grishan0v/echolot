@@ -1473,6 +1473,81 @@ def _(report):
     assert "until `loadSettings`" in window_view(once), window_view(once)
 
 
+LOST_CONFIG = {**FIXTURE_CONFIG, "scenario": {"name": "lost"}}
+
+
+@functools.cache
+def _lost_report() -> dict:
+    """`fixture.lost_ends` analysed, once for the checks below."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "lost.perfetto-trace"
+        path.write_bytes(fixture.lost_ends())
+        return _analyze(path, Config(LOST_CONFIG))
+
+
+@check("thread states: one left open though the thread's next state follows it ends where "
+       "that one begins, and is no wait to the end of the window (#1040)")
+def _(report):
+    """A pool thread woken at 150 whose switch onto a CPU the trace lost, and
+    which went to sleep at 152 (`fixture.lost_ends`). Read as open to the
+    window's end, it waited 258 ms for a CPU and was `runnable_starvation`'s
+    row; a pool thread of Kiwix read so was 39 s of it, the top row. It
+    waited 2 ms, under the bar, and the window says one state's end was
+    lost."""
+    got = _lost_report()
+    starved = [r["location"] for r in rows(got, "runnable_starvation")]
+    assert "Prefetcher" not in starved, rows(got, "runnable_starvation")
+    assert got["window"]["lost_ends"]["states"] == 1, got["window"].get("lost_ends")
+
+
+@check("slices: a frame whose end the trace lost ends where the next frame begins inside it, "
+       "and the frames after it are messages of their own (#1043)")
+def _(report):
+    """The sixth of twenty 4 ms frames lost its end, and the fourteen after
+    it nested in it to the end of the window (`fixture.lost_ends`). Read so,
+    it was a frame of 228 ms, 57 times the median and `main_thread_outlier`'s
+    row, and `main_thread_block`'s first; on Kiwix with composable names on,
+    13 s. It ends where the next frame begins, at 16 ms: a bound, so no
+    outlier is claimed of it, and the frames after it are on the main thread
+    as messages again, its sleeps between them idle at the queue."""
+    got = _lost_report()
+    assert not rows(got, "main_thread_outlier"), rows(got, "main_thread_outlier")
+    block = {r["location"]: r for r in rows(got, "main_thread_block")}
+    frame = block["Choreographer#doFrame #"]
+    assert (frame["count"], frame["max_ms"], frame["self_ms"]) == (20, 16.0, 32.0), frame
+    assert got["window"]["lost_ends"] == {
+        "slices": 1, "names": ["Choreographer#doFrame #"], "states": 1}, got["window"]["lost_ends"]
+    # Twelve of the 228 ms asleep between frames are inside the one cut at
+    # the next frame; the rest is idle.
+    assert got["window"]["idle"]["ms"] == 216.0, got["window"]["idle"]
+
+
+@check("report: a line says what the trace lost the end of and how it is read (#1040, #1043)")
+def _(report):
+    """The scene's report.md, and a set of three where one recording lost
+    the frame's end: the line says how many, in how many recordings, and
+    the window view says it short."""
+    import copy
+    from . import report as report_mod
+    from .render import window_view
+    got = _lost_report()
+    lines = [x for x in report_mod.to_markdown(got).splitlines() if "lost the end" in x]
+    assert lines == [
+        "> The trace lost the end of 1 slice (`Choreographer#doFrame #`) and 1 thread state "
+        "of the app inside the window: each is read as ending where its thread's own record "
+        "shows it ended — a slice where the next one of its name began inside it; a state "
+        "where its thread's next state began — rather than as running to the end of the "
+        "window."], lines
+    clean = copy.deepcopy(got)
+    del clean["window"]["lost_ends"]
+    merged = report_mod.aggregate([clean, got, copy.deepcopy(clean)])
+    assert merged["window"]["lost_ends"]["runs"] == "1/3", merged["window"]["lost_ends"]
+    said = [x for x in report_mod.to_markdown(merged).splitlines() if "lost the end" in x]
+    assert len(said) == 1 and ", in 1 of 3 recordings:" in said[0], said
+    assert ("Ends the trace lost: 1 slice (`Choreographer#doFrame #`) and 1 thread state"
+            in window_view(merged)), window_view(merged)
+
+
 # A start where the other side of each wait is in every state a thread can
 # be in (#417, #418), as `(name, from ms, to ms, children)` per thread and
 # `(cpu, ms, tid in, tid out, the state it left in)` for the scheduler.

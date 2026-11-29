@@ -1435,9 +1435,53 @@ def _window_warning_lines(w: dict[str, Any]) -> list[str]:
             f"below is the tail of it rather than the whole. Move "
             f"`scenario.start` earlier to see the cause."
         )
+    out.extend(_lost_end_lines(w))
     out.extend(_activities_lines(w))
     out.extend(_boot_lines(w))
     return out
+
+
+def lost_end_said(lost: dict[str, Any]) -> str:
+    """What the traces lost the end of, as `window.lost_ends` has it: `1 slice
+    (`Choreographer#doFrame #`) and 1 thread state`."""
+    parts = []
+    n = lost.get("slices") or 0
+    if n:
+        names = ", ".join(f"`{x}`" for x in lost.get("names") or [])
+        parts.append(f"{n} slice{'' if n == 1 else 's'}" + (f" ({names})" if names else ""))
+    m = lost.get("states") or 0
+    if m:
+        parts.append(f"{m} thread state{'' if m == 1 else 's'}")
+    return " and ".join(parts)
+
+
+def _lost_end_lines(w: dict[str, Any]) -> list[str]:
+    """One line when the trace lost the end of a slice or a thread state
+    inside the window (#1040, #1043).
+
+    Each is read where its thread's next record shows it ended, rather than
+    to the end of the window, and that is a reading the reader should know
+    was made: a frame that never closed read as one of 13 s, and as a bound
+    it is at most the time to the next frame.
+    """
+    lost = w.get("lost_ends")
+    said = lost_end_said(lost) if isinstance(lost, dict) else ""
+    if not said:
+        return []
+    how = []
+    if lost.get("slices"):
+        how.append("a slice where the next one of its name began inside it")
+    if lost.get("states"):
+        how.append("a state where its thread's next state began")
+    k_n = str(lost.get("runs") or "").split("/")
+    where = ""
+    if len(k_n) == 2 and k_n[1] != "1":
+        short = short_runs(lost.get("runs"))
+        where = (f", in {short[0]} of {short[1]} recordings" if short
+                 else f", in each of the {k_n[1]} recordings")
+    return [f"> The trace lost the end of {said} of the app inside the window{where}: "
+            f"each is read as ending where its thread's own record shows it ended — "
+            f"{'; '.join(how)} — rather than as running to the end of the window."]
 
 
 # --- views: what `echolot report` prints ---------------------------------------
@@ -1875,6 +1919,10 @@ def window_view(report: dict[str, Any]) -> str:
         out.append(f"⚠️ opened with the main thread already blocked: `{inside['state']}` "
                    f"for {inside['total_ms']} ms, {inside['before_ms']} ms of it before the "
                    + ("launch" if launch_mod.is_launch(w) else "anchor"))
+    lost = w.get("lost_ends")
+    if isinstance(lost, dict) and lost_end_said(lost):
+        out.append(f"Ends the trace lost: {lost_end_said(lost)}, each read where its "
+                   f"thread's next record began")
     return "\n".join(out)
 
 

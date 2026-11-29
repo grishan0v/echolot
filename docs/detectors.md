@@ -234,6 +234,44 @@ The rest of the pipeline reads an open interval the same way:
   window, and stops each child of an open slice there, so self times still add
   up to no more than the window.
 
+### Open is not the same as last
+
+`dur = -1` says only that trace_processor never saw the end. Either the thread
+was still in it when the recording stopped, or the event that ended it was
+lost, and read as the first, the second makes the longest thing in the report
+out of nothing. On a scroll of Kiwix on an SM-F711B a pool thread was woken,
+its switch onto a CPU went with the chunks the recording discarded, and it
+went to sleep 1.4 ms later: read to the end of the window, it was 39 s
+runnable and the top row of `runnable_starvation` (#1040). With composable
+names on, one `Choreographer#doFrame` in every recording lost its end among
+the Perfetto SDK's slices, every later frame nested inside it, and the report
+read a frame of 13 s, first in `main_thread_block` and `main_thread_outlier`
+(#1043).
+
+One rule tells the two apart, by the thread's own record: an open interval
+runs to the end of the window only when nothing its thread recorded after it
+shows it had ended. `analyze` writes what does down before `context.sql` runs
+(`_lost_ends`):
+
+- **a state** is followed by the thread's next state, which ends it where it
+  begins (`_state_end`). States never nest, so that end is exact.
+- **a slice** has a later slice of its own name family (`names.runtime_name`)
+  nested inside it: the next frame cannot begin inside the one before. It ends
+  where that one begins (`_lost_end`), and everything the thread recorded
+  after it is one level less deep in `_slice`, so the frames after a lost one
+  are messages of their own again for `anr_risk`, `uninstrumented_cpu` and the
+  main thread's idle; `_child_sum` gives what began after its end to its
+  parent. That end is a bound, not a measurement — the frame ended there at
+  the latest — so `main_thread_outlier` leaves the slice out.
+
+The window says what it read so: `window.lost_ends`, and a line under the
+report's header. A slice that calls itself and was still in its outer call
+when the recording stopped reads as a lost end and ends where it called
+itself, which costs one slice read short rather than every later one read
+long. A lost end the trace closed with its parent's end — a frame inside an
+open anchor — is not caught: the anchor stays open, and the frame reads as
+long as the anchor's tail.
+
 ### A stretch is a third shape, and the window is not always right
 
 `anr_risk` asks neither "how much went into this name" nor "was this one

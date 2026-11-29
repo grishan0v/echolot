@@ -40,6 +40,20 @@ idle at the message queue looks identical in the state alone — on one real
 scenario it sat there for 1615 ms waiting for a finger — and that is the app
 working, not a stall.
 
+**`window.lost_ends`** — the trace lost the end of a slice or a thread state
+of the app inside the window: trace_processor left it open (`dur = -1`)
+though its thread went on. `states` is how many states a later state of the
+same thread followed; each ends where that one begins, which is exact.
+`slices` is how many slices had a later slice of their own name family
+nested inside them, `names` those families: each ends where that one began,
+a bound rather than a measurement, and is left out of `main_thread_outlier`.
+Merged, the most any repeat lost, and `runs`. Read as running to the end of
+the window, one such state was a 39 s row of `runnable_starvation` and one
+such frame a 13 s `Choreographer#doFrame`; read this way they are what the
+thread did. A frame lost in every recording of a set recorded with
+composable names is the Perfetto SDK's slices interleaved with atrace's, not
+the app.
+
 **`window.defined_by`** — only for a scenario with `window: launch`: what
 closed the window. `launch` is the launch's end, the first frame.
 `launch+reportFullyDrawn` is the end of the app's `reportFullyDrawn()` call,

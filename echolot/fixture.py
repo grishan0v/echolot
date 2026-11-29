@@ -1814,6 +1814,59 @@ def idle_looper() -> bytes:
     return builder.serialize()
 
 
+# --- ends the trace lost ---------------------------------------------------------
+#
+# `lost_ends()` only, a scene of its own (#1040, #1043): what trace_processor
+# leaves open though the thread went on. The main thread draws twenty frames,
+# one every 16 ms from 100, each 4 ms on a CPU with a 3 ms `traversal`
+# inside. The end of the sixth, at 180, is lost — what the Perfetto SDK's
+# slices interleaved with atrace's did to one frame in every recording of a
+# scroll of Kiwix — so every later frame nests in it, to the end of the
+# recording. A pool thread is woken at 150, and the switch that put it on a
+# CPU is lost: the next the trace has of it is its going to sleep at 152, and
+# trace_processor leaves its wait for a CPU open. It runs a millisecond at
+# 300 and sleeps again.
+#
+# Read as running to the end of the window, 408, the sixth frame is one of
+# 228 ms with fourteen frames inside it, and the pool thread waited 256 ms
+# for a CPU. Read where each thread's record shows it ended, the frame ends
+# where the next one begins, at 196, and the wait at 152: 2 ms.
+LOST_POOL = 4801
+LOST_THREADS = {TID_MAIN: APP_NAME[-15:], LOST_POOL: "Prefetcher"}
+LOST_FRAMES = 20
+LOST_FRAME = 5            # the one whose end is lost: the sixth
+LOST_EVERY_MS = 16
+LOST_WOKEN_MS = 150
+LOST_ASLEEP_MS = 152
+
+
+def lost_ends() -> bytes:
+    """The scene above: `com.example.app` with no anchors, its window from
+    the first frame at 100 to the end of the last at 408."""
+    builder = TraceProtoBuilder()
+    process_tree(builder, [(APP_PID, APP_NAME, LOST_THREADS)])
+    seq = iter(range(10**6))
+    main, pool = LOST_THREADS[TID_MAIN], LOST_THREADS[LOST_POOL]
+    by_cpu: dict[int, list] = {0: [], 1: []}
+    for i in range(LOST_FRAMES):
+        at = 100 + LOST_EVERY_MS * i
+        by_cpu[0] += [(ms(at), next(seq), "sched", "swapper/0", 0, R, main, TID_MAIN),
+                      (ms(at + 4), next(seq), "sched", main, TID_MAIN, S, "swapper/0", 0)]
+        lines = [(at, f"B|{APP_PID}|Choreographer#doFrame {1000 + i}\n"),
+                 (at + 0.5, f"B|{APP_PID}|traversal\n"), (at + 3.5, f"E|{APP_PID}\n")]
+        if i != LOST_FRAME:
+            lines.append((at + 4, f"E|{APP_PID}\n"))
+        by_cpu[0] += [(ms(t), next(seq), "print", TID_MAIN, buf) for t, buf in lines]
+    by_cpu[1] += [
+        (ms(LOST_WOKEN_MS), next(seq), "waking", 0, LOST_POOL, pool, 1),
+        (ms(LOST_ASLEEP_MS), next(seq), "sched", pool, LOST_POOL, S, "swapper/1", 0),
+        (ms(300), next(seq), "sched", "swapper/1", 0, R, pool, LOST_POOL),
+        (ms(301), next(seq), "sched", pool, LOST_POOL, S, "swapper/1", 0),
+    ]
+    ftrace(builder, by_cpu)
+    return builder.serialize()
+
+
 # --- a pool under one name -------------------------------------------------------
 #
 # `pool()` only, a scene of its own (#511). The kernel keeps fifteen characters

@@ -60,6 +60,11 @@
 -- one scope. An outlier on a background thread is a different question, and
 -- uninstrumented_cpu and runnable_starvation already answer it structurally.
 
+-- A slice whose end the trace lost (`_lost_end`, see context.sql) is left
+-- out, of the median and of the candidates: its length is where the next
+-- one of its name began inside it, a bound rather than a measurement, and
+-- a row here says that one occurrence took that long (#1043).
+--
 -- The occurrences this detector counts, past `factor` times the median for
 -- their name and past the floor, are written down once as its own table:
 -- both the rows below and the time they stand for (`@intervals`) are read
@@ -77,7 +82,8 @@ WITH ranked AS (
           FROM _slice_win s
           LEFT JOIN _name_family f ON f.name = s.name
           WHERE s.is_main_thread = 1
-            AND s.dur > 0)
+            AND s.dur > 0
+            AND s.slice_id NOT IN (SELECT slice_id FROM _lost_end))
 ),
 baseline AS (
     -- The lower of the two middles on an even count, rather than their mean:
