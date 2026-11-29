@@ -20,6 +20,7 @@ from statistics import median
 from typing import Any
 
 from . import files
+from . import critical as critical_mod
 from . import launch as launch_mod
 from . import names as names_mod
 from . import needs as needs_mod
@@ -1014,6 +1015,7 @@ def _merge_runs(reports: list[dict[str, Any]]) -> dict[str, Any]:
         merged["window"]["values"] = windows
         merged["window"]["main_thread"] = _merge_budget(reports)
         merged["window"]["idle"] = _merge_idle(reports)
+        merged["window"]["critical_path"] = critical_mod.merge(reports)
         merged["window"]["crowding"] = _merge_crowding(reports)
         merged["window"]["frames"] = _merge_frames(reports)
         merged["window"]["drawn"] = _merge_drawn(reports)

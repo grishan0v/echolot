@@ -73,6 +73,32 @@ system and to a race the delay had kept apart. So:
 - in your answer such a place carries `(from the code, not measured)` until
   both are measured, in `Mechanism` and in `Suggestion` alike.
 
+**Read what the end waited for before you pick what to cut.** The line under
+the budget, `Critical path to the window's end, from <the root>: **N of M
+ms**, … — the main thread … · system_server … · …`, is the window's end walked
+back through who woke whom: each thread or process with the time the end
+spent waiting on it. Work that is not on it does not bring the end closer,
+however large its row: on a map app's cold start an init moved 55–60 ms
+earlier on the main thread and the map came no earlier, because the end was
+waiting on system_server and on another init. So:
+
+- a cause you name sits on the path. A row about a thread the path does not
+  cross, or crosses for a few milliseconds, ranks below one it crosses for
+  tens, whatever the row's own total;
+- a `Waited on: **X ms** on <thread>, in <slice> — <states> — while the main
+  thread was in <slice>` line is a wait of the root, and the thread's states
+  say whose cost it is: on a CPU, that thread's work; waiting for a CPU or
+  blocked in the kernel, what held that thread up (`runnable_starvation`,
+  `io_wait`, `monitor_contention` for it);
+- a large share in other processes (`… ms of it in other processes`) is time
+  the app's code cannot cut by itself: name it, and look at what the app asked
+  them for (`binder_txn`) before its own code;
+- `asleep, woken by no thread` on the root is the end waiting on a timer or an
+  interrupt: a delay, measured, which the rule above is about;
+- no such line (the whole trace, an end anchor that matched nothing, a
+  recording without `sched_waking`) is no path, not a path with nothing on
+  it. Say `(gap)` for what the end waited for rather than guessing it.
+
 **Do not nudge thresholds until something fires.** An empty report is an
 answer. Thresholds are changed by `echolot calibrate` from healthy runs, not by
 you to taste. The one exception: when the report says the thresholds were
