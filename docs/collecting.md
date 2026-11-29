@@ -1064,6 +1064,28 @@ count it as another way of recording: a set recorded before `collect` asked
 for it compares with one recorded after. A tracing service that has no such
 source records the rest.
 
+**`aidl`** — the atrace category that names a binder call's method. The
+server writes `AIDL::java::IPackageManager::getPackageInfo::server` inside
+its reply, and `binder_txn`'s `detail` puts the method beside the process
+that answered: `system_server IPackageManager.getPackageInfo 89%` where it
+said `system_server 85%` and left the method to guess. It writes a slice
+around every AIDL call in every process, so its volume follows the device's
+traffic. On an SM-F711B with a large app, a 12 s cold start held 2,200–2,400
+of them, a hundred in the app, and took 5.3–5.6% of the 128 MB buffer
+against 5.0–5.1% without; a 40 s list scroll held about 9,400 and took
+80.7% against 80.1%. The method came with 350 of the app's 443 synchronous
+calls on the cold start, and with all 75 on the scroll.
+
+It is not silent the way `linux.system_info` is. A native client in the app
+writes a slice of its own around its call, inside the scenario, and that
+slice takes the self time of the one the call sits in: on that scroll 163 of
+the 209 ms of `Choreographer#scheduleVsyncLocked`'s self time on the main
+thread went to `AIDL::cpp::IDisplayEventConnection::requestNextVsync::cppClient`,
+a `main_thread_block` row of its own. So `compare` says a set recorded
+without the category was recorded differently, and names `binder_txn` and
+`main_thread_block`. A project's own `runner.atrace_categories` replaces the
+default list, and records `aidl` only if it names it.
+
 **The platform state** — `power/cpu_frequency`, `thermal/thermal_temperature`,
 `thermal/cdev_update`, `sched/sched_blocked_reason`, and `linux.sys_stats`
 polling memory once a second:

@@ -239,6 +239,21 @@ FEEDS: dict[tuple[str, str], str] = {
     ("atrace_categories", "binder_driver"): "atrace:binder_driver",
 }
 
+# What a detector reads of a recording beyond its `@needs`: a source it does
+# without, and says otherwise with. A difference in one names the detector
+# too. `aidl` writes a slice around every AIDL call, inside the scenario and
+# in the app's threads as well as the server's (#1024). The server's names
+# the method, and `binder_txn`'s `detail` puts it beside the process and
+# splits the process's share by it. A native client in the app writes one
+# around its call, which takes the self time of the slice the call sits in:
+# on a phone's list scroll, `Choreographer#scheduleVsyncLocked` had 209 ms of
+# self time on the main thread without the category, and with it 163 ms of
+# that went to a `main_thread_block` row of its own,
+# `AIDL::cpp::IDisplayEventConnection::requestNextVsync::cppClient`.
+READ_BY: dict[tuple[str, str], tuple[str, ...]] = {
+    ("atrace_categories", "aidl"): ("binder_txn", "main_thread_block"),
+}
+
 # What a recording may hold or not with nothing a detector reads, and no
 # duration, moving for it, so that `compare` does not count it as a way of
 # recording (#1022). `linux.system_info` is one packet the tracing service
@@ -502,9 +517,10 @@ def _affected(key: str, before: Any, after: Any,
     """The detectors that read something one side recorded and the other did not."""
     if not isinstance(before, list) or not isinstance(after, list):
         return []
-    sources = {FEEDS[(key, item)] for item in set(before) ^ set(after)
-               if (key, item) in FEEDS}
-    return sorted(d for d, wants in needs.items() if sources & set(wants))
+    changed = set(before) ^ set(after)
+    sources = {FEEDS[(key, item)] for item in changed if (key, item) in FEEDS}
+    named = {d for item in changed for d in READ_BY.get((key, item), ()) if d in needs}
+    return sorted({d for d, wants in needs.items() if sources & set(wants)} | named)
 
 
 def shipped_needs() -> dict[str, tuple[str, ...]]:

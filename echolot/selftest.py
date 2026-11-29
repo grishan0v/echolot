@@ -4919,6 +4919,26 @@ def _(report):
     assert "recording-mixed" not in {w["id"] for w in cmp["warnings"]}, cmp["warnings"]
 
 
+@check("collect records the aidl category, and a side without it is another way of "
+       "recording that names binder_txn")
+def _(report):
+    """`aidl` writes a slice around every AIDL call, in the app's own threads
+    too, inside the scenario: on a phone's cold start about a hundred in the
+    app and two thousand around it, against the one packet of
+    `linux.system_info` before it (#1024). So, unlike that packet, a side
+    recorded without it is said, and the detector whose `detail` it names
+    the method in is named."""
+    from . import compare as compare_mod
+    from . import runner
+    assert "aidl" in runner.DEFAULT_CATEGORIES, runner.DEFAULT_CATEGORIES
+    assert set(fixture.RECORDED_CATEGORIES) == set(runner.DEFAULT_CATEGORIES)
+    old = _recorded(categories=_categories_without("aidl"))
+    cmp = compare_mod.build(old, report, before_path="a.json", after_path="b.json")
+    text = {w["id"]: w["text"] for w in cmp["warnings"]}.get("recording", "")
+    assert "atrace categories, only after `aidl`" in text, cmp["warnings"]
+    assert "`binder_txn`, `main_thread_block` read what one side recorded" in text, text
+
+
 def _set_to(scale: float | None, dont_keep: bool | None, runner: str = "launch") -> dict:
     """The fixture's block as four repeats of a round on a device whose
     animation scales are all `scale` and "Don't keep activities" `dont_keep`;

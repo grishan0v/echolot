@@ -441,7 +441,7 @@ modules already read held on the same recordings: the main thread's
 41, `gc_pressure`'s rows equalled `android_garbage_collection_events` in 21
 of 21, and no cold start had a collection inside its window. `aidl_name` was
 empty for all 8362 synchronous calls: it needs the `aidl` atrace category,
-which `collect` does not record (#1024).
+which `collect` did not record (#1024) and records now.
 
 ### Sums and single occurrences are different detectors
 

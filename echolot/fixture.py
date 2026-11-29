@@ -2335,7 +2335,7 @@ def content_after(*, settled: bool = False, touched: bool = False, cut: bool = F
 
 # What `collect` records by default, `DEFAULT_CATEGORIES` in runner.py.
 RECORDED_CATEGORIES = ("am", "wm", "gfx", "view", "dalvik", "binder_driver",
-                       "res", "database")
+                       "res", "database", "aidl")
 SCHED_EVENTS = ("sched/sched_switch", "sched/sched_waking",
                 "sched/sched_process_exit", "sched/sched_process_free",
                 "task/task_newtask", "task/task_rename")

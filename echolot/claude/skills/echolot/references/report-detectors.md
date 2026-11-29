@@ -338,14 +338,16 @@ two seconds.
 ones. On a live startup there were 76 transactions of about 1 ms — 66 ms
 together, 8.5% of the cold start, and not one of them stood out alone.
 Its `detail` says where the calls went, by share of the row's time: `main
-thread · to system_server 94%, surfaceflinger 2%`. A process alone means the
-recording had no `aidl` category; with it, the process's two longest
+thread · to system_server 94%, surfaceflinger 2%`. With the `aidl` category,
+which `collect` records, the process's two longest
 methods follow it in parentheses, each with its own share of the row's time
 (`system_server 88% (IWindowSession.relayout 9%,
 IActivityManager.attachApplication 8%, 50 more)`), or the one method it was
 asked for straight after it (`system_server IPackageManager.getPackageInfo
 89%`). The process's share is what to weigh; a method's share says which
-call to look at first.
+call to look at first. A process alone is a recording without the category —
+one from before `collect` asked for it — or a server that writes no AIDL
+slice.
 
 Who answered does not say what the answering thread did with the time, and
 `detail` ends with that, by share of the row's time: `· answered: running

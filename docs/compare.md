@@ -676,7 +676,12 @@ writes it at the head of the trace, before the scenario starts, and it moves
 no time, so a set recorded before `collect` asked for it and one recorded
 after are recorded alike here, in a side's own repeats too. What it adds is
 `environment.cores`, and a side without it has none to set against the
-other's.
+other's. The `aidl` atrace category, which `collect` records since the same
+release, does count: it writes slices inside the scenario, in the app's
+threads too, and a native client's slice takes the self time of the slice
+its call sits in. The warning names `binder_txn`, whose `detail` names the
+method with it, and `main_thread_block`, where such a slice can make a row of
+its own (see [collecting](collecting.md)).
 
 The stop is there because of a pair that differed in nothing else anyone
 could see. The same APK on an SM-A515F, recorded on two days with the same
