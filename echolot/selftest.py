@@ -4016,6 +4016,133 @@ def _(report):
     assert "perfettoSdkTracing.enable=false" in body, f"no hint: {text}"
 
 
+def _failed_gradle_round(tmp: Path) -> tuple[Exception, Path]:
+    """A gradle round run through a stand-in for the wrapper that leaves what
+    the connected test task left when one test of three failed
+    (fixture.connected_round), prints its console and exits 1. Returns the
+    error `collect` raised and the directory of the set, which held a set
+    before the round."""
+    from . import runner
+    staged, app = tmp / "staged", tmp / "app"
+    fixture.connected_round(staged)
+    app.mkdir()
+    (tmp / "out.txt").write_text(fixture.GRADLE_TEST_FAILED_OUT, encoding="utf-8")
+    (tmp / "err.txt").write_text(fixture.GRADLE_TEST_FAILED_ERR, encoding="utf-8")
+    script = app / "fake-gradlew"
+    # Copied while the task runs, so that it is newer than the round's start,
+    # as what the task wrote is.
+    script.write_text(f"#!/bin/sh\ncp -R {shlex.quote(str(staged / 'benchmark'))} .\n"
+                      f"cat {shlex.quote(str(tmp / 'out.txt'))}\n"
+                      f"cat {shlex.quote(str(tmp / 'err.txt'))} >&2\nexit 1\n",
+                      encoding="utf-8")
+    script.chmod(0o755)
+    out = tmp / "traces"
+    out.mkdir()
+    (out / "run_iter000.perfetto-trace").write_bytes(b"the set before")
+    saved, serial = runner._run, os.environ.pop("ANDROID_SERIAL", None)
+    # No device adb can name: the round asks the phone nothing.
+    runner._run = lambda args, stdin=None, timeout=120: "List of devices attached\n\n"
+    try:
+        runner.collect("com.example.app", out, 1, name="run", log=lambda m: None,
+                       section={"mode": "gradle", "gradle": "./fake-gradlew",
+                                "gradle_task": ":benchmark:connectedBenchmarkAndroidTest",
+                                "project_root": str(app)})
+    except runner.RunnerError as e:
+        return e, out
+    finally:
+        runner._run = saved
+        if serial is not None:
+            os.environ["ANDROID_SERIAL"] = serial
+    raise AssertionError("a round whose task exits 1 must be a RunnerError")
+
+
+@check("collect: a gradle round whose test failed names that test and what it "
+       "threw, not the first task gradle ran")
+def _(report):
+    """The console of a connected test task that failed named the task and
+    none of its tests, and its first line was a skipped task whose name
+    holds `Errors`: that line became the cause in `collect`'s error, in
+    `status` and in the run log, while the test that failed and what it threw
+    were in the result file the task wrote. The file is read now."""
+    with tempfile.TemporaryDirectory() as tmp:
+        error, _ = _failed_gradle_round(Path(tmp))
+    text, gist = str(error), error.gist
+    assert gist.startswith("StartupBenchmark.startupWarm failed: "
+                           "java.lang.IllegalStateException: Observed no renderthread"), gist
+    assert "checkKotlinGradlePluginConfigurationErrors" not in text, text
+    assert "reportReleaseComposeMappingErrors" not in text, text
+    assert "1 of 3 failed" in text and f"TEST-{fixture.CONNECTED_DEVICE}.xml" in text, text
+    assert "passed: StartupBenchmark.startupHot, StartupBenchmark.startupCold" in text, text
+
+
+@check("collect: a gradle round that failed keeps the traces its tests wrote beside "
+       "the set, by the test that wrote them, and the set before where it was")
+def _(report):
+    """The task's own output directory, where the traces of the tests that
+    passed were left, is emptied by its next run; nothing said they were
+    there. They are copied into a folder that says the round failed, under
+    the names the benchmark gave them, and listed by test."""
+    from . import recording
+    with tempfile.TemporaryDirectory() as tmp:
+        error, out = _failed_gradle_round(Path(tmp))
+        text = str(error)
+        assert [p.name for p in out.glob("*.perfetto-trace")] == ["run_iter000.perfetto-trace"], \
+            list(out.iterdir())
+        folders = [d for d in out.iterdir() if d.is_dir()]
+        assert len(folders) == 1 and folders[0].name.startswith("run-failed-"), folders
+        kept = sorted(p.name for p in folders[0].glob("*.perfetto-trace"))
+        assert len(kept) == 6 and kept[0].startswith("StartupBenchmark_startupCold_iter000_"), kept
+        assert all(recording.kept(p, "scenario") == "run"
+                   for p in folders[0].glob("*.perfetto-trace")), "each keeps its account"
+        assert f"the 6 traces the round wrote are kept beside the set, in {folders[0]}/" in text, text
+    assert "StartupBenchmark_startupWarm: 2, its test failed" in text, text
+    assert "StartupBenchmark_startupCold: 2, its test passed" in text, text
+
+
+@check("collect: composable names in a set that stops nothing are switched on in the "
+       "running app, and the app is not stopped for them")
+def _(report):
+    """`reset_policy: none` leaves the app on the screen the scenario scrolls,
+    and the names force-stopped it to switch the SDK on for a cold start: the
+    scroll ran on whatever screen the app opened on. A running app is
+    switched on where it runs now; one that was not running is switched on
+    for its next start and left stopped, as it was found."""
+    from . import composenames
+
+    def device(running: bool):
+        asked: list[str] = []
+
+        def run(args, stdin=None, timeout=120):
+            text = " ".join(args[4:]) if list(args[3:4]) == ["shell"] else " ".join(args)
+            asked.append(text)
+            if text.startswith("pidof"):
+                return "4100\n" if running else ""
+            if text.startswith("am broadcast"):
+                return 'Broadcast completed: result=1, data="{\\"exitCode\\":1}"\n'
+            return ""
+        return asked, run
+
+    for running in (True, False):
+        asked, run = device(running)
+        with composenames.Names("com.example.app", "emulator-5554", run=run,
+                                log=lambda m: None, stays=True):
+            pass
+        on = next(q for q in asked if q.startswith("am broadcast"))
+        stopped = any("force-stop" in q for q in asked)
+        if running:
+            assert f"-a {composenames.ENABLE_NOW} " in on and "persistent" not in on, asked
+            assert not stopped, asked
+            assert not any(composenames.DISABLE in q for q in asked), asked
+        else:
+            assert f"-a {composenames.ENABLE} " in on and "persistent true" in on, asked
+            assert stopped and composenames.DISABLE in asked[-1], asked
+    asked, run = device(True)
+    with composenames.Names("com.example.app", "emulator-5554", run=run, log=lambda m: None):
+        pass
+    assert not any(q.startswith("pidof") for q in asked) and any("force-stop" in q for q in asked), \
+        f"a set that stops the app before each repeat is switched on for its cold starts: {asked}"
+
+
 @check("collect: the run log keeps the sentence a failure printed")
 def _(report):
     """`exit: 2` and nothing else is a line nobody can read a cause off."""
@@ -4922,6 +5049,88 @@ def _(report):
     assert [r["holds"] for r in cmp["rows"]] == [None, None], cmp["rows"]
     assert "does not say which echolot" in {w["id"]: w["text"] for w in cmp["warnings"]}.get(
         "version", ""), cmp["warnings"]
+
+
+PINNED_TP = {"source": "pinned", "trace_processor": "v59.1", "perfetto_package": "0.59.1",
+             "binary": None}
+MAIN_TP = {"source": "--tp-binary", "binary": "/opt/perfetto/main/trace_processor_shell",
+           "trace_processor": "Perfetto v59.1-54c5635dc (54c5635dc31c9ad8d3c2e2aad1a3ea2bbc6b8a05)"}
+
+
+def _read_by(before_tp: dict, after_tp: dict, **kw) -> tuple[dict, dict[str, str], dict]:
+    """A slower pair whose sides name these trace_processors: its rows'
+    verdicts, its notes by id, and the comparison."""
+    from . import compare as compare_mod
+    sides = []
+    for values, tp in zip(SLOWER, (before_tp, after_tp), strict=True):
+        side = _side_with({"main_thread_block": values, "io_wait": values}, **kw)
+        side["toolchain"].update(tp)
+        sides.append(side)
+    cmp = compare_mod.build(*sides, before_path="a.json", after_path="b.json")
+    return ({r["detector"]: r["holds"] for r in cmp["rows"]},
+            {w["id"]: w["text"] for w in cmp["warnings"]}, cmp)
+
+
+@check("compare gives no verdict on two reports read by different builds of trace_processor")
+def _(report):
+    """trace_processor turns the trace into the rows, and the same five cold
+    starts read by v59.1 and by a build of Perfetto's main gave the startup's
+    `inflate` +20 ms in every run (#1035). `compare` read only which echolot
+    wrote each side, and called such a pair two recordings of the app
+    (#1037). Two builds now leave every row without a verdict and say which
+    two; a pinned side against a binary somebody named counts as two."""
+    holds, said, _ = _read_by(PINNED_TP, {**PINNED_TP, "trace_processor": "v60.0"})
+    assert holds == {"main_thread_block": None, "io_wait": None}, holds
+    assert "the pinned v59.1 before, the pinned v60.0 after" in said.get("trace-processor", ""), said
+    holds, said, _ = _read_by(PINNED_TP, MAIN_TP)
+    assert holds == {"main_thread_block": None, "io_wait": None}, holds
+    text = said.get("trace-processor", "")
+    assert "the pinned v59.1 before, `Perfetto v59.1-54c5635dc` from `--tp-binary` after" in text, text
+    assert "Whether that binary is the pinned build cannot be told" in text, text
+    # A pin bump comes with a release: the versions are said, and not that
+    # the rows compare as they are because every detector's code is one.
+    from . import moves
+    from .compare import build
+    before = _side_with({"main_thread_block": SLOWER[0]})
+    after = _side_with({"main_thread_block": SLOWER[1]}, echolot="1.1.0")
+    before["toolchain"].update(PINNED_TP)
+    after["toolchain"].update({**PINNED_TP, "trace_processor": "v60.0"})
+    cmp = build(before, after, before_path="a.json", after_path="b.json")
+    said = {w["id"]: w["text"] for w in cmp["warnings"]}
+    assert said.get("version") == "Written by different versions of echolot: 1.0.0 before, 1.1.0 after.", said
+    assert "trace-processor" in said and [r["holds"] for r in cmp["rows"]] == [None], cmp
+    # And the reading in a person's words says why no check is called.
+    got = moves.read(before, after, cmp)
+    assert [c["movement"] for c in got["checks"]] == [moves.NOT_COMPARED], got["checks"]
+    assert got["checks"][0]["text"].startswith(
+        "The two were read by different builds of trace_processor, so a move here may be the tool's."), got["checks"]
+    unlike = next(n for n in got["notes"] if n["id"] == "unlike")
+    assert "different builds of trace_processor read them" in unlike["text"], unlike
+    assert unlike["warnings"] == ["version", "trace-processor"], unlike
+
+
+@check("compare keeps the verdicts of one build of trace_processor, and of a side that does not say")
+def _(report):
+    """One pin on both sides, or one version line from two binaries named two
+    ways, is one build. A pinned side whose report does not name it is the
+    pin of its perfetto package. A side that says nothing of it is unknown,
+    said so, and no reason to take the verdicts: a report put together by
+    hand is no sign that the build moved (#1037)."""
+    both = {"main_thread_block": True, "io_wait": True}
+    for before_tp, after_tp in ((PINNED_TP, PINNED_TP),
+                                (MAIN_TP, {**MAIN_TP, "source": "toolchain.tp_binary",
+                                           "binary": "/elsewhere/trace_processor_shell"}),
+                                ({**PINNED_TP, "trace_processor": None},
+                                 {**PINNED_TP, "trace_processor": None})):
+        holds, said, _ = _read_by(before_tp, after_tp)
+        assert holds == both, (before_tp, after_tp, holds)
+        assert not {"trace-processor", "trace-processor-unknown"} & set(said), said
+    holds, said, _ = _read_by({}, PINNED_TP)
+    assert holds == both, holds
+    assert "trace-processor" not in said, said
+    assert "(not said before, the pinned v59.1 after)" in said.get("trace-processor-unknown", ""), said
+    holds, said, _ = _read_by({}, {})
+    assert holds == both and not {"trace-processor", "trace-processor-unknown"} & set(said), said
 
 
 def _cold_starts(rows: dict[tuple[str, str], list[float]]) -> dict:
@@ -11345,7 +11554,8 @@ def _(report):
     each marked. A row new in some runs only, one that moved and does not
     hold, one that shrank, and a marker the hunt planted are left out; a
     comparison whose newer side is another report, one that says the two
-    cannot be compared, or one whose bar moved says nothing of new rows.
+    cannot be compared, or one whose bar moved says nothing of new rows, nor
+    does one whose sides two builds of trace_processor read (#1037).
     """
     import json
 
@@ -11396,6 +11606,9 @@ def _(report):
         # The bar moved: a row it calls new says nothing; one that grew still holds.
         moved = compared(rows, warnings=("thresholds",))
         assert grew in moved and new not in moved, moved
+        # So did the trace_processor: a new build can find what the old one did not (#1037).
+        built = compared(rows, warnings=("trace-processor",))
+        assert grew in built and new not in built, built
         # At most COMPARED_ROWS, and where the rest are.
         many = compared([_compared_row(f"init{i}", "appeared", 100.0 + i) for i in range(dig.COMPARED_ROWS + 2)])
         assert many.count("- new in 5 of 5 runs: init") == dig.COMPARED_ROWS \

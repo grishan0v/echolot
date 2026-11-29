@@ -861,7 +861,24 @@ drives the iterations` in gradle mode. A run whose process is gone without
 finishing reads `interrupted`. One that failed reads `failed 2m ago:` followed
 by the line of the output that names the cause, such as the exception the
 benchmark threw, and the fix when the failure is a known one. That line stays
-until a newer set of traces exists. A file that does not parse, or one that
+until a newer set of traces exists.
+
+A gradle round whose tests failed reads them from the result file the task
+wrote, `build/outputs/androidTest-results/connected/…/TEST-<device>.xml`,
+rather than from the console, which can name the failed task and none of its
+tests: the cause is `StartupBenchmark.startupWarm failed:
+java.lang.IllegalStateException: …`, and the error lists how many failed and
+which passed. A line of gradle's for a task it ran is never the cause unless
+that task `FAILED`, whatever words its name holds.
+
+The traces such a round wrote before it failed are not collected into the
+set, and the set before stays where it was. They are copied beside it, into
+`.echolot/traces/<scenario>-failed-<when>/`, under the names the benchmark
+gave them, which name their tests; the error lists how many each test wrote
+and whether it passed, and the `analyze` that reads one test's. Left in the
+module's output directory, they would be gone with the task's next run.
+
+A file that does not parse, or one that
 holds what `collect` never writes there, such as text where it writes a time,
 gives no line: it describes no run, and the next `collect` writes it anew.
 
@@ -1387,6 +1404,18 @@ Two things the device decides:
   never answer, and on that device it came back after 22 seconds, past the
   end of a 12-second recording. With names on, the recording detaches at
   once and the scenario starts two seconds later.
+
+With `reset_policy: none` nothing stops the app between repeats, and the
+names do not stop it either: the scenario finds the app on the screen it
+was left on. If the app is running, `collect` switches the SDK on in that
+process (`ENABLE_TRACING`, the switch Macrobenchmark uses for a process
+that is alive), and the names arrive from the next frame on; the line
+before the first repeat says `the Perfetto SDK on in the running app`. A
+running process cannot switch the SDK off again, so it keeps it until it
+ends, and nothing switches it on at the app's next start. An app that was
+not running gets the cold-start switch and is left stopped, as it was
+found, and the scenario's own start is the one that loads the SDK. With
+`force-stop` every repeat is a cold start, and the switch is for those.
 
 In gradle mode the macrobenchmark makes the recording, and its own flag
 switches the SDK on:

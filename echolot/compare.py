@@ -44,6 +44,7 @@ pairing on the name alone produced instead.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median
@@ -849,6 +850,9 @@ def _tool_moved(before: dict, after: dict) -> tuple[list[dict[str, str]], frozen
     the same pid, the same window to the hundredth of a millisecond. Then
     nothing in the app can have moved, and every row that did is the tool's
     or the config's.
+
+    And the trace_processor that read each side (`_tp_moved`, #1037): two
+    builds leave every row without a verdict, whichever echolot wrote them.
     """
     out: list[dict[str, str]] = []
     unjudged: frozenset[str] | set[str] = set()
@@ -865,6 +869,7 @@ def _tool_moved(before: dict, after: dict) -> tuple[list[dict[str, str]], frozen
         })
         unjudged = ALL
 
+    tp, builds_apart = _tp_moved(before, after)
     if bool(vb) != bool(va):
         old, new = ("before", va) if not vb else ("after", vb)
         out.append({
@@ -876,16 +881,24 @@ def _tool_moved(before: dict, after: dict) -> tuple[list[dict[str, str]], frozen
                     f"carries a verdict — a move may be the tool's. Analyze "
                     f"the {old} side's traces again to compare like with like.",
         })
+        if tp is not None:
+            out.append(tp)
         return out, ALL
 
     changed = sorted(
         d for d, (sb, sa) in _shas(before, after).items() if sb and sa and sb != sa)
     if vb and va and vb != va:
         text = f"Written by different versions of echolot: {vb} before, {va} after."
-        if not changed:
+        # Not when the two read with two trace_processors: what each
+        # detector's code is says nothing then of how it read the trace.
+        if not changed and not builds_apart:
             text += (" Every detector both ran read the trace the same way, so "
                      "their rows compare as they are.")
         out.append({"id": "version", "text": text})
+    if tp is not None:
+        out.append(tp)
+        if builds_apart:
+            unjudged = ALL
     if changed:
         out.append({
             "id": "detector-changed",
@@ -905,6 +918,129 @@ def unjudged(before: dict, after: dict) -> frozenset[str] | set[str]:
     """The detectors whose rows carry no verdict because the tool may have
     moved them (`ALL` for every one), as `build` decides it."""
     return _tool_moved(before, after)[1]
+
+
+def tool_apart(before: dict, after: dict) -> list[str]:
+    """Why the tool leaves every row without a verdict, as the ids of the
+    notes that say so: `version` for a side that does not say which echolot
+    wrote it, `trace-processor` for two builds of trace_processor. One set
+    of recordings read twice is `same_recordings`'s, and not here."""
+    out = []
+    if bool(_stamp(before)) != bool(_stamp(after)):
+        out.append("version")
+    if _tp_moved(before, after)[1]:
+        out.append("trace-processor")
+    return out
+
+
+PINNED = "pinned"
+
+
+def _tp_moved(before: dict, after: dict) -> tuple[dict[str, str] | None, bool]:
+    """Whether one trace_processor read both sides (#1037): the note when
+    two did or when it cannot be told, and whether every row loses its
+    verdict for it.
+
+    trace_processor turns a trace into the rows every detector, the window
+    and the startup read, and another build can move any of them with
+    nothing in the app changed. The demo's five cold starts, read by v59.1
+    and by a build of Perfetto's main, gave the startup's `inflate` +20 ms
+    and its `activity_start` −20 ms in every run, from a stdlib module
+    rewritten in between; two sets of pan and zoom on Android 15 lost up to
+    five stretches of `runnable_starvation`, a detector with SQL of its own,
+    from how ties between events of one nanosecond are broken (#1035).
+    Which rows a build moves cannot be told from the reports, so two builds
+    leave every row without a verdict, the way one set of recordings read
+    twice does, and whichever echolot wrote them.
+
+    One build is two pinned sides that name one version — or, where a side
+    does not name it, that come from one perfetto package, since the pin is
+    the package's — or two binaries somebody named whose version lines are
+    one, since the line carries the commit. A pinned side against a binary
+    somebody named is two: the pin names itself `v59.1`, a binary by its
+    whole line, and a build of main between two releases says v59.1 too.
+
+    A side that does not say is unknown, and said to be; the verdicts stand.
+    A report put together by hand, or a binary that did not answer
+    `--version`, is no sign that the build moved, and two reports that both
+    say nothing of it are compared as they always were.
+    """
+    sb, sa = _tp_build(before), _tp_build(after)
+    if sb is None and sa is None:
+        return None, False
+    told = f"{_tp_said(sb)} before, {_tp_said(sa)} after"
+    if sb is None or sa is None or _tp_apart(sb, sa) is None:
+        return {
+            "id": "trace-processor-unknown",
+            "text": f"Whether one build of trace_processor read both sides "
+                    f"cannot be told from the reports ({told}). Nothing in "
+                    f"them says it moved, so the verdicts stand.",
+        }, False
+    if not _tp_apart(sb, sa):
+        return None, False
+    text = f"Read by different builds of trace_processor: {told}."
+    if (sb["source"] == PINNED) != (sa["source"] == PINNED):
+        text += (" Whether that binary is the pinned build cannot be told "
+                 "from the reports, so they are taken for two.")
+    return {
+        "id": "trace-processor",
+        "text": text + " trace_processor turns the trace into the rows every "
+                       "check, the window and the startup read, and another "
+                       "build can move any of them with nothing in the app "
+                       "changed, so no row carries a verdict. Analyze both "
+                       "sides' traces with one trace_processor to compare them.",
+    }, True
+
+
+def _tp_build(report: dict) -> dict[str, str | None] | None:
+    """Which trace_processor read a report's traces, as far as it says:
+    where it came from (`source`: `pinned`, or who named a binary), its own
+    name for itself (`name`) and the perfetto package whose pin it was
+    (`package`). None for a report that says neither where nor what."""
+    tc = report.get("toolchain")
+    if not isinstance(tc, dict):
+        return None
+
+    def text(key: str) -> str | None:
+        v = tc.get(key)
+        return v if isinstance(v, str) and v else None
+
+    source, name = text("source"), text("trace_processor")
+    if source is None and name is None:
+        return None
+    return {"source": source or PINNED, "name": name, "package": text("perfetto_package")}
+
+
+def _tp_apart(b: dict[str, str | None], a: dict[str, str | None]) -> bool | None:
+    """Two builds (True), one (False), or it cannot be told (None)."""
+    if (b["source"] == PINNED) != (a["source"] == PINNED):
+        return True
+    if b["name"] and a["name"]:
+        return b["name"] != a["name"]
+    if b["source"] == PINNED and b["package"] and b["package"] == a["package"]:
+        return False
+    return None
+
+
+def _tp_said(build: dict[str, str | None] | None) -> str:
+    """`the pinned v59.1`, ``Perfetto v59.1-54c5635dc from --tp-binary``:
+    a side's trace_processor as its report names it. A binary's version line
+    ends in its commit in full, which the short one before it already says."""
+    if build is None:
+        return "not said"
+    name = build["name"]
+    if build["source"] == PINNED:
+        if name:
+            return f"the pinned {name}"
+        return (f"the pin of perfetto {build['package']}" if build["package"]
+                else "a pinned build it does not name")
+    if name:
+        return f"`{_COMMIT_IN_FULL.sub('', name)}` from `{build['source']}`"
+    return f"a binary from `{build['source']}` that did not say its version"
+
+
+# `Perfetto v59.1-54c5635dc (54c5635dc6…)`: the commit in full, at the end.
+_COMMIT_IN_FULL = re.compile(r" \([0-9a-f]{7,40}\)$")
 
 
 def same_recordings(before: dict, after: dict) -> str | None:

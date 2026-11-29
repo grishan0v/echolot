@@ -417,6 +417,14 @@ of a custom binary, `null` for the pinned one.
 - **A binary of your own bypasses it entirely**, whichever way it came in.
   Which is why the report records what actually ran, and who asked for it,
   rather than what was supposed to.
+- **A report keeps the build it was read with, and a bump does not read it
+  again.** A baseline written before the pin moves and a report after it are
+  read in two vocabularies: the demo's startup moved 20 ms between v59.1 and
+  a build of Perfetto's `main` with nothing in the app changed. `compare`
+  reads `toolchain.trace_processor` and `toolchain.source` from both sides,
+  says when the builds differ (`trace-processor`) and gives no row a verdict
+  until both sides' traces are analyzed with one — see
+  [Which echolot wrote each](compare.md#which-echolot-wrote-each).
 
 ## Where determinism ends
 

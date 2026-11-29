@@ -544,6 +544,26 @@ def test_two_builds_compiled_differently_get_no_direction():
           same["verdict"])
 
 
+def test_two_builds_of_trace_processor_get_no_check_called_and_are_named_as_unlike():
+    """#1037: what moved between two reports read by two builds of
+    trace_processor may be the build's, as with one side that does not say
+    which echolot wrote it."""
+    def side(ms, tp):
+        rep = report([entry("main_thread_block", [steady("inflate", ms, n=3)])])
+        rep["toolchain"] = {"echolot": "1.0.0", "source": "pinned", "trace_processor": tp}
+        return rep
+    got = reading(side(300, "v59.1"), side(600, "v60.0"))
+    check("no check is called better or worse", [c["movement"] for c in got["checks"]] == [moves.NOT_COMPARED]
+          and got["checks"][0]["text"].startswith(
+              "The two were read by different builds of trace_processor, so a move here may be the tool's."),
+          got["checks"])
+    unlike = next(n for n in got["notes"] if n["id"] == "unlike")
+    check("and the note names it", unlike["warnings"] == ["trace-processor"]
+          and "different builds of trace_processor read them" in unlike["text"], unlike)
+    one = reading(side(300, "v59.1"), side(600, "v59.1"))
+    check("one build: the check is called", [c["movement"] for c in one["checks"]] == [moves.WORSE], one["checks"])
+
+
 def test_no_clear_change_names_the_checks_that_moved():
     """#920: a 500 ms wait in a library's `onCreate` grew a launch that ended
     on `reportFullyDrawn` by 7%, under the fifth, while two checks moved for
