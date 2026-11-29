@@ -2517,6 +2517,101 @@ def sys_stats(builder, rows) -> None:
         vmstat.value = faults
 
 
+# --- a gradle round whose benchmark test failed ---------------------------------
+#
+# What the connected test task leaves when one test of a benchmark class fails
+# inside Macrobenchmark and the others pass: a console that names the task
+# and none of its tests, its first line a skipped task with `Errors` in its
+# name; the result file, which names the test and what it threw; and the
+# traces every test wrote, the failed one's included. Shaped on a round run
+# with the Android Gradle plugin 9, the names made neutral.
+GRADLE_TEST_FAILED_OUT = """\
+> Task :buildSrc:checkKotlinCompilerVersion
+> Task :buildSrc:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :buildSrc:compileKotlin UP-TO-DATE
+> Task :buildSrc:jar UP-TO-DATE
+> Task :app:reportReleaseComposeMappingErrors
+> Task :app:minifyReleaseWithR8
+> Task :app:packageRelease
+> Task :benchmark:packageBenchmark
+> Task :benchmark:connectedBenchmarkAndroidTest FAILED
+"""
+
+GRADLE_TEST_FAILED_ERR = """\
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':benchmark:connectedBenchmarkAndroidTest' (registered by plugin 'com.android.internal.test').
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Get more help at https://help.gradle.org.
+
+BUILD FAILED in 26m 6s
+"""
+
+CONNECTED_DEVICE = "SM-A515F - 13"
+CONNECTED_CLASS = "com.example.benchmark.StartupBenchmark"
+CONNECTED_THROWN = ("java.lang.IllegalStateException: Observed no renderthread slices in "
+                    "trace - verify that your benchmark is redrawing and is hardware "
+                    "accelerated (which is the default).")
+# Each test, and what it threw; None for one that passed.
+CONNECTED_TESTS = {"startupHot": None, "startupCold": None, "startupWarm": CONNECTED_THROWN}
+CONNECTED_RESULTS = "benchmark/build/outputs/androidTest-results/connected/benchmark"
+CONNECTED_TRACES = ("benchmark/build/outputs/connected_android_test_additional_output/"
+                    "benchmark/connected")
+
+
+def connected_results() -> str:
+    """The result file the task wrote for that round, as JUnit XML."""
+    cases = []
+    for test, thrown in CONNECTED_TESTS.items():
+        head = f'    <testcase name="{test}" classname="{CONNECTED_CLASS}" time="350.0"'
+        if thrown is None:
+            cases.append(head + " />")
+            continue
+        cases.append(
+            head + ">\n      <failure>" + thrown + "\n"
+            "\tat androidx.benchmark.macro.perfetto.FrameTimingQuery.getFrameData"
+            "(FrameTimingQuery.kt:186)\n"
+            "\tat androidx.benchmark.macro.junit4.MacrobenchmarkRule.measureRepeated"
+            "(MacrobenchmarkRule.kt:87)\n"
+            f"\tat {CONNECTED_CLASS}.{test}(StartupBenchmark.kt:49)\n"
+            "</failure>\n    </testcase>")
+    failed = sum(1 for t in CONNECTED_TESTS.values() if t)
+    return ("<?xml version='1.0' encoding='UTF-8' ?>\n"
+            f'<testsuites tests="{len(CONNECTED_TESTS)}" failures="{failed}" errors="0" '
+            'skipped="0" time="0.000">\n'
+            f'  <testsuite name="{CONNECTED_CLASS}" tests="{len(CONNECTED_TESTS)}" '
+            f'failures="{failed}" errors="0" skipped="0" time="1050.0">\n'
+            '    <properties>\n'
+            '      <property name="device" value="emulator-5554" />\n'
+            '    </properties>\n'
+            + "\n".join(cases) + "\n  </testsuite>\n</testsuites>\n")
+
+
+def connected_round(root: Path, iterations: int = 2) -> list[Path]:
+    """Writes under `root`, a project, what the task left of that round: the
+    result file and each test's traces, named as Macrobenchmark names them.
+    Returns the traces."""
+    results = root / CONNECTED_RESULTS
+    results.mkdir(parents=True, exist_ok=True)
+    (results / f"TEST-{CONNECTED_DEVICE}.xml").write_text(connected_results(),
+                                                          encoding="utf-8")
+    traces = root / CONNECTED_TRACES / CONNECTED_DEVICE
+    traces.mkdir(parents=True, exist_ok=True)
+    simple = CONNECTED_CLASS.rsplit(".", 1)[-1]
+    written = []
+    for k, test in enumerate(CONNECTED_TESTS):
+        for i in range(iterations):
+            path = traces / f"{simple}_{test}_iter{i:03d}_2026-11-26-18-{k:02d}-{i:02d}.perfetto-trace"
+            path.write_bytes(f"a trace of {test}, iteration {i}".encode())
+            written.append(path)
+    return written
+
+
 def main(argv=None) -> int:
     argv = argv or sys.argv[1:]
     out = Path(argv[0]) if argv else Path("fixture.perfetto-trace")

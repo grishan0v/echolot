@@ -15,8 +15,16 @@ an SM-A515F (Android 13):
 3. switch cold-start tracing on with the library's path, `persistent` so that
    it holds across the `force-stop` before every repeat.
 
+A set with `reset_policy: none` stops nothing: its scenario finds the app on
+the screen it was left on. If the app is running, the SDK is switched on in
+that process (`ENABLE_TRACING`, as Macrobenchmark does for a process that is
+alive) and nothing stops it; only an app that was not running gets the
+cold-start switch, and is stopped again after it, as it was found.
+
 After the set it is switched off again and the library removed, as
-`runner.cooldown`'s keys put the device back. It costs the start: on that
+`runner.cooldown`'s keys put the device back. A running process keeps its SDK
+until it ends: no broadcast switches it off, and nothing switches it on at the
+app's next start. It costs the start: on that
 device the app's `StartupTracingInitializer` took 54–87 ms to load the
 library, and the start 67 ms more on the median. So a round with names
 compares only with another round with names, and the report says which it
@@ -44,6 +52,9 @@ from .runner import RunnerError, installed
 
 RECEIVER = "androidx.tracing.perfetto.TracingReceiver"
 ENABLE = "androidx.tracing.perfetto.action.ENABLE_TRACING_COLD_START"
+# The same switch for the process that is running, now; it writes nothing the
+# app reads at its next start.
+ENABLE_NOW = "androidx.tracing.perfetto.action.ENABLE_TRACING"
 DISABLE = "androidx.tracing.perfetto.action.DISABLE_TRACING_COLD_START"
 LIBRARY = "libtracing_perfetto.so"
 # What the app reads at its start to switch its SDK on, beside the library.
@@ -164,20 +175,31 @@ _REFUSED = {
 
 
 class Names:
-    """Composable names switched on for one set, and off again after it."""
+    """Composable names switched on for one set, and off again after it.
+
+    `stays` is a set that stops nothing between repeats (`reset_policy:
+    none`): what it finds running is switched on where it runs, and nothing
+    here stops the app.
+    """
 
     def __init__(self, package: str, device: str, *, run: Callable[..., str],
-                 log: Callable[[str], None] = print) -> None:
+                 log: Callable[[str], None] = print, stays: bool = False) -> None:
         self.package = package
         self.device = device
         self.run = run
         self.log = log
+        self.stays = stays
         self.media = f"/sdcard/Android/media/{package}"
         self._enabled = False
+        self._live = False
         self._pushed = False
 
     def _adb(self, *args: str) -> str:
         return self.run(["adb", "-s", self.device, *args])
+
+    def _running(self) -> bool:
+        import shlex
+        return bool(self._adb("shell", f"pidof {shlex.quote(self.package)} || true").split())
 
     def _broadcast(self, action: str, *extras: str) -> tuple[int, dict[str, Any]]:
         out = self._adb("shell", "am", "broadcast", "-a", action,
@@ -200,7 +222,19 @@ class Names:
         return self
 
     def _switch_on(self) -> None:
-        code, data = self._broadcast(ENABLE, "--es", "persistent", "true")
+        # Asked before the first broadcast, which starts an app that is not
+        # running to deliver itself.
+        live = self.stays and self._running()
+        action, keep = (ENABLE_NOW, ()) if live else (ENABLE, ("--es", "persistent", "true"))
+        if live:
+            where = ("on in the running app, which stays on the screen it is on: "
+                     "reset_policy: none stops nothing, and neither do the names")
+        elif self.stays:
+            where = ("on for the app's next start: it was not running, and is left "
+                     "stopped, as it was found")
+        else:
+            where = "on for every cold start of the set"
+        code, data = self._broadcast(action, *keep)
         if code == 2:
             self.log("  composable names: the app's Perfetto SDK was on already, and is "
                      "left as it is")
@@ -215,17 +249,18 @@ class Names:
             self._adb("shell", "mkdir", "-p", self.media)
             self._adb("push", str(local), on_device)
             self._pushed = True
-            code, data = self._broadcast(ENABLE, "--es", "path", on_device,
-                                         "--es", "persistent", "true")
+            code, data = self._broadcast(action, "--es", "path", on_device, *keep)
             if code not in (1, 2):
                 raise self._refused(code, data)
-            self._enabled = code == 1
+            self._enabled = code == 1 and not live
+            self._live = code == 1 and live
             self.log(f"  composable names: tracing-perfetto {version}, its library for "
-                     f"{abi} pushed, the Perfetto SDK on for every cold start of the set")
+                     f"{abi} pushed, the Perfetto SDK {where}")
         elif code == 1:
-            self._enabled = True
-            self.log("  composable names: the Perfetto SDK on for every cold start of the "
-                     "set, with the library the app carries")
+            self._enabled = not live
+            self._live = live
+            self.log(f"  composable names: with the library the app carries, the "
+                     f"Perfetto SDK {where}")
         else:
             # Nothing answers for an app that is not there either, and the
             # sentence about its missing receiver was said of one (#385).
@@ -235,11 +270,18 @@ class Names:
                     f"{self.device}, so nothing answered. Install the build you "
                     f"mean to measure, and collect again.")
             raise self._refused(code, data)
+        if live:
+            return
         # The broadcast started the app to deliver it; the first repeat starts
         # it again, cold, with the SDK loading as it starts.
         self._adb("shell", "am", "force-stop", self.package)
 
     def __exit__(self, *exc) -> bool:
+        if self._live:
+            self.log("  put back: composable names, as far as a running app lets them: "
+                     "nothing switches them on at its next start, and the process "
+                     "running now keeps its Perfetto SDK until it ends")
+            self._live = False
         if self._enabled:
             try:
                 code, _ = self._broadcast(DISABLE)

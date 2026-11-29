@@ -3602,6 +3602,133 @@ def _(report):
     assert "perfettoSdkTracing.enable=false" in body, f"no hint: {text}"
 
 
+def _failed_gradle_round(tmp: Path) -> tuple[Exception, Path]:
+    """A gradle round run through a stand-in for the wrapper that leaves what
+    the connected test task left when one test of three failed
+    (fixture.connected_round), prints its console and exits 1. Returns the
+    error `collect` raised and the directory of the set, which held a set
+    before the round."""
+    from . import runner
+    staged, app = tmp / "staged", tmp / "app"
+    fixture.connected_round(staged)
+    app.mkdir()
+    (tmp / "out.txt").write_text(fixture.GRADLE_TEST_FAILED_OUT, encoding="utf-8")
+    (tmp / "err.txt").write_text(fixture.GRADLE_TEST_FAILED_ERR, encoding="utf-8")
+    script = app / "fake-gradlew"
+    # Copied while the task runs, so that it is newer than the round's start,
+    # as what the task wrote is.
+    script.write_text(f"#!/bin/sh\ncp -R {shlex.quote(str(staged / 'benchmark'))} .\n"
+                      f"cat {shlex.quote(str(tmp / 'out.txt'))}\n"
+                      f"cat {shlex.quote(str(tmp / 'err.txt'))} >&2\nexit 1\n",
+                      encoding="utf-8")
+    script.chmod(0o755)
+    out = tmp / "traces"
+    out.mkdir()
+    (out / "run_iter000.perfetto-trace").write_bytes(b"the set before")
+    saved, serial = runner._run, os.environ.pop("ANDROID_SERIAL", None)
+    # No device adb can name: the round asks the phone nothing.
+    runner._run = lambda args, stdin=None, timeout=120: "List of devices attached\n\n"
+    try:
+        runner.collect("com.example.app", out, 1, name="run", log=lambda m: None,
+                       section={"mode": "gradle", "gradle": "./fake-gradlew",
+                                "gradle_task": ":benchmark:connectedBenchmarkAndroidTest",
+                                "project_root": str(app)})
+    except runner.RunnerError as e:
+        return e, out
+    finally:
+        runner._run = saved
+        if serial is not None:
+            os.environ["ANDROID_SERIAL"] = serial
+    raise AssertionError("a round whose task exits 1 must be a RunnerError")
+
+
+@check("collect: a gradle round whose test failed names that test and what it "
+       "threw, not the first task gradle ran")
+def _(report):
+    """The console of a connected test task that failed named the task and
+    none of its tests, and its first line was a skipped task whose name
+    holds `Errors`: that line became the cause in `collect`'s error, in
+    `status` and in the run log, while the test that failed and what it threw
+    were in the result file the task wrote. The file is read now."""
+    with tempfile.TemporaryDirectory() as tmp:
+        error, _ = _failed_gradle_round(Path(tmp))
+    text, gist = str(error), error.gist
+    assert gist.startswith("StartupBenchmark.startupWarm failed: "
+                           "java.lang.IllegalStateException: Observed no renderthread"), gist
+    assert "checkKotlinGradlePluginConfigurationErrors" not in text, text
+    assert "reportReleaseComposeMappingErrors" not in text, text
+    assert "1 of 3 failed" in text and f"TEST-{fixture.CONNECTED_DEVICE}.xml" in text, text
+    assert "passed: StartupBenchmark.startupHot, StartupBenchmark.startupCold" in text, text
+
+
+@check("collect: a gradle round that failed keeps the traces its tests wrote beside "
+       "the set, by the test that wrote them, and the set before where it was")
+def _(report):
+    """The task's own output directory, where the traces of the tests that
+    passed were left, is emptied by its next run; nothing said they were
+    there. They are copied into a folder that says the round failed, under
+    the names the benchmark gave them, and listed by test."""
+    from . import recording
+    with tempfile.TemporaryDirectory() as tmp:
+        error, out = _failed_gradle_round(Path(tmp))
+        text = str(error)
+        assert [p.name for p in out.glob("*.perfetto-trace")] == ["run_iter000.perfetto-trace"], \
+            list(out.iterdir())
+        folders = [d for d in out.iterdir() if d.is_dir()]
+        assert len(folders) == 1 and folders[0].name.startswith("run-failed-"), folders
+        kept = sorted(p.name for p in folders[0].glob("*.perfetto-trace"))
+        assert len(kept) == 6 and kept[0].startswith("StartupBenchmark_startupCold_iter000_"), kept
+        assert all(recording.kept(p, "scenario") == "run"
+                   for p in folders[0].glob("*.perfetto-trace")), "each keeps its account"
+        assert f"the 6 traces the round wrote are kept beside the set, in {folders[0]}/" in text, text
+    assert "StartupBenchmark_startupWarm: 2, its test failed" in text, text
+    assert "StartupBenchmark_startupCold: 2, its test passed" in text, text
+
+
+@check("collect: composable names in a set that stops nothing are switched on in the "
+       "running app, and the app is not stopped for them")
+def _(report):
+    """`reset_policy: none` leaves the app on the screen the scenario scrolls,
+    and the names force-stopped it to switch the SDK on for a cold start: the
+    scroll ran on whatever screen the app opened on. A running app is
+    switched on where it runs now; one that was not running is switched on
+    for its next start and left stopped, as it was found."""
+    from . import composenames
+
+    def device(running: bool):
+        asked: list[str] = []
+
+        def run(args, stdin=None, timeout=120):
+            text = " ".join(args[4:]) if list(args[3:4]) == ["shell"] else " ".join(args)
+            asked.append(text)
+            if text.startswith("pidof"):
+                return "4100\n" if running else ""
+            if text.startswith("am broadcast"):
+                return 'Broadcast completed: result=1, data="{\\"exitCode\\":1}"\n'
+            return ""
+        return asked, run
+
+    for running in (True, False):
+        asked, run = device(running)
+        with composenames.Names("com.example.app", "emulator-5554", run=run,
+                                log=lambda m: None, stays=True):
+            pass
+        on = next(q for q in asked if q.startswith("am broadcast"))
+        stopped = any("force-stop" in q for q in asked)
+        if running:
+            assert f"-a {composenames.ENABLE_NOW} " in on and "persistent" not in on, asked
+            assert not stopped, asked
+            assert not any(composenames.DISABLE in q for q in asked), asked
+        else:
+            assert f"-a {composenames.ENABLE} " in on and "persistent true" in on, asked
+            assert stopped and composenames.DISABLE in asked[-1], asked
+    asked, run = device(True)
+    with composenames.Names("com.example.app", "emulator-5554", run=run, log=lambda m: None):
+        pass
+    assert not any(q.startswith("pidof") for q in asked) and any("force-stop" in q for q in asked), \
+        f"a set that stops the app before each repeat is switched on for its cold starts: {asked}"
+
+
 @check("collect: the run log keeps the sentence a failure printed")
 def _(report):
     """`exit: 2` and nothing else is a line nobody can read a cause off."""
