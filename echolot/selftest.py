@@ -6004,6 +6004,275 @@ def _(report):
     assert said_one.strip().endswith(said_none.strip().splitlines()[-1]), said_one[-400:]
 
 
+# --- a directory named to analyze (#154) ------------------------------------
+#
+# A directory is one set: one scenario of `collect`'s, or one Macrobenchmark
+# test's latest sitting, with what was left out said on stderr, in the report
+# and on the page. `analyze_trace` hands back the check's own report in each,
+# so no trace is read; a file's bytes are its name, so no two are one
+# recording.
+
+def _read_in(project: Path, report, *argv: str) -> tuple[int, str, dict | None, str]:
+    """`echolot analyze …` run in `project`, every trace read as `report`:
+    the exit code, what it printed, report.json and report.md."""
+    import copy
+    import json
+
+    from . import analyze as analyze_mod
+
+    def read(trace, *a, **kw):
+        return {**copy.deepcopy(report), "trace": str(trace)}
+
+    out = project / "out" / f"run{len(list(project.glob('out/run*')))}"
+    real, here = analyze_mod.analyze_trace, Path.cwd()
+    analyze_mod.analyze_trace = read
+    try:
+        os.chdir(project)
+        code, said = _quietly(["analyze", *argv, "-o", str(out)])
+    finally:
+        os.chdir(here)
+        analyze_mod.analyze_trace = real
+    if code:
+        return code, said, None, ""
+    rep = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    return code, said, rep, (out / "report.md").read_text(encoding="utf-8")
+
+
+def _names(rep: dict | None) -> list[str]:
+    """The file names a report read, in its order."""
+    rep = rep or {}
+    return [Path(t).name for t in rep.get("traces") or [rep.get("trace")] if t]
+
+
+def _files(where: Path, names: list[str]) -> None:
+    where.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        (where / name).write_bytes(f"{where.name}/{name}".encode())
+
+
+_STARTUP = "project:\n  process: com.example.app\nscenario:\n  name: startup\n"
+
+
+@check("analyze reads a Macrobenchmark's directory as one test's latest sitting, the test "
+       "named by --test or by runner.gradle_args; what it left out is said, and several "
+       "tests with none named are refused with a command for each")
+def _(report):
+    """A benchmark module keeps every trace it has written, every test's, in
+    one directory, `<Class>_<method>_iterNNN_<when>.perfetto-trace`. Named to
+    `analyze`, it was "no such trace", and the glob that stood in for it
+    merged two sittings of one test, or two tests, by median, into a report
+    like any other (#154).
+
+    The directory is one test's latest sitting: a sitting is a run of
+    iteration numbers that rise in the order they were written. The test is
+    `--test` (as analyze lists it, or `Class#method`, a parameterized
+    method's every parameter set), else the one the scenario's instrumentation
+    filter runs, else the only one there. Two tests and none named: refused,
+    each with the command that reads it. What was read and what was left out
+    (the earlier sitting, the other test, the directory under it) is one line
+    on stderr, under the report's header, in what a pipe is printed and on the
+    page, and `directories` in report.json. A release before 1.1 wrote
+    `.trace`.
+    """
+    from . import render as render_mod
+    from .pages import report_page
+
+    earlier = [f"StartupBenchmark_cold_iter{i:03d}_2026-11-20-10-0{i}-00.perfetto-trace"
+               for i in range(3)]
+    latest = [f"StartupBenchmark_cold_iter{i:03d}_2026-11-26-17-5{i}-03.perfetto-trace"
+              for i in range(3)]
+    scroll = [f"ScrollBenchmark_scroll[mode=FAST]_iter{i:03d}_2026-11-26-18-0{i}-00.trace"
+              for i in range(2)]
+    with tempfile.TemporaryDirectory() as tmp:
+        project = Path(tmp).resolve()
+        config = project / "echolot.yml"
+        config.write_text(_STARTUP, encoding="utf-8")
+        _files(project / "connected", earlier + latest + scroll)
+        _files(project / "connected" / "old",
+               ["StartupBenchmark_cold_iter000_2026-11-01-09-00-00.perfetto-trace"])
+
+        def run(*argv: str, cfg: Path = config):
+            return _read_in(project, report, "connected", "-c", str(cfg), *argv)
+
+        refused, said_refused, _, _ = run()
+        code, said, rep, md = run("--test", "StartupBenchmark_cold")
+        _, _, by_filter, _ = run("--test", "com.example.benchmark.StartupBenchmark#cold")
+        _, _, by_method, _ = run("--test", "ScrollBenchmark_scroll")
+        missing, said_missing, _, _ = run("--test", "nosuch")
+        named = project / "named.yml"
+        named.write_text(_STARTUP + "runner:\n  mode: gradle\n  gradle_args:\n    - "
+                         "-Pandroid.testInstrumentationRunnerArguments.class="
+                         "com.example.benchmark.StartupBenchmark#cold\n", encoding="utf-8")
+        _, said_named, by_config, _ = run(cfg=named)
+        other = project / "other.yml"
+        other.write_text(named.read_text(encoding="utf-8").replace(
+            "StartupBenchmark#cold", "LoginBenchmark"), encoding="utf-8")
+        elsewhere, said_elsewhere, _, _ = run(cfg=other)
+
+    assert refused == 2, said_refused[-600:]
+    assert ("error: connected holds the traces of 2 Macrobenchmark tests, and a report is of "
+            "one. Read one, with this command's other options:\n"
+            "  echolot analyze connected --test 'ScrollBenchmark_scroll[mode=FAST]'  "
+            "# 2 traces from 2026-11-26 18:00\n"
+            "  echolot analyze connected --test StartupBenchmark_cold                "
+            "# 3 traces from 2026-11-26 17:50, 3 more of an earlier sitting") in said_refused, \
+        said_refused[-600:]
+    assert code == 0 and _names(rep) == latest, (_names(rep), said[-600:])
+    assert rep["directories"] == [{
+        "path": "connected", "shape": "macrobenchmark", "read": 3,
+        "test": "StartupBenchmark_cold",
+        "sitting": {"from": "2026-11-26 17:50:03", "to": "2026-11-26 17:52:03", "by": "names"},
+        "left_out": {"sittings": [{"from": "2026-11-20 10:00:00", "to": "2026-11-20 10:02:00",
+                                   "traces": 3}],
+                     "tests": {"ScrollBenchmark_scroll[mode=FAST]": 2},
+                     "directories": ["old"]}}], rep["directories"]
+    line = ("> Read from `connected`: the 3 traces of the Macrobenchmark test "
+            "`StartupBenchmark_cold`, its latest sitting, 2026-11-26 17:50:03–17:52:03. "
+            "Left out: 3 traces of an earlier sitting of it, begun 2026-11-20 10:00; the "
+            "other test, `ScrollBenchmark_scroll[mode=FAST]` (2); the directories under it, "
+            "`old/`: name one to read it.")
+    assert f"[i] {line[2:]}" in said, said[-900:]
+    assert line in md.split("\n## ", 1)[0].splitlines(), md[:900]
+    assert line in render_mod.overview(rep).splitlines() and line in said, said[-900:]
+    assert line[2:] in report_page.window_notes(rep), report_page.window_notes(rep)
+    # The filter's way of naming it, and a parameterized method by its name alone.
+    assert _names(by_filter) == latest, _names(by_filter)
+    assert _names(by_method) == scroll, _names(by_method)
+    assert by_method["directories"][0]["test"] == "ScrollBenchmark_scroll[mode=FAST]", by_method
+    assert missing == 2 and "error: connected holds no trace of a test `nosuch`. Read one" \
+        in said_missing, said_missing[-600:]
+    # The config names it: gradle mode runs the scenario's test by that filter.
+    assert _names(by_config) == latest, (_names(by_config), said_named[-600:])
+    assert by_config["directories"][0]["named_by"] == "runner.gradle_args", by_config
+    assert "`StartupBenchmark_cold` (named by runner.gradle_args), its latest sitting" \
+        in said_named, said_named[-600:]
+    assert elsewhere == 2 and (
+        "error: connected holds no trace of what scenario startup runs: "
+        "com.example.benchmark.LoginBenchmark, as runner.gradle_args names it. Read one"
+    ) in said_elsewhere, said_elsewhere[-600:]
+
+
+@check("analyze takes a Macrobenchmark test's sitting from benchmarkData.json when it lists "
+       "that test's files, and from the iteration numbers when it lists none of them")
+def _(report):
+    """The benchmark rewrites benchmarkData.json on every run, and a release
+    that lists each test's `profilerOutputs` names that run's trace files:
+    those are the sitting, and a later run that never finished, its
+    iteration 0 left behind, is another sitting, left out and said. A test
+    the file does not list, and a file that does not read, leave the line to
+    the iteration numbers (#154)."""
+    import json
+
+    listed = [f"StartupBenchmark_cold_iter{i:03d}_2026-11-26-17-5{i}-03.perfetto-trace"
+              for i in range(3)]
+    crashed = ["StartupBenchmark_cold_iter000_2026-11-26-19-00-00.perfetto-trace"]
+    scroll_then = [f"ScrollBenchmark_scroll_iter{i:03d}_2026-11-25-08-0{i}-00.perfetto-trace"
+                   for i in range(2)]
+    scroll_now = [f"ScrollBenchmark_scroll_iter{i:03d}_2026-11-26-18-0{i}-00.perfetto-trace"
+                  for i in range(2)]
+    with tempfile.TemporaryDirectory() as tmp:
+        project = Path(tmp).resolve()
+        config = project / "echolot.yml"
+        config.write_text(_STARTUP, encoding="utf-8")
+        bench = project / "connected"
+        _files(bench, listed + crashed + scroll_then + scroll_now)
+        (bench / "com.example.benchmark-benchmarkData.json").write_text(json.dumps({
+            "context": {}, "benchmarks": [{
+                "name": "cold", "className": "com.example.benchmark.StartupBenchmark",
+                "profilerOutputs": [{"type": "PerfettoTrace", "label": f"Trace Iteration {i}",
+                                     "filename": name} for i, name in enumerate(listed)]}]}),
+            encoding="utf-8")
+        (bench / "old-benchmarkData.json").write_text("{not json", encoding="utf-8")
+        _, said, cold, _ = _read_in(project, report, "connected", "-c", str(config),
+                                    "--test", "StartupBenchmark_cold")
+        _, _, scroll, _ = _read_in(project, report, "connected", "-c", str(config),
+                                   "--test", "ScrollBenchmark_scroll")
+
+    assert _names(cold) == listed, (_names(cold), said[-600:])
+    account = cold["directories"][0]
+    assert account["sitting"]["by"] == "benchmarkData.json" and account["left_out"]["sittings"] \
+        == [{"from": "2026-11-26 19:00:00", "to": "2026-11-26 19:00:00", "traces": 1}], account
+    assert ("the 3 traces of the Macrobenchmark test `StartupBenchmark_cold`, the sitting "
+            "benchmarkData.json lists, 2026-11-26 17:50:03–17:52:03. Left out: 1 trace of "
+            "another sitting of it, begun 2026-11-26 19:00;") in said, said[-600:]
+    assert _names(scroll) == scroll_now, _names(scroll)
+    assert scroll["directories"][0]["sitting"]["by"] == "names", scroll["directories"]
+
+
+@check("analyze reads collect's directory as one scenario's set: the other scenario, a stray "
+       "trace and the sets put aside under it left out and said; two of the config's "
+       "scenarios and none named, refused with a command for each")
+def _(report):
+    """`.echolot/traces/` holds the set `collect` recorded last, beside
+    another scenario's, and the sets it put aside before each round in
+    directories under it, `<scenario>-<stamp>/`. An agent handed it to
+    `analyze` and was refused as "no such trace" (#154, #915); read whole, it
+    merged the two scenarios and a probe saved beside them.
+
+    The scenario is the one named (or the open investigation's), else the
+    one of the config's scenarios the directory holds; a set put aside is
+    read by naming its directory. A directory with sets under it and no
+    trace of its own is refused, naming them; `--test` is a Macrobenchmark
+    directory's flag, and refused without one.
+    """
+    multi = ("project:\n  process: com.example.app\nscenarios:\n"
+             "  coldStart: {start: {name: AppStart}, end: {name: Screen.firstFrame}}\n"
+             "  scroll: {start: {name: AppStart}, end: {name: Screen.loaded}}\n")
+    cold = [f"coldStart_iter{i:03d}.perfetto-trace" for i in range(3)]
+    scroll = [f"scroll_iter{i:03d}.perfetto-trace" for i in range(2)]
+    aside = [f"coldStart_iter{i:03d}.perfetto-trace" for i in range(2)]
+    with tempfile.TemporaryDirectory() as tmp:
+        project = Path(tmp).resolve()
+        (project / "echolot.yml").write_text(multi, encoding="utf-8")
+        (project / "one.yml").write_text(
+            "project:\n  process: com.example.app\nscenario:\n  name: coldStart\n",
+            encoding="utf-8")
+        traces = project / ".echolot" / "traces"
+        _files(traces, [*cold, *scroll, "coldStart_probe_2026-09-05.perfetto-trace"])
+        _files(traces / "coldStart-20261120-1000", aside)
+        _files(project / "rounds" / "coldStart-20261121-0900", aside)
+
+        def run(*argv: str):
+            return _read_in(project, report, *argv)
+
+        refused, said_refused, _, _ = run(".echolot/traces")
+        _, said, rep, md = run(".echolot/traces", "--scenario", "scroll")
+        _, _, one, _ = run(".echolot/traces", "-c", "one.yml")
+        _, said_aside, put_aside, _ = run(".echolot/traces/coldStart-20261120-1000",
+                                          "--scenario", "coldStart")
+        empty, said_empty, _, _ = run("rounds")
+        flag, said_flag, _, _ = run(".echolot/traces", "--scenario", "scroll", "--test", "x")
+
+    assert refused == 2 and (
+        "error: .echolot/traces holds the traces of 2 scenarios, and a report is of one. Read "
+        "one, with this command's other options:\n"
+        "  echolot analyze .echolot/traces --scenario coldStart  # 3 traces\n"
+        "  echolot analyze .echolot/traces --scenario scroll     # 2 traces") in said_refused, \
+        said_refused[-600:]
+    assert _names(rep) == scroll, (_names(rep), said[-600:])
+    assert rep["directories"] == [{
+        "path": ".echolot/traces", "shape": "collect", "read": 2, "scenario": "scroll",
+        "left_out": {"scenarios": {"coldStart": 3},
+                     "files": ["coldStart_probe_2026-09-05.perfetto-trace"],
+                     "directories": ["coldStart-20261120-1000"]}}], rep["directories"]
+    line = ("> Read from `.echolot/traces`: the 2 traces of `scroll`. Left out: the traces of "
+            "`coldStart` (3); `coldStart_probe_2026-09-05.perfetto-trace`; the directories "
+            "under it, `coldStart-20261120-1000/`: name one to read it.")
+    assert line in md.split("\n## ", 1)[0].splitlines() and f"[i] {line[2:]}" in said, md[:900]
+    # The config's one scenario among those there.
+    assert _names(one) == cold, _names(one)
+    assert _names(put_aside) == aside and put_aside["directories"][0]["left_out"] == {}, \
+        put_aside["directories"]
+    assert ("[i] Read from `.echolot/traces/coldStart-20261120-1000`: the 2 traces of "
+            "`coldStart`.\n") in said_aside, said_aside[-600:]
+    assert empty == 2 and "error: no trace in rounds: analyze takes trace files, or a " \
+        "directory of them (`*.perfetto-trace`, `*.pftrace`, `*.trace`). The directories " \
+        "under it hold traces: rounds/coldStart-20261121-0900; name one to read it" \
+        in said_empty, said_empty[-600:]
+    assert flag == 2 and "error: --test x: it picks a test in a Macrobenchmark's directory, " \
+        "and none was named" in said_flag, said_flag[-600:]
+
+
 # --- the whole trace (#519) ------------------------------------------------
 #
 # `analyze --whole-trace`, and a scenario with `window: whole`: a recording

@@ -218,7 +218,12 @@ three ways:
     context already paid for it)
    round = 1
 
-1. report = echolot analyze <traces> -c echolot.yml --hunt <n>
+1. report = echolot analyze .echolot/traces -c echolot.yml --hunt <n>
+   (the directory is the round collect just recorded: its scenario, in
+   iteration order, the rounds set aside under it left out — the first
+   stderr line says what it read; a round set aside is its own directory,
+   .echolot/traces/<scenario>-<stamp>, and a macrobenchmark's output
+   directory is read for one test, --test <name> when it holds several)
    (a Reference: its traces first, the same way, then these; none: say what
    counts as slow before anything else — "What the build is set against")
    what it prints is the overview `echolot report` prints: the window, its
@@ -354,7 +359,8 @@ echolot collect -c echolot.yml --hunt <n>          a round: the set before it mo
 echolot status                                     its `starts` line: how each repeat of the set
                                                    started, and what was set aside, read off disk.
                                                    Never collect again to read that back
-echolot analyze <traces> -c echolot.yml --hunt <n> report → .echolot/out/ next to the config,
+echolot analyze .echolot/traces -c echolot.yml --hunt <n>
+                                                   report → .echolot/out/ next to the config,
                                                    and a copy filed under <n> for compare;
                                                    prints the overview, not report.md —
                                                    --full is a terminal's, not yours

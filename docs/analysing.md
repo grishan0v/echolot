@@ -607,12 +607,38 @@ whole report.
 
 ### A set's directory
 
-A directory named to `analyze` is the set in it: its `*.perfetto-trace` files,
-the same report as `<dir>/*.perfetto-trace`. `collect --hunt` and `hunt` set a
-round aside in a directory of its own, `.echolot/traces/<scenario>-<stamp>/`,
-and that directory used to be refused as "no such trace" (#915). Only the
-directory itself is read, not the ones under it, and one with no trace in it is
-refused with what `analyze` takes.
+A directory named to `analyze` is one set: one scenario, one sitting. A glob
+over a directory reads whatever it holds, and `.echolot/traces/` holds every
+scenario `collect` recorded into it, a Macrobenchmark's output directory
+every test it ran and every sitting since gradle last cleaned the build:
+merged by median, they make a report that looks like any other (#154). So the
+names of the files decide how a directory is read:
+
+- traces named as `collect` names them, `<scenario>_iterNNN.perfetto-trace`,
+  or whose `.recording.json` names the scenario, are grouped by scenario. The
+  set is the one `--scenario` names, the open investigation's under `--hunt`,
+  or the config's one among them; two of the config's scenarios and neither
+  named are refused, with the command that reads each.
+- traces named as a Macrobenchmark names them,
+  `<Class>_<method>_iterNNN_<when>.perfetto-trace`, are grouped by test, and
+  the set is one test's latest sitting: see
+  [A directory the benchmark wrote by itself](collecting.md#a-directory-the-benchmark-wrote-by-itself).
+- any other directory is its traces: `*.perfetto-trace`, `*.pftrace` and
+  `*.trace`.
+
+Only the directory itself is read. A round `collect --hunt` and `hunt` set
+aside, `.echolot/traces/<scenario>-<stamp>/`, is read by naming its directory,
+and a directory with no trace of its own is refused, with the ones under it
+that hold some. A trace file the set does not take, such as a probe saved
+beside it, is left out. What was read and what was left out is a line on
+stderr, under the report's header, in the overview a pipe is printed and on
+the page, and `directories` in `report.json`:
+
+```
+> Read from `.echolot/traces`: the 5 traces of `coldStart`. Left out: the traces of `scroll` (5); the directories under it, `coldStart-20260930-1412/`: name one to read it.
+```
+
+Trace files named one by one, or by a glob, are read as they are.
 
 ### One recording, one repeat
 

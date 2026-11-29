@@ -79,7 +79,7 @@ Cursor также подхватывает плагины, установлен�
 ```bash
 # записать сценарий пять раз и построить отчёт по этим трейсам
 echolot collect -c echolot.yml -n 5
-echolot analyze .echolot/traces/coldStart_iter*.perfetto-trace -c echolot.yml
+echolot analyze .echolot/traces -c echolot.yml
 
 # что изменилось по сравнению с предыдущим отчётом
 echolot compare before.json .echolot/out/report.json

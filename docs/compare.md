@@ -1497,7 +1497,10 @@ Run `echolot doctor -q` as a precondition — it already answers "does this
 machine compute correctly" with an exit code — then `analyze` over the traces
 the benchmark has already written, `compare` against the last run's
 `report.json`, and keep `report.json` and `comparison.json` as build
-artefacts.
+artefacts. The benchmark's output directory can be named as it stands:
+`analyze` reads one test's latest sitting out of it, the test the scenario's
+`runner.gradle_args` runs or the one `--test` names, and says what it left
+out ([A directory the benchmark wrote by itself](collecting.md#a-directory-the-benchmark-wrote-by-itself)).
 
 The exit code is 0 whatever the comparison says. This command reports; it does
 not stand guard.

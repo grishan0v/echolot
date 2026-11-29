@@ -16,6 +16,7 @@ from typing import Any
 from . import launch as launch_mod
 from . import needs as needs_mod
 from . import recording as recording_mod
+from . import sets as sets_mod
 from . import table
 from . import timeline as timeline_mod
 from . import when as when_mod
@@ -245,7 +246,8 @@ def left_out_lines(report: dict[str, Any]) -> list[str]:
     page beside the window's length: each is a set smaller than recorded."""
     traces = report.get("traces")
     read = len(traces or [None])
-    out = []
+    out = [f"> {sets_mod.said(a)}" for a in report.get("directories") or []
+           if isinstance(a, dict)]
     if report.get("same_recording"):
         out.append(f"> ⚠️ {same_recording_said(report['same_recording'])}")
     if report.get("not_cold"):

@@ -4,14 +4,21 @@
 
 ```bash
 echolot collect -c echolot.yml -n 5
-echolot analyze .echolot/traces/coldStart_iter*.perfetto-trace -c echolot.yml
+echolot analyze .echolot/traces -c echolot.yml
 ```
 
 Первая команда записывает N повторов сценария в `.echolot/traces/` рядом с
 конфигом, в файлы вида `<scenario>_iter000.perfetto-trace`; вторая объединяет
-их в один отчёт. `coldStart` здесь — имя `scenario.name` из конфига. В этом
-каталоге лежат трейсы всех сценариев, записанных в него, поэтому glob
-называет один: `*.perfetto-trace` слил бы два сценария в один отчёт, и каждая
+их в один отчёт. В этом каталоге лежат трейсы всех сценариев, записанных в
+него, и `analyze` берёт из него набор одного сценария: того, что назван в
+`--scenario`, иначе единственного из сценариев конфига среди лежащих там, по
+порядку номеров итераций. Наборы, отложенные во вложенные каталоги, не
+читаются, пока такой каталог не назван, а что прочитано и что оставлено в
+стороне, говорится в stderr и под заголовком отчёта
+([Каталог набора](analysing.md#каталог-набора)). Glob читает ровно то, что
+называет, как и раньше: `.echolot/traces/coldStart_iter*.perfetto-trace` —
+тот же набор (`coldStart` здесь — имя `scenario.name` из конфига), а
+`.echolot/traces/*.perfetto-trace` слил бы два сценария в один отчёт, и каждая
 медиана в нём смешивала бы их. Именно этот каталог считает `echolot` и
 откладывает в сторону `hunt`, а `compare` сравнивает отчёты, которые
 `analyze` строит по нему, поэтому хранить трейсы стоит там, где они лежат по
@@ -559,6 +566,49 @@ androidx.baselineprofile), черновик начинает со сборки �
 flavor-ы. `./gradlew :benchmark:tasks | grep -i connected` перечисляет
 варианты.
 
+#### Каталог, который бенчмарк записал сам
+
+Прогон, запущенный руками, или артефакты CI-джобы оставляют трейсы там, куда
+их записал бенчмарк, и `analyze` берёт этот каталог как есть:
+
+```bash
+echolot analyze benchmark/build/outputs/connected_android_test_additional_output/<variant>/connected/<device>/ \
+  -c echolot.yml --test StartupBenchmark_cold
+```
+
+Он читает из него последний заход одного теста. Тест — тот, что назван в
+`--test`: так, как его перечисляет `analyze` (`StartupBenchmark_cold`,
+`StartupBenchmark_startup[mode=COLD]`), или так, как его называет фильтр
+класса (`StartupBenchmark#cold`, с пакетом или без, — тогда берутся все наборы
+параметров метода). Без флага — тот, что запускает `runner.gradle_args`
+сценария: режим gradle запускает тест сценария по этому фильтру, поэтому
+CI-джоба, которая анализирует с тем же конфигом, с каким записывает `collect`,
+читает тот тест, который запустил бы `collect`. Без того и другого — единственный
+тест в каталоге, а каталог с несколькими отвергается с командой, которая читает
+каждый:
+
+```
+error: connected holds the traces of 2 Macrobenchmark tests, and a report is of one. Read one, with this command's other options:
+  echolot analyze connected --test ScrollBenchmark_scroll  # 5 traces from 2026-11-26 18:00
+  echolot analyze connected --test StartupBenchmark_cold   # 10 traces from 2026-11-26 17:51, 10 more of an earlier sitting
+```
+
+Заход — это файлы, которые `benchmarkData.json` перечисляет для теста:
+бенчмарк переписывает его при каждом прогоне, и версия библиотеки, которая
+называет там трейсы каждого теста (`profilerOutputs`), называет трейсы этого
+прогона. Если файл не перечисляет ни одного трейса теста, заход — это серия
+номеров итераций, которые растут в порядке записи, и читается та, что началась
+последней. Трейсы других заходов теста, другие тесты и вложенные каталоги
+остаются в стороне, и об этом говорит stderr в начале прогона и отчёт под своим
+заголовком:
+
+```
+> Read from `connected`: the 10 traces of the Macrobenchmark test `StartupBenchmark_cold`, its latest sitting, 2026-11-26 17:51:03–17:56:39. Left out: 10 traces of an earlier sitting of it, begun 2026-11-14 10:02; the other test, `ScrollBenchmark_scroll` (5).
+```
+
+`report.json` хранит то же самое в `directories`. Старые версии библиотеки
+писали `.trace` вместо `.perfetto-trace`, читаются оба.
+
 ## Несколько сценариев
 
 Проект, который сторожит и холодный старт, и прокрутку ленты, описывает оба в
@@ -598,12 +648,14 @@ runner:
 
 ```bash
 echolot collect --scenario feed_scroll
-echolot analyze .echolot/traces/feed_scroll_iter*.perfetto-trace --scenario feed_scroll
+echolot analyze .echolot/traces --scenario feed_scroll
 ```
 
 Имя попадает в имена трейсов, поэтому два набора живут рядом в
 `.echolot/traces/`, и новый раунд одного откладывает в сторону прежние трейсы
-этого сценария и ничьи больше. `collect`, `analyze` и `calibrate` принимают
+этого сценария и ничьи больше. Получив каталог, `analyze` берёт из него набор
+названного сценария, а без `--scenario` отвергает каталог, где лежат два
+сценария конфига, с командой, которая читает каждый. `collect`, `analyze` и `calibrate` принимают
 `--scenario`; без него они берут первый сценарий и говорят об этом в stderr.
 `analyze` сначала смотрит, как были записаны его трейсы: `collect` хранит
 сценарий в `.recording.json` каждого трейса, а трейс, записанный до этого,

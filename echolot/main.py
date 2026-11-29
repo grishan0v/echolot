@@ -118,6 +118,7 @@ place_mod = _OnFirstUse("place_mod", ".place")
 plain_mod = _OnFirstUse("plain_mod", ".plain")
 render_mod = _OnFirstUse("render_mod", ".render")
 report_mod = _OnFirstUse("report_mod", ".report")
+sets_mod = _OnFirstUse("sets_mod", ".sets")
 state = _OnFirstUse("state", ".state")
 tpshell = _OnFirstUse("tpshell", ".tpshell")
 verdict_mod = _OnFirstUse("verdict_mod", ".verdict")
@@ -805,18 +806,14 @@ def cmd_analyze(args) -> int:
     from .tp import load_detectors, resolve_binary_path
     _resolved_config(args)
     try:
-        # A set's directory is the set: what `collect --hunt` and `hunt` set
-        # aside is a directory, and an agent told "fact 2 is now that
-        # directory" was refused it (#915).
-        args.traces = traces_in(args.traces)
         _noise_asked(args)
         cfg = Config.load(args.config, args.local, scenario=args.scenario)
         inside = _working_in(_where(args).folder, args.hunt)
-        if getattr(args, "whole_trace", False):
-            _whole_trace(cfg, args.scenario)
-        else:
-            _pick_scenario(cfg, args.scenario, inside=inside is not None,
-                           project=_where(args).folder, traces=args.traces)
+        # A directory is one set, of one scenario or one test, one sitting:
+        # a glob over it merged two of them by median without a word.
+        args.traces, read_from = _traces_named(args, cfg, inside)
+        if read_from:
+            _noise_asked(args)
         if args.root:
             if not Path(args.root).is_dir():
                 raise ConfigError(f"--root {args.root}: no such directory")
@@ -905,6 +902,8 @@ def cmd_analyze(args) -> int:
                   file=sys.stderr)
         traces = [r["trace"] for r in reports]
         rep = report_mod.aggregate(reports)
+        if read_from:
+            rep["directories"] = read_from
         if same:
             rep["same_recording"] = same
         if warm:
@@ -1113,7 +1112,8 @@ def _too_few_said(left: list[dict[str, Any]], kept: list[dict[str, Any]]) -> str
 
 def _noise_asked(args) -> None:
     """`--splits` and `--seed` are `--noise`'s, and a set too small to split
-    is refused before a trace is read rather than after all of them."""
+    is refused before a trace is read rather than after all of them. A
+    directory's set is counted once it is read out of the directory."""
     if not getattr(args, "noise", False):
         given = [flag for flag, value in (("--splits", getattr(args, "splits", None)),
                                           ("--seed", getattr(args, "seed", None)))
@@ -1122,6 +1122,8 @@ def _noise_asked(args) -> None:
             raise ConfigError(f"{' and '.join(given)} only "
                               f"{'go' if len(given) > 1 else 'goes'} with --noise: they say "
                               f"how the set is split against itself")
+        return
+    if any(Path(t).is_dir() for t in args.traces):
         return
     if len(args.traces) < noise_mod.MIN_RUNS:
         raise ConfigError(noise_mod.too_few(len(args.traces)))
@@ -1173,27 +1175,57 @@ def _latest_here(out_dir: Path, cfg: Config, here: Path) -> bool:
             and out_dir.resolve() == _out_dir(cfg.report_dir, cfg).resolve())
 
 
-def traces_in(paths: list[str]) -> list[str]:
-    """The traces named, with a directory read as the set in it: its
-    `*.perfetto-trace` files, what `<dir>/*.perfetto-trace` would give.
+def _traces_named(args, cfg: Config, inside: dict[str, Any] | None) -> tuple[
+        list[str], list[dict[str, Any]]]:
+    """The traces `analyze` reads, with each directory named read as the one
+    set in it (`sets`), and what was read from each directory; the scenario
+    selected on the way.
 
-    Not deeper: a directory of sets is several sets, and one report of them
-    all is not asked for by naming their parent. A directory with no trace
-    in it is refused with what `analyze` takes.
+    In this order, because each step needs the one before it. A directory
+    `collect` wrote says its scenarios by its names, and the one picked
+    there is what the traces were recorded as, which `_pick_scenario` then
+    reads like any trace's. A Macrobenchmark's directory says no scenario;
+    its test is `--test`, or the one the selected scenario's gradle task
+    runs. Files named are read as they are, in the order given.
     """
-    out: list[str] = []
-    for path in paths:
-        here = Path(path)
-        if not here.is_dir():
-            out.append(path)
-            continue
-        found = sorted(here.glob("*.perfetto-trace"))
-        if not found:
-            raise ConfigError(
-                f"no trace in {path}: analyze takes trace files, or a directory of "
-                f"them, `<dir>/*.perfetto-trace`, as `collect` writes them")
-        out.extend(str(t) for t in found)
-    return out
+    named = [(path, sets_mod.read(path)) for path in args.traces]
+    preferred = args.scenario or (inside or {}).get("scenario")
+    picked: dict[int, sets_mod.Picked] = {}
+    for i, (_, folder) in enumerate(named):
+        if folder is not None and folder.shape == sets_mod.COLLECT:
+            picked[i] = sets_mod.pick_scenario(folder, preferred, cfg.scenarios)
+        elif folder is not None and folder.shape == sets_mod.TRACES:
+            picked[i] = sets_mod.pick_whole(folder)
+
+    def so_far() -> list[str]:
+        return [t for i, (path, folder) in enumerate(named)
+                for t in ([path] if folder is None else picked[i].traces if i in picked else [])]
+
+    whole = getattr(args, "whole_trace", False)
+    if whole:
+        _whole_trace(cfg, args.scenario)
+    else:
+        _pick_scenario(cfg, args.scenario, inside=inside is not None,
+                       project=_where(args).folder, traces=so_far())
+    test = getattr(args, "test", None)
+    macro = [i for i, (_, folder) in enumerate(named)
+             if folder is not None and folder.shape == sets_mod.MACRO]
+    if test and not macro:
+        raise ConfigError(f"--test {test}: it picks a test in a Macrobenchmark's directory, "
+                          f"and none was named")
+    if macro:
+        from . import runner
+        filters = [] if whole else sets_mod.class_filters(
+            runner._listed(cfg.runner, runner.GRADLE_ARGS))
+        for i in macro:
+            picked[i] = sets_mod.pick_test(named[i][1], test, filters, cfg.scenario_name)
+    accounts = [picked[i].account for i in sorted(picked)]
+    for account in accounts:
+        print(f"[i] {sets_mod.said(account)}", file=sys.stderr)
+    if accounts:
+        recorder.note(directories=[{k: a.get(k) for k in ("shape", "read", "scenario", "test")
+                                    if a.get(k) is not None} for a in accounts])
+    return so_far(), accounts
 
 
 def run_order(path: str) -> tuple:
@@ -5859,19 +5891,25 @@ def build_parser() -> argparse.ArgumentParser:
                           "without it, the default is kept")
     cal.set_defaults(func=cmd_calibrate)
 
-    an = add("analyze", "pipeline", "<trace...>", "run the detectors, build a Marker Report",
+    an = add("analyze", "pipeline", "<trace...|dir>", "run the detectors, build a Marker Report",
              description="Run the detectors over one trace or repeats of one "
                     "scenario and write the Marker Report. Thresholds: the "
                     "detector's defaults, then the config's detectors section, "
                     "then --set; --defaults skips the config's section.")
     an.add_argument("traces", nargs="+",
-                    help="one trace, or repeats of one scenario")
+                    help="one trace, or repeats of one scenario; a directory is the one "
+                         "set in it: one scenario of collect's, or one Macrobenchmark "
+                         "test's latest sitting, what was left out said")
     an.add_argument("-c", "--config", default="echolot.yml",
                     help="the project config (default: echolot.yml in cwd)")
     an.add_argument("--local", help="path to local.yml (defaults to alongside)")
     an.add_argument("--scenario", metavar="NAME",
                     help="which of the config's scenarios the traces are: its window "
                          "(default: the investigation's under --hunt, else the first)")
+    an.add_argument("--test", metavar="NAME",
+                    help="which test of a Macrobenchmark's directory to read, as analyze "
+                         "lists them or Class#method (default: the one the scenario's "
+                         "runner.gradle_args runs, else the only one there)")
     an.add_argument("--hunt", metavar="N", type=_hunt_number,
                     help=HUNT_HELP.format(what="a copy of the report is filed under it"))
     an.add_argument("-o", "--out", default=None,

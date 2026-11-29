@@ -4,15 +4,22 @@
 
 ```bash
 echolot collect -c echolot.yml -n 5
-echolot analyze .echolot/traces/coldStart_iter*.perfetto-trace -c echolot.yml
+echolot analyze .echolot/traces -c echolot.yml
 ```
 
 The first command captures N repeats of a scenario into `.echolot/traces/`
 beside the config, as `<scenario>_iter000.perfetto-trace` and on; the second
-merges them into one report. `coldStart` stands for the config's
-`scenario.name`. The directory keeps the traces of every scenario recorded
-into it, so the glob names one: `*.perfetto-trace` would merge two scenarios
-into one report, and every median in it would mix them. That directory is
+merges them into one report. The directory keeps the traces of every scenario
+recorded into it, and `analyze` reads one scenario's set out of it: the one
+`--scenario` names, else the config's one among those there, in the order of
+their iteration numbers. The sets put aside in directories under it are not
+read unless one is named, and what was read and what was left out is said on
+stderr and under the report's header
+([A set's directory](analysing.md#a-sets-directory)). A glob reads exactly
+what it names, as it always did: `.echolot/traces/coldStart_iter*.perfetto-trace`
+is the same set, where `coldStart` stands for the config's `scenario.name`,
+and `.echolot/traces/*.perfetto-trace` would merge two scenarios into one
+report, every median in it mixing them. That directory is
 the one `echolot` counts and `hunt` sets aside, and `compare` compares the
 reports `analyze` builds from it, so the default is the place to keep them; `-o` exists for the rare trace that belongs elsewhere.
 
@@ -548,6 +555,49 @@ suppress:
 And the task name is often ambiguous, because the baselineprofile plugin adds
 flavours. `./gradlew :benchmark:tasks | grep -i connected` lists the options.
 
+#### A directory the benchmark wrote by itself
+
+A run started by hand, or a CI job's artefacts, leaves the traces where the
+benchmark wrote them, and `analyze` takes that directory as it stands:
+
+```bash
+echolot analyze benchmark/build/outputs/connected_android_test_additional_output/<variant>/connected/<device>/ \
+  -c echolot.yml --test StartupBenchmark_cold
+```
+
+It reads one test's latest sitting out of it. The test is the one `--test`
+names, as `analyze` lists it (`StartupBenchmark_cold`,
+`StartupBenchmark_startup[mode=COLD]`) or as a class filter does
+(`StartupBenchmark#cold`, with or without its package, which takes every
+parameter set of the method). Without the flag it is the one the scenario's
+`runner.gradle_args` runs: gradle mode runs the scenario's test by that
+filter, so a CI job that analyses with the config `collect` records with
+reads the test `collect` would have run. Without either, it is the only test
+there, and a directory of several is refused with the command that reads
+each:
+
+```
+error: connected holds the traces of 2 Macrobenchmark tests, and a report is of one. Read one, with this command's other options:
+  echolot analyze connected --test ScrollBenchmark_scroll  # 5 traces from 2026-11-26 18:00
+  echolot analyze connected --test StartupBenchmark_cold   # 10 traces from 2026-11-26 17:51, 10 more of an earlier sitting
+```
+
+The sitting is the set of files `benchmarkData.json` lists for the test: the
+benchmark rewrites it on every run, and a release that names each test's
+trace files there (`profilerOutputs`) names that run's. Where it lists none
+of the test's, a sitting is a run of iteration numbers that rise in the order
+the iterations were written, and the one that begins last is read. The
+traces of the test's other sittings, the other tests and the directories
+under it are left out, and stderr says so as the run starts, as the report
+does under its header:
+
+```
+> Read from `connected`: the 10 traces of the Macrobenchmark test `StartupBenchmark_cold`, its latest sitting, 2026-11-26 17:51:03–17:56:39. Left out: 10 traces of an earlier sitting of it, begun 2026-11-14 10:02; the other test, `ScrollBenchmark_scroll` (5).
+```
+
+`report.json` keeps the same as `directories`. Older releases of the library
+wrote `.trace` rather than `.perfetto-trace`, and both are read.
+
 ## Several scenarios
 
 A project that guards a cold start and a feed scroll names both in one
@@ -586,12 +636,14 @@ section that goes there: see [Calibrating](calibrate.md#several-scenarios).
 
 ```bash
 echolot collect --scenario feed_scroll
-echolot analyze .echolot/traces/feed_scroll_iter*.perfetto-trace --scenario feed_scroll
+echolot analyze .echolot/traces --scenario feed_scroll
 ```
 
 The name goes into the traces' names, so the two sets live side by side in
 `.echolot/traces/`, and a new round of one sets aside that scenario's
-previous traces and no other's. `collect`, `analyze` and `calibrate` take
+previous traces and no other's. Given the directory, `analyze` reads the
+named scenario's set out of it, and without `--scenario` refuses one that
+holds two of the config's scenarios, with the command that reads each. `collect`, `analyze` and `calibrate` take
 `--scenario`; without it they take the first scenario and say so on stderr.
 `analyze` first looks at what its traces were recorded as: `collect` keeps the
 scenario in each trace's `.recording.json`, and a trace from before that is
