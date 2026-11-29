@@ -35,6 +35,16 @@ from .tp import sql_value
 # Any number: what the matches across builds fold.
 NUMBER = re.compile(r"0x[0-9a-fA-F]+|\d+")
 
+# An object's identity hash as `Object.toString()` writes it, in hex with no
+# `0x`, after the name of what it is: `VRI[MainActivity]@5c1f3e2`, the window
+# ViewRootImpl names its slices and its buffer queue after, `BinderProxy@b4c1`.
+# Picked anew in every process, so the same window in two processes is one
+# window. Its digits are partly letters, which no number pattern folds: two
+# processes left `@#a#bd##` and `@#ee#a##`. After a name, `]` or `}` and
+# followed by no letter, digit, `.` or `@`, so a version such as
+# `bluetooth@1.0` keeps its `@1.0`.
+IDENTITY_HASH = re.compile(r"(?<=[\w\]}])@[0-9a-f]{1,8}(?![\w.@])")
+
 # The numbers inside a name that the runtime picks anew in every run, and only
 # those (#504). Every digit is right for a match across builds and wrong for a
 # row's name: `(Store.java:41)` in a lock note is where the code is, and
@@ -42,6 +52,8 @@ NUMBER = re.compile(r"0x[0-9a-fA-F]+|\d+")
 _RUNTIME = [
     # An address: `Lock contention on 0x7f3a2b`.
     (re.compile(r"0x[0-9a-fA-F]+"), "0x#"),
+    # An identity hash: `draw-VRI[MainActivity]@5c1f3e2`.
+    (IDENTITY_HASH, "@#"),
     # A tid: `(owner tid: 13533)`, `tid 4202`, and ART's `for tid=23762` (#847).
     (re.compile(r"\b(tid[:=]?\s*)\d+"), r"\g<1>#"),
     # The owner's tid in ART's long lock note: `with owner Thread-3 (4455) at`.
@@ -108,7 +120,8 @@ def across_builds(name: str, keep: str | None = None) -> str:
     if keep and name.startswith(keep):
         return name
     # One pass: the digits pass after the hex one rewrote its `0x#` as `#x#`.
-    return NUMBER.sub(lambda m: "0x#" if m.group(0).startswith("0x") else "#", name)
+    return NUMBER.sub(lambda m: "0x#" if m.group(0).startswith("0x") else "#",
+                      IDENTITY_HASH.sub("@#", name))
 
 
 # Where an installed APK lives: `/data/app/~~<random>==/<package>-<random>==/`
@@ -144,7 +157,8 @@ def slice_across_builds(name: str, keep: str | None = None,
         return name
     name = _INSTALL.sub(lambda m: f"/data/app/{'~~#/' if m.group(1) else ''}{m.group(2)}-#/",
                         name)
-    return _DIGITS.sub(lambda m: "0x#" if m.group(0).startswith("0x") else "#", name)
+    return _DIGITS.sub(lambda m: "0x#" if m.group(0).startswith("0x") else "#",
+                       IDENTITY_HASH.sub("@#", name))
 
 
 # --- a name the user wrote (#1012) ---------------------------------------------
@@ -182,8 +196,10 @@ def matches_sql(column: str, written: str) -> str:
 
 
 def _folded(name: str) -> str:
-    """Each number of a name written as `*`, an address as `0x*`."""
-    return NUMBER.sub(lambda m: "0x*" if m.group(0).startswith("0x") else "*", name)
+    """Each number of a name written as `*`, an address as `0x*` and an
+    identity hash as `@*`."""
+    return NUMBER.sub(lambda m: "0x*" if m.group(0).startswith("0x") else "*",
+                      IDENTITY_HASH.sub("@*", name))
 
 
 def as_written(name: str) -> str:

@@ -2341,6 +2341,89 @@ def _(report):
     assert "/data/app/~~#/com.example.app-#/base.apk" in new, new
 
 
+def _blind_sides(sides: dict[str, list[dict]]) -> dict[str, dict]:
+    """Each side's three starts of `fixture.blind_main`, each drawn with its
+    own arguments, merged the way `analyze` merges a set."""
+    from . import report as report_mod
+    cfg = Config({**FIXTURE_CONFIG, "scenario": {
+        "name": "blind", "start": {"name": "bindApplication"},
+        "end": {"name": "Screen.firstFrame"}}})
+    out = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for side, runs in sides.items():
+            reports = []
+            for run, kwargs in enumerate(runs):
+                path = Path(tmp) / f"{side}-{run}.perfetto-trace"
+                path.write_bytes(fixture.blind_main(0, run=run, **kwargs))
+                reports.append(_analyze(path, cfg))
+            out[side] = report_mod.aggregate(reports)
+    return out
+
+
+@check("a window's identity hash is folded: the same window in another process "
+       "is the same row and the same name")
+def _(report):
+    """ViewRootImpl names the slices of the app's window after its identity
+    hash, `draw-VRI[MainActivity]@5c1f3e2`, which every process picks anew.
+    Two processes of one scroll, before and after a new build went in, read
+    as one row gone and one new, and nine names of the window's buffer queue
+    on each side in the names only one side has (#1041). Here the starts
+    before are three processes with three hashes, one of them all letters,
+    and the starts after one more: one row of three runs a side, matched by
+    its name, and no name on one side only."""
+    from . import compare as compare_mod
+    hashes = fixture.WINDOW_HASHES
+    sides = _blind_sides({"before": [{"window": h} for h in hashes[:3]],
+                          "after": [{"window": hashes[3]}] * 3})
+    draw = fixture.window_name("draw-VRI", "#")
+    for side, merged in sides.items():
+        found = [(r["location"], r["runs"]) for r in rows(merged, "main_thread_block")
+                 if "VRI" in r["location"]]
+        assert found == [(draw, "3/3")], (side, found)
+    cmp = compare_mod.build(sides["before"], sides["after"],
+                            before_path="a.json", after_path="b.json")
+    paired = [(r["change"], r["matched_by"]) for r in cmp["rows"] if r["location"] == draw]
+    assert paired == [("steady", "exact")], [(r["location"], r["change"]) for r in cmp["rows"]]
+    assert cmp["names"]["before"] == cmp["names"]["after"] == [], cmp["names"]
+
+
+@check("compare judges a slice a temporary marker took all the self time of "
+       "on its total, and a marker under every floor is a marker")
+def _(report):
+    """A marker around the whole of `onCreate` leaves the slice it sits in,
+    the one that held the regression, next to no self time. Under the floor
+    the report keeps a row at, it was no row at all, and `compare` read it
+    as gone; two markers under the floor read as new work in the names one
+    side has (#1039). Here `activityStart` keeps 0.4 ms of its 200 once
+    `AGENTTMP_activity_start` is in it, and a 3 ms marker sits in a frame.
+    The report keeps `activityStart` under the bar; `compare` judges it on
+    its total, steady, and names it in the warning beside both markers,
+    and both ways round; no marker is in the names table."""
+    from . import compare as compare_mod
+    from .mark import DEFAULT_PREFIX
+    window = {"window": fixture.WINDOW_HASHES[0]}
+    sides = _blind_sides({"before": [window] * 3, "after": [{**window, "marked": True}] * 3})
+    block = next(d for d in sides["after"]["detectors"] if d["id"] == "main_thread_block")
+    below = (block.get("below") or {}).get("rows") or []
+    start = [(r["self_ms"], r["total_ms"]) for r in below if r["location"] == "activityStart"]
+    assert start == [(fixture.START_LEFT_MS, 200.0)], below
+    markers = [fixture.MARK_START, fixture.MARK_SMALL]
+    for before, after, side, warning, said in (
+            ("before", "after", "after", "instrumentation", "went into them"),
+            ("after", "before", "before", "instrumentation-removed", "came back from them")):
+        cmp = compare_mod.build(sides[before], sides[after], before_path="a.json",
+                                after_path="b.json", temp_prefix=DEFAULT_PREFIX)
+        row = next(r for r in cmp["rows"] if r["location"] == "activityStart")
+        assert (row["metric"], row["change"], row.get("under_bar"),
+                row["into_markers"]["side"]) == ("total_ms", "steady", side, side), row
+        assert not [r["location"] for r in cmp["rows"] if r["change"] in ("appeared", "vanished")
+                    and not r["location"].startswith(DEFAULT_PREFIX)], cmp["rows"]
+        text = next(w["text"] for w in cmp["warnings"] if w["id"] == warning)
+        assert all(f"`{m}`" in text for m in markers), text
+        assert f"`activityStart` ({200 - fixture.START_LEFT_MS:g} ms)" in text and said in text, text
+        assert cmp["names"]["before"] == cmp["names"]["after"] == [], cmp["names"]
+
+
 @check("analyze --noise splits the set against itself the way compare compares, "
        "and says the same numbers twice")
 def _(report):
@@ -4340,8 +4423,9 @@ def _(report):
     frames; their evidence says what they are and how far behind they were.
     The frames that missed while queued stay the app's late frames, and say
     that their overrun holds the wait. The plain reading leads with the
-    app's late frames and is worth a look: 80 ms of them is under the floor.
-    On `main`'s query the queued row came first, at 288 ms.
+    app's late frames, all 7 of them as the window counts them, and is worth
+    a look: 80 ms of the costliest kind is under the floor. On `main`'s
+    query the queued row came first, at 288 ms.
     """
     from . import plain
     got = _recorded(stuffed=True)
@@ -4360,9 +4444,52 @@ def _(report):
     det = next(d for d in plain.annotate(got)["detectors"] if d["id"] == "frame_jank")
     assert det["attention"] == plain.WORTH_A_LOOK, det["attention"]
     said = det["plain"]["found"]
-    assert said.startswith("4 of 25 frames came late because of the app: 80 ms past "
-                           "their deadlines together"), said
+    assert got["window"]["frames"]["late"] == 7, got["window"]["frames"]
+    assert said.startswith("7 of 25 frames came late because of the app. The 4 of the kind "
+                           "that cost the most were 80 ms past their deadlines together"), said
     assert "12 of 25 frames waited in a queue" in said and "without a stutter" in said, said
+
+
+@check("frame_jank: frames never shown are a row of their own after the late "
+       "ones, with nothing past a deadline, and none of them is a late frame")
+def _(report):
+    """A scroll whose RenderThread skips draws (`fixture.DROPPED_FRAMES`): 6
+    frames dropped for a later one, whose slices end where the replacement
+    came, 30 ms past the deadline each, 180 ms; 1 more dropped that the
+    platform also gave `App Deadline Missed`, which trace_processor tags
+    Self Jank by; 2 dropped whose replacement came in time; and 4 the app
+    was late for and showed, 20 ms over each. On a WebView article the
+    dropped frames were the first row, 209 ms "past the deadline", and the
+    plain reading said 21 frames came late where the window kept 13 (#1044).
+
+    The frames never shown are one row by their present type, whatever
+    their tag: the 7, nothing past a deadline, after the late frames, their
+    evidence saying what they are and how late the replacement came. The
+    window's late frames and the plain reading's are the 4 the app showed
+    late, and the dropped ones a sentence of their own. On `main` the
+    dropped row came first at 180 ms, the plain reading said "6 of 21
+    frames came late" and needed attention, and the window kept 5 late.
+    """
+    from . import plain
+    got = _recorded(dropped=True)
+    found = [(r["location"], r["count"], r["total_ms"], r["max_ms"], r["detail"])
+             for r in rows(got, "frame_jank")]
+    assert found == [
+        ("App Deadline Missed", 4, 80.0, 20.0,
+         "Self Jank · 4 of 21 frames · longest 36.0 ms"),
+        ("Dropped Frame", 7, 0.0, 0.0,
+         "never shown · 7 of 21 frames dropped for a later one"
+         " · replaced up to 30.0 ms after the deadline"),
+    ], found
+    assert got["window"]["frames"] == {"count": 21, "late": 4}, got["window"]["frames"]
+    det = next(d for d in plain.annotate(got)["detectors"] if d["id"] == "frame_jank")
+    assert det["attention"] == plain.WORTH_A_LOOK, det["attention"]
+    said = det["plain"]["found"]
+    assert said.startswith("4 of 21 frames came late because of the app: 80 ms past "
+                           "their deadlines together, 20 ms at worst."), said
+    assert said.endswith(" 7 of 21 frames were never shown. Each was dropped for a later "
+                         "one: whatever moved on the screen skipped a step there. Whose "
+                         "that was, the platform does not say."), said
 
 
 @check("frame_jank: the window keeps how many of its frames the app made late")

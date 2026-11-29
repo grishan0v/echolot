@@ -260,8 +260,17 @@ class _Ctx:
                      else self.kind)
         # The frames drawn in the window, the median over the repeats; None
         # without a frame timeline, or in a report written before it was kept.
-        drawn = (window.get("frames") or {}).get("count")
+        frames = window.get("frames") or {}
+        drawn = frames.get("count")
         self.frames = round(float(drawn)) if drawn else None
+        # The frames the app made late, `frame_jank`'s Self Jank frames, the
+        # median over the repeats as `compare` reads it, and in how many of
+        # them there were any; None in a report written before it was kept.
+        late = frames.get("late")
+        self.late = late if isinstance(late, (int, float)) else None
+        values = frames.get("late_values") or []
+        seen = found_in(frames) if values else None
+        self.late_runs = (sum(1 for v in values if v), seen[1]) if seen else None
 
     @property
     def plural(self) -> str:
@@ -529,9 +538,12 @@ def _held(det_id: str, row: dict[str, Any], ctx: _Ctx) -> float:
     the script ended.
 
     Frames that only waited in a queue (`_stuffed`) count for nothing: they
-    were shown without a stutter, and lost no time anyone could see.
+    were shown without a stutter, and lost no time anyone could see. Nor do
+    frames never shown (`_dropped`): no one waited for them, and the time
+    their row of a report written before #1044 holds is how late the frames
+    that replaced them came.
     """
-    if _stuffed(det_id, row):
+    if _stuffed(det_id, row) or _dropped(det_id, row):
         return 0.0
     if det_id == "main_thread_waits":
         return _blocked(row)
@@ -546,9 +558,21 @@ def _held(det_id: str, row: dict[str, Any], ctx: _Ctx) -> float:
 # scroll on one app, and the location is what both have in common.
 _STUFFED = "Buffer Stuffing"
 
+# The location of `frame_jank`'s row of frames never shown: each dropped for
+# a later frame before it reached the screen (#1044). Not late frames, and
+# whose they were the platform does not say. `frame_jank` counts nothing
+# past a deadline for them; a report written before it did has, as the
+# row's total, how late the frames that replaced them came, 209 ms a run of
+# a WebView article and its first row, and the location is the same in both.
+_DROPPED = "Dropped Frame"
+
 
 def _stuffed(det_id: str, row: dict[str, Any]) -> bool:
     return det_id == "frame_jank" and row.get("location") == _STUFFED
+
+
+def _dropped(det_id: str, row: dict[str, Any]) -> bool:
+    return det_id == "frame_jank" and row.get("location") == _DROPPED
 
 
 # ---------------------------------------------------------------------------
@@ -819,12 +843,13 @@ def _f_kernel(rows, ctx):
 _WHOSE = {"Self Jank": " because of the app", "Other Jank": " because of the system"}
 
 
-def _frames_of(row: dict[str, Any], ctx: _Ctx) -> str:
+def _frames_of(row: dict[str, Any], ctx: _Ctx, count: float | None = None) -> str:
     """`28 of 1446 frames`: the row's count out of the frames drawn in the
     window, both medians in a merged report. The evidence's two numbers are
     its worst repeat's, and gave "1263 of 1446" beside a row that counted
-    1254 (#537); they stand in only for what the report does not keep."""
-    count = round(float(row.get("count") or 1))
+    1254 (#537); they stand in only for what the report does not keep.
+    `count` in place of the row's own, for the frames of its verdict."""
+    count = round(float(count if count is not None else row.get("count") or 1))
     said = _FRAMES.search(str(row.get("detail") or ""))
     drawn = ctx.frames or (int(said.group(2)) if said else None)
     return f"{count} of {drawn} frames" if drawn else _count(count, "frame", "frames")
@@ -852,26 +877,72 @@ def unjudged_said(report: dict[str, Any]) -> str | None:
             f"moved smoothly.")
 
 
+def _verdict(row: dict[str, Any]) -> str:
+    """The platform's word on whose a `frame_jank` row's frames were, its
+    evidence's first part: `Self Jank`, `Other Jank`."""
+    return str(row.get("detail") or "").split(" · ")[0]
+
+
+def _late_said(late: list[dict[str, Any]], ctx: _Ctx) -> str:
+    """The frames that came late: as many as the top row's verdict had, and
+    what the kind of them that cost the most cost.
+
+    The count is every late frame of that verdict, all kinds together, the
+    one the window keeps for the app's (`window.frames.late`) and the bar is
+    held against (`verdict_frames`). The top row alone said "3 of 462 frames
+    came late because of the app" of a scroll the app made 13 frames late a
+    run, and the 21 dropped ones above them in its report, before #1044,
+    "21 of 462 frames came late". Where the report keeps neither, or the
+    verdict is the one kind, the sentence is the top row's.
+    """
+    top = late[0]
+    v = _value(top)
+    verdict = _verdict(top)
+    whose = _WHOSE.get(verdict, "")
+    kin = [r for r in late if _verdict(r) == verdict] if whose else [top]
+    count = round(float(top.get("count") or 1))
+    many = (ctx.late if verdict == "Self Jank" and ctx.late is not None
+            else top.get("verdict_frames"))
+    many = round(float(many)) if isinstance(many, (int, float)) else None
+    cost = f"{hum(v)} past their deadlines together"
+    if top.get("max_ms"):
+        cost += f", {hum(float(top['max_ms']))} at worst{_apart(top, ctx)}"
+    tail = "." + _share(v, ctx, "Together that is")
+    if _STUFFED in str(top.get("location") or ""):
+        tail += " That counts the time they waited in a queue behind the frame before, too."
+    if many is None or many <= count:
+        return (_clause(f"{_frames_of(top, ctx)} came late{whose}", _runs(top, ctx))
+                + f": {cost}{tail}" + _also(late, "more kind", "more kinds", "of late frame, too."))
+    if verdict == "Self Jank" and ctx.late_runs:
+        k, n = ctx.late_runs
+        runs = "" if n <= 1 else (f"in all {n} {ctx.plural}" if k == n
+                                  else f"in {k} of {n} {ctx.plural}")
+    else:
+        runs = _runs(max(kin, key=lambda r: (found_in(r) or (0, 0))[0]), ctx)
+    others = [r for r in late if r not in kin]
+    return (_sentence(f"{_frames_of(top, ctx, many)} came late{whose}", runs)
+            + f" The {count} of the kind that cost the most were {cost}{tail}"
+            + _also([top, *others], "more kind", "more kinds", "of late frame, too."))
+
+
 def _f_jank(rows, ctx):
-    # The frames that missed a deadline first, and those that only waited in
-    # a queue after them, whatever either measures: a report written before
-    # #537 summed the wait as time past the deadline, and the queued frames
-    # were the largest row there.
-    late = [r for r in rows if not _stuffed("frame_jank", r)]
+    # The frames that missed a deadline first; then those never shown, and
+    # those that only waited in a queue, whatever either measures: a report
+    # written before #537 summed the wait as time past the deadline, one
+    # written before #1044 how late a dropped frame's replacement came, and
+    # each was the largest row there.
+    late = [r for r in rows
+            if not _stuffed("frame_jank", r) and not _dropped("frame_jank", r)]
+    dropped = [r for r in rows if _dropped("frame_jank", r)]
     queued = [r for r in rows if _stuffed("frame_jank", r)]
     said = []
     if late:
-        top = late[0]
-        v = _value(top)
-        whose = _WHOSE.get(str(top.get("detail") or "").split(" · ")[0], "")
-        out = (_clause(f"{_frames_of(top, ctx)} came late{whose}", _runs(top, ctx))
-               + f": {hum(v)} past their deadlines together")
-        if top.get("max_ms"):
-            out += f", {hum(float(top['max_ms']))} at worst{_apart(top, ctx)}"
-        out += "." + _share(v, ctx, "Together that is")
-        if _STUFFED in str(top.get("location") or ""):
-            out += " That counts the time they waited in a queue behind the frame before, too."
-        said.append(out + _also(late, "more kind", "more kinds", "of late frame, too."))
+        said.append(_late_said(late, ctx))
+    if dropped:
+        said.append(_sentence(f"{_frames_of(dropped[0], ctx)} were never shown",
+                              _runs(dropped[0], ctx))
+                    + " Each was dropped for a later one: whatever moved on the screen "
+                      "skipped a step there. Whose that was, the platform does not say.")
     if queued:
         said.append(_sentence(f"{_frames_of(queued[0], ctx)} waited in a queue behind the frame "
                               f"before", _runs(queued[0], ctx))

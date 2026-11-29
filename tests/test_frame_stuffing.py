@@ -163,8 +163,8 @@ def test_the_page_says_the_same() -> None:
     row = rows_of(page)["frame_jank"]
     check("yellow, not red", row.attrs["data-group"] == "yellow", row.attrs)
     said = row.one("p", "tr-f").text
-    check("the app's late frames first, then the queue",
-          said.startswith("4 of 25 frames came late because of the app, in all 3 launches")
+    check("the app's late frames first, all 7 of them, then the queue",
+          said.startswith("7 of 25 frames came late because of the app, in all 3 launches")
           and "12 of 25 frames waited in a queue behind the frame before" in said, said)
     panel = panel_of(page, "frame_jank").text
     check("the panel draws the queued frames last, with their evidence",

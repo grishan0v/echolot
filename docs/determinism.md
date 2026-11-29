@@ -146,7 +146,8 @@ out loud, so: it is generated, and it is the same every run.
 picks the examples from a fixed hash of the test rather than from a random
 seed, and `database=None`, which stops a machine remembering a failure the
 next machine has never seen. Two people on two laptops and the runner all
-explore the same inputs, and a red run is reproducible from the diff.
+explore the same inputs on the same hypothesis release, and a red run is
+reproducible from the diff.
 
 That pin buys repeatability and it costs coverage, in a way worth knowing
 before writing one of these. A fixed set of examples is a fixed set of blind
@@ -159,6 +160,15 @@ draws: the `Config.get` test for a path that runs past a leaf gets such a path
 each time. The strategy is also weighted to reach it: the table tests draw `|`
 from an alphabet of their own, because one character in a million turns up in
 some runs and not others.
+
+What a test draws is not fixed by the test alone. Hypothesis also draws the
+literals of echolot's own modules, so a change that adds a string anywhere in
+`echolot/` can move what a test here draws and turn it red on every run of that
+change, with the test and the code it covers untouched: three pull requests met
+`project.a` in the `Config.get` read-back test that way (#1053). And each
+hypothesis release reads the hash its own way: the 3.10 leg is held at the last
+release that installs there and explores other inputs than the 3.14 leg. Both
+are reasons for the rule above, not exceptions to it.
 
 ## The demo app
 

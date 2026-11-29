@@ -188,6 +188,9 @@ def analyze_trace(trace, cfg: Config, tp_binary: str | None = None, *,
         environment["debuggable"] = _debuggable(
             tp, package or str(procs[0].get("name") or "").split(":")[0], trace)
         markers = _markers_info(tp, cfg)
+        # The slices the temporary markers sit in: a detector keeps their
+        # rows however little self time the markers left them.
+        marked = frozenset(p for r in markers["rows"] for p in r.get("parents") or {})
         # Every slice name of the window, for `compare` to set against the
         # other set's (#610). The merge keeps what it needs of it.
         try:
@@ -236,7 +239,7 @@ def analyze_trace(trace, cfg: Config, tp_binary: str | None = None, *,
             # with `over_bar`: the rows to show, and the rest (#832).
             under = None
             if d.fires and not err:
-                rows, under = _over_bar(rows)
+                rows, under = _over_bar(rows, marked)
             if rows:
                 try:
                     # The rows shown: the main thread's share the report's
@@ -340,15 +343,21 @@ def _recorded_at(tp) -> str | None:
     return at.strftime("%Y-%m-%dT%H:%M:%S.") + f"{at.microsecond // 1000:03d}Z"
 
 
-def _over_bar(rows: list[dict]) -> tuple[list[dict], list[dict]]:
+def _over_bar(rows: list[dict], kept: frozenset[str] | set[str] = frozenset()
+              ) -> tuple[list[dict], list[dict]]:
     """A `@fires` detector's rows: those its predicate passed, and the rest
-    that measured at least `report.FLOOR_MS` (#832).
+    that measured at least `report.FLOOR_MS` (#832), or are named in `kept`.
 
     The floor keeps a report small: a detector that measures every thread
     or every slice name returns hundreds of rows of a fraction of a
     millisecond, and none of them could move a comparison. Under it a row
     is absent, the same on both sides of one. A row its predicate passed is
     shown whatever it measured.
+
+    `kept` is the slices a temporary marker sits directly in, kept under
+    the floor too. A marker around the whole of a slice's own work leaves the
+    slice next to no self time, and absent it would read as gone on the side
+    with the marker; kept, `compare` judges it on its total.
     """
     shown: list[dict] = []
     under: list[dict] = []
@@ -356,7 +365,8 @@ def _over_bar(rows: list[dict]) -> tuple[list[dict], list[dict]]:
         row = dict(raw)
         if row.pop("over_bar", None):
             shown.append(row)
-        elif float(row.get(merge_mod.metric_of(row)) or 0.0) >= report_mod.FLOOR_MS:
+        elif (float(row.get(merge_mod.metric_of(row)) or 0.0) >= report_mod.FLOOR_MS
+              or row.get("location") in kept):
             under.append(row)
     return shown, under
 
@@ -460,15 +470,19 @@ def _markers_info(tp, cfg: Config) -> dict:
     # The slice each temporary marker sits directly in, and how long it spent
     # there. A marker under a slice is its child, so that slice's self time
     # drops by the marker's time, and `compare` reads that drop as the slice
-    # getting cheaper unless it knows where the time went (#584).
+    # getting cheaper unless it knows where the time went (#584). By the name
+    # a detector's row has, the runtime's numbers folded: a marker drawn in
+    # every frame sits in one `Choreographer#doFrame #`.
     parents: dict[str, dict[str, float]] = {}
     for r in tp.query(f"""
-        SELECT s.name AS marker, p.name AS parent, SUM(MAX(s.dur, 0)) AS ns
+        SELECT s.name AS marker, COALESCE(f.family, p.name) AS parent,
+               SUM(MAX(s.dur, 0)) AS ns
         FROM _slice_win s
         JOIN slice c ON c.id = s.slice_id
         JOIN slice p ON p.id = c.parent_id
+        LEFT JOIN _name_family f ON f.name = p.name
         WHERE s.name GLOB '{sql_value(globs[0])}' AND p.name != s.name
-        GROUP BY s.name, p.name
+        GROUP BY s.name, COALESCE(f.family, p.name)
     """):
         parents.setdefault(r["marker"], {})[r["parent"]] = round((r["ns"] or 0) / 1e6, 2)
     for row in out:
@@ -860,11 +874,14 @@ def _name_families(tp, cfg: Config) -> None:
     own = globs[1:]
     tp.exec_script("DROP TABLE IF EXISTS _name_family;")
     tp.exec_script("CREATE TABLE _name_family (name TEXT PRIMARY KEY, family TEXT);")
-    found = tp.query("""
-        SELECT name FROM _slice_win WHERE name GLOB '*[0-9]*'
-        UNION SELECT name FROM _aslice_win WHERE name GLOB '*[0-9]*'
+    # A name with a digit, or with an `@`: an identity hash may be all
+    # letters, `VRI[MainActivity]@fadebac`.
+    numbered = "(name GLOB '*[0-9]*' OR name GLOB '*@*')"
+    found = tp.query(f"""
+        SELECT name FROM _slice_win WHERE {numbered}
+        UNION SELECT name FROM _aslice_win WHERE {numbered}
         UNION SELECT t.name FROM thread t JOIN _proc p ON t.upid = p.upid
-              WHERE t.name GLOB '*[0-9]*'
+              WHERE {numbered.replace('name', 't.name')}
     """)
     pairs = []
     for r in found:
