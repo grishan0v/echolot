@@ -42,12 +42,14 @@ and the lists would wave it through.
 
 from __future__ import annotations
 
+import copy
 import functools
 import re
 import threading
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from statistics import median
 from typing import Any
 
 from . import anr
@@ -62,6 +64,13 @@ KEEP = 10
 # on a phone; `report.json` keeps it whole.
 SHOWN = 2
 LONGEST = 48
+
+# What `compare` sets against the other side's (#1065): each function's share
+# of a row's stacks, per run, self and inclusive. A function is listed from
+# LISTED_PCT of the stacks up, and at most TOP of them, which bounds a row's
+# `functions` at TOP entries a list whatever the thread ran. See `functions`.
+LISTED_PCT = 1.0
+TOP = 25
 
 # A frame of Kotlin or Java as the unwinder names it: `pkg.Class.method`,
 # sometimes with the return type in front and the arguments behind. Two dots
@@ -147,6 +156,12 @@ class Frame:
         if self.name:
             return "::".join(_native(self.name).split("::")[-2:])
         return self.label
+
+
+def short(label: str) -> str:
+    """What `compare` calls a function a list names whole: `Store.save`,
+    `ReadBarrier::Mark`, `[boot-framework.oat]`; see `Frame.short`."""
+    return _cap(Frame(label, None).short)
 
 
 def _short_method(method: str) -> str:
@@ -348,6 +363,115 @@ def read(samples: list[int | None], stacks: dict[int, list[Frame]],
     who = ", ".join(f"{_word(e, shorts)} {_share(e['samples'], stacked)}"
                     for e in mine[:SHOWN])
     return block, f"{_count(stacked, 'stack')}: {what} · ours: {who}"
+
+
+def functions(samples: list[int | None],
+              stacks: dict[int, list[Frame]]) -> dict[str, Any] | None:
+    """Each function's share of these stacks, self and inclusive: what `compare` reads (#1065).
+
+    Self is what ran, by the rule `read` names it: the first method from the
+    top, the runtime's frames above it passed over. Inclusive is every method
+    anywhere on the stack, counted once however often it recurs there: the
+    caller whose callees grew grows with them. Only methods of Kotlin and Java
+    are inclusive; a native frame is one a method called, and is the method's.
+    Names are as the trace gives them after the mapping, whole.
+
+    A share is of the stacks, as `read`'s are. Sample counts vary from run to
+    run, and a share does not: one run's 28 stacks and another's 40 say the
+    same of a function that took the same part of the work.
+
+    In the shape of a set of one run, so that a set merges by putting runs
+    side by side (`merge_functions`) and a report of one trace reads as a set
+    does: `values` holds one share a run, `stacks` how many stacks each run
+    had, and `under_pct` the largest share a run left out of the list, which
+    is what a function missing from it had at most. None with no stack at all.
+    """
+    selfs: Counter[str] = Counter()
+    anywhere: Counter[str] = Counter()
+    read_once: dict[int, tuple[str, frozenset[str]]] = {}
+    stacked = 0
+    for callsite in samples:
+        if callsite is None or not stacks.get(callsite):
+            continue
+        if callsite not in read_once:
+            chain = stacks[callsite]
+            read_once[callsite] = (_top(chain).label,
+                                   frozenset(f.method for f in chain if f.method))
+        top, methods = read_once[callsite]
+        stacked += 1
+        selfs[top] += 1
+        anywhere.update(methods)
+    if not stacked:
+        return None
+    out: dict[str, Any] = {"runs": 1, "stacks": [stacked]}
+    under: dict[str, list[float]] = {}
+    for kind, counts in (("self", selfs), ("inclusive", anywhere)):
+        listed, left = _listed({f: _pct(n, stacked) for f, n in counts.items()})
+        out[kind] = [{"frame": f, "values": [pct]} for f, pct in listed]
+        under[kind] = [left]
+    out["under_pct"] = under
+    return out
+
+
+def _listed(shares: dict[str, float]) -> tuple[list[tuple[str, float]], float]:
+    """The shares to list, largest first, and the largest one left out.
+
+    From LISTED_PCT up, and TOP at most. Where TOP falls among shares that
+    are equal, all of them go: which of a chain of frames that always run
+    together stays would otherwise be the alphabet's choice, and the other
+    side's could differ.
+    """
+    ranked = sorted(shares.items(), key=lambda kv: (-kv[1], kv[0]))
+    kept = [kv for kv in ranked if kv[1] >= LISTED_PCT]
+    if len(kept) > TOP:
+        cut = kept[TOP][1]
+        kept = [kv for kv in kept[:TOP] if kv[1] > cut]
+    left = max((pct for f, pct in ranked[len(kept):]), default=0.0)
+    return kept, left
+
+
+def merge_functions(blocks: list[dict[str, Any] | None]) -> dict[str, Any] | None:
+    """Repeats' `functions` side by side: one value a run, in their order.
+
+    The runs are those that had stacks; a repeat with none, or with no block,
+    adds no run. A function a run did not list is `None` there, and that
+    run's `under_pct` says what it had at most. The merged list keeps TOP
+    functions too, those with the largest share any run gave them; one left
+    out raises each run's `under_pct` to what it had there, so the bound
+    stays true. Listed by the median share, a run that left a function out
+    counting as its bound.
+    """
+    present = [b for b in blocks if b and b.get("stacks")]
+    if not present:
+        return None
+    if len(present) == 1:
+        return copy.deepcopy(present[0])
+    runs = sum(int(b["runs"]) for b in present)
+    out: dict[str, Any] = {"runs": runs, "stacks": [n for b in present for n in b["stacks"]]}
+    under: dict[str, list[float]] = {}
+    for kind in ("self", "inclusive"):
+        bound = [pct for b in present for pct in (b.get("under_pct") or {}).get(kind) or
+                 [0.0] * int(b["runs"])]
+        values: dict[str, list[float | None]] = {}
+        at = 0
+        for b in present:
+            for e in b.get(kind) or []:
+                values.setdefault(e["frame"], [None] * runs)[at:at + int(b["runs"])] = e["values"]
+            at += int(b["runs"])
+        largest = sorted(values, key=lambda f: (-max(v for v in values[f] if v is not None), f))
+        for frame in largest[TOP:]:
+            bound = [max(u, v) if v is not None else u for u, v in zip(bound, values[frame], strict=True)]
+        kept = largest[:TOP]
+        kept.sort(key=lambda f: (-median(filled(values[f], bound)), f))
+        out[kind] = [{"frame": f, "values": values[f]} for f in kept]
+        under[kind] = bound
+    out["under_pct"] = under
+    return out
+
+
+def filled(values: list[float | None], bound: list[float]) -> list[float]:
+    """A function's share in every run, a run that did not list it at its bound."""
+    return [u if v is None else v for v, u in zip(values, bound, strict=True)]
 
 
 def _top(chain: list[Frame]) -> Frame:

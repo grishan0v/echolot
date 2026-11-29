@@ -55,9 +55,9 @@ new one closes it.
 ## The order of work
 
 ```bash
-echolot doctor -q                          # does this environment compute correctly?
-echolot collect -c echolot.yml -n 5        # capture traces, when there are none
-echolot analyze <trace...> -c echolot.yml  # the report
+echolot doctor -q                               # does this environment compute correctly?
+echolot collect -c echolot.yml -n 5             # capture traces, when there are none
+echolot analyze .echolot/traces -c echolot.yml  # the report, of one scenario's set
 ```
 
 A config can name several scenarios under `scenarios:`, and `echolot status`
@@ -106,9 +106,10 @@ message to the human and stop: letting echolot out is theirs to approve.
   for that, since Codex keeps `.codex/` read-only inside it. Codex reads the
   rule when a session starts, in a project it trusts, and a rule covers a
   command line that is echolot alone: run each `echolot` command on its own,
-  with the trace files named. `git status && echolot doctor -q` runs whole
-  inside the sandbox, and so does a `.echolot/traces/*.perfetto-trace` —
-  Codex does not look inside a line with a glob.
+  with the trace files or their directory named (`echolot analyze
+  .echolot/traces`). `git status && echolot doctor -q` runs whole inside the
+  sandbox, and so does a `.echolot/traces/*.perfetto-trace` — Codex does not
+  look inside a line with a glob.
 - Claude Code, with its sandbox turned on: `"echolot *"` in
   `sandbox.excludedCommands`.
 

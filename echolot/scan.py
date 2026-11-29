@@ -25,6 +25,7 @@ from typing import Any
 
 from . import mark
 from .config import DEFAULT_PREFIX
+from .sets import CLASS_ARG
 from .domains import SKIP_DIRS, constants, gradle_module, source_files, submodules
 
 # --- reading a build script as text -------------------------------------------
@@ -3567,7 +3568,7 @@ def _window(pick: dict | None, bench: dict | None, facts: Facts, pad: str) -> li
             'the longest slice that means ready"}']
 
 
-_CLASS_ARG = "-Pandroid.testInstrumentationRunnerArguments.class="
+_CLASS_ARG = CLASS_ARG
 
 
 def skeleton(facts: Facts) -> list[str]:

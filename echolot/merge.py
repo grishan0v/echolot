@@ -11,6 +11,7 @@ from __future__ import annotations
 from statistics import median
 from typing import Any
 
+from . import stacks as stacks_mod
 from . import stats
 
 # Columns merged across repeats: by median, except `max_ms`, the largest.
@@ -110,7 +111,7 @@ _OVER = "over_bar"
 AT = "at"
 
 _MERGED_ELSEWHERE = frozenset({*NUMERIC, THREADS, "runs", "fired", "spread", "variants",
-                               "stacks", _OVER, AT})
+                               "stacks", "functions", _OVER, AT})
 
 
 def _longest_at(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -261,6 +262,13 @@ def merge_rows(per_run: list[list[dict[str, Any]]], identity: tuple[str, ...],
         # place and other shares of them in the other.
         if worst.get("stacks") is not None:
             row["stacks"] = worst["stacks"]
+        # Each function's share of the stacks, run by run, from every repeat
+        # that had stacks: what `compare` holds against the other side's
+        # (#1065), as it holds `spread` for a row's time.
+        functions = stacks_mod.merge_functions(
+            [values_by_run[i].get("functions") for i in sorted(values_by_run)])
+        if functions is not None:
+            row["functions"] = functions
         # A column of the detector's own beyond the shared ones, such as
         # what its predicate is held against (`frame_jank`'s
         # `verdict_frames`, #832), comes from the same repeat.

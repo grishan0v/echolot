@@ -16,6 +16,7 @@ The contract is shared, but not every detector fills every column.
 | `detail` | the evidence: thread, state, lock name with the owner's tid; in a blind spot of a sampled recording, what the samples named |
 | `places` | the json behind `code`: every symbol the row names, with `file`, `line` and `role`, and `retraced` on one the build's mapping named back |
 | `stacks` | the json behind what `detail` says the samples named: `samples`, `with_stack`, and the ten largest of `leaf` and `ours`, each `frame` with its `samples` and `pct` |
+| `functions` | each function's share of the row's stacks, one value a run, for `compare` to set against the other side's: `runs`, `stacks` (a run's count), `self` and `inclusive` (25 at most, each `frame` with `values`, `null` in a run that did not list it) and `under_pct`, the most a function a run left out had there. Rows under the bar carry it too, and `window.main_thread` has the main thread's |
 | `spread` | the per-run values behind the medians, for three columns — see below |
 | `at` | where the longest occurrence is on the timeline: `ts` and `dur` in the trace's own nanoseconds, `tid` and `thread` where it ran on one, and `run`, the repeat's index in `traces` — see below |
 

@@ -59,6 +59,7 @@ from . import names as names_mod
 from . import report as report_mod
 from . import merge as merge_mod
 from . import render as render_mod
+from . import stacks as stacks_mod
 from . import files, plain, stats, table
 from .names import across_builds
 from .merge import metric_of, short_runs
@@ -89,6 +90,11 @@ def build(before: dict[str, Any], after: dict[str, Any], *,
     state_changed: list[dict[str, Any]] = []
     not_compared: list[dict[str, Any]] = []
     moved_into = _moved_into(before, after, temp_prefix)
+    # Whether the sampled stacks of the two sides can be set against each
+    # other, function by function (#1065), and why not where they cannot.
+    stacks_said = _stacks_compared(before, after)
+    if stacks_said.get("warning"):
+        warnings.append(stacks_said.pop("warning"))
     # Which thread a row is of, by the app's own name for its main thread.
     whose = plain._Ctx(after if (after.get("window") or {}).get("process") else before)
 
@@ -151,6 +157,11 @@ def build(before: dict[str, Any], after: dict[str, Any], *,
             row = _judged(det_id, identity, rb, ra, how, floor_ms,
                           floor_ratio, temp_prefix, moved_into)
             row["on_main"] = plain._on_main(det_id, ra if ra is not None else rb, whose)
+            if stacks_said["compared"] and row["change"] in (GREW, SHRANK):
+                inside = _functions_moved((rb or {}).get("functions"),
+                                          (ra or {}).get("functions"), temp_prefix)
+                if inside is not None:
+                    row["functions"] = inside
             if under:
                 row["under_bar"] = under
             rows.append(row)
@@ -162,6 +173,13 @@ def build(before: dict[str, Any], after: dict[str, Any], *,
         _per_frame(rows, frames["ratio"], floor_ratio)
     markers = _markers(before, after, floor_ms, floor_ratio, temp_prefix, moved_into)
     window = _window(before, after, floor_ms, floor_ratio)
+    if stacks_said["compared"] and window.get("change") in (GREW, SHRANK):
+        inside = _functions_moved(
+            ((before.get("window") or {}).get("main_thread") or {}).get("functions"),
+            ((after.get("window") or {}).get("main_thread") or {}).get("functions"),
+            temp_prefix)
+        if inside is not None:
+            window["functions"] = inside
     startup = _startup(before, after, floor_ms, floor_ratio)
 
     # Two processes, two windows, or a window that is not the scenario's: the
@@ -176,10 +194,12 @@ def build(before: dict[str, Any], after: dict[str, Any], *,
             r["shift"], r["holds"] = None, None
             if r.get("calls"):
                 r["calls"]["shift"], r["calls"]["holds"] = None, None
+            _unjudged_inside(r)
     if not comparable or unjudged is ALL:
         for r in [window, startup, *((startup or {}).get("reasons") or [])]:
             if r and "holds" in r:
                 r["shift"], r["holds"] = None, None
+        _unjudged_inside(window)
 
     # Stable, so the size order holds inside each part. With the frames
     # warning the rows that moved against the frames come first: they are
@@ -255,7 +275,13 @@ def build(before: dict[str, Any], after: dict[str, Any], *,
             # Slice names in every run of one side and in none of the other.
             "only_after": len((names or {}).get("after") or []),
             "only_before": len((names or {}).get("before") or []),
+            # Functions inside a moved row, or the main thread's window, whose
+            # share of the stacks moved and holds (#1065).
+            "functions_held": sum(1 for r in [window, *rows]
+                                  for f in _inside(r) if f.get("holds")),
         },
+        # How the sampled stacks were set against each other, or why not.
+        "stacks": stacks_said,
         "rows": rows,
         # The report's markers table, paired by name: the only place an async
         # section the app writes is measured at all (#618).
@@ -2227,6 +2253,150 @@ def _shift(b: list[float] | None, a: list[float] | None,
     return out
 
 
+# How far a function's share of a row's stacks has to move, in points of a
+# hundred, to be listed under the row, and what its range has to clear for the
+# move to hold (#1065). A row's floor is in milliseconds; a share has none,
+# and the same floor in points holds for a function of a thin row and of a
+# busy one alike. See `_functions_moved`.
+FUNCTION_FLOOR_PP = 5.0
+# How many of them the Markdown names under one row; comparison.json has all.
+FUNCTIONS_SHOWN = 5
+
+
+def _stacks_compared(before: dict, after: dict) -> dict[str, Any]:
+    """Whether the two sides' sampled stacks are set against each other (#1065).
+
+    Only where a sampler ran on both: a side without one has no stacks to
+    hold the other's against, and `_sampling_moved` already says the two were
+    recorded differently. And only where both name the app's methods: a name
+    R8 gave is one letter of one build, and two builds give the same letters
+    to unrelated methods, so pairing by name would pair them. `warning` is
+    for the caller to put with the others, and is the only one this adds:
+    the sampler on one side is said already.
+    """
+    sb = (before.get("environment") or {}).get("sampling") or {}
+    sa = (after.get("environment") or {}).get("sampling") or {}
+    out: dict[str, Any] = {"compared": False, "reason": None,
+                           "floor_pp": FUNCTION_FLOOR_PP,
+                           "listed_pct": stacks_mod.LISTED_PCT, "top": stacks_mod.TOP}
+    ran = [side for side, s in (("before", sb), ("after", sa)) if s.get("started")]
+    if len(ran) < 2:
+        out["reason"] = ("no sampler ran" if not ran else
+                         f"the sampler ran on the {ran[0]} side only")
+        return out
+    minified = [(side, s["names"]) for side, s in (("before", sb), ("after", sa))
+                if ((s.get("names") or {}).get("minified") or 0) > 0]
+    if minified:
+        said = " and ".join(f"{n['minified']} of {n['methods']} on the {side} side"
+                            for side, n in minified)
+        out["reason"] = "methods named as R8 left them"
+        out["warning"] = {
+            "id": "stacks-minified",
+            "text": f"The sampled stacks are not set against each other function by "
+                    f"function: the app's methods there carry the names R8 gave them, "
+                    f"{said}, and two builds give the same names to different methods. "
+                    f"Point `project.mapping` at each build's mapping.txt and `analyze` "
+                    f"its traces again.",
+        }
+        return out
+    out["compared"] = True
+    return out
+
+
+def _functions_moved(fb: dict | None, fa: dict | None,
+                     keep: str | None = None) -> dict[str, Any] | None:
+    """The functions whose share of the stacks moved between two sides (#1065).
+
+    `fb` and `fa` are the two sides' `functions` (`stacks.functions`): each
+    function's share of the stacks in every run, self and inclusive. A share
+    rather than a count of samples, because the count varies with the run
+    and the share does not. Paired by name, exactly first and by family
+    second, as rows are (`_match`): a lambda R8 numbered anew in the next
+    build is the same lambda.
+
+    A function is listed when the median of its shares moves by more than
+    `FUNCTION_FLOOR_PP` points, and judged as a row is: every run after
+    against every run before (`stats.shift`), the move holding when its range
+    clears the floor. A run that did not list the function counts at the
+    most it can have had there, its `under_pct`, which makes a move away from
+    it no larger than it was. Absent from every run of one side, under
+    `stacks.LISTED_PCT` in each, a function is new, or gone.
+
+    None where either side has no stacks to read.
+    """
+    if not fb or not fa or not fb.get("stacks") or not fa.get("stacks"):
+        return None
+    moved: list[dict[str, Any]] = []
+    for kind in ("self", "inclusive"):
+        bb, ba = _bound(fb, kind), _bound(fa, kind)
+        for eb, ea, how in _match(fb.get(kind) or [], fa.get(kind) or [], ("frame",), keep):
+            vb = stacks_mod.filled(eb["values"], bb) if eb else list(bb)
+            va = stacks_mod.filled(ea["values"], ba) if ea else list(ba)
+            delta = round(median(va) - median(vb), 1) + 0.0
+            if abs(delta) <= FUNCTION_FLOOR_PP:
+                continue
+            if eb is None and max(bb) < stacks_mod.LISTED_PCT:
+                change = APPEARED
+            elif ea is None and max(ba) < stacks_mod.LISTED_PCT:
+                change = VANISHED
+            else:
+                change = GREW if delta > 0 else SHRANK
+            shift = _shift_pp(vb, va)
+            entry: dict[str, Any] = {
+                "frame": (eb or ea)["frame"], "kind": kind, "change": change,
+                "matched_by": how,
+                "before": _share_face(eb, vb), "after": _share_face(ea, va),
+                "delta_pp": delta, "shift": shift,
+                "holds": None if shift is None else (
+                    shift["low_pp"] > shift["floor_pp"]
+                    or shift["high_pp"] < -shift["floor_pp"]),
+            }
+            if how == "family":
+                entry["frame_after"] = ea["frame"]
+            moved.append(entry)
+    moved.sort(key=lambda e: (not e["holds"], -abs(e["delta_pp"]), e["kind"], e["frame"]))
+    return {
+        "runs": {"before": fb["runs"], "after": fa["runs"]},
+        "stacks": {"before": fb["stacks"], "after": fa["stacks"]},
+        "moved": moved,
+    }
+
+
+def _bound(fx: dict, kind: str) -> list[float]:
+    """The most a function a run did not list had there, run by run."""
+    found = (fx.get("under_pct") or {}).get(kind)
+    return list(found) if found else [0.0] * int(fx.get("runs") or 1)
+
+
+def _share_face(entry: dict | None, values: list[float]) -> dict[str, Any]:
+    """One side of a function: its median share, every run's, and how many
+    runs listed it; at a run that did not, the run's bound stands in."""
+    listed = sum(1 for v in (entry or {}).get("values") or [] if v is not None)
+    return {"pct": round(median(values), 1) + 0.0, "values": values,
+            "listed": f"{listed}/{len(values)}"}
+
+
+def _shift_pp(b: list[float], a: list[float]) -> dict[str, float] | None:
+    """`stats.shift` of two sides' shares, in points: the move, its range,
+    and the floor the range has to clear."""
+    found = stats.shift(b, a)
+    if found is None:
+        return None
+    return {"pp": found["ms"], "low_pp": found["low_ms"], "high_pp": found["high_ms"],
+            "floor_pp": FUNCTION_FLOOR_PP}
+
+
+def _inside(r: dict | None) -> list[dict[str, Any]]:
+    """The functions listed under a row, or under the window."""
+    return ((r or {}).get("functions") or {}).get("moved") or []
+
+
+def _unjudged_inside(r: dict | None) -> None:
+    """No verdict for a function under a row that gets none."""
+    for f in _inside(r):
+        f["shift"], f["holds"] = None, None
+
+
 # --- rendering --------------------------------------------------------------
 
 CHANGE_LABEL = {APPEARED: "**new**", VANISHED: "**gone**"}
@@ -2306,6 +2476,8 @@ def to_markdown(cmp: dict[str, Any]) -> str:
         out.append("")
         out.append(_table(moved))
     out.append("")
+
+    out.extend(_inside_lines(cmp))
 
     if marked:
         out.append("## Markers")
@@ -2471,6 +2643,95 @@ def _table(rows: list[dict[str, Any]]) -> str:
         "count": _counts(r),
         "holds": _holds(r),
     } for r in rows], order=MOVED_COLUMNS, headers=MOVED_HEADERS)
+
+
+def _inside_lines(cmp: dict[str, Any]) -> list[str]:
+    """The functions inside the window and the rows that moved (#1065).
+
+    Under each, the functions whose share of the stacks moved past the
+    floor, those that hold first, `FUNCTIONS_SHOWN` of them; a row whose
+    stacks were set against each other and showed no such function says so,
+    since that is an answer too: the row grew evenly, all through.
+    """
+    held = [("Scenario window, the main thread", cmp.get("window") or {})]
+    held += [(f"`{r['location']}`" + (f" ({r['detail']})" if r.get("detail") else "")
+              + f" · {r['detector']}", r) for r in cmp.get("rows") or []]
+    held = [(title, r) for title, r in held if r.get("functions")]
+    if not held:
+        return []
+    floor = (cmp.get("stacks") or {}).get("floor_pp", FUNCTION_FLOOR_PP)
+    out = ["## Inside what moved", "",
+           f"_from the sampled stacks on both sides: each function's share of its "
+           f"stacks in every run, self (what ran) and inclusive (anywhere on the "
+           f"stack). Listed when the share moves by more than {floor:g} points; "
+           f"Holds as for a row, its range in points._", ""]
+    for title, r in held:
+        fx = r["functions"]
+        out.append(f"**{title}** · stacks a run {_stacks_range(fx['stacks']['before'])} "
+                   f"before, {_stacks_range(fx['stacks']['after'])} after")
+        out.append("")
+        lines = _one_line_each(fx.get("moved") or [])
+        if not lines:
+            out.append(f"- no function's share moved by more than {floor:g} points")
+        for f, kind in lines[:FUNCTIONS_SHOWN]:
+            out.append(f"- {_function_line(f, kind)}")
+        if len(lines) > FUNCTIONS_SHOWN:
+            out.append(f"- and {len(lines) - FUNCTIONS_SHOWN} more in comparison.json")
+        out.append("")
+    return out
+
+
+def _one_line_each(moved: list[dict[str, Any]]) -> list[tuple[dict[str, Any], str]]:
+    """The functions to print, one line a function where its self and its
+    inclusive share say the same: a method nothing of the stack's ran above
+    moved both alike, and two lines of the same numbers read as two moves."""
+    out: list[tuple[dict[str, Any], str]] = []
+    said: dict[str, int] = {}
+    for f in moved:
+        same = said.get(f["frame"])
+        if same is not None:
+            first = out[same][0]
+            if (first["before"]["pct"], first["after"]["pct"], first["holds"]) == (
+                    f["before"]["pct"], f["after"]["pct"], f["holds"]):
+                out[same] = (first, "self and inclusive")
+                continue
+        said[f["frame"]] = len(out)
+        out.append((f, f["kind"]))
+    return out
+
+
+def _function_line(f: dict[str, Any], kind: str | None = None) -> str:
+    """`Store.save` (inclusive) 12% → 31%, +19.0 points · holds: yes, +12.0 … +25.0"""
+    name = f"`{stacks_mod.short(f['frame'])}`"
+    if f.get("frame_after"):
+        name += f" → `{stacks_mod.short(f['frame_after'])}` *(family)*"
+    label = CHANGE_LABEL.get(f["change"])
+    line = (f"{label + ' ' if label else ''}{name} ({kind or f['kind']}) "
+            f"{_share_text(f['before'])} → {_share_text(f['after'])}, "
+            f"{f['delta_pp']:+.1f} points")
+    shift = f.get("shift")
+    if shift is None:
+        return line
+    word = "yes" if f["holds"] else "no"
+    line += f" · holds: {word}, {shift['low_pp']:+.1f} … {shift['high_pp']:+.1f}"
+    if not f["holds"] and (shift["low_pp"] > 0 or shift["high_pp"] < 0):
+        line += f" · floor {shift['floor_pp']:g}"
+    return line
+
+
+def _share_text(face: dict[str, Any]) -> str:
+    """A side's share as a whole percent; under the most a run left out, for
+    a function no run of the side listed."""
+    if face["listed"].startswith("0/"):
+        most = max(face["values"]) if face["values"] else 0.0
+        return "0%" if most == 0 else f"<{max(1, int(-(-most // 1)))}%"
+    pct = face["pct"]
+    return "<1%" if pct < 0.5 else f"{int(pct + 0.5)}%"
+
+
+def _stacks_range(counts: list[int]) -> str:
+    low, high = min(counts), max(counts)
+    return f"{low}" if low == high else f"{low}–{high}"
 
 
 def _under(r: dict[str, Any], side: str) -> str:

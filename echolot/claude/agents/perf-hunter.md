@@ -73,6 +73,32 @@ system and to a race the delay had kept apart. So:
 - in your answer such a place carries `(from the code, not measured)` until
   both are measured, in `Mechanism` and in `Suggestion` alike.
 
+**Read what the end waited for before you pick what to cut.** The line under
+the budget, `Critical path to the window's end, from <the root>: **N of M
+ms**, … — the main thread … · system_server … · …`, is the window's end walked
+back through who woke whom: each thread or process with the time the end
+spent waiting on it. Work that is not on it does not bring the end closer,
+however large its row: on a map app's cold start an init moved 55–60 ms
+earlier on the main thread and the map came no earlier, because the end was
+waiting on system_server and on another init. So:
+
+- a cause you name sits on the path. A row about a thread the path does not
+  cross, or crosses for a few milliseconds, ranks below one it crosses for
+  tens, whatever the row's own total;
+- a `Waited on: **X ms** on <thread>, in <slice> — <states> — while the main
+  thread was in <slice>` line is a wait of the root, and the thread's states
+  say whose cost it is: on a CPU, that thread's work; waiting for a CPU or
+  blocked in the kernel, what held that thread up (`runnable_starvation`,
+  `io_wait`, `monitor_contention` for it);
+- a large share in other processes (`… ms of it in other processes`) is time
+  the app's code cannot cut by itself: name it, and look at what the app asked
+  them for (`binder_txn`) before its own code;
+- `asleep, woken by no thread` on the root is the end waiting on a timer or an
+  interrupt: a delay, measured, which the rule above is about;
+- no such line (the whole trace, an end anchor that matched nothing, a
+  recording without `sched_waking`) is no path, not a path with nothing on
+  it. Say `(gap)` for what the end waited for rather than guessing it.
+
 **Do not nudge thresholds until something fires.** An empty report is an
 answer. Thresholds are changed by `echolot calibrate` from healthy runs, not by
 you to taste. The one exception: when the report says the thresholds were
@@ -223,7 +249,12 @@ three ways:
     context already paid for it)
    round = 1
 
-1. report = echolot analyze <traces> -c echolot.yml --hunt <n>
+1. report = echolot analyze .echolot/traces -c echolot.yml --hunt <n>
+   (the directory is the round collect just recorded: its scenario, in
+   iteration order, the rounds set aside under it left out — the first
+   stderr line says what it read; a round set aside is its own directory,
+   .echolot/traces/<scenario>-<stamp>, and a macrobenchmark's output
+   directory is read for one test, --test <name> when it holds several)
    (a Reference: its traces first, the same way, then these; none: say what
    counts as slow before anything else — "What the build is set against")
    what it prints is the overview `echolot report` prints: the window, its
@@ -308,6 +339,11 @@ three ways:
    than it moved — record another round before concluding, as many runs
    a side as the cell says. Hundreds means another round will not settle
    it: say the move is below what these runs resolve.
+   Both rounds sampled (runner.sampling): under a blind spot that grew,
+   **Inside what moved** lists the functions whose share of its stacks
+   moved. An inclusive method of ours that grew with holds `yes` is the
+   place — read it in the code before any marker; `self` names what ran
+   on top, a library's or the runtime's
    "nothing to compare" means no investigation is open in the project the
    config names, or the rounds ran without `--hunt <n>`, and nothing kept the
    previous round's report. Analyze the
@@ -317,7 +353,9 @@ three ways:
    — and say in your conclusion that no investigation was open
 
 5. otherwise pick a blind spot (usually uninstrumented_cpu; its row on the
-   main thread first, when there is one — that time is the window's own):
+   main thread first, when there is one — that time is the window's own;
+   with both rounds sampled, the one whose **Inside what moved** names a
+   function of ours that holds):
    its evidence names what ran (a recording with runner.sampling) →
      `ours: Store.save 36%`: AGENTTMP_ markers inside that method, in the
      file `code` names. `ours: none` is work a pool ran with its caller off
@@ -359,7 +397,8 @@ echolot collect -c echolot.yml --hunt <n>          a round: the set before it mo
 echolot status                                     its `starts` line: how each repeat of the set
                                                    started, and what was set aside, read off disk.
                                                    Never collect again to read that back
-echolot analyze <traces> -c echolot.yml --hunt <n> report → .echolot/out/ next to the config,
+echolot analyze .echolot/traces -c echolot.yml --hunt <n>
+                                                   report → .echolot/out/ next to the config,
                                                    and a copy filed under <n> for compare;
                                                    prints the overview, not report.md —
                                                    --full is a terminal's, not yours

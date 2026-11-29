@@ -20,10 +20,12 @@ from statistics import median
 from typing import Any
 
 from . import files
+from . import critical as critical_mod
 from . import launch as launch_mod
 from . import names as names_mod
 from . import needs as needs_mod
 from . import recording as recording_mod
+from . import stacks as stacks_mod
 from .merge import AT, CORE_KINDS, _FLOORED, _OVER, _merge_debuggable, merge_rows, short_runs
 
 # Importable from here for one release more (#992): `to_markdown` and
@@ -156,6 +158,10 @@ def _merge_budget(reports: list[dict[str, Any]]) -> dict[str, Any] | None:
         out["in_rows_uncounted"] = sorted(
             {d for b in covered for d in b.get("in_rows_uncounted") or []})
     out["runs"] = f"{len(budgets)}/{len(reports)}"
+    # What the main thread ran, function by function, run by run (#1065).
+    functions = stacks_mod.merge_functions([b.get("functions") for b in budgets])
+    if functions is not None:
+        out["functions"] = functions
     return out
 
 
@@ -1014,6 +1020,7 @@ def _merge_runs(reports: list[dict[str, Any]]) -> dict[str, Any]:
         merged["window"]["values"] = windows
         merged["window"]["main_thread"] = _merge_budget(reports)
         merged["window"]["idle"] = _merge_idle(reports)
+        merged["window"]["critical_path"] = critical_mod.merge(reports)
         merged["window"]["crowding"] = _merge_crowding(reports)
         merged["window"]["frames"] = _merge_frames(reports)
         merged["window"]["drawn"] = _merge_drawn(reports)

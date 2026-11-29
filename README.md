@@ -90,7 +90,7 @@ project's `.claude/` and points other agents at `echolot guide`; see
 ```bash
 # record the scenario five times, and build the report from those traces
 echolot collect -c echolot.yml -n 5
-echolot analyze .echolot/traces/coldStart_iter*.perfetto-trace -c echolot.yml
+echolot analyze .echolot/traces -c echolot.yml
 
 # what changed since an earlier report
 echolot compare before.json .echolot/out/report.json

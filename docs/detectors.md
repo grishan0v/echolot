@@ -779,6 +779,12 @@ What decides the query:
   gives a merged row its `detail` and `stacks`, unless its sampler lost the
   process while another repeat's did not; then the worst of those with
   stacks does.
+- **Every row measured gets `functions`.** Each function's share of the
+  row's stacks, self and inclusive, one value a run, for the rows under the
+  bar too: `compare` holds a row against the other side's under its bar, and
+  sets their functions against each other
+  ([Inside what moved](compare.md#inside-what-moved)). A merged row keeps
+  every repeat's, side by side.
 
 ## Where to look on the timeline
 

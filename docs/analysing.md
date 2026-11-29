@@ -398,6 +398,12 @@ not name reads as the project's. When repeats are merged, the evidence comes
 from the worst repeat that has stacks: one recording of six can lose every
 stack. A recording without samples gets the row it always got.
 
+Beside `stacks` a row keeps `functions`: each function's share of its stacks,
+self and inclusive, in every run, which `compare` sets against the other
+side's ([Inside what moved](compare.md#inside-what-moved)). So does every
+blind spot under the bar, and the main thread in the whole window, under
+`window.main_thread`.
+
 `io_wait` needs none either, and it is the one that answers a question the
 others cannot even ask. A thread waiting for the disk burns no CPU, holds
 no lock of yours and has no slice around it: there is nothing to profile and
@@ -607,12 +613,38 @@ whole report.
 
 ### A set's directory
 
-A directory named to `analyze` is the set in it: its `*.perfetto-trace` files,
-the same report as `<dir>/*.perfetto-trace`. `collect --hunt` and `hunt` set a
-round aside in a directory of its own, `.echolot/traces/<scenario>-<stamp>/`,
-and that directory used to be refused as "no such trace" (#915). Only the
-directory itself is read, not the ones under it, and one with no trace in it is
-refused with what `analyze` takes.
+A directory named to `analyze` is one set: one scenario, one sitting. A glob
+over a directory reads whatever it holds, and `.echolot/traces/` holds every
+scenario `collect` recorded into it, a Macrobenchmark's output directory
+every test it ran and every sitting since gradle last cleaned the build:
+merged by median, they make a report that looks like any other (#154). So the
+names of the files decide how a directory is read:
+
+- traces named as `collect` names them, `<scenario>_iterNNN.perfetto-trace`,
+  or whose `.recording.json` names the scenario, are grouped by scenario. The
+  set is the one `--scenario` names, the open investigation's under `--hunt`,
+  or the config's one among them; two of the config's scenarios and neither
+  named are refused, with the command that reads each.
+- traces named as a Macrobenchmark names them,
+  `<Class>_<method>_iterNNN_<when>.perfetto-trace`, are grouped by test, and
+  the set is one test's latest sitting: see
+  [A directory the benchmark wrote by itself](collecting.md#a-directory-the-benchmark-wrote-by-itself).
+- any other directory is its traces: `*.perfetto-trace`, `*.pftrace` and
+  `*.trace`.
+
+Only the directory itself is read. A round `collect --hunt` and `hunt` set
+aside, `.echolot/traces/<scenario>-<stamp>/`, is read by naming its directory,
+and a directory with no trace of its own is refused, with the ones under it
+that hold some. A trace file the set does not take, such as a probe saved
+beside it, is left out. What was read and what was left out is a line on
+stderr, under the report's header, in the overview a pipe is printed and on
+the page, and `directories` in `report.json`:
+
+```
+> Read from `.echolot/traces`: the 5 traces of `coldStart`. Left out: the traces of `scroll` (5); the directories under it, `coldStart-20260930-1412/`: name one to read it.
+```
+
+Trace files named one by one, or by a glob, are read as they are.
 
 ### One recording, one repeat
 
@@ -1239,9 +1271,66 @@ header shows the ones more than half the repeats had.
 What it does not say is whether the window's end waited for that idle. On
 the same app, taking the delay out brought the init 58 ms earlier and the
 map no earlier: the time went to the system and to a race with another
-init. Only `compare` on two builds says that. And the slices are its only
-evidence: a sleep inside a `Runnable` no slice names reads as idle, which
-`uninstrumented_cpu` and `mark` are for.
+init. The [critical path](#what-the-windows-end-waited-for) says what the
+end waited on in one recording; only `compare` on two builds says what a
+change moved. And the slices are its only evidence: a sleep inside a
+`Runnable` no slice names reads as idle, which `uninstrumented_cpu` and
+`mark` are for.
+
+## What the window's end waited for
+
+The budget says where the main thread's time went, and each detector looks
+at one thread or one kind of wait. Neither says what the end of the window
+waited for, and the two are not the same: on a map app's cold start a build
+that started the native core 55–60 ms earlier on the main thread brought the
+map's first frame no earlier, because the end was waiting on system_server
+and on another init, not on the main thread. The line under the budget walks
+that chain back from the end:
+
+```
+Critical path to the window's end, from the main thread: **226 of 262 ms**, 34 ms of it in other processes — the main thread 171 ms (on a CPU 143.2 · waiting for a CPU 22.9) · system_server 24 ms · `RenderThread` 13 ms · /system/bin/surfaceflinger 6 ms · /system/bin/servicemanager 3 ms · 9 ms elsewhere; the first 41 ms are before the main thread began
+Waited on: **4.8 ms** on `binder:#_#` of system_server, from 75.1 ms into the window, in `AIDL::java::IActivityManager::attachApplication::server` — on a CPU 3.8 · waiting for a CPU 1.1 — while the main thread was in `binder transaction` (10/10 runs)
+Waited on: **9.6 ms** on `RenderThread`, from 247.6 ms into the window, in `flush commands` — on a CPU 9.3 · waiting for a CPU 0.3 — while the main thread was in `traversal` (8/10 runs)
+```
+
+That is ten cold starts of Kiwix on an SM-F711B. The end waited on the
+app's own main thread for most of the launch, 23 ms of it for a CPU; on
+system_server for 24 ms, most of it inside the app's own binder calls; and
+the first 41 ms on the process being made, which is the system's.
+
+- **The walk.** From the thread that ends the window, back to its start:
+  while that thread ran or waited for a CPU, it was the path; while it
+  slept, the path is the thread that woke it, from the moment that one was
+  last woken, and so on back. A lock's waiter is woken by the owner as it
+  lets the lock go, so a `monitor contention` leads to its owner; a binder
+  call to the thread that answered it, in whatever process. The walk is
+  trace_processor's own (`sched.thread_executing_span`), and it needs
+  `sched_waking`, which `collect` records.
+- **The root** is the thread the end anchor that closed the window is a
+  slice on, so a window that ends on a renderer's first present is walked
+  from the renderer. A launch, and a window closed by an async section, are
+  walked from the main thread.
+- **Asleep, woken by no thread** on the path is a sleep the walk had nowhere
+  to go from: a timer coming due, an interrupt, or a wakeup the trace kept
+  no waker for. The end waited for it. A wait for the disk an interrupt
+  ended is `blocked in the kernel`.
+- **`Waited on`** lines are the longest stretches of the path off the root
+  thread, in time order: the thread, the slice it was in, its states, and
+  the slice the root was waiting in, or `waited at its message queue` when
+  the main thread was idle and the end waited for whoever posted its next
+  message. The header shows the three longest; `echolot report --window`
+  every one kept, with every thread and process the path crossed.
+- **No line** when the window has no end to walk back from — the whole
+  trace, or an end anchor that matched nothing — and when the trace has no
+  wakeups: without them the walk is the root thread alone, and it would read
+  as if nothing else had held it.
+
+In a set, each thread's time is the median over the repeats, a thread a
+repeat's path did not cross counted as zero there. A stretch is one across
+repeats when they agree on its thread (another process's by the process
+alone, since system_server answers from whichever binder thread is free),
+the slice it was in and the slice the root waited in. The header shows the
+ones more than half the repeats had.
 
 ## Where a cold start went
 

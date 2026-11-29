@@ -151,9 +151,15 @@ whoever knows where they are going; `/echolot` is the door for everyone else.
 ## The order of work
 
 ```bash
-echolot doctor -q               # does the environment compute correctly?
-echolot analyze <trace> -c echolot.yml
+echolot doctor -q                               # does the environment compute correctly?
+echolot analyze .echolot/traces -c echolot.yml  # or the trace files, named
 ```
+
+A directory is one set: `.echolot/traces` is the scenario `collect` recorded
+there, a set put aside is its own directory, `.echolot/traces/<scenario>-<stamp>`,
+and a macrobenchmark's output directory is one test's latest sitting
+(`--test <name>` when it holds several, and the refusal lists them). The
+first stderr line says what was read and what was left out.
 
 `analyze` writes `.echolot/out/report.json` (for you) and `report.md` (for
 humans), next to the config. Read the **json** — it has a stable schema —

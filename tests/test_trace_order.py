@@ -125,8 +125,14 @@ def test_a_sets_directory_is_the_set(tmp_path: Path) -> None:
     check("read", code == 0, err[-600:])
     _, by_glob, _ = analyzed("glob", *sorted(str(p.relative_to(tmp_path))
                                              for p in folder.glob("*.perfetto-trace")))
-    check("the same report as its traces named", by_dir == by_glob,
-          [k for k in by_dir or {} if (by_dir or {}).get(k) != (by_glob or {}).get(k)])
+    # What was read from the directory is the one key a directory adds.
+    read_from = (by_dir or {}).pop("directories", None)
+    check("the same report as its traces named, and what it read from the directory",
+          by_dir == by_glob and read_from == [{
+              "path": folder.name, "shape": "collect", "read": 2, "scenario": "cold",
+              "left_out": {}}],
+          ([k for k in by_dir or {} if (by_dir or {}).get(k) != (by_glob or {}).get(k)],
+           read_from))
     (tmp_path / "empty").mkdir()
     code, _, err = analyzed("none", "empty")
     check("a directory with no trace: refused, saying what analyze takes",

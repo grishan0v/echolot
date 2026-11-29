@@ -13,9 +13,11 @@ import re
 from pathlib import Path
 from typing import Any
 
+from . import critical as critical_mod
 from . import launch as launch_mod
 from . import needs as needs_mod
 from . import recording as recording_mod
+from . import sets as sets_mod
 from . import table
 from . import timeline as timeline_mod
 from . import when as when_mod
@@ -32,7 +34,7 @@ COLUMNS = ["location", "threads", "runs", "count", "self_ms", "total_ms", "max_m
 # detector's predicate is held against, beside its numbers, is the threshold's
 # business and no finding (`GATES`, #832).
 GATES = {"verdict_frames", "stretch_ms"}
-HIDDEN = {"spread", "places", "stacks", "unfinished", "parents", "variants", "fired",
+HIDDEN = {"spread", "places", "stacks", "functions", "unfinished", "parents", "variants", "fired",
           "floors", "unfinished_runs", "open_ms", "at", *GATES}
 HEADERS = {
     "location": "Where",
@@ -245,7 +247,8 @@ def left_out_lines(report: dict[str, Any]) -> list[str]:
     page beside the window's length: each is a set smaller than recorded."""
     traces = report.get("traces")
     read = len(traces or [None])
-    out = []
+    out = [f"> {sets_mod.said(a)}" for a in report.get("directories") or []
+           if isinstance(a, dict)]
     if report.get("same_recording"):
         out.append(f"> ⚠️ {same_recording_said(report['same_recording'])}")
     if report.get("not_cold"):
@@ -1218,6 +1221,7 @@ def to_markdown(report: dict[str, Any]) -> str:
     out.extend(_timeline_window_lines(moments))
 
     out.extend(_budget_lines(w.get("main_thread"), w.get("idle")))
+    out.extend(critical_mod.lines(w.get("critical_path")))
     out.extend(_crowding_lines(w.get("crowding")))
     out.extend(_outside_lines(w.get("crowding")))
     out.extend(_startup_lines(w.get("startup"), launch_mod.is_launch(w)))
@@ -1822,6 +1826,7 @@ def _header_lines(report: dict[str, Any]) -> list[str]:
         out.append(f"⚠️ {w.get('process_alternatives_total') or len(alts)} other "
                    f"process(es) matched the mask; the largest was taken")
     out.extend(_budget_lines(w.get("main_thread"), w.get("idle")))
+    out.extend(critical_mod.lines(w.get("critical_path")))
     out.extend(_crowding_lines(w.get("crowding")))
     out.extend(_outside_lines(w.get("crowding")))
     out.extend(_startup_lines(w.get("startup"), launch_mod.is_launch(w)))
@@ -2053,6 +2058,8 @@ def window_view(report: dict[str, Any]) -> str:
             out.extend(_idle_lines(idle, shown=None, lead="- "))
         if mt.get("in_rows_ms") is not None:
             out.append(f"In the findings: {mt['in_rows_ms']} ms ({mt.get('in_rows_pct')}%)")
+    # Every thread the path crossed and every stretch the report kept (#1031).
+    out.extend(critical_mod.lines(w.get("critical_path"), shown=None, lead="- "))
     frames = w.get("frames")
     if isinstance(frames, dict) and frames.get("count") is not None:
         line = f"Frames: {frames['count']}"

@@ -49,6 +49,42 @@ waited for it is what `compare` on two builds says, with the delay and
 without. A sleep inside code no slice names reads as idle — the slices are the
 only evidence.
 
+**`window.critical_path`** — what the window's end waited for, walked back
+from it: while a thread ran or waited for a CPU it was the path; while it
+slept, the path is the thread that woke it, and so on back to the window's
+start, across processes, binder replies and a lock's owner. trace_processor's
+walk (`sched.thread_executing_span`). `root` is the thread walked from:
+`thread`, `main`, and `by` — `end_anchor` (the thread the end anchor that
+closed the window is a slice on) or `main_thread` (a launch, or an end anchor
+on no thread). `ms` is the path, `window_ms` the window, `before_ms` the
+stretch before the root thread had a state (on a launch, the process being
+made), `app_ms` and `outside_ms` the path on the app's threads and on other
+processes. `by_thread` sums the path per thread of the app (`thread`, `main`)
+and per other process (`process`), each with `ms` and the budget's buckets —
+`sleeping` on the path is a sleep no thread ended (a timer, an interrupt, a
+wakeup the trace kept no waker for), the end waiting on it — eight at most,
+the rest in `rest_ms`. `segments` are the longest stretches of the path off
+the root thread, eight at most, in time order: `at_ms`, `ms`, the thread (and
+`process` for another), `states`, `slice` (what that thread was in) and
+`waiting_in` (the slice the root was waiting in; null with the main thread
+idle at its queue). Absent — null — for the whole trace, an end anchor that
+matched nothing, and a trace with no `sched_waking`. The header says it in a
+line under the budget, `Critical path to the window's end, from the main
+thread: **226 of 262 ms**, 34 ms of it in other processes — the main thread
+171 ms (…) · system_server 24 ms · …`, and the three longest segments as
+`Waited on: …` lines. Merged, every number is a median, a thread a repeat's
+path did not cross counted as zero there, with `runs`; a segment is one when
+the repeats agree on its thread (another process's by the process), `slice`
+and `waiting_in`, and the header shows those more than half had.
+
+Read it before deciding what to cut. A cost on the main thread that is not on
+the path does not bring the end closer: the end was waiting on something
+else, and that is the thread, the process or the timer the path names. A
+`Waited on` line is where the root waited and on whom; the thread's own
+states say whether that thread was the cost (on a CPU) or was held up itself
+(waiting for a CPU, blocked in the kernel). One recording's path says what
+the end waited on, not what a change would move: that is `compare`.
+
 `accounted_pct` short of 100 means the main thread was not there for the whole
 window — the process started inside it, or the recording has a hole. The
 shares are then of what was seen rather than of the scenario. The report
