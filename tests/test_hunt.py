@@ -21,6 +21,8 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tests.support import check  # noqa: E402
@@ -264,8 +266,13 @@ def test_cli_numbering_and_evidence(tmp_path: Path) -> None:
 
     The archive used to remember the question and forget what was measured:
     `set_aside` returns the directory it created and the return value was
-    dropped. A set of traces belongs to the investigation that was open when
-    it was pushed aside, so it is recorded on the one being closed.
+    dropped. The set pushed aside when the next question opens is recorded
+    on the one it closes, when that one recorded it (#718): here #1's round
+    is written while #1 is open, before `--done`.
+
+    It used to be written after `--done`, which #718 files nowhere, and the
+    test passed only while the write fell in the second `closed_at` is kept
+    to (#1067). The test below holds that order to the clock it raced.
     """
     p = setup(tmp_path)
     here = Path.cwd()
@@ -281,8 +288,10 @@ def test_cli_numbering_and_evidence(tmp_path: Path) -> None:
         traces()
         _, text = run("hunt", "cold start 3s → 7s")
         check("first is #1", "opened #1:" in text, text)
-        run("hunt", "--done", "TextLayout on main")
+        # Written before the close, so no later than it: filed under #1
+        # whether the two fall in one second of the clock or in two.
         traces()
+        run("hunt", "--done", "TextLayout on main")
         _, text = run("hunt", "the list stutters")
         check("second is #2", "opened #2:" in text, text)
 
@@ -304,6 +313,43 @@ def test_cli_numbering_and_evidence(tmp_path: Path) -> None:
         check("--show by words", code == 0 and "the list stutters" in text, text)
         code, text = run("hunt", "--show", "99")
         check("--show on a miss exits 1", code == 1, f"exit {code}")
+    finally:
+        os.chdir(here)
+
+
+@pytest.mark.parametrize("after, filed", [(0.0, True), (0.999, True), (1.0, False)])
+def test_a_set_written_after_done_is_filed_only_within_its_second(
+        tmp_path: Path, after: float, filed: bool) -> None:
+    """The order the numbering test above used to take, with the clock set (#1067).
+
+    A set written after `--done` is not the concluded investigation's (#718).
+    `closed_at` is kept to the second, though, and a set written within that
+    second was written before the close as likely as after it, so it is
+    filed. The numbering test wrote its second set after `--done` and
+    expected it filed: it passed when the write fell in the close's second,
+    and failed on a runner whose clock turned over in between. Here the
+    set's time is set from `closed_at`, and both sides of that edge run on
+    every leg.
+    """
+    p = setup(tmp_path)
+    here = Path.cwd()
+    try:
+        os.chdir(p)
+        run("hunt", "cold start 3s → 7s")
+        run("hunt", "--done", "TextLayout on main")
+        closed = hunt_mod._epoch(hunt_mod.load(p)["closed_at"])
+        d = p / ".echolot" / "traces"
+        d.mkdir(parents=True, exist_ok=True)
+        for i in range(4):
+            trace = d / f"coldStart_iter{i}.perfetto-trace"
+            trace.write_bytes(b"x")
+            os.utime(trace, (closed + after, closed + after))
+        _, text = run("hunt", "the list stutters")
+        check("opened #2", "opened #2:" in text, text)
+        first = hunt_mod.find(p, "1")
+        check(f"{after}s after the close: {'filed' if filed else 'not filed'} under #1",
+              len(first.get("traces") or []) == (1 if filed else 0),
+              str(first.get("traces")))
     finally:
         os.chdir(here)
 
