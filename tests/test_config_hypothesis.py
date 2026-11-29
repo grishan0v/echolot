@@ -93,19 +93,58 @@ def test_merge_shares_sub_trees_with_the_overlay_it_was_given():
     assert over["toolchain"]["tp_binary"] == "/elsewhere"
 
 
+def get_refuses(dotted: str) -> bool:
+    """Whether `Config.get` refuses `dotted` before it reads the tree.
+
+    A key of a declared section that nobody declared is a mistake in the
+    code, whatever the config holds, so `get` raises for it (#828). The
+    section on its own is read, and so are setup's own notes, the keys that
+    start with `_`.
+
+    The paths below are drawn from any lowercase words, and hypothesis also
+    draws the string literals of echolot's own modules: `project`, `runner`
+    and `loop` among them. A drawn path lands in a declared section far
+    more often than chance would say, and which test draws one moves with
+    every change that adds a literal. So each test that reads a drawn path
+    asks this first and holds `get` to both halves of its contract, not to
+    the half it was written for (#1019, #1053).
+    """
+    section, _, rest = dotted.partition(".")
+    return (section in DECLARED_SECTIONS and bool(rest)
+            and not rest.startswith("_") and declaration(dotted) is None)
+
+
 @settings(max_examples=50)
 @given(st.lists(key, min_size=1, max_size=4, unique=True), leaf)
 @example(["toolchain", "tp_binary"], "/opt/tp")
 @example(["detectors", "main_thread_block", "min_ms"], 0)
+# A declared section and a key nobody declared: refused (#1053).
+@example(["project", "a"], None)
+# The section on its own, and one of setup's notes in it: read back.
+@example(["project"], None)
+@example(["project", "_source"], "scan")
 def test_config_get_reads_back_a_dotted_path_it_was_given(path_parts, value):
-    """Building `{"a": {"b": {"c": value}}}` and asking for "a.b.c" back."""
+    """Building `{"a": {"b": {"c": value}}}` and asking for "a.b.c" back.
+
+    Any path `get` reads at all: one into a declared section with a key
+    nobody declared is refused, whatever the tree holds. The 3.14 leg drew
+    `project.a` here on every run of three pull requests that only added
+    literals of their own elsewhere (#1053).
+    """
     node: dict = value
     for part in reversed(path_parts):
         node = {part: node}
     cfg = Config(node)
-    assert cfg.get(".".join(path_parts)) == value
+    dotted = ".".join(path_parts)
+    if get_refuses(dotted):
+        with pytest.raises(KeyError, match="is read but not declared"):
+            cfg.get(dotted)
+        return
+    assert cfg.get(dotted) == value
 
 
+# No dot, so no section for the key to be undeclared in: `get` never
+# refuses what this draws.
 @given(st.text(alphabet=st.characters(exclude_characters="."), min_size=1,
                max_size=20))
 @example("scenario")
@@ -129,18 +168,14 @@ def test_config_get_stops_at_a_leaf_instead_of_walking_into_it(path_parts, value
     plain string returns the default rather than raising. A reader asks for
     a path and decides what to do from what comes back.
 
-    Only a path `get` reads at all. A key of a declared section that nobody
-    declared is refused before the tree is walked, whatever the tree holds:
-    reading it is a mistake in the code, not something a config can say
-    (#828). The keys drawn here are any lowercase words, `project` among
-    them now and then, and `project.a` failed `main` when the test expected
-    the default for it (#1019).
+    Only a path `get` reads at all: `project.a` failed `main` when the test
+    expected the default for it (#1019).
     """
     head, rest = path_parts[0], path_parts[1:]
     dotted = ".".join([head, *rest])
     cfg = Config({head: value})
     sentinel = object()
-    if head in DECLARED_SECTIONS and declaration(dotted) is None:
+    if get_refuses(dotted):
         with pytest.raises(KeyError, match="is read but not declared"):
             cfg.get(dotted, sentinel)
         return

@@ -167,12 +167,19 @@ Every number in a name is folded, as in [the same thing under a new
 name](#the-same-thing-under-a-new-name), and so is the directory Android
 installs the APK in, which it picks anew at every install: without that,
 every compilation of the app's code would be new in a comparison of two
-builds. The project's own markers keep theirs. A name is listed when it takes
+builds. An object's identity hash is folded whole, letters and all.
+ViewRootImpl names a window's slices and its buffer queue after the window
+and its hash, `VRI[MainActivity]@5c1f3e2`, which every process picks anew: a
+scroll recorded in one process against one in another read as nineteen
+names of the same window's buffer queue, half on each side. The project's
+own markers keep theirs. A name is listed when it takes
 a millisecond or more a run, by the median, and the other side holds it in no
 run at all, for however short a time; a name the other side ran under a
 millisecond grew and is not new. Total is that median, Longest the longest
 single occurrence. Names a row of the tables above already has as new or gone
-are left out, and with them the markers a round added.
+are left out, and so is every name with the temporary prefix: the markers
+table pairs those, and the `instrumentation` warning names the ones a round
+added or took out.
 
 How many runs a side it takes: two halves of ten cold starts of one build of a
 busy app, set against each other, had about a hundred such names with one run
@@ -470,6 +477,22 @@ took out, is judged on its total instead: the row says so in the table,
 `into_markers` (`ms`, the `markers`, and the `side` that has them). The
 `instrumentation` and `instrumentation-removed` warnings name these slices.
 
+A marker around the whole of a slice's own work leaves the slice next to
+nothing: on a real cold start, a marker around `onCreate` left
+`performCreate` 0.16 ms of self time out of a total of 171 ms. A report keeps
+a row under its detector's bar from 1 ms up, so that slice, the one that held
+the regression, had no row on the side with the marker and read as gone. The
+row of every slice a temporary marker sits directly in is kept under the bar
+whatever it measured, and `compare` finds it there (`*(under the bar)*`) and
+judges it on its total like the rest. Added up in `--plain`, it counts its
+self time as every row does: the markers' own rows hold the rest. `parents`
+names a slice the way its row does, with the runtime's numbers folded, so a
+marker drawn in every frame sits in one `Choreographer#doFrame #`.
+
+Every temporary marker one side has and the other does not is named in the
+warning, however little time it took: a marker of 3 ms is under the floor
+that lists a row as new, and it is still a marker, not new work.
+
 A set whose repeats carry a temporary marker in some runs and not others is
 two rounds merged as repeats — `analyze` of a round with markers and one
 without, to get more runs a side. The report's markers section says so and
@@ -527,7 +550,7 @@ top, the way the Marker Report already states an anchor that never matched.
 | `detector-failed` | a detector failed on that side, with its error. It did not look there, so its rows on the other side are left out of the table rather than listed as gone or new, its params stay out of `thresholds`, and "Detectors that changed state" says `failed` |
 | `not-checked-before` / `not-checked-after` | detectors that could not run on that side, because its recording or its window does not hold what they read, named with their reasons (see [When a detector could not look](analysing.md#when-a-detector-could-not-look)). Their rows are left out of the table on both sides rather than listed as gone or new, and "Detectors that changed state" says `not checked` |
 | `not-checked-both` | the same detectors could not run on either side, for the same reasons: one warning in place of the two above. They are left out of the comparison |
-| `instrumentation` | markers that appeared, each named once, carry the config's `instrumentation.temp_prefix`: markers added between the rounds, a breakdown of what was already there rather than new work. The slices they sit in directly are named too: their self time went into the markers, so those rows are judged on their total — see [Markers added between rounds](#markers-added-between-rounds). Only with that key in the config — without it they are ordinary appeared rows |
+| `instrumentation` | markers that appeared, each named once, carry the config's `instrumentation.temp_prefix`: markers added between the rounds, a breakdown of what was already there rather than new work. Every one the after side has and the before side does not, under the floor too. The slices they sit in directly are named too: their self time went into the markers, so those rows are judged on their total — see [Markers added between rounds](#markers-added-between-rounds). Only with that key in the config — without it they are ordinary appeared rows |
 | `instrumentation-removed` | the same in the other direction: temporary markers that are gone were taken out between the rounds, not work that went away, and the slices they sat in, whose self time came back, are judged on their total |
 | `environment` | the clock the two rounds ran at differs by the floor or more, 10% unless `--floor-pct` says otherwise, either way, or a side carries no clock at all, or a side read its clock or thermal state in only some of its repeats. Two rounds that recorded no platform state get no warning — see below |
 | `environment-thermal` | the kernel throttled the device during one round and not the other. Only when both sides recorded thermal state |

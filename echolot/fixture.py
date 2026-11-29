@@ -200,8 +200,10 @@ class _FrameTimelineConstants:
     JANK_SF_CPU_DEADLINE_MISSED = 16
     JANK_APP_DEADLINE_MISSED = 64
     JANK_BUFFER_STUFFING = 128
+    JANK_DROPPED = 1024
     PRESENT_ON_TIME = 1
     PRESENT_LATE = 2
+    PRESENT_DROPPED = 4
     PREDICTION_VALID = 1
 
 
@@ -258,6 +260,27 @@ STUFFED_FRAMES = [
     *[(30 + i, 820 + i * 30, 16, 34,
        FT.JANK_APP_DEADLINE_MISSED | FT.JANK_BUFFER_STUFFING) for i in range(3)],
     *[(40 + i, 920 + i * 20, 16, 14, FT.JANK_NONE) for i in range(6)],
+]
+
+# The app's frames of a scroll whose RenderThread skips draws (#1044), in
+# place of the ones above with `build(dropped=True)`. A frame dropped for a
+# later one never reached the screen; the timeline's slice of it ends where
+# it was dropped, at the later frame, so its end past the deadline is how
+# late the replacement came. Here 6 such frames, 30 ms "over" each, 180 ms,
+# against 4 the app was late for and showed, 20 ms over each, 80 ms: read as
+# late frames, as on a WebView article, the dropped ones were the first row
+# and what the plain reading said came late. One more dropped frame carries
+# a reason of the platform's, `App Deadline Missed`, which trace_processor
+# tags it Self Jank by: what says it was never shown is its present type.
+# Negative control: 2 dropped frames whose replacement came 6 ms before
+# their deadline, which nobody missed. The 8 healthy frames make 21 in all.
+DROPPED = "dropped"
+DROPPED_FRAMES = [
+    *[(1 + i, 150 + i * 40, 16, 36, FT.JANK_APP_DEADLINE_MISSED) for i in range(4)],
+    *[(10 + i, 330 + i * 60, 16, 46, FT.JANK_DROPPED, 0, DROPPED) for i in range(6)],
+    (20, 700, 16, 46, FT.JANK_APP_DEADLINE_MISSED, 0, DROPPED),
+    *[(30 + i, 760 + i * 30, 16, 10, FT.JANK_DROPPED, 0, DROPPED) for i in range(2)],
+    *[(40 + i, 830 + i * 20, 16, 14, FT.JANK_NONE) for i in range(8)],
 ]
 
 # The app's frames of a build that keeps up (#586), in place of the ones
@@ -1160,15 +1183,17 @@ def _frames(builder, app_frames=APP_FRAMES, surface_frames=()) -> None:
                                (surface_frames, APP_PID, f"TX - {SURFACE_LAYER}"),
                                (OTHER_FRAMES, OTHER_PID, OTHER_LAYER)):
         # An optional sixth field: how late the actual frame started after
-        # the expected one.
-        for token, start, expected_ms, actual_ms, jank, *late in frames:
+        # the expected one; and a seventh, `DROPPED`, for a frame never shown.
+        for token, start, expected_ms, actual_ms, jank, *rest in frames:
+            late, shown = (rest + [0, None])[:2]
             surface = dict(token=token, display_frame_token=token + 1000,
                            pid=pid, layer_name=layer)
             _span(builder, cookies, "expected_surface_frame_start",
                   start, expected_ms, **surface)
             _span(builder, cookies, "actual_surface_frame_start",
-                  start + sum(late), actual_ms, **surface, jank_type=jank,
-                  present_type=(FT.PRESENT_ON_TIME if jank == FT.JANK_NONE
+                  start + late, actual_ms, **surface, jank_type=jank,
+                  present_type=(FT.PRESENT_DROPPED if shown == DROPPED
+                                else FT.PRESENT_ON_TIME if jank == FT.JANK_NONE
                                 else FT.PRESENT_LATE),
                   on_time_finish=(jank == FT.JANK_NONE),
                   gpu_composition=False, prediction_type=FT.PREDICTION_VALID)
@@ -1520,7 +1545,8 @@ BLIND_LOOP_MS = 300
 
 
 def blind_main(loop_ms: float = BLIND_LOOP_MS, *, run: int | None = None,
-               install: str | None = None, jit: tuple[str, ...] = ()) -> bytes:
+               install: str | None = None, jit: tuple[str, ...] = (),
+               window: str | None = None, marked: bool = False) -> bytes:
     """The scene above: `com.example.app`'s cold start from `bindApplication`
     to `Screen.firstFrame`, with `loop_ms` of busy loop on the main thread and
     no slice around it.
@@ -1531,16 +1557,32 @@ def blind_main(loop_ms: float = BLIND_LOOP_MS, *, run: int | None = None,
     numbers anew every time: each frame's vsync, the HWC fence the render
     thread waits for, the number of a pool's thread. `jit` is the methods
     the JIT compiles on its thread, each `jit_name`d as from `install`,
-    the build's install directory."""
+    the build's install directory.
+
+    `window` is the identity hash of the app's window in this process: each
+    frame draws through it (`window_name("draw-VRI", window)`, `DRAW_MS`)
+    and the render thread dequeues its buffers. `marked` draws the round
+    of a hunt that put temporary markers in: `MARK_START` around all of
+    `activityStart`'s own work but `START_LEFT_MS`, and `MARK_SMALL`, under
+    every floor, in the second frame."""
     frame = "Choreographer#doFrame" if run is None else "Choreographer#doFrame {}"
     vsync = [] if run is None else [52_000 + 40 * run + i for i in range(3)]
+
+    def drawn(at: float, *more: tuple) -> list:
+        """A frame's children: its draw through the window, when there is one."""
+        draw = [] if window is None else [(window_name("draw-VRI", window), at + 5, DRAW_MS, [])]
+        return [*draw, *more]
+
+    started = [] if not marked else [
+        (MARK_START, 405 + START_LEFT_MS / 2, 200 - START_LEFT_MS, [])]
+    small = () if not marked else ((MARK_SMALL, 945, MARK_SMALL_MS, []),)
     main = [
         ("bindApplication", 100, 300, []),
-        ("activityStart", 405, 200, []),
-        (frame.format(*vsync[0:1]), 610, 300, []),
-        (frame.format(*vsync[1:2]), 915, 300, []),
+        ("activityStart", 405, 200, started),
+        (frame.format(*vsync[0:1]), 610, 300, drawn(610)),
+        (frame.format(*vsync[1:2]), 915, 300, drawn(915, *small)),
         # The loop runs from 1215 on, after the gap.
-        (frame.format(*vsync[2:3]), 1220 + loop_ms, 90, []),
+        (frame.format(*vsync[2:3]), 1220 + loop_ms, 90, drawn(1220 + loop_ms)),
         ("Screen.firstFrame", 1315 + loop_ms, 5, []),
     ]
     room = [("room_query", 200, 100, []), ("room_query", 350, 100, []),
@@ -1550,13 +1592,17 @@ def blind_main(loop_ms: float = BLIND_LOOP_MS, *, run: int | None = None,
              (2, BLIND_ROOM, 200, 600, S)]
     threads = dict(BLIND_THREADS)
     trees = [(0, TID_MAIN, main), (2, BLIND_ROOM, room)]
-    if run is not None:
+    render = [] if run is None else [
+        (f"waiting for HWC release {300 + 7 * run + i}", 620 + 305 * i, 4, []) for i in range(3)]
+    if window is not None:
+        render += [(window_name("dequeueBuffer - VRI", window, "#0(BLAST Consumer)0"),
+                    630 + 305 * i, 3, []) for i in range(3)]
+    if render:
         threads[BLIND_RENDER] = "RenderThread"
+        trees.append((3, BLIND_RENDER, render))
+    if run is not None:
         threads[BLIND_WORKER] = f"Thread-{30 + run}"
-        trees += [(3, BLIND_RENDER, [
-            (f"waiting for HWC release {300 + 7 * run + i}", 620 + 305 * i, 4, [])
-            for i in range(3)]),
-            (4, BLIND_WORKER, [("prefetch", 450, 30, [])])]
+        trees.append((4, BLIND_WORKER, [("prefetch", 450, 30, [])]))
     if jit:
         threads[BLIND_JIT] = "Jit thread pool"
         trees.append((5, BLIND_JIT, [(jit_name(method, install or INSTALL[0]),
@@ -1777,6 +1823,27 @@ JIT_NEW = "void com.example.app.feature.ListViewModel.prepare()"
 def jit_name(method: str, install: str) -> str:
     """What ART calls the slice of a method's JIT compilation."""
     return f"JIT compiling {method} (kind=Baseline) from {install}base.apk"
+
+
+# The identity hashes ViewRootImpl gives the app's window, a new one in every
+# process: four processes', the third all letters.
+WINDOW_HASHES = ("5c1f3e2", "a91b07c", "fadebac", "2a938bd")
+# How long each frame's draw through the window takes: three are a row of
+# `main_thread_block`.
+DRAW_MS = 20
+
+
+def window_name(kind: str, ident: str, tail: str = "") -> str:
+    """A slice ViewRootImpl names after the app's window and its identity
+    hash: `draw-VRI[MainActivity]@5c1f3e2`."""
+    return f"{kind}[MainActivity]@{ident}{tail}"
+
+
+# The temporary markers of a hunt's round: one around all of `activityStart`'s
+# own work but 0.4 ms, which leaves it under every floor, and one of 3 ms, under
+# every floor itself.
+MARK_START, MARK_SMALL = "AGENTTMP_activity_start", "AGENTTMP_set_content"
+START_LEFT_MS, MARK_SMALL_MS = 0.4, 3
 
 
 # --- the looper's idle is no wait -----------------------------------------------
@@ -2370,7 +2437,8 @@ def build(frames: bool = True, environment: bool = True,
           sampling: str | None = None, names: bool = False,
           crowded: bool = False, categories=None, composables: bool = True,
           fully_drawn: str | None = None, stuffed: bool = False,
-          smooth: bool = False, answered: bool = True, heap: bool = True,
+          smooth: bool = False, dropped: bool = False,
+          answered: bool = True, heap: bool = True,
           activities: tuple[str, ...] = (), boot: bool = False,
           drawing: bool = False, realtime_ns: int | None = None,
           unfinished: bool = False, surface: str | None = None,
@@ -2417,7 +2485,8 @@ def build(frames: bool = True, environment: bool = True,
 
     `stuffed=True` draws the app's frames from `STUFFED_FRAMES`, a list that
     runs a frame behind, in place of `APP_FRAMES`; `smooth=True` from
-    `SMOOTH_FRAMES`, a build that keeps up.
+    `SMOOTH_FRAMES`, a build that keeps up; `dropped=True` from
+    `DROPPED_FRAMES`, a scroll whose RenderThread skips draws.
 
     `answered=False` writes the main thread's binder transactions as plain
     atrace slices, the same names and times with no server behind them, and
@@ -2479,7 +2548,8 @@ def build(frames: bool = True, environment: bool = True,
                            (KS_PID, KS_NAME, KS_THREADS)])
 
     if frames:
-        _frames(builder, STUFFED_FRAMES if stuffed else SMOOTH_FRAMES if smooth else APP_FRAMES,
+        _frames(builder, STUFFED_FRAMES if stuffed else SMOOTH_FRAMES if smooth
+                else DROPPED_FRAMES if dropped else APP_FRAMES,
                 SURFACE_FRAMES if surface == "judged" else ())
     if sampling:
         _samples(builder, arrived=sampling in ("arrived", "minified", "benchmark"),

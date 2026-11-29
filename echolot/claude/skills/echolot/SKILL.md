@@ -323,7 +323,10 @@ go into the code over. `Buffer Stuffing` is neither: frames queued behind the
 one before reach the screen late and smoothly, latency rather than stutter, so
 that row counts its frames with 0 past the deadline and comes after every late
 frame. A frame that also missed a deadline keeps the miss's tag, and its
-overrun includes the wait in the queue.
+overrun includes the wait in the queue. Nor is `Dropped Frame`: frames
+dropped for a later one were never shown, and whose they were the trace does
+not say, so that row counts them with 0 past the deadline too, after the
+late frames, its `detail` leading with `never shown`.
 
 Its silence is ambiguous: no bad frames, and no frame timeline in the trace at
 all, look the same. Android 11 and below have none, and neither does a capture

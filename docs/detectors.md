@@ -480,6 +480,21 @@ deadline is tagged by that (`App Deadline Missed, Buffer Stuffing` is
 `Self Jank`) and stays a late frame; its overrun includes the wait, and its
 `detail` says so.
 
+Its `Dropped Frame` row bends it the same way. A frame with that present type
+never reached the screen: SurfaceFlinger dropped it for a later frame of the
+same window, a buffer replaced before it was latched or a vsync the
+RenderThread skipped drawing for. Its slice on the timeline ends where it was
+dropped, at the later frame, so its end past the deadline is how late the
+replacement came, and the platform writes `Dropped Frame` over whatever reason
+the frame had, so whose it was is not in the trace. The row is every frame
+never shown, by present type whatever trace_processor tags it, keeps its
+count, has 0 in both columns, ranks after the late frames and before the
+queued ones, and its `detail` leads with `never shown` and says how late the
+replacement came. None of them is in `window.frames.late`. Read as late
+frames, on a WebView article scrolled by two flings, they were the first row,
+209 ms past the deadline, and the frames the plain reading said came late, 21
+of 462 where the app made 13 late (#1044).
+
 `composables` bends `self_ms` the same way. A composable's own slice holds
 about a millisecond, the rest being the library's composables under it, so
 its `self_ms` is the calls less the app's own composables nested in them,
@@ -782,7 +797,8 @@ What decides the query:
 
 - **Longest by what `max_ms` is the longest of**, so the place opened is the
   number the row prints. For `frame_jank` that is the frame that overran its
-  deadline the most, and `dur` is that frame's own length.
+  deadline the most, and `dur` is that frame's own length; on a row with
+  nothing past a deadline, the frame queued longest or replaced latest.
 - **The occurrence as the trace has it**, not clipped to the window where a
   slice runs past it: the link zooms to the slice the UI shows.
 - **It decides nothing.** Rows and numbers are the first query's, so

@@ -295,8 +295,9 @@ def _one_sided(before: dict, after: dict, listed: list[dict],
     other side holds it at all (`report._merge_names`). Not with fewer than
     NAMES_LEAST_RUNS runs on either side: the names a run happens to have
     then outnumber new ones, and the result says so (`too_few`). Names the
-    tables already have as new or gone are left out, the markers that were
-    planted between the rounds with them.
+    tables already have as new or gone are left out, and every name with the
+    temporary prefix: the markers table pairs those whatever they took, and
+    the instrumentation warning names the ones a round added or took out.
 
     None when a report holds no names: one written before they were kept,
     or by an echolot that held them some other way.
@@ -326,6 +327,7 @@ def _one_sided(before: dict, after: dict, listed: list[dict],
         for row in report_mod.names_rows(sides[side]):
             if (_found_in(row) < need or row["total_ms"] < floor
                     or row["name"] in tabled
+                    or (temp_prefix and row["name"].startswith(temp_prefix))
                     or report_mod.name_digest(row["name"]) in seen[other]):
                 continue
             out[side].append({**row, "other": f"0/{runs[other]}"})
@@ -552,15 +554,21 @@ def _planted(rows: list[dict], temp_prefix: str | None,
     `AGENTTMP_` when it names none: `cmd_compare` falls back the way
     `analyze` and `mark` do.
 
-    Each name once: one marker found by two detectors, and by the markers
-    table, is one marker, and listed per row two markers read as four.
-    `change` VANISHED asks for the other direction: markers a round took out.
+    Every one the after side has and the before side does not, however
+    little time it took: a row the floor calls steady is still a marker the
+    round added, and left out of this list it read as new work in the names
+    on one side only. Each name once: one marker found by two detectors, and
+    by the markers table, is one marker, and listed per row two markers read
+    as four. `change` VANISHED asks for the other direction: markers a round
+    took out.
     """
     if not temp_prefix:
         return []
+    has, lacks = ("before", "after") if change == VANISHED else ("after", "before")
     return list(dict.fromkeys(
         r["location"] for r in rows
-        if r["change"] == change and str(r["location"]).startswith(temp_prefix)))
+        if r[has] is not None and r[lacks] is None
+        and str(r["location"]).startswith(temp_prefix)))
 
 
 def _names(names: list[str]) -> str:
@@ -610,7 +618,9 @@ def _judged(det_id: str, identity: tuple[str, ...], rb: dict | None,
 
     The total of a slice is what a marker under it cannot move, so moved,
     steady and Holds are read from that, and the row says how much self time
-    the markers took (`into_markers`). A row that carries no total keeps its
+    the markers took (`into_markers`). Each side keeps its self time beside
+    the total, which is what the row adds to its check's sum (`moves`): the
+    markers' own rows hold the rest. A row that carries no total keeps its
     self time, and the warning still names it.
     """
     r = _row(det_id, identity, rb, ra, how, floor_ms, floor_ratio, keep)
@@ -620,6 +630,9 @@ def _judged(det_id: str, identity: tuple[str, ...], rb: dict | None,
         r = _row(det_id, identity, rb, ra, how, floor_ms, floor_ratio, keep,
                  metric="total_ms")
         r["into_markers"] = into
+        for side, found in (("before", rb), ("after", ra)):
+            if found.get("self_ms") is not None:
+                r[side]["self_ms"] = found["self_ms"]
     return r
 
 
