@@ -5725,6 +5725,138 @@ def _(report):
         assert "holds no process with a name" in str(e), e
 
 
+def _candidates(scene: bytes, mask: str) -> tuple[list[dict], str]:
+    """`_resolve_process` on a scene, with what it said on stderr."""
+    import io
+
+    from .analyze import _resolve_process
+    from .tp import TraceSession
+    err = io.StringIO()
+    with tempfile.TemporaryDirectory() as tmp:
+        trace = Path(tmp) / "scene.perfetto-trace"
+        trace.write_bytes(scene)
+        with TraceSession(trace, _binary) as tp, contextlib.redirect_stderr(err):
+            found = _resolve_process(tp, mask, str(trace))
+    return found, err.getvalue()
+
+
+@check("process: the app's fork that still carries the app's name is no process of its own, "
+       "and every process a mask matched is said by its pid, name and life (#1073)")
+def _(report):
+    """`fixture.native_child`: the app forks a native helper at 300 ms, as
+    Crashpad does; the fork lives 60 ms under the app's exact name and its
+    child runs the helper. The exact mask matched the fork too, and the
+    warning named it as the app. It is the app's child, not a process the
+    mask could mean: the exact mask matches the app alone and says nothing.
+    A mask wide enough to reach the helper names it by its path and pid, and
+    when it lived from the recording's start, its first event at 20 ms."""
+    found, said = _candidates(fixture.native_child(), fixture.APP_NAME)
+    assert [r["pid"] for r in found] == [fixture.APP_PID] and not said, (found, said)
+    found, said = _candidates(fixture.native_child(), f"*{fixture.APP_NAME}*")
+    assert [r["pid"] for r in found] == [fixture.APP_PID, fixture.CHILD_HELPER_PID], found
+    assert (f"Took pid {fixture.APP_PID} {fixture.APP_NAME} (40 slices). "
+            f"Others: pid {fixture.CHILD_HELPER_PID} {fixture.CHILD_HELPER} "
+            f"(from 282 ms to the end, 0 slices)." in said), said
+    assert str(fixture.CHILD_FORK_PID) not in said, said
+
+
+def _restart_config(**scenario) -> Config:
+    return Config({**FIXTURE_CONFIG, "scenario": {"name": "restart", **scenario}})
+
+
+@functools.cache
+def _restart_reports() -> dict[str, tuple[dict, str]]:
+    """`fixture.restarted` analysed under three scenarios, with stderr: no
+    anchors, a start anchor only the second life has, and the launch."""
+    import io
+    out = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        trace = Path(tmp) / "restarted.perfetto-trace"
+        trace.write_bytes(fixture.restarted())
+        for key, scenario in (("none", {}), ("start", {"start": {"name": "bindApplication"}}),
+                              ("launch", {"window": "launch"})):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                out[key] = (_analyze(trace, _restart_config(**scenario)), err.getvalue())
+    return out
+
+
+@check("process: the app's process that died and was started again inside the recording is "
+       "read for one life, the scenario's, and the report says which and why (#1072)")
+def _(report):
+    """`fixture.restarted`: the app's process ends at 500 ms and zygote
+    starts it again at 560, one name and uid, while its `:clear` process
+    lives across the gap. The life with the most slices was read and the
+    other was "another process the mask matched", with nothing to narrow,
+    while the startup the report showed was the second life's launch.
+
+    A launch window reads the life the launch started, a start anchor the
+    life it is first in, and with neither the life with the most slices.
+    The window says every life with the pid read and why, and the startup
+    is the life's own or none."""
+    import json
+    reports = _restart_reports()
+    none, said = reports["none"]
+    w = none["window"]
+    assert (w["pid"], w["restart"]["by"]) == (fixture.APP_PID, "slices"), w.get("restart")
+    lives = [(x["pid"], x["start_ms"], x["end_ms"], x["slices"]) for x in w["restart"]["lives"]]
+    # The window opens on the first life's first frame, at 20 ms.
+    assert lives == [(fixture.APP_PID, None, 480.0, 21),
+                     (fixture.RESTART_NEW_PID, 540.0, None, 11)], lives
+    assert w["restart"]["beside"] == [{"pid": fixture.RESTART_CLEAR_PID,
+                                       "name": fixture.RESTART_CLEAR_NAME,
+                                       "start_ms": 430.0, "end_ms": 680.0}], w["restart"]
+    assert w.get("startup") is None, f"the second life's launch, read as the first's: {w}"
+    assert "process_alternatives" not in w, w["process_alternatives"]
+    # On stderr from the recording's start, its first event at 20 ms.
+    assert (f"Took pid {fixture.APP_PID} {fixture.APP_NAME} (from before the recording to "
+            f"480 ms, 21 slices). Others: pid {fixture.RESTART_NEW_PID} {fixture.APP_NAME} "
+            f"(from 540 ms to the end, 11 slices). {fixture.APP_NAME} died and was started "
+            f"again inside the recording, as pid {fixture.APP_PID}, then pid "
+            f"{fixture.RESTART_NEW_PID}, and one life is read: the one with the most slices"
+            in said) and "Narrow" not in said, said
+    for key, by in (("start", "start"), ("launch", "launch")):
+        w = reports[key][0]["window"]
+        assert (w["pid"], w["restart"]["by"]) == (fixture.RESTART_NEW_PID, by), (key, w["restart"])
+    assert reports["launch"][0]["window"]["startup"]["type"] == "cold", reports["launch"][0]
+    # The same trace, the same report: but for when it was written, and where
+    # the trace lay, which is a temporary directory of its own each time.
+    again = _restart_reports.__wrapped__()["none"][0]
+    assert json.dumps({**again, "generated_at": None, "trace": None}, sort_keys=True) == (
+        json.dumps({**none, "generated_at": None, "trace": None}, sort_keys=True)), (
+        "two reads of one trace differ")
+
+
+@check("report: a restart inside the recording is a line above the findings, with the pid "
+       "read, and in a set the recordings it happened in (#1072)")
+def _(report):
+    """The line names each life by pid and when it ended and began, the pid
+    the report reads and why, and the app's processes across the gap; in a
+    set of two, in how many recordings, and one of them in full."""
+    from . import report as report_mod
+    from .render import window_view
+    none = _restart_reports()["none"][0]
+    md = report_mod.to_markdown(none)
+    line = next((x for x in md.splitlines() if "died and was started again" in x), "")
+    assert line == (
+        f"> ⚠️ `{fixture.APP_NAME}` died and was started again inside the recording: pid "
+        f"{fixture.APP_PID} ended 480 ms into the window and pid {fixture.RESTART_NEW_PID} "
+        f"began 60 ms later. The report reads pid {fixture.APP_PID}, the life with the most "
+        f"slices, and what pid {fixture.RESTART_NEW_PID} did is not in its numbers. A start "
+        f"anchor in the scenario reads the life it is first in instead. Across the restart "
+        f"the app ran `{fixture.RESTART_CLEAR_NAME}` (pid {fixture.RESTART_CLEAR_PID}, from "
+        f"430 to 680 ms into the window)."), line
+    assert (f"Restarted inside the recording: pid {fixture.APP_PID} (to 480 ms) → pid "
+            f"{fixture.RESTART_NEW_PID} (from 540 ms)" in window_view(none)), window_view(none)
+    plain = {**none, "window": {k: v for k, v in none["window"].items() if k != "restart"}}
+    both = report_mod.aggregate([{**none, "trace": "/x/restart_iter000.perfetto-trace"},
+                                 {**plain, "trace": "/x/restart_iter001.perfetto-trace"}])
+    assert both["window"]["restart"]["runs"] == "1/2", both["window"].get("restart")
+    md = report_mod.to_markdown(both)
+    assert ("died and was started again inside 1 of the 2 recordings; in `restart_iter000`, "
+            f"pid {fixture.APP_PID} ended 480 ms" in md), md
+
+
 @check("analyze leaves out of a set the trace that gives no window, names it, and reads "
        "the rest as it reads them alone; too few left is refused")
 def _(report):

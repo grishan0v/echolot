@@ -166,7 +166,7 @@ def analyze_trace(trace, cfg: Config, tp_binary: str | None = None, *,
         mapping, Path(cfg.path).resolve().parent if cfg.path else None) if mapping else None
 
     with TraceSession(trace, tp_binary, extra=extra) as tp:
-        procs = _resolve_process(tp, cfg.process, str(trace))
+        procs = _resolve_process(tp, cfg.process, str(trace), scenario=cfg)
         # The masks as this run has them: `--set` moves a boundary the same
         # way the config does, and `_claimed_name` is drawn from where they
         # stand rather than from where the file left them.
@@ -545,14 +545,29 @@ def _slice_names_info(tp, markers: dict) -> dict[str, dict]:
 
 def _resolve_process(tp, glob: str, trace: str | None = None, *,
                      source: str = "project.process",
-                     flag: bool = False) -> list[dict]:
-    """Target process candidates, the fattest by slice count first.
+                     flag: bool = False,
+                     scenario: Config | None = None) -> list[dict]:
+    """Target process candidates, the one read first, then the rest by slice count.
 
     An Android app usually has more than one process: `com.example.app*` also
     catches `:pushservice` and `:webview`. This used to take whichever came
     first by upid — silently, and often the wrong one. The choice is now
     deliberate and said out loud: to humans on stderr, to the agent in
-    report.json.
+    report.json. Each process is said with its pid and slices, and when it
+    began or ended inside the recording, since two of them can carry one name.
+
+    A process named as its parent, or as its parent's main thread, is a fork
+    that has not run a program of its own yet, and is no candidate: a native
+    helper the app starts by fork and exec carries the app's name until the
+    exec. Crashpad forks twice, and the middle fork lives some 60 ms under
+    the app's exact name. The process the system starts for an app is
+    zygote's child, and is named after the app, never after zygote.
+
+    Processes of one name and uid are one process's lives when the process
+    died and was started again inside the recording (`_lives`): one of them
+    is read, the one `scenario` points at (`_life_of`), and the chosen row
+    carries `restart` with every life and the app's other processes that
+    lived across the restart. `_window_info` puts it in the report.
 
     `trace` is named in the failure because a run is usually a set. A
     macrobenchmark round of fifteen where one trace carries a truncated
@@ -566,11 +581,18 @@ def _resolve_process(tp, glob: str, trace: str | None = None, *,
     `default` for `names`' own `*` — and every sentence names that one.
     `flag` is whether the command has `--process`: `analyze` and `calibrate`
     do not, and advice to use it ended in `unrecognized arguments`.
+    `scenario` is the config whose scenario is read, None for a command that
+    reads none (`probe`, `names`).
     """
     rows = tp.query(f"""
-        SELECT p.upid AS upid, p.pid AS pid, p.name AS name,
+        SELECT p.upid AS upid, p.pid AS pid, p.name AS name, p.uid AS uid,
+               p.start_ts AS start_ts, p.end_ts AS end_ts,
+               COALESCE(q.name = p.name OR p.name = (
+                   SELECT m.name FROM thread m
+                   WHERE m.upid = q.upid AND m.tid = q.pid), 0) AS forked,
                COUNT(s.id) AS slices
         FROM process p
+        LEFT JOIN process q       ON q.upid = p.parent_upid
         LEFT JOIN thread t        ON t.upid = p.upid
         LEFT JOIN thread_track tt ON tt.utid = t.utid
         LEFT JOIN slice s         ON s.track_id = tt.id
@@ -608,23 +630,177 @@ def _resolve_process(tp, glob: str, trace: str | None = None, *,
                         f"process list, and the head is what was cut — try "
                         f"{again}.")
         raise NoWindow(message)
+    rows = [r for r in rows if not r.get("forked")] or rows
+    lives = _lives(rows)
+    if lives:
+        chosen, by = _life_of(tp, lives, scenario)
+        rows = [{**chosen, "restart": {"lives": lives, "by": by,
+                                       "beside": _beside(tp, chosen["name"], lives)}},
+                *(r for r in rows if r is not chosen)]
     if len(rows) > 1:
-        # A `*` on a real device matches six hundred processes; naming them
-        # all is a fifteen-kilobyte line into the agent's window. The next
-        # few by slice count are the ones that could have been meant.
-        shown = rows[1:1 + _OTHERS_SHOWN]
-        others = ", ".join(f"{r['name']} ({r['slices']})" for r in shown)
-        rest = len(rows) - 1 - len(shown)
-        if rest > 0:
-            others += f", … and {rest} more"
-        print(
-            f"[!] '{glob}' matched {len(rows)} processes. "
-            f"Took {rows[0]['name']} ({rows[0]['slices']} slices). "
-            f"Others: {others}. Narrow it with "
-            f"{'--process or project.process' if flag else 'project.process in the config'}.",
-            file=sys.stderr,
-        )
+        _say_matched(tp, glob, rows, flag, scenario)
     return rows
+
+
+# How the life of a process that restarted inside the recording was chosen,
+# as `window.restart.by` says it.
+BY_LAUNCH = "launch"    # the life the scenario's launch started
+BY_START = "start"      # the life the scenario's start anchor is first in
+BY_SLICES = "slices"    # the life with the most slices: nothing else to go by
+
+
+def _lives(rows: list[dict]) -> list[dict]:
+    """The lives of the process `rows[0]` is, the earliest first, when it died
+    and was started again inside the recording; [] when it lived once.
+
+    The system keeps one process of a name for a uid, so two of one name and
+    uid are the same process at two times. The one that died may be freed
+    after the next has started; that overlap is the kernel's teardown, and
+    still one restart. Where the trace has no uid, only lives that do not
+    overlap are taken for one process."""
+    first = rows[0]
+    same = [r for r in rows
+            if r["name"] == first["name"] and r.get("uid") == first.get("uid")]
+    if len(same) < 2:
+        return []
+    same.sort(key=lambda r: (r.get("start_ts") is not None, r.get("start_ts") or 0, r["upid"]))
+    for a, b in zip(same, same[1:], strict=False):
+        if a.get("end_ts") is None or b.get("start_ts") is None:
+            return []
+        if first.get("uid") is None and a["end_ts"] > b["start_ts"]:
+            return []
+    return same
+
+
+def _life_of(tp, lives: list[dict], scenario: Config | None) -> tuple[dict, str]:
+    """The life the scenario's window belongs to, and how it was told.
+
+    Under `window: launch` the life the launch started, as the standard
+    library ties a launch to a process; with a start anchor, the life the
+    anchor is first in, as the window opens on the first occurrence. Without
+    either, or when neither is in any life, the life with the most slices:
+    the most of what the process did."""
+    most = min(lives, key=lambda r: (-r["slices"], r["upid"]))
+    if scenario is None:
+        return most, BY_SLICES
+    upids = ", ".join(str(int(r["upid"])) for r in lives)
+    by_upid = {r["upid"]: r for r in lives}
+    hit: list[dict] = []
+    by = BY_SLICES
+    if scenario.scenario_window == LAUNCH:
+        try:
+            tp.exec_script("INCLUDE PERFETTO MODULE android.startup.startups;")
+            hit = tp.query(f"""
+                SELECT p.upid AS upid FROM android_startups s
+                JOIN android_startup_processes p USING (startup_id)
+                WHERE s.dur > 0 AND p.upid IN ({upids})
+                ORDER BY s.ts, p.upid LIMIT 1
+            """)
+        except Exception:  # a trace_processor without the module: launch.find says so
+            hit = []
+        by = BY_LAUNCH
+    elif scenario.scenario_window is None and scenario.scenario_start != NO_ANCHOR:
+        start = sql_value(scenario.scenario_start)
+        named = f"(s.name = '{start}' OR s.name GLOB '{start}')"
+        # `_anchor`'s two kinds: a thread's slice, and the process's async section.
+        hit = tp.query(f"""
+            SELECT upid FROM (
+                SELECT t.upid AS upid, s.ts AS ts FROM slice s
+                JOIN thread_track tt ON s.track_id = tt.id
+                JOIN thread t        ON tt.utid = t.utid
+                WHERE t.upid IN ({upids}) AND {named}
+                UNION ALL
+                SELECT pt.upid AS upid, s.ts AS ts FROM slice s
+                JOIN process_track pt ON s.track_id = pt.id
+                WHERE pt.upid IN ({upids}) AND pt.type = '{ASYNC_TRACK}' AND {named})
+            ORDER BY ts, upid LIMIT 1
+        """)
+        by = BY_START
+    if hit and hit[0]["upid"] in by_upid:
+        return by_upid[hit[0]["upid"]], by
+    return most, BY_SLICES
+
+
+def _beside(tp, name: str, lives: list[dict]) -> list[dict]:
+    """The app's other processes alive across a restart of `name`: those of
+    its package, `pkg` or `pkg:*`, that lived from one life's end to the next
+    one's start. The one that cleared the app and started it again is often
+    among them."""
+    package = name.split(":", 1)[0]
+    gaps = " OR ".join(
+        f"((p.start_ts IS NULL OR p.start_ts <= {int(b['start_ts'])}) "
+        f"AND (p.end_ts IS NULL OR p.end_ts >= {int(a['end_ts'])}))"
+        for a, b in zip(lives, lives[1:], strict=False))
+    return tp.query(f"""
+        SELECT p.pid AS pid, p.name AS name, p.start_ts AS start_ts, p.end_ts AS end_ts
+        FROM process p
+        LEFT JOIN process q ON q.upid = p.parent_upid
+        WHERE (p.name = '{sql_value(package)}' OR p.name GLOB '{sql_value(package)}:*')
+          AND p.name != '{sql_value(name)}'
+          AND NOT COALESCE(q.name = p.name, 0)
+          AND ({gaps})
+        ORDER BY p.start_ts, p.upid
+        LIMIT {_OTHERS_SHOWN}
+    """)
+
+
+def _lived(row: dict, began: int) -> str:
+    """`pid 26172 com.example.app (from before the recording to 16323 ms,
+    99243 slices)`: a process as stderr names it, in milliseconds from the
+    recording's start, so that two of one name can be told apart. One that
+    lived through the whole recording, as most do, has its slices alone."""
+    def at(ts: int) -> str:
+        return f"{(ts - began) / 1e6:.0f} ms"
+    start, end = row.get("start_ts"), row.get("end_ts")
+    if start is None and end is None:
+        return f"pid {row['pid']} {row['name']} ({row['slices']} slices)"
+    if start is None:
+        span = f"from before the recording to {at(end)}"
+    elif end is None:
+        span = f"from {at(start)} to the end"
+    else:
+        span = f"{(start - began) / 1e6:.0f} to {at(end)}"
+    return f"pid {row['pid']} {row['name']} ({span}, {row['slices']} slices)"
+
+
+def _say_matched(tp, glob: str, rows: list[dict], flag: bool,
+                 scenario: Config | None) -> None:
+    """The line on stderr for a mask that matched more than one process: the
+    one taken, the next few, and what to do about the rest."""
+    bounds = tp.query("SELECT start_ts FROM trace_bounds")
+    began = (bounds[0].get("start_ts") if bounds else None) or 0
+    # A `*` on a real device matches six hundred processes; naming them
+    # all is a fifteen-kilobyte line into the agent's window. The next
+    # few by slice count are the ones that could have been meant.
+    shown = rows[1:1 + _OTHERS_SHOWN]
+    others = ", ".join(_lived(r, began) for r in shown)
+    rest = len(rows) - 1 - len(shown)
+    if rest > 0:
+        others += f", … and {rest} more"
+    said = (f"[!] '{glob}' matched {len(rows)} processes. Took {_lived(rows[0], began)}. "
+            f"Others: {others}.")
+    restart = rows[0].get("restart")
+    if restart:
+        pids = ", then ".join(f"pid {r['pid']}" for r in restart["lives"])
+        said += (f" {rows[0]['name']} died and was started again inside the recording, "
+                 f"as {pids}, and one life is read: {_why_life(restart['by'], scenario)}.")
+    lives = {r["upid"] for r in (restart or {}).get("lives") or []}
+    if any(r["upid"] not in lives for r in rows[1:]):
+        said += (f" Narrow it with "
+                 f"{'--process or project.process' if flag else 'project.process in the config'}.")
+    print(said, file=sys.stderr)
+
+
+def _why_life(by: str, scenario: Config | None) -> str:
+    """Which life of a restarted process was read, and why, in words."""
+    if by == BY_LAUNCH:
+        return "the one the launch started"
+    if scenario is None:
+        return "the one with the most slices"
+    if by == BY_START:
+        return f"the one the start anchor `{scenario.scenario_start}` is first in"
+    return ("the one with the most slices; a start anchor in the scenario takes "
+            "the one it is first in")
 
 
 def _require_named_processes(tp, trace: str | None) -> None:
@@ -1057,14 +1233,21 @@ def _window_info(tp, cfg: Config, procs: list[dict], launch: dict | None = None)
     window = dict(rows[0]) if rows else {}
     window["process"] = procs[0]["name"]
     window["pid"] = procs[0]["pid"]
-    if len(procs) > 1:
+    restart = procs[0].get("restart")
+    # The other lives of a restarted process are `restart`'s, not other
+    # processes the mask could have meant.
+    lives = {r["upid"] for r in (restart or {}).get("lives") or []}
+    others = [p for p in procs[1:] if p["upid"] not in lives]
+    if others:
         # Same cap as on stderr: a wide mask must not put hundreds of
         # processes into report.json.
         window["process_alternatives"] = [
             {"name": p["name"], "pid": p["pid"], "slices": p["slices"]}
-            for p in procs[1:1 + _OTHERS_SHOWN]
+            for p in others[:_OTHERS_SHOWN]
         ]
-        window["process_alternatives_total"] = len(procs) - 1
+        window["process_alternatives_total"] = len(others)
+    if restart:
+        window["restart"] = _restart_info(restart, procs[0]["pid"], window.get("ts_start"))
 
     # Before the anchors rather than after: the budget reads thread states and
     # the window bounds, and the anchor lookup touches neither. Placed here
@@ -1125,8 +1308,26 @@ def _window_info(tp, cfg: Config, procs: list[dict], launch: dict | None = None)
     lost = _lost_in_window(tp, window)
     if lost:
         window["lost_ends"] = lost
-    window["startup"] = _startup_info(tp, window, procs[0]["name"], launch)
+    window["startup"] = _startup_info(tp, window, procs[0]["name"], launch,
+                                      elsewhere=sorted(lives - {procs[0]["upid"]}))
     return window
+
+
+def _restart_info(restart: dict, pid: int, start: int | None) -> dict:
+    """`window.restart`: the lives of the process, in milliseconds from the
+    window's start (None: before the recording began, or after it ended),
+    the pid read and how it was chosen, and the app's other processes that
+    lived across the restart."""
+    def ms(ts: int | None) -> float | None:
+        return None if ts is None or start is None else round((ts - start) / 1e6, 2)
+    return {
+        "measured": pid,
+        "by": restart["by"],
+        "lives": [{"pid": r["pid"], "start_ms": ms(r["start_ts"]), "end_ms": ms(r["end_ts"]),
+                   "slices": r["slices"]} for r in restart["lives"]],
+        "beside": [{"pid": r["pid"], "name": r["name"], "start_ms": ms(r["start_ts"]),
+                    "end_ms": ms(r["end_ts"])} for r in restart["beside"]],
+    }
 
 
 def _opened_inside(tp, window: dict) -> dict | None:
@@ -1205,7 +1406,8 @@ def _opened_inside(tp, window: dict) -> dict | None:
     return found
 
 
-def _startup_info(tp, window: dict, process: str, launch: dict | None = None) -> dict | None:
+def _startup_info(tp, window: dict, process: str, launch: dict | None = None, *,
+                  elsewhere: list[int] = ()) -> dict | None:
     """The app's startup as Perfetto's standard library measures it.
 
     The budget says where the main thread's time went by thread state. A
@@ -1227,6 +1429,10 @@ def _startup_info(tp, window: dict, process: str, launch: dict | None = None) ->
     by the launch it was built from. Picked by overlap, a later launch of the
     same app could be described beside a window it did not build.
 
+    `elsewhere` is the process's other lives when it was started again
+    inside the recording (`_lives`): a launch the standard library ties to
+    one of them started that life, not the one the report reads.
+
     None when the trace holds no startup of this app's package, and when the
     trace_processor has no such module; the second is said on stderr, the way
     a failed detector is.
@@ -1243,12 +1449,16 @@ def _startup_info(tp, window: dict, process: str, launch: dict | None = None) ->
     if launch is not None and launch.get("startup_id") is None:
         launch = None  # the whole trace: built from no launch
     own = f" OR startup_id = {int(launch['startup_id'])}" if launch else ""
+    other = (f" AND NOT EXISTS (SELECT 1 FROM android_startup_processes p "
+             f"WHERE p.startup_id = s.startup_id "
+             f"AND p.upid IN ({', '.join(str(int(u)) for u in elsewhere)}))"
+             if elsewhere else "")
     try:
         tp.exec_script("INCLUDE PERFETTO MODULE android.startup.startups;")
         startups = tp.query(f"""
             SELECT startup_id, ts, ts_end, dur, startup_type AS type
-            FROM android_startups
-            WHERE (package = '{sql_value(package)}'{own}) AND dur > 0
+            FROM android_startups s
+            WHERE (package = '{sql_value(package)}'{own}) AND dur > 0{other}
             ORDER BY ts
         """)
         if not startups:

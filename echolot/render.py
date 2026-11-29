@@ -1185,7 +1185,7 @@ def to_markdown(report: dict[str, Any]) -> str:
     out.extend(_undrawn_lines(report))
     alts = w.get("process_alternatives")
     if alts:
-        names = ", ".join(f"`{a['name']}`" for a in alts)
+        names = ", ".join(_alternative(a) for a in alts)
         total = w.get("process_alternatives_total") or len(alts)
         if total > len(alts):
             names += f" … and {total - len(alts)} more"
@@ -1435,6 +1435,7 @@ def _window_warning_lines(w: dict[str, Any]) -> list[str]:
                 f"so the window runs to the end of the trace."
             )
     out.extend(_no_anchor_lines(w))
+    out.extend(_restart_lines(w))
     processes = w.get("processes")
     if processes:
         out.append(
@@ -1645,6 +1646,82 @@ _DETECTOR_DIR = Path(__file__).parent / "sql" / "detectors"
 SPAN = "the process's first slice to where its last one ends"
 FALLBACK = {"start_anchor": "the window opened at the process's first slice",
             "end_anchor": "the window ran to where the process's last slice ends"}
+
+
+def _alternative(a: dict[str, Any]) -> str:
+    """Another process the mask matched, by its name and pid: two processes
+    can carry one name, and a report read before pids were kept has none."""
+    return f"`{a.get('name')}`" + (f" (pid {a['pid']})" if a.get("pid") is not None else "")
+
+
+def _into(ms: float) -> str:
+    """A moment against the window, as the restart's line says it."""
+    return (f"{ms:.0f} ms into the window" if ms >= 0
+            else f"{-ms:.0f} ms before the window opened")
+
+
+def _restart_why(by: str | None, w: dict[str, Any]) -> tuple[str, str]:
+    """Which life of a restarted process was read and why (`restart.by`),
+    and, when nothing in the scenario chose it, how to choose another."""
+    if by == "launch":
+        return "the life the launch started", ""
+    if by == "start":
+        glob = (w.get("start_anchor") or {}).get("glob")
+        return f"the life the start anchor `{glob}` is first in", ""
+    return ("the life with the most slices",
+            " A start anchor in the scenario reads the life it is first in instead.")
+
+
+def _span(start: float | None, end: float | None) -> str:
+    """When a process lived, against the window."""
+    if start is not None and end is not None and start >= 0:
+        return f"from {start:.0f} to {end:.0f} ms into the window"
+    return (f"from {'before the recording' if start is None else _into(start)} "
+            f"to {'the end of it' if end is None else _into(end)}")
+
+
+def _restart_lines(w: dict[str, Any]) -> list[str]:
+    """One line when the app's process died and was started again inside the
+    recording: its lives, the one the report reads and why, and the app's
+    other processes that lived across the restart.
+
+    Everything in the report is one life's. A report on the life that died,
+    with the next one's launch beside it as the startup, read as one process
+    that did both; and a process mask has nothing to narrow, since the lives
+    have one name.
+    """
+    r = w.get("restart")
+    if not isinstance(r, dict) or len(r.get("lives") or []) < 2:
+        return []
+    lives = r["lives"]
+    steps = []
+    for a, b in zip(lives, lives[1:], strict=False):
+        if a.get("end_ms") is None or b.get("start_ms") is None:
+            continue
+        gap = b["start_ms"] - a["end_ms"]
+        later = f"{gap:.0f} ms later" if gap >= 0 else f"{-gap:.0f} ms before that"
+        steps.append(f"pid {a['pid']} ended {_into(a['end_ms'])} and pid {b['pid']} "
+                     f"began {later}")
+    measured = r.get("measured")
+    others = [f"pid {x['pid']}" for x in lives if x["pid"] != measured]
+    name = f"`{w['process']}`" if w.get("process") else "The app's process"
+    beside = [f"`{b['name']}` (pid {b['pid']}, {_span(b.get('start_ms'), b.get('end_ms'))})"
+              for b in r.get("beside") or []]
+    across = f" Across the restart the app ran {', '.join(beside)}." if beside else ""
+    why, how = _restart_why(r.get("by"), w)
+    runs = r.get("runs")
+    k_n = str(runs or "").split("/")
+    if len(k_n) == 2:
+        short = short_runs(runs)
+        where = (f"inside {short[0]} of the {short[1]} recordings" if short
+                 else f"inside each of the {k_n[1]} recordings")
+        trace = str(r.get("trace") or "").removesuffix(".perfetto-trace")
+        return [f"> ⚠️ {name} died and was started again {where}; in `{trace}`, "
+                f"{'; '.join(steps)}. Each recording is read for one life of it, {why}, "
+                f"and what the other did is not in the numbers below.{how}{across}"]
+    return [f"> ⚠️ {name} died and was started again inside the recording: "
+            f"{'; '.join(steps)}. The report reads pid {measured}, {why}, and what "
+            f"{' and '.join(others)} did is not in its numbers.{how}{across}"]
 
 
 def _no_anchor_lines(w: dict[str, Any]) -> list[str]:
@@ -1939,8 +2016,20 @@ def window_view(report: dict[str, Any]) -> str:
     out.extend(launch_mod.lines(w, every=True))
     alts = w.get("process_alternatives")
     if alts:
-        names = ", ".join(f"`{a.get('name')}`" for a in alts if isinstance(a, dict))
+        names = ", ".join(_alternative(a) for a in alts if isinstance(a, dict))
         out.append(f"Other processes the mask matched: {names}")
+    restart = w.get("restart")
+    if isinstance(restart, dict) and len(restart.get("lives") or []) > 1:
+        lives = " → ".join(
+            f"pid {x['pid']}" + (f" (to {x['end_ms']:.0f} ms)" if x.get("end_ms") is not None
+                                 else f" (from {x['start_ms']:.0f} ms)"
+                                 if x.get("start_ms") is not None else "")
+            for x in restart["lives"])
+        read = {"launch": "the launch's", "start": "the start anchor's"}.get(
+            str(restart.get("by")), "the most slices")
+        where = f", in {restart['runs']} recordings" if restart.get("runs") else ""
+        out.append(f"Restarted inside the recording{where}: {lives}, ms from the "
+                   f"window's start; read pid {restart.get('measured')}, {read}")
     mt = w.get("main_thread")
     if isinstance(mt, dict) and mt.get("window_ms"):
         parts = [f"{label} {mt[key]} ms" for key, label in (

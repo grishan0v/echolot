@@ -116,7 +116,24 @@ then, or a recording that stopped before the second launch ended.
 **`window.process_alternatives` present** — the mask matched several processes
 and the largest by slice count was taken. If you are analysing `:pushservice`
 instead of the main process, narrow `project.process`. The list holds the
-next few by slice count; `process_alternatives_total` is how many there were.
+next few by slice count, each with its `pid`; `process_alternatives_total` is
+how many there were. A fork of the app still under the app's name is never in
+it, and neither is another life of the process read (`restart`).
+
+**`window.restart` present** — the app's process died and was started again
+inside the recording, under the same name and uid, and every number in the
+report is one life's. `lives` lists each, earliest first, with `pid`,
+`start_ms` and `end_ms` from the window's start (null: before the recording
+began, or still alive at its end) and `slices`; `measured` is the pid read,
+and `by` how it was chosen: `launch`, the life a `window: launch` scenario's
+launch started; `start`, the life the start anchor is first in; `slices`, the
+one with the most slices, when the scenario has neither. `beside` names the
+app's other processes alive across the restart, often the one that cleared
+the app and started it again. The startup block is the life's own launch or
+none. In a merged report `runs` says in how many recordings it happened and
+`trace` which one the pids are from. Say which life the report is about. To
+read the other one, name a start anchor that happens in it; do not narrow
+`project.process`, the lives have one name.
 
 **`summary.absent_ids` non-empty** — the config turned these detectors off,
 with `<detector>: false` under `detectors:`, so they did not run. They are not

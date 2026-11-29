@@ -17,7 +17,12 @@ fills in the config during setup: the anchor candidates it prints come from a
 real trace rather than from someone's memory.
 
 A mask that matches several processes is read as `analyze` reads it: the one
-with the most slices, with a line on stderr naming the others. The mask
+with the most slices, with a line on stderr naming the others, each by its
+pid, name and slices, and when it began or ended where that was inside the
+recording. A fork that still carries its
+parent's name, and the lives of a process that died and was started again,
+are not other processes (see
+[The app's process inside the recording](#the-apps-process-inside-the-recording)). The mask
 `com.example.app*` also matches a macrobenchmark's own runner,
 `com.example.app.benchmark`, and its threads and slices are not the app's.
 So `scan`, where a benchmark module's own package begins with the app's,
@@ -674,6 +679,47 @@ slice: the report says in how many repeats the anchor missed (`missed`) and
 that their rows are in the medians, and `compare` names them. Whether the
 scenario reached its end is the scenario's to explain, k repeats of n, where a
 trace with no process or no launch has nothing of the app to read.
+
+### The app's process inside the recording
+
+Two kinds of process the mask matches are the app's own and not other
+processes it could mean.
+
+A process named as its parent, or as its parent's main thread, is a fork that
+has not run a program of its own yet. A native helper the app starts by fork
+and exec carries the app's name until the exec: Crashpad forks twice, and the
+middle fork lives some 60 ms under the app's exact name, then its child runs
+`/data/app/…/lib/arm64/libcrashpad_handler.so`. The app's own processes are
+forked by zygote and named after the app, never after their parent. So the
+fork is left out, and an exact `project.process` matches the app alone with
+no warning. A mask wide enough to reach the helper names it by its path.
+
+Processes of one name and uid that lived one after the other are one process
+at two times: the app's process died and was started again inside the
+recording, by a crash, by the system, or by the app itself, as a browser does
+when it clears its data. Every number in a report is one process's, so one
+life is read, the one the scenario points at:
+
+| the scenario | the life read | `window.restart.by` |
+|---|---|---|
+| `window: launch` | the one the launch started | `launch` |
+| a start anchor | the one the anchor is first in | `start` |
+| neither, or the anchor in no life | the one with the most slices | `slices` |
+
+`window.restart` lists every life by its pid, with when it began and ended
+from the window's start and its slices, the pid read as `measured`, and in
+`beside` the app's other processes that lived across the restart. A line
+above the findings says it:
+
+```text
+> ⚠️ `org.example.browser` died and was started again inside the recording: pid 26172 ended 15542 ms into the window and pid 26979 began 115 ms later. The report reads pid 26172, the life with the most slices, and what pid 26979 did is not in its numbers. A start anchor in the scenario reads the life it is first in instead. Across the restart the app ran `org.example.browser:fire` (pid 26915, from 15478 to 15748 ms into the window).
+```
+
+The startup block is the life's own launch, or none: the next life's launch
+beside a report on the life before read as one process that did both. A
+narrower `project.process` cannot choose another life, since the lives have
+one name; a start anchor that happens in it does. A merged report says in how
+many recordings the process restarted, with one of them in full.
 
 ### Runs that drift from the first to the last
 

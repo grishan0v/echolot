@@ -3775,7 +3775,7 @@ def _scenario_ran(cfg: Config, trace: Path, args=None) -> tuple[str | None, str 
     try:
         with contextlib.redirect_stderr(io.StringIO()), \
                 TraceSession(trace, _tp_binary(args, cfg) if args is not None else None) as tp:
-            procs = _resolve_process(tp, cfg.process, str(trace))
+            procs = _resolve_process(tp, cfg.process, str(trace), scenario=cfg)
             bounds = _setup_context(tp, cfg, procs[0]["upid"], trace=str(trace))
             window = _window_info(tp, cfg, procs,
                                   bounds if "defined_by" in bounds else None)
@@ -4526,7 +4526,7 @@ def cmd_calibrate(args) -> int:
             return 2
         with session as tp:
             try:
-                procs = _resolve_process(tp, cfg.process)
+                procs = _resolve_process(tp, cfg.process, scenario=cfg)
                 # The anchors are read here, and so are the window's bounds:
                 # an anchor the config cannot mean, or a process with no
                 # thread slices, came out of calibrate as a traceback.
@@ -4684,7 +4684,7 @@ def _calibrate_check(traces: list[str], tp_binary, cfg, measured: dict,
             return
         with session as tp:
             try:
-                procs = _resolve_process(tp, cfg.process)
+                procs = _resolve_process(tp, cfg.process, scenario=cfg)
                 _setup_context(tp, cfg, procs[0]["upid"])
             except ConfigError:
                 return

@@ -15,6 +15,7 @@ import gzip
 import hashlib
 import json
 from datetime import datetime, timezone
+from pathlib import Path
 from statistics import median
 from typing import Any
 
@@ -932,6 +933,14 @@ def _merge_window_checks(reports: list[dict[str, Any]]) -> dict[str, Any]:
                 died_with=("process" if all(x.get("died_with") == "process" for x in died)
                            else "thread"))
     out.update(launch_mod.merged(windows, total))
+    # The app's process died and was started again inside a recording: the
+    # first repeat where it was, by its file, and in how many it was. Each
+    # repeat has pids of its own, and one of them is said in full.
+    restarted = [(r, w["restart"]) for r, w in zip(reports, windows, strict=True) if w.get("restart")]
+    if restarted:
+        first, restart = restarted[0]
+        out["restart"] = {**restart, "runs": f"{len(restarted)}/{total}",
+                          "trace": Path(str(first.get("trace") or "")).name}
     names = sorted({w["process"] for w in windows if w.get("process")})
     if len(names) > 1:
         out["processes"] = names

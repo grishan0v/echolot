@@ -2469,6 +2469,130 @@ def content_after(*, settled: bool = False, touched: bool = False, cut: bool = F
     return builder.serialize()
 
 
+# --- processes that start and end inside the recording ------------------------------
+#
+# Two scenes of their own, with zygote and the app's uid, and processes the
+# recording sees begin and end: a process list read again as each one starts,
+# `task_newtask` as its parent forks it and `sched_process_free` as it goes,
+# the way a phone records them.
+#
+# `restarted()` (#1072): the app's process lived before the recording, took a
+# tap at 300 ms, drew ten frames and died at 500: what an app that clears its
+# data and starts itself again does, a browser's "clear everything" among
+# them. Its `:clear` process lived from 450 to 700, across the restart.
+# Zygote started the app's process again at 560 under the same name and uid,
+# and the platform recorded its launch, 540 to 900. The first life has 21
+# slices, the second 11.
+#
+# `native_child()` (#1073): the app, alive through the recording, starts a
+# native helper by fork and exec at 300, as Crashpad does. The fork lives 60
+# ms under the app's own name, forks again and goes; its child runs the
+# helper, named by the helper's path under the app's install directory.
+ZYGOTE_PID = 300
+APP_UID = 10123
+RESTART_NEW_PID = 4300
+RESTART_CLEAR_PID = 4250
+RESTART_CLEAR_NAME = f"{APP_NAME}:clear"
+RESTART_TAP_MS = 300
+RESTART_DIED_MS = 500
+RESTART_BORN_MS = 560
+RESTART_CLEAR_MS = (450, 700)
+RESTART_LAUNCH_MS = (540, 900)
+CHILD_FORK_PID = 4400
+CHILD_HELPER_PID = 4401
+CHILD_FORK_MS = (300, 360)
+CHILD_HELPER = f"{INSTALL[0]}lib/arm64/libcrashpad_handler.so"
+_NEWTASK = 0x01200011   # SIGCHLD, CLONE_CHILD_SETTID, CLONE_CHILD_CLEARTID: a process
+
+
+def _listed(builder, at: float, processes) -> None:
+    """The process list read at `at` ms: (pid, ppid, cmdline, {tid: name})."""
+    packet = builder.add_packet()
+    packet.timestamp = ms(at)
+    for pid, ppid, cmdline, threads in processes:
+        proc = packet.process_tree.processes.add()
+        proc.pid, proc.ppid, proc.uid = pid, ppid, APP_UID if pid >= APP_PID else 1000
+        proc.cmdline.extend(cmdline)
+        for tid, name in threads.items():
+            packet.process_tree.threads.add(tid=tid, tgid=pid, name=name)
+
+
+def _frames_at(pid: int, starts) -> list[tuple[float, str]]:
+    """A main thread's 8 ms frames with a 6 ms `traversal`, as atrace lines."""
+    out = []
+    for i, at in enumerate(starts):
+        out += [(at, f"B|{pid}|Choreographer#doFrame {900 + i}\n"),
+                (at + 1, f"B|{pid}|traversal\n"), (at + 7, f"E|{pid}\n"), (at + 8, f"E|{pid}\n")]
+    return out
+
+
+def restarted() -> bytes:
+    """The scene above: pid 4100 to 500 ms, pid 4300 from 560 ms."""
+    builder = TraceProtoBuilder()
+    config(builder, frames=False)
+    zygote = (ZYGOTE_PID, 1, ["zygote64"], {ZYGOTE_PID: "main"})
+    _listed(builder, 0, [zygote, (APP_PID, ZYGOTE_PID, [APP_NAME], {APP_PID: APP_NAME[-15:]}),
+                         (SS_PID, 1, [SS_NAME], SS_THREADS)])
+    clear_threads = {RESTART_CLEAR_PID: RESTART_CLEAR_NAME[-15:]}
+    new_threads = {RESTART_NEW_PID: APP_NAME[-15:]}
+    born, gone = RESTART_CLEAR_MS
+    _listed(builder, born + 1, [(RESTART_CLEAR_PID, ZYGOTE_PID, [RESTART_CLEAR_NAME],
+                                 clear_threads)])
+    _listed(builder, RESTART_BORN_MS + 1, [(RESTART_NEW_PID, ZYGOTE_PID, [APP_NAME], new_threads)])
+    seq = iter(range(10**6))
+    old = _frames_at(APP_PID, [20 + 45 * i for i in range(10)]) + [
+        (RESTART_TAP_MS, f"B|{APP_PID}|deliverInputEvent src=0x1002 eventTimeNano=1 id=0x1\n"),
+        (RESTART_TAP_MS + 4, f"E|{APP_PID}\n")]
+    new = [(565, f"B|{RESTART_NEW_PID}|bindApplication\n"), (640, f"E|{RESTART_NEW_PID}\n"),
+           (645, f"B|{RESTART_NEW_PID}|activityStart\n"), (700, f"E|{RESTART_NEW_PID}\n"),
+           (702, f"B|{RESTART_NEW_PID}|activityResume\n"), (706, f"E|{RESTART_NEW_PID}\n"),
+           *_frames_at(RESTART_NEW_PID, [720 + 40 * i for i in range(4)])]
+    by_cpu: dict[int, list] = {
+        0: [(ms(t), next(seq), "print", APP_PID, buf) for t, buf in sorted(old)],
+        1: [(ms(t), next(seq), "print", RESTART_NEW_PID, buf) for t, buf in new],
+        2: [(ms(born), next(seq), "newtask", ZYGOTE_PID, RESTART_CLEAR_PID, "main"),
+            (ms(RESTART_DIED_MS), next(seq), "free", APP_PID, APP_NAME[-15:]),
+            (ms(RESTART_BORN_MS), next(seq), "newtask", ZYGOTE_PID, RESTART_NEW_PID, "main"),
+            (ms(gone), next(seq), "free", RESTART_CLEAR_PID, RESTART_CLEAR_NAME[-15:])],
+    }
+    name = f"launchingActivity#{LAUNCH_ID}"
+    began, drew = RESTART_LAUNCH_MS
+    by_cpu[3] = [(ms(at), next(seq), "print", SS_PID, buf + "\n") for at, buf in (
+        (began, f"S|{SS_PID}|{name}|{LAUNCH_ID}"), (drew, f"F|{SS_PID}|{name}|{LAUNCH_ID}"),
+        (drew, f"B|{SS_PID}|{name}:completed-cold:{APP_NAME}"), (drew, f"E|{SS_PID}"))]
+    # The recording runs on past the last frame: the second life is alive at its end.
+    by_cpu[3].append((ms(1000), next(seq), "print", SS_PID, f"B|{SS_PID}|idle\n"))
+    by_cpu[3].append((ms(1001), next(seq), "print", SS_PID, f"E|{SS_PID}\n"))
+    ftrace(builder, by_cpu)
+    return builder.serialize()
+
+
+def native_child() -> bytes:
+    """The scene above: the app, its 60 ms fork under its own name, and the
+    helper that fork's child runs."""
+    builder = TraceProtoBuilder()
+    config(builder, frames=False)
+    main = {APP_PID: APP_NAME[-15:]}
+    _listed(builder, 0, [(ZYGOTE_PID, 1, ["zygote64"], {ZYGOTE_PID: "main"}),
+                         (APP_PID, ZYGOTE_PID, [APP_NAME], main)])
+    born, gone = CHILD_FORK_MS
+    # Read while the fork still had the app's command line, before the exec.
+    _listed(builder, born + 5, [
+        (CHILD_FORK_PID, APP_PID, [APP_NAME], {CHILD_FORK_PID: APP_NAME[-15:]}),
+        (CHILD_HELPER_PID, CHILD_FORK_PID, [CHILD_HELPER, "--database=/data/data/x"],
+         {CHILD_HELPER_PID: "libcrashpad_han"})])
+    seq = iter(range(10**6))
+    by_cpu: dict[int, list] = {
+        0: [(ms(t), next(seq), "print", APP_PID, buf)
+            for t, buf in _frames_at(APP_PID, [20 + 45 * i for i in range(20)])],
+        1: [(ms(born), next(seq), "newtask", APP_PID, CHILD_FORK_PID, APP_NAME[-15:]),
+            (ms(born + 2), next(seq), "newtask", CHILD_FORK_PID, CHILD_HELPER_PID, APP_NAME[-15:]),
+            (ms(gone), next(seq), "free", CHILD_FORK_PID, APP_NAME[-15:])],
+    }
+    ftrace(builder, by_cpu)
+    return builder.serialize()
+
+
 # --- the recording's own account of itself ---------------------------------------
 #
 # The tracing service writes the config a recording ran with at the head of
@@ -2851,10 +2975,11 @@ def ftrace(builder, by_cpu: dict[int, list]) -> None:
     `common_flags` when it was raised in an interrupt), `blocked` (tid, io_wait),
     `freq` (cpu, khz), `temp` (zone, millidegrees), `cdev` (device, level),
     `binder` (tid, debug id, the process and thread it goes to, whether it is
-    an answer), `received` (tid, debug id), `free` (tid, its name: the kernel
-    freeing a thread that died, which trace_processor reads as the thread's
-    end, and as its process's end when it is the main thread) and `print`
-    (tid, atrace line).
+    an answer), `received` (tid, debug id), `newtask` (the parent's tid, the
+    new process's pid, the parent's name: a process forked), `free` (tid, its
+    name: the kernel freeing a thread that died, which trace_processor reads
+    as the thread's end, and as its process's end when it is the main thread)
+    and `print` (tid, atrace line).
     """
     for cpu in sorted(by_cpu):
         packet = builder.add_packet()
@@ -2919,6 +3044,12 @@ def ftrace(builder, by_cpu: dict[int, list]) -> None:
                 _, _, _, tid, debug_id = item
                 event.pid = tid
                 event.binder_transaction_received.debug_id = debug_id
+            elif kind == "newtask":
+                _, _, _, parent, child, comm = item
+                event.pid = parent
+                event.task_newtask.pid = child
+                event.task_newtask.comm = comm
+                event.task_newtask.clone_flags = _NEWTASK
             elif kind == "free":
                 _, _, _, tid, comm = item
                 event.pid = 0

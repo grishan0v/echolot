@@ -102,6 +102,9 @@ is a floor: say "at least".
   stall whose cause is before it; move `scenario.start` earlier.
 - `window.process_alternatives`: the mask matched several processes; narrow
   `project.process`.
+- `window.restart`: the app's process died and was started again inside the
+  recording, and the report is one life's (`measured`, `by`); a start anchor
+  chooses another, a narrower mask cannot.
 - `drift.drifts: true`: the runs drift from the first to the last, and a
   median is no one state of the device.
 - `environment.cpu` null, `environment.thermal.throttled`, or

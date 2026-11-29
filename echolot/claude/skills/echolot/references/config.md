@@ -73,9 +73,20 @@ refuses it, so take the line out.
 
 A GLOB, not an exact name. An app usually has several processes
 (`:pushservice`, `:webview`), and `com.example.app*` catches them all. The CLI
-takes the largest by slice count and **says so** — on stderr and in
-`report.json` as `process_alternatives`. If the wrong process is being
-analysed, narrow the mask.
+takes the largest by slice count and **says so** — on stderr, each process by
+its pid, name and slices, with when it began or ended inside the recording,
+and in `report.json` as
+`process_alternatives`. If the wrong process is being analysed, narrow the
+mask.
+
+Two kinds of match are not other processes. A fork that still carries its
+parent's name has not run a program of its own yet: a native helper the app
+starts by fork and exec, as Crashpad does, lives some 60 ms under the app's
+exact name. It is the app's, and is left out. Processes of one name and uid
+that lived one after the other are the app's process, which died and was
+started again inside the recording; one life is read, and `window.restart`
+says which and why (`echolot guide report-checks`). There is nothing to
+narrow: a start anchor in the scenario chooses the life it is first in.
 
 A macrobenchmark's own process is one of those the mask catches when the
 benchmark module's package begins with the app's, as Android Studio's

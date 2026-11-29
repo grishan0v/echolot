@@ -89,7 +89,7 @@ def test_a_mask_that_matches_the_runner_too_reads_the_app_alone(trace):
     check("the process it took is the app, by its slices",
           "## Threads of process com.example.app (pid 4100)" in out, out)
     check("and the one it skipped is named on stderr",
-          "matched 2 processes" in err and "Took com.example.app " in err
+          "matched 2 processes" in err and "Took pid 4100 com.example.app " in err
           and RUNNER in err, err)
 
 
