@@ -686,6 +686,21 @@ def test_a_long_name_is_kept_whole_and_a_long_evidence_is_cut():
     check("all of it is under the fold", detail in page.one("div", "md").text)
 
 
+def test_a_long_evidence_is_cut_before_what_the_other_thread_did():
+    """What the threads that answered a call did is at the end of a binder
+    row's evidence, after who answered, and is what the row means (#1023):
+    the callees give way, as a lock's slice name gives way to its owner's
+    state (#417)."""
+    tail = " · answered: running 54%, waiting for a CPU 5%, waiting on its own lock 14%, in another call 11%"
+    detail = ("main thread · to system_server 86%, vendor.qti.hardware.display.allocator-service 5%, "
+              "servicemanager 4%, 3 more" + tail)
+    page = page_of(plain.annotate(make([entry("binder_txn", [row("main", 142.9, detail=detail)])])))
+    shown = panel_of(page, "binder_txn").one("span", "cr-s").text
+    check("the panel keeps the shares", shown.endswith(tail) and "…" in shown, shown)
+    line = rows_of(page)["binder_txn"].one("input").attrs["data-req"]
+    check("and so does the request", line.endswith(tail), line)
+
+
 # --- a report from before the keys ---------------------------------------------------------
 
 def test_a_report_from_before_the_plain_keys_is_read_as_the_terminal_reads_it(fixture_report):

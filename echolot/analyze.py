@@ -668,6 +668,7 @@ def _setup_context(tp, cfg: Config, upid: int,
     any under `--whole-trace`, takes the trace's own first and last moments
     (#519).
     """
+    _lost_ends(tp, upid)
     tp.exec_script(render_sql(
         (SQL_DIR / "context.sql").read_text(encoding="utf-8"),
         cfg.context_params(upid),
@@ -695,6 +696,136 @@ def _setup_context(tp, cfg: Config, upid: int,
     _own_composables(tp, cfg)
     _name_families(tp, cfg)
     return bounds
+
+
+# How many slices of an open one's own name inside it are read to find one of
+# its family: the name's numbers written as `*` match a few more, and the
+# first of the family is among the first few in every trace seen.
+_LOST_END_LOOKED_AT = 64
+
+
+def _lost_ends(tp, upid: int) -> None:
+    """`_lost_end` and `_state_end`: what trace_processor left open although
+    the thread's own record shows where it ended (#1040, #1043).
+
+    trace_processor gives `dur = -1` to an interval whose end it never saw.
+    That is one of two things: the thread was still in it when the recording
+    stopped, or the event that ended it was lost. Read as the first, an open
+    interval runs to the end of the window, which is right for the first and
+    for the second makes the longest thing in the report out of nothing. So
+    one rule tells them apart, by the thread's own record: an open interval
+    runs on to the end only when nothing the same thread recorded after it
+    shows it had ended. When something does, it ends there.
+
+    A thread's states follow one another and never nest, so any later state
+    of the thread ends an open one where it begins: `_state_end` holds each
+    open state of the process that a later one follows, and that one's
+    start. On a scroll of Kiwix on an SM-F711B a pool thread woke, its switch
+    onto a CPU went with 314 discarded chunks, and it went to sleep 1.4 ms
+    later; read as open, it was 39 s runnable and the top row of
+    `runnable_starvation`.
+
+    Slices nest, so a later slice on the thread is no proof by itself: what
+    the thread does inside a slice is recorded inside it. What it cannot do
+    is start the same work again before the first is over. With begin and
+    end events, a lost end leaves its slice on the thread's stack, and
+    everything the thread records after it nests one level deeper, to the
+    end of the trace. A `Choreographer#doFrame` is a message of the looper,
+    and the next frame cannot begin inside it; on the same scroll with
+    composable names on, every recording had one frame whose end was lost
+    among the Perfetto SDK's slices, the next frames nested in it, and the
+    report read a frame of 13 s. So a slice of the process left open ends
+    where the first slice of its own name family (`names.runtime_name`)
+    begins inside it: `_lost_end` holds it, with that end, its parent, and
+    its depth, from which `_slice` takes one level off everything the thread
+    recorded after it. That end is a bound rather than a measurement — the
+    frame ended at the latest where the next one began — so the slice stays
+    out of `main_thread_outlier`, which claims one occurrence was slow.
+
+    A slice that calls itself and was still in its outer call when the
+    recording stopped reads the same way, and is read as ending where it
+    called itself: rarer by far than a lost end, and the cost is one slice
+    read short rather than every later one read long.
+
+    Built before `context.sql`, whose `_slice` reads `_lost_end`, and
+    without the window: what was open is a fact of the trace. A trace with
+    nothing open makes both empty.
+    """
+    # The next state looked up for the open ones alone: a few dozen in a
+    # trace, where ordering every state of the process cost four times as
+    # long.
+    tp.exec_script(f"""
+        DROP TABLE IF EXISTS _state_end;
+        CREATE PERFETTO TABLE _state_end AS
+        SELECT id, end_ts FROM (
+            SELECT o.id,
+                   (SELECT MIN(n.ts) FROM thread_state n
+                    WHERE n.utid = o.utid AND n.ts > o.ts)              AS end_ts
+            FROM thread_state o
+            JOIN thread th ON th.utid = o.utid
+            WHERE th.upid = {upid} AND o.dur < 0
+        )
+        WHERE end_ts IS NOT NULL;
+
+        DROP TABLE IF EXISTS _lost_end;
+        CREATE TABLE _lost_end (slice_id INTEGER PRIMARY KEY, track_id INTEGER,
+                                ts INTEGER, depth INTEGER, parent_id INTEGER,
+                                end_ts INTEGER);
+    """)
+    opened = tp.query(f"""
+        SELECT s.id, s.ts, s.depth, s.name, s.track_id, s.parent_id
+        FROM slice s
+        JOIN thread_track tt ON s.track_id = tt.id
+        JOIN thread t        ON tt.utid = t.utid
+        WHERE t.upid = {upid} AND s.dur < 0 AND s.name IS NOT NULL
+        ORDER BY s.ts, s.id
+    """)
+    found = []
+    for x in opened:
+        family = names_mod.runtime_name(x["name"])
+        inside = tp.query(f"""
+            SELECT s.ts, s.name FROM slice s
+            WHERE s.track_id = {x['track_id']} AND s.ts > {x['ts']}
+              AND s.depth > {x['depth']}
+              AND {names_mod.matches_sql('s.name', names_mod.as_written(x['name']))}
+            ORDER BY s.ts, s.id LIMIT {_LOST_END_LOOKED_AT}
+        """)
+        again = next((s for s in inside if names_mod.runtime_name(s["name"]) == family), None)
+        if again:
+            parent = "NULL" if x["parent_id"] is None else x["parent_id"]
+            found.append(f"({x['id']}, {x['track_id']}, {x['ts']}, {x['depth']}, "
+                         f"{parent}, {again['ts']})")
+    if found:
+        tp.exec_script("INSERT INTO _lost_end (slice_id, track_id, ts, depth, parent_id, end_ts) "
+                       f"VALUES {', '.join(found)};")
+
+
+def _lost_in_window(tp, window: dict) -> dict | None:
+    """What `_lost_ends` found inside the window: how many slices and thread
+    states of the process the trace lost the end of, and the slices' names
+    under the fold. None when there were none.
+
+    Said in the report because each of them is read where the thread's next
+    record shows it ended, and that is a reading rather than a measurement:
+    a frame that ended where the next one began ended at the latest there.
+    """
+    start, end = window.get("ts_start"), window.get("ts_end")
+    if start is None or end is None:
+        return None
+    slices = tp.query(f"""
+        SELECT s.name FROM _lost_end l JOIN slice s ON s.id = l.slice_id
+        WHERE l.ts < {end} AND l.end_ts > {start}
+        ORDER BY l.ts, l.slice_id
+    """)
+    states = tp.query(f"""
+        SELECT COUNT(*) AS n FROM _state_end e JOIN thread_state ts ON ts.id = e.id
+        WHERE ts.ts < {end} AND e.end_ts > {start}
+    """)
+    n_states = states[0]["n"] if states else 0
+    if not slices and not n_states:
+        return None
+    names = sorted({names_mod.runtime_name(s["name"]) for s in slices})
+    return {"slices": len(slices), "names": names, "states": n_states}
 
 
 def _own_composables(tp, cfg: Config) -> None:
@@ -943,6 +1074,9 @@ def _window_info(tp, cfg: Config, procs: list[dict], launch: dict | None = None)
     if launch:
         window.update(launch_mod.facts(tp, window, launch))
     window["opened_inside"] = _opened_inside(tp, window)
+    lost = _lost_in_window(tp, window)
+    if lost:
+        window["lost_ends"] = lost
     window["startup"] = _startup_info(tp, window, procs[0]["name"], launch)
     return window
 
@@ -982,8 +1116,10 @@ def _opened_inside(tp, window: dict) -> dict | None:
     # end of the window, as in window.sql; dropped, the freeze that never let
     # go was the one block this could not see. The part inside the window
     # stops at its end: a block running past a short window counted its tail
-    # as inside, and outweighed what came before the anchor.
-    until = f"CASE WHEN ts.dur < 0 THEN {end} ELSE ts.ts + ts.dur END"
+    # as inside, and outweighed what came before the anchor. One the thread
+    # left, with its next state after it, ends where that begins
+    # (`_lost_ends`).
+    until = f"CASE WHEN ts.dur < 0 THEN COALESCE(e.end_ts, {end}) ELSE ts.ts + ts.dur END"
     rows = tp.query(f"""
         SELECT ts.state                                          AS state,
                th.name                                           AS thread_name,
@@ -993,6 +1129,7 @@ def _opened_inside(tp, window: dict) -> dict | None:
         FROM thread_state ts
         JOIN thread th ON ts.utid = th.utid
         JOIN _proc p   ON th.upid = p.upid
+        LEFT JOIN _state_end e ON e.id = ts.id
         WHERE th.tid = p.pid
           AND ts.dur != 0
           AND ts.ts < {start}
@@ -1620,6 +1757,11 @@ def _idle_sleeps(tp, start: int, end: int, irq: str) -> list[dict]:
     sleeps by SPAN_LEFT_JOIN, the part of each sleep that no message covers
     is its idle part, so a slice whose end the trace stamped a little after
     the thread went to sleep takes only its own microseconds off it.
+
+    A sleep the thread left, with its next state after it, ends where that
+    begins, and a slice whose end the trace lost is no parent of what the
+    thread did after it (`_lost_ends`): the frames after a frame that never
+    closed are messages of their own.
     """
     main = ("(SELECT t.utid FROM thread t CROSS JOIN _proc p "
             "WHERE t.upid = p.upid AND t.tid = p.pid ORDER BY t.utid DESC LIMIT 1)")
@@ -1629,12 +1771,16 @@ def _idle_sleeps(tp, start: int, end: int, irq: str) -> list[dict]:
         SELECT utid, ts, dur, sleep_ts, waker_utid, irq, past_end FROM (
             SELECT s.utid, s.state, s.ts AS sleep_ts,
                    MAX(s.ts, {start}) AS ts,
-                   MIN(CASE WHEN s.dur < 0 THEN {end} ELSE s.ts + s.dur END, {end})
+                   MIN(CASE WHEN s.dur < 0 THEN COALESCE(e.end_ts, {end})
+                            ELSE s.ts + s.dur END, {end})
                        - MAX(s.ts, {start}) AS dur,
-                   CASE WHEN s.dur < 0 OR s.ts + s.dur >= {end} THEN 1 ELSE 0 END AS past_end,
+                   CASE WHEN (s.dur < 0 AND e.end_ts IS NULL)
+                          OR COALESCE(e.end_ts, s.ts + s.dur) >= {end}
+                        THEN 1 ELSE 0 END AS past_end,
                    LEAD(s.waker_utid) OVER (ORDER BY s.ts) AS waker_utid,
                    LEAD({irq}) OVER (ORDER BY s.ts) AS irq
             FROM thread_state s
+            LEFT JOIN _state_end e ON e.id = s.id
             WHERE s.utid = {main}
         )
         WHERE state = 'S' AND dur > 0;
@@ -1644,7 +1790,9 @@ def _idle_sleeps(tp, start: int, end: int, irq: str) -> list[dict]:
         SELECT w.utid, w.ts_win AS ts, w.dur_win AS dur, 1 AS inside
         FROM _slice_win w
         JOIN slice x ON x.id = w.slice_id
-        LEFT JOIN slice up ON up.id = x.parent_id
+        LEFT JOIN _lost_end le ON le.slice_id = x.parent_id AND x.ts >= le.end_ts
+        LEFT JOIN slice up ON up.id = CASE WHEN le.slice_id IS NULL THEN x.parent_id
+                                           ELSE le.parent_id END
         WHERE w.is_main_thread = 1 AND w.dur_win > 0
           AND NOT (w.ts <= {start} AND w.ts + w.dur >= {end})
           AND (up.id IS NULL

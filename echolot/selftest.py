@@ -1149,6 +1149,84 @@ def _(report):
             == {k: report["window"]["main_thread"].get(k) for k in covered}), bare["window"]["main_thread"]
 
 
+# A call whose answering thread runs, waits on its own lock, calls another
+# process and waits for a CPU (#1023).
+BINDER_ANSWER = {"project": {"package": "com.example.app", "process": "com.example.app"},
+                 "scenario": {"name": "answer", "start": {"name": "activityStart"},
+                              "end": {"name": "Screen.firstFrame"}}}
+BINDER_ANSWERED = ("answered: running 45%, waiting for a CPU 7%, waiting on its own lock 30%, "
+                   "in another call 16%")
+
+
+@check("binder_txn: the evidence says what the thread that answered the calls did with the time")
+def _(report):
+    """"to system_server 89%" reads as an expensive call; system_server
+    asleep on a lock of its own for most of it says the call landed while it
+    was busy, and the app's fix is another one, or none (#1023). Each reply
+    is split by the answering thread's states and the innermost slice it had
+    open, with `android.binder_breakdown`'s reasons, and the shares of the
+    row's time follow who answered: on the scene, system_server's thread
+    runs, sleeps in ART's two lock slices, sleeps in a call of its own to
+    keystore2 and waits for a CPU. Only the app's transactions are split,
+    not every one of the trace, and the module, read on the same trace,
+    says the same of them. A thread the trace has no state for over part of
+    a reply is `unknown` there; on the fixture, where no thread of
+    system_server or keystore2 has a state, the row says nothing of them.
+    A view that cuts the evidence keeps the shares."""
+    from . import render as render_mod
+    from .tp import TraceSession
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "answer.perfetto-trace"
+        path.write_bytes(fixture.binder_answer())
+        got = _analyze(path, Config(BINDER_ANSWER))
+        with TraceSession(path, _binary) as tp:
+            tp.exec_script("INCLUDE PERFETTO MODULE android.binder_breakdown;")
+            module = tp.query(
+                "SELECT b.reason, SUM(b.dur) AS ns FROM android_binder_server_breakdown b "
+                "JOIN android_binder_txns t USING (binder_txn_id) "
+                f"WHERE t.client_tid = {fixture.TID_MAIN} GROUP BY b.reason ORDER BY b.reason")
+    by_thread = {r["location"]: r for r in rows(got, "binder_txn")}
+    main = by_thread["com.example.app"]
+    assert (main["count"], main["total_ms"]) == (1, 50.0), main
+    assert main["detail"] == ("main thread · to system_server "
+                              f"IActivityManager.getContentProvider 100% · {BINDER_ANSWERED}"), main
+    assert {r["reason"]: r["ns"] / 5e5 for r in module} == {
+        "Running": 45, "R": 7, "monitor_contention": 30, "binder": 16}, module
+    pool = by_thread["OkHttp Dispatch"]
+    assert pool["detail"] == ("background · to system_server 100% · "
+                              "answered: running 49%, unknown 49%"), pool
+    assert "answered" not in only_row(report, "binder_txn")["detail"], only_row(report, "binder_txn")
+    view = render_mod.detector_view(got, "binder_txn")
+    line = next(ln for ln in view.splitlines() if ln.startswith("| com.example.app"))
+    assert f"… · {BINDER_ANSWERED} |" in line, line
+
+
+@check("binder_txn: who answered is a process, with the methods it was asked for inside its share")
+def _(report):
+    """With the `aidl` category in the recording, a call names its method,
+    and counted by process and method together a Kiwix cold start's main
+    thread read "to servicemanager 18%, system_server IWindowSession.relayout
+    9%, …": the 88% system_server answered was spread over its methods, and
+    the process asked for one came first. The shares are the processes', as
+    without the category, and a process's two longest methods follow it in
+    parentheses with their own shares of the row's time and how many more
+    there were; a call that names no method is in its process's share alone.
+    A process asked for one method says the two as one, as the fixture's
+    row does. Without the category, the processes alone, and the same
+    shares."""
+    def detail(aidl: bool) -> str:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "answer.perfetto-trace"
+            path.write_bytes(fixture.binder_answer(aidl=aidl))
+            return one_row(_analyze(path, Config(BINDER_ANSWER)), "binder_txn", "SyncWorker")["detail"]
+    assert detail(True) == (
+        "background · to system_server 80% (IWindowSession.relayout 48%, "
+        "IActivityManager.attachApplication 16%, 1 more), keystore2 20%"), detail(True)
+    assert detail(False) == "background · to system_server 80%, keystore2 20%", detail(False)
+    assert only_row(report, "binder_txn")["detail"] == (
+        "main thread · to system_server IPackageManager.getPackageInfo 89%, keystore2 11%")
+
+
 @check("the async transaction is still visible as a long slice on main")
 def _(report):
     # Dropping it from binder_txn does not mean hiding it: the user still sees
@@ -1471,6 +1549,81 @@ def _(report):
     assert len(said) == 1 and "`Loader`" in said[0] and "(3/3 runs)" in said[0], said
     from .render import window_view
     assert "until `loadSettings`" in window_view(once), window_view(once)
+
+
+LOST_CONFIG = {**FIXTURE_CONFIG, "scenario": {"name": "lost"}}
+
+
+@functools.cache
+def _lost_report() -> dict:
+    """`fixture.lost_ends` analysed, once for the checks below."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "lost.perfetto-trace"
+        path.write_bytes(fixture.lost_ends())
+        return _analyze(path, Config(LOST_CONFIG))
+
+
+@check("thread states: one left open though the thread's next state follows it ends where "
+       "that one begins, and is no wait to the end of the window (#1040)")
+def _(report):
+    """A pool thread woken at 150 whose switch onto a CPU the trace lost, and
+    which went to sleep at 152 (`fixture.lost_ends`). Read as open to the
+    window's end, it waited 258 ms for a CPU and was `runnable_starvation`'s
+    row; a pool thread of Kiwix read so was 39 s of it, the top row. It
+    waited 2 ms, under the bar, and the window says one state's end was
+    lost."""
+    got = _lost_report()
+    starved = [r["location"] for r in rows(got, "runnable_starvation")]
+    assert "Prefetcher" not in starved, rows(got, "runnable_starvation")
+    assert got["window"]["lost_ends"]["states"] == 1, got["window"].get("lost_ends")
+
+
+@check("slices: a frame whose end the trace lost ends where the next frame begins inside it, "
+       "and the frames after it are messages of their own (#1043)")
+def _(report):
+    """The sixth of twenty 4 ms frames lost its end, and the fourteen after
+    it nested in it to the end of the window (`fixture.lost_ends`). Read so,
+    it was a frame of 228 ms, 57 times the median and `main_thread_outlier`'s
+    row, and `main_thread_block`'s first; on Kiwix with composable names on,
+    13 s. It ends where the next frame begins, at 16 ms: a bound, so no
+    outlier is claimed of it, and the frames after it are on the main thread
+    as messages again, its sleeps between them idle at the queue."""
+    got = _lost_report()
+    assert not rows(got, "main_thread_outlier"), rows(got, "main_thread_outlier")
+    block = {r["location"]: r for r in rows(got, "main_thread_block")}
+    frame = block["Choreographer#doFrame #"]
+    assert (frame["count"], frame["max_ms"], frame["self_ms"]) == (20, 16.0, 32.0), frame
+    assert got["window"]["lost_ends"] == {
+        "slices": 1, "names": ["Choreographer#doFrame #"], "states": 1}, got["window"]["lost_ends"]
+    # Twelve of the 228 ms asleep between frames are inside the one cut at
+    # the next frame; the rest is idle.
+    assert got["window"]["idle"]["ms"] == 216.0, got["window"]["idle"]
+
+
+@check("report: a line says what the trace lost the end of and how it is read (#1040, #1043)")
+def _(report):
+    """The scene's report.md, and a set of three where one recording lost
+    the frame's end: the line says how many, in how many recordings, and
+    the window view says it short."""
+    import copy
+    from . import report as report_mod
+    from .render import window_view
+    got = _lost_report()
+    lines = [x for x in report_mod.to_markdown(got).splitlines() if "lost the end" in x]
+    assert lines == [
+        "> The trace lost the end of 1 slice (`Choreographer#doFrame #`) and 1 thread state "
+        "of the app inside the window: each is read as ending where its thread's own record "
+        "shows it ended — a slice where the next one of its name began inside it; a state "
+        "where its thread's next state began — rather than as running to the end of the "
+        "window."], lines
+    clean = copy.deepcopy(got)
+    del clean["window"]["lost_ends"]
+    merged = report_mod.aggregate([clean, got, copy.deepcopy(clean)])
+    assert merged["window"]["lost_ends"]["runs"] == "1/3", merged["window"]["lost_ends"]
+    said = [x for x in report_mod.to_markdown(merged).splitlines() if "lost the end" in x]
+    assert len(said) == 1 and ", in 1 of 3 recordings:" in said[0], said
+    assert ("Ends the trace lost: 1 slice (`Choreographer#doFrame #`) and 1 thread state"
+            in window_view(merged)), window_view(merged)
 
 
 # A start where the other side of each wait is in every state a thread can
@@ -3324,6 +3477,112 @@ def _(report):
     with tempfile.TemporaryDirectory() as tmp:
         got, _ = _handed(tmp, splash=fixture.HANDOVER_ALIAS, kept=True)
     assert "alias" not in got["window"], got["window"]
+
+
+def _went_on(folder: str, **build) -> tuple[dict, Path]:
+    """`fixture.content_after` written into `folder` and analysed with
+    `window: launch`: the report, and the trace."""
+    trace = Path(folder) / "startup_iter000.perfetto-trace"
+    trace.write_bytes(fixture.content_after(**build))
+    return _analyze(trace, Config(_HANDOVER_CONFIG)), trace
+
+
+@check("launch window: what the app drew after the first frame the window closed on is "
+       "measured and said, with how to end the window on the content")
+def _(report):
+    """A launch closes on its first frame, and an app that draws a
+    placeholder there goes on to its content after the window: on an
+    open-source reader 41 frames over 582 ms and 241 ms of the main thread
+    before the article showed, while the report said nothing of it beyond the
+    missing `reportFullyDrawn` call and the page called 0.2 s the launch.
+    The window stays what it is, the launch, and the stretch after
+    it is measured to where the main thread goes quiet: its frames, its time,
+    the WebView that first drew in it. Where the main thread's time there
+    reaches a tenth of a second, the report, `report --window`, the page and
+    collect's first look say it, with the two ways to end the window on the
+    content; an app whose first frame is its content has it measured and not
+    said."""
+    import argparse
+
+    from . import launch as launch_mod
+    from . import plain as plain_mod
+    from . import render as render_mod
+    from .main import _scenario_ran
+    with tempfile.TemporaryDirectory() as tmp:
+        got, trace = _went_on(tmp)
+        stop, note = _scenario_ran(Config(_HANDOVER_CONFIG), trace,
+                                   argparse.Namespace(tp_binary=_binary))
+    w = got["window"]
+    launched, frames = fixture.CONTENT_LAUNCH_MS, fixture.CONTENT_FRAMES_MS
+    assert _window_ms(got) == launched and w["defined_by"] == launch_mod.LAUNCH, w
+    engine = fixture.CONTENT_ENGINE_MS[1] - fixture.CONTENT_ENGINE_MS[0]
+    web = frames[fixture.CONTENT_WEBVIEW_FROM] + fixture.CONTENT_FRAME_MS + 1
+    # The last frame's draw on the RenderThread ends the stretch, 4 ms after
+    # its 6 ms on the main thread; the frame at 1300 comes after it went quiet.
+    assert w["after"] == {
+        "frames": len(frames), "ms": frames[-1] + fixture.CONTENT_FRAME_MS + 4 - launched[1],
+        "main_cpu_ms": engine + len(frames) * fixture.CONTENT_FRAME_MS,
+        "until": "quiet", "material": True,
+        "content": [{"view": "WebView", "first_ms": web - launched[0],
+                     "end": "WebViewFunctor::drawGl"}]}, w["after"]
+    said = ("After the window: the app drew **20 more frames over 444.0 ms**, its main "
+            "thread on a CPU for 230.0 ms of them, before it went quiet. A `WebView` first "
+            "drew 429 ms after the intent. If the screen was not ready at the first frame")
+    text = render_mod.to_markdown(got)
+    assert said in text and "`end: WebViewFunctor::drawGl`" in text \
+        and "`reportFullyDrawn()`, called once its content is there" in text, text[:1500]
+    assert said in render_mod.window_view(got), "and in `report --window`"
+    page = plain_mod.verdict(got)["text"]
+    assert page.startswith("The launch takes 0.3 s. It closes on a first frame, and the app "
+                           "drew 20 more frames over 0.4 s after it"), page
+    # Over two repeats: the medians, the spread, and the view in both.
+    both = launch_mod.merged([w, w], 2)["after"]
+    assert (both["runs"], both["ms_min"], both["ms_max"], both["content"][0]["runs"]) == \
+        ("2/2", 444.0, 444.0, "2/2"), both
+    assert "(from 444.0 to 444.0 across repeats)" in launch_mod.after_said({"after": both})
+    # collect's first look at the set says it.
+    assert stop is None and note and note.startswith(
+        "repeat 1's window closed on a first frame at 260 ms, and the app drew 20 more "
+        "frames over 444 ms after it, its main thread 230 ms on a CPU"), note
+    # An app whose first frame is its content: measured, said only on request.
+    with tempfile.TemporaryDirectory() as tmp:
+        settled, _ = _went_on(tmp, settled=True)
+    s = settled["window"]["after"]
+    assert (s["frames"], s["material"], "content" in s) == (2, False, False), s
+    assert "After the window" not in render_mod.to_markdown(settled)
+    assert "closes on a first frame" not in plain_mod.verdict(settled)["text"]
+    quiet = render_mod.window_view(settled)
+    assert ("After the window: the app drew **2 more frames over 36.0 ms**" in quiet
+            and "reportFullyDrawn()`, called" not in quiet), quiet
+
+
+@check("launch window: the stretch after it stops at input or at the recording's end, "
+       "and names a surface that first drew in it")
+def _(report):
+    """A tap is a person's doing and not the start's, so the stretch after the
+    window stops at the first input to the app; a recording that stops while
+    the app still draws ends it too, and the line says which. A view other
+    than a WebView, a surface a map or a video draws on, is named by its
+    surface, with the call that presented to it as the end to name."""
+    from . import render as render_mod
+    for build, until, words in (({"touched": True}, "input",
+                                 "up to the first input it was given."),
+                                ({"cut": True}, "trace",
+                                 "and was still at it when the recording stopped.")):
+        with tempfile.TemporaryDirectory() as tmp:
+            got, _ = _went_on(tmp, **build)
+        a = got["window"]["after"]
+        assert (a["frames"], a["ms"], a["until"], a["material"]) == \
+            (11, fixture.CONTENT_TAP_MS - fixture.CONTENT_LAUNCH_MS[1], until, True), (build, a)
+        assert words in render_mod.to_markdown(got), build
+    with tempfile.TemporaryDirectory() as tmp:
+        got, _ = _went_on(tmp, surface=True)
+    content = got["window"]["after"]["content"]
+    first = fixture.CONTENT_SURFACE_MS[0] + 0.7 - fixture.CONTENT_LAUNCH_MS[0]
+    assert content[1] == {"view": fixture.SURFACE, "first_ms": round(first, 2),
+                          "end": "QueuePresentKHR"}, content
+    assert (f"; the surface `{fixture.SURFACE}` first drew 481 ms after the intent."
+            in render_mod.to_markdown(got)), "named after the WebView"
 
 
 # A permission dialog's component as `am start -W` names it, and what
@@ -6438,6 +6697,222 @@ def _(report):
            "android/app/src/profileable/AndroidManifest.xml" in text, text[:800]
     assert scan.preferred(bare.variants)["name"] == "bRelease", bare.variants
     assert any("has no <profileable" in n for n in bare.notes), bare.notes
+
+
+def _plugin_build_types_repo(root: Path) -> None:
+    """A Kotlin app that sets no applicationId, and whose `release` a plugin
+    of `buildSrc` minifies: the plugin is applied by its class and hands the
+    app's configuration to a class of its own, and configures the libraries'
+    `release` too, under their extension. The app's script derives `store`
+    and `beta` from `release` with `initWith`, and its main manifest is
+    profileable."""
+    plugin = root / "buildSrc/src/main/kotlin/plugin"
+    plugin.mkdir(parents=True)
+    (root / "buildSrc/build.gradle.kts").write_text("plugins { `kotlin-dsl` }\n", encoding="utf-8")
+    (plugin / "AppPlugin.kt").write_text(
+        "package plugin\n\n"
+        "class AppPlugin : Plugin<Project> {\n"
+        "  private val appConfigurer = AppConfigurer()\n\n"
+        "  override fun apply(target: Project) {\n"
+        '    target.pluginManager.withPlugin("com.android.library") { configureLibrary(target) }\n'
+        '    target.pluginManager.withPlugin("com.android.application") { appConfigurer.configure(target) }\n'
+        "  }\n\n"
+        "  private fun configureLibrary(target: Project) {\n"
+        "    target.extensions.configure<LibraryExtension> {\n"
+        '      buildTypes { getByName("release") { isMinifyEnabled = false } }\n'
+        "    }\n  }\n}\n", encoding="utf-8")
+    (plugin / "AppConfigurer.kt").write_text(
+        "package plugin\n\n"
+        "class AppConfigurer {\n"
+        "  fun configure(target: Project) {\n"
+        "    target.configureExtension<ApplicationExtension> {\n"
+        "      buildTypes {\n"
+        '        getByName("release") {\n'
+        "          isMinifyEnabled = true\n"
+        "          isShrinkResources = true\n"
+        "        }\n"
+        '        getByName("debug") { isDebuggable = true }\n'
+        "      }\n    }\n  }\n}\n", encoding="utf-8")
+    app = root / "app"
+    (app / "src/main/java/com/example/app").mkdir(parents=True)
+    (app / "build.gradle.kts").write_text(
+        "import plugin.AppPlugin\n\n"
+        'plugins { id("com.android.application") }\n'
+        "plugins.apply(AppPlugin::class)\n\n"
+        "android {\n"
+        '  namespace = "com.example.app"\n'
+        "  defaultConfig { versionCode = 1 }\n"
+        "  buildTypes {\n"
+        '    getByName("release") { buildConfigField("boolean", "STORE", "false") }\n'
+        '    create("store") {\n'
+        '      initWith(getByName("release"))\n'
+        '      matchingFallbacks += "release"\n'
+        "    }\n"
+        '    create("beta") {\n'
+        '      initWith(getByName("release"))\n'
+        '      applicationIdSuffix = ".beta"\n'
+        "    }\n  }\n}\n", encoding="utf-8")
+    (app / "src/main/AndroidManifest.xml").write_text(
+        '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application>'
+        '<profileable android:shell="true" />'
+        f'<activity android:name=".MainActivity">{_LAUNCHER_FILTER}</activity>'
+        '</application></manifest>\n', encoding="utf-8")
+    (app / "src/main/java/com/example/app/MainActivity.kt").write_text(
+        "package com.example.app\nclass MainActivity\n", encoding="utf-8")
+
+
+@check("scan: an app that sets no applicationId installs as its namespace, and the draft names it so")
+def _(report):
+    """AGP installs an app that sets no applicationId as its namespace. Read
+    for the applicationId alone, every variant of such an app installed as
+    `?`, and the draft said `com.example.app`'s placeholder with a note that
+    blamed a constant or a convention plugin, while the namespace was printed
+    on the line above (#1033). Before namespace existed, the manifest's
+    `package` was the default. Where the build code does set one, in a way
+    not read, nothing is taken and the note quotes it.
+    """
+    from . import scan
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _plugin_build_types_repo(root)
+        facts = scan.describe(root, devices=False)
+        draft = "\n".join(scan.skeleton(facts))
+        text = scan.render(facts)
+        configurer = root / "buildSrc/src/main/kotlin/plugin/AppConfigurer.kt"
+        configurer.write_text(configurer.read_text(encoding="utf-8").replace(
+            "      buildTypes {", "      defaultConfig { applicationId = Ids.APP }\n      buildTypes {"),
+            encoding="utf-8")
+        elsewhere = scan.describe(root, devices=False)
+        placeholder = "\n".join(scan.skeleton(elsewhere))
+        configurer.write_text(configurer.read_text(encoding="utf-8").replace(
+            "      defaultConfig { applicationId = Ids.APP }\n", ""), encoding="utf-8")
+        script = root / "app/build.gradle.kts"
+        script.write_text(script.read_text(encoding="utf-8").replace('  namespace = "com.example.app"\n', ""),
+                          encoding="utf-8")
+        manifest = root / "app/src/main/AndroidManifest.xml"
+        manifest.write_text(manifest.read_text(encoding="utf-8").replace(
+            "<manifest ", '<manifest package="com.example.legacy" '), encoding="utf-8")
+        legacy = scan.describe(root, devices=False)
+    assert facts.app["application_id"] == "com.example.app", facts.app
+    assert facts.app["application_id_by"] == "namespace", facts.app
+    by = {v["name"]: v["application_id"] for v in facts.variants}
+    assert by == {"release": "com.example.app", "store": "com.example.app", "beta": "com.example.app.beta",
+                  "debug": "com.example.app"}, by
+    assert "applicationId `com.example.app` (the namespace: no applicationId is set" in text, text[:400]
+    assert "  package: com.example.app\n" in draft and "  _source: derived" in draft, draft
+    assert ("no applicationId in app/build.gradle.kts or in the build code it runs, and AGP installs the "
+            "app as its namespace, `com.example.app` in app/build.gradle.kts") in draft, draft
+    assert not any("could not be read" in n for n in facts.notes), facts.notes
+    # Set where this does not read it: said, and nothing taken.
+    assert elsewhere.app["application_id"] is None, elsewhere.app
+    assert any("applicationId = Ids.APP }` in buildSrc/src/main/kotlin/plugin/AppConfigurer.kt" in n
+               for n in elsewhere.notes), elsewhere.notes
+    assert "  _source: default" in placeholder and "constant or a convention" not in placeholder, placeholder
+    assert legacy.app["application_id"] == "com.example.legacy", legacy.app
+    assert legacy.app["application_id_by"] == "manifest", legacy.app
+
+
+@check("scan: what a plugin of buildSrc sets of release is read, initWith carries it, and the main "
+       "manifest makes every variant profileable")
+def _(report):
+    """A plugin applied by its class, `plugins.apply(AppPlugin::class)`,
+    minified `release` in a class of its own, and the app's `store` and
+    `beta` start from `release`. None of it was read: `release` came out
+    `debuggable ?`, the two others `unknown`, every variant not profileable
+    though the main manifest said so, and the draft named no mapping, so the
+    first report left R8's names as they were (#1034). The libraries'
+    `release`, configured by the same plugin under their own extension, is
+    not the app's. A build type the build code configures in a way not read
+    is said, in the notes and in the draft.
+    """
+    from . import scan
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _plugin_build_types_repo(root)
+        facts = scan.describe(root, devices=False)
+        draft = "\n".join(scan.skeleton(facts))
+        text = scan.render(facts)
+        configurer = root / "buildSrc/src/main/kotlin/plugin/AppConfigurer.kt"
+        configurer.write_text(configurer.read_text(encoding="utf-8").replace(
+            "      buildTypes {", "      buildTypes.configureEach { isProfileable = wanted }\n      buildTypes {"),
+            encoding="utf-8")
+        wide = scan.describe(root, devices=False)
+        wide_draft = "\n".join(scan.skeleton(wide))
+    by = {v["name"]: v for v in facts.variants}
+    configurer_rel = "buildSrc/src/main/kotlin/plugin/AppConfigurer.kt"
+    for name in ("release", "store", "beta"):
+        v = by[name]
+        assert v["debuggable"] is False and v["profileable"] and v["minified"], v
+        assert v["minified_by"] == "release" and v["minified_in"] == configurer_rel, v
+        assert v["measure"] == "yes — release-like, and profileable by app/src/main/AndroidManifest.xml", v
+    assert by["debug"]["debuggable"] is True and not by["debug"]["minified"], by["debug"]
+    assert scan.preferred(facts.variants)["name"] == "release", facts.variants
+    assert "  mapping: app/build/outputs/mapping/release/mapping.txt" in draft, draft
+    assert (f"minifyEnabled in buildTypes.release of {configurer_rel}, run by the plugin `AppPlugin` "
+            "app/build.gradle.kts applies") in draft, draft
+    assert f"buildTypes.release in {configurer_rel}, run by the plugin `AppPlugin`" in text, text
+    assert "| store | `com.example.app` | no | yes — release-like" in text, text
+    assert not any("not read here" in n for n in facts.notes), facts.notes
+    assert any("`buildTypes.configureEach { … }` in " + configurer_rel in n for n in wide.notes), wide.notes
+    assert "not read: `buildTypes.configureEach { … }` in " + configurer_rel in wide_draft, wide_draft
+
+
+@check("scan: a benchmark class whose tests start the app in different ways is a scenario for each test")
+def _(report):
+    """One class held a cold start with no compiled code, a cold start, a
+    warm one and a hot one. The draft named its one scenario after the first
+    test, and its filter was the class: `collect` ran all four for 26 minutes
+    on a phone, and `analyze` refused the set the window could not read as
+    one (#1045). Each test is now a scenario of its own with a filter for
+    that test alone, a cold start first; the page sets the first up. How a
+    test starts the app may be in a function it calls. A class whose tests
+    all start the app one way stays one scenario, named after the class its
+    filter runs.
+    """
+    from . import project_setup, scan
+    from .config import Config
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _android_repo(root)
+        (root / "benchmark/src/main/java/StartupBenchmark.kt").write_text(
+            "package com.example.benchmark\n"
+            "import androidx.benchmark.macro.junit4.MacrobenchmarkRule\n"
+            "class StartupBenchmark {\n"
+            "  @Test\n  fun hot() = rule.measureRepeated(packageName = \"com.example.app.beta\",\n"
+            "    metrics = listOf(StartupTimingMetric()), startupMode = StartupMode.HOT) { startActivityAndWait() }\n\n"
+            "  @Test\n  fun coldNone() = start(CompilationMode.None())\n\n"
+            "  @Test\n  fun cold() = start(CompilationMode.Partial())\n\n"
+            "  private fun start(mode: CompilationMode) = rule.measureRepeated(\n"
+            "    packageName = \"com.example.app.beta\", metrics = listOf(StartupTimingMetric()),\n"
+            "    compilationMode = mode, startupMode = StartupMode.COLD,\n"
+            "  ) { pressHome(); startActivityAndWait() }\n"
+            "}\n", encoding="utf-8")
+        facts = scan.describe(root, devices=False)
+        draft = "\n".join(scan.skeleton(facts))
+        text = scan.render(facts)
+        path = root / "echolot.yml"
+        path.write_text(draft + "\n", encoding="utf-8")
+        cfg = Config.load(path)
+        hot = Config.load(path, scenario="hot")
+        drafted = project_setup.draft(facts)
+        written = project_setup.config_text(drafted, 1500) if drafted["can"] else ""
+    modes = {t["name"]: (t["start"], t["compilation"]) for t in facts.benchmarks[0]["classes"][0]["modes"]}
+    assert modes == {"hot": ("HOT", None), "coldNone": ("COLD", "None()"), "cold": ("COLD", "Partial()")}, modes
+    assert cfg.scenarios == ["cold", "coldNone", "hot"] and cfg.scenario_window == "launch", cfg.raw
+    assert cfg.runner["gradle_args"] == [
+        "-Pandroid.testInstrumentationRunnerArguments.class=com.example.benchmark.StartupBenchmark#cold"], cfg.runner
+    assert hot.runner["gradle_args"][0].endswith("StartupBenchmark#hot"), hot.runner
+    assert "the platform may record no launch for it" in draft, draft
+    assert "drives `com.example.app.beta`, cold and hot starts" in text, text
+    assert "Its tests start the app in different ways (`hot` HOT; `coldNone` COLD, None(); " in text, text
+    assert drafted["can"], drafted
+    assert "scenarios:\n  cold:\n    window: {name: launch" in written and "\n    budget_ms: 1500  #" in written, \
+        written
+    # Which build of the app the module installs, where its own build type
+    # is not the app's: the one its matchingFallbacks names.
+    variants = [{"name": n, "build_type": n, "flavor_names": []} for n in ("debug", "release")]
+    assert scan.app_build_types({"build_types": ["benchmark"], "fallbacks": {"benchmark": ["release"]}},
+                                variants) == {"benchmark": "release"}
 
 
 @check("collect: several launchers are listed and the project's own is named; runner.activity takes a class name")

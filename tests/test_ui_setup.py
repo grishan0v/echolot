@@ -488,7 +488,7 @@ def test_no_app_in_a_folder_echolot_has_never_seen(project):
 
 def test_a_package_the_build_files_do_not_say(project):
     cannot(project.app(gradle=UNREAD).agents().doctor(), "echolot found the app and could not read its name from the build files",
-           "applicationId ?", "applicationId not read from app/build.gradle.kts")
+           "applicationId ?", "applicationId not read: it is set to an expression not read here")
 
 
 def test_a_macrobenchmark_that_measures_a_section_of_its_own(project):

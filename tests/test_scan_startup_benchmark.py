@@ -187,8 +187,9 @@ def test_every_other_draft_is_byte_for_byte_what_it_was(tmp_path: Path, case: st
 
 def test_the_repository_of_the_other_scan_tests_drafts_what_it_did(tmp_path: Path) -> None:
     text = "\n".join(scan.skeleton(scan.describe(repo(tmp_path), devices=False)))
+    # Two tests, and the filter runs the class: the scenario is the class's (#1045).
     expected = (
-        "  name: startupToHome\n"
+        "  name: StartupBenchmark\n"
         '  start: {name: "bindApplication", _source: default}\n'
         '  end: {name: "home_shown", _source: derived, _evidence: "TraceSectionMetric in '
         f'{BENCH_DIR}/StartupBenchmark.kt; confirm against a probe"}}\n'

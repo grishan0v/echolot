@@ -584,7 +584,7 @@ def _worse_line(row: dict[str, Any], runs: int, new_counts: bool, prefix: str) -
     else:
         return None
     if row.get("detail"):
-        bits.append(render_mod.clip(str(row["detail"]), report_page.REQUEST_DETAIL))
+        bits.append(render_mod.clip_evidence(row["detail"], report_page.REQUEST_DETAIL))
     return f"- {mark}: " + " · ".join(b for b in bits if b)
 
 

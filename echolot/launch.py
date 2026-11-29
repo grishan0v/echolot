@@ -57,6 +57,7 @@ own first and last slices instead, and says so (#614).
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -520,6 +521,10 @@ def facts(tp, window: dict[str, Any], found: dict[str, Any]) -> dict[str, Any]:
     for key in ("handover", "alias"):
         if found.get(key):
             out[key] = dict(found[key])
+    if found["defined_by"] in (LAUNCH, HANDOVER):
+        went_on = after(tp, window)
+        if went_on:
+            out["after"] = went_on
     return out
 
 
@@ -536,6 +541,149 @@ def ended_on(tp, window: dict[str, Any]) -> str | None:
     if start is None or end is None:
         return None
     return _created(tp, start, end)
+
+
+# --- what the app drew after a launch closed on its first frame ---------------------
+
+# The app's main thread idle this long, drawing nothing, is the app gone quiet.
+QUIET_MS = 200.0
+# The main thread's time on a CPU after the window from which the report says
+# that the app went on drawing (`after.material`).
+AFTER_SAID_MS = 100.0
+
+# A frame: the main thread's `Choreographer#doFrame`, and the RenderThread's
+# `DrawFrame`/`DrawFrames` that puts it on the screen.
+_FRAME = ("((is_main_thread = 1 AND name GLOB 'Choreographer#doFrame*') "
+          "OR (thread_name = 'RenderThread' AND name GLOB 'DrawFrame*'))")
+# What the RenderThread draws a `WebView`'s content with: `drawGl`, `drawVk`.
+# Its `WebViewFunctor::sync` comes first in the same frame, and draws nothing.
+_WEBVIEW = "WebViewFunctor::draw*"
+
+# `after.until`: what ended the stretch. The main thread went quiet, the app
+# was given input, another launch began, or the recording stopped first.
+QUIET, INPUT, NEXT_LAUNCH, TRACE_END = "quiet", "input", "launch", "trace"
+
+
+def after(tp, window: dict[str, Any]) -> dict[str, Any] | None:
+    """What the app drew after its launch window closed, until it went quiet.
+
+    The stretch runs from the window's end to the end of the last frame the
+    app drew before its main thread sat idle for `QUIET_MS` with no frame
+    begun: idle as `window.idle` reads it, asleep with no slice open, so a
+    main thread busy starting a library between two frames carries the
+    stretch on. Input to the app, the next launch, or the recording's end
+    stops it first. `frames` counts the main thread's frames in it,
+    `main_cpu_ms` its time on a CPU, and `content` the views that drew for
+    the first time in it: a `WebView`'s content, or a surface of the app's
+    other than its windows' (a `SurfaceView` a map, a video or a game draws
+    on), each with its first moment from the window's start and the end
+    anchor that would close a window there. `material` is whether the main
+    thread's time reaches `AFTER_SAID_MS`. None for a window with no bounds.
+    """
+    start, end = window.get("ts_start"), window.get("ts_end")
+    if start is None or end is None:
+        return None
+    start, end = int(start), int(end)
+    limit, until = _after_limit(tp, end)
+    main = ("(SELECT t.utid FROM thread t CROSS JOIN _proc p "
+            "WHERE t.upid = p.upid AND t.tid = p.pid ORDER BY t.utid DESC LIMIT 1)")
+    busy = tp.query(f"""
+        SELECT MAX(ts, {end}) AS lo,
+               CASE WHEN dur < 0 THEN {limit} ELSE MIN(ts + dur, {limit}) END AS hi
+        FROM thread_state
+        WHERE utid = {main} AND state IN ('Running', 'R', 'R+', 'D', 'DK')
+          AND ts < {limit} AND (dur < 0 OR ts + dur > {end})
+        UNION ALL
+        SELECT MAX(ts, {end}) AS lo, MIN(ts + dur, {limit}) AS hi FROM _slice
+        WHERE dur > 0 AND depth = 0 AND (is_main_thread = 1 OR {_FRAME})
+          AND ts < {limit} AND ts + dur > {end}
+        ORDER BY lo, hi
+    """)
+    quiet, reached = None, end
+    for row in busy:
+        if row["lo"] - reached >= QUIET_MS * 1e6:
+            quiet = reached
+            break
+        reached = max(reached, row["hi"])
+    if quiet is None and limit - reached >= QUIET_MS * 1e6:
+        quiet = reached
+    cut = limit if quiet is None else quiet
+    frames = tp.query(f"""
+        SELECT SUM(is_main_thread) AS n, MAX(ts + dur) AS last
+        FROM _slice
+        WHERE depth = 0 AND dur > 0 AND {_FRAME} AND ts >= {end} AND ts < {cut}
+    """)[0]
+    last = int(frames["last"] or end)
+    cpu = tp.query(f"""
+        SELECT COALESCE(SUM(MIN(ts + dur, {last}) - MAX(ts, {end})), 0) AS ns
+        FROM thread_state
+        WHERE utid = {main} AND state = 'Running' AND dur > 0
+          AND ts < {last} AND ts + dur > {end}
+    """)[0]["ns"]
+    main_cpu_ms = round(cpu / 1e6, 2)
+    out: dict[str, Any] = {
+        "frames": int(frames["n"] or 0),
+        "ms": round((last - end) / 1e6, 2),
+        "main_cpu_ms": main_cpu_ms,
+        "until": QUIET if quiet is not None else until,
+        "material": main_cpu_ms >= AFTER_SAID_MS,
+    }
+    content = _content(tp, start, end, last)
+    if content:
+        out["content"] = content
+    return out
+
+
+def _after_limit(tp, end: int) -> tuple[int, str]:
+    """Where the stretch after the window must stop at the latest, and why:
+    the first input to the app, the next launch of any app, or the
+    recording's end, whichever comes first."""
+    trace_end = tp.query("SELECT end_ts FROM trace_bounds")[0]["end_ts"]
+    touched = tp.query(f"""
+        SELECT MIN(ts) AS ts FROM _slice
+        WHERE name GLOB 'deliverInputEvent*' AND ts >= {end}
+    """)[0]["ts"]
+    launched = tp.query(f"""
+        SELECT MIN(ts) AS ts FROM slice
+        WHERE name GLOB 'launchingActivity#*' AND name NOT GLOB '*:*' AND ts > {end}
+    """)[0]["ts"]
+    found = [(int(ts), why) for ts, why in ((touched, INPUT), (launched, NEXT_LAUNCH))
+             if ts is not None and ts < trace_end]
+    return min(found, default=(int(trace_end), TRACE_END))
+
+
+def _content(tp, start: int, end: int, last: int) -> list[dict[str, Any]]:
+    """The views that drew for the first time from `end` to `last`, in the
+    order they did: `view` is `WebView` or the surface's name, `first_ms`
+    its first draw from `start`, `end` the anchor its first draw matches."""
+    from . import names as names_mod
+    from .analyze import _QUEUED, _WINDOWS, _present_call
+
+    out = []
+    web = tp.query(f"""
+        SELECT name, ts FROM _slice WHERE name GLOB '{_WEBVIEW}' AND ts >= {start}
+        ORDER BY ts LIMIT 1
+    """)
+    if web and end <= web[0]["ts"] < last:
+        out.append({"view": "WebView", "first_ms": round((web[0]["ts"] - start) / 1e6, 2),
+                    "end": names_mod.as_written(web[0]["name"])})
+    seen: set[str] = set()
+    for row in tp.query(f"""
+        SELECT slice_id, name, ts FROM _slice
+        WHERE name GLOB '{_QUEUED}*(f:*' AND ts >= {start} AND ts < {last}
+        ORDER BY ts
+    """):
+        surface = re.sub(r"#\d+$", "", row["name"][len(_QUEUED):].split("(f:", 1)[0])
+        if not surface or surface.startswith(_WINDOWS) or surface in seen:
+            continue
+        seen.add(surface)
+        if row["ts"] < end:
+            continue
+        call = _present_call(tp, row["slice_id"])
+        out.append({"view": surface, "first_ms": round((row["ts"] - start) / 1e6, 2),
+                    "end": names_mod.as_written(call if call != "queueBuffer"
+                                                else row["name"])})
+    return sorted(out, key=lambda c: (c["first_ms"], c["view"]))
 
 
 # --- what the report says about it ------------------------------------------------
@@ -564,6 +712,40 @@ def merged(windows: list[dict[str, Any]], total: int) -> dict[str, Any]:
     handed = [w["handover"] for w in windows if w.get("handover")]
     if handed:
         out["handover"] = _merged_handover(handed, total)
+    went_on = [w["after"] for w in windows if w.get("after")]
+    if went_on:
+        out["after"] = _merged_after(went_on, total)
+    return out
+
+
+def _merged_after(went_on: list[dict[str, Any]], total: int) -> dict[str, Any]:
+    """What the app drew after the window over the repeats that measured it:
+    the medians, the shortest and longest stretch, what ended most of them,
+    and each view that first drew in at least half of them."""
+    from statistics import median
+
+    ms = [a["ms"] for a in went_on]
+    cpu = round(median(a["main_cpu_ms"] for a in went_on), 2)
+    ends = [a["until"] for a in went_on]
+    out: dict[str, Any] = {
+        "frames": round(median(a["frames"] for a in went_on)),
+        "ms": round(median(ms), 2), "ms_min": min(ms), "ms_max": max(ms),
+        "main_cpu_ms": cpu,
+        "until": max(sorted(set(ends)), key=ends.count),
+        "material": cpu >= AFTER_SAID_MS,
+        "runs": f"{len(went_on)}/{total}",
+    }
+    views: dict[str, list[dict[str, Any]]] = {}
+    for a in went_on:
+        for c in a.get("content") or []:
+            views.setdefault(c["view"], []).append(c)
+    content = [{"view": view, "first_ms": round(median(c["first_ms"] for c in seen), 2),
+                "end": max(sorted({c["end"] for c in seen}),
+                           key=[c["end"] for c in seen].count),
+                "runs": f"{len(seen)}/{total}"}
+               for view, seen in views.items() if len(seen) * 2 >= len(went_on)]
+    if content:
+        out["content"] = sorted(content, key=lambda c: (c["first_ms"], c["view"]))
     return out
 
 
@@ -607,9 +789,61 @@ def handover_said(handover: dict[str, Any], alias: dict[str, str] | None = None)
             f"start was not over at that frame, so the window runs on.")
 
 
-def lines(window: dict[str, Any]) -> list[str]:
+# How each `after.until` ends the sentence about the stretch.
+_UNTIL = {QUIET: "before it went quiet",
+          INPUT: "up to the first input it was given",
+          NEXT_LAUNCH: "up to the next launch",
+          TRACE_END: "and was still at it when the recording stopped"}
+
+
+def _view_said(content: dict[str, Any]) -> str:
+    """A view that first drew after the window, in words."""
+    what = ("a `WebView`" if content["view"] == "WebView"
+            else f"the surface `{content['view']}`")
+    return f"{what} first drew {round(content['first_ms']):,} ms after the intent"
+
+
+def after_said(window: dict[str, Any], every: bool = False) -> str | None:
+    """The line about what the app drew after a launch window closed on its
+    first frame: with how to end the window on the content when the stretch
+    is `material`, and only then unless `every`."""
+    went_on = window.get("after")
+    if not isinstance(went_on, dict) or not (went_on.get("material") or every):
+        return None
+    frames = int(went_on.get("frames") or 0)
+    spread = (f" (from {went_on['ms_min']} to {went_on['ms_max']} across repeats)"
+              if went_on.get("ms_min") is not None else "")
+    total = str(went_on.get("runs") or "")
+    some = (f", in {total.replace('/', ' of ')} repeats"
+            if total and total.split("/")[0] != total.split("/")[-1] else "")
+    until = _UNTIL.get(str(went_on.get("until")), _UNTIL[QUIET])
+    if frames:
+        did = (f"the app drew **{frames} more frame{'s' if frames != 1 else ''} over "
+               f"{went_on['ms']} ms**{spread}, its main thread on a CPU for "
+               f"{went_on['main_cpu_ms']} ms of them{some}, {until}.")
+    else:
+        did = f"the app drew no more frames{some}, {until}."
+    content = went_on.get("content") or []
+    line = "After the window: " + did
+    if content:
+        seen = "; ".join(_view_said(c) for c in content)
+        line += f" {seen[0].upper()}{seen[1:]}."
+    if not went_on.get("material"):
+        return line
+    end = (f"`start: bindApplication` and `end: {content[0]['end']}` in place of "
+           f"`window: launch`, a window from the app's start, not the intent, to that "
+           f"draw" if content else
+           "`start: bindApplication` and an `end` that `echolot probe` lists in place of "
+           "`window: launch`, a window from the app's start, not the intent, to it")
+    return (line + " If the screen was not ready at the first frame, the window is "
+            "shorter than the wait: the app's `reportFullyDrawn()`, called once its "
+            "content is there, closes the window on that call; or " + end + ".")
+
+
+def lines(window: dict[str, Any], every: bool = False) -> list[str]:
     """What bounds a window that is the launch or the whole trace, where an
-    anchored one names its anchors."""
+    anchored one names its anchors. `every` says what the app drew after
+    the window even where that is too little to matter."""
     by = window.get("defined_by")
     if not by:
         return []
@@ -664,7 +898,8 @@ def lines(window: dict[str, Any]) -> list[str]:
     # took on to another screen by itself ran on through that screen.
     if window.get("activity") and not window.get("activities"):
         line += f" The launch ended on {_named(window['activity'], alias)}."
-    return [line]
+    went_on = after_said(window, every)
+    return [line, went_on] if went_on else [line]
 
 
 # --- whether two reports measured one window ---------------------------------------

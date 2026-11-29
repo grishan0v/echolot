@@ -1201,7 +1201,8 @@ A launch ends when the first frame is drawn. That is the whole wait for an
 app that holds its splash screen until its content is ready. An app that
 draws a placeholder first is still loading after that frame, and only its
 `reportFullyDrawn()` call says when it is done: without the call, the work
-after the first frame is outside the window.
+after the first frame is outside the window, and the report says how much of
+it there was (see [What the app drew after the window](#what-the-app-drew-after-the-window)).
 
 ### A start the app hands over
 
@@ -1330,6 +1331,76 @@ cannot help it (#925). The trace says so when it recorded the package list
 the device's settings, and keeps `debuggable` beside each trace.
 `environment.debuggable` is `true` or `false` for one recording, and
 `{"repeats": k, "of": n}` for a set, n counting the repeats that said.
+
+### What the app drew after the window
+
+A launch closed on its first frame says nothing of what the app drew next.
+An app whose first frame is a placeholder, a reader whose article comes in a
+`WebView`, a feed that fills in from the network, has its content after the
+window. The report measures that stretch and says it under the window's
+line. On Kiwix with a book open, 15 cold starts on Android 15, the article
+showed in a WebView about 400 ms after the intent, after a window of 236 ms:
+
+```
+Window: the launch as the platform records it, from the intent to the launch's end, its first frame. The trace holds no `reportFullyDrawn` call after the launch began. The launch ended on `org.kiwix.kiwixmobile.main.KiwixMainActivity`.
+After the window: the app drew **41 more frames over 582.01 ms** (from 559.38 to 729.96 across repeats), its main thread on a CPU for 241.51 ms of them, before it went quiet. A `WebView` first drew 397 ms after the intent. If the screen was not ready at the first frame, the window is shorter than the wait: the app's `reportFullyDrawn()`, called once its content is there, closes the window on that call; or `start: bindApplication` and `end: WebViewFunctor::drawGl` in place of `window: launch`, a window from the app's start, not the intent, to that draw.
+```
+
+How the stretch is measured, kept in `report.json` as `window.after`:
+
+- It starts at the window's end and runs to the end of the last frame the
+  app drew before its main thread sat idle for 200 ms with no frame begun. A
+  frame is the main thread's `Choreographer#doFrame` or the RenderThread's
+  `DrawFrame`. Idle is asleep with no slice open on the main thread, as
+  `window.idle` reads it: a main thread on a CPU, waiting for one, in the
+  kernel or inside a slice of its own is busy, so a WebView's engine that
+  starts between two frames carries the stretch on.
+- It stops earlier at the first input to the app, a person's doing and not
+  the start's, at the next launch, or at the recording's end. `until` says
+  which: `quiet`, `input`, `launch` or `trace`, and the line says it too.
+- `frames` is the main thread's frames in it, `ms` its length and
+  `main_cpu_ms` the main thread's time on a CPU in it.
+- `content` lists the views that drew for the first time in it: a `WebView`
+  (`WebViewFunctor::drawGl` or `drawVk` on the RenderThread), or a surface of
+  the app's other than its windows', which a `SurfaceView` that shows a map,
+  a video or a game draws on. Each has its first draw from the intent
+  (`first_ms`) and the end anchor that matches it (`end`).
+- The line is said when the main thread's time in the stretch reaches
+  100 ms (`material`), a tenth of a second a person notices. Wikipedia's
+  cold start, whose first frame is its feed, drew 20 more frames over 180 ms
+  with 48 ms of its main thread, and the report is quiet about it. Kiwix
+  with no book open is said: its first frame shows "no open books", then
+  the app starts the WebView's engine and draws an empty WebView, 14 frames
+  over 452 ms with 138 ms of the main thread. Whether the screen was ready at
+  the first frame is for a person to say, so the advice opens with "if".
+  `echolot report --window` gives the stretch whatever its size.
+- The page says it after the launch's length, and `collect` after its first
+  repeat.
+
+Nothing about the window changes: its bounds, its rows and what `compare`
+holds against are as they were. `window.after` is measured for a launch
+closed at its end or at the end of a hand-over, and not for one closed on
+`reportFullyDrawn()`, where the app said when it was done. A merged report
+has the medians, the shortest and longest stretch (`ms_min`, `ms_max`), the
+`until` most repeats had, `runs`, and the views at least half the repeats
+saw, each with its own `runs`.
+
+Two things read as quiet that are not: a screen that waits for its content
+with nothing moving on it while a thread of its own loads it, and a main
+thread asleep inside code nobody instrumented, which `window.idle` cannot
+tell from the looper's idle either.
+
+To end the window on the content, there are three ways, each with a price:
+
+| | what to do | the window then | the price |
+|---|---|---|---|
+| `reportFullyDrawn()` | the app calls it once its content is on the screen: `Activity.reportFullyDrawn()`, or in Compose `ReportDrawnWhen { … }` or `ReportDrawnAfter { … }` from `androidx.activity:activity-compose`. For a WebView's page, from `WebViewClient.onPageCommitVisible` or a `WebView.postVisualStateCallback` | from the intent to the end of the call, `launch+reportFullyDrawn` | a change to the app, and the app decides what drawn means: a call made too early closes the window too early, and one before the first frame closes nothing. The start stays at the intent. Macrobenchmark's `StartupTimingMetric` reports the same call as `timeToFullDisplayMs` |
+| anchors | `start: bindApplication` and `end:` the slice the line names, or another `echolot probe` lists, in place of `window: launch` | from the app's `bindApplication` to the end of the first `end` slice after it | no change to the app, but the window opens at the app's first slice and not at the intent: on Kiwix 78 ms later, with the process's own start outside it. A view's first draw is not always its content: a WebView can draw an empty page first |
+| a marker of the app's own | `Trace.beginSection` or `androidx.tracing`'s `trace("…") { }` where the content is shown, named as `end` | as with anchors | a change to the app, and still the `bindApplication` start: for a launch, `reportFullyDrawn()` is the better change |
+
+Each defines the window differently, and `compare` refuses a report of the
+old window against one of the new (see [Two windows](compare.md#two-windows)):
+record both sides again.
 
 ## The whole trace as the window
 
