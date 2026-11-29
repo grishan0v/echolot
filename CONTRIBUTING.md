@@ -97,6 +97,15 @@ build fails when it does not. A new page goes into a group in
 `docs/README.md` and into the nav in `mkdocs.yml`; `tests/test_docs_site.py`
 fails until both have it.
 
+A translation is the whole page, not a summary of it: `docs/<lang>/page.md`
+carries every section, table and code block that `docs/page.md` has, in the
+same order. A pull request that changes an English page changes its
+translation in the same commit, a `fix:` that adds one paragraph included.
+`tests/test_docs.py` compares each pair by shape — headings with their levels,
+tables with their rows, fenced blocks — and fails on the first spot where they
+part, naming the English heading there. A page kept shorter on purpose goes
+into `SHORTER_ON_PURPOSE` in that test, with the reason.
+
 ## Pull requests
 
 A change reaches `main` through a pull request whose base is `main`. The

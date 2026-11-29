@@ -4,6 +4,14 @@
 # directly under docs/. Each additional language mirrors docs/ under
 # docs/<lang>/ with the same filenames and adds README.<lang>.md at the root.
 #
+# A mirror is the whole page, not a summary of it: a translated page carries
+# every section, table and code block its English page has, in the same order.
+# A pull request that changes an English page changes its translation in the
+# same commit. tests/test_docs.py compares each pair by shape (headings and
+# their levels, tables and their rows, fenced blocks) and names the first spot
+# where they part; a page kept shorter on purpose is listed there, in
+# SHORTER_ON_PURPOSE, with the reason.
+#
 # Adding a new language:
 #   1. Add an entry under `languages:` below (and in mkdocs.yml `extra.alternate`).
 #   2. Add README.<lang>.md and docs/<lang>/*.md (same filenames as docs/*.md).
