@@ -1520,7 +1520,8 @@ BLIND_LOOP_MS = 300
 
 
 def blind_main(loop_ms: float = BLIND_LOOP_MS, *, run: int | None = None,
-               install: str | None = None, jit: tuple[str, ...] = ()) -> bytes:
+               install: str | None = None, jit: tuple[str, ...] = (),
+               window: str | None = None, marked: bool = False) -> bytes:
     """The scene above: `com.example.app`'s cold start from `bindApplication`
     to `Screen.firstFrame`, with `loop_ms` of busy loop on the main thread and
     no slice around it.
@@ -1531,16 +1532,32 @@ def blind_main(loop_ms: float = BLIND_LOOP_MS, *, run: int | None = None,
     numbers anew every time: each frame's vsync, the HWC fence the render
     thread waits for, the number of a pool's thread. `jit` is the methods
     the JIT compiles on its thread, each `jit_name`d as from `install`,
-    the build's install directory."""
+    the build's install directory.
+
+    `window` is the identity hash of the app's window in this process: each
+    frame draws through it (`window_name("draw-VRI", window)`, `DRAW_MS`)
+    and the render thread dequeues its buffers. `marked` draws the round
+    of a hunt that put temporary markers in: `MARK_START` around all of
+    `activityStart`'s own work but `START_LEFT_MS`, and `MARK_SMALL`, under
+    every floor, in the second frame."""
     frame = "Choreographer#doFrame" if run is None else "Choreographer#doFrame {}"
     vsync = [] if run is None else [52_000 + 40 * run + i for i in range(3)]
+
+    def drawn(at: float, *more: tuple) -> list:
+        """A frame's children: its draw through the window, when there is one."""
+        draw = [] if window is None else [(window_name("draw-VRI", window), at + 5, DRAW_MS, [])]
+        return [*draw, *more]
+
+    started = [] if not marked else [
+        (MARK_START, 405 + START_LEFT_MS / 2, 200 - START_LEFT_MS, [])]
+    small = () if not marked else ((MARK_SMALL, 945, MARK_SMALL_MS, []),)
     main = [
         ("bindApplication", 100, 300, []),
-        ("activityStart", 405, 200, []),
-        (frame.format(*vsync[0:1]), 610, 300, []),
-        (frame.format(*vsync[1:2]), 915, 300, []),
+        ("activityStart", 405, 200, started),
+        (frame.format(*vsync[0:1]), 610, 300, drawn(610)),
+        (frame.format(*vsync[1:2]), 915, 300, drawn(915, *small)),
         # The loop runs from 1215 on, after the gap.
-        (frame.format(*vsync[2:3]), 1220 + loop_ms, 90, []),
+        (frame.format(*vsync[2:3]), 1220 + loop_ms, 90, drawn(1220 + loop_ms)),
         ("Screen.firstFrame", 1315 + loop_ms, 5, []),
     ]
     room = [("room_query", 200, 100, []), ("room_query", 350, 100, []),
@@ -1550,13 +1567,17 @@ def blind_main(loop_ms: float = BLIND_LOOP_MS, *, run: int | None = None,
              (2, BLIND_ROOM, 200, 600, S)]
     threads = dict(BLIND_THREADS)
     trees = [(0, TID_MAIN, main), (2, BLIND_ROOM, room)]
-    if run is not None:
+    render = [] if run is None else [
+        (f"waiting for HWC release {300 + 7 * run + i}", 620 + 305 * i, 4, []) for i in range(3)]
+    if window is not None:
+        render += [(window_name("dequeueBuffer - VRI", window, "#0(BLAST Consumer)0"),
+                    630 + 305 * i, 3, []) for i in range(3)]
+    if render:
         threads[BLIND_RENDER] = "RenderThread"
+        trees.append((3, BLIND_RENDER, render))
+    if run is not None:
         threads[BLIND_WORKER] = f"Thread-{30 + run}"
-        trees += [(3, BLIND_RENDER, [
-            (f"waiting for HWC release {300 + 7 * run + i}", 620 + 305 * i, 4, [])
-            for i in range(3)]),
-            (4, BLIND_WORKER, [("prefetch", 450, 30, [])])]
+        trees.append((4, BLIND_WORKER, [("prefetch", 450, 30, [])]))
     if jit:
         threads[BLIND_JIT] = "Jit thread pool"
         trees.append((5, BLIND_JIT, [(jit_name(method, install or INSTALL[0]),
@@ -1676,6 +1697,27 @@ JIT_NEW = "void com.example.app.feature.ListViewModel.prepare()"
 def jit_name(method: str, install: str) -> str:
     """What ART calls the slice of a method's JIT compilation."""
     return f"JIT compiling {method} (kind=Baseline) from {install}base.apk"
+
+
+# The identity hashes ViewRootImpl gives the app's window, a new one in every
+# process: four processes', the third all letters.
+WINDOW_HASHES = ("5c1f3e2", "a91b07c", "fadebac", "2a938bd")
+# How long each frame's draw through the window takes: three are a row of
+# `main_thread_block`.
+DRAW_MS = 20
+
+
+def window_name(kind: str, ident: str, tail: str = "") -> str:
+    """A slice ViewRootImpl names after the app's window and its identity
+    hash: `draw-VRI[MainActivity]@5c1f3e2`."""
+    return f"{kind}[MainActivity]@{ident}{tail}"
+
+
+# The temporary markers of a hunt's round: one around all of `activityStart`'s
+# own work but 0.4 ms, which leaves it under every floor, and one of 3 ms, under
+# every floor itself.
+MARK_START, MARK_SMALL = "AGENTTMP_activity_start", "AGENTTMP_set_content"
+START_LEFT_MS, MARK_SMALL_MS = 0.4, 3
 
 
 # --- the looper's idle is no wait -----------------------------------------------

@@ -38,8 +38,9 @@ one, and an agent reading the `slices` column alone would have reported an
 app with two dozen named markers as uninstrumented.
 
 An anchor candidate is written the way an anchor takes it, ready to paste.
-A name with a number that differs in every recording, a frame's vsync id or
-a tid, has `*` in its place, `Choreographer#doFrame *`, and is a GLOB. A name
+A name with a number that differs in every recording, a frame's vsync id, a
+tid or an object's identity hash, has `*` in its place,
+`Choreographer#doFrame *`, `draw-VRI[[]MainActivity]@*`, and is a GLOB. A name
 with no such number is written as the trace has it, and matches as written:
 every name echolot reads from the config — an anchor, a `domains` entry, a
 detector's mask — matches the slice of that very name, and the slices it

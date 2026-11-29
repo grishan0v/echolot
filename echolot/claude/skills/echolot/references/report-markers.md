@@ -27,7 +27,11 @@ changed under it. The markdown says the same under "Not in the window".
 with the time it spent in each. A marker under a slice is its child, so that
 slice's self time drops by this much in the round that adds it; `compare`
 reads `parents` and judges such a slice on its total (`into_markers`,
-`*(by total)*`). Do not report that drop as the slice getting faster.
+`*(by total)*`). Do not report that drop as the slice getting faster. A
+slice a marker took all the self time of is still compared: its row is kept
+under the bar (`below`), and the comparison marks it `*(under the bar)*`.
+`parents` names a slice as its row does, the runtime's numbers folded
+(`Choreographer#doFrame #`).
 
 `mixed` lists temporary markers found in some repeats and not others, with
 the slices they sit in: the set is two rounds, one with markers and one

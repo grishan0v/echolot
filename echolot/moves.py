@@ -222,19 +222,26 @@ def _under(rows: list[dict[str, Any]], side: str) -> list[dict[str, Any]]:
     """The rows `compare` found under the bar on one side (#715), as rows of
     that side's report: a time a launch, in the launches it was found in.
     86 calls of 83 ms together after a fix are 83 ms of the check's sum,
-    where leaving them out counted the whole 111 ms before as saved."""
+    where leaving them out counted the whole 111 ms before as saved.
+
+    A row judged on its total because markers took its self time
+    (`into_markers`) adds its self time, as the report's own rows do: the
+    markers' rows hold the rest, and its total would count that twice."""
     out = []
     for r in rows:
         face = r.get(side)
         if r.get("under_bar") != side or not isinstance(face, dict):
             continue
         metric = r.get("metric") or "total_ms"
+        values = face.get("values") or []
+        if r.get("into_markers") and _number(face.get("self_ms")) is not None:
+            metric, values = "self_ms", []
         value = _number(face.get(metric))
         if value is None:
             continue
         out.append({"location": r.get("location"), "_on_main": r.get("on_main"), metric: value,
                     "runs": face.get("runs"),
-                    "spread": {metric: {"values": [v for v in face.get("values") or [] if _number(v) is not None]}}})
+                    "spread": {metric: {"values": [v for v in values if _number(v) is not None]}}})
     return out
 
 

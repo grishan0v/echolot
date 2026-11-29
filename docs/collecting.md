@@ -1352,10 +1352,12 @@ repeat it happened in.
 A row is named with the numbers the runtime picks anew in each run left
 out: a lock owner's tid (`Lock contention on a monitor lock (owner tid: #)`),
 a frame's number (`Choreographer#doFrame #`), the number of a pool or
-unnamed thread (`Thread-#`, `pool-#-thread-#`). Every detector folds a name
-this one way before it adds anything up, so a pool's workers are one row
-with all of them counted in `Threads`, in a report of one recording as in a
-set, and one wait seen in every run is one row, `3/3`. The names the trace
+unnamed thread (`Thread-#`, `pool-#-thread-#`), an object's identity hash,
+new in every process, which ViewRootImpl writes after the name of a window
+(`draw-VRI[MainActivity]@#`). Every detector folds a name this one way
+before it adds anything up, so a pool's workers are one row with all of them
+counted in `Threads`, in a report of one recording as in a set, and one wait
+seen in every run is one row, `3/3`. The names the trace
 had under a folded one, up to twenty, are kept in the row's `variants` in
 `report.json`. Line numbers in a lock note, and the project's own markers,
 keep their digits.
