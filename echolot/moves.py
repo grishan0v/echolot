@@ -152,6 +152,7 @@ _UNLIKE = {
     "recording-unknown": "how one side was recorded is not known",
     "version": "different versions of echolot read them",
     "detector-changed": "some checks read the recordings differently on the two sides",
+    "trace-processor": "different builds of trace_processor read them",
 }
 
 
@@ -543,8 +544,11 @@ def _held(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any]) ->
                 "the compile's and not the code's.")
     unjudged = compare.unjudged(before, after)
     if unjudged is compare.ALL:
-        return ("One of the two reports does not say which version of echolot wrote it, so a move here "
-                "may be the tool's.")
+        why = {"version": "one of the two reports does not say which version of echolot wrote it",
+               "trace-processor": "the two were read by different builds of trace_processor"}
+        said = (" and ".join(why[w] for w in compare.tool_apart(before, after))
+                or "the tool may have read the two differently")
+        return said[0].upper() + said[1:] + ", so a move here may be the tool's."
     out: dict[str, list[str]] = {}
     for did in unjudged:
         out.setdefault(did, []).append(

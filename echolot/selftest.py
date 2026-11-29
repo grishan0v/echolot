@@ -4724,6 +4724,88 @@ def _(report):
         "version", ""), cmp["warnings"]
 
 
+PINNED_TP = {"source": "pinned", "trace_processor": "v59.1", "perfetto_package": "0.59.1",
+             "binary": None}
+MAIN_TP = {"source": "--tp-binary", "binary": "/opt/perfetto/main/trace_processor_shell",
+           "trace_processor": "Perfetto v59.1-54c5635dc (54c5635dc31c9ad8d3c2e2aad1a3ea2bbc6b8a05)"}
+
+
+def _read_by(before_tp: dict, after_tp: dict, **kw) -> tuple[dict, dict[str, str], dict]:
+    """A slower pair whose sides name these trace_processors: its rows'
+    verdicts, its notes by id, and the comparison."""
+    from . import compare as compare_mod
+    sides = []
+    for values, tp in zip(SLOWER, (before_tp, after_tp), strict=True):
+        side = _side_with({"main_thread_block": values, "io_wait": values}, **kw)
+        side["toolchain"].update(tp)
+        sides.append(side)
+    cmp = compare_mod.build(*sides, before_path="a.json", after_path="b.json")
+    return ({r["detector"]: r["holds"] for r in cmp["rows"]},
+            {w["id"]: w["text"] for w in cmp["warnings"]}, cmp)
+
+
+@check("compare gives no verdict on two reports read by different builds of trace_processor")
+def _(report):
+    """trace_processor turns the trace into the rows, and the same five cold
+    starts read by v59.1 and by a build of Perfetto's main gave the startup's
+    `inflate` +20 ms in every run (#1035). `compare` read only which echolot
+    wrote each side, and called such a pair two recordings of the app
+    (#1037). Two builds now leave every row without a verdict and say which
+    two; a pinned side against a binary somebody named counts as two."""
+    holds, said, _ = _read_by(PINNED_TP, {**PINNED_TP, "trace_processor": "v60.0"})
+    assert holds == {"main_thread_block": None, "io_wait": None}, holds
+    assert "the pinned v59.1 before, the pinned v60.0 after" in said.get("trace-processor", ""), said
+    holds, said, _ = _read_by(PINNED_TP, MAIN_TP)
+    assert holds == {"main_thread_block": None, "io_wait": None}, holds
+    text = said.get("trace-processor", "")
+    assert "the pinned v59.1 before, `Perfetto v59.1-54c5635dc` from `--tp-binary` after" in text, text
+    assert "Whether that binary is the pinned build cannot be told" in text, text
+    # A pin bump comes with a release: the versions are said, and not that
+    # the rows compare as they are because every detector's code is one.
+    from . import moves
+    from .compare import build
+    before = _side_with({"main_thread_block": SLOWER[0]})
+    after = _side_with({"main_thread_block": SLOWER[1]}, echolot="1.1.0")
+    before["toolchain"].update(PINNED_TP)
+    after["toolchain"].update({**PINNED_TP, "trace_processor": "v60.0"})
+    cmp = build(before, after, before_path="a.json", after_path="b.json")
+    said = {w["id"]: w["text"] for w in cmp["warnings"]}
+    assert said.get("version") == "Written by different versions of echolot: 1.0.0 before, 1.1.0 after.", said
+    assert "trace-processor" in said and [r["holds"] for r in cmp["rows"]] == [None], cmp
+    # And the reading in a person's words says why no check is called.
+    got = moves.read(before, after, cmp)
+    assert [c["movement"] for c in got["checks"]] == [moves.NOT_COMPARED], got["checks"]
+    assert got["checks"][0]["text"].startswith(
+        "The two were read by different builds of trace_processor, so a move here may be the tool's."), got["checks"]
+    unlike = next(n for n in got["notes"] if n["id"] == "unlike")
+    assert "different builds of trace_processor read them" in unlike["text"], unlike
+    assert unlike["warnings"] == ["version", "trace-processor"], unlike
+
+
+@check("compare keeps the verdicts of one build of trace_processor, and of a side that does not say")
+def _(report):
+    """One pin on both sides, or one version line from two binaries named two
+    ways, is one build. A pinned side whose report does not name it is the
+    pin of its perfetto package. A side that says nothing of it is unknown,
+    said so, and no reason to take the verdicts: a report put together by
+    hand is no sign that the build moved (#1037)."""
+    both = {"main_thread_block": True, "io_wait": True}
+    for before_tp, after_tp in ((PINNED_TP, PINNED_TP),
+                                (MAIN_TP, {**MAIN_TP, "source": "toolchain.tp_binary",
+                                           "binary": "/elsewhere/trace_processor_shell"}),
+                                ({**PINNED_TP, "trace_processor": None},
+                                 {**PINNED_TP, "trace_processor": None})):
+        holds, said, _ = _read_by(before_tp, after_tp)
+        assert holds == both, (before_tp, after_tp, holds)
+        assert not {"trace-processor", "trace-processor-unknown"} & set(said), said
+    holds, said, _ = _read_by({}, PINNED_TP)
+    assert holds == both, holds
+    assert "trace-processor" not in said, said
+    assert "(not said before, the pinned v59.1 after)" in said.get("trace-processor-unknown", ""), said
+    holds, said, _ = _read_by({}, {})
+    assert holds == both and not {"trace-processor", "trace-processor-unknown"} & set(said), said
+
+
 def _cold_starts(rows: dict[tuple[str, str], list[float]]) -> dict:
     """A merged report of four 5.5 s cold starts, with a row per
     (detector, location) and these values. `com.example.app` is the main
@@ -11125,7 +11207,8 @@ def _(report):
     each marked. A row new in some runs only, one that moved and does not
     hold, one that shrank, and a marker the hunt planted are left out; a
     comparison whose newer side is another report, one that says the two
-    cannot be compared, or one whose bar moved says nothing of new rows.
+    cannot be compared, or one whose bar moved says nothing of new rows, nor
+    does one whose sides two builds of trace_processor read (#1037).
     """
     import json
 
@@ -11176,6 +11259,9 @@ def _(report):
         # The bar moved: a row it calls new says nothing; one that grew still holds.
         moved = compared(rows, warnings=("thresholds",))
         assert grew in moved and new not in moved, moved
+        # So did the trace_processor: a new build can find what the old one did not (#1037).
+        built = compared(rows, warnings=("trace-processor",))
+        assert grew in built and new not in built, built
         # At most COMPARED_ROWS, and where the rest are.
         many = compared([_compared_row(f"init{i}", "appeared", 100.0 + i) for i in range(dig.COMPARED_ROWS + 2)])
         assert many.count("- new in 5 of 5 runs: init") == dig.COMPARED_ROWS \

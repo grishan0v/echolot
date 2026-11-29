@@ -148,7 +148,8 @@ outputs:
     description: >-
       Those of `warnings` that say the two sides were not recorded or read
       alike (the phone's speed or heat, the config, the thresholds, the
-      recording, the compilation, the version of echolot), comma-separated:
+      recording, the compilation, the version of echolot, the build of
+      trace_processor), comma-separated:
       a time can move for any of them alone. Empty when there are none.
     value: ${{ steps.compare.outputs.unlike }}
 

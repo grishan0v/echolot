@@ -347,6 +347,10 @@ def test_what_the_last_comparison_found_worse_and_what_it_leaves_out(tmp_path):
     moved = dig.worse(tmp_path, report, WHERE) or ""
     check("the bar moved: a row it calls new says nothing, one that grew still holds",
           GREW in moved and "- new in" not in moved, moved)
+    comparison_beside(tmp_path, WORSE_ROWS, warnings=("trace-processor",))
+    built = dig.worse(tmp_path, report, WHERE) or ""
+    check("two builds of trace_processor read the two: a row new to the second says nothing (#1037)",
+          GREW in built and "- new in" not in built, built)
     comparison_beside(tmp_path, [compared_row(f"init{i}", "appeared", 100.0 + i) for i in range(dig.COMPARED_ROWS + 3)])
     many = dig.worse(tmp_path, report, WHERE) or ""
     check("at most COMPARED_ROWS, and where the rest are", many.count("- new in 5 of 5 runs: init")
