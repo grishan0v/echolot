@@ -237,7 +237,6 @@ def test_translations_mirror_every_doc_and_link_between_languages():
 # section, table and code block its English page has. An entry goes when its
 # page is in step, and the test fails on one whose page already is.
 SHORTER_ON_PURPOSE: dict[str, str] = {
-    "docs/ru/agent-layer.md": "translated in part when docs/ru/ was added (#563); being completed under #1060",
     "docs/ru/compare.md": "translated in part (#563), then fell behind; being completed under #1060",
 }
 
