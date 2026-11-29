@@ -1660,6 +1660,107 @@ def launch_binder(made: bool = True) -> bytes:
     return builder.serialize()
 
 
+# --- what the thread that answered a call did with the time -----------------
+#
+# `binder_answer()` only, a scene of its own (#1023). The main thread makes one
+# call, 200..250, and system_server's binder thread answers it, 200.5..249.5,
+# inside an AIDL method: it runs 20 ms; sleeps 15 ms on a monitor another
+# thread of its own holds, where ART writes both of its slices, one inside the
+# other; runs 1 ms and calls keystore2 itself, asleep 8 ms until keystore2
+# answers; runs 1 ms, waits 3.5 ms for a CPU, and runs the last 0.5 ms. So of
+# the row's 50 ms it ran 45%, waited for a CPU 7%, on its own lock 30%, in
+# another call 16%, and the 1 ms left is the call on its way there and back.
+# A pool thread's call, 150..162, goes to another binder thread of
+# system_server's, which the trace has no state for until 156: of the row's
+# 12 ms it ran 49%, and 49% is unknown.
+#
+# SyncWorker asks system_server for three methods and once for none, 20 ms,
+# and keystore2 for 5 ms, on threads the trace has no state for: of its 25 ms
+# system_server answered 80%, `IWindowSession.relayout` 48%,
+# `IActivityManager.attachApplication` 16% and `IPackageManager.getPackageInfo`
+# 8%. With `aidl=False` the servers write no `AIDL::` slice, as on a
+# recording without the category.
+ANSWER_SS_TID = 1216
+ANSWER_SS_OWNER = 1217
+ANSWER_SS_ASKED = 1218
+ANSWER_BG = 4107
+ANSWER_SYNC = 4108
+ANSWER_LOCK = (f"monitor contention with owner Binder:1200_4 ({ANSWER_SS_OWNER}) "
+               "at void com.android.server.am.ProcessList.update()(ProcessList.java:812) "
+               "waiters=0 blocking from android.content.pm.ProviderInfo "
+               "com.android.server.am.ContentProviderHelper.get()(ContentProviderHelper.java:301)")
+ANSWER_METHOD = "AIDL::java::IActivityManager::getContentProvider::server"
+
+
+def binder_answer(aidl: bool = True) -> bytes:
+    """A call whose answering thread runs, waits on its own lock, calls
+    another process and waits for a CPU; see ANSWER_SS_TID."""
+    builder = TraceProtoBuilder()
+    config(builder, frames=False)
+    process_tree(builder, [
+        (APP_PID, APP_NAME, {TID_MAIN: APP_NAME[-15:], ANSWER_BG: "OkHttp Dispatch",
+                             ANSWER_SYNC: "SyncWorker"}),
+        (SS_PID, SS_NAME, {SS_PID: "system_server", SS_BINDER_TID: "binder:1200_2",
+                           ANSWER_SS_TID: "binder:1200_3", ANSWER_SS_OWNER: "Binder:1200_4",
+                           ANSWER_SS_ASKED: "binder:1200_5"}),
+        (KS_PID, KS_NAME, KS_THREADS)])
+    seq = iter(range(10**6))
+    main = [("activityStart", 100, 200, []), ("Screen.firstFrame", 320, 5, [])]
+    locked = [(ANSWER_LOCK, 220.4, 15.2, [
+        (f"Lock contention on a monitor lock (owner tid: {ANSWER_SS_OWNER})", 220.45, 15.1, [])])]
+    server = [(ANSWER_METHOD, 200.6, 48.8, locked)] if aidl else locked
+    asked = [(f"AIDL::java::{method}::server", at, dur, []) for method, at, dur in (
+        ("IWindowSession::relayout", 240.2, 11.6),
+        ("IActivityManager::attachApplication", 253.2, 3.6),
+        ("IPackageManager::getPackageInfo", 258.2, 1.6))] if aidl else []
+    # (cpu, tid, on, off, the state it leaves in)
+    sched = [(0, TID_MAIN, 100, 200.05, S), (0, TID_MAIN, 250, 330, S),
+             (1, ANSWER_SS_TID, 200.5, 220.5, S), (1, ANSWER_SS_TID, 235.5, 236.5, S),
+             (1, ANSWER_SS_TID, 244.5, 245.5, R), (1, ANSWER_SS_TID, 249, 249.6, S),
+             (2, KS_BINDER_TID, 236.1, 243.9, S),
+             (3, ANSWER_BG, 149, 150.05, S), (3, ANSWER_BG, 162, 163, S),
+             (4, SS_BINDER_TID, 156, 162, S),
+             (5, ANSWER_SYNC, 239, 270, S)]
+    names = {TID_MAIN: APP_NAME[-15:], ANSWER_SS_TID: "binder:1200_3",
+             KS_BINDER_TID: "binder:700_1", ANSWER_BG: "OkHttp Dispatch",
+             SS_BINDER_TID: "binder:1200_2", ANSWER_SYNC: "SyncWorker"}
+    by_cpu: dict[int, list] = {}
+    for cpu, tid, on, off, state in sched:
+        idle = f"swapper/{cpu}"
+        by_cpu.setdefault(cpu, []).extend([
+            (ms(on), next(seq), "sched", idle, 0, R, names[tid], tid),
+            (ms(off), next(seq), "sched", names[tid], tid, state, idle, 0)])
+    for cpu, pid, tid, slices in ((0, APP_PID, TID_MAIN, main),
+                                  (1, SS_PID, ANSWER_SS_TID, server),
+                                  (6, SS_PID, ANSWER_SS_ASKED, asked)):
+        for ts, order, kind, name in _flatten(slices, [], seq):
+            buf = f"B|{pid}|{name}\n" if kind == "B" else f"E|{pid}\n"
+            by_cpu.setdefault(cpu, []).append((ts, order, "print", tid, buf))
+    # The driver's events: each call, its arrival, its answer and the answer's
+    # arrival back, on the CPU of the thread they happen on.
+    #   (debug id, caller's cpu, pid, tid, called at, answer back at,
+    #    server's cpu, pid, tid, the call arrives at, answered at)
+    calls = [
+        (1, 0, APP_PID, TID_MAIN, 200, 250, 1, SS_PID, ANSWER_SS_TID, 200.5, 249.5),
+        (3, 1, SS_PID, ANSWER_SS_TID, 236, 244.5, 2, KS_PID, KS_BINDER_TID, 236.1, 243.8),
+        (5, 3, APP_PID, ANSWER_BG, 150, 162, 4, SS_PID, SS_BINDER_TID, 150.1, 161.9),
+        (7, 5, APP_PID, ANSWER_SYNC, 240, 252, 6, SS_PID, ANSWER_SS_ASKED, 240.1, 251.9),
+        (9, 5, APP_PID, ANSWER_SYNC, 253, 257, 6, SS_PID, ANSWER_SS_ASKED, 253.1, 256.9),
+        (11, 5, APP_PID, ANSWER_SYNC, 258, 260, 6, SS_PID, ANSWER_SS_ASKED, 258.1, 259.9),
+        (13, 5, APP_PID, ANSWER_SYNC, 261, 263, 6, SS_PID, ANSWER_SS_ASKED, 261.1, 262.9),
+        (15, 5, APP_PID, ANSWER_SYNC, 264, 269, 7, KS_PID, KS_BINDER_TID, 264.1, 268.9),
+    ]
+    for debug, cpu, pid, tid, at, back, server_cpu, server_pid, server, arrives, answers in calls:
+        by_cpu.setdefault(cpu, []).extend([
+            (ms(at), next(seq), "binder", tid, debug, server_pid, server, False),
+            (ms(back), next(seq), "received", tid, debug + 1)])
+        by_cpu.setdefault(server_cpu, []).extend([
+            (ms(arrives), next(seq), "received", server, debug),
+            (ms(answers), next(seq), "binder", server, debug + 1, pid, tid, True)])
+    ftrace(builder, by_cpu)
+    return builder.serialize()
+
+
 # The threads the repeats of `blind_main` add, and how long a compilation takes.
 BLIND_RENDER, BLIND_WORKER, BLIND_JIT = 4303, 4304, 4305
 BLIND_JIT_MS = 6

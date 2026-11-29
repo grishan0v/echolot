@@ -321,6 +321,17 @@ heap=False)`). Where a module only reads the slice's name again, as
 not already say. The include costs its time on every trace: on a large app's
 cold start, about 0.3 s for these two together, 0.08 s of it `android.binder`.
 
+The method is there only where the recording asked for the `aidl` atrace
+category, and with it `binder_txn` names the process first and its methods
+inside it: `to system_server 88% (IWindowSession.relayout 9%,
+IActivityManager.attachApplication 8%, 50 more), servicemanager 8%`. Each
+share is of the row's time, the methods' too, and a process asked for one
+method alone says the two as one, `system_server
+IPackageManager.getPackageInfo 89%`. Counted by process and method together,
+a Kiwix cold start's main thread read `to servicemanager 18%, system_server
+IWindowSession.relayout 9%, …`: the 88% system_server answered was spread
+over its methods, and the process asked for one came first (#1023).
+
 Who answered a call still does not say whose the call was, and for that no
 module is needed: the main thread's own sections say it. On eleven cold
 starts of Wikipedia's app the main thread's binder row was 70 ms, 94% of it
@@ -345,6 +356,44 @@ it is known. A section of the app's around everything, an `AppStart` from
 the first line of `Application.onCreate` to the first frame, is looked
 through. A background row leaves the column empty.
 
+Who answered does not say what the answering thread did with the time
+either, and that changes what the row means. "to system_server 89%" reads
+as an expensive call; system_server asleep on a lock of its own for most of
+it says the call landed while it was busy with something else, and the
+app's fix is another one, or none. So `detail` ends with what the threads
+that answered did over the row's calls, by share of the row's time (#1023):
+
+    main thread · to system_server 86%, surfaceflinger 5%, servicemanager 4%, 3 more · answered: running 54%, waiting for a CPU 5%, waiting on its own lock 14%, in another call 11%
+
+Each reply is split by the answering thread's states and by the innermost
+slice it had open, with the reasons `android.binder_breakdown` gives, in its
+order:
+
+| `answered` says | the answering thread was |
+|---|---|
+| `reclaiming memory` | in `mm_vmscan_direct_reclaim` |
+| `waiting for a GC` | in `GC: Wait For …` |
+| `waiting on its own lock` | asleep in `monitor contention …`, `Lock contention …` or `Contending for pthread mutex`: a lock of its own process |
+| `in another call` | asleep in a `binder transaction` of its own, to a third process |
+| `on the disk` | blocked with the kernel's `io_wait` |
+| `running`, `waiting for a CPU`, `in the kernel`, `asleep` | in that state, with none of the above open |
+| `unknown` | in a reply the trace has no state of the thread for |
+
+The module's three kinds of lock are one: which it was is the other
+process's business. The shares add up to less than the row: what is left is
+the calling side, the call on its way and the caller waking to the answer,
+which `runnable_starvation` and the main thread's own states already say.
+A row whose answering threads have no state in the trace says nothing of
+them. On 15 cold starts of Organic Maps the main thread's row was 119–146 ms,
+82–87% of it to system_server, and the answering threads ran 50–62% of it,
+waited on their own lock 4–16% and in calls of their own 8–15%. Not the
+module itself: it splits every transaction of every process in the trace,
+and including it and reading its table took 0.4–1.5 s a trace there, and
+6.4–9.0 s on a 30 s scroll of Kiwix. The detector splits the app's own
+transactions alone, and its query takes a median 7 ms more on those cold
+starts and 11 ms more on the scroll. On those transactions the shares are
+the module's, to the percent.
+
 On the synthetic fixture every module of the pinned trace_processor
 includes, so the fixture cannot say which ones a real recording fills. The
 ones weighed against real recordings and left out are written down here, so
@@ -360,7 +409,7 @@ switches and 5 article opens.
 | `android.lock_held` | no `*_lock_held` slice in 47 of 47 | not read |
 | `android.process_state` | empty in 47 of 47 | not read |
 | `android.cpu.cluster_utilization` | every core `unknown` in 47 of 47 | waits for a source the recording lacks (#1022) |
-| `android.binder_breakdown` | system_server asleep on its own lock for 15–65% of the main thread's binder time on list scrolls; 0.9–1.7 s per trace | waits for #1023 |
+| `android.binder_breakdown` | system_server asleep on its own lock for 15–65% of the main thread's binder time on list scrolls; 0.9–1.7 s per trace | not included: `binder_txn` splits the app's own transactions with its reasons (#1023) |
 
 `dur_without_trampoline` trims an activity that started the next one before
 its first frame, which the platform folds into one launch. A person waited

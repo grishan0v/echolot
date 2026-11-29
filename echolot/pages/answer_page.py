@@ -260,7 +260,7 @@ def _evidence(c: dict[str, Any], cited: _Cited) -> str:
         many = _runs(report) > 1
         for det_id, row in rows:
             subs = [f"round {n} · {_source(report, det_id, entry['location'])}",
-                    render_mod.clip(row.get("detail"), PANEL_DETAIL)]
+                    render_mod.clip_evidence(row.get("detail"), PANEL_DETAIL)]
             # A marker is drawn by the time between its two ends, which is the
             # number an agent reads off it; a detector's row by the column
             # the report judges it by.

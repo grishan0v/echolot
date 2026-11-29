@@ -240,11 +240,11 @@ def _evidence(row: dict[str, Any]) -> str | None:
     """What tells this row from its twins, or what the detector said of it on
     the side that has it."""
     if row.get("detail"):
-        return render_mod.clip(row["detail"], PANEL_DETAIL)
+        return render_mod.clip_evidence(row["detail"], PANEL_DETAIL)
     for side in ("after", "before"):
         face = row.get(side)
         if isinstance(face, dict) and face.get("detail"):
-            return render_mod.clip(face["detail"], PANEL_DETAIL)
+            return render_mod.clip_evidence(face["detail"], PANEL_DETAIL)
     return None
 
 

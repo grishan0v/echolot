@@ -1149,6 +1149,84 @@ def _(report):
             == {k: report["window"]["main_thread"].get(k) for k in covered}), bare["window"]["main_thread"]
 
 
+# A call whose answering thread runs, waits on its own lock, calls another
+# process and waits for a CPU (#1023).
+BINDER_ANSWER = {"project": {"package": "com.example.app", "process": "com.example.app"},
+                 "scenario": {"name": "answer", "start": {"name": "activityStart"},
+                              "end": {"name": "Screen.firstFrame"}}}
+BINDER_ANSWERED = ("answered: running 45%, waiting for a CPU 7%, waiting on its own lock 30%, "
+                   "in another call 16%")
+
+
+@check("binder_txn: the evidence says what the thread that answered the calls did with the time")
+def _(report):
+    """"to system_server 89%" reads as an expensive call; system_server
+    asleep on a lock of its own for most of it says the call landed while it
+    was busy, and the app's fix is another one, or none (#1023). Each reply
+    is split by the answering thread's states and the innermost slice it had
+    open, with `android.binder_breakdown`'s reasons, and the shares of the
+    row's time follow who answered: on the scene, system_server's thread
+    runs, sleeps in ART's two lock slices, sleeps in a call of its own to
+    keystore2 and waits for a CPU. Only the app's transactions are split,
+    not every one of the trace, and the module, read on the same trace,
+    says the same of them. A thread the trace has no state for over part of
+    a reply is `unknown` there; on the fixture, where no thread of
+    system_server or keystore2 has a state, the row says nothing of them.
+    A view that cuts the evidence keeps the shares."""
+    from . import render as render_mod
+    from .tp import TraceSession
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "answer.perfetto-trace"
+        path.write_bytes(fixture.binder_answer())
+        got = _analyze(path, Config(BINDER_ANSWER))
+        with TraceSession(path, _binary) as tp:
+            tp.exec_script("INCLUDE PERFETTO MODULE android.binder_breakdown;")
+            module = tp.query(
+                "SELECT b.reason, SUM(b.dur) AS ns FROM android_binder_server_breakdown b "
+                "JOIN android_binder_txns t USING (binder_txn_id) "
+                f"WHERE t.client_tid = {fixture.TID_MAIN} GROUP BY b.reason ORDER BY b.reason")
+    by_thread = {r["location"]: r for r in rows(got, "binder_txn")}
+    main = by_thread["com.example.app"]
+    assert (main["count"], main["total_ms"]) == (1, 50.0), main
+    assert main["detail"] == ("main thread · to system_server "
+                              f"IActivityManager.getContentProvider 100% · {BINDER_ANSWERED}"), main
+    assert {r["reason"]: r["ns"] / 5e5 for r in module} == {
+        "Running": 45, "R": 7, "monitor_contention": 30, "binder": 16}, module
+    pool = by_thread["OkHttp Dispatch"]
+    assert pool["detail"] == ("background · to system_server 100% · "
+                              "answered: running 49%, unknown 49%"), pool
+    assert "answered" not in only_row(report, "binder_txn")["detail"], only_row(report, "binder_txn")
+    view = render_mod.detector_view(got, "binder_txn")
+    line = next(ln for ln in view.splitlines() if ln.startswith("| com.example.app"))
+    assert f"… · {BINDER_ANSWERED} |" in line, line
+
+
+@check("binder_txn: who answered is a process, with the methods it was asked for inside its share")
+def _(report):
+    """With the `aidl` category in the recording, a call names its method,
+    and counted by process and method together a Kiwix cold start's main
+    thread read "to servicemanager 18%, system_server IWindowSession.relayout
+    9%, …": the 88% system_server answered was spread over its methods, and
+    the process asked for one came first. The shares are the processes', as
+    without the category, and a process's two longest methods follow it in
+    parentheses with their own shares of the row's time and how many more
+    there were; a call that names no method is in its process's share alone.
+    A process asked for one method says the two as one, as the fixture's
+    row does. Without the category, the processes alone, and the same
+    shares."""
+    def detail(aidl: bool) -> str:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "answer.perfetto-trace"
+            path.write_bytes(fixture.binder_answer(aidl=aidl))
+            return one_row(_analyze(path, Config(BINDER_ANSWER)), "binder_txn", "SyncWorker")["detail"]
+    assert detail(True) == (
+        "background · to system_server 80% (IWindowSession.relayout 48%, "
+        "IActivityManager.attachApplication 16%, 1 more), keystore2 20%"), detail(True)
+    assert detail(False) == "background · to system_server 80%, keystore2 20%", detail(False)
+    assert only_row(report, "binder_txn")["detail"] == (
+        "main thread · to system_server IPackageManager.getPackageInfo 89%, keystore2 11%")
+
+
 @check("the async transaction is still visible as a long slice on main")
 def _(report):
     # Dropping it from binder_txn does not mean hiding it: the user still sees

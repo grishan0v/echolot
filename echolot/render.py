@@ -1527,8 +1527,8 @@ def clip(text: Any, width: int) -> str:
 
 # What the other thread of a wait was doing, at the end of the evidence:
 # `monitor_contention`'s owner and `main_thread_waits`' waking thread
-# (#417, #418).
-_THEIR_STATE = re.compile(r" · (?:owner|its threads?): [^·]+$")
+# (#417, #418), and `binder_txn`'s threads that answered the calls (#1023).
+_THEIR_STATE = re.compile(r" · (?:owner|its threads?|answered): [^·]+$")
 
 
 def clip_evidence(text: Any, width: int) -> str:
