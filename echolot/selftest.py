@@ -916,6 +916,78 @@ def _(report):
     assert m["major_faults"] == 250, m
 
 
+@check("cores: the app's CPU time by the kind of core it ran on, from the topology "
+       "at the head of the recording")
+def _(report):
+    """The fixture's `linux.system_info` packet makes CPUs 0–3 little, 4–7
+    medium and 8–9 big (#1022). The app's 1915 ms on a CPU in the window,
+    the clock's own, split 1285 / 570 / 60; and how busy each kind was,
+    anything at all on it: little 1285 ms of 4 × 1005, the other app's 500
+    ms on CPU 5 beside the app's on the medium ones."""
+    from . import report as report_mod
+    cores = report["environment"]["cores"]["kinds"]
+    assert list(cores) == ["little", "medium", "big"], cores
+    assert [(k["cpus"], k["app_ms"], k["app_pct"], k["busy_pct"]) for k in cores.values()] == [
+        (4, 1285.0, 67.1, 32.0), (4, 570.0, 29.8, 26.6), (2, 60.0, 3.1, 3.0)], cores
+    assert sum(k["app_ms"] for k in cores.values()) == report["environment"]["cpu"]["on_cpu_ms"]
+    head = report_mod.to_markdown(report)
+    assert ("Cores: of the app's CPU time, 3% on big (2 cores, busy 3% of the window), "
+            "30% on medium (4 cores, busy 27% of the window), 67% on little "
+            "(4 cores, busy 32% of the window).") in head, head[:1500]
+
+
+@check("cores: a recording without the topology says nothing of them, and is "
+       "recorded alike as far as compare goes")
+def _(report):
+    """Every trace `collect` recorded before it asked for `linux.system_info`:
+    trace_processor knows no kind of core there, so there is no split, and
+    nothing in the header. The source is one packet at the head of the
+    trace, before the scenario starts, so a comparison against a recording
+    with it says nothing of it; another source missing beside it is still
+    said."""
+    from . import compare as compare_mod
+    from . import report as report_mod
+    old = _recorded(topology=False)
+    assert old["environment"]["cores"] is None, old["environment"]["cores"]
+    assert "cores" not in old["environment"]["missing"], old["environment"]["missing"]
+    assert "Cores:" not in report_mod.to_markdown(old)
+    assert "linux.system_info" in report["recording"]["data_sources"], report["recording"]
+    cmp = compare_mod.build(old, report, before_path="a.json", after_path="b.json")
+    said = {w["id"]: w["text"] for w in cmp["warnings"]}
+    assert not {"recording", "recording-mixed", "environment-cores"} & set(said), said
+    older = _recorded(topology=False, frames=False)
+    cmp = compare_mod.build(older, report, before_path="a.json", after_path="b.json")
+    text = {w["id"]: w["text"] for w in cmp["warnings"]}.get("recording", "")
+    assert "only after `android.surfaceflinger.frametimeline`" in text, cmp["warnings"]
+    assert "system_info" not in text, text
+
+
+@check("compare: the app's CPU time gone to another kind of core is said beside the clock")
+def _(report):
+    """A tab switch that ran on the medium cluster against the same switch
+    on the big core: the clock can hold while the work moved (#1022). 20
+    points of the app's CPU time to another kind is a warning; the few
+    points repeats differ by are not, and a side without the split is
+    nothing to set against."""
+    from . import compare as compare_mod
+
+    def ran(big: float, medium: float, little: float) -> dict:
+        return {"cores": {"kinds": {
+            "little": {"cpus": 4, "app_pct": little}, "medium": {"cpus": 3, "app_pct": medium},
+            "big": {"cpus": 1, "app_pct": big}}, "runs": "4/4"}}
+
+    def said(eb: dict, ea: dict) -> list[str]:
+        before = _side_with({"main_thread_block": SLOWER[0]}, environment=eb)
+        after = _side_with({"main_thread_block": SLOWER[1]}, environment=ea)
+        cmp = compare_mod.build(before, after, before_path="a.json", after_path="b.json")
+        return [w["text"] for w in cmp["warnings"] if w["id"] == "environment-cores"]
+    moved = said(ran(90.0, 7.0, 3.0), ran(4.0, 93.0, 3.0))
+    assert len(moved) == 1 and ("big 90% before and 4% after, medium 7% before and 93% "
+                                "after — 86 points went to another kind") in moved[0], moved
+    assert not said(ran(90.0, 7.0, 3.0), ran(82.0, 14.0, 4.0))
+    assert not said({}, ran(4.0, 93.0, 3.0))
+
+
 @check("platform state: not recorded reads as unknown, never as steady")
 def _(report):
     # The whole point of the block. A trace taken without those data sources
@@ -4669,7 +4741,8 @@ def _(report):
     its repeats were driven is unknown, never a guess."""
     rec = report["recording"]
     assert rec["data_sources"] == sorted(["linux.ftrace", "linux.process_stats",
-                                          "android.surfaceflinger.frametimeline"]), rec
+                                          "android.surfaceflinger.frametimeline",
+                                          "linux.system_info"]), rec
     assert rec["atrace_categories"] == sorted(fixture.RECORDED_CATEGORIES), rec
     assert rec["ftrace_events"] == sorted([*fixture.SCHED_EVENTS, *fixture.STATE_EVENTS]), rec
     assert rec["runner"] is None and rec["app_at_stop"] is None, rec

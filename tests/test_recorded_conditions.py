@@ -205,7 +205,7 @@ def test_the_report_says_what_the_recording_asked_for(marker_report):
     rec = marker_report["recording"]
     check("data sources, from the trace's own config",
           rec["data_sources"] == ["android.surfaceflinger.frametimeline", "linux.ftrace",
-                                  "linux.process_stats"], rec)
+                                  "linux.process_stats", "linux.system_info"], rec)
     check("atrace categories and ftrace events",
           rec["atrace_categories"] == sorted(fixture.RECORDED_CATEGORIES)
           and rec["ftrace_events"] == sorted([*fixture.SCHED_EVENTS, *fixture.STATE_EVENTS]),

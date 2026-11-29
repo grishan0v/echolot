@@ -50,6 +50,9 @@ data_sources: { config {
     name: "android.surfaceflinger.frametimeline"
 } }
 data_sources: { config {
+    name: "linux.system_info"
+} }
+data_sources: { config {
     name: "linux.sys_stats"
     sys_stats_config { meminfo_period_ms: 1000 vmstat_period_ms: 1000 }
 } }
@@ -123,6 +126,13 @@ atrace category, and the only thing `frame_jank` reads. Android 12 and up; on
 older devices it does not exist, perfetto records the rest without complaining,
 and the detector is silent. Silence there looks exactly like "no bad frames",
 so check the Android version before reporting a scenario as smooth.
+
+**`linux.system_info`** — one packet at the head of the trace: each core with
+the frequencies it can run at. trace_processor groups the cores by them into
+little, medium and big, and that is how `environment.cores` says on which
+kind the app's CPU time went. Without it every core is of one unknown kind
+and the report has no `cores`; a comparison does not count it as another
+way of recording, since it moves no time.
 
 ## Callstack samples
 

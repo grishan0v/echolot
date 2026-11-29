@@ -724,6 +724,7 @@ def _check(before: dict, after: dict,
     out.extend(recording_mod.moved(before, after))
     out.extend(_sampling_moved(before, after))
     out.extend(_outside_moved(before, after))
+    out.extend(_cores_moved(before, after))
     out.extend(_compose_names_moved(before, after))
     out.extend(_compile_moved(before, after))
     out.extend(drift_mod.warnings(before, after))
@@ -1202,6 +1203,53 @@ def _outside_moved(before: dict, after: dict) -> list[dict[str, str]]:
                 + f". The {busy} round ran on a busy device, and a row that "
                   f"grew there may have grown with the load. Record "
                   f"that side again with nothing else running.",
+    }]
+
+
+# How much of the app's CPU time, in points, may have gone to another kind of
+# core between the two sides before it is a warning (#1022).
+CORES_GAP = 20
+
+
+def _cores_moved(before: dict, after: dict) -> list[dict[str, str]]:
+    """Whether the app's CPU time went to other kinds of core on the two sides.
+
+    The clock is weighted by where the app's threads ran, and a fast core at
+    a low clock reads the same as a slower core at its own: a scroll that ran
+    89–92% of the app's CPU time on a phone's single big core and a tab switch
+    that ran 92–94% of it on the medium cluster read the same mean clock. So
+    the clock can hold while the work moved, and it is set beside the clock
+    here: the points of the app's CPU time that ran on another kind of core,
+    half the sum of each kind's change, which is the share that moved.
+
+    A side without `cores`, recorded before `collect` asked for the topology
+    or on a phone whose tracing service has no such source, gets no sentence,
+    as a side without composable names gets none: the clock is checked
+    either way, and this is what sits beside it.
+    """
+    def of(rep: dict) -> dict:
+        return (((rep.get("environment") or {}).get("cores") or {}).get("kinds")) or {}
+    kb, ka = of(before), of(after)
+    if not kb or not ka:
+        return []
+
+    def pct(kinds: dict, kind: str) -> float:
+        return float((kinds.get(kind) or {}).get("app_pct") or 0.0)
+    kinds = [k for k in reversed(merge_mod.CORE_KINDS) if k in kb or k in ka]
+    moved = sum(abs(pct(ka, k) - pct(kb, k)) for k in kinds) / 2
+    if moved < CORES_GAP:
+        return []
+    each = ", ".join(f"{k} {pct(kb, k):.0f}% before and {pct(ka, k):.0f}% after"
+                     for k in kinds if round(pct(kb, k)) != round(pct(ka, k)))
+    return [{
+        "id": "environment-cores",
+        "text": f"The app ran on other kinds of core: of its CPU time, {each} — "
+                f"{moved:.0f} points went to another kind. The clock is weighted "
+                f"by where the threads ran, and a fast core at a low clock reads "
+                f"the same as a slower one at its own, so a row can move for this "
+                f"alone. The scheduler moves threads with the device's load and "
+                f"heat, and with what the app asks of it: a change that adds or "
+                f"moves work between threads can move them too.",
     }]
 
 

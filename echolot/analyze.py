@@ -1270,6 +1270,7 @@ def _environment_info(tp, package: str = "", mapped: bool = False) -> dict:
         }
     else:
         env["cpu"] = None
+    env["cores"] = _cores_info(tp)
 
     hot = one("SELECT zone, MAX(celsius) AS celsius FROM _thermal_win")
     throttle = one("SELECT device, MAX(level) AS level FROM _throttle_win")
@@ -1315,6 +1316,77 @@ def _environment_info(tp, package: str = "", mapped: bool = False) -> dict:
     env["missing"] = sorted(k for k in ("cpu", "thermal", "memory")
                             if env[k] is None)
     return env
+
+
+def _cores_info(tp) -> dict | None:
+    """Which kinds of core the app's threads ran on in the window, and how busy
+    each kind was over it (#1022).
+
+    The clock above is weighted by where the app's threads ran, and a fast
+    core at a low clock reads the same as a slower core at its own. On one
+    phone a list scroll ran 89–92% of the app's CPU time on its single
+    2.84 GHz core and a tab switch 92–94% of it on the 2.42 GHz cluster, at
+    the same 1630–1778 MHz mean: a comparison in which the scheduler moved
+    the main thread from one to the other would say the clock held.
+
+    The kinds are trace_processor's (`android_cpu_cluster_mapping`): the
+    cores grouped by the frequencies they can run at, from the
+    `linux.system_info` packet at the head of the recording, and named
+    `little`, `medium` and `big` from the slowest. Per kind: its `cpus`; the
+    app's own time running on it, `app_ms`, and that as a share of all the
+    app ran, `app_pct`; and `busy_pct`, the part of its cores' time anything
+    at all ran on them over the window, other apps included.
+
+    None for a recording without the packet, where every core is of one
+    unknown kind, and for a phone whose cores are all of one kind: there is
+    no split to say on either.
+
+    Both shares are read off `_sched_win`, the window's schedule, and not
+    off the standard library's `android_cpu_cluster_utilization_in_interval`,
+    which comes to the same sums on a phone's trace (#599) but measures the
+    window on the monotonic clock: in a trace without the clock snapshot a
+    phone writes, it read every cluster as idle.
+    """
+    kinds_sql = ", ".join(f"'{k}'" for k in merge_mod.CORE_KINDS)
+    try:
+        tp.exec_script("INCLUDE PERFETTO MODULE android.cpu.cluster_type;")
+        rows = tp.query(f"""
+            WITH kind AS (
+                SELECT cpu, cluster_type AS kind FROM android_cpu_cluster_mapping
+                WHERE cluster_type IN ({kinds_sql})
+            ),
+            ran AS (
+                SELECT k.kind,
+                       SUM(CASE WHEN s.holder = 'app' THEN s.dur ELSE 0 END) AS app_ns,
+                       SUM(CASE WHEN s.holder != 'idle' THEN s.dur ELSE 0 END) AS busy_ns
+                FROM _sched_win s JOIN kind k ON k.cpu = s.cpu
+                GROUP BY k.kind
+            )
+            SELECT k.kind AS kind, COUNT(*) AS cpus,
+                   COALESCE(r.app_ns, 0) AS app_ns, COALESCE(r.busy_ns, 0) AS busy_ns,
+                   (SELECT ts_end - ts_start FROM _window) AS span
+            FROM kind k LEFT JOIN ran r USING (kind)
+            GROUP BY k.kind""")
+    except Exception as e:  # a trace_processor without the module
+        print(f"[!] environment: {e}", file=sys.stderr)
+        return None
+    kinds = {r["kind"]: r for r in rows}
+    if len(kinds) < 2:
+        return None
+    total = sum(r["app_ns"] for r in kinds.values())
+    out = {}
+    for kind in merge_mod.CORE_KINDS:
+        if kind not in kinds:
+            continue
+        r = kinds[kind]
+        capacity = r["cpus"] * (r["span"] or 0)
+        out[kind] = {
+            "cpus": r["cpus"],
+            "app_ms": round(r["app_ns"] / 1e6, 2),
+            "app_pct": round(100.0 * r["app_ns"] / total, 1) if total else None,
+            "busy_pct": round(100.0 * r["busy_ns"] / capacity, 1) if capacity > 0 else None,
+        }
+    return {"kinds": out}
 
 
 def _sampled_before(one, view: str, where: str = "1") -> dict:

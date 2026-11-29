@@ -434,7 +434,8 @@ the startup breakdown already says as `launch_delay` and `bind_application`.
 `android.cpu.cluster_utilization` sums the right time — its total equalled
 the non-idle `sched` time to the nanosecond in 47 of 47 — but puts every core
 in one `unknown` cluster. The mapping comes from the `linux.system_info` data
-source, which Macrobenchmark records and `collect` does not (#1022). The two
+source, which `collect` did not record (#1022); it does now, and reads the
+split itself (`environment.cores`). The two
 modules already read held on the same recordings: the main thread's
 `binder_txn` row equalled `android_binder_txns` in count and time in 41 of
 41, `gc_pressure`'s rows equalled `android_garbage_collection_events` in 21

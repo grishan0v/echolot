@@ -142,6 +142,7 @@ _UNLIKE = {
     "environment": "the phone's speed differed or could not be checked",
     "environment-thermal": "the phone ran hot during one of them",
     "environment-load": "other apps kept the phone busy during one of them",
+    "environment-cores": "the app ran on other kinds of core",
     "sampling": "stack sampling was not on the same way",
     "compose_names": "composable names were recorded on one side only",
     "compile": "the app was compiled differently",

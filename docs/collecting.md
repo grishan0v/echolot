@@ -1043,6 +1043,27 @@ records the rest without complaining, and the detector is silent — which reads
 exactly like "no bad frames". If jank is the question and the report says
 nothing, check the Android version before believing it.
 
+**`linux.system_info`** — one packet the tracing service writes at the head
+of the trace: each core with the frequencies it can run at and, where the
+kernel says, its capacity.
+
+```
+data_sources: { config { name: "linux.system_info" } }
+```
+
+trace_processor groups the cores by those into little, medium and big, and
+the report's `environment.cores` says how much of the app's CPU time went to
+each kind and how busy each was. The clock alone cannot say it: it is
+weighted by where the app's threads ran, and a fast core at a low clock reads
+like a slow core at its own. On one phone a list scroll ran 89–92% of the
+app's CPU time on its single 2.84 GHz core and a tab switch 92–94% of it on
+the 2.42 GHz cluster, at the same 1630–1778 MHz mean. Without the packet
+every core is of one unknown kind and the report has no `cores`. It is
+written before the scenario starts and moves no time, so `compare` does not
+count it as another way of recording: a set recorded before `collect` asked
+for it compares with one recorded after. A tracing service that has no such
+source records the rest.
+
 **The platform state** — `power/cpu_frequency`, `thermal/thermal_temperature`,
 `thermal/cdev_update`, `sched/sched_blocked_reason`, and `linux.sys_stats`
 polling memory once a second:

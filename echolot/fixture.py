@@ -915,6 +915,18 @@ CPU_FREQ = [
     (9, 0, 300_000),
 ]
 
+# The cores as `linux.system_info` describes them at the head of a recording
+# (#1022): (cpus, the frequencies each can run at in kHz, capacity). Three
+# kinds, as on a phone with one fast core: trace_processor groups the cores
+# by their frequencies and names the groups little, medium and big. The main
+# thread's 875 ms in the window are on CPU 0, a little one; the app's
+# threads on CPUs 4 to 7 are its medium share and those on 8 and 9 its big.
+TOPOLOGY = [
+    (range(0, 4), (300_000, 1_000_000, 1_800_000), 250),
+    (range(4, 8), (710_400, 1_500_000, 2_400_000), 780),
+    (range(8, 10), (844_800, 1_900_000, 2_840_000), 1024),
+]
+
 # (at_ms, zone, milli_celsius). The last one is outside the window [100, 1105]
 # and must not reach the report: a device that got hot after the scenario says
 # nothing about the scenario.
@@ -2334,7 +2346,7 @@ STATE_EVENTS = ("power/cpu_frequency", "sched/sched_blocked_reason",
 
 def config(builder, *, categories=RECORDED_CATEGORIES, environment: bool = True,
            frames: bool = True, names: bool = False, sampling: bool = False,
-           package: str = APP_NAME) -> None:
+           package: str = APP_NAME, topology: bool = True) -> None:
     """The config a recording like this one ran with, as one packet.
 
     One, because trace_processor keeps the last it meets: a second packet
@@ -2353,6 +2365,8 @@ def config(builder, *, categories=RECORDED_CATEGORIES, environment: bool = True,
     stats.process_stats_config.scan_all_processes_on_start = True
     if frames:
         asked.data_sources.add().config.name = "android.surfaceflinger.frametimeline"
+    if topology:
+        asked.data_sources.add().config.name = "linux.system_info"
     if names:
         source = asked.data_sources.add().config
         source.name = "track_event"
@@ -2374,7 +2388,7 @@ def build(frames: bool = True, environment: bool = True,
           activities: tuple[str, ...] = (), boot: bool = False,
           drawing: bool = False, realtime_ns: int | None = None,
           unfinished: bool = False, surface: str | None = None,
-          cut: bool = False) -> bytes:
+          cut: bool = False, topology: bool = True) -> bytes:
     """The fixture trace. `frames=False` leaves out the frame timeline.
 
     Android 11 and below, and any trace recorded without the
@@ -2456,6 +2470,11 @@ def build(frames: bool = True, environment: bool = True,
     macrobenchmark's round carried them (#466): the platform's launch is
     still the app's, by its package, and `com.example.app*` matches the
     benchmark's process alone.
+
+    `topology=False` leaves out the `linux.system_info` packet and the source
+    in the config, as every trace `collect` recorded before it asked for them
+    (#1022): trace_processor then knows no kind of core, and the report has
+    no `environment.cores`.
     """
     sched, threads, other_threads = list(SCHED), dict(THREADS), dict(OTHER_THREADS)
     if crowded:
@@ -2465,7 +2484,10 @@ def build(frames: bool = True, environment: bool = True,
         sched, sf_threads, ss_threads = _drawing(sched)
     builder = TraceProtoBuilder()
     config(builder, categories=RECORDED_CATEGORIES if categories is None else categories,
-           environment=environment, frames=frames, names=names, sampling=bool(sampling))
+           environment=environment, frames=frames, names=names, sampling=bool(sampling),
+           topology=topology)
+    if topology:
+        cpu_info(builder, TOPOLOGY)
     if realtime_ns is not None:
         snapshot = builder.add_packet().clock_snapshot
         snapshot.clocks.add(clock_id=6, timestamp=0)  # BOOTTIME, the trace's clock
@@ -2640,6 +2662,19 @@ def build(frames: bool = True, environment: bool = True,
 #
 # The trace's packets are written the same way whatever the scene: the demo
 # (demo.py) builds an app of its own with these.
+
+def cpu_info(builder, topology) -> None:
+    """The `linux.system_info` packet: each core with the frequencies it can
+    run at and its capacity, (cpus, kHz, capacity) per group of cores."""
+    packet = builder.add_packet()
+    packet.timestamp = BASE_NS
+    for cpus, khz, capacity in topology:
+        for _ in cpus:
+            core = packet.cpu_info.cpus.add()
+            core.processor = "AArch64 Processor rev 0 (aarch64)"
+            core.frequencies.extend(khz)
+            core.capacity = capacity
+
 
 def process_tree(builder, processes) -> None:
     """ProcessTree, the only source of process and thread names: (pid, name, {tid: name})."""

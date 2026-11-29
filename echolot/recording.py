@@ -157,7 +157,8 @@ def _listed(items: list[str]) -> str:
 def _sets(key: str, label: str) -> Callable[[dict[str, Any], dict[str, Any]], str]:
     """What a list-valued condition has on one side only, named."""
     def differs(rb: dict[str, Any], ra: dict[str, Any]) -> str:
-        b, a = set(rb.get(key) or ()), set(ra.get(key) or ())
+        b, a = (set(_counted(key, rb.get(key)) or ()),
+                set(_counted(key, ra.get(key)) or ()))
         bits = []
         if b - a:
             bits.append(f"only before {_listed(sorted(b - a))}")
@@ -237,6 +238,28 @@ FEEDS: dict[tuple[str, str], str] = {
     ("atrace_categories", "dalvik"): "atrace:dalvik",
     ("atrace_categories", "binder_driver"): "atrace:binder_driver",
 }
+
+# What a recording may hold or not with nothing a detector reads, and no
+# duration, moving for it, so that `compare` does not count it as a way of
+# recording (#1022). `linux.system_info` is one packet the tracing service
+# writes at the head of the trace, before the scenario starts: the cores and
+# the frequencies each can run at. A set recorded before `collect` asked for
+# it and one recorded after are recorded alike, and a comparison of the two
+# saying otherwise would send a reader to record a side again for nothing.
+# What it adds is said where it is read: `environment.cores`, which a side
+# without it does not have.
+SILENT: dict[str, frozenset[str]] = {
+    "data_sources": frozenset({"linux.system_info"}),
+}
+
+
+def _counted(key: str, value: Any) -> Any:
+    """A condition's value as `compare` weighs it: a list without what
+    `SILENT` holds for its key, anything else as it is."""
+    silent = SILENT.get(key)
+    if silent and isinstance(value, list):
+        return [v for v in value if v not in silent]
+    return value
 
 
 # --- what collect keeps beside a trace ----------------------------------------
@@ -526,7 +549,7 @@ def moved(before: dict[str, Any], after: dict[str, Any],
     differ: list[str] = []
     affected: set[str] = set()
     for c in CONDITIONS:
-        vb, va = rb.get(c.key), ra.get(c.key)
+        vb, va = _counted(c.key, rb.get(c.key)), _counted(c.key, ra.get(c.key))
         if vb is None or va is None or _frozen(vb) == _frozen(va):
             continue
         differ.append(c.differs(rb, ra) if c.differs is not None
@@ -543,8 +566,10 @@ def moved(before: dict[str, Any], after: dict[str, Any],
         out.append({"id": "recording", "text": text})
 
     for side, block in (("before", rb), ("after", ra)):
-        split = [_split(c, (block.get("mixed") or {})[c.key]) for c in CONDITIONS
-                 if not c.per_repeat and c.key in (block.get("mixed") or {})]
+        mixed = block.get("mixed") or {}
+        split = [_split(c, entries) for c in CONDITIONS
+                 if not c.per_repeat and c.key in mixed
+                 and len(entries := _weighed(c.key, mixed[c.key])) > 1]
         if split:
             out.append({
                 "id": "recording-mixed",
@@ -598,6 +623,20 @@ _UNREAD = {
     "animation_scales": "the device's animation scales",
     "always_finish_activities": f"whether {DONT_KEEP} was on",
 }
+
+
+def _weighed(key: str, entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A side's split as `compare` weighs it: each value without what `SILENT`
+    holds, and the values that are then one joined, their repeats added up.
+    A set half recorded before `linux.system_info` and half after is one
+    way of recording."""
+    out: dict[Any, dict[str, Any]] = {}
+    for entry in entries:
+        value = _counted(key, entry["value"])
+        k, _, n = str(entry["runs"]).partition("/")
+        seen = out.setdefault(_frozen(value), {"value": value, "k": 0, "n": n})
+        seen["k"] += int(k) if k.isdigit() else 0
+    return [{"value": e["value"], "runs": f"{e['k']}/{e['n']}"} for e in out.values()]
 
 
 def _split(c: Condition, entries: list[dict[str, Any]]) -> str:

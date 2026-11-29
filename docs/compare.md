@@ -533,6 +533,7 @@ top, the way the Marker Report already states an anchor that never matched.
 | `environment-thermal` | the kernel throttled the device during one round and not the other. Only when both sides recorded thermal state |
 | `environment-thermal-one-side` | the kernel throttled the device during one round, and the other has no thermal record at all. The sentence says how many repeats throttled and that it cannot be ruled out on the other side, never that the other side ran cool |
 | `environment-load` | other processes took 40% or more of the CPUs' time in one round's window, 15 points or more above the other round. That round ran on a busy device. The processes that draw the app and record it — SurfaceFlinger, the composer HAL, system_server, SystemUI, the home screen — are not counted: a launch keeps them busy on a quiet phone. Both reports have to carry the share (`window.crowding.outside`), counted the same way: a report from before they were left out gets no warning against one after |
+| `environment-cores` | 20 points or more of the app's CPU time ran on another kind of core — little, medium or big — on the two sides, counted as half the sum of each kind's change. The clock is weighted by where the threads ran, and a fast core at a low clock reads like a slow one at its own, so the clock can hold while the work moved. The scheduler moves threads with the device's load and heat and with what the app asks of it. Only when both sides say which cores were which (`environment.cores`) |
 | `sampling` | a callstack sampler ran during one round and not the other, or at another rate, or in only some repeats of one — see below |
 | `compose_names` | one round was recorded with composable names and the other not, or only some of its repeats were. The names come with the app's Perfetto SDK loaded at its start, which cost a cold start 67 ms on the device it was measured on |
 | `compile` | the app was compiled differently in the two rounds, or in the repeats of one, or — where the traces could not say how — the JIT compiled several times more methods on one side — see below |
@@ -668,6 +669,14 @@ echolot's gave 44 rows that held and 185 that were gone, the main thread's
 `io_wait` among them, with nothing to say which of them moved because the
 recording changed. The warning names what each side had alone and the
 detectors that read it.
+
+One source does not count: `linux.system_info`, the packet that says which
+cores are which (see [collecting](collecting.md)). The tracing service
+writes it at the head of the trace, before the scenario starts, and it moves
+no time, so a set recorded before `collect` asked for it and one recorded
+after are recorded alike here, in a side's own repeats too. What it adds is
+`environment.cores`, and a side without it has none to set against the
+other's.
 
 The stop is there because of a pair that differed in nothing else anyone
 could see. The same APK on an SM-A515F, recorded on two days with the same

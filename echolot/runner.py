@@ -46,6 +46,17 @@ DEFAULT_CATEGORIES = [
 # anything older the data source does not exist, perfetto records the rest
 # without complaining, and the detector stays silent.
 #
+# `linux.system_info` writes one packet at the head of the recording: each
+# core with the frequencies it can run at and, where the kernel says, its
+# capacity. trace_processor groups the cores into clusters by those and
+# calls them little, medium and big (`android_cpu_cluster_mapping`), and
+# that is how `environment.cores` says which cores the app's threads ran on
+# (#1022). A recording without it reads every core as one unknown kind:
+# a list scroll that ran 89–92% of the app's CPU time on a phone's single
+# 2.84 GHz core and a tab switch that ran 92–94% of it on the 2.42 GHz
+# cluster came out at the same 1630–1778 MHz mean clock. A device whose
+# tracing service has no such source records the rest, as above.
+#
 # Comments do not go in the template. Text format spells them `#`, and a
 # config that fails to parse on the device turns every capture into a puzzle
 # for the sake of a sentence that reads better here.
@@ -75,6 +86,11 @@ data_sources: {{
 data_sources: {{
   config {{
     name: "android.surfaceflinger.frametimeline"
+  }}
+}}
+data_sources: {{
+  config {{
+    name: "linux.system_info"
   }}
 }}{sys_stats}{perf}
 duration_ms: {duration_ms}
