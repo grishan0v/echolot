@@ -352,9 +352,8 @@ held in 6 of 6, 50 ms in 3; the controls held in 3 of 15, moves of 27 to 41
 ms between sets recorded at different times — real, and not the app's, which is
 what the rows' floor is for and why the startup's reasons are read under it.
 
-**Against zero, not the floor.** A row holds when its range clears zero,
-as the window and the startup do; the window and the startup keep that
-whatever the rows ask. They are one number tested once, where a row is one
+**Against zero, not the floor.** The window and the startup hold when their
+range clears zero, and keep that whatever the rows ask. They are one number tested once, where a row is one
 of two hundred tested at once, and a floor of a tenth of a 4.9 s window is
 490 ms: against it the 400 ms sleep above held in no pair instead of all
 six. The startup's reasons are a dozen judged at once, and follow the rows'
@@ -1143,7 +1142,7 @@ from 8.6 s to 4.3 s.
   Holds beside the window denies. Four to six launches a side, one launch as
   slow as the other side's is enough to keep the range across zero; from
   seven a side it no longer is. A move that holds is not called a change by
-  that alone: the two days above were apart by a move that holds, which is
+  that alone: the two days below were apart by a move that holds, which is
   what the fifth is for. Without a range — fewer than four launches a side,
   or a report that keeps no per-run windows — the three conditions above
   decide alone.
