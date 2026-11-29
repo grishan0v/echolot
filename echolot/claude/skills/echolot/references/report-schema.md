@@ -104,10 +104,10 @@ What the keys below the example mean is on this page for `traces` and `runs`,
 `budget_ms`, `verdict`, `attention` and `plain`, `identity`, `config`,
 `scenario` and `params_source`. The rest is a topic of its own:
 `window.main_thread`, `in_rows_pct`, `window.idle`, `crowding`, `frames`,
-`drawn` and `startup` are `echolot guide report-window`; the anchors, `opened_inside`,
-`defined_by`, `process_alternatives`, `drift`, `summary`, `recording`,
-`toolchain`, a detector's `error` and `checked` are `echolot guide
-report-checks`; `environment` is `echolot guide report-environment`;
+`drawn` and `startup` are `echolot guide report-window`; the anchors,
+`opened_inside`, `lost_ends`, `defined_by`, `process_alternatives`, `drift`,
+`summary`, `recording`, `toolchain`, a detector's `error` and `checked` are
+`echolot guide report-checks`; `environment` is `echolot guide report-environment`;
 `markers` is `echolot guide report-markers`; the columns of `rows`, with
 `spread`, `code`, `places` and `at`, are `echolot guide report-columns`, and
 `window.main_thread_name` is `echolot guide report-window`.
@@ -136,7 +136,10 @@ without them only while the traces with a window are more than half of it, and
 launches ended, `window.alias` the activity a launcher alias stands for,
 `window.handover` the splash's hand-over the window ran on through (`from`,
 `to`, `first_frame_ms`, `after_ms`, `launches`, `runs`; see `echolot guide
-report-checks`), and `window.boot_receivers` the app's `BOOT_COMPLETED`
+report-checks`), `window.after` what the app drew after a launch window
+closed on its first frame (`frames`, `ms`, `ms_min`, `ms_max`, `main_cpu_ms`,
+`until`, `material`, `content`, `runs`; see `echolot guide report-checks`),
+and `window.boot_receivers` the app's `BOOT_COMPLETED`
 receivers the main thread ran inside the window, with their time and `runs`:
 on Android 15 every start after a force-stop runs them and a user's start does
 not, so their time is the reset's, not something to place in the start's code. Every number in it is then a median across them, and a few keys say

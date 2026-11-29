@@ -213,7 +213,8 @@ def test_the_skeleton_names_its_sources(tmp_path):
     check("the package of the preferred variant", "package: com.example.app.beta" in text, text)
     check("the process as a glob", 'process: "com.example.app.beta*"' in text, text)
     check("the evidence names the script and the variant", "app/build.gradle, variant betaBenchmark" in text, text)
-    check("the scenario after the test", "name: startupToHome" in text, text)
+    # Named after what its filter runs: the class, both of whose tests run (#1045).
+    check("the scenario after the class its filter runs", "name: StartupBenchmark" in text, text)
     check("the end anchor from the metric", 'end: {name: "home_shown"' in text, text)
     check("the gradle task and the class", ':benchmark:connectedBetaBenchmarkAndroidTest' in text
           and "class=com.example.benchmark.StartupBenchmark" in text, text)

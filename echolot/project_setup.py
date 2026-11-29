@@ -45,6 +45,7 @@ not.
 from __future__ import annotations
 
 import contextlib
+import copy
 import dataclasses
 import re
 import sys
@@ -142,7 +143,7 @@ def draft(facts: scan_mod.Facts | None) -> dict[str, Any]:
         return {"can": False, "says": _said(facts, "app"),
                 "plain": "The config `echolot scan` drafts for this project does not read as one, so the page "
                          "does not write it."}
-    project, scenario = raw["project"], raw["scenario"]
+    project, scenario = raw["project"], first_scenario(raw)[1]
     if project.get("_source") != "derived":
         return {"can": False, "says": _said(facts, "app") + [("echolot scan", str(project.get("_evidence") or ""))],
                 "plain": "echolot found the app and could not read its name from the build files, the name it "
@@ -192,7 +193,11 @@ def _reads(text: str) -> dict[str, Any] | None:
         raw = yaml.safe_load(text)
     except yaml.YAMLError:
         return None
-    if not isinstance(raw, dict) or not all(isinstance(raw.get(key), dict) for key in ("project", "scenario", "runner")):
+    if not isinstance(raw, dict) or not all(isinstance(raw.get(key), dict) for key in ("project", "runner")):
+        return None
+    many = raw.get("scenarios")
+    if not isinstance(raw.get("scenario"), dict) and not (
+            isinstance(many, dict) and many and all(isinstance(s, dict) for s in many.values())):
         return None
     cfg = Config(raw)
     try:
@@ -227,24 +232,40 @@ def limit_ms(text: str) -> int | None:
     return int(round(seconds * 1000))
 
 
+def first_scenario(raw: dict[str, Any]) -> tuple[list[str], dict[str, Any]]:
+    """The scenario a draft is run for first, and the keys that lead to it:
+    `scenario`, or the first of `scenarios`, the one `collect` and `analyze`
+    take when none is named. A draft of several, one for each test of a
+    benchmark that starts the app in different ways, was no config to the
+    page, and its press was not offered (#1045)."""
+    if isinstance(raw.get("scenario"), dict):
+        return ["scenario"], raw["scenario"]
+    name, body = next(iter(raw["scenarios"].items()))
+    return ["scenarios", str(name)], body
+
+
 def config_text(drafted: dict[str, Any], limit_ms: int | None = None) -> str:
-    """The file a press writes: the draft, and under the scenario's window the
-    time limit, as a line that says what it is. With no limit the line is
-    there as a comment, for whoever sets one later."""
-    line = limit_line(limit_ms)
+    """The file a press writes: the draft, and under the first scenario's
+    window the time limit, as a line that says what it is. With no limit the
+    line is there as a comment, for whoever sets one later."""
+    keys, _ = first_scenario(drafted["raw"])
+    pad = "  " * (len(keys) - 1)
+    line = pad + limit_line(limit_ms)
     out, inside = [], False
     for text in drafted["text"].splitlines():
         out.append(text)
-        if text.startswith("scenario:"):
+        if text.startswith(keys[0] + ":"):
             inside = True
-        elif inside and text.startswith("  window:"):
+        elif inside and text.startswith(pad + "  window:"):
             out.append(line)
             inside = False
     written = HEADER + "\n".join(out) + "\n"
     # The file is the draft and that line, and nothing else: read back, it
     # says what the draft said.
     raw = yaml.safe_load(written)
-    wanted = {**drafted["raw"], "scenario": {**drafted["raw"]["scenario"], **({"budget_ms": limit_ms} if limit_ms else {})}}
+    wanted = copy.deepcopy(drafted["raw"])
+    if limit_ms:
+        first_scenario(wanted)[1]["budget_ms"] = limit_ms
     if raw != wanted:
         raise ValueError("the config to write does not read back as the draft")
     return written
@@ -409,7 +430,7 @@ def by_hand(st: dict[str, Any], facts: scan_mod.Facts | None, step: dict[str, An
     if not drafted["can"]:
         return {"state": "cannot", "plain": drafted["plain"], "says": drafted["says"], "exists": True}
     # Only the sections the file does not have yet: a key written twice is no YAML.
-    wanted = [key for key in ("project", "scenario", "runner") if cfg.get(key) is None]
+    wanted = [key for key in ("project", "scenario", "scenarios", "runner") if cfg.get(key) is None]
     blocks, keep = [], False
     for text in config_text(drafted).split(HEADER, 1)[1].splitlines():
         if text and not text.startswith((" ", "#")):
@@ -419,7 +440,7 @@ def by_hand(st: dict[str, Any], facts: scan_mod.Facts | None, step: dict[str, An
         if keep and text:
             blocks.append(text)
     return {"state": "by-hand", "lines": "\n".join(blocks) + "\n", "other": _other(st, step),
-            "sections": [key for key in wanted if key != "scenario"]}
+            "sections": [key for key in wanted if key not in ("scenario", "scenarios")]}
 
 
 def first_check(project: Path, st: dict[str, Any], lines: list[dict[str, Any]]) -> str | None:

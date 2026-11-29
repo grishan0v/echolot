@@ -25,9 +25,15 @@
 -- @column: thread — `main thread` or `background`
 -- @column: detail — `main thread` or `background` again, then where the
 --       calls went: the processes that answered them, up to three, each with
---       its share of the row's time and the AIDL method it was asked for,
---       where the recording names one. The thread alone when the trace does
---       not say who answered
+--       its share of the row's time and, where the recording names them, the
+--       AIDL methods it was asked for, its two longest in parentheses with
+--       their shares: `system_server 88% (IWindowSession.relayout 9%,
+--       IActivityManager.attachApplication 8%, 50 more)`. One method alone
+--       follows its process: `system_server IPackageManager.getPackageInfo
+--       89%`. Then what the threads that answered
+--       did over the calls, by share of the row's time: `answered: running
+--       46%, waiting on its own lock 42%, in another call 8%`. The thread
+--       alone when the trace does not say who answered
 -- @column: phase — on the main thread's row, where its calls were made,
 --       by share of the row's time: `before the app's code` (the platform's
 --       own start), `Application`, `activity`, `frames`, `other`. Empty on a
@@ -59,6 +65,15 @@
 -- that slice only when the recording asked for the `aidl` atrace category,
 -- which `collect` does not by default: on such a trace a row names the
 -- processes, and no method.
+--
+-- With the category, the process comes first and its methods inside it.
+-- Counted by process and method together, a Kiwix cold start's main thread
+-- read "to servicemanager 18%, system_server IWindowSession.relayout 9%,
+-- system_server IActivityManager.attachApplication 8%, 52 more": the 88%
+-- system_server answered was spread over its methods, a few percent each,
+-- and the process asked for one method came first. So the shares are the processes', as without
+-- the category, and a process's two longest methods follow it in
+-- parentheses, with their own shares of the row's time.
 --
 -- The module only adds to the evidence. Which transactions count, and the
 -- numbers, come from the slices as they always did: a call nobody answered
@@ -119,6 +134,52 @@
 -- has no `ActivityThreadMain` in it, and a scroll's calls are frames and
 -- other.
 
+-- ## What the answering thread did
+--
+-- Who answered a call does not say what it did with the time, and that
+-- changes what the row means. "to system_server 89%" reads as an expensive
+-- call; system_server asleep on a lock of its own for most of it says the
+-- call landed while it was busy with something else, and the app's fix is
+-- another one, or none. Measured on 47 recordings of one phone (#599), as
+-- shares of the main thread's binder time: on list scrolls system_server
+-- slept on its own lock for 15-65% of it, on tab switches 5-46%, on cold
+-- starts 0-25%.
+--
+-- So each reply is split by the answering thread's states over it, and by
+-- the innermost slice that thread had open, the way
+-- `android.binder_breakdown` splits it and with its reasons, in its order:
+--
+--   reclaiming memory        `mm_vmscan_direct_reclaim`, the kernel
+--                            reclaiming memory for it
+--   waiting for a GC         `GC: Wait For …`
+--   waiting on its own lock  asleep in a monitor's `monitor contention …`
+--                            or `Lock contention …`, or in `Contending for
+--                            pthread mutex`: a lock of its process, held by
+--                            another of its threads
+--   in another call          asleep in a `binder transaction` of its own: it
+--                            asked a third process, and waited
+--   on the disk              blocked with the kernel's `io_wait`
+--   running, waiting for a CPU, in the kernel, asleep  the state itself
+--
+-- The module's three locks are one here: which kind it was is the other
+-- process's business, and the app's reading of it is the same. Shares of the
+-- row's time, as the callees' are, so they add up to less than all of it:
+-- what is left is the calling side, the call on its way there and the caller
+-- waking to the answer. The calling thread's own states over it are
+-- `runnable_starvation`'s and the main thread's, and are not said again
+-- here. A reply the trace has no state of the thread for is `unknown`, and a
+-- row with nothing else says nothing of it.
+--
+-- Not the module itself. `android.binder_breakdown` splits every
+-- transaction of every process in the trace when it is included, and its
+-- own macro reads `android_binder_txns` whole, so it cannot be narrowed:
+-- including it and reading its table took 0.86-1.72 s a trace there, and
+-- 6.4-9.0 s on a 30 s scroll of Kiwix. Only the transactions this detector
+-- counts are split here, the app's own: a median 3-11 ms more a trace on
+-- cold starts, a search and that scroll of Kiwix and on cold starts of
+-- Organic Maps, and on all 40 of those the shares are the module's to the
+-- percent (#1023).
+
 -- The transactions this detector counts, each with who answered it and, on
 -- the main thread, where in the launch it was made, written down once: the
 -- rows and the time they stand for (`@intervals`) are both read from here
@@ -168,12 +229,14 @@ made AS (
     GROUP BY parent_id
 )
 SELECT
+    t.slice_id,
     t.ts,
     t.dur,
     t.tid,
     t.thread_name,
     t.is_main_thread,
-    b.callee,
+    b.server,
+    b.method,
     -- Where in the launch, as a number in launch order: the order `phase`
     -- says them in.
     CASE WHEN t.is_main_thread = 0 THEN NULL
@@ -191,19 +254,148 @@ LEFT JOIN made m   ON m.bind_id = a.id
 LEFT JOIN (
     -- One line per transaction, whatever the module holds: a duplicate
     -- here would be counted twice in the rows.
-    SELECT binder_txn_id,
-           MIN(
+    SELECT binder_txn_id, server, method
+    FROM (
+        SELECT binder_txn_id,
                -- The process without its directory: `/system/bin/surfaceflinger`
                -- is surfaceflinger. A process with no name, by its pid.
                COALESCE(substr(server_process,
                                length(rtrim(server_process,
                                             replace(server_process, '/', ''))) + 1),
-                        'pid ' || server_pid)
-               || COALESCE(' ' || interface || '.' || method_name, '')
-           )                                                       AS callee
-    FROM android_binder_txns
-    GROUP BY binder_txn_id
+                        'pid ' || server_pid)                      AS server,
+               interface || '.' || method_name                     AS method,
+               ROW_NUMBER() OVER (PARTITION BY binder_txn_id
+                                  ORDER BY server_process, server_pid,
+                                           interface, method_name) AS k
+        FROM android_binder_txns
+    )
+    WHERE k = 1
 ) b ON b.binder_txn_id = t.slice_id;
+
+-- The answer to each of those transactions: the reply, on the thread that
+-- answered it, with the row it is counted in. One per transaction, whatever
+-- the module holds.
+CREATE OR REPLACE PERFETTO TABLE _det_binder_txn_reply AS
+SELECT txn, reply, utid, ts, dur, thread_name, is_main_thread
+FROM (
+    SELECT b.binder_txn_id                                         AS txn,
+           b.binder_reply_id                                       AS reply,
+           b.server_utid                                           AS utid,
+           b.server_ts                                             AS ts,
+           b.server_dur                                            AS dur,
+           t.thread_name,
+           t.is_main_thread,
+           ROW_NUMBER() OVER (PARTITION BY b.binder_txn_id
+                              ORDER BY b.binder_reply_id)          AS k
+    FROM android_binder_txns b
+    JOIN _det_binder_txn t ON t.slice_id = b.binder_txn_id
+    WHERE b.binder_reply_id IS NOT NULL AND b.server_dur > 0
+)
+WHERE k = 1;
+
+-- The slices the answering thread opened inside each reply, cut at its end.
+CREATE OR REPLACE PERFETTO TABLE _det_binder_txn_inner AS
+SELECT r.txn,
+       d.ts,
+       MIN(CASE WHEN d.dur < 0 THEN r.ts + r.dur ELSE d.ts + d.dur END,
+           r.ts + r.dur)                                           AS end_ts,
+       d.depth,
+       d.name
+FROM _det_binder_txn_reply r, descendant_slice(r.reply) d
+WHERE d.dur != 0 AND d.ts < r.ts + r.dur;
+
+-- Each reply cut where any of those begins or ends, and the innermost one
+-- open over each piece: NULL where the reply itself is.
+CREATE OR REPLACE PERFETTO TABLE _det_binder_txn_leaf AS
+WITH cuts AS (
+    SELECT txn, ts FROM _det_binder_txn_reply
+    UNION SELECT txn, ts + dur FROM _det_binder_txn_reply
+    UNION SELECT txn, ts FROM _det_binder_txn_inner
+    UNION SELECT txn, end_ts FROM _det_binder_txn_inner
+),
+pieces AS (
+    SELECT txn, ts, LEAD(ts) OVER (PARTITION BY txn ORDER BY ts) - ts AS dur
+    FROM cuts
+)
+SELECT p.txn,
+       p.ts,
+       p.dur,
+       (SELECT i.name FROM _det_binder_txn_inner i
+        WHERE i.txn = p.txn AND i.ts <= p.ts AND i.end_ts > p.ts
+        ORDER BY i.depth DESC LIMIT 1)                             AS name
+FROM pieces p
+WHERE p.dur > 0;
+
+-- The answering thread's states over each reply. Only the ones that closed,
+-- as the module reads them: on a cold start of Kiwix a binder thread of
+-- system_server had an `R` from the trace's first moment that never closed,
+-- under every state it really had, and SPAN_JOIN, fed the overlap, read
+-- that `R` in their place. The replies are the outer loop, and CROSS JOIN
+-- says so: given `dur > 0` to filter on, the planner began from every state
+-- of the trace instead, 1.9 s on a cold start of Organic Maps against 9 ms.
+CREATE OR REPLACE PERFETTO TABLE _det_binder_txn_state AS
+SELECT r.txn,
+       t.ts,
+       t.dur,
+       t.state,
+       t.io_wait,
+       r.thread_name,
+       r.is_main_thread
+FROM _det_binder_txn_reply r
+CROSS JOIN thread_state t
+WHERE t.utid = r.utid AND t.dur > 0
+  AND t.ts < r.ts + r.dur AND t.ts + t.dur > r.ts;
+
+-- The two together, partitioned by transaction: neither overlaps itself
+-- inside one. A thread answering two of the app's calls at once, one nested
+-- in the other, has each reply read on its own.
+DROP TABLE IF EXISTS _det_binder_txn_answer;
+CREATE VIRTUAL TABLE _det_binder_txn_answer
+USING SPAN_JOIN(_det_binder_txn_state PARTITIONED txn,
+                _det_binder_txn_leaf PARTITIONED txn);
+
+-- What the threads that answered a row's calls did over them: each stretch
+-- of their states, by the innermost slice the thread had open, under the
+-- reason `android.binder_breakdown` gives it, in the order it tries them;
+-- and, as reason 10, the time inside the replies the trace has no state of
+-- the thread for.
+CREATE OR REPLACE PERFETTO TABLE _det_binder_txn_why AS
+WITH why AS (
+    SELECT thread_name,
+           is_main_thread,
+           CASE
+               WHEN name = 'mm_vmscan_direct_reclaim'              THEN 6
+               WHEN name GLOB 'GC: Wait For*'                      THEN 5
+               WHEN state = 'S'
+                    AND (name GLOB 'monitor contention*'
+                         OR name GLOB 'Lock contention*'
+                         OR name = 'Contending for pthread mutex')   THEN 3
+               WHEN state = 'S'
+                    AND name IN ('binder transaction', 'binder reply') THEN 4
+               WHEN state != 'S' AND io_wait = 1                   THEN 7
+               WHEN state = 'Running'                              THEN 1
+               WHEN state IN ('R', 'R+')                           THEN 2
+               WHEN state = 'S'                                    THEN 9
+               ELSE 8
+           END                                                     AS reason,
+           SUM(dur)                                                AS ns
+    FROM _det_binder_txn_answer
+    GROUP BY thread_name, is_main_thread, reason
+)
+SELECT thread_name, is_main_thread, reason, ns
+FROM why
+UNION ALL
+SELECT r.thread_name,
+       r.is_main_thread,
+       10                                                          AS reason,
+       r.ns - COALESCE(k.ns, 0)                                    AS ns
+FROM (SELECT thread_name, is_main_thread, SUM(dur) AS ns
+      FROM _det_binder_txn_reply
+      GROUP BY thread_name, is_main_thread) r
+LEFT JOIN (SELECT thread_name, is_main_thread, SUM(ns) AS ns
+           FROM why
+           GROUP BY thread_name, is_main_thread) k
+       ON k.thread_name IS r.thread_name AND k.is_main_thread = r.is_main_thread;
 
 WITH grouped AS (
     SELECT thread_name,
@@ -217,32 +409,74 @@ WITH grouped AS (
     FROM _det_binder_txn
     GROUP BY thread_name, is_main_thread
 ),
--- Who answered a row's calls, by the time the thread waited on each.
-callees AS (
+-- Who answered a row's calls, by the time the thread waited on each: the
+-- processes, and inside each the methods the recording names.
+servers AS (
     SELECT thread_name,
            is_main_thread,
-           callee,
+           server,
            SUM(dur)                                                AS ns,
+           TOTAL(CASE WHEN method IS NULL THEN dur END)            AS unnamed_ns,
            ROW_NUMBER() OVER (PARTITION BY thread_name, is_main_thread
-                              ORDER BY SUM(dur) DESC, callee)      AS k
+                              ORDER BY SUM(dur) DESC, server)      AS k
     FROM _det_binder_txn
-    WHERE callee IS NOT NULL
-    GROUP BY thread_name, is_main_thread, callee
+    WHERE server IS NOT NULL
+    GROUP BY thread_name, is_main_thread, server
 ),
 -- Shares rather than milliseconds: merged, `detail` comes from the worst
 -- repeat and `total_ms` is the median, and milliseconds of one beside the
--- other read as a sum that does not add up.
-shares AS (
-    SELECT c.thread_name,
-           c.is_main_thread,
-           c.k,
-           c.callee || ' ' || CASE
-               WHEN ROUND(c.ns * 100.0 / g.total_ns) < 1 THEN '<1'
-               ELSE CAST(ROUND(c.ns * 100.0 / g.total_ns) AS INT)
+-- other read as a sum that does not add up. A method's share is of the
+-- row's time too, as its process's is.
+methods AS (
+    SELECT m.thread_name,
+           m.is_main_thread,
+           m.server,
+           m.j,
+           m.n,
+           m.method || ' ' || CASE
+               WHEN ROUND(m.ns * 100.0 / g.total_ns) < 1 THEN '<1'
+               ELSE CAST(ROUND(m.ns * 100.0 / g.total_ns) AS INT)
            END || '%'                                              AS said
-    FROM callees c
-    JOIN grouped g ON g.thread_name IS c.thread_name
-                  AND g.is_main_thread = c.is_main_thread
+    FROM (SELECT thread_name,
+                 is_main_thread,
+                 server,
+                 method,
+                 SUM(dur)                                          AS ns,
+                 ROW_NUMBER() OVER (PARTITION BY thread_name, is_main_thread, server
+                                    ORDER BY SUM(dur) DESC, method) AS j,
+                 COUNT(*) OVER (PARTITION BY thread_name, is_main_thread, server) AS n
+          FROM _det_binder_txn
+          WHERE server IS NOT NULL AND method IS NOT NULL
+          GROUP BY thread_name, is_main_thread, server, method) m
+    JOIN grouped g ON g.thread_name IS m.thread_name
+                  AND g.is_main_thread = m.is_main_thread
+),
+-- A process with its share, then its two longest methods and how many
+-- more. A process asked for one method alone says the two as one.
+shares AS (
+    SELECT s.thread_name,
+           s.is_main_thread,
+           s.k,
+           CASE WHEN s.unnamed_ns = 0 AND m1.n = 1 THEN s.server || ' ' || m1.said
+                ELSE s.server || ' ' || CASE
+                         WHEN ROUND(s.ns * 100.0 / g.total_ns) < 1 THEN '<1'
+                         ELSE CAST(ROUND(s.ns * 100.0 / g.total_ns) AS INT)
+                     END || '%'
+                     || COALESCE(' (' || m1.said
+                                 || COALESCE(', ' || m2.said, '')
+                                 || CASE WHEN m1.n > 2 THEN ', ' || (m1.n - 2) || ' more'
+                                         ELSE '' END
+                                 || ')', '')
+           END                                                     AS said
+    FROM servers s
+    JOIN grouped g ON g.thread_name IS s.thread_name
+                  AND g.is_main_thread = s.is_main_thread
+    LEFT JOIN methods m1 ON m1.thread_name IS s.thread_name
+                        AND m1.is_main_thread = s.is_main_thread
+                        AND m1.server = s.server AND m1.j = 1
+    LEFT JOIN methods m2 ON m2.thread_name IS s.thread_name
+                        AND m2.is_main_thread = s.is_main_thread
+                        AND m2.server = s.server AND m2.j = 2
 ),
 named AS (
     SELECT thread_name,
@@ -285,6 +519,50 @@ placed AS (
                   3)                                               AS phase
     FROM phases
     GROUP BY thread_name
+),
+-- Shares of the row's time, as the callees' are. What they leave is the
+-- calling side: the call on its way, and the caller waking to the answer.
+reasons AS (
+    SELECT u.thread_name,
+           u.is_main_thread,
+           u.reason,
+           CASE u.reason WHEN 1 THEN 'running'
+                         WHEN 2 THEN 'waiting for a CPU'
+                         WHEN 3 THEN 'waiting on its own lock'
+                         WHEN 4 THEN 'in another call'
+                         WHEN 5 THEN 'waiting for a GC'
+                         WHEN 6 THEN 'reclaiming memory'
+                         WHEN 7 THEN 'on the disk'
+                         WHEN 8 THEN 'in the kernel'
+                         WHEN 9 THEN 'asleep'
+                         ELSE 'unknown'
+           END || ' ' || CAST(ROUND(u.ns * 100.0 / g.total_ns) AS INT) || '%'
+                                                                   AS said
+    FROM _det_binder_txn_why u
+    JOIN grouped g ON g.thread_name IS u.thread_name
+                  AND g.is_main_thread = u.is_main_thread
+    WHERE ROUND(u.ns * 100.0 / g.total_ns) >= 1
+),
+-- A row whose answering threads the trace has no state for says nothing of
+-- them.
+answered AS (
+    SELECT thread_name,
+           is_main_thread,
+           'answered: ' || SUBSTR(
+               COALESCE(', ' || MAX(CASE WHEN reason = 1 THEN said END), '')
+               || COALESCE(', ' || MAX(CASE WHEN reason = 2 THEN said END), '')
+               || COALESCE(', ' || MAX(CASE WHEN reason = 3 THEN said END), '')
+               || COALESCE(', ' || MAX(CASE WHEN reason = 4 THEN said END), '')
+               || COALESCE(', ' || MAX(CASE WHEN reason = 5 THEN said END), '')
+               || COALESCE(', ' || MAX(CASE WHEN reason = 6 THEN said END), '')
+               || COALESCE(', ' || MAX(CASE WHEN reason = 7 THEN said END), '')
+               || COALESCE(', ' || MAX(CASE WHEN reason = 8 THEN said END), '')
+               || COALESCE(', ' || MAX(CASE WHEN reason = 9 THEN said END), '')
+               || COALESCE(', ' || MAX(CASE WHEN reason = 10 THEN said END), ''),
+               3)                                                  AS said
+    FROM reasons
+    GROUP BY thread_name, is_main_thread
+    HAVING MIN(reason) < 10
 )
 SELECT
     g.thread_name                                                  AS location,
@@ -295,13 +573,16 @@ SELECT
     CASE WHEN g.is_main_thread = 1 THEN 'main thread' ELSE 'background' END
                                                                    AS thread,
     CASE WHEN g.is_main_thread = 1 THEN 'main thread' ELSE 'background' END
-    || COALESCE(' · to ' || n.callees, '')                         AS detail,
+    || COALESCE(' · to ' || n.callees, '')
+    || COALESCE(' · ' || x.said, '')                               AS detail,
     w.phase
 FROM grouped g
 LEFT JOIN named n ON n.thread_name IS g.thread_name
                  AND n.is_main_thread = g.is_main_thread
 LEFT JOIN placed w ON w.thread_name IS g.thread_name
                   AND g.is_main_thread = 1
+LEFT JOIN answered x ON x.thread_name IS g.thread_name
+                    AND x.is_main_thread = g.is_main_thread
 ORDER BY total_ms DESC;
 
 -- @intervals

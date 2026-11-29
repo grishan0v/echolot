@@ -1660,6 +1660,107 @@ def launch_binder(made: bool = True) -> bytes:
     return builder.serialize()
 
 
+# --- what the thread that answered a call did with the time -----------------
+#
+# `binder_answer()` only, a scene of its own (#1023). The main thread makes one
+# call, 200..250, and system_server's binder thread answers it, 200.5..249.5,
+# inside an AIDL method: it runs 20 ms; sleeps 15 ms on a monitor another
+# thread of its own holds, where ART writes both of its slices, one inside the
+# other; runs 1 ms and calls keystore2 itself, asleep 8 ms until keystore2
+# answers; runs 1 ms, waits 3.5 ms for a CPU, and runs the last 0.5 ms. So of
+# the row's 50 ms it ran 45%, waited for a CPU 7%, on its own lock 30%, in
+# another call 16%, and the 1 ms left is the call on its way there and back.
+# A pool thread's call, 150..162, goes to another binder thread of
+# system_server's, which the trace has no state for until 156: of the row's
+# 12 ms it ran 49%, and 49% is unknown.
+#
+# SyncWorker asks system_server for three methods and once for none, 20 ms,
+# and keystore2 for 5 ms, on threads the trace has no state for: of its 25 ms
+# system_server answered 80%, `IWindowSession.relayout` 48%,
+# `IActivityManager.attachApplication` 16% and `IPackageManager.getPackageInfo`
+# 8%. With `aidl=False` the servers write no `AIDL::` slice, as on a
+# recording without the category.
+ANSWER_SS_TID = 1216
+ANSWER_SS_OWNER = 1217
+ANSWER_SS_ASKED = 1218
+ANSWER_BG = 4107
+ANSWER_SYNC = 4108
+ANSWER_LOCK = (f"monitor contention with owner Binder:1200_4 ({ANSWER_SS_OWNER}) "
+               "at void com.android.server.am.ProcessList.update()(ProcessList.java:812) "
+               "waiters=0 blocking from android.content.pm.ProviderInfo "
+               "com.android.server.am.ContentProviderHelper.get()(ContentProviderHelper.java:301)")
+ANSWER_METHOD = "AIDL::java::IActivityManager::getContentProvider::server"
+
+
+def binder_answer(aidl: bool = True) -> bytes:
+    """A call whose answering thread runs, waits on its own lock, calls
+    another process and waits for a CPU; see ANSWER_SS_TID."""
+    builder = TraceProtoBuilder()
+    config(builder, frames=False)
+    process_tree(builder, [
+        (APP_PID, APP_NAME, {TID_MAIN: APP_NAME[-15:], ANSWER_BG: "OkHttp Dispatch",
+                             ANSWER_SYNC: "SyncWorker"}),
+        (SS_PID, SS_NAME, {SS_PID: "system_server", SS_BINDER_TID: "binder:1200_2",
+                           ANSWER_SS_TID: "binder:1200_3", ANSWER_SS_OWNER: "Binder:1200_4",
+                           ANSWER_SS_ASKED: "binder:1200_5"}),
+        (KS_PID, KS_NAME, KS_THREADS)])
+    seq = iter(range(10**6))
+    main = [("activityStart", 100, 200, []), ("Screen.firstFrame", 320, 5, [])]
+    locked = [(ANSWER_LOCK, 220.4, 15.2, [
+        (f"Lock contention on a monitor lock (owner tid: {ANSWER_SS_OWNER})", 220.45, 15.1, [])])]
+    server = [(ANSWER_METHOD, 200.6, 48.8, locked)] if aidl else locked
+    asked = [(f"AIDL::java::{method}::server", at, dur, []) for method, at, dur in (
+        ("IWindowSession::relayout", 240.2, 11.6),
+        ("IActivityManager::attachApplication", 253.2, 3.6),
+        ("IPackageManager::getPackageInfo", 258.2, 1.6))] if aidl else []
+    # (cpu, tid, on, off, the state it leaves in)
+    sched = [(0, TID_MAIN, 100, 200.05, S), (0, TID_MAIN, 250, 330, S),
+             (1, ANSWER_SS_TID, 200.5, 220.5, S), (1, ANSWER_SS_TID, 235.5, 236.5, S),
+             (1, ANSWER_SS_TID, 244.5, 245.5, R), (1, ANSWER_SS_TID, 249, 249.6, S),
+             (2, KS_BINDER_TID, 236.1, 243.9, S),
+             (3, ANSWER_BG, 149, 150.05, S), (3, ANSWER_BG, 162, 163, S),
+             (4, SS_BINDER_TID, 156, 162, S),
+             (5, ANSWER_SYNC, 239, 270, S)]
+    names = {TID_MAIN: APP_NAME[-15:], ANSWER_SS_TID: "binder:1200_3",
+             KS_BINDER_TID: "binder:700_1", ANSWER_BG: "OkHttp Dispatch",
+             SS_BINDER_TID: "binder:1200_2", ANSWER_SYNC: "SyncWorker"}
+    by_cpu: dict[int, list] = {}
+    for cpu, tid, on, off, state in sched:
+        idle = f"swapper/{cpu}"
+        by_cpu.setdefault(cpu, []).extend([
+            (ms(on), next(seq), "sched", idle, 0, R, names[tid], tid),
+            (ms(off), next(seq), "sched", names[tid], tid, state, idle, 0)])
+    for cpu, pid, tid, slices in ((0, APP_PID, TID_MAIN, main),
+                                  (1, SS_PID, ANSWER_SS_TID, server),
+                                  (6, SS_PID, ANSWER_SS_ASKED, asked)):
+        for ts, order, kind, name in _flatten(slices, [], seq):
+            buf = f"B|{pid}|{name}\n" if kind == "B" else f"E|{pid}\n"
+            by_cpu.setdefault(cpu, []).append((ts, order, "print", tid, buf))
+    # The driver's events: each call, its arrival, its answer and the answer's
+    # arrival back, on the CPU of the thread they happen on.
+    #   (debug id, caller's cpu, pid, tid, called at, answer back at,
+    #    server's cpu, pid, tid, the call arrives at, answered at)
+    calls = [
+        (1, 0, APP_PID, TID_MAIN, 200, 250, 1, SS_PID, ANSWER_SS_TID, 200.5, 249.5),
+        (3, 1, SS_PID, ANSWER_SS_TID, 236, 244.5, 2, KS_PID, KS_BINDER_TID, 236.1, 243.8),
+        (5, 3, APP_PID, ANSWER_BG, 150, 162, 4, SS_PID, SS_BINDER_TID, 150.1, 161.9),
+        (7, 5, APP_PID, ANSWER_SYNC, 240, 252, 6, SS_PID, ANSWER_SS_ASKED, 240.1, 251.9),
+        (9, 5, APP_PID, ANSWER_SYNC, 253, 257, 6, SS_PID, ANSWER_SS_ASKED, 253.1, 256.9),
+        (11, 5, APP_PID, ANSWER_SYNC, 258, 260, 6, SS_PID, ANSWER_SS_ASKED, 258.1, 259.9),
+        (13, 5, APP_PID, ANSWER_SYNC, 261, 263, 6, SS_PID, ANSWER_SS_ASKED, 261.1, 262.9),
+        (15, 5, APP_PID, ANSWER_SYNC, 264, 269, 7, KS_PID, KS_BINDER_TID, 264.1, 268.9),
+    ]
+    for debug, cpu, pid, tid, at, back, server_cpu, server_pid, server, arrives, answers in calls:
+        by_cpu.setdefault(cpu, []).extend([
+            (ms(at), next(seq), "binder", tid, debug, server_pid, server, False),
+            (ms(back), next(seq), "received", tid, debug + 1)])
+        by_cpu.setdefault(server_cpu, []).extend([
+            (ms(arrives), next(seq), "received", server, debug),
+            (ms(answers), next(seq), "binder", server, debug + 1, pid, tid, True)])
+    ftrace(builder, by_cpu)
+    return builder.serialize()
+
+
 # The threads the repeats of `blind_main` add, and how long a compilation takes.
 BLIND_RENDER, BLIND_WORKER, BLIND_JIT = 4303, 4304, 4305
 BLIND_JIT_MS = 6
@@ -1810,6 +1911,59 @@ def idle_looper() -> bytes:
     for ts, order, kind, name in _flatten(IDLE_MAIN, [], seq):
         buf = f"B|{APP_PID}|{name}\n" if kind == "B" else f"E|{APP_PID}\n"
         by_cpu[0].append((ts, order, "print", TID_MAIN, buf))
+    ftrace(builder, by_cpu)
+    return builder.serialize()
+
+
+# --- ends the trace lost ---------------------------------------------------------
+#
+# `lost_ends()` only, a scene of its own (#1040, #1043): what trace_processor
+# leaves open though the thread went on. The main thread draws twenty frames,
+# one every 16 ms from 100, each 4 ms on a CPU with a 3 ms `traversal`
+# inside. The end of the sixth, at 180, is lost — what the Perfetto SDK's
+# slices interleaved with atrace's did to one frame in every recording of a
+# scroll of Kiwix — so every later frame nests in it, to the end of the
+# recording. A pool thread is woken at 150, and the switch that put it on a
+# CPU is lost: the next the trace has of it is its going to sleep at 152, and
+# trace_processor leaves its wait for a CPU open. It runs a millisecond at
+# 300 and sleeps again.
+#
+# Read as running to the end of the window, 408, the sixth frame is one of
+# 228 ms with fourteen frames inside it, and the pool thread waited 256 ms
+# for a CPU. Read where each thread's record shows it ended, the frame ends
+# where the next one begins, at 196, and the wait at 152: 2 ms.
+LOST_POOL = 4801
+LOST_THREADS = {TID_MAIN: APP_NAME[-15:], LOST_POOL: "Prefetcher"}
+LOST_FRAMES = 20
+LOST_FRAME = 5            # the one whose end is lost: the sixth
+LOST_EVERY_MS = 16
+LOST_WOKEN_MS = 150
+LOST_ASLEEP_MS = 152
+
+
+def lost_ends() -> bytes:
+    """The scene above: `com.example.app` with no anchors, its window from
+    the first frame at 100 to the end of the last at 408."""
+    builder = TraceProtoBuilder()
+    process_tree(builder, [(APP_PID, APP_NAME, LOST_THREADS)])
+    seq = iter(range(10**6))
+    main, pool = LOST_THREADS[TID_MAIN], LOST_THREADS[LOST_POOL]
+    by_cpu: dict[int, list] = {0: [], 1: []}
+    for i in range(LOST_FRAMES):
+        at = 100 + LOST_EVERY_MS * i
+        by_cpu[0] += [(ms(at), next(seq), "sched", "swapper/0", 0, R, main, TID_MAIN),
+                      (ms(at + 4), next(seq), "sched", main, TID_MAIN, S, "swapper/0", 0)]
+        lines = [(at, f"B|{APP_PID}|Choreographer#doFrame {1000 + i}\n"),
+                 (at + 0.5, f"B|{APP_PID}|traversal\n"), (at + 3.5, f"E|{APP_PID}\n")]
+        if i != LOST_FRAME:
+            lines.append((at + 4, f"E|{APP_PID}\n"))
+        by_cpu[0] += [(ms(t), next(seq), "print", TID_MAIN, buf) for t, buf in lines]
+    by_cpu[1] += [
+        (ms(LOST_WOKEN_MS), next(seq), "waking", 0, LOST_POOL, pool, 1),
+        (ms(LOST_ASLEEP_MS), next(seq), "sched", pool, LOST_POOL, S, "swapper/1", 0),
+        (ms(300), next(seq), "sched", "swapper/1", 0, R, pool, LOST_POOL),
+        (ms(301), next(seq), "sched", pool, LOST_POOL, S, "swapper/1", 0),
+    ]
     ftrace(builder, by_cpu)
     return builder.serialize()
 
@@ -2070,6 +2224,90 @@ def handover(*, touched: bool = False, kept: bool = False,
                 (began, f"S|{SS_PID}|{name}|{n}"), (drew, f"F|{SS_PID}|{name}|{n}"),
                 (drew, f"B|{SS_PID}|{name}:completed-{kind}:{APP_NAME}"),
                 (drew, f"E|{SS_PID}")))
+    ftrace(builder, by_cpu)
+    return builder.serialize()
+
+
+# --- a first frame with the content still to come ----------------------------------
+#
+# `content_after()` only, a scene of its own. A cold start whose first frame
+# is a placeholder: the launch the platform records ends on it, at 300. The
+# main thread then starts a WebView's engine for 110 ms, drawing nothing, and
+# from 430 the app draws 20 frames 16 ms apart, 6 ms of the main thread's
+# each, the RenderThread drawing the WebView's content from the third on.
+# Then the main thread sleeps, and a frame at 1300, long after, is no part of
+# the start. The app calls no `reportFullyDrawn()`.
+CONTENT_ACTIVITY = "com.example.app.MainActivity"
+CONTENT_LAUNCH_MS = (40, 300)
+CONTENT_ENGINE_MS = (310, 420)
+CONTENT_FRAMES_MS = [430 + i * 16 for i in range(20)]
+CONTENT_FRAME_MS = 6
+# Of those frames, the first whose draw holds the WebView's.
+CONTENT_WEBVIEW_FROM = 2
+CONTENT_LATE_MS = 1300
+# Where `touched` taps the app, and where `cut` stops the recording.
+CONTENT_TAP_MS = 600
+# With `surface`: a SurfaceView a native thread presents to, from 520.
+CONTENT_SURFACE_MS = [520 + i * 16 for i in range(10)]
+
+
+def content_after(*, settled: bool = False, touched: bool = False, cut: bool = False,
+                  surface: bool = False) -> bytes:
+    """The scene above. `settled` is an app whose first frame is its content:
+    two frames after it, and nothing more. `touched` puts a tap on the app
+    at 600, `cut` stops the recording there, in the middle of the frames,
+    and `surface` adds a SurfaceView presented to by a thread of its own."""
+    main = [
+        ("bindApplication", 100, 100, []),
+        ("activityStart", 200, 40, [(f"performCreate:{CONTENT_ACTIVITY}", 202, 36, [])]),
+        ("activityResume", 240, 10, []),
+        ("Choreographer#doFrame 1", 255, 40, [("traversal", 256, 38, [])]),
+    ]
+    on_cpu = [(100, 250), (255, 295)]
+    drawn = [("DrawFrames 1", 290, 8, [])]
+    frames = [310, 326] if settled else CONTENT_FRAMES_MS
+    if not settled:
+        main.append(("WebViewChromiumAwInit.startChromiumLockedSync",
+                     CONTENT_ENGINE_MS[0], CONTENT_ENGINE_MS[1] - CONTENT_ENGINE_MS[0], []))
+        on_cpu.append(CONTENT_ENGINE_MS)
+    for i, at in enumerate([*frames, CONTENT_LATE_MS]):
+        main.append((f"Choreographer#doFrame {i + 2}", at, CONTENT_FRAME_MS,
+                     [("traversal", at + 1, CONTENT_FRAME_MS - 2, [])]))
+        on_cpu.append((at, at + CONTENT_FRAME_MS))
+        web = (not settled and CONTENT_WEBVIEW_FROM <= i < len(frames))
+        drawn.append((f"DrawFrames {i + 2}", at + CONTENT_FRAME_MS, 4,
+                      [("WebViewFunctor::drawGl", at + CONTENT_FRAME_MS + 1, 2, [])]
+                      if web else []))
+    if touched:
+        main.append((_input(CONTENT_TAP_MS, 0x3C4D), CONTENT_TAP_MS + 0.5, 2, []))
+        on_cpu.append((CONTENT_TAP_MS + 0.5, CONTENT_TAP_MS + 3))
+    presents = ([_present("QueuePresentKHR", f"{SURFACE}#2", at)
+                 for at in CONTENT_SURFACE_MS] if surface else [])
+
+    builder = TraceProtoBuilder()
+    config(builder, frames=False)
+    process_tree(builder, [(APP_PID, APP_NAME, {TID_MAIN: APP_NAME[-15:],
+                                                TID_RENDER: "RenderThread",
+                                                TID_RENDERER: "Thread-7"}),
+                           (SS_PID, SS_NAME, {SS_PID: SS_NAME})])
+    seq = iter(range(10**6))
+    by_cpu: dict[int, list] = {0: [], 1: [], 2: []}
+    for start, end in sorted(on_cpu):
+        by_cpu[0] += [(ms(start), next(seq), "sched", "swapper/0", 0, R, APP_NAME[-15:], TID_MAIN),
+                      (ms(end), next(seq), "sched", APP_NAME[-15:], TID_MAIN, S, "swapper/0", 0)]
+    for tid, cpu, slices in ((TID_MAIN, 0, main), (TID_RENDER, 2, drawn),
+                             (TID_RENDERER, 2, presents)):
+        for ts, order, kind, name in _flatten(slices, [], seq):
+            buf = f"B|{APP_PID}|{name}\n" if kind == "B" else f"E|{APP_PID}\n"
+            by_cpu[cpu].append((ts, order, "print", tid, buf))
+    name = "launchingActivity#1"
+    began, drew = CONTENT_LAUNCH_MS
+    by_cpu[1] += [(ms(at), next(seq), "print", SS_PID, buf + "\n") for at, buf in (
+        (began, f"S|{SS_PID}|{name}|1"), (drew, f"F|{SS_PID}|{name}|1"),
+        (drew, f"B|{SS_PID}|{name}:completed-cold:{APP_NAME}"), (drew, f"E|{SS_PID}"))]
+    if cut:
+        by_cpu = {cpu: [e for e in events if e[0] <= ms(CONTENT_TAP_MS)]
+                  for cpu, events in by_cpu.items()}
     ftrace(builder, by_cpu)
     return builder.serialize()
 

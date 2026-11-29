@@ -229,7 +229,7 @@ def _measurements(c: dict[str, Any], ctx: Any, several: bool) -> str:
         return "".join(out)
     marks, values = [], [fires[1]] if fires else []
     for row in rows:
-        mark, seen = _mark(row, ctx, [row.get("code"), render_mod.clip(row.get("detail"), PANEL_DETAIL)], several)
+        mark, seen = _mark(row, ctx, [row.get("code"), render_mod.clip_evidence(row.get("detail"), PANEL_DETAIL)], several)
         marks.append(mark)
         values += seen
     out.append(kit.chart(marks, kit.nice_top(max(values)), mark=fires[1] if fires else None,
@@ -257,7 +257,7 @@ def _request_lines(c: dict[str, Any]) -> str:
             figure += f", {row['runs']} runs"
         bits = [str(row.get("location")), c["id"], figure]
         if row.get("detail"):
-            bits.append(render_mod.clip(row["detail"], REQUEST_DETAIL))
+            bits.append(render_mod.clip_evidence(row["detail"], REQUEST_DETAIL))
         out.append("- " + " · ".join(bits))
     more = len(c["rows"]) - REQUEST_ROWS
     if more > 0:
