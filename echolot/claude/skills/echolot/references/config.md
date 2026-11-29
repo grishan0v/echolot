@@ -338,6 +338,8 @@ macrobenchmark task and gathers the traces it wrote.
 
 `reset_policy` is `force-stop` or `none`. `pm clear` is deliberately
 unsupported: wiping data changes the scenario rather than repeating it.
+With `none` nothing in the set stops the app, `compose_names` included: a
+scroll scenario finds it on the screen it was left on.
 
 `environment: true` records what the device was doing to the app while the
 scenario ran — CPU frequency, thermal throttling, free memory, and why a
@@ -368,7 +370,7 @@ Every key the runner reads, and where it applies:
 | `reset_policy` | launch, command | `force-stop` |
 | `environment` | launch, command | `true` |
 | `sampling` | launch, command | off; `true` is 100 Hz |
-| `atrace_categories` | launch, command | `am wm gfx view dalvik binder_driver res database` |
+| `atrace_categories` | launch, command | `am wm gfx view dalvik binder_driver res database aidl` |
 | `buffer_kb` | launch, command | 131072 |
 | `device` | launch, command, gradle | the one device attached; `collect --device` overrides it. In gradle mode it reaches gradle as `ANDROID_SERIAL`, and without it the connected tests run on every device adb lists. Belongs in local.yml |
 | `activity` | launch | the launcher activity of `project.package`, asked of the device. A component, `pkg/Class`, or a class's full name, started in `project.package`; `scan` writes the latter. Where the device has several launchers, `collect` stops and lists them |
@@ -383,7 +385,7 @@ Every key the runner reads, and where it applies:
 | `airplane_mode` | launch, command, gradle | off; `true` turns the radio off while the set runs |
 | `brightness` | launch, command, gradle | none; a screen level from 0 to 255, auto-brightness off |
 | `min_battery` | launch, command, gradle | 25. A phone not charging and under this percentage stops `collect` before anything is recorded; `0` turns the check off. In gradle mode only when the phone can be told. Belongs in local.yml |
-| `compose_names` | launch, command | off; `true` switches a Compose app's Perfetto SDK on for the set, so that `runtime-tracing` names its composables in the traces, and off after it. In gradle mode it is the benchmark's flag, `perfettoSdkTracing.enable=true` |
+| `compose_names` | launch, command | off; `true` switches a Compose app's Perfetto SDK on for the set, so that `runtime-tracing` names its composables in the traces, and off after it. With `reset_policy: none` a running app is switched on where it runs and never stopped for it; one not running is switched on for its next start. In gradle mode it is the benchmark's flag, `perfettoSdkTracing.enable=true` |
 
 In gradle mode the macrobenchmark makes the recording, so the keys that shape
 one — `environment`, `atrace_categories`, `buffer_kb`, `duration_ms`,

@@ -16,17 +16,40 @@ name: workflowlint
 # pyflakes travel inside the same image, so a `run:` block is read as a script
 # instead of as a string.
 #
+# zizmor reads the same files for what actionlint does not ask about: what a
+# workflow leaves open to someone other than its author. actions/checkout
+# writes the job's token into .git/config unless told `persist-credentials:
+# false`, and from there every later step of the job can read it, as can
+# anything that uploads the workspace; each checkout here says it, and
+# tests/test_workflows.py holds them to it. A `pull_request_target` trigger
+# runs with a token that can write, on a pull request anyone can open;
+# labels.yml has one on purpose and says beside it why. And with the job's
+# read-only token zizmor asks GitHub about every pinned commit: whether it
+# belongs to the action's own repository or only to a fork of it, which
+# GitHub serves under the same name — an impostor commit, which a pin by SHA
+# alone does not rule out — and whether an advisory names the version it is.
+# Any finding fails the job. .github/zizmor.yml turns off the one audit this
+# repository cannot follow yet, and says why.
+#
+# zizmor is a step of this job rather than a job of its own. Each job waits
+# for one of the account's twenty runners, up to a quarter of an hour when a
+# stack of pull requests is pushed at once (#331), and zizmor needs the same
+# checkout and about four seconds.
+#
 # No schedule here, where codeql.yml and linkcheck.yml both have one. Theirs
 # have something to discover between pushes: codeql's queries are updated on the
 # service's side, and the pages linkcheck follows belong to other people. This
-# check has nothing of the sort. The action is pinned by commit, its image by
-# digest, and actionlint's tables of runner labels and action inputs ship inside
-# that binary — a run over unchanged files repeats the previous one exactly.
-# Those tables move when the pin moves, and the pin moves in a dependabot pull
-# request that edits a file under .github/workflows, which the filter below
-# already catches. The root action.yml is in the filter too: the workflow that
-# calls the action with `uses: ./` is checked against that file's inputs, so a
-# pull request that changes only the inputs has to start a run.
+# check has almost nothing of the sort. Both actions are pinned by commit,
+# actionlint's image by digest and zizmor's wheel by hash, and the tables of
+# runner labels, action inputs and audits ship inside them — a run over
+# unchanged files repeats the previous one, but for an advisory published
+# since against a pinned action, which dependabot's alerts on this repository
+# report as well. Those tables move when a pin moves, and a pin moves in a
+# dependabot pull request that edits a file under .github/workflows, which the
+# filter below already catches. The root action.yml is in the filter too: the
+# workflow that calls the action with `uses: ./` is checked against that
+# file's inputs, so a pull request that changes only the inputs has to start a
+# run. So is .github/zizmor.yml, which decides what zizmor reports.
 
 on:
   pull_request:
@@ -35,12 +58,14 @@ on:
       - ".github/workflows/*.yml"
       - ".github/workflows/*.yaml"
       - "action.yml"
+      - ".github/zizmor.yml"
   push:
     branches: [main]
     paths:
       - ".github/workflows/*.yml"
       - ".github/workflows/*.yaml"
       - "action.yml"
+      - ".github/zizmor.yml"
 
 permissions:
   contents: read
@@ -56,6 +81,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
 
       # `reporter: local` prints straight to the job log and needs nothing
       # beyond the `contents: read` this job already has — no checks or
@@ -71,3 +98,32 @@ jobs:
           reporter: local
           filter_mode: nofilter
           fail_level: error
+
+      # zizmor through its own action, pinned by commit like every other here,
+      # rather than `pipx run 'zizmor==…'`: dependabot raises a commit pin, and
+      # it is kept away from pip on purpose (.github/dependabot.yml), so a
+      # version written into a `run:` line would only ever move by hand. The
+      # action does not fetch whatever zizmor is newest. Each of its commits
+      # carries a lock of zizmor's wheels by hash, and `latest`, the default,
+      # is the version that commit locked — 1.33.1 at v0.9.2 — so a new zizmor
+      # arrives as a dependabot pull request against this file, which this job
+      # then runs on.
+      #
+      # `advanced-security: false` keeps the findings out of SARIF and the
+      # Security tab, and with it any need for `security-events: write`;
+      # `annotations: true` prints them as workflow commands (`--format
+      # github`), which put each one on its line of the diff and work the same
+      # for a pull request from a fork. The token is the job's own, read-only,
+      # for the audits that ask GitHub. The persona is the default one:
+      # `pedantic` adds findings such as an expression in a `run:` that can
+      # only be one of a few fixed words. `!cancelled()` runs zizmor after a
+      # failed actionlint too, so one push reports both.
+      - name: zizmor
+        if: ${{ !cancelled() }}
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1  # v0.9.2
+        with:
+          inputs: .github/workflows action.yml
+          config: .github/zizmor.yml
+          advanced-security: false
+          annotations: true
+          token: ${{ github.token }}

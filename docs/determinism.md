@@ -28,7 +28,7 @@ echolot doctor
 ## The .claude/ layer in this project
 
   10 template files: 10 current
-  installed by echolot 0.18.0, this is 0.18.0
+  installed by echolot 0.19.0, this is 0.19.0
   the layer is current.
 
 ## Self-check on a synthetic trace
@@ -49,7 +49,7 @@ kilobytes of "ok" that a second reader in the same session would pay for
 again.
 
 ```
-echolot 0.18.0 · trace_processor v59.1 · perfetto 0.59.1 · python 3.14.7
+echolot 0.19.0 · trace_processor v59.1 · perfetto 0.59.1 · python 3.14.7
 layer: current (10 files)
 self-check: N of N passed
 ```
@@ -393,7 +393,7 @@ itself, marks the row, and names the source under the path:
 `doctor -q` puts the same on its first line:
 
 ```
-echolot 0.18.0 · trace_processor … (custom binary from toolchain.tp_binary in local.yml) · …
+echolot 0.19.0 · trace_processor … (custom binary from toolchain.tp_binary in local.yml) · …
 ```
 
 and the footer under the findings in `report.md` reads:
@@ -417,6 +417,14 @@ of a custom binary, `null` for the pinned one.
 - **A binary of your own bypasses it entirely**, whichever way it came in.
   Which is why the report records what actually ran, and who asked for it,
   rather than what was supposed to.
+- **A report keeps the build it was read with, and a bump does not read it
+  again.** A baseline written before the pin moves and a report after it are
+  read in two vocabularies: the demo's startup moved 20 ms between v59.1 and
+  a build of Perfetto's `main` with nothing in the app changed. `compare`
+  reads `toolchain.trace_processor` and `toolchain.source` from both sides,
+  says when the builds differ (`trace-processor`) and gives no row a verdict
+  until both sides' traces are analyzed with one — see
+  [Which echolot wrote each](compare.md#which-echolot-wrote-each).
 
 ## Where determinism ends
 

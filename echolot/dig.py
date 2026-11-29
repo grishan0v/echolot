@@ -537,8 +537,9 @@ COMPARED_HEAD = ("What got worse since the report before it, as `echolot compare
                  "every run, and rows that grew by more than the runs disagree. These come first:")
 # A comparison's warnings under which a row it calls new says nothing: the
 # bar moved, and a row can cross it with nothing in the app changed; or both
-# sides are the same recordings.
-_NEW_SAYS_NOTHING = ("thresholds", "defaults", "same-traces")
+# sides are the same recordings; or two builds of trace_processor read them,
+# and a new build can name a slice or find a stretch the old one did not.
+_NEW_SAYS_NOTHING = ("thresholds", "defaults", "same-traces", "trace-processor")
 
 
 def _rel(path: Path, project: Path) -> str:

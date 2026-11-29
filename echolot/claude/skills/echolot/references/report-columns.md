@@ -112,7 +112,8 @@ contention was 2% of the start, which `--window` says. Read a row with
 **`at` is where to look, not a number to read.** A detector with a
 `-- @longest` query names, for each row, the occurrence its `max_ms` is the
 longest of (`frame_jank`: the frame that overran its deadline the most, `dur`
-its own length), and a set takes it from the repeat where that is. It
+its own length; on a row with nothing past a deadline, the frame queued
+longest or replaced latest), and a set takes it from the repeat where that is. It
 decides nothing and is not compared. `report.md` turns it into a link that
 opens Perfetto UI zoomed to the occurrence with its thread pinned, for a
 person who then opens the trace there; `echolot ui` opens it with the trace.

@@ -167,12 +167,19 @@ Every number in a name is folded, as in [the same thing under a new
 name](#the-same-thing-under-a-new-name), and so is the directory Android
 installs the APK in, which it picks anew at every install: without that,
 every compilation of the app's code would be new in a comparison of two
-builds. The project's own markers keep theirs. A name is listed when it takes
+builds. An object's identity hash is folded whole, letters and all.
+ViewRootImpl names a window's slices and its buffer queue after the window
+and its hash, `VRI[MainActivity]@5c1f3e2`, which every process picks anew: a
+scroll recorded in one process against one in another read as nineteen
+names of the same window's buffer queue, half on each side. The project's
+own markers keep theirs. A name is listed when it takes
 a millisecond or more a run, by the median, and the other side holds it in no
 run at all, for however short a time; a name the other side ran under a
 millisecond grew and is not new. Total is that median, Longest the longest
 single occurrence. Names a row of the tables above already has as new or gone
-are left out, and with them the markers a round added.
+are left out, and so is every name with the temporary prefix: the markers
+table pairs those, and the `instrumentation` warning names the ones a round
+added or took out.
 
 How many runs a side it takes: two halves of ten cold starts of one build of a
 busy app, set against each other, had about a hundred such names with one run
@@ -345,9 +352,8 @@ held in 6 of 6, 50 ms in 3; the controls held in 3 of 15, moves of 27 to 41
 ms between sets recorded at different times — real, and not the app's, which is
 what the rows' floor is for and why the startup's reasons are read under it.
 
-**Against zero, not the floor.** A row holds when its range clears zero,
-as the window and the startup do; the window and the startup keep that
-whatever the rows ask. They are one number tested once, where a row is one
+**Against zero, not the floor.** The window and the startup hold when their
+range clears zero, and keep that whatever the rows ask. They are one number tested once, where a row is one
 of two hundred tested at once, and a floor of a tenth of a 4.9 s window is
 490 ms: against it the 400 ms sleep above held in no pair instead of all
 six. The startup's reasons are a dozen judged at once, and follow the rows'
@@ -470,6 +476,22 @@ took out, is judged on its total instead: the row says so in the table,
 `into_markers` (`ms`, the `markers`, and the `side` that has them). The
 `instrumentation` and `instrumentation-removed` warnings name these slices.
 
+A marker around the whole of a slice's own work leaves the slice next to
+nothing: on a real cold start, a marker around `onCreate` left
+`performCreate` 0.16 ms of self time out of a total of 171 ms. A report keeps
+a row under its detector's bar from 1 ms up, so that slice, the one that held
+the regression, had no row on the side with the marker and read as gone. The
+row of every slice a temporary marker sits directly in is kept under the bar
+whatever it measured, and `compare` finds it there (`*(under the bar)*`) and
+judges it on its total like the rest. Added up in `--plain`, it counts its
+self time as every row does: the markers' own rows hold the rest. `parents`
+names a slice the way its row does, with the runtime's numbers folded, so a
+marker drawn in every frame sits in one `Choreographer#doFrame #`.
+
+Every temporary marker one side has and the other does not is named in the
+warning, however little time it took: a marker of 3 ms is under the floor
+that lists a row as new, and it is still a marker, not new work.
+
 A set whose repeats carry a temporary marker in some runs and not others is
 two rounds merged as repeats — `analyze` of a round with markers and one
 without, to get more runs a side. The report's markers section says so and
@@ -527,12 +549,13 @@ top, the way the Marker Report already states an anchor that never matched.
 | `detector-failed` | a detector failed on that side, with its error. It did not look there, so its rows on the other side are left out of the table rather than listed as gone or new, its params stay out of `thresholds`, and "Detectors that changed state" says `failed` |
 | `not-checked-before` / `not-checked-after` | detectors that could not run on that side, because its recording or its window does not hold what they read, named with their reasons (see [When a detector could not look](analysing.md#when-a-detector-could-not-look)). Their rows are left out of the table on both sides rather than listed as gone or new, and "Detectors that changed state" says `not checked` |
 | `not-checked-both` | the same detectors could not run on either side, for the same reasons: one warning in place of the two above. They are left out of the comparison |
-| `instrumentation` | markers that appeared, each named once, carry the config's `instrumentation.temp_prefix`: markers added between the rounds, a breakdown of what was already there rather than new work. The slices they sit in directly are named too: their self time went into the markers, so those rows are judged on their total — see [Markers added between rounds](#markers-added-between-rounds). Only with that key in the config — without it they are ordinary appeared rows |
+| `instrumentation` | markers that appeared, each named once, carry the config's `instrumentation.temp_prefix`: markers added between the rounds, a breakdown of what was already there rather than new work. Every one the after side has and the before side does not, under the floor too. The slices they sit in directly are named too: their self time went into the markers, so those rows are judged on their total — see [Markers added between rounds](#markers-added-between-rounds). Only with that key in the config — without it they are ordinary appeared rows |
 | `instrumentation-removed` | the same in the other direction: temporary markers that are gone were taken out between the rounds, not work that went away, and the slices they sat in, whose self time came back, are judged on their total |
 | `environment` | the clock the two rounds ran at differs by the floor or more, 10% unless `--floor-pct` says otherwise, either way, or a side carries no clock at all, or a side read its clock or thermal state in only some of its repeats. Two rounds that recorded no platform state get no warning — see below |
 | `environment-thermal` | the kernel throttled the device during one round and not the other. Only when both sides recorded thermal state |
 | `environment-thermal-one-side` | the kernel throttled the device during one round, and the other has no thermal record at all. The sentence says how many repeats throttled and that it cannot be ruled out on the other side, never that the other side ran cool |
 | `environment-load` | other processes took 40% or more of the CPUs' time in one round's window, 15 points or more above the other round. That round ran on a busy device. The processes that draw the app and record it — SurfaceFlinger, the composer HAL, system_server, SystemUI, the home screen — are not counted: a launch keeps them busy on a quiet phone. Both reports have to carry the share (`window.crowding.outside`), counted the same way: a report from before they were left out gets no warning against one after |
+| `environment-cores` | 20 points or more of the app's CPU time ran on another kind of core — little, medium or big — on the two sides, counted as half the sum of each kind's change. The clock is weighted by where the threads ran, and a fast core at a low clock reads like a slow one at its own, so the clock can hold while the work moved. The scheduler moves threads with the device's load and heat and with what the app asks of it. Only when both sides say which cores were which (`environment.cores`) |
 | `sampling` | a callstack sampler ran during one round and not the other, or at another rate, or in only some repeats of one — see below |
 | `compose_names` | one round was recorded with composable names and the other not, or only some of its repeats were. The names come with the app's Perfetto SDK loaded at its start, which cost a cold start 67 ms on the device it was measured on |
 | `compile` | the app was compiled differently in the two rounds, or in the repeats of one, or — where the traces could not say how — the JIT compiled several times more methods on one side — see below |
@@ -541,6 +564,8 @@ top, the way the Marker Report already states an anchor that never matched.
 | `recording-unknown` | one side cannot say how it was recorded while the other can: a report from before reports kept it, traces recorded before `collect` wrote its account beside them or by something else, traces with no config of their own, or a `collect` from before it read the device's settings |
 | `version` | the two reports were written by different versions of echolot, or one does not say which wrote it. A side that does not say leaves every row without a verdict — see [Which echolot wrote each](#which-echolot-wrote-each) |
 | `detector-changed` | a detector read the trace with different code on the two sides. Its rows stay, without a verdict |
+| `trace-processor` | the two sides were read by different builds of trace_processor — two pins, two binaries of your own that report different versions, or the pin on one side and your own binary on the other — named in the warning. Every row stays, without a verdict — see [Which echolot wrote each](#which-echolot-wrote-each) |
+| `trace-processor-unknown` | one side or both cannot say which build read them, so whether one did cannot be checked. The verdicts stand |
 | `same-traces` | both sides are the same recordings — the same trace names, pid and window to the hundredth of a millisecond — so whatever moved is the tool's or the config's, and no row carries a verdict |
 | `drift` | the runs of one side, or of both, drift from the first to the last: the rows found in every run follow the order of the runs more closely than chance would, so that side's medians are no one state of the device, and a row that drifts with it can hold with nothing changed. Named with each side's `p` and the rows that follow the order closest; the verdicts stand — see [Runs that drift](#runs-that-drift) |
 
@@ -669,6 +694,19 @@ echolot's gave 44 rows that held and 185 that were gone, the main thread's
 recording changed. The warning names what each side had alone and the
 detectors that read it.
 
+One source does not count: `linux.system_info`, the packet that says which
+cores are which (see [collecting](collecting.md)). The tracing service
+writes it at the head of the trace, before the scenario starts, and it moves
+no time, so a set recorded before `collect` asked for it and one recorded
+after are recorded alike here, in a side's own repeats too. What it adds is
+`environment.cores`, and a side without it has none to set against the
+other's. The `aidl` atrace category, which `collect` records since the same
+release, does count: it writes slices inside the scenario, in the app's
+threads too, and a native client's slice takes the self time of the slice
+its call sits in. The warning names `binder_txn`, whose `detail` names the
+method with it, and `main_thread_block`, where such a slice can make a row of
+its own (see [collecting](collecting.md)).
+
 The stop is there because of a pair that differed in nothing else anyone
 could see. The same APK on an SM-A515F, recorded on two days with the same
 config, every start cold and both sides throttled alike: one day a plain
@@ -725,6 +763,39 @@ report from before the stamp — leaves every row without a verdict, since which
 of its detectors read the trace the way the other side's did cannot be known;
 analyze its traces again, which the traces kept beside every round allow. Two
 reports that both predate the stamp are compared as they always were.
+
+`trace-processor` is about the tool underneath. trace_processor turns the
+trace into the rows every detector, the window and the startup read (see
+[Why the trace_processor version is pinned](determinism.md#why-the-trace_processor-version-is-pinned)),
+and every report says which build read it: `toolchain.trace_processor`, with
+`toolchain.source` for where the binary came from. The same five cold starts of
+the demo, read by one echolot with the pinned v59.1 and with a build of
+Perfetto's `main`, gave the startup's `inflate` +19 to +21 ms and its
+`activity_start` as much less in every run, from a stdlib module rewritten in
+between; two sets of pan and zoom on Android 15 lost up to five stretches of
+`runnable_starvation`, a detector with SQL of its own, from how events of one
+nanosecond are ordered. Which rows a build moves cannot be told from the
+reports, so two builds leave every row, the window and the startup without a
+verdict, whichever echolot wrote them, and the warning names both:
+
+```
+Read by different builds of trace_processor: the pinned v59.1 before, `Perfetto v59.1-54c5635dc` from `--tp-binary` after. Whether that binary is the pinned build cannot be told from the reports, so they are taken for two. …
+```
+
+Two pinned sides are one build when they name one version; two binaries of
+your own, when they report one version line, which carries the commit,
+wherever each was named from. The pin against a binary of your own is two:
+the pin names itself `v59.1` and a binary by its whole line, and a build of
+`main` between two releases says v59.1 too. The cure is the one
+`detector-changed` gives: analyze both sides' traces with one trace_processor.
+When the pin moves, every baseline written before it — a teammate's report, the
+Action's `baseline` from the last run on the main branch — is such a pair, for
+one round.
+
+A side that cannot say which build read it — a report put together by hand, a
+binary that did not answer `--version` against another binary — gets
+`trace-processor-unknown` and keeps its verdicts: nothing in it says the build
+moved. Two reports that say nothing of it get no warning.
 
 `same-traces` needs nothing new in a report, so it works on old ones too:
 the same trace names, the same pid and the same window — median, shortest and
@@ -1034,7 +1105,7 @@ much it needs you. Here it has a movement: which way it went.
 | gone | it found something before and finds nothing now, and what it found was more than a small or occasional thing |
 | new | the same the other way round |
 | no change | it found something on a side, and no move can be called: the sentence says why |
-| not compared | it looked both times, but not by one measure: its thresholds changed between the two (named, from what to what), the echolot that read it did (`version`, `detector-changed`), or both sides are the same recordings (`same-traces`). Whatever moved is the config's or the tool's, so it is called neither better nor worse. With the same recordings the verdict at the top says that too, as `not_compared`. So does a pair whose app was compiled differently (`compile`: another filter, or a profile from another reason): every check is not compared, and the verdict is "Can't tell: the app was compiled differently", since the same code runs a cold launch 30% or more faster or slower compiled another way |
+| not compared | it looked both times, but not by one measure: its thresholds changed between the two (named, from what to what), the echolot that read it did (`version`, `detector-changed`), or the trace_processor (`trace-processor`), or both sides are the same recordings (`same-traces`). Whatever moved is the config's or the tool's, so it is called neither better nor worse. With the same recordings the verdict at the top says that too, as `not_compared`. So does a pair whose app was compiled differently (`compile`: another filter, or a profile from another reason): every check is not compared, and the verdict is "Can't tell: the app was compiled differently", since the same code runs a cold launch 30% or more faster or slower compiled another way |
 | fine both times | it looked both times and found nothing |
 | not checked | it could not look on one side or on both, or one of the reports is too old to say (it says why); `compare` leaves such a check out of its table too |
 
@@ -1071,7 +1142,7 @@ from 8.6 s to 4.3 s.
   Holds beside the window denies. Four to six launches a side, one launch as
   slow as the other side's is enough to keep the range across zero; from
   seven a side it no longer is. A move that holds is not called a change by
-  that alone: the two days above were apart by a move that holds, which is
+  that alone: the two days below were apart by a move that holds, which is
   what the fifth is for. Without a range — fewer than four launches a side,
   or a report that keeps no per-run windows — the three conditions above
   decide alone.
@@ -1390,7 +1461,7 @@ permissions:
 
 steps:
   # … check out, start the device, run the benchmark …
-  - uses: grishan0v/echolot@v0.18.0
+  - uses: grishan0v/echolot@v0.19.0
     with:
       traces: app/benchmark/build/outputs/**/StartupBenchmark_startup_iter*.perfetto-trace
 ```
@@ -1468,7 +1539,7 @@ Its outputs are:
 - `unlike`: those of them that say the two sides were not recorded or read
   alike, the ones the plain reading lists under "Not recorded alike": the
   phone's speed or heat, the config, the thresholds, the recording, the
-  compilation, the version of echolot.
+  compilation, the version of echolot, the build of trace_processor.
 
 All but the first are empty when there was nothing to compare against. They
 are read from `comparison.json`, never from the table's text.
@@ -1498,7 +1569,7 @@ The action still fails no job over what moved, for the reasons
 stop on a slower build has the outputs to do it with, in a step of its own:
 
 ```yaml
-  - uses: grishan0v/echolot@v0.18.0
+  - uses: grishan0v/echolot@v0.19.0
     id: echolot
     with:
       traces: app/benchmark/build/outputs/**/StartupBenchmark_startup_iter*.perfetto-trace
@@ -1549,7 +1620,7 @@ jobs:
             test: ScrollBenchmark_feed
     steps:
       # … check out, start the device, run the benchmark's ${{ matrix.test }} …
-      - uses: grishan0v/echolot@v0.18.0
+      - uses: grishan0v/echolot@v0.19.0
         with:
           traces: app/benchmark/build/outputs/**/${{ matrix.test }}_iter*.perfetto-trace
           scenario: ${{ matrix.scenario }}

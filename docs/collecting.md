@@ -861,7 +861,24 @@ drives the iterations` in gradle mode. A run whose process is gone without
 finishing reads `interrupted`. One that failed reads `failed 2m ago:` followed
 by the line of the output that names the cause, such as the exception the
 benchmark threw, and the fix when the failure is a known one. That line stays
-until a newer set of traces exists. A file that does not parse, or one that
+until a newer set of traces exists.
+
+A gradle round whose tests failed reads them from the result file the task
+wrote, `build/outputs/androidTest-results/connected/…/TEST-<device>.xml`,
+rather than from the console, which can name the failed task and none of its
+tests: the cause is `StartupBenchmark.startupWarm failed:
+java.lang.IllegalStateException: …`, and the error lists how many failed and
+which passed. A line of gradle's for a task it ran is never the cause unless
+that task `FAILED`, whatever words its name holds.
+
+The traces such a round wrote before it failed are not collected into the
+set, and the set before stays where it was. They are copied beside it, into
+`.echolot/traces/<scenario>-failed-<when>/`, under the names the benchmark
+gave them, which name their tests; the error lists how many each test wrote
+and whether it passed, and the `analyze` that reads one test's. Left in the
+module's output directory, they would be gone with the task's next run.
+
+A `collect.json` that does not parse, or one that
 holds what `collect` never writes there, such as text where it writes a time,
 gives no line: it describes no run, and the next `collect` writes it anew.
 
@@ -883,6 +900,28 @@ marked `[!]`. An
 end anchor that did not occur at all is marked and the round goes on, since a
 wrong name in the config reads the same; `echolot probe` on the trace says
 which, and the mark names the trace's slices that read like the anchor.
+
+Ctrl-C, or **Stop** in `echolot ui`, puts the phone back as a failure does
+and ends with one line, `collect interrupted after 2 of 5 repeats: their 2
+traces are kept in .echolot/traces`, and exit code 130. A trace whose copy
+from the phone was cut short is deleted, so the traces kept are whole ones.
+The recordings set aside as not cold are named on the same line, and when no
+repeat was kept yet they are what it names: `collect interrupted before the
+first of 5 repeats was kept: the recording set aside as not cold is kept in
+.echolot/traces: startup_iter000-warm.perfetto-trace`.
+
+The run log, `.echolot/log/runs.jsonl`, keeps the same cause and fix at the
+head of the run's `error`, followed by as much of the full message as fits in
+the 800 characters it keeps.
+
+Four gradle failures come with the one thing that fixes them:
+
+| the output says | what it is | the fix |
+|---|---|---|
+| `Perfetto SDK` / `binary verification` | the SDK half of the tracing could not be set up in the app — usually a stale `libtracing_perfetto.so` in its code_cache | reinstall, or `pm clear` where the device allows it; or turn that half off with `-Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.perfettoSdkTracing.enable=false` in `runner.gradle_args` |
+| `ERRORS (not suppressed): EMULATOR, …` | the benchmark refuses the device or its state | fix the state, or `…androidx.benchmark.suppressErrors=` with the names it lists, `EMULATOR,LOW-BATTERY` for one in `runner.gradle_args` |
+| `No online devices found` / `no devices/emulators found` / `device offline` | gradle found no device it could use | `adb devices` should list one as `device`; a serial named with `--device` or `runner.device` reaches gradle as `ANDROID_SERIAL` and has to be one of those listed |
+| `INSTALL_FAILED` / `signatures do not match` | the APK did not install | uninstall the app from the device first — a build signed differently cannot go over the one that is there |
 
 ### Anchors the code no longer writes
 
@@ -916,28 +955,6 @@ window as it reads the traces, so the same set is read again once the name is
 right. When a report's recordings do not hold an anchor, its warning names
 their slices that read like it, `The trace holds list_shown, which reads like
 it`, where it used to send the reader to `probe`.
-
-Ctrl-C, or **Stop** in `echolot ui`, puts the phone back as a failure does
-and ends with one line, `collect interrupted after 2 of 5 repeats: their 2
-traces are kept in .echolot/traces`, and exit code 130. A trace whose copy
-from the phone was cut short is deleted, so the traces kept are whole ones.
-The recordings set aside as not cold are named on the same line, and when no
-repeat was kept yet they are what it names: `collect interrupted before the
-first of 5 repeats was kept: the recording set aside as not cold is kept in
-.echolot/traces: startup_iter000-warm.perfetto-trace`.
-
-The run log, `.echolot/log/runs.jsonl`, keeps the same cause and fix at the
-head of the run's `error`, followed by as much of the full message as fits in
-the 800 characters it keeps.
-
-Four gradle failures come with the one thing that fixes them:
-
-| the output says | what it is | the fix |
-|---|---|---|
-| `Perfetto SDK` / `binary verification` | the SDK half of the tracing could not be set up in the app — usually a stale `libtracing_perfetto.so` in its code_cache | reinstall, or `pm clear` where the device allows it; or turn that half off with `-Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.perfettoSdkTracing.enable=false` in `runner.gradle_args` |
-| `ERRORS (not suppressed): EMULATOR, …` | the benchmark refuses the device or its state | fix the state, or `…androidx.benchmark.suppressErrors=` with the names it lists, `EMULATOR,LOW-BATTERY` for one in `runner.gradle_args` |
-| `No online devices found` / `no devices/emulators found` / `device offline` | gradle found no device it could use | `adb devices` should list one as `device`; a serial named with `--device` or `runner.device` reaches gradle as `ANDROID_SERIAL` and has to be one of those listed |
-| `INSTALL_FAILED` / `signatures do not match` | the APK did not install | uninstall the app from the device first — a build signed differently cannot go over the one that is there |
 
 ## Android 15: what a force-stop adds to a cold start
 
@@ -1042,6 +1059,49 @@ Android 12 and up. On anything older the data source does not exist, perfetto
 records the rest without complaining, and the detector is silent — which reads
 exactly like "no bad frames". If jank is the question and the report says
 nothing, check the Android version before believing it.
+
+**`linux.system_info`** — one packet the tracing service writes at the head
+of the trace: each core with the frequencies it can run at and, where the
+kernel says, its capacity.
+
+```
+data_sources: { config { name: "linux.system_info" } }
+```
+
+trace_processor groups the cores by those into little, medium and big, and
+the report's `environment.cores` says how much of the app's CPU time went to
+each kind and how busy each was. The clock alone cannot say it: it is
+weighted by where the app's threads ran, and a fast core at a low clock reads
+like a slow core at its own. On one phone a list scroll ran 89–92% of the
+app's CPU time on its single 2.84 GHz core and a tab switch 92–94% of it on
+the 2.42 GHz cluster, at the same 1630–1778 MHz mean. Without the packet
+every core is of one unknown kind and the report has no `cores`. It is
+written before the scenario starts and moves no time, so `compare` does not
+count it as another way of recording: a set recorded before `collect` asked
+for it compares with one recorded after. A tracing service that has no such
+source records the rest.
+
+**`aidl`** — the atrace category that names a binder call's method. The
+server writes `AIDL::java::IPackageManager::getPackageInfo::server` inside
+its reply, and `binder_txn`'s `detail` puts the method beside the process
+that answered: `system_server IPackageManager.getPackageInfo 89%` where it
+said `system_server 85%` and left the method to guess. It writes a slice
+around every AIDL call in every process, so its volume follows the device's
+traffic. On an SM-F711B with a large app, a 12 s cold start held 2,200–2,400
+of them, a hundred in the app, and took 5.3–5.6% of the 128 MB buffer
+against 5.0–5.1% without; a 40 s list scroll held about 9,400 and took
+80.7% against 80.1%. The method came with 350 of the app's 443 synchronous
+calls on the cold start, and with all 75 on the scroll.
+
+It is not silent the way `linux.system_info` is. A native client in the app
+writes a slice of its own around its call, inside the scenario, and that
+slice takes the self time of the one the call sits in: on that scroll 163 of
+the 209 ms of `Choreographer#scheduleVsyncLocked`'s self time on the main
+thread went to `AIDL::cpp::IDisplayEventConnection::requestNextVsync::cppClient`,
+a `main_thread_block` row of its own. So `compare` says a set recorded
+without the category was recorded differently, and names `binder_txn` and
+`main_thread_block`. A project's own `runner.atrace_categories` replaces the
+default list, and records `aidl` only if it names it.
 
 **The platform state** — `power/cpu_frequency`, `thermal/thermal_temperature`,
 `thermal/cdev_update`, `sched/sched_blocked_reason`, and `linux.sys_stats`
@@ -1345,6 +1405,18 @@ Two things the device decides:
   end of a 12-second recording. With names on, the recording detaches at
   once and the scenario starts two seconds later.
 
+With `reset_policy: none` nothing stops the app between repeats, and the
+names do not stop it either: the scenario finds the app on the screen it
+was left on. If the app is running, `collect` switches the SDK on in that
+process (`ENABLE_TRACING`, the switch Macrobenchmark uses for a process
+that is alive), and the names arrive from the next frame on; the line
+before the first repeat says `the Perfetto SDK on in the running app`. A
+running process cannot switch the SDK off again, so it keeps it until it
+ends, and nothing switches it on at the app's next start. An app that was
+not running gets the cold-start switch and is left stopped, as it was
+found, and the scenario's own start is the one that loads the SDK. With
+`force-stop` every repeat is a cold start, and the switch is for those.
+
 In gradle mode the macrobenchmark makes the recording, and its own flag
 switches the SDK on:
 `-Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.perfettoSdkTracing.enable=true`
@@ -1379,10 +1451,12 @@ repeat it happened in.
 A row is named with the numbers the runtime picks anew in each run left
 out: a lock owner's tid (`Lock contention on a monitor lock (owner tid: #)`),
 a frame's number (`Choreographer#doFrame #`), the number of a pool or
-unnamed thread (`Thread-#`, `pool-#-thread-#`). Every detector folds a name
-this one way before it adds anything up, so a pool's workers are one row
-with all of them counted in `Threads`, in a report of one recording as in a
-set, and one wait seen in every run is one row, `3/3`. The names the trace
+unnamed thread (`Thread-#`, `pool-#-thread-#`), an object's identity hash,
+new in every process, which ViewRootImpl writes after the name of a window
+(`draw-VRI[MainActivity]@#`). Every detector folds a name this one way
+before it adds anything up, so a pool's workers are one row with all of them
+counted in `Threads`, in a report of one recording as in a set, and one wait
+seen in every run is one row, `3/3`. The names the trace
 had under a folded one, up to twenty, are kept in the row's `variants` in
 `report.json`. Line numbers in a lock note, and the project's own markers,
 keep their digits.

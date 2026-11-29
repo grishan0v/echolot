@@ -142,6 +142,7 @@ _UNLIKE = {
     "environment": "the phone's speed differed or could not be checked",
     "environment-thermal": "the phone ran hot during one of them",
     "environment-load": "other apps kept the phone busy during one of them",
+    "environment-cores": "the app ran on other kinds of core",
     "sampling": "stack sampling was not on the same way",
     "compose_names": "composable names were recorded on one side only",
     "compile": "the app was compiled differently",
@@ -152,6 +153,7 @@ _UNLIKE = {
     "recording-unknown": "how one side was recorded is not known",
     "version": "different versions of echolot read them",
     "detector-changed": "some checks read the recordings differently on the two sides",
+    "trace-processor": "different builds of trace_processor read them",
 }
 
 
@@ -222,19 +224,26 @@ def _under(rows: list[dict[str, Any]], side: str) -> list[dict[str, Any]]:
     """The rows `compare` found under the bar on one side (#715), as rows of
     that side's report: a time a launch, in the launches it was found in.
     86 calls of 83 ms together after a fix are 83 ms of the check's sum,
-    where leaving them out counted the whole 111 ms before as saved."""
+    where leaving them out counted the whole 111 ms before as saved.
+
+    A row judged on its total because markers took its self time
+    (`into_markers`) adds its self time, as the report's own rows do: the
+    markers' rows hold the rest, and its total would count that twice."""
     out = []
     for r in rows:
         face = r.get(side)
         if r.get("under_bar") != side or not isinstance(face, dict):
             continue
         metric = r.get("metric") or "total_ms"
+        values = face.get("values") or []
+        if r.get("into_markers") and _number(face.get("self_ms")) is not None:
+            metric, values = "self_ms", []
         value = _number(face.get(metric))
         if value is None:
             continue
         out.append({"location": r.get("location"), "_on_main": r.get("on_main"), metric: value,
                     "runs": face.get("runs"),
-                    "spread": {metric: {"values": [v for v in face.get("values") or [] if _number(v) is not None]}}})
+                    "spread": {metric: {"values": [v for v in values if _number(v) is not None]}}})
     return out
 
 
@@ -543,8 +552,11 @@ def _held(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any]) ->
                 "the compile's and not the code's.")
     unjudged = compare.unjudged(before, after)
     if unjudged is compare.ALL:
-        return ("One of the two reports does not say which version of echolot wrote it, so a move here "
-                "may be the tool's.")
+        why = {"version": "one of the two reports does not say which version of echolot wrote it",
+               "trace-processor": "the two were read by different builds of trace_processor"}
+        said = (" and ".join(why[w] for w in compare.tool_apart(before, after))
+                or "the tool may have read the two differently")
+        return said[0].upper() + said[1:] + ", so a move here may be the tool's."
     out: dict[str, list[str]] = {}
     for did in unjudged:
         out.setdefault(did, []).append(

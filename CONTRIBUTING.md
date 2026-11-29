@@ -23,7 +23,7 @@ pip install -e '.[dev]'
 pytest                       # every check, including the ones doctor runs
 pytest -n auto               # the same on every core, the way CI runs it
 pytest -k uninstrumented     # one detector's claims, by name
-ruff check echolot tests action   # the linter, which CI runs beside pytest
+ruff check .                 # the linter, which CI runs beside pytest
 vulture                      # code nothing calls; CI runs it too
 pytest -n auto --cov=echolot --cov-report=xml        # coverage.xml, for the line below
 diff-cover coverage.xml --compare-branch=origin/main  # the lines you changed that no test ran
@@ -41,6 +41,13 @@ lists the functions nothing names, which need checking by hand.
 `diff-cover` is what CI runs on a pull request's 3.14 leg: it puts a warning
 on each changed line no test ran and does not fail the run yet. It needs
 Python 3.11 or newer, so on 3.10 the dev extra installs without it.
+
+A pull request that changes a workflow or the root `action.yml` also runs
+`workflowlint`: actionlint and then zizmor, and any finding of either fails
+it; `.github/workflows/workflowlint.yml` says what each one answers.
+`pipx run zizmor .github/workflows action.yml` runs zizmor here with the
+settings CI uses, from `.github/zizmor.yml`, and `GH_TOKEN=$(gh auth token)`
+in front of it adds the audits that ask GitHub about each pinned action.
 
 A test that holds text committed to the repository — a README sample, a page
 of docs — to what the pinned perfetto prints, byte for byte, is marked
@@ -102,6 +109,15 @@ them, so a link to `page.md#a-heading` lands in both places, and the strict
 build fails when it does not. A new page goes into a group in
 `docs/README.md` and into the nav in `mkdocs.yml`; `tests/test_docs_site.py`
 fails until both have it.
+
+A translation is the whole page, not a summary of it: `docs/<lang>/page.md`
+carries every section, table and code block that `docs/page.md` has, in the
+same order. A pull request that changes an English page changes its
+translation in the same commit, a `fix:` that adds one paragraph included.
+`tests/test_docs.py` compares each pair by shape — headings with their levels,
+tables with their rows, fenced blocks — and fails on the first spot where they
+part, naming the English heading there. A page kept shorter on purpose goes
+into `SHORTER_ON_PURPOSE` in that test, with the reason.
 
 ## Pull requests
 

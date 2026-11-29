@@ -41,7 +41,7 @@ values:
 `.github/workflows/checks.yml` runs on every pull request into `main`, and on
 `main` after a merge: `pytest` with the coverage gate, on 3.10 and 3.14 for a
 pull request and on all five versions the classifiers claim for `main`,
-written out again by hand; `ruff check echolot tests action` and `vulture` beside
+written out again by hand; `ruff check .` and `vulture` beside
 pytest on 3.14; on a pull request's 3.14 leg, `diff-cover`, which puts a
 warning on each line the pull request changed that no test ran and fails
 nothing yet; and a `package` job that looks at the README three ways, builds the
@@ -76,6 +76,13 @@ that neither twine nor `readme_renderer` itself depends on.
 That distinction cost four releases: the licence badge pointed at a relative
 `LICENSE` path, which resolves against `pypi.org` and does not exist there,
 while every build stayed green.
+
+A pull request that changes a workflow or the root `action.yml` also runs
+`workflowlint`: actionlint, for whether GitHub can run each file as written,
+and zizmor, for what a file leaves open — a checkout that keeps the job's
+token in `.git/config`, a `pull_request_target` trigger, a pinned commit that
+exists only on a fork. `publish.yml`, the workflow PyPI trusts, is one of the
+files it reads, so a change to it is audited before a tag can run it.
 
 ## Cutting a release
 

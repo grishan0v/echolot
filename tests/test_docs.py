@@ -178,6 +178,11 @@ def test_the_documentation_index_counts_the_documents_it_lists():
     )
 
 
+def _languages() -> tuple[str, dict[str, dict]]:
+    data = yaml.safe_load((ROOT / "docs" / "languages.yml").read_text(encoding="utf-8"))
+    return data["default"], data["languages"]
+
+
 def test_translations_mirror_every_doc_and_link_between_languages():
     """Every non-default language in docs/languages.yml ships its README, its
     docs/<lang>/ mirror of all docs/*.md, and a language switcher in both."""
@@ -223,6 +228,149 @@ def test_translations_mirror_every_doc_and_link_between_languages():
             assert f"../{page_name}" in tr_text, (
                 f"docs/{info['docs_dir']}/{page_name} does not link back to ../{page_name}"
             )
+
+
+# --- translations, held to the shape of their English page ------------------
+
+# A translation that is shorter than its English page on purpose, with the
+# reason. The rule is in docs/languages.yml: a translated page carries every
+# section, table and code block its English page has. An entry goes when its
+# page is in step, and the test fails on one whose page already is.
+SHORTER_ON_PURPOSE: dict[str, str] = {}
+
+_FENCE = re.compile(r"\s*(`{3,}|~{3,})")
+
+
+def _shape(path: Path) -> list[tuple[str, int, str]]:
+    """What a page is built from, in order: (kind, line, heading text).
+
+    The kind is `#` repeated to the heading's level, `table of N rows` (the
+    header row counts, the line of dashes under it does not) or `fenced
+    block`. Nothing inside a fence is read, so a `# comment` in a shell block
+    is not a heading and a `|` in a query is not a table. The text of a
+    heading is kept for the message only; translations differ there.
+    """
+    shape: list[list] = []
+    fence = ""
+    rows = None
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        opening = _FENCE.match(line)
+        if fence:
+            closing = line.strip()
+            if set(closing) == {fence[0]} and len(closing) >= len(fence):
+                fence = ""
+            continue
+        if opening:
+            fence = opening.group(1)
+            shape.append(["fenced block", number, ""])
+            rows = None
+        elif line.lstrip().startswith("|"):
+            if rows is None:
+                rows = ["table", number, "", 0]
+                shape.append(rows)
+            if not re.fullmatch(r"[\s|:-]+", line):
+                rows[3] += 1
+        else:
+            rows = None
+            heading = re.match(r"(#{1,6})\s+(.+?)\s*$", line)
+            if heading:
+                shape.append([heading.group(1), number, heading.group(2)])
+    return [(f"table of {item[3]} rows" if item[0] == "table" else item[0], item[1], item[2])
+            for item in shape]
+
+
+def _seen(item: tuple[str, int, str] | None) -> str:
+    if item is None:
+        return "nothing more"
+    kind, line, text = item
+    return f"“{kind} {text}” at line {line}" if text else f"a {kind} at line {line}"
+
+
+def _departure(english: str, translation: str) -> str | None:
+    """Where a translation first stops following its English page, said so a
+    person can find the spot in both, or None if it never does."""
+    theirs, ours = _shape(ROOT / english), _shape(ROOT / translation)
+    for at in range(max(len(theirs), len(ours))):
+        a = theirs[at] if at < len(theirs) else None
+        b = ours[at] if at < len(ours) else None
+        if a is None or b is None or a[0] != b[0]:
+            break
+    else:
+        return None
+    above = [item for item in theirs[:at] if item[2]]
+    where = (f"under “{above[-1][0]} {above[-1][2]}” (line {above[-1][1]})"
+             if above else "before its first heading")
+    return (f"{translation} stops following {english} {where}: "
+            f"the English page has {_seen(a)}, the translation has {_seen(b)} instead")
+
+
+def _translated_pages() -> list:
+    default, langs = _languages()
+    pages = []
+    for code, info in langs.items():
+        if code == default:
+            continue
+        pages.append(pytest.param(langs[default]["readme"], info["readme"], id=info["readme"]))
+        for page in sorted((ROOT / "docs").glob("*.md")):
+            translation = f"docs/{info['docs_dir']}/{page.name}"
+            pages.append(pytest.param(f"docs/{page.name}", translation, id=translation))
+    return pages
+
+
+@pytest.mark.parametrize("english,translation", _translated_pages())
+def test_a_translation_has_every_section_table_and_code_block_of_its_page(english, translation):
+    """The Russian `compare.md` had no section for "The order", "Markers"
+    and six more of the English page's headings, and nothing said so (#1060).
+    docs/languages.yml called each translation a mirror of docs/, and the test
+    above holds exactly that: the file names and the switcher. Most pull
+    requests that changed an English page changed its translation in the same
+    commit; the `fix:` ones that did not left it a section behind, and every
+    build stayed green.
+
+    So a translation is held to its English page by shape: its headings in
+    order with their levels, each table with its rows, each fenced block, none
+    of them read inside a fence. Text is not compared: headings and prose are
+    translated, and so are comments in code where a page chooses to. A pull
+    request that adds a section, a table or a block on one side fails on that
+    page, at the first spot where the two part.
+    """
+    departure = _departure(english, translation)
+    if translation in SHORTER_ON_PURPOSE:
+        assert departure, (f"{translation} now follows {english} all the way; "
+                           f"take it out of SHORTER_ON_PURPOSE")
+        pytest.skip(f"shorter on purpose: {SHORTER_ON_PURPOSE[translation]}")
+    assert departure is None, departure
+
+
+def test_the_shape_of_a_page_is_read_outside_its_fences(tmp_path):
+    page = tmp_path / "page.md"
+    page.write_text(textwrap.dedent("""\
+        # Title
+
+        | a | b |
+        |---|---|
+        | 1 | 2 |
+
+        ````markdown
+        ```bash
+        # not a heading
+        ```
+        | not | a table |
+        ````
+
+        - a step
+
+          ~~~sql
+          SELECT 1 | 2
+          ~~~
+
+        ## Next
+        """), encoding="utf-8")
+    assert [kind for kind, _, _ in _shape(page)] == [
+        "#", "table of 2 rows", "fenced block", "fenced block", "##"]
+    known = {param.values[1] for param in _translated_pages()}
+    assert set(SHORTER_ON_PURPOSE) <= known, set(SHORTER_ON_PURPOSE) - known
+    assert all(reason.strip() for reason in SHORTER_ON_PURPOSE.values())
 
 
 def test_russian_docs_keep_counts_and_compare_columns_current():
@@ -367,11 +515,6 @@ def test_the_sample_comparison_has_the_columns_compare_prints(document):
 
 
 # --- anchors, which a heading can stop answering ----------------------------
-
-def _languages() -> tuple[str, dict[str, dict]]:
-    data = yaml.safe_load((ROOT / "docs" / "languages.yml").read_text(encoding="utf-8"))
-    return data["default"], data["languages"]
-
 
 def _translation_docs() -> list[str]:
     default, langs = _languages()

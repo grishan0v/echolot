@@ -20,6 +20,29 @@ tap, often holds no sample of its own: it reads the last one before it
 opened, and `sampled_before_ms` says how long before. With a sample inside
 the window the key is absent.
 
+`cores` is which kinds of core the app's CPU time went to in the window:
+
+```json
+"cores": { "kinds": {
+  "little": { "cpus": 4, "app_ms": 41.2, "app_pct": 3.1, "busy_pct": 22.5 },
+  "medium": { "cpus": 3, "app_ms": 80.3, "app_pct": 6.0, "busy_pct": 31.0 },
+  "big":    { "cpus": 1, "app_ms": 1210.9, "app_pct": 90.9, "busy_pct": 96.4 } },
+  "runs": "5/5" }
+```
+
+trace_processor's grouping of the cores by the frequencies each can run
+at, from the `linux.system_info` packet at the head of the trace, named from
+the slowest. `app_ms` is the app's own threads running on that kind,
+`app_pct` its share of all the app ran, `busy_pct` how much of those cores'
+time anything at all ran on them, other apps included. Merged, the median
+with `app_pct_min` and `app_pct_max` beside it, and `runs` the repeats that
+said. `cpu.mean_mhz` cannot say this: it is weighted by where the threads
+ran, and a fast core at a low clock reads like a slow core at its own.
+`null` for a trace recorded without the packet — every one `collect`
+recorded before it asked for it — or a phone with one kind of core; it is
+not in `missing`, and `compare` sets two sides' splits against each other
+only where both have one.
+
 `thermal.throttled` is the one to act on. A hot device is not a slowed device;
 a cooling device above zero is the kernel saying it took capacity away, and
 the numbers below then understate the app.

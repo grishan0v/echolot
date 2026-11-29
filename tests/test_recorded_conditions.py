@@ -29,6 +29,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from echolot import __version__, fixture, runner, selftest  # noqa: E402
+from echolot import compare as compare_mod  # noqa: E402
 from echolot import recording as recording_mod  # noqa: E402
 from echolot import report as report_mod  # noqa: E402
 from echolot import render as render_mod  # noqa: E402
@@ -152,6 +153,104 @@ def test_two_reports_from_before_the_stamp_are_compared_as_they_always_were():
           not {"version", "detector-changed"} & warned(cmp), cmp["warnings"])
 
 
+# --- which trace_processor (#1037) ---------------------------------------------
+
+PIN = {"source": "pinned", "trace_processor": "v59.1", "perfetto_package": "0.59.1", "binary": None}
+MAIN = {"source": "--tp-binary", "binary": "/opt/perfetto/main/trace_processor_shell",
+        "trace_processor": "Perfetto v59.1-54c5635dc (54c5635dc31c9ad8d3c2e2aad1a3ea2bbc6b8a05)"}
+
+
+def read_by(before_tp: dict, after_tp: dict, **kw) -> dict:
+    """The slower pair, each side read by the trace_processor named."""
+    before, after = side(BEFORE, **kw), side(AFTER, **kw)
+    before["toolchain"].update(before_tp)
+    after["toolchain"].update(after_tp)
+    return compare(before, after)
+
+
+def test_two_builds_of_trace_processor_leave_every_row_without_a_verdict():
+    """The demo's five cold starts read by v59.1 and by a build of Perfetto's
+    main: the startup's `inflate` +20 ms in every run, with the same echolot
+    and the same traces (#1035)."""
+    cmp = read_by(PIN, {**PIN, "trace_processor": "v60.0", "perfetto_package": "0.60.0"})
+    check("no row holds", set(holds(cmp).values()) == {None}, holds(cmp))
+    said = text(cmp, "trace-processor")
+    check("both builds named, and the cure",
+          "the pinned v59.1 before, the pinned v60.0 after" in said
+          and "Analyze both sides' traces with one trace_processor" in said, said)
+    check("no unknown besides", "trace-processor-unknown" not in warned(cmp), cmp["warnings"])
+
+
+def test_a_binary_somebody_named_against_the_pin_is_another_build():
+    """A build of main between two releases says v59.1 too, so its version
+    line cannot be matched to the pin's `v59.1`."""
+    cmp = read_by(PIN, MAIN)
+    check("no row holds", set(holds(cmp).values()) == {None}, holds(cmp))
+    said = text(cmp, "trace-processor")
+    check("the binary by its short version line, and who named it",
+          "the pinned v59.1 before, `Perfetto v59.1-54c5635dc` from `--tp-binary` after" in said, said)
+    check("and that it cannot be told whether it is the pin",
+          "Whether that binary is the pinned build cannot be told" in said, said)
+    mute = read_by(PIN, {**MAIN, "trace_processor": None})
+    check("so is one that did not answer --version",
+          set(holds(mute).values()) == {None}
+          and "a binary from `--tp-binary` that did not say its version after" in text(mute, "trace-processor"),
+          mute["warnings"])
+
+
+def test_another_echolot_with_another_build_does_not_say_its_rows_compare_as_they_are():
+    before, after = side(BEFORE), side(AFTER, echolot="1.1.0")
+    before["toolchain"].update(PIN)
+    after["toolchain"].update({**PIN, "trace_processor": "v60.0"})
+    cmp = compare(before, after)
+    check("the versions said, and nothing more",
+          text(cmp, "version") == "Written by different versions of echolot: 1.0.0 before, 1.1.0 after.",
+          cmp["warnings"])
+    check("no row holds", set(holds(cmp).values()) == {None}, holds(cmp))
+
+
+@pytest.mark.parametrize("why, before_tp, after_tp", [
+    ("one pin on both sides", PIN, PIN),
+    ("one version line from two binaries named two ways",
+     MAIN, {**MAIN, "source": "toolchain.tp_binary", "binary": "/elsewhere/trace_processor_shell"}),
+    ("two pins that name no build, of one package",
+     {**PIN, "trace_processor": None}, {**PIN, "trace_processor": None}),
+    ("two reports that say nothing of it", {}, {}),
+])
+def test_one_build_of_trace_processor_keeps_every_verdict(why, before_tp, after_tp):
+    cmp = read_by(before_tp, after_tp)
+    check(why, holds(cmp) == {"main_thread_block": True, "io_wait": True}, holds(cmp))
+    check("and nothing said", not {"trace-processor", "trace-processor-unknown"} & warned(cmp),
+          cmp["warnings"])
+
+
+@pytest.mark.parametrize("why, before_tp, after_tp, told", [
+    ("a side that says nothing of it", {}, PIN, "(not said before, the pinned v59.1 after)"),
+    ("two binaries, one that did not answer --version", MAIN, {**MAIN, "trace_processor": None},
+     "a binary from `--tp-binary` that did not say its version after"),
+    # Two packages can carry one build: 0.58.2 carries v57.2.
+    ("two pins that name no build, of two packages",
+     {**PIN, "trace_processor": None}, {**PIN, "trace_processor": None, "perfetto_package": "0.60.0"},
+     "(the pin of perfetto 0.59.1 before, the pin of perfetto 0.60.0 after)"),
+])
+def test_a_build_the_reports_cannot_name_is_unknown_and_the_verdicts_stand(why, before_tp, after_tp, told):
+    cmp = read_by(before_tp, after_tp)
+    check(why, holds(cmp) == {"main_thread_block": True, "io_wait": True}, holds(cmp))
+    said = text(cmp, "trace-processor-unknown")
+    check("said to be unknown, and why the verdicts stand",
+          told in said and said.endswith("Nothing in them says it moved, so the verdicts stand."), said)
+    check("and not called two builds", "trace-processor" not in warned(cmp), cmp["warnings"])
+
+
+def test_the_same_inputs_give_the_same_comparison_bytes():
+    """Determinism: the note is built from the two reports alone."""
+    def out() -> str:
+        cmp = read_by(PIN, MAIN)
+        cmp.pop("generated_at")
+        return json.dumps(cmp, sort_keys=True) + compare_mod.to_markdown(cmp)
+    check("byte for byte", out() == out())
+
+
 WINDOW = {"process": "com.example.app", "pid": 4242, "duration_ms": 5450.15,
           "duration_ms_min": 5071.24, "duration_ms_max": 5854.13}
 
@@ -205,7 +304,7 @@ def test_the_report_says_what_the_recording_asked_for(marker_report):
     rec = marker_report["recording"]
     check("data sources, from the trace's own config",
           rec["data_sources"] == ["android.surfaceflinger.frametimeline", "linux.ftrace",
-                                  "linux.process_stats"], rec)
+                                  "linux.process_stats", "linux.system_info"], rec)
     check("atrace categories and ftrace events",
           rec["atrace_categories"] == sorted(fixture.RECORDED_CATEGORIES)
           and rec["ftrace_events"] == sorted([*fixture.SCHED_EVENTS, *fixture.STATE_EVENTS]),

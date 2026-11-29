@@ -188,6 +188,9 @@ def analyze_trace(trace, cfg: Config, tp_binary: str | None = None, *,
         environment["debuggable"] = _debuggable(
             tp, package or str(procs[0].get("name") or "").split(":")[0], trace)
         markers = _markers_info(tp, cfg)
+        # The slices the temporary markers sit in: a detector keeps their
+        # rows however little self time the markers left them.
+        marked = frozenset(p for r in markers["rows"] for p in r.get("parents") or {})
         # Every slice name of the window, for `compare` to set against the
         # other set's (#610). The merge keeps what it needs of it.
         try:
@@ -236,7 +239,7 @@ def analyze_trace(trace, cfg: Config, tp_binary: str | None = None, *,
             # with `over_bar`: the rows to show, and the rest (#832).
             under = None
             if d.fires and not err:
-                rows, under = _over_bar(rows)
+                rows, under = _over_bar(rows, marked)
             if rows:
                 try:
                     # The rows shown: the main thread's share the report's
@@ -340,15 +343,21 @@ def _recorded_at(tp) -> str | None:
     return at.strftime("%Y-%m-%dT%H:%M:%S.") + f"{at.microsecond // 1000:03d}Z"
 
 
-def _over_bar(rows: list[dict]) -> tuple[list[dict], list[dict]]:
+def _over_bar(rows: list[dict], kept: frozenset[str] | set[str] = frozenset()
+              ) -> tuple[list[dict], list[dict]]:
     """A `@fires` detector's rows: those its predicate passed, and the rest
-    that measured at least `report.FLOOR_MS` (#832).
+    that measured at least `report.FLOOR_MS` (#832), or are named in `kept`.
 
     The floor keeps a report small: a detector that measures every thread
     or every slice name returns hundreds of rows of a fraction of a
     millisecond, and none of them could move a comparison. Under it a row
     is absent, the same on both sides of one. A row its predicate passed is
     shown whatever it measured.
+
+    `kept` is the slices a temporary marker sits directly in, kept under
+    the floor too. A marker around the whole of a slice's own work leaves the
+    slice next to no self time, and absent it would read as gone on the side
+    with the marker; kept, `compare` judges it on its total.
     """
     shown: list[dict] = []
     under: list[dict] = []
@@ -356,7 +365,8 @@ def _over_bar(rows: list[dict]) -> tuple[list[dict], list[dict]]:
         row = dict(raw)
         if row.pop("over_bar", None):
             shown.append(row)
-        elif float(row.get(merge_mod.metric_of(row)) or 0.0) >= report_mod.FLOOR_MS:
+        elif (float(row.get(merge_mod.metric_of(row)) or 0.0) >= report_mod.FLOOR_MS
+              or row.get("location") in kept):
             under.append(row)
     return shown, under
 
@@ -460,15 +470,19 @@ def _markers_info(tp, cfg: Config) -> dict:
     # The slice each temporary marker sits directly in, and how long it spent
     # there. A marker under a slice is its child, so that slice's self time
     # drops by the marker's time, and `compare` reads that drop as the slice
-    # getting cheaper unless it knows where the time went (#584).
+    # getting cheaper unless it knows where the time went (#584). By the name
+    # a detector's row has, the runtime's numbers folded: a marker drawn in
+    # every frame sits in one `Choreographer#doFrame #`.
     parents: dict[str, dict[str, float]] = {}
     for r in tp.query(f"""
-        SELECT s.name AS marker, p.name AS parent, SUM(MAX(s.dur, 0)) AS ns
+        SELECT s.name AS marker, COALESCE(f.family, p.name) AS parent,
+               SUM(MAX(s.dur, 0)) AS ns
         FROM _slice_win s
         JOIN slice c ON c.id = s.slice_id
         JOIN slice p ON p.id = c.parent_id
+        LEFT JOIN _name_family f ON f.name = p.name
         WHERE s.name GLOB '{sql_value(globs[0])}' AND p.name != s.name
-        GROUP BY s.name, p.name
+        GROUP BY s.name, COALESCE(f.family, p.name)
     """):
         parents.setdefault(r["marker"], {})[r["parent"]] = round((r["ns"] or 0) / 1e6, 2)
     for row in out:
@@ -860,11 +874,14 @@ def _name_families(tp, cfg: Config) -> None:
     own = globs[1:]
     tp.exec_script("DROP TABLE IF EXISTS _name_family;")
     tp.exec_script("CREATE TABLE _name_family (name TEXT PRIMARY KEY, family TEXT);")
-    found = tp.query("""
-        SELECT name FROM _slice_win WHERE name GLOB '*[0-9]*'
-        UNION SELECT name FROM _aslice_win WHERE name GLOB '*[0-9]*'
+    # A name with a digit, or with an `@`: an identity hash may be all
+    # letters, `VRI[MainActivity]@fadebac`.
+    numbered = "(name GLOB '*[0-9]*' OR name GLOB '*@*')"
+    found = tp.query(f"""
+        SELECT name FROM _slice_win WHERE {numbered}
+        UNION SELECT name FROM _aslice_win WHERE {numbered}
         UNION SELECT t.name FROM thread t JOIN _proc p ON t.upid = p.upid
-              WHERE t.name GLOB '*[0-9]*'
+              WHERE {numbered.replace('name', 't.name')}
     """)
     pairs = []
     for r in found:
@@ -1270,6 +1287,7 @@ def _environment_info(tp, package: str = "", mapped: bool = False) -> dict:
         }
     else:
         env["cpu"] = None
+    env["cores"] = _cores_info(tp)
 
     hot = one("SELECT zone, MAX(celsius) AS celsius FROM _thermal_win")
     throttle = one("SELECT device, MAX(level) AS level FROM _throttle_win")
@@ -1315,6 +1333,77 @@ def _environment_info(tp, package: str = "", mapped: bool = False) -> dict:
     env["missing"] = sorted(k for k in ("cpu", "thermal", "memory")
                             if env[k] is None)
     return env
+
+
+def _cores_info(tp) -> dict | None:
+    """Which kinds of core the app's threads ran on in the window, and how busy
+    each kind was over it (#1022).
+
+    The clock above is weighted by where the app's threads ran, and a fast
+    core at a low clock reads the same as a slower core at its own. On one
+    phone a list scroll ran 89–92% of the app's CPU time on its single
+    2.84 GHz core and a tab switch 92–94% of it on the 2.42 GHz cluster, at
+    the same 1630–1778 MHz mean: a comparison in which the scheduler moved
+    the main thread from one to the other would say the clock held.
+
+    The kinds are trace_processor's (`android_cpu_cluster_mapping`): the
+    cores grouped by the frequencies they can run at, from the
+    `linux.system_info` packet at the head of the recording, and named
+    `little`, `medium` and `big` from the slowest. Per kind: its `cpus`; the
+    app's own time running on it, `app_ms`, and that as a share of all the
+    app ran, `app_pct`; and `busy_pct`, the part of its cores' time anything
+    at all ran on them over the window, other apps included.
+
+    None for a recording without the packet, where every core is of one
+    unknown kind, and for a phone whose cores are all of one kind: there is
+    no split to say on either.
+
+    Both shares are read off `_sched_win`, the window's schedule, and not
+    off the standard library's `android_cpu_cluster_utilization_in_interval`,
+    which comes to the same sums on a phone's trace (#599) but measures the
+    window on the monotonic clock: in a trace without the clock snapshot a
+    phone writes, it read every cluster as idle.
+    """
+    kinds_sql = ", ".join(f"'{k}'" for k in merge_mod.CORE_KINDS)
+    try:
+        tp.exec_script("INCLUDE PERFETTO MODULE android.cpu.cluster_type;")
+        rows = tp.query(f"""
+            WITH kind AS (
+                SELECT cpu, cluster_type AS kind FROM android_cpu_cluster_mapping
+                WHERE cluster_type IN ({kinds_sql})
+            ),
+            ran AS (
+                SELECT k.kind,
+                       SUM(CASE WHEN s.holder = 'app' THEN s.dur ELSE 0 END) AS app_ns,
+                       SUM(CASE WHEN s.holder != 'idle' THEN s.dur ELSE 0 END) AS busy_ns
+                FROM _sched_win s JOIN kind k ON k.cpu = s.cpu
+                GROUP BY k.kind
+            )
+            SELECT k.kind AS kind, COUNT(*) AS cpus,
+                   COALESCE(r.app_ns, 0) AS app_ns, COALESCE(r.busy_ns, 0) AS busy_ns,
+                   (SELECT ts_end - ts_start FROM _window) AS span
+            FROM kind k LEFT JOIN ran r USING (kind)
+            GROUP BY k.kind""")
+    except Exception as e:  # a trace_processor without the module
+        print(f"[!] environment: {e}", file=sys.stderr)
+        return None
+    kinds = {r["kind"]: r for r in rows}
+    if len(kinds) < 2:
+        return None
+    total = sum(r["app_ns"] for r in kinds.values())
+    out = {}
+    for kind in merge_mod.CORE_KINDS:
+        if kind not in kinds:
+            continue
+        r = kinds[kind]
+        capacity = r["cpus"] * (r["span"] or 0)
+        out[kind] = {
+            "cpus": r["cpus"],
+            "app_ms": round(r["app_ns"] / 1e6, 2),
+            "app_pct": round(100.0 * r["app_ns"] / total, 1) if total else None,
+            "busy_pct": round(100.0 * r["busy_ns"] / capacity, 1) if capacity > 0 else None,
+        }
+    return {"kinds": out}
 
 
 def _sampled_before(one, view: str, where: str = "1") -> dict:

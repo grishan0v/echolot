@@ -38,6 +38,7 @@ data_sources: {
       atrace_categories: "binder_driver"
       atrace_categories: "res"
       atrace_categories: "database"
+      atrace_categories: "aidl"
       atrace_apps: "$PKG"
     }
   }
@@ -48,6 +49,9 @@ data_sources: { config {
 } }
 data_sources: { config {
     name: "android.surfaceflinger.frametimeline"
+} }
+data_sources: { config {
+    name: "linux.system_info"
 } }
 data_sources: { config {
     name: "linux.sys_stats"
@@ -124,6 +128,20 @@ older devices it does not exist, perfetto records the rest without complaining,
 and the detector is silent. Silence there looks exactly like "no bad frames",
 so check the Android version before reporting a scenario as smooth.
 
+**`linux.system_info`** — one packet at the head of the trace: each core with
+the frequencies it can run at. trace_processor groups the cores by them into
+little, medium and big, and that is how `environment.cores` says on which
+kind the app's CPU time went. Without it every core is of one unknown kind
+and the report has no `cores`; a comparison does not count it as another
+way of recording, since it moves no time.
+
+**`aidl`** — the atrace category that names a binder call's method: the
+server writes `AIDL::java::IPackageManager::getPackageInfo::server` inside
+its reply, and `binder_txn`'s `detail` puts the method beside the process.
+It also writes a slice around a native client's call in the app, which
+takes the self time of the slice the call sits in, so a set recorded
+without it compares as recorded differently.
+
 ## Callstack samples
 
 `runner.sampling` adds a second buffer, after the first, and a sampler that
@@ -186,14 +204,18 @@ composables in the trace only when the run switches its Perfetto SDK on:
 `-Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.perfettoSdkTracing.enable=true`
 in `runner.gradle_args`. Without it Macrobenchmark 1.5 recorded none. In the
 other two modes `runner.compose_names: true` does it: `collect` switches the
-app's SDK on for the set and off after it. What the names do to a report is
+app's SDK on for the set and off after it. With `reset_policy: none` it stops
+nothing: a running app is switched on where it runs, on the screen it was
+left on, and keeps the SDK until its process ends. What the names do to a report is
 under Compose in the naming reference.
 
-Traces are written per iteration, but `collect` harvests only after the task
-succeeds: a run that failed halfway gathers nothing, and `.echolot/traces`
-keeps the previous set. What the half-run wrote stays in the module's output
-directory shown above, and `echolot analyze` reads it there if it is worth a
-look.
+Traces are written per iteration, but `collect` harvests into the set only
+after the task succeeds: `.echolot/traces` keeps the previous set after a run
+that failed halfway. What that run wrote is copied beside it, into
+`.echolot/traces/<scenario>-failed-<when>/` under the benchmark's own names,
+which name each test; the error lists them by test, whether each passed, and
+the `echolot analyze` that reads one test's. The module's output directory
+loses them on the task's next run.
 
 ## While it runs, and when it fails
 
@@ -207,7 +229,10 @@ nothing is stuck. A run whose process is gone and
 that never finished reads `interrupted`; one that failed reads `failed 2m
 ago: …` with the line of the output that names the cause — the exception the
 benchmark threw, say — and the fix when the failure is a known one, until a
-newer set of traces exists.
+newer set of traces exists. When a test failed, the cause is that test and
+the first line of what it threw, read from the task's result file
+(`TEST-<device>.xml` under `build/outputs/androidTest-results`):
+`StartupBenchmark.startupWarm failed: java.lang.IllegalStateException: …`.
 
 **An app that is not on the device stops `collect`** in launch mode, before
 anything is recorded: `<package> is not installed on <serial>`. Install the

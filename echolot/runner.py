@@ -33,8 +33,27 @@ if TYPE_CHECKING:
 # there is no thread_state, so runnable_starvation, uninstrumented_cpu and
 # io_wait go silent, anr_risk keeps only its slice source, and the clock
 # weighting in environment.sql loses its input.
+#
+# `aidl` is the one that names a binder call's method: the server writes
+# `AIDL::java::IPackageManager::getPackageInfo::server` inside its reply, and
+# `binder_txn` puts the method beside the process that answered (#1024).
+# Without it the row says `to system_server 85%` and leaves the reader to
+# guess which of its methods. It writes a slice around every AIDL call in
+# every process that makes or answers one, so its volume follows the
+# device's traffic rather than the app's. Measured on an SM-F711B (Android
+# 15) with a large app, 10 recordings a side: a 12 s cold start held
+# 1954–2875 AIDL slices, about 100 of them in the app's process, and grew
+# from 6.3–6.5 to 6.7–7.0 MB, 5.0% to 5.3–5.6% of the 128 MB buffer; the method
+# came with 350 of the app's 443 synchronous calls, against none. One repeat
+# the device spent waking its background apps held 25,052, 21% of the
+# buffer. A 40 s list scroll held about 9,400, 2,827 of them in the app, and
+# went from 80.1% to 80.7% of the buffer; the method came with 75 of 75.
+# Nothing overran or was dropped, and no row moved beyond what two sets of
+# the same build move by. What it does change is said in recording.py
+# (`READ_BY`): a native client in the app writes a slice of its own around
+# the call, which takes the self time of the slice the call sits in.
 DEFAULT_CATEGORIES = [
-    "am", "wm", "gfx", "view", "dalvik", "binder_driver", "res", "database",
+    "am", "wm", "gfx", "view", "dalvik", "binder_driver", "res", "database", "aidl",
 ]
 
 # Perfetto reads this as protobuf text format. Braces are doubled because the
@@ -45,6 +64,17 @@ DEFAULT_CATEGORIES = [
 # missed — and it is the only source frame_jank has. Android 12 and up; on
 # anything older the data source does not exist, perfetto records the rest
 # without complaining, and the detector stays silent.
+#
+# `linux.system_info` writes one packet at the head of the recording: each
+# core with the frequencies it can run at and, where the kernel says, its
+# capacity. trace_processor groups the cores into clusters by those and
+# calls them little, medium and big (`android_cpu_cluster_mapping`), and
+# that is how `environment.cores` says which cores the app's threads ran on
+# (#1022). A recording without it reads every core as one unknown kind:
+# a list scroll that ran 89–92% of the app's CPU time on a phone's single
+# 2.84 GHz core and a tab switch that ran 92–94% of it on the 2.42 GHz
+# cluster came out at the same 1630–1778 MHz mean clock. A device whose
+# tracing service has no such source records the rest, as above.
 #
 # Comments do not go in the template. Text format spells them `#`, and a
 # config that fails to parse on the device turns every capture into a puzzle
@@ -75,6 +105,11 @@ data_sources: {{
 data_sources: {{
   config {{
     name: "android.surfaceflinger.frametimeline"
+  }}
+}}
+data_sources: {{
+  config {{
+    name: "linux.system_info"
   }}
 }}{sys_stats}{perf}
 duration_ms: {duration_ms}
@@ -278,6 +313,10 @@ class RunnerError(Exception):
     line of `echolot` named no cause. See `failure_gist`.
     """
 
+    # What a scenario command that failed printed, stdout and stderr; None
+    # for every other failure.
+    printed: tuple[str, str] | None = None
+
     def __init__(self, message: str = "", gist: str | None = None):
         super().__init__(message)
         first = next((ln.strip() for ln in message.splitlines() if ln.strip()), "")
@@ -302,8 +341,16 @@ class AdbNotFound(RunnerError):
 # stderr when there was any, which on every macrobenchmark failure was the
 # half that says nothing. The lines that matter are picked out of both.
 _INTERESTING = re.compile(
-    r"FAILED|What went wrong|Exception|Error|ERRORS|checksum|suppress|"
+    r"FAILED|failing tests|What went wrong|Exception|Error|ERRORS|checksum|suppress|"
     r"not found|No online|offline|denied|INSTALL_FAILED", re.IGNORECASE)
+# Gradle's line for a task it ran: `> Task :buildSrc:checkKotlinGradlePlugin
+# ConfigurationErrors SKIPPED`, `> Task :app:reportReleaseComposeMappingErrors`.
+# A task's name is no cause, whatever words are in it; only a task that FAILED
+# says where the failure was.
+_TASK = re.compile(r"^\s*> Task\s")
+# The connected test task's own sentence for tests that failed, after
+# "What went wrong": `> There were failing tests. See the report at: …`.
+_FAILING = re.compile(r"failing tests", re.IGNORECASE)
 _BOILERPLATE = re.compile(
     r"^\s*(\*|>)?\s*(Try:|Run with --|Get more help|BUILD FAILED|"
     r"Deprecated Gradle|You can use|See https://docs\.gradle)")
@@ -375,6 +422,8 @@ def failure_lines(out: str, err: str, limit: int = 20) -> list[str]:
             text = line.strip()
             if not text or text in seen or _BOILERPLATE.match(line) or _WARNING.match(line):
                 continue
+            if _TASK.match(line) and not _TEST_FAILED.search(text):
+                continue
             if _INTERESTING.search(text):
                 seen.add(text)
                 picked.append(text[:300])
@@ -423,10 +472,11 @@ def failure_gist(code: int, out: str, err: str) -> str:
     Of the lines `failure_lines` picked: one a known failure matches, else
     what was thrown — a JVM exception by its class name, the first after a
     test's `FAILED` line before any other — else a lowercase `error:` line,
-    else the first that looked interesting, else the last thing the command
-    printed. Then every hint, whole — the hint is the half an agent acts on,
-    and the run log cuts what it keeps at 800 characters, so it goes near the
-    front rather than after twenty lines of gradle.
+    else gradle's "there were failing tests", else the first that looked
+    interesting, else the last thing the command printed. Then every hint,
+    whole — the hint is the half an agent acts on, and the run log cuts what
+    it keeps at 800 characters, so it goes near the front rather than after
+    twenty lines of gradle.
     """
     lines = failure_lines(out, err)
     failed = next((i for i, ln in enumerate(lines) if _TEST_FAILED.search(ln)), None)
@@ -435,6 +485,7 @@ def failure_gist(code: int, out: str, err: str) -> str:
             or [ln for ln in after if _CLASS_THROWN.search(ln)]
             or [ln for ln in lines if _CLASS_THROWN.search(ln)]
             or [ln for ln in lines if _THROWN.search(ln)]
+            or [ln for ln in lines if _FAILING.search(ln)]
             or [ln for ln in lines if _INTERESTING.search(ln)]
             or lines[-1:]
             or [f"the scenario command returned {code} and printed nothing"])[0]
@@ -1162,8 +1213,10 @@ def run_command(command: str, timeout: float, knob: str = "runner.timeout_s",
     finally:
         _restore(previous)
     if proc.returncode != 0:
-        raise RunnerError(failure_message(command, proc.returncode, out, err),
-                          gist=failure_gist(proc.returncode, out, err))
+        failed = RunnerError(failure_message(command, proc.returncode, out, err),
+                             gist=failure_gist(proc.returncode, out, err))
+        failed.printed = (out or "", err or "")
+        raise failed
     return time.monotonic() - started
 
 
@@ -1207,22 +1260,7 @@ def harvest(search_root: Path, since: float, out_dir: Path,
     copy lands: `collect` makes room there, by setting the previous set
     aside. A run that found nothing leaves that set where it was.
     """
-    # The modification time is read once and carried, rather than read again
-    # in the sort key. Gradle is still tidying up while this walks its output
-    # directory, and a file that goes away between the two reads took the
-    # whole `collect` with it — an OSError from a lambda, past the
-    # `except RunnerError` that exists to turn a device problem into a
-    # sentence.
-    found = []
-    for pattern in ("*.perfetto-trace", "*.pftrace"):
-        for path in search_root.rglob(pattern):
-            try:
-                when = path.stat().st_mtime
-            except OSError:
-                continue
-            if when >= since:
-                found.append((when, path))
-    found.sort()
+    found = _written_since(search_root, since)
     if found and before_copy is not None:
         before_copy()
 
@@ -1240,6 +1278,79 @@ def harvest(search_root: Path, since: float, out_dir: Path,
         dst.write_bytes(data)
         results.append({"path": dst, "size": len(data), "source": src})
     return results
+
+
+def _written_since(search_root: Path, since: float) -> list[tuple[float, Path]]:
+    """The traces under `search_root` written at `since` or after, oldest
+    first, each with its modification time.
+
+    The time is read once and carried, rather than read again in a sort
+    key. Gradle is still tidying up while this walks its output directory,
+    and a file that goes away between the two reads took the whole
+    `collect` with it — an OSError from a lambda, past the `except
+    RunnerError` that exists to turn a device problem into a sentence.
+    """
+    found = []
+    for pattern in ("*.perfetto-trace", "*.pftrace"):
+        for path in search_root.rglob(pattern):
+            try:
+                when = path.stat().st_mtime
+            except OSError:
+                continue
+            if when >= since:
+                found.append((when, path))
+    found.sort()
+    return found
+
+
+def keep_failed(search_root: Path, since: float, out_dir: Path, name: str,
+                account: dict) -> tuple[Path | None, list[Path]]:
+    """The traces a gradle round that failed wrote, copied beside the set
+    rather than into it: into `<name>-failed-<when>/` in `out_dir`, each
+    under the name the benchmark gave it, which names its test. The set
+    before is not touched. Returns the folder and the copies; None and
+    nothing when the round wrote no trace.
+
+    The task's own output directory is no place to leave them: the next
+    run of the task empties it before it writes anything.
+    """
+    import time
+
+    found = _written_since(search_root, since)
+    if not found:
+        return None, []
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    folder = out_dir / f"{name}-failed-{stamp}"
+    n = 1
+    while folder.exists():
+        n += 1
+        folder = out_dir / f"{name}-failed-{stamp}-{n}"
+    # A trace that cannot be read or written is left out, as `harvest`
+    # leaves it: what the round failed for is the sentence, not this.
+    kept = []
+    try:
+        folder.mkdir(parents=True)
+    except OSError:
+        return None, []
+    for _when, src in found:
+        # Two devices write two traces of one name, one in each device's
+        # folder.
+        dst = folder / src.name
+        k = 1
+        while dst.exists():
+            k += 1
+            dst = folder / f"{src.stem}-{k}{src.suffix}"
+        try:
+            dst.write_bytes(src.read_bytes())
+        except OSError:
+            continue
+        recording.write(dst, account)
+        kept.append(dst)
+    if not kept:
+        with contextlib.suppress(OSError):
+            folder.rmdir()
+        return None, []
+    return folder, kept
 
 
 # What `collect` names a trace it wrote, read back by set_aside to tell
@@ -1553,7 +1664,10 @@ def collect(package: str, out_dir: Path, iterations: int,
     # Composable names go on after the device is held still and off before
     # it is put back, so that the app is the last thing touched and the
     # first thing restored.
-    switched = (composenames.Names(package, p.device, run=_run, log=log) if names
+    # A set that stops nothing between repeats is not stopped for its names
+    # either: the scenario finds the app where it was left.
+    switched = (composenames.Names(package, p.device, run=_run, log=log,
+                                   stays=p.reset == "none") if names
                 else contextlib.nullcontext())
     # Where the set's first trace waits for `check_first` (#857), swept away
     # however the round ends: a stop, an error, Ctrl-C in the middle of it.
@@ -1649,6 +1763,69 @@ def collect(package: str, out_dir: Path, iterations: int,
     return results
 
 
+def _few(names: list[str], at_most: int = 10) -> str:
+    more = f", and {len(names) - at_most} more" if len(names) > at_most else ""
+    return ", ".join(names[:at_most]) + more
+
+
+def gradle_failed(error: RunnerError, root: Path, since: float, out_dir: Path, name: str,
+                  account: dict) -> RunnerError:
+    """A gradle round that failed, said with what its tests did and where
+    the traces they wrote went.
+
+    A test that failed, by the result files the task wrote
+    (testresults.py), is the cause: its name and the first line of what it
+    threw lead the gist, ahead of anything picked out of the console, and
+    a failure this tool knows gets its fix from what the test threw as
+    well. The traces the round wrote are kept beside the set
+    (`keep_failed`) and listed by the test that wrote them.
+    """
+    from . import testresults
+    from .uninit import _shown_under
+
+    ran = testresults.read(root, since)
+    folder, kept = keep_failed(root, since, out_dir, name, account)
+    message, gist = str(error), error.gist
+    out, err = error.printed or ("", "")
+    if ran.failed:
+        first = ran.failed[0]
+        more = f" (and {len(ran.failed) - 1} more)" if len(ran.failed) > 1 else ""
+        theirs = hints("\n".join(c.failure or "" for c in ran.failed))
+        console = _fixes(failure_lines(out, err), out, err) if error.printed else []
+        said = f"{first.label} failed{more}: {first.thrown}"
+        gist = " → ".join([said if len(said) <= 200 else said[:199] + "…",
+                           *dict.fromkeys(theirs + console)])
+        files = ", ".join(_shown_under(f, root) for f in ran.files)
+        message += (f"\nthe tests, as {files} has them: {len(ran.failed)} of "
+                    f"{len(ran.cases)} failed")
+        for case in ran.failed[:10]:
+            message += f"\n  {case.label} failed: {case.thrown[:300]}"
+        if len(ran.failed) > 10:
+            message += f"\n  and {len(ran.failed) - 10} more"
+        if ran.passed:
+            message += f"\n  passed: {_few([c.label for c in ran.passed])}"
+        message += "".join(f"\n→ {fix}" for fix in theirs if fix not in console)
+    if folder is not None:
+        verdicts = {c.traces: "failed" if c.failure is not None else "passed"
+                    for c in ran.cases}
+        by_test: dict[str, int] = {}
+        for path in kept:
+            test = testresults.written_by(path)
+            by_test[test] = by_test.get(test, 0) + 1
+        message += (f"\nnot collected: the {len(kept)} traces the round wrote are kept "
+                    f"beside the set, in {folder}/, and the set before stays where it was")
+        for test, n in sorted(by_test.items()):
+            verdict = f", its test {verdicts[test]}" if test in verdicts else ""
+            message += f"\n  {test}: {n}{verdict}"
+        example = next((t for t in sorted(by_test) if verdicts.get(t) == "passed"),
+                       min(by_test))
+        message += (f"\n  one test's traces are read by name: echolot analyze "
+                    f"{folder}/{example}_iter*.perfetto-trace")
+    failed = RunnerError(message, gist=gist)
+    failed.printed = error.printed
+    return failed
+
+
 def _gradle_round(package: str, out_dir: Path, section: dict, device: str | None,
                   name: str, log: Callable[[str], None], *, settle: bool, under: int,
                   tell: Callable[..., None], make_room: Callable[[], None]) -> list[dict]:
@@ -1715,19 +1892,24 @@ def _gradle_round(package: str, out_dir: Path, section: dict, device: str | None
     if phone and began is not None:
         power.check(phone, began, under, log)
     since = time.time()
+    # What collect keeps beside each trace of this round.
+    account = {"runner": "gradle", "scenario": name, **(power.facts(began) if began else {})}
     try:
-        if settle:
-            with stabilize.Settled(section, str(device), run=_run, log=log,
-                                   notify=tell) as settled:
-                if settled.cooldown is not None:
-                    log("  cooldown: before the task only; the macrobenchmark "
-                        "runs its repeats back to back")
-                settled.cool()
+        try:
+            if settle:
+                with stabilize.Settled(section, str(device), run=_run, log=log,
+                                       notify=tell) as settled:
+                    if settled.cooldown is not None:
+                        log("  cooldown: before the task only; the macrobenchmark "
+                            "runs its repeats back to back")
+                    settled.cool()
+                    spent = run_command(command, timeout=timeout, knob="runner.timeout_s",
+                                        cwd=root, env=env)
+            else:
                 spent = run_command(command, timeout=timeout, knob="runner.timeout_s",
                                     cwd=root, env=env)
-        else:
-            spent = run_command(command, timeout=timeout, knob="runner.timeout_s",
-                                cwd=root, env=env)
+        except RunnerError as e:
+            raise gradle_failed(e, root, since, out_dir, name, account) from None
         # A build that failed raised above, and one that wrote nothing
         # copies nothing: either way the previous set stays where it was.
         results = harvest(root, since, out_dir, name, before_copy=make_room)
@@ -1746,8 +1928,7 @@ def _gradle_round(package: str, out_dir: Path, section: dict, device: str | None
         # the device's animation scales, which a run with AGP's
         # `animationsDisabled` turns to 0 for its own length and back.
         # How the phone was powered when the task began is.
-        recording.write(r["path"], {"runner": "gradle", "scenario": name,
-                                    **(power.facts(began) if began else {})})
+        recording.write(r["path"], account)
     log(f"  traces collected: {len(results)} in {spent:.0f}s")
     for r in results:
         log(f"    {r['path'].name}  {r['size'] / 1e6:.1f} MB")

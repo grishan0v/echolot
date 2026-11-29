@@ -434,13 +434,14 @@ the startup breakdown already says as `launch_delay` and `bind_application`.
 `android.cpu.cluster_utilization` sums the right time — its total equalled
 the non-idle `sched` time to the nanosecond in 47 of 47 — but puts every core
 in one `unknown` cluster. The mapping comes from the `linux.system_info` data
-source, which Macrobenchmark records and `collect` does not (#1022). The two
+source, which `collect` did not record (#1022); it does now, and reads the
+split itself (`environment.cores`). The two
 modules already read held on the same recordings: the main thread's
 `binder_txn` row equalled `android_binder_txns` in count and time in 41 of
 41, `gc_pressure`'s rows equalled `android_garbage_collection_events` in 21
 of 21, and no cold start had a collection inside its window. `aidl_name` was
 empty for all 8362 synchronous calls: it needs the `aidl` atrace category,
-which `collect` does not record (#1024).
+which `collect` did not record (#1024) and records now.
 
 ### Sums and single occurrences are different detectors
 
@@ -479,6 +480,21 @@ above the 28 frames the app really missed. A frame that also missed a
 deadline is tagged by that (`App Deadline Missed, Buffer Stuffing` is
 `Self Jank`) and stays a late frame; its overrun includes the wait, and its
 `detail` says so.
+
+Its `Dropped Frame` row bends it the same way. A frame with that present type
+never reached the screen: SurfaceFlinger dropped it for a later frame of the
+same window, a buffer replaced before it was latched or a vsync the
+RenderThread skipped drawing for. Its slice on the timeline ends where it was
+dropped, at the later frame, so its end past the deadline is how late the
+replacement came, and the platform writes `Dropped Frame` over whatever reason
+the frame had, so whose it was is not in the trace. The row is every frame
+never shown, by present type whatever trace_processor tags it, keeps its
+count, has 0 in both columns, ranks after the late frames and before the
+queued ones, and its `detail` leads with `never shown` and says how late the
+replacement came. None of them is in `window.frames.late`. Read as late
+frames, on a WebView article scrolled by two flings, they were the first row,
+209 ms past the deadline, and the frames the plain reading said came late, 21
+of 462 where the app made 13 late (#1044).
 
 `composables` bends `self_ms` the same way. A composable's own slice holds
 about a millisecond, the rest being the library's composables under it, so
@@ -782,7 +798,8 @@ What decides the query:
 
 - **Longest by what `max_ms` is the longest of**, so the place opened is the
   number the row prints. For `frame_jank` that is the frame that overran its
-  deadline the most, and `dur` is that frame's own length.
+  deadline the most, and `dur` is that frame's own length; on a row with
+  nothing past a deadline, the frame queued longest or replaced latest.
 - **The occurrence as the trace has it**, not clipped to the window where a
   slice runs past it: the link zooms to the slice the UI shows.
 - **It decides nothing.** Rows and numbers are the first query's, so
@@ -798,9 +815,9 @@ link under its rows.
 
 ## What trips people up
 
-Three things that cost an afternoon each. All three are about trace_processor
+Four things that cost an afternoon each. All four are about trace_processor
 rather than about SQL, which is why knowing SQL does not save you from them,
-and all three were checked against the pinned version rather than taken on
+and all four were checked against the pinned version rather than taken on
 trust.
 
 ### `SPAN_JOIN` does not fail on overlapping input — it double-counts

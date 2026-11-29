@@ -23,7 +23,7 @@ from . import launch as launch_mod
 from . import names as names_mod
 from . import needs as needs_mod
 from . import recording as recording_mod
-from .merge import AT, _FLOORED, _OVER, _merge_debuggable, merge_rows, short_runs
+from .merge import AT, CORE_KINDS, _FLOORED, _OVER, _merge_debuggable, merge_rows, short_runs
 
 # Importable from here for one release more (#992): `to_markdown` and
 # `to_json` live in render.py now, as `merge_rows`, imported above, in merge.py.
@@ -423,6 +423,7 @@ def _merge_environment(reports: list[dict[str, Any]]) -> dict[str, Any]:
             "available_mb_min": min(avail) if avail else None,
             "major_faults": round(median(faults)) if faults else None,
         }
+    out["cores"] = _merge_cores([e.get("cores") for e in envs])
     out["cooldown"] = _merge_cooldown([e.get("cooldown") for e in envs])
     out["sampling"] = _merge_sampling([e.get("sampling") for e in envs])
     out["compose_names"] = _merge_compose_names([e.get("compose_names") for e in envs])
@@ -491,6 +492,36 @@ def _merge_compile(blocks: list[dict[str, Any] | None]) -> dict[str, Any] | None
                      "main_ms": mid("verified", "main_ms")},
         "runs": f"{len(known)}/{len(blocks)}",
     }
+
+
+def _merge_cores(blocks: list[dict[str, Any] | None]) -> dict[str, Any] | None:
+    """The app's CPU time by kind of core across repeats: per kind, the median
+    share with the lowest and the highest beside it, as the clock keeps its
+    spread, and the median of the rest. `runs` counts the repeats whose trace
+    said which cores were which; a set recorded half before `collect` asked
+    for the topology has it from the other half alone."""
+    known = [b["kinds"] for b in blocks if isinstance(b, dict) and b.get("kinds")]
+    if not known:
+        return None
+    kinds: dict[str, Any] = {}
+    for kind in CORE_KINDS:
+        each = [k[kind] for k in known if kind in k]
+        if not each:
+            continue
+
+        def mid(key: str, each=each) -> float | None:
+            got = [e[key] for e in each if e.get(key) is not None]
+            return round(median(got), 2) if got else None
+        shares = [e["app_pct"] for e in each if e.get("app_pct") is not None]
+        kinds[kind] = {
+            "cpus": max(e["cpus"] for e in each),
+            "app_ms": mid("app_ms"),
+            "app_pct": round(median(shares), 1) if shares else None,
+            "app_pct_min": min(shares) if shares else None,
+            "app_pct_max": max(shares) if shares else None,
+            "busy_pct": mid("busy_pct"),
+        }
+    return {"kinds": kinds, "runs": f"{len(known)}/{len(blocks)}"}
 
 
 def _merge_compose_names(blocks: list[dict[str, Any] | None]) -> dict[str, Any] | None:

@@ -35,6 +35,10 @@ THREADS = "threads"
 #   maxima across repeats is exactly what hides one.
 SPREAD = ["self_ms", "total_ms", "max_ms"]
 
+# The kinds of core `environment.cores` splits the app's CPU time by, from the
+# slowest: trace_processor's names for a phone's clusters (#1022).
+CORE_KINDS = ("little", "medium", "big")
+
 def metric_of(row: dict[str, Any]) -> str:
     """Which column this row is judged by.
 

@@ -38,8 +38,9 @@ one, and an agent reading the `slices` column alone would have reported an
 app with two dozen named markers as uninstrumented.
 
 An anchor candidate is written the way an anchor takes it, ready to paste.
-A name with a number that differs in every recording, a frame's vsync id or
-a tid, has `*` in its place, `Choreographer#doFrame *`, and is a GLOB. A name
+A name with a number that differs in every recording, a frame's vsync id, a
+tid or an object's identity hash, has `*` in its place,
+`Choreographer#doFrame *`, `draw-VRI[[]MainActivity]@*`, and is a GLOB. A name
 with no such number is written as the trace has it, and matches as written:
 every name echolot reads from the config — an anchor, a `domains` entry, a
 detector's mask — matches the slice of that very name, and the slices it
@@ -299,7 +300,7 @@ Thresholds, as echolot.yml runs them:
 
 Columns, a row per location:
   …
-  max_ms    bends the contract: the worst frame's overrun past its deadline, not its duration, which is `longest` in detail; 0 on a Buffer Stuffing row
+  max_ms    bends the contract: the worst frame's overrun past its deadline, not its duration, which is `longest` in detail; 0 on a Buffer Stuffing row and on a Dropped Frame row
 ```
 
 The values are planned as `analyze` plans them — the default, then the
@@ -312,7 +313,7 @@ each on one line, to grep. The words are the detector's own, from its file
 
 ## Detectors for code nobody traced
 
-Three of the detectors find a problem where nobody wrote a `trace{}` call,
+Five of the detectors find a problem where nobody wrote a `trace{}` call,
 which makes them the ones to read first on a project with none.
 
 `uninstrumented_cpu` does not guess — it states a fact:
@@ -393,7 +394,7 @@ from the worst repeat that has stacks: one recording of six can lose every
 stack. A recording without samples gets the row it always got.
 
 `io_wait` needs none either, and it is the one that answers a question the
-other two cannot even ask. A thread waiting for the disk burns no CPU, holds
+others cannot even ask. A thread waiting for the disk burns no CPU, holds
 no lock of yours and has no slice around it: there is nothing to profile and
 nothing to instrument, so a cold start can spend hundreds of milliseconds
 there with every other detector silent. The kernel is the only witness, and
@@ -448,7 +449,10 @@ production build; on a userdebug kernel `detail` names the function.
 frame's deadline and what it actually took, and says whose fault a miss was.
 Frames it tags `Buffer Stuffing` only waited in a queue behind the frame
 before: they reach the screen late and smoothly, so their row counts them
-with nothing past the deadline, after every late frame.
+with nothing past the deadline, after every late frame. Frames dropped for
+a later one were never shown: their row, `Dropped Frame`, counts them the
+same way, says `never shown`, and neither it nor the plain reading calls
+them late.
 Android 12 and up — see [requirements](../README.md#requirements).
 It judges the frames of the app's windows, the ones the timeline holds. A
 map, a game or a video a thread of the app draws into a `SurfaceView` with
@@ -1243,8 +1247,8 @@ frame the app hands over on. A set where the app handed over in some repeats
 and not in others measured two starts: the header says so and `compare`
 refuses it, as it refuses a `launch+handover` report against a `launch` one.
 
-The line ends with the activity the launch ended on, `The launch ended on
-`org.example.MainActivity`.`, where the trace names it: Android 12 and on
+The line ends with the activity the launch ended on, ``The launch ended on
+`org.example.MainActivity`.``, where the trace names it: Android 12 and on
 write a `performCreate:<class>` slice for every activity created, and the
 last one inside the window is it (`window.activity` in `report.json`). A
 launcher that is an `<activity-alias>` is created under the alias's name,

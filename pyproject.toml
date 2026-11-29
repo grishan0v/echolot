@@ -119,6 +119,15 @@ target-version = "py310"
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "W", "B"]
 
+# vulture_whitelist.py is a list of names for vulture, not code: each line is
+# a bare name that vulture counts as used, and nothing imports or runs the
+# file. To ruff every one of those lines is a name that does not exist (F821)
+# in an expression that does nothing (B018), so those two are off there and
+# only there. Every other rule still reads it: a syntax error or a stray
+# import in it is still caught, which leaving the file out would not do (#1066).
+[tool.ruff.lint.per-file-ignores]
+"vulture_whitelist.py" = ["F821", "B018"]
+
 # Code nothing calls (#995). ruff sees a name unused inside one file; vulture
 # looks across the package, so a function the last caller of which went away
 # in another module shows up too.

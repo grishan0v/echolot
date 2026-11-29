@@ -248,6 +248,24 @@ larger than the same miss without the queue. A report written before echolot
 counted the queue this way has the summed wait as the `Buffer Stuffing` row's
 total, often the largest row of the report: read it the same way.
 
+*`Dropped Frame` is a frame never shown, not a late one.* The timeline gives
+a frame that present type when SurfaceFlinger dropped it for a later frame of
+the same window: a buffer replaced before it was latched, or a vsync the
+RenderThread skipped drawing for (`Is Buffer?` is `No` in the frame's args).
+Its slice ends where it was dropped, at the later frame, so its end past the
+deadline is how late the replacement came, and the platform writes `Dropped
+Frame` over whatever reason the frame had: whose it was is not in the trace.
+The row holds every frame never shown, keeps the count, has 0 in `total_ms`
+and `max_ms`, ranks after the late frames and before the queued ones, and its
+`detail` reads `never shown · N of M frames dropped for a later one ·
+replaced up to X ms after the deadline`. They are not in `window.frames.late`
+and the plain reading does not call them late. Where the picture moves, each
+is a step it skipped, and the rows above, the frames the app showed late,
+are where to look first. A report written before echolot counted them this
+way has, as the
+row's total, how late the replacements came — on a WebView article the first
+row of the report: read it the same way.
+
 *Silence has two causes here.* No bad frames, or no frame timeline in the
 trace at all — Android 11 and below, or a capture that did not ask for the
 `android.surfaceflinger.frametimeline` data source. Those look identical in the
@@ -338,14 +356,16 @@ two seconds.
 ones. On a live startup there were 76 transactions of about 1 ms — 66 ms
 together, 8.5% of the cold start, and not one of them stood out alone.
 Its `detail` says where the calls went, by share of the row's time: `main
-thread · to system_server 94%, surfaceflinger 2%`. A process alone means the
-recording had no `aidl` category; with it, the process's two longest
+thread · to system_server 94%, surfaceflinger 2%`. With the `aidl` category,
+which `collect` records, the process's two longest
 methods follow it in parentheses, each with its own share of the row's time
 (`system_server 88% (IWindowSession.relayout 9%,
 IActivityManager.attachApplication 8%, 50 more)`), or the one method it was
 asked for straight after it (`system_server IPackageManager.getPackageInfo
 89%`). The process's share is what to weigh; a method's share says which
-call to look at first.
+call to look at first. A process alone is a recording without the category —
+one from before `collect` asked for it — or a server that writes no AIDL
+slice.
 
 Who answered does not say what the answering thread did with the time, and
 `detail` ends with that, by share of the row's time: `· answered: running

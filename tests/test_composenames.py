@@ -27,6 +27,7 @@ from tests.test_collect_fake_adb import PACKAGE, SERIAL, FakeAdb  # noqa: E402
 from tests.test_stabilize import shell  # noqa: E402
 
 ENABLE = "am broadcast -a androidx.tracing.perfetto.action.ENABLE_TRACING_COLD_START"
+ENABLE_NOW = "am broadcast -a androidx.tracing.perfetto.action.ENABLE_TRACING -n"
 DISABLE = "am broadcast -a androidx.tracing.perfetto.action.DISABLE_TRACING_COLD_START"
 COMPLETED = 'Broadcast completed: result={code}, data="{{"exitCode":{code},"requiredVersion":"1.0.1"{extra}}}"'
 MISSING = ',"message":"java.lang.UnsatisfiedLinkError: dlopen failed: library \\"libtracing_perfetto.so\\" not found"'
@@ -58,16 +59,19 @@ class App:
     """The device and the app's tracing receiver, answering as on the A51."""
 
     def __init__(self, first: int = 11, second: int = 1, unanswered: bool = False,
-                 installed: bool = True) -> None:
+                 installed: bool = True, running: bool = False) -> None:
         self.first, self.second = first, second
         self.unanswered = unanswered
         self.installed = installed
+        self.running = running
         self.asked: list[str] = []
 
     def __call__(self, args, stdin=None, timeout=120) -> str:
         text = shell(args)
         self.asked.append(text)
-        if text.startswith(ENABLE):
+        if text.startswith("pidof"):
+            return "4100\n" if self.running else ""
+        if text.startswith((ENABLE, ENABLE_NOW)):
             code = self.second if "--es path" in text else self.first
             if code == 0:
                 return "Broadcast completed: result=0\n"
@@ -83,8 +87,8 @@ class App:
         return ""
 
 
-def names(app: App, log=None) -> composenames.Names:
-    return composenames.Names(PACKAGE, SERIAL, run=app,
+def names(app: App, log=None, stays: bool = False) -> composenames.Names:
+    return composenames.Names(PACKAGE, SERIAL, run=app, stays=stays,
                               log=log.append if log is not None else (lambda m: None))
 
 
@@ -240,6 +244,53 @@ def test_an_app_that_is_not_there_is_said_so_and_not_called_one_without_tracing(
           app.asked.index(f"pm path {PACKAGE} || true") > 0, app.asked)
 
 
+# --- a set that stops nothing between repeats ------------------------------------
+
+def test_a_running_app_is_switched_on_where_it_runs_and_not_stopped(caches) -> None:
+    """`reset_policy: none` leaves the app on the screen its scenario works
+    on; stopped for its names, it opened on another, and the scroll ran
+    there with nothing said."""
+    app, said = App(running=True), []
+    with names(app, said, stays=True):
+        during = list(app.asked)
+    check("asked whether it runs before anything could start it",
+          during[0] == f"pidof {PACKAGE} || true", during)
+    check("switched on now, with the pushed library, and nothing written for a start",
+          during[1].startswith(ENABLE_NOW) and "persistent" not in during[1]
+          and during[-1].startswith(ENABLE_NOW)
+          and f"--es path {MEDIA}/libtracing_perfetto.so" in during[-1]
+          and "persistent" not in during[-1], during)
+    check("never stopped", not any("force-stop" in q for q in app.asked), app.asked)
+    check("nothing to switch off for a start; the library removed",
+          not any(q.startswith(DISABLE) for q in app.asked)
+          and app.asked[-1] == f"rm -f {MEDIA}/libtracing_perfetto.so", app.asked)
+    check("said where the names are on, and what stays on after",
+          any("the Perfetto SDK on in the running app, which stays on the screen it is on"
+              in line for line in said)
+          and any("keeps its Perfetto SDK until it ends" in line for line in said), said)
+
+
+def test_an_app_that_was_not_running_is_switched_on_for_its_start_and_left_stopped(
+        caches) -> None:
+    app, said = App(running=False), []
+    with names(app, said, stays=True):
+        during = list(app.asked)
+    check("the cold-start switch, and the app stopped again, as it was found",
+          during[0] == f"pidof {PACKAGE} || true"
+          and during[1].startswith(ENABLE) and during[-1] == f"am force-stop {PACKAGE}", during)
+    check("switched off after the set", any(q.startswith(DISABLE) for q in app.asked), app.asked)
+    check("said", any("on for the app's next start: it was not running" in line
+                      for line in said), said)
+
+
+def test_a_set_that_stops_the_app_asks_nothing_of_whether_it_runs(caches) -> None:
+    app = App(running=True)
+    with names(app):
+        pass
+    check("the cold-start switch, as before", not any(q.startswith("pidof") for q in app.asked)
+          and any(q == f"am force-stop {PACKAGE}" for q in app.asked), app.asked)
+
+
 # --- in collect ----------------------------------------------------------------
 
 class NamingAdb(FakeAdb):
@@ -249,7 +300,7 @@ class NamingAdb(FakeAdb):
 
     def __call__(self, args, stdin=None, timeout=120) -> str:
         text = shell(args)
-        if text.startswith(("am broadcast", "getprop", "mkdir", "rm -f /sdcard")) \
+        if text.startswith(("am broadcast", "getprop", "mkdir", "rm -f /sdcard", "pidof")) \
                 or " push " in text:
             self.calls.append(list(args))
             self.stdin.append(stdin)
@@ -279,6 +330,24 @@ def test_collect_records_names_without_waiting_on_the_sdks_producers(tmp_path, m
           shell(adb.calls[-2]).startswith(DISABLE)
           and shell(adb.calls[-1]) == f"rm -f {MEDIA}/libtracing_perfetto.so",
           [shell(c) for c in adb.calls[-3:]])
+
+
+def test_collect_with_reset_none_stops_the_running_app_for_nothing(tmp_path, monkeypatch,
+                                                                    caches) -> None:
+    adb = NamingAdb(App(running=True))
+    monkeypatch.setattr(runner, "_run", adb)
+    monkeypatch.delenv("ANDROID_SERIAL", raising=False)
+    import time
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    said: list[str] = []
+    runner.collect(PACKAGE, tmp_path / "traces", 1,
+                   section={"compose_names": True, "reset_policy": "none"},
+                   name="scroll", log=said.append)
+    asked = [shell(c) for c in adb.calls]
+    check("switched on in the running app",
+          any(q.startswith(ENABLE_NOW) for q in asked)
+          and not any(q.startswith(ENABLE) for q in asked), asked)
+    check("and nothing in the round stopped it", not any("force-stop" in q for q in asked), asked)
 
 
 def test_without_names_the_recording_is_what_it_was(tmp_path, monkeypatch) -> None:

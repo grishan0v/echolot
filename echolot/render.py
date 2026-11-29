@@ -19,7 +19,7 @@ from . import recording as recording_mod
 from . import table
 from . import timeline as timeline_mod
 from . import when as when_mod
-from .merge import THREADS, _FLOORED, _merge_debuggable, metric_of, short_runs
+from .merge import CORE_KINDS, THREADS, _FLOORED, _merge_debuggable, metric_of, short_runs
 
 COLUMNS = ["location", "threads", "runs", "count", "self_ms", "total_ms", "max_ms",
            "covered_ms", "code", "detail"]
@@ -696,6 +696,9 @@ def _environment_lines(env: dict[str, Any], unbuilt: bool = False) -> list[str]:
         bits.append(f"{memory['available_mb_min']:.0f} MB free at the low point")
     if bits:
         out.append("Device: " + ", ".join(bits))
+    cores = _cores_line(env.get("cores"))
+    if cores:
+        out.append(cores)
     out.extend(_compile_lines(env.get("compile"), env.get("debuggable")))
 
     if thermal and thermal.get("throttled"):
@@ -732,6 +735,36 @@ def _environment_lines(env: dict[str, Any], unbuilt: bool = False) -> list[str]:
     out.extend(_names_lines((env.get("sampling") or {}).get("names"), unbuilt))
     out.extend(_compose_names_lines(env.get("compose_names")))
     return out
+
+
+def _cores_line(cores: dict[str, Any] | None) -> str | None:
+    """Which kinds of core the app's CPU time went to, the fastest first, each
+    with its cores and how busy they were over the window (#1022). Under the
+    clock, since the clock is weighted by where the threads ran and does not
+    say where that was. Nothing for a recording that did not say which cores
+    were which: `environment.cores` is null there."""
+    kinds = (cores or {}).get("kinds") or {}
+    said = []
+    for kind in reversed(CORE_KINDS):
+        k = kinds.get(kind)
+        if not k or k.get("app_pct") is None:
+            continue
+        share = f"{k['app_pct']:.0f}%"
+        low, high = k.get("app_pct_min"), k.get("app_pct_max")
+        if low is not None and high is not None and round(high) > round(low):
+            share += f" ({low:.0f}–{high:.0f}% across repeats)"
+        n = k.get("cpus") or 0
+        about = f"{n} core{'' if n == 1 else 's'}"
+        if k.get("busy_pct") is not None:
+            about += f", busy {k['busy_pct']:.0f}% of the window"
+        said.append(f"{share} on {kind} ({about})")
+    if not said:
+        return None
+    line = "Cores: of the app's CPU time, " + ", ".join(said)
+    short = short_runs((cores or {}).get("runs"))
+    if short:
+        line += f"; read in {short[0]} of {short[1]} repeats"
+    return line + "."
 
 
 # The filters under which ART compiled none of the app's code ahead of time:
@@ -1516,7 +1549,8 @@ EVIDENCE_LEGEND = {
                   "window's frames had it, and the longest of them from start "
                   "to end. Total and Max are the time past each frame's "
                   "deadline, which a frame queued behind others can run far "
-                  "beyond its own length",
+                  "beyond its own length. Frames never shown, dropped for a "
+                  "later one, and frames that only queued count none of it",
 }
 
 

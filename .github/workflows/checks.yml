@@ -63,6 +63,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: ${{ !(github.event_name == 'pull_request' && matrix.python == '3.14') && 1 || 0 }}
+          persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
@@ -118,13 +119,19 @@ jobs:
       # rather than a pin: CI takes the newest ruff above it, so a laptop that
       # installed a while ago can run an older one.
       #
+      # It reads the whole tree, `.`, not a list of directories: setup.py, the
+      # scripts under docs/, and a script added later outside echolot/, tests/
+      # and action/ are linted without a list to keep up to date (#1066).
+      # pyproject.toml says why one file, vulture_whitelist.py, is read with
+      # two rules fewer.
+      #
       # It used to be a job of its own, and waited up to thirteen minutes for a
       # runner to do under a second of work. Here it runs after pytest even
       # when pytest failed, as long as the install went through: one push
       # answers both questions.
       - name: ruff
         if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.python == '3.14' }}
-        run: ruff check --output-format=github echolot tests action
+        run: ruff check --output-format=github .
 
       # Code nothing calls (#995): ruff reads one file at a time, and a
       # function whose last caller went away in another module passes it.
@@ -252,6 +259,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
