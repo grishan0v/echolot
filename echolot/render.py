@@ -259,6 +259,14 @@ def left_out_lines(report: dict[str, Any]) -> list[str]:
     return out
 
 
+def cached_said(hits: int, read: int) -> str:
+    """The sentence for the traces `analyze` took from the cache (#571)."""
+    whole = "Every trace" if hits == read else f"{hits} of {read} traces"
+    return (f"{whole} from the cache: read before with this echolot, trace_processor "
+            f"and config, so no SQL ran for {'it' if hits == 1 else 'them'}. "
+            f"--no-cache reads {'it' if hits == 1 else 'them'} again.")
+
+
 def not_cold_said(left: list[dict[str, Any]], read: int) -> str:
     """The sentence for the traces `analyze` left out as not cold (#523)."""
     k = len(left)

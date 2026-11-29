@@ -8747,6 +8747,327 @@ def _(report):
         assert after["analyzes"] == 1 and after["touched_at"] != _STALE, after
 
 
+# --- a trace read again (#571) ------------------------------------------------
+
+def _cache_project(tmp: str) -> Path:
+    """A project for the cache's checks: the fixture's config, in a file."""
+    import yaml
+    project = Path(tmp).resolve()
+    (project / "echolot.yml").write_text(yaml.safe_dump(FIXTURE_CONFIG), encoding="utf-8")
+    return project
+
+
+def _cached_analyze(project: Path, out: str, *argv: str) -> tuple[int, str, str]:
+    """`analyze` in the cache's project, on the binary this run checks: its
+    exit, what it said, and its report.json with `generated_at` blanked, the
+    one line in which two runs of the same traces may differ. Blanked only
+    where it is written as `report.build` writes it, so a hit stamped
+    another way differs."""
+    binary = ["--tp-binary", _binary] if _binary else []
+    code, said = _quietly(["analyze", *argv, "-c", str(project / "echolot.yml"), "-o", out,
+                           *binary])
+    path = project / out / "report.json"
+    text = path.read_text(encoding="utf-8") if code == 0 and path.is_file() else ""
+    return code, said, re.sub(r'"generated_at": "\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00"',
+                              '"generated_at": ""', text)
+
+
+def _entries(project: Path) -> dict[str, dict]:
+    """The cache's entries in a project, by file name, as kept."""
+    import json
+    import zlib
+
+    from . import trace_cache
+    folder = project / ".echolot" / trace_cache.FOLDER
+    return {f.name: json.loads(zlib.decompress(f.read_bytes()))
+            for f in sorted(folder.glob(f"*{trace_cache.SUFFIX}"))}
+
+
+@check("analyze: a trace read again comes from the cache without a trace_processor, "
+       "and report.json is byte for byte what it is without the cache")
+def _(report):
+    """A hunt reads one set again and again — plain, with `--defaults`, with
+    `--set`, a few more repeats, then halves of it — and every reading paid
+    for every trace again, while what one trace gives does not depend on the
+    traces beside it (#571). Each trace's own report is kept, and a trace read
+    again with everything the same is handed back from there: no
+    trace_processor is started, the run says so, and the report is the one
+    the miss wrote and the one `--no-cache` writes, but for `generated_at`.
+
+    One trace alone too: the merge hands a lone report back as it is, and
+    `analyze` writes into it (#571, check 3), so the kept one must be a copy.
+    And `--no-cache` keeps nothing it read.
+    """
+    from . import analyze as analyze_mod
+    with tempfile.TemporaryDirectory() as tmp:
+        project = _cache_project(tmp)
+        traces = []
+        for name, kw in (("cold_iter000", {}), ("cold_iter001", {"crowded": True})):
+            path = project / f"{name}.perfetto-trace"
+            path.write_bytes(fixture.build(**kw))
+            traces.append(str(path))
+        code, said, miss = _cached_analyze(project, "miss", *traces)
+        assert code == 0 and miss, said[-400:]
+        assert "from the cache" not in said, f"a first reading said it was a hit: {said[-400:]}"
+        kept = _entries(project)
+
+        def refused(*a, **kw):
+            raise AssertionError("a trace_processor was started for a trace the cache holds")
+
+        real = analyze_mod.TraceSession
+        analyze_mod.TraceSession = refused
+        try:
+            hit_code, hit_said, hit = _cached_analyze(project, "hit", *traces)
+            alone = [_cached_analyze(project, f"alone{n}", traces[0]) for n in (1, 2)]
+        finally:
+            analyze_mod.TraceSession = real
+        _, _, uncached = _cached_analyze(project, "uncached", "--no-cache", *traces)
+        _, _, alone_uncached = _cached_analyze(project, "alone-uncached", "--no-cache", traces[0])
+        after = _entries(project)
+    assert len(kept) == 2, f"one entry for each trace: {sorted(kept)}"
+    assert hit_code == 0 and "Every trace from the cache" in hit_said, hit_said[-400:]
+    assert hit == miss, "the report from the cache differs from the one the traces gave"
+    assert uncached == miss, "the report with --no-cache differs from the one the cache gave"
+    assert all(c == 0 for c, _, _ in alone) and alone[0][2] == alone[1][2] == alone_uncached, (
+        "one trace alone from the cache, twice, is not what it is without the cache")
+    assert after == kept, "--no-cache wrote into the cache"
+    asked = [e["checkout"].get("composables") for e in kept.values()]
+    assert all(a and "com.vendor.chart.Chart (Chart.kt:12)" in a["names"] for a in asked), (
+        f"the composables the checkout was asked about are not kept to ask again: {asked}")
+
+
+@check("the cache's key moves with each thing a trace's report is read from, "
+       "and not with the trace's path or a key of the config it does not read")
+def _(report):
+    """Keyed by content, never by name: the trace's bytes and the account
+    `collect` kept beside it; echolot's code; trace_processor; each read of
+    the config `trace_cache.KEYED` names, by value; each detector's
+    thresholds and whether it runs; the build's mapping (#571). Each is moved
+    alone here and each gives a key of its own. A copy of the trace under
+    another name is the same key, and so is a config that differs only in
+    what the trace's reading does not read, and `--defaults` over a config's
+    thresholds, which reads the trace with the numbers a config without them
+    does: the report says `--defaults` in its `config`, written after the
+    merge."""
+    import copy
+
+    from . import trace_cache
+    from .analyze import plan_detectors
+
+    def scenario(**kw):
+        return {**FIXTURE_CONFIG, "scenario": {**FIXTURE_CONFIG["scenario"], **kw}}
+
+    def project(**kw):
+        return {**FIXTURE_CONFIG, "project": {**FIXTURE_CONFIG["project"], **kw}}
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        trace = root / "a.perfetto-trace"
+        trace.write_bytes(b"a recording")
+
+        def key_of(raw=FIXTURE_CONFIG, path=trace, at=root, **kw) -> str:
+            cfg = Config(copy.deepcopy(raw), at / "echolot.yml")
+            plan = plan_detectors(cfg, cli_overrides=kw.get("cli"),
+                                  use_defaults=kw.get("defaults", False))
+            return trace_cache.key(path, cfg, plan, kw.get("binary"), kw.get("source"))
+
+        base = key_of()
+        moved = {
+            "process": project(process="com.example.app:remote"),
+            "scenario_name": scenario(name="another"),
+            "scenario_start": scenario(start={"name": "Another.start"}),
+            "scenario_end": scenario(end={"name": "Another.end"}),
+            "scenario_window": {**FIXTURE_CONFIG, "scenario": {"name": "fixture", "window": "whole"}},
+            "scenario_budget_ms": scenario(budget_ms=900),
+            "temp_prefix": {**FIXTURE_CONFIG, "instrumentation": {"temp_prefix": "MINE_"}},
+            "value:PACKAGE": project(package="com.example.other"),
+            "get:domains": {**FIXTURE_CONFIG, "domains": [{"slice": "Feed*", "module": "feed"}]},
+        }
+        assert set(moved) == set(trace_cache.KEYED), (
+            f"each read the key takes by value is moved here: {sorted(set(trace_cache.KEYED) ^ set(moved))}")
+        keys = {name: key_of(raw) for name, raw in moved.items()}
+        other = root / "b.perfetto-trace"
+        other.write_bytes(b"another recording")
+        keys["the trace's bytes"] = key_of(path=other)
+        beside = trace.with_name(trace.name + ".recording.json")
+        beside.write_text('{"runner": "launch"}', encoding="utf-8")
+        keys["collect's account beside it"] = key_of()
+        beside.unlink()
+        threshold = {**FIXTURE_CONFIG, "detectors": {"main_thread_block": {"min_slice_ms": 33}}}
+        keys["a threshold in the config"] = key_of(threshold)
+        keys["the same threshold from --set"] = key_of(cli={"main_thread_block": {"min_slice_ms": 33}})
+        keys["a detector turned off"] = key_of({**FIXTURE_CONFIG, "detectors": {"io_wait": False}})
+        keys["trace_processor"] = key_of(binary=str(root / "trace_processor_shell"),
+                                         source="--tp-binary")
+        for n, text in enumerate(("a.b -> x:\n", "a.b -> y:\n")):
+            mapping = root / f"mapping{n}.txt"
+            mapping.write_text(text, encoding="utf-8")
+            keys[f"the mapping, {n}"] = key_of(project(mapping=str(mapping)))
+        real = trace_cache.code_digest
+        trace_cache.code_digest = lambda: "an echolot with another detector"
+        try:
+            keys["echolot's code"] = key_of()
+        finally:
+            trace_cache.code_digest = real
+        copied = root / "elsewhere" / "renamed.perfetto-trace"
+        copied.parent.mkdir()
+        copied.write_bytes(trace.read_bytes())
+        (root / "moved").mkdir()
+        # `--defaults` over the config's threshold reads the trace with the
+        # shipped numbers, as a config without it does.
+        same = {"the trace under another name": key_of(path=copied),
+                "--defaults over a threshold": key_of(threshold, defaults=True),
+                "the config in another directory": key_of(at=root / "moved"),
+                "a key the reading does not read": key_of({**FIXTURE_CONFIG, "runner": {"iterations": 9}})}
+    alike = [name for name, k in keys.items() if k == base]
+    assert not alike, f"the key did not move with: {alike}"
+    assert len(set(keys.values())) == len(keys), "two of the moves gave one key"
+    assert all(k == base for k in same.values()), (
+        f"the key moved with: {[n for n, k in same.items() if k != base]}")
+    from .analyze import DETECTOR_DIR
+    covered = {p.name for p in trace_cache.code_files()}
+    assert {"analyze.py", "context.sql"} | {p.name for p in DETECTOR_DIR.glob("*.sql")} <= covered, (
+        "echolot's code in the key leaves out a detector or the step that reads them")
+
+
+@check("a kept report cut short, of another shape or under another key is read past and made again")
+def _(report):
+    """An entry is trusted only whole and only where it says it is the
+    answer to this key: a kill in the middle of a write, a disk that lost a
+    block, an entry from another release of the format, or a file copied
+    under another trace's name is a miss, and the reading that follows
+    writes the entry again (#571). A hit says again what the reading said."""
+    import copy
+    import io
+    import json
+    import sys
+    import zlib
+
+    from . import trace_cache
+    from .analyze import plan_detectors
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        trace = root / "a.perfetto-trace"
+        trace.write_bytes(b"a recording")
+        cfg = Config(copy.deepcopy(FIXTURE_CONFIG), root / "echolot.yml")
+        plan = plan_detectors(cfg)
+        kept = trace_cache.Kept(root / ".echolot" / trace_cache.FOLDER)
+        reads = []
+
+        def read(asked):
+            reads.append(trace)
+            print("[!] a line the reading printed", file=sys.stderr)
+            return {**copy.deepcopy(report), "trace": str(trace)}
+
+        def get() -> tuple[dict, str]:
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                got = kept.report(trace, cfg, plan, _binary, None, read=read,
+                                  holds=lambda asked: True)
+            got.pop("generated_at")
+            return got, err.getvalue()
+
+        first, _ = get()
+        name = trace_cache.key(trace, cfg, plan, _binary, None)
+        file = kept.folder / f"{name}{trace_cache.SUFFIX}"
+        good = file.read_bytes()
+        entry = json.loads(zlib.decompress(good))
+        hit, said = get()
+        assert len(reads) == 1 and hit == first, "the second asking read the trace again"
+        assert said == "[!] a line the reading printed\n", f"the hit did not say what the reading said: {said!r}"
+
+        def packed(**kw) -> bytes:
+            return zlib.compress(json.dumps({**entry, **kw}).encode("utf-8"))
+
+        bad = {"cut short": good[:len(good) // 2],
+               "not compressed": b"not an entry",
+               "no JSON": zlib.compress(b"{"),
+               "another format": packed(format=trace_cache.FORMAT + 1),
+               "another trace's key": packed(key="0" * 32),
+               "no report in it": packed(report={"rows": []})}
+        for why, data in bad.items():
+            file.write_bytes(data)
+            n = len(reads)
+            got, _ = get()
+            assert len(reads) == n + 1, f"an entry {why} was trusted"
+            assert got == first, f"the report made again after an entry {why} differs"
+            assert file.read_bytes() != data and get()[0] == first and len(reads) == n + 1, (
+                f"an entry {why} was not written again whole")
+
+
+@check("every read of the config a trace's reading makes is in the cache's key, "
+       "or said why it need not be")
+def _(report):
+    """The key must move whenever the report could, and a report moves with
+    what the reading reads of the config (#571). The reads are taken off the
+    code of analyze.py, every function `analyze_trace` reaches, so that one
+    added there without a line in `trace_cache.KEYED` or `ELSEWHERE` stops
+    here rather than serving a report made under the old value; a config
+    handed to code outside analyze.py, whose reads this cannot see, stops too.
+    The scan itself is held to a planted read first."""
+    import inspect
+
+    from . import analyze as analyze_mod
+    from . import trace_cache
+    planted = ("def analyze_trace(trace, cfg):\n"
+               "    return cfg.new_knob + _helper(cfg) + other.thing(cfg)\n"
+               "def _helper(c: Config):\n"
+               "    return c.get('domains') + c.value(PACKAGE)\n"
+               "def _unreached(cfg):\n"
+               "    return cfg.runner\n")
+    assert trace_cache.config_reads(planted) == (
+        {"new_knob", "get:domains", "value:PACKAGE"}, {"other.thing"}), (
+        f"the scan misses a planted read: {trace_cache.config_reads(planted)}")
+    reads, handed = trace_cache.config_reads(inspect.getsource(analyze_mod))
+    named = set(trace_cache.KEYED) | set(trace_cache.ELSEWHERE)
+    assert reads <= named, (
+        f"read by a trace's reading and not in the cache's key: {sorted(reads - named)}. "
+        f"Add each to trace_cache.KEYED, or to ELSEWHERE with why it need not be")
+    assert named <= reads, f"named in the cache's key and read no more: {sorted(named - reads)}"
+    assert handed <= set(trace_cache.HANDED), (
+        f"the config handed outside analyze.py, where its reads are not seen: "
+        f"{sorted(handed - set(trace_cache.HANDED))}")
+
+
+@check("a kept report whose checkout answers otherwise now is made again")
+def _(report):
+    """Which composables are the project's, and which packages its sources
+    declare, are answered by the checkout, not by the trace or the config,
+    and walking it for the key would cost a hit what a miss costs. So the
+    answer is kept with the entry and asked again (#571): a library's
+    composable whose file the checkout now holds in its package's folder,
+    or a package its sources now declare, is a report made anew. A trace
+    that asked nothing holds wherever it is read."""
+    import copy
+
+    from . import stacks as stacks_mod
+    from .analyze import _declared, checkout_holds
+    with tempfile.TemporaryDirectory() as tmp:
+        bare, held = Path(tmp, "bare").resolve(), Path(tmp, "held").resolve()
+        bare.mkdir()
+        source = held / "src/main/java/com/vendor/chart/Chart.kt"
+        source.parent.mkdir(parents=True)
+        source.write_text("package com.vendor.chart\n\nfun Chart() {}\n", encoding="utf-8")
+
+        def cfg(root: Path) -> Config:
+            return Config(copy.deepcopy(FIXTURE_CONFIG), root / "echolot.yml")
+
+        names = ["com.example.app.ui.FeedItem (FeedItem.kt:31)", "com.vendor.chart.Chart (Chart.kt:12)"]
+        composables = {"composables": {"names": names, "own": names[:1]}}
+        declared = {"declared": _declared(stacks_mod.ownership("com.example.app", bare))}
+        got = {"composables, same checkout": checkout_holds(composables, cfg(bare)),
+               "composables, the checkout holds the file": checkout_holds(composables, cfg(held)),
+               "packages, same checkout": checkout_holds(declared, cfg(bare)),
+               "packages, the checkout declares one more": checkout_holds(declared, cfg(held)),
+               "nothing asked": checkout_holds({}, cfg(held))}
+    assert got == {"composables, same checkout": True,
+                   "composables, the checkout holds the file": False,
+                   "packages, same checkout": True,
+                   "packages, the checkout declares one more": False,
+                   "nothing asked": True}, got
+
+
 @check("analyze: outside a terminal it prints the overview `report` prints, "
        "and --full the whole report")
 def _(report):

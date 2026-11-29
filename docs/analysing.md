@@ -842,6 +842,66 @@ port. And before anything is sent to what answered, echolot reads its own
 shell's stderr: a shell that says it could not listen on 127.0.0.1 means the
 answer came from another process, and it is started again on another port.
 
+### A trace read again
+
+A hunt reads one set again and again: plain, then with `--defaults` or a
+`--set`, with a few more repeats added, half of it for `--noise`, one repeat
+alone to see what is in it. What a trace gives does not depend on the traces
+beside it, so `analyze` keeps each trace's own report — its window, its
+environment, each detector's rows, before the repeats are merged — in
+`.echolot/cache/traces/` beside the config, and a trace read again with
+everything the same comes back from there without a trace_processor. The run
+says how many:
+
+```
+[i] 12 of 15 traces from the cache: read before with this echolot, trace_processor and config, so no SQL ran for them. --no-cache reads them again.
+```
+
+The run log keeps the number among the run's facts, as `cached`. The report
+is the one the traces give, byte for byte, but for `generated_at`; `doctor`
+checks it. An entry is used while everything a trace's report is read
+from is the same, and is told by content, never by name:
+
+| What | Told by |
+|---|---|
+| the trace | its bytes, by SHA-256, and the account `collect` kept beside it; not its path, so a set copied under another directory is still read from the cache, and its report names the path given now |
+| echolot | its version and the code of the whole package, the detectors' SQL included |
+| trace_processor | the report's `toolchain` block: the pinned version, or your binary and the version it gives |
+| the config | what the reading reads of it: the process, the package, the scenario's name, anchors or window and budget, the markers' prefix and `domains`; each detector's thresholds as the run resolves them from `detectors:`, the scenario's own and `--set`, and which detectors run; the build's mapping, by its contents |
+| the checkout | which composables are the project's, and which packages its sources declare, for a sampled row's stacks: kept with the entry where the trace asked, and asked again before it is used |
+
+An edit elsewhere in the config — `runner`, `instrumentation.allowed`, another
+scenario — leaves the entries as they are. `--defaults` over a config's
+thresholds reads with the shipped numbers, as a config without them does, and
+takes those entries. A read of the config added to the code without a line in
+the key fails `doctor`.
+
+An entry is a trace's whole reading, so a `--set` on one detector, or a
+threshold changed, reads the trace again; that reading is kept as well, and
+the next run with it takes it. What a trace's reading printed — a detector
+that failed, a process mask that matched several — is kept with it and
+printed again on a hit, in the set's order. An entry that is cut short, does
+not parse, or names another key is read past and written again, and one is
+written to a temporary file and renamed into place.
+
+An entry is 18 to 33 KB, for a cold start and for a scroll of forty seconds
+alike. The folder keeps 256 MB, some ten thousand traces, and past that the
+entries used longest ago go first. Deleting the folder costs one reading of
+each trace; `--no-cache` reads every trace and keeps nothing. On an
+open-source app's sets, on the laptop of the table above, medians of
+interleaved runs:
+
+| | read | from the cache |
+|---|---:|---:|
+| 10 cold starts, 6–7 MB each | 1.4 s | 0.5 s |
+| 5 scrolls of forty seconds, 106–110 MB each | 9.7 s | 0.45 s |
+
+What is left on a hit is starting echolot, hashing the traces, merging and
+writing the report. Keeping costs the first reading about 0.1 s on the ten
+cold starts, for the hashes and the entries. `compare` reads reports, not
+traces, and takes them as they are. `calibrate` reads each trace with its
+thresholds opened up, and keeps nothing.
+
 ## When a detector could not look
 
 A detector with no rows says it ran and nothing cleared its bar. Some are

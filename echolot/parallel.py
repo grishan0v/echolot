@@ -38,13 +38,14 @@ thread, with nothing kept back.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Iterator, Sequence
 
 from . import orphans
 
@@ -130,6 +131,58 @@ class _Kept:
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._stream, name)
+
+
+class _Heard:
+    """sys.stderr for the length of `heard`, where no worker keeps it: every
+    write goes through, and this thread's are kept as well."""
+
+    def __init__(self, stream, heard: list[str]) -> None:
+        self._stream = stream
+        self._heard = heard
+        self._thread = threading.get_ident()
+
+    def write(self, text: str) -> int:
+        if threading.get_ident() == self._thread:
+            self._heard.append(text)
+        return self._stream.write(text)
+
+    def writelines(self, lines) -> None:
+        for line in lines:
+            self.write(line)
+
+    def flush(self) -> None:
+        self._stream.flush()
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._stream, name)
+
+
+@contextlib.contextmanager
+def heard() -> Iterator[list[str]]:
+    """What this thread writes to stderr inside the block, kept as well as
+    written: what a trace's reading said, for the cache to say again when it
+    hands the reading back (trace_cache.py).
+
+    Under `in_order`'s workers stderr already keeps each worker's writes, and
+    the block's are the ones it added. Read one after another, in one thread,
+    stderr is wrapped for the block's length.
+    """
+    kept: list[str] = []
+    err = sys.stderr
+    said = getattr(getattr(err, "_local", None), "said", None) if isinstance(err, _Kept) else None
+    if said is not None:
+        start = len(said)
+        try:
+            yield kept
+        finally:
+            kept.extend(text for name, text in said[start:] if name == "stderr")
+        return
+    sys.stderr = _Heard(err, kept)
+    try:
+        yield kept
+    finally:
+        sys.stderr = err
 
 
 @dataclass

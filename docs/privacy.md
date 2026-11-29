@@ -40,8 +40,9 @@ In the project:
 
 - `echolot.yml`, which `setup` writes;
 - `.echolot/`: traces, reports, what reflect found, the packet `analyze` makes
-  of the R8 mapping, kept for the next run (`cache/mapping/`), and the run
-  log. The log
+  of the R8 mapping, kept for the next run (`cache/mapping/`), each trace's own
+  report, kept so that reading the trace again runs no SQL (`cache/traces/`,
+  `analyze --no-cache` writes none), and the run log. The log
   holds one line per command: which command, when, for how long, its exit
   code, a few facts it noted, and the id of the agent session that ran it
   when the host exports one — an opaque token, never a path.

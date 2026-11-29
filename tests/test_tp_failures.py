@@ -46,7 +46,9 @@ def _args(command: str, app: Path, out: Path) -> list[str]:
     trace = str(app / "coldStart_iter000.perfetto-trace")
     config = ["-c", str(app / "echolot.yml")]
     return {
-        "analyze": ["analyze", *config, "-o", str(out), trace],
+        # --no-cache: these are about a trace_processor that fails while it
+        # reads, and a trace already read is not read again (#571).
+        "analyze": ["analyze", *config, "-o", str(out), "--no-cache", trace],
         "probe": ["probe", trace],
         "names": ["names", *config, trace],
         "calibrate": ["calibrate", *config, trace],

@@ -120,6 +120,7 @@ render_mod = _OnFirstUse("render_mod", ".render")
 report_mod = _OnFirstUse("report_mod", ".report")
 state = _OnFirstUse("state", ".state")
 tpshell = _OnFirstUse("tpshell", ".tpshell")
+trace_cache = _OnFirstUse("trace_cache", ".trace_cache")
 verdict_mod = _OnFirstUse("verdict_mod", ".verdict")
 
 
@@ -876,15 +877,26 @@ def cmd_analyze(args) -> int:
                 resolve_binary_path(tp_binary)
             except ConfigError:
                 jobs = 1
+        # A trace read before, with all this run reads the same, comes from
+        # the project's cache without a trace_processor (#571).
+        kept = None if getattr(args, "no_cache", False) else trace_cache.Kept.of(cfg)
+
         def read(trace: str) -> dict[str, Any]:
             try:
                 return analyze_trace(trace, cfg, tp_binary, cli_overrides=cli_overrides,
-                                     use_defaults=args.defaults, tp_source=tp_source)
+                                     use_defaults=args.defaults, tp_source=tp_source,
+                                     cache=kept)
             except launch_mod.Unfinished as e:
                 return {"trace": trace, _UNFINISHED: str(e)}
             except NoWindow as e:
                 return {"trace": trace, _NO_WINDOW: str(e)}
         reports = parallel.in_order(traces, read, jobs)
+        if kept is not None:
+            if kept.written:
+                kept.prune()
+            if kept.hits:
+                print(f"[i] {render_mod.cached_said(kept.hits, len(traces))}", file=sys.stderr)
+                recorder.note(cached=kept.hits)
         # A launch the recording stopped in the middle of is no repeat of
         # the set (#921), and nor is a trace that gives no window at all
         # (#466): left out, and named, while the rest are more than half.
@@ -5913,6 +5925,11 @@ def build_parser() -> argparse.ArgumentParser:
                          "trace_processor (default: as many as the cores and half "
                          "the memory allow; 1 reads them one after another). The "
                          "report is the same either way")
+    an.add_argument("--no-cache", action="store_true",
+                    help="read every trace again, and keep nothing: without it a trace "
+                         "read before, with the same echolot, trace_processor and "
+                         "config, comes from .echolot/cache/traces/ next to the config "
+                         "and runs no SQL. The report is the same either way")
     an.add_argument("--noise", action="store_true",
                     help="also split the set in two many times, compare each pair of "
                          "halves the way compare does, and say how many rows hold with "

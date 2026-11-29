@@ -85,6 +85,11 @@ config of your own: `--defaults` and `--set detector.param=value` exist so
 that you do not have to, and both leave a mark in the report. Both are
 looks: the report goes to `look/` beside the latest one, never over it, and
 the overview `analyze` prints names its path for `echolot report <path>`.
+A trace read before is not read again: each trace's own reading is kept with
+the thresholds it was read at, and `[i] … from the cache` on stderr says so.
+Part of a set already read, or a look repeated, costs about a second; a
+`--set` or `--defaults` those traces were not read with yet reads them once
+more, and is kept in turn.
 
 **Which investigation this is was settled before you were called.** Do not run
 `echolot status` and do not ask the human whether to start over: you were

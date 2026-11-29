@@ -20,7 +20,7 @@ import fnmatch
 import re
 import sys
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from . import compare as compare_mod
 from . import launch as launch_mod
@@ -34,6 +34,9 @@ from . import merge as merge_mod
 from . import stacks as stacks_mod
 from .config import LAUNCH, NO_ANCHOR, PACKAGE, WHOLE, Config, ConfigError, NoWindow
 from .tp import TraceSession, load_detectors, render_sql, sql_value, toolchain_info
+
+if TYPE_CHECKING:
+    from . import trace_cache
 
 
 SQL_DIR = Path(__file__).parent / "sql"
@@ -132,7 +135,8 @@ def plan_detectors(cfg: Config, *, cli_overrides: dict[str, dict] | None = None,
 def analyze_trace(trace, cfg: Config, tp_binary: str | None = None, *,
                   cli_overrides: dict[str, dict] | None = None,
                   use_defaults: bool = False,
-                  tp_source: str | None = None) -> dict:
+                  tp_source: str | None = None,
+                  cache: trace_cache.Kept | None = None) -> dict:
     """The core of a run: trace + config → Marker Report.
 
     Separate from cmd_analyze because it has two callers: the command, which
@@ -152,8 +156,26 @@ def analyze_trace(trace, cfg: Config, tp_binary: str | None = None, *,
     its predicate passed are its rows, and the rest, from `report.FLOOR_MS`,
     go to the merge beside them, which keeps what no repeat showed as the
     detector's `below`.
+
+    `cache` is the project's kept reports (#571): a trace read before, with
+    everything this reads the same, comes back from there without a
+    trace_processor, and one read now is kept, with what the checkout
+    answered while it was read, which the cache asks again before it hands
+    the report back (see trace_cache.py).
     """
     plan = plan_detectors(cfg, cli_overrides=cli_overrides, use_defaults=use_defaults)
+    if cache is not None:
+        return cache.report(trace, cfg, plan, tp_binary, tp_source,
+                            read=lambda asked: _read_trace(trace, cfg, plan, tp_binary,
+                                                           tp_source, asked),
+                            holds=lambda asked: checkout_holds(asked, cfg))
+    return _read_trace(trace, cfg, plan, tp_binary, tp_source, None)
+
+
+def _read_trace(trace, cfg: Config, plan: list[tuple], tp_binary: str | None,
+                tp_source: str | None, checkout: dict | None) -> dict:
+    """`analyze_trace` with the trace opened and read: what the cache keeps.
+    `checkout`, when given, is filled with what the checkout answered."""
     # Refused here, like a threshold of the wrong kind: before a trace is opened.
     budget_ms = cfg.scenario_budget_ms
     results = []
@@ -171,7 +193,8 @@ def analyze_trace(trace, cfg: Config, tp_binary: str | None = None, *,
         # way the config does, and `_claimed_name` is drawn from where they
         # stand rather than from where the file left them.
         bounds = _setup_context(tp, cfg, procs[0]["upid"],
-                                {d.id: ov for d, ov, _ in plan if ov}, trace=str(trace))
+                                {d.id: ov for d, ov, _ in plan if ov}, trace=str(trace),
+                                checkout=checkout)
         window = _window_info(tp, cfg, procs, bounds if "defined_by" in bounds else None)
         main_name = _main_thread_name(tp, window.get("pid"))
         if main_name:
@@ -212,7 +235,7 @@ def analyze_trace(trace, cfg: Config, tp_binary: str | None = None, *,
         # whose code is whose, is the config's directory, and there is none
         # for a config that lives in memory.
         sampled = bool((environment.get("sampling") or {}).get("started"))
-        root = Path(cfg.path).resolve().parent if cfg.path else None
+        root = _stacks_root(cfg)
 
         _include_modules(tp, [d for d, _, _ in plan])
         # The names each folded name stands for, for the rows' `variants`.
@@ -257,7 +280,7 @@ def analyze_trace(trace, cfg: Config, tp_binary: str | None = None, *,
                 # read for its number.
                 if sampled and d.samples_sql:
                     try:
-                        _stacks_behind(tp, d, params, rows, package, root)
+                        _stacks_behind(tp, d, params, rows, package, root, checkout)
                     except Exception as e:  # the rows stand without it
                         print(f"[!] {d.id} @samples: {e}", file=sys.stderr)
             # Where each row's longest occurrence is, for the link that opens
@@ -824,7 +847,7 @@ def _require_named_processes(tp, trace: str | None) -> None:
 
 def _setup_context(tp, cfg: Config, upid: int,
                    mask_overrides: dict | None = None, *,
-                   trace: str | None = None) -> dict:
+                   trace: str | None = None, checkout: dict | None = None) -> dict:
     """Prepares the views in two passes and returns the window bounds.
 
     Between the passes the CLI grabs ts_start/ts_end and substitutes them into
@@ -869,7 +892,7 @@ def _setup_context(tp, cfg: Config, upid: int,
         ))
     _claim_names(tp, cfg.detector_overrides if mask_overrides is None
                  else mask_overrides)
-    _own_composables(tp, cfg)
+    _own_composables(tp, cfg, checkout)
     _name_families(tp, cfg)
     return bounds
 
@@ -1052,7 +1075,7 @@ def _lost_in_window(tp, window: dict) -> dict | None:
     return out
 
 
-def _own_composables(tp, cfg: Config) -> None:
+def _own_composables(tp, cfg: Config, checkout: dict | None = None) -> None:
     """`_compose_own` — the composables in the window that are the project's.
 
     `composables` ranks the app's own and counts the library's under them,
@@ -1061,17 +1084,66 @@ def _own_composables(tp, cfg: Config) -> None:
     (Feed.kt:42)` alike. So it is answered here, where the config's directory
     is known, and handed to the SQL as a table (see `place.own_composables`).
     The checkout is walked only for a trace that names composables at all.
+    What it answered goes into `checkout`, for the cache to ask again (#571).
     """
     names = [r["name"] for r in tp.query(
         "SELECT DISTINCT name FROM _slice_win "
         "WHERE is_main_thread = 1 AND name GLOB '* ([A-Za-z]*.kt:[0-9]*)'")]
-    root = cfg.sources if cfg.path or cfg.root_override else None
-    own = place_mod.own_composables(names, root, cfg.value(PACKAGE))
+    own = place_mod.own_composables(names, _composables_root(cfg), cfg.value(PACKAGE))
+    if checkout is not None and names:
+        checkout["composables"] = {"names": names, "own": own}
     tp.exec_script("DROP TABLE IF EXISTS _compose_own;")
     tp.exec_script("CREATE TABLE _compose_own (name TEXT PRIMARY KEY);")
     if own:
         rows = ", ".join(f"('{sql_value(n)}')" for n in own)
         tp.exec_script(f"INSERT INTO _compose_own (name) VALUES {rows};")
+
+
+def _composables_root(cfg: Config) -> Path | None:
+    """The checkout whose files tell the project's composables from the
+    libraries': the config's `sources`, and none for a config in memory."""
+    return cfg.sources if cfg.path or cfg.root_override else None
+
+
+def _stacks_root(cfg: Config) -> Path | None:
+    """The checkout whose packages tell the project's frames from the rest:
+    the config's directory, and none for a config in memory."""
+    return Path(cfg.path).resolve().parent if cfg.path else None
+
+
+def _declared(ours) -> str | None:
+    """The packages a checkout declares, as one hash: what a sampled row's
+    `stacks` took from the checkout. None when it declared none."""
+    if not ours.declared:
+        return None
+    import hashlib
+    return hashlib.sha256("\n".join(sorted(ours.declared)).encode("utf-8")).hexdigest()
+
+
+def checkout_holds(checkout: dict, cfg: Config) -> bool:
+    """Whether the checkout answers today what it answered when a kept report
+    was made (#571).
+
+    Two things a report takes from the checkout rather than from the trace or
+    the config: which composables are the project's, and which packages its
+    sources declare, for whose frames a sampled row's stacks are. Each is
+    asked again here, of the checkout this config names now, and only where
+    the trace asked it: a trace with no composable names and no samples asks
+    the checkout nothing and holds whatever it holds. A class moved to
+    another package, or a checkout named by another `--root`, is a report
+    made anew.
+    """
+    own = checkout.get("composables")
+    if own is not None:
+        names = own.get("names") if isinstance(own, dict) else None
+        if not isinstance(names, list) or place_mod.own_composables(
+                names, _composables_root(cfg), cfg.value(PACKAGE)) != own.get("own"):
+            return False
+    if "declared" in checkout:
+        ours = stacks_mod.ownership(str(cfg.value(PACKAGE) or ""), _stacks_root(cfg))
+        if _declared(ours) != checkout["declared"]:
+            return False
+    return True
 
 
 def _name_families(tp, cfg: Config) -> None:
@@ -2679,7 +2751,7 @@ def _spans_behind(tp, d, params: dict,
 
 
 def _stacks_behind(tp, d, params: dict, rows: list[dict], package: str,
-                   root: Path | None) -> None:
+                   root: Path | None, checkout: dict | None = None) -> None:
     """What ran behind one detector's rows, from its `@samples`.
 
     Every row gets `stacks` — what ran on its samples' stacks and the nearest
@@ -2690,7 +2762,8 @@ def _stacks_behind(tp, d, params: dict, rows: list[dict], package: str,
     across repeats. Its rows carry `stacks` alone.
 
     Nothing is written until every row has been read, so a failure leaves the
-    rows as the first query returned them. See stacks.py.
+    rows as the first query returned them. See stacks.py. Which packages the
+    checkout declared goes into `checkout`, for the cache to ask again (#571).
     """
     sql = d.render_samples(params)
     if sql is None:
@@ -2703,6 +2776,8 @@ def _stacks_behind(tp, d, params: dict, rows: list[dict], package: str,
     wanted = {c for found in behind.values() for c in found if c is not None}
     chains = stacks_mod.chains(tp, wanted)
     ours = stacks_mod.ownership(package, root) if chains else None
+    if checkout is not None and ours is not None:
+        checkout["declared"] = _declared(ours)
     read = [stacks_mod.read(behind.get(row.get("location"), []), chains, ours)
             for row in rows]
     for row, (block, words) in zip(rows, read, strict=True):
