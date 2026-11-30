@@ -2,11 +2,13 @@
 
 Every function returns HTML as a string and escapes what it is given, unless
 its argument is named `html` or its docstring says the text is already markup.
-The classes are the ones `base.css`, `table.css` and `picks.css` style, and the
-ids are the ones `base.js`, `table.js` and `picks.js` look for.
+The classes are the ones `base.css`, `tiles.css` and `picks.css` style, and the
+ids are the ones `base.js` and `picks.js` look for.
 
 A page is tiles on a soft ground (`tile_head`, `icon_tile`, `figure`), in
-Mona Sans, which `document` writes into the page from `fonts/`.
+Mona Sans, which `document` writes into the page from `fonts/`. A tile opens
+in place (`more`) or is one fold (`closed_tile`): `<details>`, which need no
+script.
 """
 
 from __future__ import annotations
@@ -162,13 +164,7 @@ _SHAPE = {
 TONES = tuple(_SHAPE)
 
 TW = '<svg class="tw" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.8 11 8l-5 4.2Z" fill="currentColor"/></svg>'
-_LINE = 'fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"'
 CHECK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.6 8.4 2.9 2.9 5.9-6.5"/></svg>'
-CLOSE = f'<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" {_LINE}/></svg>'
-CHEV = f'<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4" {_LINE}/></svg>'
-BACK = f'<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="m10 4-4 4 4 4" {_LINE}/></svg>'
-UP = f'<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 10 4-4 4 4" {_LINE}/></svg>'
-DOWN = f'<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" {_LINE}/></svg>'
 
 
 def tone(level: Any) -> str:
@@ -220,6 +216,7 @@ _PATHS = {
     "fine": "M5 10.2l3.2 3.2L15 6.6",
     "not_checked": "M10 17.2a7.2 7.2 0 1 0 0-14.4 7.2 7.2 0 0 0 0 14.4ZM6.8 10h6.4",
     "chev": "M5 7.6l5 5 5-5",
+    "arrow": "M3.6 10h12.2M11.4 5.6 15.8 10l-4.4 4.4",
     "close": "M5.5 5.5l9 9M14.5 5.5l-9 9",
     "out": "M11 4h5v5M16 4l-7 7M14 12.2V16H4V6h3.8",
     "copy": "M7.2 7.2h9v9h-9zM3.8 12.8V3.8h9",
@@ -269,9 +266,24 @@ def tile_head(icon_name: str, title_html: str, sub: str = "", *, right_html: str
             + (f'<p class="t-sub">{e(sub)}</p>' if sub else "") + f"</div>{right_html}</div>")
 
 
+# What the figures' face holds besides the digits: the space, the point and
+# the letters of a unit. A word with a letter it lacks ("to", "about", "at
+# times") is set whole in the text face, at its own width: half a word in one
+# face and half in the other reads as a fault.
+_FACE = frozenset(" .0123456789Nemnos")
+_WORDS = re.compile(r"([A-Za-z]+)")
+
+
+def fig(value: str) -> str:
+    """A figure's text as markup, each word the figures' face cannot set
+    whole in the text face."""
+    return "".join(f'<span class="nw">{e(part)}</span>' if part.isalpha() and not set(part) <= _FACE else e(part)
+                   for part in _WORDS.split(value) if part)
+
+
 def figure(value: str, of_html: str = "", chip_html: str = "") -> str:
     """A tile's big figure, what it is of (already markup), and a chip."""
-    return (f'<div class="num-row"><span class="n-big">{e(value)}</span>'
+    return (f'<div class="num-row"><span class="n-big">{fig(value)}</span>'
             + (f'<span class="of">{of_html}</span>' if of_html else "") + chip_html + "</div>")
 
 
@@ -283,6 +295,23 @@ def fold(summary: str, body_html: str, cls: str = "") -> str:
     """<details>: a triangle and a name, no box. `big` is a large fold."""
     return (f'<details class="tg{" " + cls if cls else ""}"><summary>{TW}<span>{e(summary)}</span></summary>'
             f'<div class="tg-b">{body_html}</div></details>')
+
+
+def more(body_html: str, chip_html: str = "") -> str:
+    """The fold at the foot of a tile: a chip, then Details, which opens the
+    tile to the full width, in place. A `<details>`: it opens with script
+    switched off as well."""
+    return (f'<details class="more"><summary>{chip_html}<span class="more-w"><span class="o">Details</span>'
+            f'<span class="l">Less</span>{drawn("chev")}</span></summary><div class="more-b">{body_html}</div></details>')
+
+
+def closed_tile(icon_name: str, title: str, body_html: str, sub: str = "", ident: str = "") -> str:
+    """A tile that is one fold, closed until it is opened: its icon, its
+    title and the line under it, and what it holds."""
+    at = f' id="{e(ident)}"' if ident else ""
+    return (f'<article class="tile tech"{at}><details><summary>{icon_tile(icon_name)}<div>'
+            f'<h2 class="t-title">{e(title)}</h2>' + (f'<p class="t-sub">{e(sub)}</p>' if sub else "")
+            + f'</div>{drawn("chev")}</summary><div class="tech-b">{body_html}</div></details></article>')
 
 
 def quiet_list(items: Iterable[tuple[str, str, str]]) -> str:
@@ -362,7 +391,7 @@ def chart(rows: Sequence[dict[str, Any]], top: float, *, mark: float | None = No
         notes = "".join(f"<span>{e(n)}</span>" for n in r.get("notes") or () if n)
         tip = r.get("tip")
         focus = f' tabindex="0" data-tip="{e(chr(10).join(tip))}"' if tip else ""
-        fill = ";background:var(--data-soft)" if r.get("quiet") else ""
+        fill = ";background:var(--time-2)" if r.get("quiet") else ""
         out.append(f'<div class="cr"{focus}><div class="cr-n">{name}{subs}</div><div class="cr-v"><b>{e(r["figure"])}</b>{notes}</div>'
                    f'<div class="cr-p">{line}<i class="bar" style="width:{_pct(r["value"], top)}{fill}"></i>{dots}</div></div>')
     return f'<div class="chart">{"".join(out)}</div>'
@@ -373,57 +402,6 @@ def chart_key(bar: str = "median", dot: str | None = None, mark: str | None = No
     return (f'<p class="key"><span><i class="k-bar"></i>{e(bar)}</span>'
             + (f'<span><i class="k-dot"></i>{e(dot)}</span>' if dot else "")
             + (f'<span><i class="k-thr"></i>{e(mark)}</span>' if mark else "") + "</p>")
-
-
-# ---------------------------------------------------------------------------
-# the table: a filter by level, a grid with table roles, one panel
-
-
-def views(items: Sequence[tuple[str, str, str, int]], label: str = "Show") -> str:
-    """The filter above a table, which is the page's counts as well:
-    `(group, icon_html, word, count)`, the first one pressed. A button is
-    written disabled and the script enables it, so that it reads as a count
-    and nothing else where script is off, or where it counts nothing."""
-    return f'<div class="views" role="group" aria-label="{e(label)}">' + "".join(
-        f'<button type="button" class="view" data-view="{e(k)}" data-n="{n}" aria-pressed="{"true" if i == 0 else "false"}" disabled>'
-        f'<span class="v-i">{ic}</span><span class="v-w">{e(w)}</span><b>{n}</b></button>'
-        for i, (k, ic, w, n) in enumerate(items)) + "</div>"
-
-
-def head(cells: Sequence[tuple[str, str, bool]]) -> str:
-    """The head row: `(class, text, shown)`. A column with no visible name
-    still has one for a screen reader."""
-    return '<div class="tb-h" role="row">' + "".join(
-        f'<span role="columnheader" class="{cls}">' + (e(text) if shown else f'<span class="vh">{e(text)}</span>') + "</span>"
-        for cls, text, shown in cells) + "</div>"
-
-
-def details_btn(ident: str, what: str) -> str:
-    """The keyboard's way into the panel: one per row."""
-    return (f'<button type="button" class="rowbtn needs-js" data-open="{e(ident)}" aria-expanded="false" aria-controls="peek" '
-            f'aria-label="Details: {e(what)}">Details{CHEV}</button>')
-
-
-def template(ident: str, inner_html: str) -> str:
-    """What the panel shows for one row, kept until the row is opened."""
-    return f'<template id="peek-{e(ident)}">{inner_html}</template>'
-
-
-def deep(inner_html: str) -> str:
-    """The technical layer of a panel, under a hairline: shown at once."""
-    return f'<div class="deep"><h3 class="deep-h">Details</h3>{inner_html}</div>'
-
-
-def peek(what: str = "check", back: str = "Back to the report") -> str:
-    """The one panel of a page. `what` names a row in the labels of Previous
-    and Next; `back` is what Close reads on a phone."""
-    return (
-        '<dialog class="peek" id="peek"><div class="peek-bar">'
-        f'<button type="button" class="btn quiet" id="peek-close"><span class="on-desk">{CLOSE}</span><span class="on-phone">{BACK}</span>'
-        f'<span class="on-desk">Close</span><span class="on-phone">{e(back)}</span></button><span class="pos" id="peek-pos"></span>'
-        f'<button type="button" class="btn quiet" id="peek-prev" aria-label="The previous {e(what)}"><span class="on-desk">Previous</span><span class="on-phone">{UP}</span></button>'
-        f'<button type="button" class="btn quiet" id="peek-next" aria-label="The next {e(what)}"><span class="on-desk">Next</span><span class="on-phone">{DOWN}</span></button>'
-        '</div><div class="peek-b" id="peek-b"></div></dialog>')
 
 
 # ---------------------------------------------------------------------------
@@ -527,8 +505,8 @@ def ask(question: str, warnings: Sequence[str], tail: str, *, start_html: str = 
 
 _STATE = {
     "found": ('<circle cx="8" cy="8" r="7" fill="var(--ink)"/>'
-              '<circle cx="8" cy="8" r="3.9" fill="none" stroke="var(--bg)" stroke-width="1.5"/>'
-              '<circle cx="8" cy="8" r="1.4" fill="var(--bg)"/>'),
+              '<circle cx="8" cy="8" r="3.9" fill="none" stroke="var(--tile)" stroke-width="1.5"/>'
+              '<circle cx="8" cy="8" r="1.4" fill="var(--tile)"/>'),
     "open": ('<circle cx="8" cy="8" r="6.2" fill="none" stroke="var(--ink-2)" stroke-width="1.6"/>'
              '<circle cx="8" cy="8" r="2.2" fill="var(--ink-2)"/>'),
     "left": ('<circle cx="8" cy="8" r="6.2" fill="none" stroke="var(--ink-2)" stroke-width="1.6"/>'

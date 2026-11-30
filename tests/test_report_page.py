@@ -1218,10 +1218,10 @@ def test_every_colour_is_a_token():
     for block in [light, *dark]:
         rest = rest.replace(block, "")
     literal = re.compile(r"#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(")
-    for name in ("table.css", "picks.css", "report.css"):
+    for name in sorted(p.name for p in PAGES.glob("*.css") if p.name != "base.css"):
         rest += kit.asset(name)
     check("nothing below the tokens names a colour of its own", not literal.search(rest), literal.findall(rest))
-    icons = kit.MARK + "".join(kit.icon(k) for k in kit.TONES) + kit.CHECK + kit.CLOSE + kit.CHEV
+    icons = kit.MARK + "".join(kit.icon(k) for k in kit.TONES) + kit.CHECK + kit.drawn("close") + kit.drawn("chev")
     check("nor does an icon", not literal.search(icons), literal.findall(icons))
 
 

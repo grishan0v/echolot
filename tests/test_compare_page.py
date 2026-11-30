@@ -56,11 +56,30 @@ def page_of(before, after, **kw):
 
 
 def rows_of(page):
-    return {r.attrs["data-id"]: r for r in page.all("div", "tr")}
+    """Every check, by its key, in the page's order: a tile for one that found
+    something on a side, a row of the tile of its kind for one fine both
+    times or not checked."""
+    return {n.attrs["data-id"]: n for n in page.walk() if "data-id" in n.attrs}
 
 
 def panel_of(page, did):
-    return page.one("template", id=f"peek-mv-{did}")
+    """What a check's Details opens in place, or what its row opens: why it
+    matters, what each report said of it, and its rows."""
+    node = rows_of(page)[f"mv-{did}"]
+    return node.one("div", "grp-b") if node.tag == "details" else node.one("details", "more").one("div", "more-b")
+
+
+def title_of(node):
+    return (node.all("h3") or node.all("span", "grp-n"))[0].text
+
+
+def said_of(node):
+    return (node.all("p", "c-said") or node.all("span", "grp-s"))[0]
+
+
+def pill_of(node):
+    """The movement a check's tile says beside its title."""
+    return node.one("div", "t-head").one("span", "st")
 
 
 @pytest.fixture(scope="module")
@@ -122,7 +141,7 @@ def test_a_name_out_of_a_trace_cannot_become_markup():
     page = read(text)
     check("one script before the body's and one after, no third", len(page.all("script")) == 2)
     check("no element a name could have brought", not page.all("img") and not outside(text), outside(text))
-    check("the name is there, as text", NASTY.split("`")[0] in page.one("template").raw())
+    check("the name is there, as text, under the check's Details", NASTY.split("`")[0] in panel_of(page, "main_thread_waits").raw())
 
 
 # --- the same comparison, the same bytes ------------------------------------------------
@@ -226,9 +245,9 @@ def test_a_reading_of_the_wrong_shape_says_where_and_any_other_still_draws():
 
 def test_the_page_from_the_verdict_to_the_technical_comparison():
     text = compare_page.render(comparison(*every_movement()))
-    marks = ['<h1 class="h1">', '<ul class="notes">', "A colour on this page", 'class="fig lead-chart"', "What changed, check by check",
-             'class="views"', 'role="table"', "How a movement is decided", "Every row, before and after",
-             "The full technical comparison", "<template"]
+    marks = ['<h1 class="h1"', '<ul class="notes">', "A colour on this page", 'class="cmp-fig"', "What changed, check by check",
+             'class="tile ov"', "How a movement is decided", 'class="tile chk', 'class="tile grp', "Every row, before and after",
+             "The full technical comparison"]
     at = [text.find(m) for m in marks]
     check("each block is there, in this order", all(i >= 0 for i in at) and at == sorted(at), list(zip(marks, at, strict=True)))
 
@@ -237,7 +256,7 @@ def test_the_verdict_is_the_readings_and_the_notes_follow_it():
     before, after = every_movement()
     cmp = comparison(before, after)
     page = read(compare_page.render(cmp))
-    top = page.one("main").all("div", "stack")[1]
+    top = page.one("article", "cmp-h")
     v = cmp["plain"]["verdict"]
     check("the large pill says the movement, icon and word", top.one("span", "lg").text == "Better"
           and "green" in top.one("span", "lg").attrs["class"] and top.one("span", "lg").all("svg"))
@@ -291,14 +310,15 @@ def test_a_launch_slower_short_of_a_change_is_grey_with_the_arrow_of_its_directi
 
 def test_the_whole_window_before_and_after():
     page = page_of(*every_movement())
-    fig = page.one("div", "lead-chart")
+    fig = page.one("div", "cmp-fig")
     lanes = fig.all("div", "cr")[1:]
+    check("in the verdict's tile, beside its words", any(f is fig for f in page.one("article", "cmp-h").all("div", "cmp-fig")))
     check("a row before and a row after", [r.one("div", "cr-n").text for r in lanes] == ["Before", "After"])
     check("each with its median and its range", [r.one("div", "cr-v").one("b").text for r in lanes] == ["2.1 s", "1.4 s"]
           and lanes[0].one("div", "cr-v").all("span")[0].text == "2.0 s – 2.2 s")
     check("before is drawn in the soft neutral, after in the colour of measured time",
-          "var(--data-soft)" in lanes[0].one("i", "bar").attrs["style"]
-          and "var(--data-soft)" not in lanes[1].one("i", "bar").attrs["style"])
+          "var(--time-2)" in lanes[0].one("i", "bar").attrs["style"]
+          and "var(--time-2)" not in lanes[1].one("i", "bar").attrs["style"])
     check("a dot per launch", [len(r.all("i", "dot")) for r in lanes] == [3, 3])
     check("the time limit is a line through both", [len(r.all("i", "thr")) for r in lanes] == [1, 1])
     key = [s.text for s in fig.one("p", "key").all("span")]
@@ -309,7 +329,7 @@ def test_the_whole_window_before_and_after():
 
 def test_more_than_three_launches_show_the_two_ends_and_say_so(demo):
     page = read(compare_page.render(demo))
-    fig = page.one("div", "lead-chart")
+    fig = page.one("div", "cmp-fig")
     lanes = fig.all("div", "cr")[1:]
     check("a report keeps the fastest and the slowest of five", [len(r.all("i", "dot")) for r in lanes] == [2, 2])
     check("and the key does not call them every launch", "the fastest and the slowest launch" in fig.one("p", "key").text
@@ -321,36 +341,43 @@ def test_no_window_no_chart():
     before, after = known()
     after["window"]["duration_ms"] = None
     page = page_of(before, after)
-    check("there are no two times to draw", not page.all("div", "lead-chart") and page.one("h1").text == "No time to compare")
+    check("there are no two times to draw", not page.all("div", "cmp-fig") and page.one("h1").text == "No time to compare")
 
 
-# --- the table --------------------------------------------------------------------------
+# --- the checks -------------------------------------------------------------------------
 
 
-def test_a_row_per_check_in_the_readings_order_and_words():
+def test_a_check_per_item_in_the_readings_order_and_words():
     cmp = comparison(*every_movement())
     page = read(compare_page.render(cmp))
-    rows = page.all("div", "tr")
+    rows = rows_of(page)
     items = cmp["plain"]["checks"]
-    check("a row per item, in its order", [r.attrs["data-id"] for r in rows] == [f"mv-{c['id']}" for c in items])
-    for r, c in zip(rows, items, strict=True):
+    check("one per item, in its order", list(rows) == [f"mv-{c['id']}" for c in items], list(rows))
+    for r, c in zip(rows.values(), items, strict=True):
         check(f"{c['id']}: the title and the sentence are the reading's",
-              r.one("h3").text == c["title"] and r.one("p", "tr-f").text == c["text"].replace("`", ""), r.one("p", "tr-f").text)
-    check("a name in a sentence is code", [c.text for c in rows_of(page)["mv-main_thread_waits"].one("p", "tr-f").all("code")] == ["worker_pool_#", "loadConfig"])
-    head = [h.text for h in page.one("div", "tb-h").all("span", role="columnheader")]
-    check("the columns", head == ["Check", "Change", "Before", "After", "Details"], head)
+              title_of(r) == c["title"] and said_of(r).text == c["text"].replace("`", ""), said_of(r).text)
+    check("a name in a sentence is code",
+          [c.text for c in said_of(rows["mv-main_thread_waits"]).all("code")] == ["worker_pool_#", "loadConfig"])
+    check("a check that found something is a tile of its own, named by its title; the others rows of a tile",
+          {k[3:]: n.tag for k, n in rows.items()} == {
+              "main_thread_block": "article", "repeated_work": "article", "uninstrumented_cpu": "article",
+              "main_thread_waits": "article", "binder_txn": "article", "gc_pressure": "details", "io_wait": "details"}
+          and all(n.attrs["aria-labelledby"] == n.one("h3").attrs["id"] for n in rows.values() if n.tag == "article"))
 
 
 def test_a_movement_is_an_icon_and_a_word_never_colour_alone():
     page = page_of(*every_movement())
-    got = {did[3:]: (r.one("div", "c-l").one("span", "st").text, r.one("div", "c-l").one("span", "st").attrs["class"].split()[1],
-                     len(r.one("div", "c-l").all("svg")))
-           for did, r in rows_of(page).items()}
-    check("each movement in its word and its tint, with an icon", got == {
+    got = {did[3:]: (pill_of(r).text, pill_of(r).attrs["class"].split()[1], len(pill_of(r).all("svg")))
+           for did, r in rows_of(page).items() if r.tag == "article"}
+    check("each movement of a check that found something in its word and its tint, with an icon", got == {
         "main_thread_block": ("Worse", "red", 1), "repeated_work": ("New", "red", 1),
         "main_thread_waits": ("Gone", "green", 1), "uninstrumented_cpu": ("Better", "green", 1),
-        "binder_txn": ("No change", "grey", 1), "gc_pressure": ("Fine both times", "green", 1),
-        "io_wait": ("Not checked", "grey", 1)}, got)
+        "binder_txn": ("No change", "grey", 1)}, got)
+    groups = {t.attrs["id"]: (t.one("h3").text, t.attrs["class"].split()[3], len(t.one("div", "t-head").all("svg")))
+              for t in page.all("article", "grp")}
+    check("the ones with nothing to say under a tile named by their movement, in its tint, with an icon", groups == {
+        "group-fine": ("Fine both times · 1", "lv-green", 1), "group-unchecked": ("Not checked · 1", "lv-grey", 1)},
+          groups)
     shapes = {m: kit.move_icon(m) for m in kit.MOVES}
     check("better, worse and no change have shapes of their own",
           len({shapes[moves.BETTER], shapes[moves.WORSE], shapes[moves.NO_CHANGE], shapes[moves.GONE], shapes[moves.NEW]}) == 5)
@@ -360,73 +387,91 @@ def test_a_movement_is_an_icon_and_a_word_never_colour_alone():
           <= set(kit.MOVE_WORD) & set(kit.MOVE_TONE) & set(kit.MOVES))
 
 
-def test_the_figures_of_a_row():
+def test_the_figures_of_a_check():
     page = page_of(*every_movement())
-    got = {did[3:]: (r.one("div", "c-b").text, r.one("div", "c-a").text) for did, r in rows_of(page).items()}
-    check("a time, nothing for a side that found none, a dash where there is no figure", got == {
+    got = {did[3:]: (r.one("span", "ba-b").text, r.one("span", "ba-a").text)
+           for did, r in rows_of(page).items() if r.tag == "article"}
+    check("a time, and nothing for a side that found none", got == {
         "main_thread_block": ("0.3 s", "0.9 s"), "repeated_work": ("nothing", "0.2 s"),
         "main_thread_waits": ("0.7 s", "nothing"), "uninstrumented_cpu": ("0.9 s", "0.2 s"),
-        "binder_txn": ("0.2 s", "50 ms"), "gc_pressure": ("–", "–"), "io_wait": ("–", "–")}, got)
+        "binder_txn": ("0.2 s", "50 ms")}, got)
+    check("a check with no figure to give shows none",
+          not any(r.all("div", "ba") for r in rows_of(page).values() if r.tag == "details"))
     cells = rows_of(page)["mv-binder_txn"]
-    check("on a phone each figure says which it is", (cells.one("div", "c-b").attrs["data-label"],
-          cells.one("div", "c-a").attrs["data-label"]) == ("Before", "After"))
+    check("a screen reader hears which figure is which, the arrow being a picture",
+          [v.text for v in cells.one("div", "ba").all("span", "vh")] == ["Before:", ", after:"]
+          and cells.one("span", "ba-to").attrs["aria-hidden"] == "true")
     odd = page_of(report([entry("main_thread_waits", [row("worker_pool_#", 456.0, of=3)])]),
                   report([entry("main_thread_waits")]))
-    check("findings no typical launch has are `at times`",
-          (odd.one("div", "c-b").text, odd.one("div", "c-a").text) == ("at times", "nothing"))
+    check("findings no typical launch has are `at times`, its words in the text face",
+          (odd.one("span", "ba-b").text, odd.one("span", "ba-a").text) == ("at times", "nothing")
+          and [w.text for w in odd.one("span", "ba-b").all("span", "nw")] == ["at", "times"])
 
 
-def test_the_rows_with_nothing_to_say_are_quiet():
+def test_the_checks_with_nothing_to_say_are_rows_of_a_tile():
     rows = rows_of(page_of(*every_movement()))
-    quiet = {did[3:] for did, r in rows.items() if "quiet" in r.attrs["class"].split()}
+    quiet = {did[3:] for did, r in rows.items() if r.tag == "details"}
     check("fine both times and not checked", quiet == {"gc_pressure", "io_wait"}, quiet)
 
 
-def test_the_filter_is_by_movement_and_is_the_counts():
+def test_the_counts_are_by_movement_and_lead_to_the_checks():
     page = page_of(*every_movement())
-    views = [(b.attrs["data-view"], b.one("span", "v-w").text, b.one("b").text) for b in page.all("button", "view")]
-    check("all, got better, did not change, got worse, fine both times, not checked", views == [
-        ("all", "All", "7"), ("better", "Got better", "2"), ("same", "Did not change", "1"), ("worse", "Got worse", "2"),
-        ("fine", "Fine both times", "1"), ("unchecked", "Not checked", "1")], views)
+    ov = page.one("aside", "ov")
+    counts = [(n.attrs["data-view"], n.one("span").text, n.one("b").text) for n in ov.one("nav", "legend").walk()
+              if "data-view" in n.attrs]
+    check("how many, then got better, did not change, got worse, fine both times, not checked",
+          ov.one("h2").text == "7 checks" and counts == [
+              ("better", "Got better", "2"), ("same", "Did not change", "1"), ("worse", "Got worse", "2"),
+              ("fine", "Fine both times", "1"), ("unchecked", "Not checked", "1")], counts)
     groups = {did[3:]: r.attrs["data-group"] for did, r in rows_of(page).items()}
     check("gone is a kind of better and new of worse", groups["main_thread_waits"] == "better"
           and groups["repeated_work"] == "worse" and groups["binder_txn"] == "same", groups)
-    check("every row is in a group the filter has", set(groups.values()) <= {v[0] for v in views})
+    check("every check is in a group the counts have", set(groups.values()) <= {v[0] for v in counts})
+    first: dict[str, str] = {}
+    for did, r in rows_of(page).items():
+        first.setdefault(r.attrs["data-group"], f"#check-{did}")
+    check("each count leads to the first check it counts", {a.attrs["data-view"]: a.attrs["href"] for a in ov.all("a", "lgd")}
+          == first, first)
     calm = page_of(*known())
-    check("with nothing worse there is no such button", "worse" not in [b.attrs["data-view"] for b in calm.all("button", "view")])
+    said = [n.attrs["data-view"] for n in calm.one("nav", "legend").walk() if "data-view" in n.attrs]
+    check("with nothing worse there is no such count", "worse" not in said, said)
+    check("and a count of none leads nowhere", all(n.tag == "span" for n in calm.one("nav", "legend").walk()
+                                                   if "data-view" in n.attrs and n.one("b").text == "0"))
 
 
-def test_two_apps_have_a_verdict_and_no_table():
+def test_two_apps_have_a_verdict_and_no_checks():
     before, after = known()
     after["window"]["process"] = "com.example.other"
     text = compare_page.render(comparison(before, after))
     page = read(text)
     check("the verdict says they cannot be compared", page.one("h1").text == "These two cannot be compared"
           and page.one("span", "lg").text == "Not compared")
-    check("no table, no filter, no panel", not page.all("div", "tr") and not page.all("button", "view")
-          and not page.all("template"))
+    check("no checks and no counts", not rows_of(page) and not page.all("aside", "ov") and not page.all("template"))
     check("and the technical comparison still says why", "Different processes" in text)
 
 
-# --- the panel --------------------------------------------------------------------------
+# --- what a check's Details opens ---------------------------------------------------------
 
 
-def test_the_panel_says_the_row_again_then_each_side_then_the_rows():
+def test_details_says_why_then_each_side_then_the_rows():
     cmp = comparison(*every_movement())
     page = read(compare_page.render(cmp))
     item = next(c for c in cmp["plain"]["checks"] if c["id"] == "uninstrumented_cpu")
+    tile = rows_of(page)["mv-uninstrumented_cpu"]
     panel = panel_of(page, "uninstrumented_cpu")
-    check("the movement, the title, the sentence, how it touches the app",
-          panel.one("span", "st").text == "Better" and panel.one("h2", id="peek-title").text == item["title"]
-          and [p.text for p in panel.all("p")[:2]] == [item["text"], item["why"]])
+    check("the tile: the movement, the title, the sentence; under Details how it touches the app",
+          pill_of(tile).text == "Better" and tile.one("h3").text == item["title"]
+          and said_of(tile).text == item["text"] and panel.one("p", "c-why").text == item["why"])
     sides = panel.one("dl", "props").all("div", "side")
     check("what each report said of it, in that report's own sentence",
           [s.all("span")[0].text for s in sides] == [item["before"]["found"].replace("`", ""), item["after"]["found"].replace("`", "")]
           and [d.text for d in panel.one("dl", "props").all("dt")] == ["Before", "After"])
     check("and its level there in words, with no pill of a level on this page",
           [s.one("span", "sub").text for s in sides] == ["Its level in that report: worth a look."] * 2
-          and len(panel.all("span", "st")) == 1)
-    check("then, under a hairline, its name in echolot", panel.one("div", "deep").one("code").text == "uninstrumented_cpu")
+          and not panel.all("span", "st"))
+    check("then its name in echolot", panel.one("div", "more-m").one("code").text == "uninstrumented_cpu")
+    check("Details opens the tile in place, with script switched off too",
+          tile.one("details", "more").one("summary").text == "DetailsLess")
 
 
 def test_a_row_of_the_comparison_is_two_lanes_before_above_after():
@@ -511,7 +556,7 @@ def test_a_comparison_too_bare_to_write_out_still_gives_a_page():
     cmp = comparison(*known())
     del cmp["summary"]
     page = read(compare_page.render(cmp))
-    check("the plain layer stands", page.one("h1").text == "Faster by 0.7 s" and page.all("div", "tr"))
+    check("the plain layer stands", page.one("h1").text == "Faster by 0.7 s" and rows_of(page))
     check("and the fold says what is missing", "The technical comparison cannot be written out" in page.text)
 
 
@@ -522,9 +567,9 @@ def test_what_a_reader_gets_with_script_switched_off():
     text = compare_page.render(comparison(*every_movement()))
     page = read(text)
     check("the root says so until a script runs", page.one("html").attrs["class"] == "no-js")
-    check("a note says what works without it", "Script is switched off" in page.one("noscript").text)
-    check("the filter reads as counts: its buttons are written disabled", all("disabled" in b.attrs for b in page.all("button", "view")))
-    check("and what only script can open is marked", all("needs-js" in b.attrs["class"].split() for b in page.all("button", "rowbtn")))
+    check("nothing needs a note: every check opens in place, and the counts are links",
+          not page.all("noscript") and not page.all("button") and not page.all("template")
+          and all(r.tag == "details" or r.one("details", "more") for r in rows_of(page).values()))
 
 
 def test_the_top_bar_takes_the_steps_and_this_one_is_after_the_fix():
@@ -546,8 +591,9 @@ def test_light_and_dark_and_a_phone():
     check("dark by the system's choice, and by an attribute",
           '@media (prefers-color-scheme: dark)' in css and ':root:not([data-theme="light"])' in css
           and ':root[data-theme="dark"]' in css)
-    check("the table re-flows at the three widths of its container", css.count(".tb.moves {") >= 3
-          and "@container (max-width: 899px)" in css and "@container (max-width: 559px)" in css)
+    check("on a narrow screen the head is one column, and the checks are one under the other",
+          "@media (max-width: 999px) { .cmp-h { grid-template-columns: minmax(0, 1fr); } }" in css
+          and ".checks, .grid, .c-side { grid-template-columns: minmax(0, 1fr); }" in css)
 
 
 def test_every_colour_is_a_token():
@@ -564,42 +610,45 @@ def test_the_page_is_made_of_the_shared_pieces_in_order():
     at = [text.index(kit.asset(n)) for n in compare_page.CSS + compare_page.JS]
     check("each is written in whole, in the order named", at == sorted(at))
     check("every one of them is inside the package", all((PAGES / n).is_file() for n in compare_page.CSS + compare_page.JS))
-    check("the base, the table and its own", compare_page.CSS[:2] == ("base.css", "table.css") and compare_page.CSS[-1] == "compare.css"
-          and compare_page.JS == ("base.js", "table.js"))
+    check("the base, the tiles and its own", compare_page.CSS == ("base.css", "tiles.css", "compare.css")
+          and compare_page.JS == ("base.js",))
 
 
 def test_the_pieces_of_another_page_keep_their_bytes(demo_report):
     """The comparison's styles are its own: the report's page has none of them."""
     from echolot.pages import report_page
     text = report_page.render(demo_report)
-    check("no rule of the comparison's is in the report's page", ".tb.moves" not in text and ".cr-p.two" not in text
-          and ".notes" not in text)
+    check("no rule of the comparison's is in the report's page", ".ba-a" not in text and ".cr-p.two" not in text
+          and ".notes" not in text and ".cmp-h" not in text)
 
 
-def test_ids_are_unique_outside_the_templates(demo):
+def test_ids_are_unique_and_every_check_opens_in_place(demo):
     for cmp in (demo, comparison(*every_movement())):
         page = read(compare_page.render(cmp))
-        ids = [n.attrs["id"] for n in page.walk() if "id" in n.attrs and not n.inside("template")]
+        ids = [n.attrs["id"] for n in page.walk() if "id" in n.attrs]
         check("no id twice", len(ids) == len(set(ids)), sorted(i for i in set(ids) if ids.count(i) > 1))
-        opens = {b.attrs["data-open"] for b in page.all("button", "rowbtn")}
-        check("every Details button has its panel", opens == {t.attrs["id"][5:] for t in page.all("template")})
-        check("and every panel names its title for the dialog", all(t.all("h2", id="peek-title") for t in page.all("template")))
+        check("every check opens where it is, and there is no panel and nothing kept for one",
+              all(r.tag == "details" or r.one("details", "more") for r in rows_of(page).values())
+              and not page.all("dialog", "peek") and not page.all("template"))
+        check("and every check is where a count leads", all(f"check-{k}" in ids for k in rows_of(page)))
 
 
 def test_a_check_with_a_name_that_is_no_identifier_still_has_a_row_of_its_own():
     odd = "my check/v2"
     page = page_of(report([entry(odd, [steady("a", 700)]), entry("gc_pressure")]),
                    report([entry(odd, [steady("a", 100)]), entry("gc_pressure")]))
-    ids = [r.attrs["data-id"] for r in page.all("div", "tr")]
+    ids = list(rows_of(page))
     check("its key is its place, and safe in a selector", ids == ["mv-check-0", "mv-gc_pressure"], ids)
-    check("its title is its own name", page.all("div", "tr")[0].one("h3").text == odd)
+    check("its title is its own name", title_of(rows_of(page)["mv-check-0"]) == odd)
 
 
 def test_the_demo_pair_is_a_whole_page(demo):
     page = read(compare_page.render(demo))
     checks = demo["plain"]["checks"]
-    check("a row and a panel per check", len(page.all("div", "tr")) == len(page.all("template")) == len(checks))
-    check("the counts of the filter add up", sum(int(b.one("b").text) for b in page.all("button", "view")[1:]) == len(checks))
+    check("a tile or a row per check, each opening where it is", len(rows_of(page)) == len(checks)
+          and all(r.tag == "details" or r.one("details", "more") for r in rows_of(page).values()))
+    check("the counts add up", sum(int(n.one("b").text) for n in page.one("nav", "legend").walk() if "data-view" in n.attrs)
+          == len(checks))
     check("neutral names only", "com.example.app" in page.one("span", "crumb").text)
 
 
@@ -660,7 +709,7 @@ def test_a_page_that_stands_there_is_written_again_and_none_is_written_unasked(p
     code, out, err = run("compare", "after.json", "before.json", "-o", "out")
     again = (pair / "out" / "comparison.html").read_text(encoding="utf-8")
     check("a page of the comparison before would read as this one's: it is written again", code == 0 and again != first
-          and "<h1 class=\"h1\">Slower by 0.7 s</h1>" in again, again[:200])
+          and "<h1 class=\"h1\" id=\"cmp-h\">Slower by 0.7 s</h1>" in again, again[:200])
     check("and it says so", "it stood there from an earlier comparison: written again from this one" in err, err)
     check("with the reading beside it, as the page is of it",
           compare_page.render(json.loads((pair / "out" / "comparison.json").read_text(encoding="utf-8"))) == again)
@@ -682,14 +731,14 @@ def test_a_check_not_measured_alike_has_no_red_and_no_green():
                     entry("binder_txn", [steady("binder transaction", 300)])])
     page = page_of(before, after)
     rows = rows_of(page)
-    pill = rows["mv-main_thread_block"].one("div", "c-l").one("span", "st")
+    pill = pill_of(rows["mv-main_thread_block"])
     check("grey, and says it was not compared", pill.text == "Not compared"
           and pill.attrs["class"].split()[1] == "grey", pill.attrs)
-    check("with the threshold in its sentence", "min_slice_ms from 83.3 to 16 ms"
-          in rows["mv-main_thread_block"].one("p", "tr-f").text)
-    check("the other check keeps its green", rows["mv-binder_txn"].one("div", "c-l").one("span", "st").text == "Better")
-    views = [b.attrs["data-view"] for b in page.all("button", "view")]
-    check("the filter has it, and every row is in a group the filter has", "uncompared" in views
+    check("in a grey tile", "lv-grey" in rows["mv-main_thread_block"].attrs["class"].split())
+    check("with the threshold in its sentence", "min_slice_ms from 83.3 to 16 ms" in said_of(rows["mv-main_thread_block"]).text)
+    check("the other check keeps its green", pill_of(rows["mv-binder_txn"]).text == "Better")
+    views = [n.attrs["data-view"] for n in page.one("nav", "legend").walk() if "data-view" in n.attrs]
+    check("the counts have it, and every check is in a group the counts have", "uncompared" in views
           and {r.attrs["data-group"] for r in rows.values()} <= set(views), views)
     for rep in (before, after):
         rep["traces"] = [f"coldStart_iter00{i}.perfetto-trace" for i in range(3)]
@@ -699,5 +748,6 @@ def test_a_check_not_measured_alike_has_no_red_and_no_green():
     top = same.one("main").one("span", "lg")
     check("the same recordings: the verdict is grey and says so", top.text == "Not compared"
           and "grey" in top.attrs["class"], top.attrs)
-    tints = {r.one("div", "c-l").one("span", "st").attrs["class"].split()[1] for r in rows_of(same).values()}
-    check("and no check is red or green", tints == {"grey"}, tints)
+    tints = {pill_of(r).attrs["class"].split()[1] for r in rows_of(same).values() if r.tag == "article"}
+    tiles = {c for r in rows_of(same).values() if r.tag == "article" for c in r.attrs["class"].split() if c.startswith("lv-")}
+    check("and no check is red or green", tints == {"grey"} and tiles == {"lv-grey"}, (tints, tiles))

@@ -59,11 +59,8 @@
     --shadow: 0 18px 44px -10px rgb(0 0 0 / .8), 0 0 0 1px rgb(255 255 255 / .07);
     color-scheme: dark;
 }
-/* Names that are no colour of their own: the type, the space, the shapes, and the names the pages not yet
-   drawn as tiles still use, each the colour of a token above. */
+/* Names that are no colour of their own: the type, the space, the shapes. */
 :root {
-  --bg: var(--tile); --surface: var(--well); --line: var(--hair); --line-2: var(--hair-2);
-  --data: var(--time); --data-soft: var(--time-2); --dot: var(--ink); --on-data: var(--on-time); --on-data-soft: var(--on-time-2);
   --sans: "Mona Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   --t-xs: 12px; --t-sm: 14px; --t-md: 16px; --t-lg: 18px; --t-xl: 24px; --t-2xl: 34px;
@@ -167,6 +164,8 @@ hr { border: 0; border-top: 1px solid var(--hair); margin: 0; }
 .tip { background: var(--lime); color: var(--lime-ink); border-radius: var(--r-well); padding: 14px 16px; font-size: var(--t-sm); line-height: 1.5; }
 .tip b { font-weight: 700; }
 .n-big { font-size: 40px; line-height: 1; font-weight: 600; font-stretch: 112.5%; letter-spacing: -.03em; }
+/* a word in a figure the figures' face cannot set whole (`kit.fig`): in the text face, at its own width */
+.n-big .nw { font-stretch: 100%; letter-spacing: -.01em; }
 .num-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
 .num-row .of { color: var(--ink-2); font-size: var(--t-sm); overflow-wrap: anywhere; }
 .num-row .of code { background: none; padding: 0; color: var(--ink); font-size: 13px; }

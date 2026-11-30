@@ -1272,8 +1272,8 @@ its reports, and the command prints where it is. It is one file that opens
 from disk: nothing is fetched, and the same record and reports give the same
 bytes. From the top:
 
-- **The verdict**: the first sentence of `summary` as the headline, the rest
-  under it, and how many rounds the investigation took. A round is one report
+- **The verdict**, in a tile at the top: the first sentence of `summary` as
+  the headline, the rest under it, and how many rounds the investigation took. A round is one report
   it filed. An investigation that recorded nothing itself, with no
   `collect --hunt` in it, says "no new recording" in place of that count:
   its rounds read recordings made before it opened, as an agent from
@@ -1281,19 +1281,22 @@ bytes. From the top:
   it, what the build was set against: the reference's report and build, or
   "No reference", which says the causes are where the build spends its time
   and none is shown to be what changed.
-- **A split bar**, when the verdict names a piece with `inside` and that row
-  is still in its report: the piece against the rest of the window.
-- **A table of causes**, in the order the agent gave them: what happens, where
-  in the code, what to do, and what the change is expected to win back. A
-  change that belongs to no one cause (`suggestions`) is a row after them.
-- **Details**, per row, opens a panel with the rows the cause cites, as bars,
-  each from the round it was measured in. They are looked up in the filed
+- **A split bar** in the same tile, when the verdict names a piece with
+  `inside` and that row is still in its report: the piece against the rest of
+  the window.
+- **A tile per cause**, in the order the agent gave them: what it costs as
+  measured, what happens, where in the code, what to do, and what the change
+  is expected to win back. A change that belongs to no one cause
+  (`suggestions`) is a tile after them.
+- **Details**, on a cause's tile, opens it in place: how sure the agent is of
+  it, and the rows the cause cites, as bars, each from the round it was
+  measured in. They are looked up in the filed
   reports when the page is written, by the rule the check above uses, and
   nothing is copied into `hunt.json`. A report deleted since leaves a sentence
   where its rows were, and the page is written all the same.
-- **Checking again**: the command that records the app once more and compares
-  it with the investigation's first report, to copy.
-- **Folds**: how sure the agent is of each cause — with no reference, that it
+- **Checking again**, a tile: the command that records the app once more and
+  compares it with the investigation's first report, to copy.
+- **Closed tiles** at the end: how sure the agent is of each cause — with no reference, that it
   costs this, and beside it that it is what changed was not measured — with
   what echolot looked at itself (the rows cited, the markers left in the sources); how it got there,
   round by round; what was ruled out and what else was measured; and the
@@ -1303,9 +1306,9 @@ bytes. From the top:
 
 A cause has no level of attention. A level is worked out by echolot from
 measurements (`plain`), and a cause carries the figures the agent gave:
-`cost_ms` is shown in bold and said to be measured, `expected_ms` stands in a
-column of its own and reads as an estimate, and a cause with neither shows
-neither.
+`cost_ms` is the figure in large type and said to be measured, `expected_ms`
+stands in a chip of its own beside "The agent's estimate, not a measurement",
+and a cause with neither shows neither.
 
 Each round is read from its report and from nothing else: how long the window
 was and on how many recordings, how many checks found something, how much of

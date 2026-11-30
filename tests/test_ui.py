@@ -1472,7 +1472,7 @@ def test_the_answer_is_drawn_when_asked_for_and_not_read_from_disk(project, demo
     project.investigation(*states["many"])
     body = get(site, "answer").body
     check("the investigation closed: the answer takes the page's place at once", "Investigation finished" in body
-          and read(body).all("div", "tr"), body[:200])
+          and read(body).all("article", "cause"), body[:200])
     check("the file on disk is as it was", stale.read_text(encoding="utf-8") == "<p>a page written while it was open</p>")
 
 
@@ -1533,7 +1533,7 @@ def test_the_start_pages_own_styles_keep_to_the_tokens_and_to_themselves():
     check("no colour of its own", not literal.search(css), literal.findall(css))
     check("nothing is fetched by it", not any(word in css for word in ("url(", "@import", "@font-face")))
     mine = set(re.findall(r"\.([a-z][a-z0-9-]*)", re.sub(r"/\*.*?\*/", "", css, flags=re.S)))
-    shared = "".join(kit.asset(n) for n in ("base.css", "table.css", "picks.css", "report.css", "answer.css"))
+    shared = "".join(kit.asset(n) for n in ("base.css", "tiles.css", "picks.css", "report.css", "answer.css"))
     theirs = set(re.findall(r"\.([a-z][a-z0-9-]*)", re.sub(r"/\*.*?\*/", "", shared, flags=re.S)))
     # A class the start page styles and another sheet styles too is one it
     # means to build on; any other meeting of the two is an accident. The

@@ -3,10 +3,12 @@
 
 `comparison.md` is a table for an agent and a terminal. This is the same
 comparison for someone who has just changed their code and pressed "Check
-again": a verdict (better, worse, no clear change), the notes under it, the
-whole window before and after as a chart, then one row per check with which
-way it moved and its findings added up on each side. Opening a row shows what
-each report said of that check and its rows as bars, before above after.
+again": a verdict (better, worse, no clear change) and the notes under it in
+a tile beside the whole window before and after as a chart; then the counts
+of which way the checks moved, beside a tile per check that found something,
+with its findings added up on each side. A check's Details opens it in place:
+what each report said of that check, and its rows as bars, before above
+after.
 
 Everything said about a check is the comparison's own plain reading
 (`echolot/moves.py`, the key `plain`): the verdict, the notes, each check's
@@ -34,18 +36,16 @@ from . import kit, md
 from .kit import e
 from ..words import is_number as _is_number
 
-# report.css is taken for the typography of the Markdown under the last fold,
-# which comparison.md shares with report.md.
-CSS = ("base.css", "table.css", "report.css", "compare.css")
-JS = ("base.js", "table.js")
+CSS = ("base.css", "tiles.css", "compare.css")
+JS = ("base.js",)
 
 # How many rows the chart of every row holds: the ones that moved most. All of
-# them are in the table under the last fold.
+# them are in the table of the technical comparison, in the last tile.
 ROWS_SHOWN = 40
-# How much of a row's evidence the panel shows under its name.
+# How much of a row's evidence a check's Details shows under its name.
 PANEL_DETAIL = 160
 
-# What the filter above the table shows together: a movement's direction.
+# Which way a check moved, as the page counts it: a movement's direction.
 GROUP = {moves.BETTER: "better", moves.GONE: "better", moves.WORSE: "worse", moves.NEW: "worse",
          moves.NO_CHANGE: "same", moves.FINE_BOTH: "fine", moves.NOT_CHECKED: "unchecked",
          moves.NOT_COMPARED: "uncompared"}
@@ -94,16 +94,18 @@ def _colours(noted: bool) -> str:
 
 
 def _verdict(reading: dict[str, Any]) -> str:
-    """The large pill with the scenario's name beside it, the headline, the
-    sentence, the notes, and what a colour means on this page."""
+    """The tile at the top: the large pill with the scenario's name beside
+    it, the headline, the sentence, the notes and what a colour means on this
+    page; beside them the whole window before and after."""
     v = reading["verdict"]
     scenario = f'<span class="small sub">{e(reading["scenario"])}</span>' if reading.get("scenario") else ""
     noted = kit.notes((kit.tone(n.get("attention")), str(n.get("title") or ""), str(n.get("text") or ""))
                       for n in reading.get("notes") or [])
-    return (f'<div class="stack gap-3"><div class="rowf">{kit.move_pill(v.get("movement"), large=True)}{scenario}</div>'
-            f'<h1 class="h1">{e(v.get("headline"))}</h1>'
+    return (f'<article class="tile cmp-h" aria-labelledby="cmp-h"><div class="cmp-say">'
+            f'<div class="rowf">{kit.move_pill(v.get("movement"), large=True)}{scenario}</div>'
+            f'<h1 class="h1" id="cmp-h">{e(v.get("headline"))}</h1>'
             f'<p class="lead">{kit.prose(v.get("text"))}</p>{noted}'
-            f'<p class="small sub measure">{e(_colours(bool(noted)))}</p></div>')
+            f'<p class="small sub measure">{e(_colours(bool(noted)))}</p></div>{_window(reading)}</article>')
 
 
 def _window_row(name: str, side: dict[str, Any], noun: str, plural: str, quiet: bool) -> tuple[dict[str, Any], list[float]]:
@@ -141,7 +143,7 @@ def _window(reading: dict[str, Any]) -> str:
     dot = (f"each {noun}" if exact else f"the fastest and the slowest {noun}") if several else None
     key = kit.chart_key("median" if several else f"the {noun}", dot,
                         f"your limit, {plain.hum_limit(budget)}" if budget else None)
-    return ('<div class="fig lead-chart">'
+    return ('<div class="cmp-fig">'
             + kit.chart([before, after], top, mark=budget, unit="ms, median" if several else "ms",
                         title=f"The whole {noun}, before and after") + key + "</div>")
 
@@ -183,13 +185,12 @@ def _figure(c: dict[str, Any], side: dict[str, Any]) -> str:
     return plain.hum(ms) if ms > 0 else "at times"
 
 
-def _row(c: dict[str, Any]) -> str:
-    return (f'<div class="tr{" quiet" if c["quiet"] else ""}" role="row" data-id="{e(c["key"])}" data-group="{c["group"]}">'
-            f'<div class="c-t" role="cell"><h3 class="tr-t">{e(c["title"])}</h3><p class="tr-f">{kit.prose(c["text"])}</p></div>'
-            f'<div class="c-l" role="cell">{kit.move_pill(c["movement"])}</div>'
-            f'<div class="c-b c-n" role="cell" data-label="Before">{e(_figure(c, c["before"]))}</div>'
-            f'<div class="c-a c-n" role="cell" data-label="After">{e(_figure(c, c["after"]))}</div>'
-            f'<div class="c-go" role="cell">{kit.details_btn(c["key"], c["title"])}</div></div>')
+def _figures(c: dict[str, Any]) -> str:
+    """What a check found, added up, before and after, the after large. The
+    arrow is a picture: a screen reader hears which figure is which."""
+    return (f'<div class="ba"><span class="vh">Before: </span><span class="ba-b">{kit.fig(_figure(c, c["before"]))}</span>'
+            f'<span class="ba-to" aria-hidden="true">{kit.drawn("arrow")}</span>'
+            f'<span class="vh">, after: </span><span class="ba-a">{kit.fig(_figure(c, c["after"]))}</span></div>')
 
 
 def _side_face(face: Any, metric: str) -> dict[str, Any] | None:
@@ -287,39 +288,94 @@ def _side(side: dict[str, Any]) -> str:
     return f'<div class="side"><span>{kit.prose(said)}</span>{words}</div>'
 
 
-def _panel(c: dict[str, Any], rows: list[dict[str, Any]], noun: str, plural: str, several: bool) -> str:
-    """What the panel shows for a check: the row's own sentence again, what
-    each report said of the check, and under a hairline its rows as bars."""
-    quiet = ' class="sub"' if c["quiet"] else ""
-    said = f'<p{quiet}>{kit.prose(c["text"])}</p>' if c["text"] else ""
-    why = f'<p class="small sub">{e(c["why"])}</p>' if c["why"] else ""
-    sides = kit.pairs([("Before", _side(c["before"])), ("After", _side(c["after"]))])
-    return kit.template(c["key"], f'<div>{kit.move_pill(c["movement"])}</div><h2 class="h2" id="peek-title">{e(c["title"])}</h2>'
-                                  f'{said}{why}{sides}{kit.deep(_measurements(c, rows, noun, plural, several))}')
+def _sides(c: dict[str, Any]) -> str:
+    return kit.pairs([("Before", _side(c["before"])), ("After", _side(c["after"]))])
+
+
+def _why(c: dict[str, Any]) -> str:
+    return f'<div><h4 class="more-k">Why it matters</h4><p class="c-why">{e(c["why"])}</p></div>' if c["why"] else ""
+
+
+# A direction as a tile's tint: green got better, red got worse, grey was not
+# called a change. The checks that were fine both times keep the report's green.
+_TINT = {"better": "lv-green", "worse": "lv-red", "same": "lv-grey", "uncompared": "lv-grey",
+         "fine": "lv-green", "unchecked": "lv-grey"}
+
+
+def _check_tile(c: dict[str, Any], rows: list[dict[str, Any]], noun: str, plural: str, several: bool) -> str:
+    """A check that found something on a side: its icon, its title and which
+    way it moved; before and after; its sentence; under Details why it
+    matters, what each report said of it, and its rows before and after."""
+    key = c["key"]
+    head = kit.tile_head(c["id"], e(c["title"]), right_html=kit.move_pill(c["movement"]), tag="h3",
+                         title_id=f"t-{key}")
+    return (f'<article class="tile chk {_TINT[c["group"]]}" id="check-{e(key)}" data-id="{e(key)}" '
+            f'data-group="{c["group"]}" aria-labelledby="t-{e(key)}">{head}{_figures(c)}'
+            + (f'<p class="c-said">{kit.prose(c["text"])}</p>' if c["text"] else "")
+            + kit.more(f'<div class="more-txt">{_why(c)}{_sides(c)}</div>'
+                       f'<div class="more-m">{_measurements(c, rows, noun, plural, several)}</div>')
+            + "</article>")
+
+
+_QUIET_TILE = {"fine": ("fine", "Fine both times", "{n} {checks} ran both times and found nothing above {their} limit"),
+               "unchecked": ("not_checked", "Not checked", "{n} {checks} with nothing to compare")}
+# The movement each of those tiles is named after: a row says its own only
+# where it is another.
+_OWN = {"fine": moves.FINE_BOTH, "unchecked": moves.NOT_CHECKED}
+
+
+def _quiet(group: str, items: list[dict[str, Any]], by_check: dict[str, list[dict[str, Any]]], noun: str,
+           plural: str, several: bool) -> str:
+    """The checks that were fine both times, or that were not checked: one
+    wide tile, a row per check that opens to why it matters, what each report
+    said of it, and its rows."""
+    if not items:
+        return ""
+    icon, word, sub = _QUIET_TILE[group]
+    n = len(items)
+    sub = sub.format(n=n, checks="check" if n == 1 else "checks", their="its" if n == 1 else "their")
+    out = []
+    for c in items:
+        chip = "" if c["movement"] == _OWN[group] else f'<span class="grp-w">{kit.move_pill(c["movement"])}</span>'
+        out.append(f'<details class="grp-r" id="check-{e(c["key"])}" data-id="{e(c["key"])}" data-group="{c["group"]}">'
+                   f'<summary>{kit.icon_tile(c["id"])}<span class="grp-t"><span class="grp-n">{e(c["title"])}</span>{chip}'
+                   f'<span class="grp-s">{kit.prose(c["text"])}</span></span>{kit.drawn("chev")}</summary>'
+                   f'<div class="grp-b">{_why(c)}{_sides(c)}'
+                   f'{_measurements(c, by_check.get(c["id"], []), noun, plural, several)}</div></details>')
+    return (f'<article class="tile grp wide {_TINT[group]}" id="group-{group}" aria-labelledby="group-{group}-h">'
+            + kit.tile_head(icon, e(f"{word} · {n}"), sub, tag="h3", title_id=f"group-{group}-h")
+            + f'<div class="grp-list">{"".join(out)}</div></article>')
 
 
 # ---------------------------------------------------------------------------
 # the blocks of the page, top to bottom
 
 
-_NO_SCRIPT = ("<noscript><div class=\"callout fig\"><p><b>Script is switched off in this browser.</b> Every check "
-              "and which way it moved are in the table below, and every row is in the technical comparison at "
-              "the end. The filter and the panel with one check's rows need script.</p></div></noscript>")
-
-
-def _views(checks: list[dict[str, Any]]) -> str:
-    count = {g: sum(1 for c in checks if c["group"] == g)
-             for g in ("better", "same", "worse", "uncompared", "fine", "unchecked")}
-    items = [("all", "", "All", len(checks)),
-             ("better", kit.move_icon(moves.BETTER), "Got better", count["better"]),
-             ("same", kit.move_icon(moves.NO_CHANGE), "Did not change", count["same"])]
-    if count["worse"]:
-        items.append(("worse", kit.move_icon(moves.WORSE), "Got worse", count["worse"]))
-    if count["uncompared"]:
-        items.append(("uncompared", kit.move_icon(moves.NOT_COMPARED), "Not compared", count["uncompared"]))
-    items += [("fine", kit.icon("green"), "Fine both times", count["fine"]),
-              ("unchecked", kit.icon("grey"), "Not checked", count["unchecked"])]
-    return kit.views(items)
+def _overview(checks: list[dict[str, Any]], rule: str) -> str:
+    """How many checks moved which way, each count leading to the first check
+    it counts, and under them how a movement is decided."""
+    count: dict[str, int] = {}
+    first: dict[str, str] = {}
+    for c in checks:
+        count[c["group"]] = count.get(c["group"], 0) + 1
+        first.setdefault(c["group"], f'check-{c["key"]}')
+    items = [("better", kit.move_icon(moves.BETTER), "Got better"),
+             ("same", kit.move_icon(moves.NO_CHANGE), "Did not change")]
+    if count.get("worse"):
+        items.append(("worse", kit.move_icon(moves.WORSE), "Got worse"))
+    if count.get("uncompared"):
+        items.append(("uncompared", kit.move_icon(moves.NOT_COMPARED), "Not compared"))
+    items += [("fine", kit.icon("green"), "Fine both times"), ("unchecked", kit.icon("grey"), "Not checked")]
+    rows = []
+    for group, icon, word in items:
+        n = count.get(group, 0)
+        inner = f'{icon}<span>{e(word)}</span><b>{n}</b>'
+        rows.append(f'<a class="lgd" href="#{e(first[group])}" data-view="{group}">{inner}</a>' if n
+                    else f'<span class="lgd zero" data-view="{group}">{inner}</span>')
+    total = len(checks)
+    return ('<aside class="tile ov" aria-labelledby="ov-h">'
+            + kit.tile_head("checks", e(f"{total} {'check' if total == 1 else 'checks'}"), title_id="ov-h")
+            + f'<nav class="legend" aria-label="Checks by which way they moved">{"".join(rows)}</nav>{rule}</aside>')
 
 
 def _rule(noun: str, plural: str) -> str:
@@ -355,17 +411,22 @@ def _rule(noun: str, plural: str) -> str:
     return kit.fold("How a movement is decided", listed + tail)
 
 
-def _table(checks: list[dict[str, Any]], noun: str, plural: str) -> str:
+def _section(checks: list[dict[str, Any]], by_check: dict[str, list[dict[str, Any]]], noun: str, plural: str,
+             several: bool) -> str:
+    """What changed, check by check: the counts beside a tile per check that
+    found something, in the reading's order, then the ones fine both times
+    and the ones not checked."""
     total = len(checks)
     said = (f"{total} {'check' if total == 1 else 'checks'}, the ones that got worse first. Each says what it "
             "looked at and what changed between the two.")
-    head = kit.head([("c-t", "Check", True), ("c-l", "Change", True), ("c-b", "Before", True),
-                     ("c-a", "After", True), ("c-go", "Details", False)])
-    rows = "".join(_row(c) for c in checks)
-    return (f'<section class="stack gap-3"><div class="stack gap-2"><h2 class="h2">What changed, check by check</h2>'
-            f'<p class="sub measure">{e(said)}</p></div>'
-            f'<div>{_views(checks)}<div class="tbw"><div class="tb moves" role="table" aria-label="What changed, check by check">'
-            f'{head}<div role="rowgroup">{rows}</div></div></div></div>{_rule(noun, plural)}</section>')
+    tiles = "".join(_check_tile(c, by_check.get(c["id"], []), noun, plural, several) for c in checks if not c["quiet"])
+    fine = [c for c in checks if c["quiet"] and c["group"] == "fine"]
+    unchecked = [c for c in checks if c["quiet"] and c["group"] != "fine"]
+    tiles += (_quiet("fine", fine, by_check, noun, plural, several)
+              + _quiet("unchecked", unchecked, by_check, noun, plural, several))
+    return ('<section aria-labelledby="mv-h"><div class="sec-h"><h2 class="h2" id="mv-h">What changed, check by check</h2>'
+            f'<p class="sub measure">{e(said)}</p></div><div class="checks"><div class="c-side">'
+            f'{_overview(checks, _rule(noun, plural))}</div><div class="grid">{tiles}</div></div></section>')
 
 
 def _every_row(cmp: dict[str, Any], noun: str, plural: str, several: bool) -> str:
@@ -379,7 +440,7 @@ def _every_row(cmp: dict[str, Any], noun: str, plural: str, several: bool) -> st
     said = (f"The {len(shown)} rows that moved most, of {len(rows)}. The others are in the table of the technical "
             "comparison below." if more > 0 else
             f"{len(rows)} {'row' if len(rows) == 1 else 'rows'}, the ones that moved most first.")
-    return kit.fold("Every row, before and after", f'<p class="small sub measure">{e(said)}</p><div>{bars}</div>', "big")
+    return kit.closed_tile("checks", "Every row, before and after", f'<p class="small sub measure">{e(said)}</p><div>{bars}</div>')
 
 
 def _technical(cmp: dict[str, Any]) -> str:
@@ -390,7 +451,7 @@ def _technical(cmp: dict[str, Any]) -> str:
         # A file that is a comparison by its reading and holds little else.
         written = (f'<p class="sub">The technical comparison cannot be written out: this comparison.json lacks '
                    f'what it is written from ({e(type(err).__name__)}: {e(err)}).</p>')
-    return kit.fold("The full technical comparison", f'<div class="md">{written}</div>', "big")
+    return kit.closed_tile("doc", "The full technical comparison", f'<div class="md">{written}</div>')
 
 
 def render(cmp: dict[str, Any], *, steps: Sequence[tuple[str, str | None, bool]] = (),
@@ -417,13 +478,10 @@ def render(cmp: dict[str, Any], *, steps: Sequence[tuple[str, str | None, bool]]
     for row in cmp.get("rows") or []:
         if isinstance(row, dict):
             by_check.setdefault(str(row.get("detector") or ""), []).append(row)
-    table = (_NO_SCRIPT + _table(checks, noun, plural)) if checks else ""
-    main = ('<main><div class="wide stack gap-6">'
-            + _verdict(reading) + _window(reading) + table
-            + "<hr>" + _every_row(cmp, noun, plural, several) + _technical(cmp)
-            + "".join(_panel(c, by_check.get(c["id"], []), noun, plural, several) for c in checks)
+    section = _section(checks, by_check, noun, plural, several) if checks else ""
+    main = ('<main><div class="stack cmp">' + _verdict(reading) + section
+            + f'<div class="stack folds">{_every_row(cmp, noun, plural, several)}{_technical(cmp)}</div>'
             + "</div></main>")
-    body = (f'<div class="page">{kit.topbar([reading.get("process"), reading.get("scenario")], steps)}{main}</div>'
-            + kit.peek("check", "Back to the comparison"))
+    body = f'<div class="page">{kit.topbar([reading.get("process"), reading.get("scenario")], steps)}{main}</div>'
     title = "echolot comparison" + (f": {reading['scenario']}" if reading.get("scenario") else "")
     return kit.document(title, body, css=CSS, js=JS, policy=policy)

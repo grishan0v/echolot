@@ -75,10 +75,14 @@ def test_the_after_page_is_the_page_compare_writes(project):
           and page.one("nav", "steps").one("a", aria_current="page").text == "After the fix")
     check("under the server's policy", page.one("meta", http_equiv="Content-Security-Policy").attrs["content"] == kit.SERVED)
     on_disk = read((folder / "comparison.html").read_text(encoding="utf-8"))
-    check("the same page as the file, row for row", [r.text for r in page.all("div", "tr")] == [r.text for r in on_disk.all("div", "tr")]
+    checks = lambda p: [n.text for n in p.walk() if "data-id" in n.attrs]  # noqa: E731
+    check("the same page as the file, check for check", checks(page) == checks(on_disk) and checks(page)
           and page.one("p", "lead").text == on_disk.one("p", "lead").text)
-    check("every link of it leads to a page of the server",
-          all(get(site, a.attrs["href"].split(f"/{site.token}/", 1)[1]).status == 200 for a in page.all("a")))
+    ids = {n.attrs["id"] for n in page.walk() if "id" in n.attrs}
+    away = [a for a in page.all("a") if not a.attrs["href"].startswith("#")]
+    check("every link that leaves it leads to a page of the server, and every other to a check on it",
+          all(get(site, a.attrs["href"].split(f"/{site.token}/", 1)[1]).status == 200 for a in away)
+          and all(a.attrs["href"][1:] in ids for a in page.all("a") if a.attrs["href"].startswith("#")))
     start = read(get(site).body)
     check("and the start page has the step", "After the fix" in [a.text for a in start.one("nav", "steps").all("a")])
 

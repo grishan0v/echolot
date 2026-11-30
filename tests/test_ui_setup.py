@@ -947,7 +947,7 @@ def test_the_setup_pages_own_styles_keep_to_the_tokens():
     check("nothing is fetched by it", not any(word in css for word in ("url(", "@import", "@font-face")))
     check("the tokens are the shared ones", not _blocks(css, ":root {"))
     mine = set(re.findall(r"^\.([a-z][a-z0-9-]*)", re.sub(r"/\*.*?\*/", "", css, flags=re.S), flags=re.M))
-    shared = "".join(kit.asset(n) for n in ("base.css", "start.css", "table.css", "picks.css", "report.css", "answer.css"))
+    shared = "".join(kit.asset(n) for n in ("base.css", "start.css", "tiles.css", "picks.css", "report.css", "answer.css"))
     theirs = set(re.findall(r"\.([a-z][a-z0-9-]*)", re.sub(r"/\*.*?\*/", "", shared, flags=re.S)))
     check("a class it names by itself is no other sheet's", not mine & theirs, sorted(mine & theirs))
     check("and its files are inside the package", all((PAGES / n).is_file() for n in setup_page.CSS + setup_page.JS))

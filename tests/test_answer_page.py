@@ -61,11 +61,30 @@ def page_of(state, **kw):
 
 
 def rows_of(page):
-    return {r.attrs["data-id"]: r for r in page.all("div", "tr")}
+    """Every cause, and every change tied to no one cause, by its key: a tile each."""
+    return {t.attrs["id"]: t for t in page.all("article", "cause")}
 
 
 def panel_of(page, key):
-    return page.one("template", id=f"peek-{key}")
+    """What a cause's Details opens in place: how sure the agent is, and the
+    measurements the cause stands on. A change tied to no one cause has
+    nothing more to open: its tile."""
+    tile = rows_of(page)[key]
+    found = tile.all("details", "more")
+    return found[0].one("div", "more-b") if found else tile
+
+
+def cell(tile, label):
+    """What a cause's tile says beside `label` (Where, What to do, Expected
+    back), or None where it says nothing of it."""
+    pairs = [k for dl in tile.all("dl", "do") for k in dl.kids if not isinstance(k, str)]
+    found = [pair.one("dd") for pair in pairs if pair.one("dt").text == label]
+    return found[0] if found else None
+
+
+def folds_of(page):
+    """The names of the tiles that are one fold, in their order."""
+    return [t.one("summary").text for t in page.all("article", "tech")]
 
 
 def chart_rows(node):
@@ -181,12 +200,12 @@ def test_a_string_out_of_a_verdict_or_a_trace_cannot_become_markup(states):
     page = read(text)
     check("no element came out of a string", not outside(text.replace("https:", "")), outside(text))
     check("still two scripts and no image", len(page.all("script")) == 2 and not page.all("img"))
-    check("and no template was closed early", len(page.all("template")) == len(rows_of(page)) == 4)
+    check("and no tile was closed early", len(rows_of(page)) == 4 and not page.all("template"))
     row = rows_of(page)["cause-1"]
     check("the title is there as text, whole", NASTY in row.one("h3").text)
     check("and so is the place, the change and the command",
-          NASTY.replace("`", "") in row.one("div", "c-do").text.replace("`", "")
-          and places_of(row.one("div", "c-wh")) == [NASTY] and page.one("pre", "cmd-t").text == NASTY)
+          NASTY.replace("`", "") in cell(row, "What to do").text.replace("`", "")
+          and places_of(cell(row, "Where")) == [NASTY] and page.one("pre", "cmd-t").text == NASTY)
     check("the row it cites is drawn under its own name", NASTY in chart_rows(panel_of(page, "cause-1")))
     check("the title of the document too", NASTY[:20] in page.one("title").text)
 
@@ -281,7 +300,9 @@ def test_the_split_bar_is_the_piece_inside_against_the_rest_of_the_window(states
     check("the exact figures are a tooltip away, by keyboard too",
           parts[0].attrs["tabindex"] == "0" and parts[0].attrs["data-tip"].split("\n")
           == ["collection_load", "923.80 ms", "81.3% of the launch", "median of 5 launches, round 1"])
-    check("it is a figure, not as wide as the table", "fig" in bar.parent.parent.attrs["class"])
+    hero = page.one("article", "ans-h")
+    check("it is drawn in the answer's own tile, under its words",
+          any(b is bar for b in hero.all("div", "split")) and hero.one("div", "piece") is not None)
 
 
 def test_no_split_bar_without_a_piece_that_is_a_part_of_the_window(states):
@@ -306,44 +327,39 @@ def test_a_part_too_narrow_for_its_figure_keeps_it_in_the_key():
     check("the key still says it", "the rest, 30 ms, 3%" in bar.one("p").text, bar.one("p").text)
 
 
-# --- the table of causes --------------------------------------------------------------------
+# --- the causes, a tile each -------------------------------------------------------------------
 
-def test_a_cause_is_a_row_with_where_what_to_do_and_what_to_expect(states):
+def test_a_cause_is_a_tile_with_where_what_to_do_and_what_to_expect(states):
     hunt, _ = states["many"]
     page = page_of(states["many"])
-    table = page.one("div", "tb")
-    check("a table for a screen reader, named", table.attrs["role"] == "table"
-          and table.attrs["aria-label"] == "What it found, and what to do")
-    check("its head", [h.text for h in table.all("span", role="columnheader")]
-          == ["Cause", "Where", "What to do", "Expected back", "Details"])
+    section = page.one("section", id="causes")
+    check("a section, named by its heading", section.one("h2").text == "What it found, and what to do"
+          and section.attrs["aria-labelledby"] == section.one("h2").attrs["id"])
     rows = rows_of(page)
     check("the causes in the order the agent gave them, then what belongs to none",
           list(rows) == ["cause-1", "cause-2", "cause-3", "more-1"], list(rows))
     cause = hunt["verdict"]["causes"][1]
     row = rows["cause-2"]
-    check("the title is the verdict's", row.one("h3").text == cause["title"])
+    check("the title is the verdict's, and names its tile", row.one("h3").text == cause["title"]
+          and row.attrs["aria-labelledby"] == row.one("h3").attrs["id"])
     check("what happens is its mechanism, a name in backticks as code",
-          row.one("p", "tr-s").text == cause["mechanism"].replace("`", "")
-          and [c.text for c in row.one("p", "tr-s").all("code")] == ["find", "update"])
-    check("every place in the code, each on a line of its own, whole",
-          places_of(row.one("div", "c-wh")) == cause["where"])
+          row.one("p", "c-said").text == cause["mechanism"].replace("`", "")
+          and [c.text for c in row.one("p", "c-said").all("code")] == ["find", "update"])
+    check("every place in the code, each on a line of its own, whole", places_of(cell(row, "Where")) == cause["where"])
     check("read file first: the file with its lines in ink, then the folders it is in",
-          [c.text for c in row.one("div", "c-wh").all("code")] == ["StoreRepository.kt:30", "StoreRepository.kt:61"]
-          and [s.text for s in row.one("div", "c-wh").all("span", "at-in")]
+          [c.text for c in cell(row, "Where").all("code")] == ["StoreRepository.kt:30", "StoreRepository.kt:61"]
+          and [s.text for s in cell(row, "Where").all("span", "at-in")]
           == ["feature/collection/src/main/java/com/example/app/data/"] * 2)
-    check("the same in the panel", places_of(panel_of(page, "cause-2").one("dl", "do")) == cause["where"]
-          and [c.text for c in panel_of(page, "cause-2").one("dl", "do").all("code", "at")]
-          == ["StoreRepository.kt:30", "StoreRepository.kt:61"])
-    check("what to do is its fix", row.one("div", "c-do").text == cause["fix"].replace("`", ""))
-    check("every cell carries its column's name for the widths with no head",
-          [c.attrs.get("data-label") for c in row.all("div", role="cell")]
-          == [None, "Where", "What to do", "Expected back", None])
-    check("and one way in for the keyboard", row.one("button", "rowbtn").attrs["aria-label"] == f"Details: {cause['title']}")
-    said = page.one("section").one("p", "sub").text
+    check("what to do is its fix", cell(row, "What to do").text == cause["fix"].replace("`", ""))
+    check("each value is said with its name", [d.one("dt").text for d in row.one("dl", "do").all("div")]
+          == ["Where", "What to do", "Expected back"])
+    check("and Details opens the tile in place, with script switched off too",
+          row.one("details", "more").one("summary").text == "DetailsLess")
+    said = section.one("div", "sec-h").one("p", "sub").text
     check("the line under the heading counts them and says which figures are whose",
-          said == "3 causes, in the order the agent gave them. The last row is a change that is not tied to one "
-                  'cause. A figure in bold was measured. "Expected back" is the agent\'s estimate of what the change wins.',
-          said)
+          said == "3 causes, in the order the agent gave them. The last tile is a change that is not tied to one "
+                  'cause. A figure in large type was measured. "Expected back" is the agent\'s estimate of what the '
+                  "change wins.", said)
 
 
 def test_a_cause_carries_no_level(states):
@@ -354,32 +370,33 @@ def test_a_cause_carries_no_level(states):
         pills = page.all("span", "st")
         check(f"{name}: the one pill is the state of the investigation, in no status colour",
               len(pills) == 1 and not LEVELS & set(pills[0].attrs["class"].split()), [p.attrs for p in pills])
-        for node in list(rows_of(page).values()) + page.all("template"):
-            check(f"{name}: no level's icon in a row or in its panel", not node.all("svg", "ico"))
+        for node in rows_of(page).values():
+            check(f"{name}: no level's icon in a cause's tile or under its Details, and no level's tint",
+                  not node.all("svg", "ico") and not {"lv-red", "lv-yellow", "lv-green", "lv-grey"}
+                  & set(node.attrs["class"].split()))
 
 
 def test_what_was_measured_and_what_was_estimated_never_look_the_same(states):
     page = page_of(states["many"])
     rows = rows_of(page)
-    cost = rows["cause-1"].one("p", "tr-m")
-    check("what it costs is a figure in bold, said to be measured, with what it measures",
-          cost.one("b").text == "223 ms"
-          and cost.text == "223 ms measured: of the main thread's own work, as inflate measured it", cost.text)
-    check("a range as it was given", rows["cause-2"].one("p", "tr-m").text == "62 to 66 ms measured: the main thread spent waiting")
-    back = rows["cause-1"].one("div", "c-bk")
-    check("what is expected back stands in a column of its own, and is never bold",
-          back.text == "120 to 160 ms" and not back.all("b"))
-    check("one number of the agent's reads as an estimate", rows["cause-2"].one("div", "c-bk").text == "about 60 ms")
+    cost = rows["cause-1"].one("div", "num-row")
+    check("what it costs is the figure in large type, said to be measured, with what it measures",
+          cost.one("span", "n-big").text == "223 ms"
+          and cost.one("span", "of").text == "measured: of the main thread's own work, as inflate measured it", cost.text)
+    big = rows["cause-2"].one("span", "n-big")
+    check("a range as it was given, its word in the text face",
+          big.text == "62 to 66 ms" and [w.text for w in big.all("span", "nw")] == ["to"]
+          and rows["cause-2"].one("span", "of").text == "measured: the main thread spent waiting")
+    back = cell(rows["cause-1"], "Expected back")
+    check("what is expected back is a chip of its own, said in words to be an estimate, and never large",
+          back.one("span", "est").text == "120 to 160 ms"
+          and back.text == "120 to 160 msThe agent's estimate, not a measurement."
+          and not back.all("span", "n-big") and not back.all("b"), back.text)
+    check("one number of the agent's reads as an estimate",
+          cell(rows["cause-2"], "Expected back").one("span", "est").text == "about 60 ms")
     bare = rows["cause-3"]
-    check("a cause with neither shows neither", not bare.all("p", "tr-m") and bare.one("div", "c-bk").text == ""
-          and "none" in bare.one("div", "c-bk").attrs["class"])
-    check("and one with no fix has an empty cell, marked so that it takes no room in a list",
-          bare.one("div", "c-do").text == "" and "no-do" in bare.attrs["class"])
-    panel = panel_of(page, "cause-1")
-    labels = [(d.one("dt").text, d.one("dd").text) for d in panel.one("dl", "do").all("div")]
-    check("the panel says the estimate is one, in words",
-          labels[2] == ("Expected back", "120 to 160 msThe agent's estimate, not a measurement."), labels)
-    check("and the measured cost above the title", panel.kids[0].text.startswith("223 ms measured"))
+    check("a cause with neither shows neither", not bare.all("div", "num-row") and cell(bare, "Expected back") is None)
+    check("and one with no fix says nothing of one", cell(bare, "What to do") is None)
 
 
 @pytest.mark.parametrize("value, said", [
@@ -395,27 +412,26 @@ def test_a_figure_that_does_not_read_is_left_out(value):
     check(f"{value!r} is no figure", answer_page._span(value) is None)
 
 
-def test_the_suggestions_are_the_rows_after_the_causes(states):
+def test_the_suggestions_are_the_tiles_after_the_causes(states):
     hunt, _ = states["many"]
     page = page_of(states["many"])
     row = rows_of(page)["more-1"]
     check("named by what it is", row.one("h3").text == "A change not tied to one cause"
-          and row.one("p", "tr-s").text == "It belongs to no single cause above.")
+          and row.one("p", "c-said").text == "It belongs to no single cause above. One change like this can answer "
+                                             "several of them at once.")
     check("the change is the suggestion's, with what it is expected to win",
-          row.one("div", "c-do").text == hunt["verdict"]["suggestions"][0]["fix"]
-          and row.one("div", "c-bk").text == "600 to 800 ms")
-    check("it names no place, and says so to the layout", row.one("div", "c-wh").text == "" and "no-wh" in row.attrs["class"])
-    panel = panel_of(page, "more-1")
-    check("its panel has the change, and says it stands on no measurement of its own",
-          [d.one("dt").text for d in panel.one("dl", "do").all("div")] == ["What to do", "Expected back"]
-          and "It cites no measurement of its own." in panel.text and not panel.all("div", "chart"))
+          cell(row, "What to do").text == hunt["verdict"]["suggestions"][0]["fix"]
+          and cell(row, "Expected back").one("span", "est").text == "600 to 800 ms")
+    check("it names no place", cell(row, "Where") is None)
+    check("and says it stands on no measurement of its own, with nothing more to open",
+          "It cites no measurement of its own." in row.text and not row.all("div", "chart") and not row.all("details"))
     two = page_of(changed(states["many"], suggestions=[{"fix": "One."}, {"fix": "Another.", "expected_ms": 5},
                                                        {"expected_ms": 5}, "x"]))
     check("several are told apart, and what is no suggestion is left out",
           [r.one("h3").text for k, r in rows_of(two).items() if k.startswith("more")]
           == ["A change not tied to one cause (1 of 2)", "A change not tied to one cause (2 of 2)"])
     check("and the line under the heading counts them",
-          "The last 2 rows are changes that are not tied to one cause." in two.one("section").one("p", "sub").text)
+          "The last 2 tiles are changes that are not tied to one cause." in two.one("section", id="causes").one("div", "sec-h").one("p", "sub").text)
 
 
 # --- the evidence -------------------------------------------------------------------------
@@ -424,10 +440,10 @@ def test_details_shows_the_rows_a_cause_cites_from_the_round_they_were_measured_
     hunt, reports = states["many"]
     page = page_of(states["many"])
     panel = panel_of(page, "cause-1")
-    check("the panel is labelled by its title", panel.one("h2").attrs["id"] == "peek-title"
-          and panel.one("h2").text == hunt["verdict"]["causes"][0]["title"])
-    check("the technical layer is under a hairline, named Details", panel.one("div", "deep").one("h3").text == "Details")
-    check("how sure the agent is, in its words", panel.one("dl", "props").text
+    check("Details is the tile's own fold, under the title that names the tile",
+          rows_of(page)["cause-1"].attrs["aria-labelledby"] == "t-cause-1"
+          and rows_of(page)["cause-1"].one("h3").text == hunt["verdict"]["causes"][0]["title"])
+    check("how sure the agent is, in its words", panel.one("div", "more-txt").text
           == "How sureHigh. five launches in each of two rounds, within 10% of each other")
     rows = chart_rows(panel)
     check("one bar per row cited, in the order cited", list(rows) == ["inflate", "AGENTTMP_bind_item_cards"], list(rows))
@@ -514,14 +530,15 @@ def test_a_report_that_does_not_read_and_a_citation_that_does_not(states):
 
 def test_one_cause(states):
     page = page_of(states["one"], again=fx.AGAIN)
-    check("one row", list(rows_of(page)) == ["cause-1"])
-    check("said as one", page.one("section").one("p", "sub").text.startswith("One cause. A figure in bold was measured."))
+    check("one tile", list(rows_of(page)) == ["cause-1"])
+    check("said as one", page.one("section", id="causes").one("div", "sec-h").one("p", "sub").text.startswith(
+        "One cause. A figure in large type was measured."))
     check("the rest of the summary stands under the headline as the agent wrote it",
           page.one("p", "lead").text == "Three things inside it cost the most.")
-    check("no fold for lists the verdict does not have",
-          [d.one("summary").text for d in page.all("details")]
-          == ["How sure the agent is", "How it got there, round by round", "About this investigation"])
-    check("the panel counts one of one for a script to say", page.one("dialog", "peek") is not None)
+    check("no tile for lists the verdict does not have",
+          folds_of(page) == ["How sure the agent is", "How it got there, round by round", "About this investigation"])
+    check("and its Details opens it in place", rows_of(page)["cause-1"].one("details", "more") is not None
+          and not page.all("dialog", "peek"))
 
 
 def test_a_verdict_with_no_cause_is_a_result_and_is_said_plainly(states):
@@ -641,10 +658,9 @@ def test_long_names_and_long_places_are_kept_whole(states):
     text = answer_page.render(*states["long"])
     page = read(text)
     row = rows_of(page)["cause-1"]
-    check("the title whole, in the row and in the panel",
-          row.one("h3").text == cause["title"] == panel_of(page, "cause-1").one("h2").text)
-    check("each place whole: nothing is cut", places_of(row.one("div", "c-wh")) == cause["where"])
-    lines = row.one("div", "c-wh").all("span", "at-l")
+    check("the title whole", row.one("h3").text == cause["title"])
+    check("each place whole: nothing is cut", places_of(cell(row, "Where")) == cause["where"])
+    lines = cell(row, "Where").all("span", "at-l")
     check("the file is what stands first, however long its name",
           [line.one("code", "at").text for line in lines]
           == ["CollectionItemCardAdapterWithAVeryLongNameThatHasNoSlashToBreakAt.kt:41-58", "CollectionAdapter.kt:41-58"])
@@ -666,10 +682,10 @@ def test_a_record_edited_by_hand_still_gives_a_page(states):
            "verdict_check": {"cleanup": "removed", "cited": "six"}}
     page = read(answer_page.render(odd, reports))
     rows = rows_of(page)
-    check("the causes that are objects are rows", [r.one("h3").text for r in rows.values()] == ["(no title)", "A real one"])
-    check("with the places that read", [c.text for c in rows["cause-2"].one("div", "c-wh").all("code")] == ["a.kt:1"])
-    check("and what did not read is left out", not rows["cause-1"].all("p", "tr-m")
-          and rows["cause-1"].one("div", "c-bk").text == "" and not page.all("div", "split"))
+    check("the causes that are objects are tiles", [r.one("h3").text for r in rows.values()] == ["(no title)", "A real one"])
+    check("with the places that read", [c.text for c in cell(rows["cause-2"], "Where").all("code")] == ["a.kt:1"])
+    check("and what did not read is left out", not rows["cause-1"].all("div", "num-row")
+          and cell(rows["cause-1"], "Expected back") is None and not page.all("div", "split"))
     check("the lists keep the lines that are text",
           [li.text for li in fold(page, "What was ruled out, and what else was measured").all("li")] == ["one line"])
     for hunt, held in (({}, {}), ({"status": "concluded"}, {}), ({"verdict": {}}, reports),
@@ -844,10 +860,10 @@ def test_about_this_investigation(states):
                               "echolot hunt --show 3 prints this investigation as text, and "
                               "echolot reflect --hunt 3 reports how the agent that worked in it went.")],
           about)
-    check("the folds, in their order", [d.one("summary").text for d in page.all("details")]
+    check("the tiles that are one fold, in their order", folds_of(page)
           == ["How sure the agent is", "How it got there, round by round",
               "What was ruled out, and what else was measured", "About this investigation"])
-    check("each a large one", all("big" in d.attrs["class"] for d in page.all("details")))
+    check("each closed until it is opened", all("open" not in t.one("details").attrs for t in page.all("article", "tech")))
 
 
 @pytest.mark.parametrize("seconds, said", [(0, "0 s"), (45, "45 s"), (60, "1 min"), (1115, "18 min 35 s"),
@@ -914,13 +930,12 @@ def test_the_top_bar_takes_the_steps_and_the_crumb_of_a_page_that_is_served(stat
 def test_what_a_reader_gets_with_script_switched_off(states):
     page = page_of(states["many"], again=fx.AGAIN)
     check("the root says so until a script runs", page.one("html").attrs["class"] == "no-js")
-    note = page.one("noscript").text
-    check("a note says what is there and what is not", "Script is switched off" in note and "reports of the rounds" in note)
-    check("what only script can work is marked", all("needs-js" in b.attrs["class"] for b in page.all("button", "rowbtn")))
-    check("every cause, its place and its change are in the page itself, outside any template",
-          all(not r.inside("template") for r in rows_of(page).values()))
-    check("and the folds need no script", len(page.all("details")) == 4)
-    check("a page with no table has no such note", not page_of(states["open"]).all("noscript"))
+    causes = [r for k, r in rows_of(page).items() if k.startswith("cause")]
+    check("nothing needs a note: every cause, its place, its change and what its Details opens are in the page",
+          not page.all("noscript") and not page.all("template") and all(r.one("details", "more") for r in causes))
+    check("what only script can work is marked", "needs-js" in page.one("button", id="again-copy").attrs["class"])
+    check("and the tiles that are one fold need no script either", len(page.all("article", "tech")) == 4
+          and all(t.one("details") for t in page.all("article", "tech")))
 
 
 # --- made of the shared pieces --------------------------------------------------------------
@@ -976,8 +991,9 @@ def test_light_and_dark_and_a_phone(states):
     check("both schemes are announced", page.one("meta", name="color-scheme").attrs["content"] == "light dark")
     check("dark by the system's choice, and by an attribute",
           '@media (prefers-color-scheme: dark)' in css and ':root[data-theme="dark"]' in css)
-    check("the table re-flows by the width it is given, at both steps",
-          "@container (max-width: 899px)" in kit.asset("answer.css") and "@container (max-width: 559px)" in kit.asset("answer.css"))
+    check("a cause's tile is one column on a narrow screen, its Details too",
+          "@media (max-width: 899px) { .cause-top, .cause .more-b { grid-template-columns: minmax(0, 1fr); } }"
+          in kit.asset("answer.css"))
     check("the language is said", page.one("html").attrs["lang"] == "en")
 
 
@@ -986,11 +1002,11 @@ def test_the_pieces_ship_with_the_package(states):
     check("every stylesheet and script the page names is inside the package",
           all((PAGES / n).is_file() for n in names), sorted(n for n in names if not (PAGES / n).is_file()))
     check("it takes the shared ones first and its own last",
-          answer_page.CSS == ("base.css", "table.css", "answer.css") and answer_page.JS == ("base.js", "table.js", "answer.js"))
+          answer_page.CSS == ("base.css", "tiles.css", "answer.css") and answer_page.JS == ("base.js", "answer.js"))
     text = answer_page.render(*states["many"])
     at = [text.index(kit.asset(n)) for n in answer_page.CSS + answer_page.JS]
     check("each is written in whole, in the order named", at == sorted(at))
-    check("the report's page is made of the same base", report_page.CSS[0] == answer_page.CSS[0])
+    check("the report's page is made of the same base and the same tiles", report_page.CSS[:2] == answer_page.CSS[:2])
 
 
 def test_a_cited_row_is_drawn_the_way_the_report_draws_its_own():
@@ -1010,38 +1026,15 @@ def test_the_scripts_parse(name):
     check(f"{name} is JavaScript", done.returncode == 0, done.stderr)
 
 
-def test_ids_are_unique_and_every_details_button_has_its_panel(states):
+def test_ids_are_unique_and_every_cause_opens_in_place(states):
     for name, state in states.items():
         page = page_of(state, again=fx.AGAIN)
-        ids = [n.attrs["id"] for n in page.walk() if "id" in n.attrs and not n.inside("template")]
+        ids = [n.attrs["id"] for n in page.walk() if "id" in n.attrs]
         check(f"{name}: no id twice", len(ids) == len(set(ids)), sorted(i for i in set(ids) if ids.count(i) > 1))
-        opens = {b.attrs["data-open"] for b in page.all("button", "rowbtn")}
-        check(f"{name}: every Details button has its panel",
-              opens == {t.attrs["id"][5:] for t in page.all("template")} == set(rows_of(page)))
-        check(f"{name}: each panel has the title the dialog is labelled by",
-              all(len(t.all("h2", id="peek-title")) == 1 for t in page.all("template")))
+        tiles = rows_of(page)
+        check(f"{name}: every cause opens in place, and a change tied to none has nothing to open",
+              {k for k, r in tiles.items() if r.all("details", "more")} == {k for k in tiles if k.startswith("cause")})
+        check(f"{name}: every tile is named by its own title",
+              all(r.attrs["aria-labelledby"] == r.one("h3").attrs["id"] for r in tiles.values()))
         check(f"{name}: one headline", len(page.all("h1")) == 1)
-        check(f"{name}: the panel is there exactly when there is a row to open", bool(page.all("dialog", "peek")) == bool(opens))
-
-
-def _round_cards(hunt, reports):
-    """Each round's card, by its number: the line of facts under its name."""
-    page = read(answer_page.render(hunt, reports))
-    section = next(d for d in page.all("details") if d.one("summary").text == "How it got there, round by round")
-    return {li.all("b")[0].text: li.one("div", "repcard").all("p")[0].text for li in section.one("ol").all("li")}
-
-
-@pytest.mark.parametrize("anchor, missed", [
-    ("start_anchor", {"matches": 0, "missed": "1/5"}),
-    ("start_anchor", {"matches": 0, "missed": "5/5"}),
-    ("end_anchor", {"matches": 1, "unfinished": True}),
-])
-def test_a_round_whose_window_is_not_the_scenarios_gives_it_no_time(states, anchor, missed):
-    hunt, reports = copy.deepcopy(states["many"])
-    reports[2]["window"][anchor] = {**reports[2]["window"][anchor], **missed}
-    cards = _round_cards(hunt, reports)
-    check("a round with no miss gives the launch its time",
-          cards["Round 1"].startswith("The launch takes 1.1 s · 5 launches recorded"), cards["Round 1"])
-    check("a round whose anchor missed gives none, and says it has no measured launch",
-          cards["Round 2"].startswith("No measured launch · 5 launches recorded")
-          and "takes" not in cards["Round 2"] and " s ·" not in cards["Round 2"], cards["Round 2"])
+        check(f"{name}: no panel and nothing kept for one", not page.all("dialog", "peek") and not page.all("template"))

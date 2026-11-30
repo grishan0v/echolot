@@ -1347,20 +1347,24 @@ echolot compare old.json new.json -o out --html   # comparison.html beside compa
 
 Top to bottom:
 
-- the verdict, its notes, and one sentence on what a colour means here;
-- the whole window before and after as a chart, with the time limit as a line;
-- a filter by movement, which is the page's counts as well: all, got better,
-  did not change, got worse and not compared (when any did), fine both times,
-  not checked;
-- the table: one row per check, with what changed in a sentence, the movement,
-  and what the check found added up before and after. "nothing" is a side that
-  found none, "at times" one whose findings are in a minority of the launches,
-  and a dash a side with no figure to give;
-- **Details** on a row opens a panel: what each report said of that check, its
-  level in that report in words, and its rows as bars, before above after, with
-  a dot per launch;
-- three folds: how a movement is decided, every row of the comparison on one
-  axis, and `comparison.md` itself as HTML, every line of it.
+- the verdict, its notes, and one sentence on what a colour means here, in a
+  tile beside the whole window before and after as a chart, with the time
+  limit as a line;
+- the counts by movement, beside the checks: got better, did not change, got
+  worse and not compared (when any did), fine both times, not checked, each
+  leading to the first check it counts, with how a movement is decided under
+  them;
+- a tile per check that found something on a side: its movement, what it
+  found added up before and after, the after large, and what changed in a
+  sentence. "nothing" is a side that found none, "at times" one whose findings
+  are in a minority of the launches, and a dash a side with no figure to give;
+- **Details** on a check's tile opens it in place: why the check matters, what
+  each report said of it with its level in that report in words, and its rows
+  as bars, before above after, with a dot per launch;
+- the checks fine both times, and the ones not checked, as a tile each with a
+  row per check that opens the same way;
+- two closed tiles: every row of the comparison on one axis, and
+  `comparison.md` itself as HTML, every line of it.
 
 A colour on this page says which way something moved: green got better, red
 got worse, grey was not called a change. On [the report's page](analysing.md#the-report-as-a-page)

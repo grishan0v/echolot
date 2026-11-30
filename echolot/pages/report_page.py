@@ -41,7 +41,7 @@ from ..plain import found_in as _seen
 from ..plain import with_reading as _read
 from ..words import is_number as _is_number
 
-CSS = ("base.css", "picks.css", "report.css")
+CSS = ("base.css", "tiles.css", "picks.css", "report.css")
 JS = ("base.js", "picks.js")
 
 # How many rows of one check go into the request for an agent, and how much of
@@ -337,8 +337,7 @@ def _bars(c: dict[str, Any]) -> str:
 def _more(c: dict[str, Any], body_html: str) -> str:
     """The fold at the foot of a check's tile: the level's chip, then Details,
     which opens the tile to the full width."""
-    return (f'<details class="more"><summary>{kit.pill(c["level"])}<span class="more-w"><span class="o">Details</span>'
-            f'<span class="l">Less</span>{kit.drawn("chev")}</span></summary><div class="more-b">{body_html}</div></details>')
+    return kit.more(body_html, kit.pill(c["level"]))
 
 
 def _check_tile(c: dict[str, Any], ctx: Any, several: bool, placed: str = "") -> str:
@@ -882,10 +881,9 @@ def _technical(report: dict[str, Any], ctx: Any, several: bool,
         written = (f'<p class="sub">The technical report cannot be written out: this report.json lacks '
                    f'what it is written from ({e(type(err).__name__)}: {e(err)}).</p>')
     parts.append(f'<div class="md">{written}</div>')
-    return (f'<article class="tile tech" id="technical"><details><summary>{kit.icon_tile("doc")}<div>'
-            '<h2 class="t-title">The full technical report</h2><p class="t-sub">Where the main thread was, every row on one '
-            f'axis, and report.md as an agent reads it</p></div>{kit.drawn("chev")}</summary>'
-            f'<div class="tech-b">{"".join(parts)}</div></details></article>')
+    return kit.closed_tile("doc", "The full technical report", "".join(parts),
+                           "Where the main thread was, every row on one axis, and report.md as an agent reads it",
+                           "technical")
 
 
 _NO_SCRIPT = ("<noscript><div class=\"tile callout\"><p><b>Script is switched off in this browser.</b> Every check, "

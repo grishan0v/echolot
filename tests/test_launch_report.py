@@ -309,8 +309,8 @@ def test_the_pages_chart_of_a_launch_window_adds_up_to_the_window(tmp_path: Path
                                            "exist yet", late.one("div", "cr-n").text)
     styles = [r.one("i", "bar").attrs["style"] for r in rows]
     check("and is drawn in the chart's quiet neutral, the states in the data colour",
-          styles == ["width:85.00%", "width:15.00%;background:var(--data-soft)"]
-          and page.count("background:var(--data-soft)") == 1, styles)
+          styles == ["width:85.00%", "width:15.00%;background:var(--time-2)"]
+          and page.count("background:var(--time-2)") == 1, styles)
 
 
 def test_a_stretch_under_a_percent_is_drawn_in_neither_the_chart_nor_the_line(
@@ -337,7 +337,7 @@ def test_the_page_of_an_anchored_report_has_no_such_bar(tmp_path: Path) -> None:
           all(re.fullmatch(r"width:[\d.]+%", r.one("i", "bar").attrs["style"]) for r in rows),
           [r.one("i", "bar").attrs["style"] for r in rows])
     check("and the stretch is nowhere on the page", "before the process started" not in page
-          and "background:var(--data-soft)" not in page)
+          and "background:var(--time-2)" not in page)
     # A report by hand whose budget names the stretch as nothing draws none.
     bare = {"detectors": [], "window": {"duration_ms": 100.0, "main_thread": {
         "on_cpu": 100.0, "window_ms": 100.0, "before_process_ms": None}}}

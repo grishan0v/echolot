@@ -10,16 +10,18 @@ arranged from the same pieces:
 
     kit.py          the pieces as Python: the document and its face, the
                     frame, a tile's head and figure, drawn icons, a level's
-                    icon and chip, a fold, a chart, the table with its filter
-                    and panel (the answer's and the comparison's), the tick,
-                    the tile that leads to the agent, its pill, the request
+                    icon and chip, a fold, a tile that opens in place or is
+                    one fold, a chart, the tick, the tile that leads to the
+                    agent, its pill, the request
     base.css/.js    tokens, type, tiles, levels, folds, buttons, charts, the tooltip
     fonts/          Mona Sans, two files as Google Fonts serves them, and OFL.txt
-    table.css/.js   the filter by level, the table as a grid, the panel
+    tiles.css       what the pages of measurements share: the checks beside
+                    the tile that sums them up, a tile that opens in place,
+                    rows that open, a tile that is one fold, Markdown as HTML
     picks.css/.js   the tick, the tile that leads to the agent and its pill,
                     the request to copy
     report.css      what is the report's alone: the launch, the time limit,
-                    the checks as tiles, report.md as HTML
+                    the overview of the checks, a check's tile
     start.css/.js   what is the start page's alone: ready, the command to copy,
                     the reports there are, all settings
 
@@ -27,8 +29,8 @@ arranged from the same pieces:
     md.py           the Markdown that report.md is written in, as HTML
     start_page.py   the start page of `echolot ui`, and a page with one thing to say
 
-    answer.css/.js  what is the answer's alone: its columns, the rounds of an
-                    investigation, the command to copy
+    answer.css/.js  what is the answer's alone: its head, a tile per cause,
+                    the rounds of an investigation, the command to copy
     answer_page.py  an investigation and the agent's answer:
                     `echolot hunt --show [n] --html`, `echolot hunt --done --html`
 
@@ -37,8 +39,9 @@ arranged from the same pieces:
     setup_page.py   the part of the start page that sets a project up: the
                     question, the time limit, what a press writes, the button
 
-    compare.css     what is the comparison's alone: the notes under its verdict,
-                    the two lanes of a before-and-after chart, its columns
+    compare.css     what is the comparison's alone: its head, the notes under
+                    its verdict, a check's before and after, the two lanes of a
+                    before-and-after chart
     compare_page.py two reports compared: `echolot compare --html`, and the
                     page "After the fix" of `echolot ui`
 
@@ -56,5 +59,5 @@ arranged from the same pieces:
                     `echolot ui` alone, which has the recording to hand over
 
 A new page takes the `.css` and `.js` it needs by name in `kit.document`,
-adds a stylesheet for its own columns, and builds its body from `kit`.
+adds a stylesheet for what is its own, and builds its body from `kit`.
 """
