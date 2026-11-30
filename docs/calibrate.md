@@ -74,10 +74,43 @@ way `analyze` reads a set (see
 [A set read side by side](analysing.md#a-set-read-side-by-side)): as many as
 the traces, the cores and half the machine's memory allow. `-j N` says how
 many instead, and `-j 1` reads them one after another. The section is the same
-either way: what each trace measured is taken in the order the traces were
-given, and what its reading printed comes out whole, in that order. The first
-trace that cannot be read ends the run with its own error, as before. The
-check of the section on its own runs reads the set again, the same way.
+either way: what each trace measured is taken in the set's order, and what its
+reading printed comes out whole, in that order. The first file that cannot be
+read as a trace ends the run with its own error, as before; a trace that gives
+no window is left out of the set instead (below). The check of the section on
+its own runs reads the set again, the same way.
+
+## The traces a set leaves out
+
+`calibrate` reads a set by the rules `analyze` reads it by, in the same code:
+each recording once, however many times it is named, in the order the
+recordings were made, and without the traces that are no repeat of the set.
+Those are left out, and each is named on stderr in the line `analyze` prints
+for it:
+
+- a trace that gives no window: no process `project.process` matches, or no
+  launch of the app under `window: launch`, as when the launch failed; and a
+  launch the recording stopped in the middle of;
+- a start `collect` found warm among cold ones;
+- a launch that ended on another activity than most of the set's.
+
+```
+[!] Left out: `coldStart_iter000.perfetto-trace`. It gives no window to read: no launch of com.example.app; the launches it holds are of … The numbers are over the other 5.
+```
+
+A real `collect` round often holds a launch that failed, and one such trace
+used to end `calibrate` with exit 2 and no section; a recording named twice,
+or a warm start, went into the statistic the thresholds are taken from. The
+section is derived from the rest, and its first line counts them. A set whose
+traces with a window are half of it or fewer is refused with the error
+`analyze` gives, and a set where none gives a window with the first trace's
+own sentence. Where as many launches ended on two activities, none of them the
+one started, every repeat is read, and the section's header says the numbers
+mix two journeys. Why each kind is left out, and how it is told, is in
+[One recording, one repeat](analysing.md#one-recording-one-repeat) and
+[A trace that gives no window](analysing.md#a-trace-that-gives-no-window); the
+set's order in
+[Runs that drift from the first to the last](analysing.md#runs-that-drift-from-the-first-to-the-last).
 
 ## A proposal, not an edit
 

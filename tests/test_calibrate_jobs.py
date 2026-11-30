@@ -134,17 +134,19 @@ def test_a_trace_that_cannot_be_read_ends_the_run_as_before(app: Path, tmp_path:
     check("-j 3 the same", three == one, (three, one))
 
 
-def test_a_trace_without_the_process_ends_the_run_as_before(app: Path, monkeypatch) -> None:
-    """The second trace has no process the config names, and the third,
-    read beside it, is not waited for: the run ends with the second's error,
-    after what the first printed, and prints no section."""
+def test_a_file_that_names_no_process_ends_the_run_as_before(app: Path, monkeypatch) -> None:
+    """The second file opens and names no process at all: no trace data
+    (`_require_named_processes`). The third, read beside it, is not waited
+    for: the run ends with the second's error, after what the first printed,
+    and prints no section. A trace that holds no process of the app's is
+    left out of the set instead (test_calibrate_set)."""
     traces = _traces(app)
     second = Path(traces[1]).name
     real = analyze._resolve_process
 
     def resolve(tp_, glob, *a, **kw):
         if tp_._which == second:
-            raise ConfigError(f"no process in trace {second} matches project.process")
+            raise ConfigError(f"{second} holds no process with a name: it is no trace data")
         return real(tp_, glob, *a, **kw)
 
     _named(monkeypatch)
@@ -153,8 +155,8 @@ def test_a_trace_without_the_process_ends_the_run_as_before(app: Path, monkeypat
     three = _calibrate(app, "-j", "3", *traces)
     check("exit 2, no section", one[0] == 2 and one[1] == "", one)
     check("the trace and its error",
-          one[2].endswith(f"{traces[1]}: no process in trace {second} matches project.process\n"),
-          one[2][-400:])
+          one[2].endswith(f"{traces[1]}: {second} holds no process with a name: it is no "
+                          f"trace data\n"), one[2][-400:])
     check("-j 3 the same", three == one, (three, one))
 
 

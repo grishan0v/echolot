@@ -46,6 +46,7 @@ import shlex
 import sys
 import time
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -60,6 +61,8 @@ from .config import DEFAULT_PREFIX, PACKAGE, PROCESS, WHOLE_TRACE, Config, Confi
 from .sandbox import SandboxError
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from .tp import ToolchainError
 
 
@@ -851,73 +854,49 @@ def cmd_analyze(args) -> int:
         # Repeats are merged by median: one outlier must not drag the
         # conclusion along, and the "Runs" column separates the reproducible
         # from the one-off.
-        # One recording is one repeat, however many times it is named (#565).
-        # In one order whatever order they were named in (#581).
-        traces, same = _distinct_recordings(sorted(args.traces, key=run_order))
-        if same:
-            print(f"[!] {render_mod.same_recording_said(same)}", file=sys.stderr)
-        # A start `collect` stopped the app for and found warm, among cold
-        # ones: left out, and named (#523).
-        traces, warm = _cold_only(traces)
-        if warm:
-            print(f"[!] {render_mod.not_cold_said(warm, len(traces))}", file=sys.stderr)
-        # Side by side, each in its own trace_processor, and merged in that
-        # order (#488). See parallel.py.
-        jobs = _jobs_settled(traces, getattr(args, "jobs", None), tp_binary)
         # A trace read before, with all this run reads the same, comes from
         # the project's cache without a trace_processor (#571).
         kept = None if getattr(args, "no_cache", False) else trace_cache.Kept.of(cfg)
 
-        def read(trace: str) -> dict[str, Any]:
-            try:
-                return analyze_trace(trace, cfg, tp_binary, cli_overrides=cli_overrides,
-                                     use_defaults=args.defaults, tp_source=tp_source,
-                                     cache=kept)
-            except launch_mod.Unfinished as e:
-                return {"trace": trace, _UNFINISHED: str(e)}
-            except NoWindow as e:
-                return {"trace": trace, _NO_WINDOW: str(e)}
-        reports = parallel.in_order(traces, read, jobs)
-        if kept is not None:
-            if kept.written:
-                kept.prune()
-            if kept.hits:
-                print(f"[i] {render_mod.cached_said(kept.hits, len(traces))}", file=sys.stderr)
-                recorder.note(cached=kept.hits)
-        # A launch the recording stopped in the middle of is no repeat of
-        # the set (#921), and nor is a trace that gives no window at all
-        # (#466): left out, and named, while the rest are more than half.
-        reports, unfinished, no_window = _with_window(reports)
-        if unfinished:
-            print(f"[!] {render_mod.unfinished_said(unfinished, len(reports))}",
-                  file=sys.stderr)
-        if no_window:
-            print(f"[!] {render_mod.no_window_said(no_window, len(reports))}",
-                  file=sys.stderr)
-        # In the order they were recorded, when every trace says when (#848).
-        reports = _in_recording_order(reports)
-        # A launch that ended on another activity than most of the set's is
-        # another journey: left out, and named (#909).
-        reports, elsewhere, mixed = _one_journey(reports)
-        if elsewhere:
-            print(f"[!] {render_mod.elsewhere_said(elsewhere, len(reports))}",
-                  file=sys.stderr)
+        def one(trace: str) -> dict[str, Any]:
+            return analyze_trace(trace, cfg, tp_binary, cli_overrides=cli_overrides,
+                                 use_defaults=args.defaults, tp_source=tp_source, cache=kept)
+
+        def read(traces: list[str]) -> list[dict[str, Any]]:
+            # Side by side, each in its own trace_processor, and merged in
+            # that order (#488). See parallel.py.
+            jobs = _jobs_settled(traces, getattr(args, "jobs", None), tp_binary)
+            reports = parallel.in_order(traces, _or_no_window(one), jobs)
+            if kept is not None:
+                if kept.written:
+                    kept.prune()
+                if kept.hits:
+                    print(f"[i] {render_mod.cached_said(kept.hits, len(traces))}",
+                          file=sys.stderr)
+                    recorder.note(cached=kept.hits)
+            return reports
+
+        # Each recording once, in one order, and the repeats that are no
+        # repeat of the set left out and named: the rules `calibrate` reads
+        # its set by too (`_read_set`).
+        got = _read_set(args.traces, read)
+        reports = got.reports
         traces = [r["trace"] for r in reports]
         rep = report_mod.aggregate(reports)
         if read_from:
             rep["directories"] = read_from
-        if same:
-            rep["same_recording"] = same
-        if warm:
-            rep["not_cold"] = warm
-        if elsewhere:
-            rep["ended_elsewhere"] = elsewhere
-        if unfinished:
-            rep["unfinished"] = unfinished
-        if no_window:
-            rep[_NO_WINDOW] = no_window
-        if mixed:
-            rep.setdefault("window", {})["activities"] = mixed
+        if got.same_recording:
+            rep["same_recording"] = got.same_recording
+        if got.not_cold:
+            rep["not_cold"] = got.not_cold
+        if got.ended_elsewhere:
+            rep["ended_elsewhere"] = got.ended_elsewhere
+        if got.unfinished:
+            rep["unfinished"] = got.unfinished
+        if got.no_window:
+            rep[_NO_WINDOW] = got.no_window
+        if got.activities:
+            rep.setdefault("window", {})["activities"] = got.activities
     except (ConfigError, hunt_mod.NotOpen) as e:
         print(f"error: {e}", file=sys.stderr)
         recorder.failed(str(e))
@@ -952,8 +931,8 @@ def cmd_analyze(args) -> int:
     }
 
     w = rep.get("window") or {}
-    if warm:
-        recorder.note(not_cold=len(warm))
+    if got.not_cold:
+        recorder.note(not_cold=len(got.not_cold))
     if rep.get(_NO_WINDOW):
         recorder.note(no_window=len(rep[_NO_WINDOW]))
     recorder.note(
@@ -1061,11 +1040,92 @@ def cmd_analyze(args) -> int:
     return 0
 
 
-# What `analyze` keeps of a trace whose launch had not ended (#921), and of
-# one that gave no window at all (#466), in place of its report. The second
-# is also the report's key for the traces left out so.
+# What reading a set keeps of a trace whose launch had not ended (#921), and
+# of one that gave no window at all (#466), in place of its report. The
+# second is also the report's key for the traces left out so.
 _UNFINISHED = "unfinished"
 _NO_WINDOW = "no_window"
+
+
+@dataclass
+class _Repeats:
+    """A set as `_read_set` reads it: the repeats to go on with, each a report
+    of the command's own, in the order they were recorded, and the recordings
+    left out, each kind under the key a report keeps it by."""
+    reports: list[dict[str, Any]]
+    same_recording: list[list[str]]
+    not_cold: list[dict[str, Any]]
+    unfinished: list[dict[str, Any]]
+    no_window: list[dict[str, Any]]
+    ended_elsewhere: list[dict[str, Any]]
+    # How many launches ended on each activity, when as many ended on two and
+    # none could be left out (#909): a report's `window.activities`.
+    activities: dict[str, int] | None
+
+
+def _read_set(paths: list[str],
+              read: Callable[[list[str]], list[dict[str, Any]]]) -> _Repeats:
+    """The set `paths` names, read by the rules `analyze` and `calibrate`
+    share (#1138), each recording left out said on stderr as it is found.
+
+    Before a trace is read: each recording once, however many times it is
+    named (#565), in one order whatever order they were named in (#581), and
+    without the starts `collect` found warm among cold ones (#523). `read`
+    then reads the rest, in that order, a report each, and a trace that gives
+    no window as what was said of it (`_or_no_window`). After: those traces
+    left out while the rest are more than half of the set (#466, #921), the
+    rest in the order they were recorded (#848), and without the launches
+    that ended on another activity than most (#909). Raises NoWindow when too
+    few are left (`_with_window`).
+
+    `calibrate` read its traces as they were given. One failed launch, which
+    a real `collect` round often holds, ended it with exit 2 and no section,
+    and a recording named twice or a warm start went into the statistic its
+    thresholds are taken from.
+    """
+    # One recording is one repeat, however many times it is named (#565).
+    # In one order whatever order they were named in (#581).
+    traces, same = _distinct_recordings(sorted(paths, key=run_order))
+    if same:
+        print(f"[!] {render_mod.same_recording_said(same)}", file=sys.stderr)
+    # A start `collect` stopped the app for and found warm, among cold
+    # ones: left out, and named (#523).
+    traces, warm = _cold_only(traces)
+    if warm:
+        print(f"[!] {render_mod.not_cold_said(warm, len(traces))}", file=sys.stderr)
+    # A launch the recording stopped in the middle of is no repeat of the
+    # set (#921), and nor is a trace that gives no window at all (#466):
+    # left out, and named, while the rest are more than half.
+    reports, unfinished, no_window = _with_window(read(traces))
+    if unfinished:
+        print(f"[!] {render_mod.unfinished_said(unfinished, len(reports))}",
+              file=sys.stderr)
+    if no_window:
+        print(f"[!] {render_mod.no_window_said(no_window, len(reports))}",
+              file=sys.stderr)
+    # In the order they were recorded, when every trace says when (#848).
+    reports = _in_recording_order(reports)
+    # A launch that ended on another activity than most of the set's is
+    # another journey: left out, and named (#909).
+    reports, elsewhere, mixed = _one_journey(reports)
+    if elsewhere:
+        print(f"[!] {render_mod.elsewhere_said(elsewhere, len(reports))}",
+              file=sys.stderr)
+    return _Repeats(reports, same, warm, unfinished, no_window, elsewhere, mixed)
+
+
+def _or_no_window(read: Callable[[str], dict[str, Any]]) -> Callable[[str], dict[str, Any]]:
+    """`read` of one trace of a set, with a trace that gives no window handed
+    back as what was said of it rather than raised: `_read_set` leaves it out
+    of the set, where the error ended the whole set (#466, #921)."""
+    def one(trace: str) -> dict[str, Any]:
+        try:
+            return read(trace)
+        except launch_mod.Unfinished as e:
+            return {"trace": trace, _UNFINISHED: str(e)}
+        except NoWindow as e:
+            return {"trace": trace, _NO_WINDOW: str(e)}
+    return one
 
 
 def _with_window(reports: list[dict[str, Any]]) -> tuple[
@@ -4524,8 +4584,14 @@ def cmd_calibrate(args) -> int:
     The run deliberately does NOT edit the config itself: it prints a ready
     section and a human looks at the numbers and decides. Thresholds define
     what counts as normal, and that decision is not handed to a script.
+
+    The set is read the way `analyze` reads one, by the same rules
+    (`_read_set`): each recording once, in the order recorded, and a trace
+    that gives no window, a warm start among cold ones or a launch that ended
+    elsewhere left out and named. The thresholds are taken from the rest.
     """
-    from .analyze import DETECTOR_DIR, _include_modules, _resolve_process, _setup_context
+    from .analyze import (DETECTOR_DIR, _include_modules, _recorded_at, _resolve_process,
+                          _setup_context)
     from .tp import TraceSession, load_detectors
     _resolved_config(args)
     try:
@@ -4579,53 +4645,69 @@ def cmd_calibrate(args) -> int:
 
     # The traces side by side, each in its own trace_processor, as `analyze`
     # reads a set (#488, #560): what each one measured, and what its reading
-    # printed, come back in the order the traces were given.
+    # printed, come back in the order of the set.
     jobs = _jobs_settled(args.traces, getattr(args, "jobs", None), tp_binary)
 
-    def measure(trace: str) -> tuple[float, dict[str, tuple[list, list] | None]]:
-        """The trace's window, and each detector's rows: every row it
-        measured and the rows the thresholds in effect show; None for a
-        detector whose query failed."""
+    def measure(trace: str) -> dict[str, Any]:
+        """The trace's window and each detector's rows: every row it measured
+        and the rows the thresholds in effect show; None for a detector whose
+        query failed. Beside them, what the set's rules read of a repeat,
+        where `analyze`'s report has it: when it was recorded, and the
+        activity its launch ended on. A trace that gives no window raises
+        NoWindow, and the set leaves it out."""
         try:
             session = TraceSession(trace, tp_binary)
         except ConfigError as e:
             raise _Refused(f"error: {e}") from e
         with session as tp:
             try:
-                procs = _resolve_process(tp, cfg.process, scenario=cfg)
+                procs = _resolve_process(tp, cfg.process, trace, scenario=cfg)
                 # The anchors are read here, and so are the window's bounds:
                 # an anchor the config cannot mean, or a process with no
                 # thread slices, came out of calibrate as a traceback.
-                bounds = _setup_context(tp, cfg, procs[0]["upid"])
+                bounds = _setup_context(tp, cfg, procs[0]["upid"], trace=trace)
+            except NoWindow:
+                raise  # the set's to leave out (`_read_set`)
             except ConfigError as e:
                 raise _Refused(f"{trace}: {e}") from e
-            window = (bounds["ts_end"] - bounds["ts_start"]) / 1e6
+            # The activity a launch ended on, as `launch.facts` reads it for
+            # `analyze`'s window; a window that is no launch names none.
+            launch = bounds.get("defined_by") not in (None, launch_mod.WHOLE)
+            run: dict[str, Any] = {
+                "trace": trace, "recorded_at": _recorded_at(tp),
+                "window": {"activity": launch_mod.ended_on(tp, bounds) if launch else None},
+                "window_ms": (bounds["ts_end"] - bounds["ts_start"]) / 1e6, "rows": {}}
             _include_modules(tp, detectors)
-            rows: dict[str, tuple[list, list] | None] = {}
             for d in detectors:
                 try:
                     measured = tp.query(d.render(overrides.get(d.id))[0])
                 except Exception as e:
                     print(f"[!] {d.id} on {trace}: {e}", file=sys.stderr)
-                    rows[d.id] = None
+                    run["rows"][d.id] = None
                     continue
                 # One query: every row it measured, each marked with whether
                 # the thresholds in effect show it (#832). A detector without
                 # `@fires` shows every row it returns.
                 every = [{k: v for k, v in r.items() if k != "over_bar"} for r in measured]
-                rows[d.id] = (every, [r for r, m in zip(every, measured, strict=True)
-                                      if not d.fires or m.get("over_bar")])
-            return window, rows
+                run["rows"][d.id] = (every, [r for r, m in zip(every, measured, strict=True)
+                                             if not d.fires or m.get("over_bar")])
+            return run
 
     try:
-        runs = parallel.in_order(args.traces, measure, jobs)
+        repeats = _read_set(args.traces, lambda traces: parallel.in_order(
+            traces, _or_no_window(measure), jobs))
     except _Refused as e:
         print(e, file=sys.stderr)
         return 2
-    for window, rows in runs:
-        windows.append(window)
+    except NoWindow as e:
+        # Too few left with a window: refused, as `analyze` refuses the set.
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    traces = [run["trace"] for run in repeats.reports]
+    for run in repeats.reports:
+        windows.append(run["window_ms"])
         for d in detectors:
-            got = rows[d.id]
+            got = run["rows"][d.id]
             if got is None:
                 failed[d.id] += 1
                 current[d.id] = None
@@ -4635,13 +4717,19 @@ def cmd_calibrate(args) -> int:
             if current[d.id] is not None:
                 current[d.id].append(shown)
 
+    total = len(traces)
     spread = ""
     if len(windows) > 1 and max(windows) > 2 * min(windows):
         spread = ("\n# WARNING: the windows diverged more than twofold. You "
                   "calibrate on\n# repeats of ONE scenario; mixing a cold start "
                   "with a minute of\n# scrolling yields thresholds for nothing.")
-
-    total = len(args.traces)
+    # As many launches ended on two activities, none of them the one started:
+    # no repeat could be left out, and `analyze`'s report says the same (#909).
+    if repeats.activities:
+        spread += ("\n# WARNING: the launches ended on different activities, so these"
+                   "\n# are two journeys, and the numbers below mix them: "
+                   + ", ".join(f"{a} in {n}" for a, n in repeats.activities.items())
+                   + f" of {total}.\n# Calibrate on each journey's runs alone.")
     # Thresholds calibrated on one scenario's runs are that scenario's. With
     # several, the section goes under the scenario and is laid over the
     # config's `detectors:` for it alone (#351); with one, it is the config's.
@@ -4717,7 +4805,7 @@ def cmd_calibrate(args) -> int:
               f"\n# is lower: {below}. Below the default, a healthy run of this"
               f"\n# scenario fills the report with its own normal rows."
               f"\n# --below-defaults proposes the lower numbers.")
-    _calibrate_check(args.traces, tp_binary, cfg, measured, overrides,
+    _calibrate_check(traces, tp_binary, cfg, measured, overrides,
                      proposed, current, total, jobs)
     if skipped:
         print(f"\n# Thresholds left uncalibrated: {skipped}. Not a failure — on"
