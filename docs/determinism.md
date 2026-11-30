@@ -44,9 +44,9 @@ All N checks passed — the pipeline computes correctly.
 self-check tally — plus every failure, with the same exit code. Where Codex is
 used, a fourth line before the tally says whether its sandbox lets echolot
 out. It is for a subagent that has to confirm the environment before it
-starts, a CI step, or anyone piping into `head`; the full output is about ten
-kilobytes of "ok" that a second reader in the same session would pay for
-again.
+starts, a CI step, or anyone piping into `head`; the full output is a line of
+"ok" for every check, tens of kilobytes that a second reader in the same
+session would pay for again.
 
 ```
 echolot 0.19.0 · trace_processor v59.1 · perfetto 0.59.1 · python 3.14.7
@@ -57,12 +57,21 @@ self-check: N of N passed
 `N` is how many checks the installed version runs. Almost every release adds
 some, so these docs do not state the number; `doctor` prints it.
 
+The checks `doctor` runs, and `init` and the start of every hunt with it, are
+the ones whose answer can change from one machine to the next. Each reads a
+trace through this machine's trace_processor — the fixture's report, or a
+trace of its own — or holds something else of the machine: that two runs side
+by side cannot be handed one port, that the package installed here carries the
+files `init` installs and `guide` prints. The checks of echolot's own logic —
+a build script read, `settings.json` merged, the lines `mark` writes — answer
+the same on every machine, so the test suite holds them and `doctor --full`
+adds them to the run.
+
 Exit code 0/1, and 2 on a first run that could not download trace_processor
-(below). No device needed. It takes about fifteen seconds on a laptop,
-most of them spent starting trace_processor, which the self-check does about
-ten times: once for the report every check reads, then again for each check
-that needs a trace or a command of its own. Good both as a CI gate and as the
-agent's first action before entering a loop.
+(below). No device needed. Most of the time goes to trace_processor: once
+for the report most checks read, then once for each check that reads a trace
+of its own. Good both as a CI gate and as the agent's first action before
+entering a loop.
 
 Two cases end without a tally. Both exit 1 and go into the run log as a
 self-check that did not run — no checks, and one entry under `failed` — so

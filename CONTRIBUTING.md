@@ -29,8 +29,15 @@ pytest -n auto --cov=echolot --cov-report=xml        # coverage.xml, for the lin
 diff-cover coverage.xml --compare-branch=origin/main  # the lines you changed that no test ran
 ```
 
-`doctor` stays dependency-free: it walks the same list itself, because it runs
-on a user's laptop where pytest is not installed.
+`doctor` stays dependency-free: it walks the same lists itself, because it
+runs on a user's laptop where pytest is not installed. A check in
+`echolot/selftest.py` is `@check` when it reads a trace through
+trace_processor — the fixture's report, one a cache there holds, or a trace of
+its own: `doctor` runs it, and `init` and the start of every hunt with it. A
+check of the CLI's own logic, which answers the same on every machine, is
+`@logic`: pytest runs it, and `doctor --full`. `tests/test_selftest.py` fails a
+`@check` that reads no trace, unless its `environment=` says what else of the
+machine it holds.
 
 `vulture` reads its settings from `[tool.vulture]` in `pyproject.toml`. When
 it reports a name that is used where it cannot see, such as a field set on a

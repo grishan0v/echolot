@@ -857,9 +857,9 @@ trace_processor's start: perfetto's client asked the shell whether it
 listened and, finding it not yet up, waited a second before asking again,
 for a shell that listens in 30 ms. echolot starts the shell itself now and
 asks every 10 ms, so one after another each trace after the first is about a
-second shorter than the table says, and `doctor`, which opens a few dozen
-sessions, takes seconds rather than forty. Most of what is left is each
-detector asked twice on a set, at its thresholds and with them open.
+second shorter than the table says, and so is each session `doctor` opens.
+Most of what is left is each detector asked twice on a set, at its thresholds
+and with them open.
 
 Each trace_processor listens on a port of its own on 127.0.0.1. echolot asks
 the kernel for the port and lets it go before the shell starts, and a shell
@@ -906,7 +906,7 @@ An edit elsewhere in the config — `runner`, `instrumentation.allowed`, another
 scenario — leaves the entries as they are. `--defaults` over a config's
 thresholds reads with the shipped numbers, as a config without them does, and
 takes those entries. A read of the config added to the code without a line in
-the key fails `doctor`.
+the key fails the test suite.
 
 An entry is a trace's whole reading, so a `--set` on one detector, or a
 threshold changed, reads the trace again; that reading is kept as well, and

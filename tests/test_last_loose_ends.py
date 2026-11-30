@@ -145,6 +145,7 @@ def _did_not_run(line: str) -> None:
 
 
 @needs_a_pin
+@pytest.mark.self_check  # the real one, which stops before its first check
 def test_init_without_trace_processor_says_the_self_check_did_not_run(
         project, monkeypatch, tmp_path):
     """The pin is not here and cannot be downloaded: nothing was checked."""
@@ -157,6 +158,7 @@ def test_init_without_trace_processor_says_the_self_check_did_not_run(
     _did_not_run(line)
 
 
+@pytest.mark.self_check  # the real one, which stops before its first check
 def test_init_on_a_binary_that_is_not_there_says_the_self_check_did_not_run(
         project, tmp_path):
     """`--tp-binary` pointing at nothing: the self-check could not start."""

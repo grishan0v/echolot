@@ -5040,7 +5040,7 @@ def cmd_doctor(args) -> int:
     print("\n## Self-check on a synthetic trace\n")
     try:
         from . import selftest
-        results = selftest.run(tp_binary)
+        results = (selftest.run_full if args.full else selftest.run)(tp_binary)
     except (Exception, tpshell.Failed) as e:
         print(f"  could not run: {e}")
         if isinstance(e, SandboxError):
@@ -5138,7 +5138,9 @@ def _doctor_quiet(args, info: dict, project: Path | None = None,
         print(f"codex: {said[1]}")
     try:
         from . import selftest
-        results = selftest.run(info.get("binary"))
+        # `init` ends here too, with no `--full` of its own.
+        run = selftest.run_full if getattr(args, "full", False) else selftest.run
+        results = run(info.get("binary"))
     except ToolchainError as e:
         return _no_trace_processor(e, info), False
     except (Exception, tpshell.Failed) as e:
@@ -5656,6 +5658,11 @@ def build_parser() -> argparse.ArgumentParser:
     dr.add_argument("-q", "--quiet", action="store_true",
                     help="three lines (four where Codex is used) and the "
                          "failures, same exit code — for subagents and CI")
+    dr.add_argument("--full", action="store_true",
+                    help="also the checks of echolot's own logic (build scripts "
+                         "read, the layer installed, the lines mark writes), "
+                         "which answer the same on every machine and which the "
+                         "test suite runs")
     # Hidden, like status's: read only for `toolchain.tp_binary`, so that the
     # binary doctor vouches for is the one `analyze` runs from here.
     dr.add_argument("-c", "--config", default="echolot.yml", help=argparse.SUPPRESS)

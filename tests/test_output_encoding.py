@@ -38,15 +38,29 @@ from tests.support import check  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 LAYER_FILE = Path(".claude") / "skills" / "echolot" / "SKILL.md"
 
+# `echolot.main` as `-m` runs it, with a self-check that passes in place of the
+# real one. The tally is one line whatever ran, and what is under test is how
+# the lines cross the pipe; the whole self-check runs once in the suite, in
+# tests/test_selftest.py (#491).
+STAND_IN = (
+    "import sys\n"
+    "from echolot import selftest\n"
+    "selftest.run = lambda tp_binary=None: [('a stand-in for the self-check', None)]\n"
+    "from echolot.main import main\n"
+    "raise SystemExit(main(sys.argv[1:]))\n"
+)
+
 
 def cli(cwd: Path, *argv: str, encoding: str | None = "cp1252",
-        timeout: int = 300) -> subprocess.CompletedProcess:
-    """`python -m echolot.main …` from this checkout, its streams in `encoding`."""
+        timeout: int = 300, program: str | None = None) -> subprocess.CompletedProcess:
+    """`python -m echolot.main …` from this checkout, its streams in `encoding`;
+    `program` runs in its place, given the same arguments."""
     env = dict(os.environ, ECHOLOT_NO_RECORD="1", PYTHONPATH=str(ROOT))
     env.pop("PYTHONIOENCODING", None)
     if encoding:
         env["PYTHONIOENCODING"] = encoding
-    return subprocess.run([sys.executable, "-m", "echolot.main", *argv],
+    how = ["-c", program] if program else ["-m", "echolot.main"]
+    return subprocess.run([sys.executable, *how, *argv],
                           cwd=cwd, env=env, capture_output=True,
                           encoding="utf-8", errors="replace", timeout=timeout)
 
@@ -97,9 +111,9 @@ def test_status_reads_a_stale_layer_through_a_cp1252_pipe(tmp_path):
 
 
 def test_doctor_q_reads_a_stale_layer_through_a_cp1252_pipe(tmp_path):
-    """One real run, self-check included — about fifteen seconds."""
+    """The command's own lines, with a stand-in for the self-check (`STAND_IN`)."""
     project = stale_project(tmp_path / "app")
-    out = unbroken(cli(project, "doctor", "-q"))
+    out = unbroken(cli(project, "doctor", "-q", program=STAND_IN))
     lines = out.splitlines()
     check("three lines", len(lines) == 3, out)
     check("the layer line keeps its arrow",

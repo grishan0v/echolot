@@ -9,6 +9,14 @@ Checking that dependencies are installed is deliberately absent — pip fails
 loudly without us. The value is elsewhere: showing that the environment gives
 CORRECT answers on a trace whose contents are known.
 
+Two kinds of check live here (#491). `@check` is what `doctor` runs, and
+`init` and the start of every hunt with it: a claim that reads a trace through
+this machine's trace_processor, or one that holds something else of the
+machine and says what. `@logic` is the CLI's own logic — a build script read,
+settings.json merged, the lines `mark` writes — which answers the same on
+every machine, so nobody pays for it on every `doctor`: pytest runs it, as it
+runs every check here by name, and `doctor --full` adds it to the run.
+
 Run through `echolot doctor`.
 """
 
@@ -58,7 +66,18 @@ SILENT_ON_FIXTURE = {
                 "cold start",
 }
 
+# `doctor`'s checks. Each reads a trace through trace_processor — the
+# fixture's report, a report one of the caches below holds, or a session of
+# its own — or says in ENVIRONMENT what else of this machine it holds.
+# tests/test_selftest.py fails one that does neither.
 CHECKS: list[tuple[str, object]] = []
+
+# The CLI's own logic, which answers the same on every machine: pytest runs
+# these, and `doctor --full`; `doctor`, `init` and a hunt do not (#491).
+LOGIC: list[tuple[str, object]] = []
+
+# A check of `doctor`'s that reads no trace, and what of this machine it holds.
+ENVIRONMENT: dict[str, str] = {}
 
 
 def _shipped() -> int:
@@ -68,9 +87,21 @@ def _shipped() -> int:
     return len(load_detectors(DETECTOR_DIR))
 
 
-def check(name):
+def check(name, *, environment: str | None = None):
+    """A claim `doctor` holds on this machine. One that reads no trace through
+    trace_processor says in `environment` what of the machine it holds."""
     def deco(fn):
         CHECKS.append((name, fn))
+        if environment:
+            ENVIRONMENT[name] = environment
+        return fn
+    return deco
+
+
+def logic(name):
+    """A claim about the CLI's own logic, the same on every machine."""
+    def deco(fn):
+        LOGIC.append((name, fn))
         return fn
     return deco
 
@@ -79,7 +110,8 @@ def check(name):
 # sandbox refuses any `.cursor/` it did not make, a temporary project's
 # included, and two checks of `init` write one there: `init` in that sandbox
 # ended in "2 of 162 FAIL — reports from this environment cannot be trusted",
-# of an environment where every report could be (#204).
+# of an environment where every report could be (#204). Both are `@logic` now,
+# so there only `doctor --full` meets them (#491).
 SKIPPED = "skipped: "
 
 
@@ -223,7 +255,7 @@ def _(report):
     assert "The trace holds `Screen.firstFrame`, which reads like it." in said, said
 
 
-@check("an anchor no code writes is said before recording, and the platform's is not")
+@logic("an anchor no code writes is said before recording, and the platform's is not")
 def _(report):
     """Read from the sources, before a phone is asked anything (#500). A
     renamed marker names the one the code has; `bindApplication` is in no file
@@ -325,7 +357,7 @@ def _(report):
     assert rows == {fixture.BRACKET_DRAW: 3} and got["markers"]["absent"] == [], got["markers"]
 
 
-@check("over repeats a bracketed `domains` entry is absent only when no repeat held it")
+@logic("over repeats a bracketed `domains` entry is absent only when no repeat held it")
 def _(report):
     """`report --markers` folds the repeats' tables, and holds the names a
     repeat said were absent against the names the others held. That was a
@@ -412,7 +444,7 @@ def _(report):
     assert covered.get(fixture.BRACKET_DRAW) == {"mask"}, dict(covered)
 
 
-@check("every mask a detector's query holds a name against matches that name as well as its GLOB")
+@logic("every mask a detector's query holds a name against matches that name as well as its GLOB")
 def _(report):
     """The detectors' masks are the config's to change, and a mask set to a
     slice's name, brackets and all, has to match it as the anchors do: a
@@ -428,7 +460,7 @@ def _(report):
     assert not alone, f"held against a GLOB alone: {alone}"
 
 
-@check("a code string that is the anchor, brackets and all, is a name the code writes")
+@logic("a code string that is the anchor, brackets and all, is a name the code writes")
 def _(report):
     """The check before recording holds an anchor against the strings of the
     code. As a GLOB, `Feed[main] shown` was not the string `"Feed[main]
@@ -687,7 +719,7 @@ def _(report):
     assert w.get("main_thread_name") == fixture.THREADS[fixture.TID_MAIN], w.get("main_thread_name")
 
 
-@check("timeline: `@longest` decides no row, and is no part of what `compare` holds a detector to")
+@logic("timeline: `@longest` decides no row, and is no part of what `compare` holds a detector to")
 def _(report):
     # Its rows and numbers are the first query's: written into a detector,
     # the fourth query leaves its `sha` as it was, so a report from before it
@@ -750,7 +782,7 @@ def _(report):
     assert "127.0.0.1" not in text and "localhost" not in text
 
 
-@check("a detector's own tables are named after it, written over each run, "
+@logic("a detector's own tables are named after it, written over each run, "
        "and read by none other")
 def _(report):
     # A first query that finds its pieces in steps writes them down once, and
@@ -793,7 +825,7 @@ def _(report):
         assert Detector.from_file(path).tables == ("_det_own_part",)
 
 
-@check("a detector's own SPAN_JOIN is dropped before it is written, and named after it")
+@logic("a detector's own SPAN_JOIN is dropped before it is written, and named after it")
 def _(report):
     # `monitor_contention` and `main_thread_waits` split their waits by the
     # other thread's states with a SPAN_JOIN of their own (#417, #418). A
@@ -962,7 +994,7 @@ def _(report):
     assert "system_info" not in text, text
 
 
-@check("compare: the app's CPU time gone to another kind of core is said beside the clock")
+@logic("compare: the app's CPU time gone to another kind of core is said beside the clock")
 def _(report):
     """A tab switch that ran on the medium cluster against the same switch
     on the big core: the clock can hold while the work moved (#1022). 20
@@ -994,11 +1026,7 @@ def _(report):
     # — anything recorded before echolot asked for them — must come back with
     # the three facts named as missing rather than as zeroes, because
     # `compare` decides whether it may trust its own table on this.
-    from .config import Config
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "bare.perfetto-trace"
-        path.write_bytes(fixture.build(environment=False))
-        bare = _analyze(path, Config(FIXTURE_CONFIG))
+    bare = _recorded(environment=False)
     env = bare["environment"]
     assert env["missing"] == ["cpu", "memory", "thermal"], env
     assert env["cpu"] is None and env["thermal"] is None, env
@@ -1991,7 +2019,7 @@ def _(report):
         " · its threads: running 39%, asleep 44%, unknown 17%"), rows(report, "main_thread_waits")
 
 
-@check("main_thread_waits: a row written before #926 is read by its waits, not its idle time")
+@logic("main_thread_waits: a row written before #926 is read by its waits, not its idle time")
 def _(report):
     """A report from before #926 adds the idle looper's sleeps to a row's
     waits and gives the shares in `detail`. Its page says the part blocked
@@ -2404,7 +2432,7 @@ def _(report):
     assert [n for n in OTHER_LOAD if platform_process(n)] == []
 
 
-@check("crowding: repeats keep the drawing processes' median share, and compare does not "
+@logic("crowding: repeats keep the drawing processes' median share, and compare does not "
        "set a report that counted them as other load against one that does not")
 def _(report):
     """A report from before #914 has no `platform_pct`, and its `pct` holds
@@ -2709,7 +2737,7 @@ def _(report):
     assert "the first sitting against the second" in noise.to_markdown(once)
 
 
-@check("compare --plain says in how many launches a name of one side was, as the table does")
+@logic("compare --plain says in how many launches a name of one side was, as the table does")
 def _(report):
     """From five runs a name may be missing from one of them and still be
     listed, and the table says `4/5 against 0/5`. The plain reading said
@@ -3091,7 +3119,7 @@ def _(report):
     assert names == {"methods": 8, "minified": 0, "renamed": 8}, names
 
 
-@check("R8 mapping: the packet is kept between runs, and is the one the mapping makes")
+@logic("R8 mapping: the packet is kept between runs, and is the one the mapping makes")
 def _(report):
     """The packet a mapping makes is kept in the project's `.echolot/cache/`,
     so that the next `analyze` does not read the whole mapping again (#558).
@@ -3264,7 +3292,7 @@ def _(report):
 
 # --- calibration -----------------------------------------------------------
 
-@check("calibrate: the measuring pass opens thresholds and strips LIMIT")
+@logic("calibrate: the measuring pass opens thresholds and strips LIMIT")
 def _(report):
     from .analyze import DETECTOR_DIR
     from .tp import load_detectors
@@ -3279,7 +3307,7 @@ def _(report):
     assert head and ">= 20" in head and "1000000" not in rows.split("GROUP BY")[-1], sql[-400:]
 
 
-@check("calibrate: topN takes the Nth largest, not a percentile")
+@logic("calibrate: topN takes the Nth largest, not a percentile")
 def _(report):
     from .tp import Calibration
     values = [10.0, 50.0, 30.0, 20.0, 40.0]
@@ -3289,7 +3317,7 @@ def _(report):
     assert Calibration("x", "top", 3, "c", 1.0).value(values * 2) == 40.0
 
 
-@check("calibrate: every directive points at a live param and column")
+@logic("calibrate: every directive points at a live param and column")
 def _(report):
     from .analyze import DETECTOR_DIR
     from .tp import load_detectors
@@ -3305,7 +3333,7 @@ def _(report):
             )
 
 
-@check("collect: a previous set of traces is set aside, never overwritten")
+@logic("collect: a previous set of traces is set aside, never overwritten")
 def _(report):
     from .runner import set_aside
     with tempfile.TemporaryDirectory() as tmp:
@@ -3340,7 +3368,7 @@ def _(report):
         assert said and "set aside" in said[0], said
 
 
-@check("collect: the app is stopped before the device cools, and again if it is "
+@logic("collect: the app is stopped before the device cools, and again if it is "
        "running by the recording")
 def _(report):
     """Cooled with the app in front, a job the app had scheduled during the
@@ -3450,7 +3478,7 @@ def _collect_starting(states: list[str], n: int, where: Path, section: dict | No
     return made, said
 
 
-@check("collect: a repeat that did not start cold is set aside and recorded again, "
+@logic("collect: a repeat that did not start cold is set aside and recorded again, "
        "at most as many times more as the set has repeats")
 def _(report):
     """The app was stopped, and the system had its process running again by
@@ -3490,7 +3518,7 @@ def _(report):
             raise AssertionError("a set with no cold start at all ends in an error")
 
 
-@check("collect: once the re-recordings are spent, the next recording is the next "
+@logic("collect: once the re-recordings are spent, the next recording is the next "
        "repeat's")
 def _(report):
     """A repeat left one cold start short counted for nothing: the repeat's
@@ -3576,7 +3604,7 @@ def _(report):
         assert "The app drew no frame in its recording" in report_mod.to_markdown(late)
 
 
-@check("collect: a round its first repeat stops leaves the set before where it was")
+@logic("collect: a round its first repeat stops leaves the set before where it was")
 def _(report):
     """The first trace is read before the rest are recorded, and a round whose
     scenario never reached its screen stops there (#536). The set before had
@@ -3617,7 +3645,7 @@ def _(report):
         assert not [p for p in out.iterdir() if p.name.startswith(".")], list(out.iterdir())
 
 
-@check("status: the repeats that started nothing are left out of the next step")
+@logic("status: the repeats that started nothing are left out of the next step")
 def _(report):
     """With `reset_policy: none` nothing stops the app between repeats, and
     from the second one on `am start -W` starts nothing. `collect` said to
@@ -3641,7 +3669,7 @@ def _(report):
                                "run_iter002.perfetto-trace (UNKNOWN (0))"), said
 
 
-@check("status and an interrupted collect name the recordings set aside when no repeat "
+@logic("status and an interrupted collect name the recordings set aside when no repeat "
        "was kept")
 def _(report):
     """Every recording set aside as not cold, and the `starts` line read
@@ -3670,7 +3698,7 @@ def _(report):
         assert "no trace was kept" not in line and aside[0] in line, line
 
 
-@check("collect keeps how each repeat started beside its trace, and analyze leaves a "
+@logic("collect keeps how each repeat started beside its trace, and analyze leaves a "
        "warm one out of a set of cold ones")
 def _(report):
     """`collect` said per repeat whether it started cold, and said it only in
@@ -3752,7 +3780,7 @@ def _collect_ending(ended: list[str], n: int, where: Path, started: str = ".Main
     return made, said
 
 
-@check("collect keeps the activity each launch ended on and says when it was not the "
+@logic("collect keeps the activity each launch ended on and says when it was not the "
        "one started; analyze leaves out the launches that ended elsewhere than most")
 def _(report):
     """Wikipedia opens the page read last by itself when that was less than a
@@ -3825,7 +3853,7 @@ _ALIAS_MANIFEST = """\
 """
 
 
-@check("collect: a launcher that is an activity-alias ends on the activity it stands "
+@logic("collect: a launcher that is an activity-alias ends on the activity it stands "
        "for, and that is said as no other activity")
 def _(report):
     """An app whose launcher is an `<activity-alias>` has `scan` write the
@@ -4142,7 +4170,7 @@ Packages:
 """
 
 
-@check("collect: a launch a permission dialog took is said as the dialog's, with the "
+@logic("collect: a launch a permission dialog took is said as the dialog's, with the "
        "command that grants the permission")
 def _(report):
     """A debug build that asks for `POST_NOTIFICATIONS` before its first frame,
@@ -4195,7 +4223,7 @@ class _Startups:
         return [{"name": self.process}] if "FROM _proc" in sql else []
 
 
-@check("launch window: a trace whose launch a permission dialog took says so, and does "
+@logic("launch window: a trace whose launch a permission dialog took says so, and does "
        "not send a launch-mode recording to set the launch mode")
 def _(report):
     """The trace's launch was `com.google.android.permissioncontroller`'s, and
@@ -4324,7 +4352,7 @@ def _collect_powered(reads: list[str], n: int, where: Path,
     return made, said, asked
 
 
-@check("collect: a phone that is not charging stops the set under runner.min_battery, "
+@logic("collect: a phone that is not charging stops the set under runner.min_battery, "
        "gets one line above it, and each trace keeps how it was powered")
 def _(report):
     """An SM-A515F ran a whole session on battery, 49% to 45%, and a later
@@ -4363,7 +4391,7 @@ def _(report):
         assert recording.read(made[0]["path"]).get("power") == "charging"
 
 
-@check("collect: the cable out or battery saver on during a set is said at that "
+@logic("collect: the cable out or battery saver on during a set is said at that "
        "repeat, and compare reads the set as not recorded alike")
 def _(report):
     """The read before each repeat already knew whether the phone charged
@@ -4389,7 +4417,7 @@ def _(report):
         assert "power" in said[0]["text"] and "power" in said[1]["text"], said
 
 
-@check("collect: a gradle round that uninstalled the app it measured says so, "
+@logic("collect: a gradle round that uninstalled the app it measured says so, "
        "passed or failed")
 def _(report):
     """The connected test task uninstalls the app it tested when it ends,
@@ -4444,7 +4472,7 @@ def _(report):
         assert len(gone) == 1 and error, (gone, error)
 
 
-@check("collect: a failed scenario command says the line that failed and what to do")
+@logic("collect: a failed scenario command says the line that failed and what to do")
 def _(report):
     """Gradle's useful half is on stdout, and the message showed stderr.
 
@@ -4516,7 +4544,7 @@ def _failed_gradle_round(tmp: Path) -> tuple[Exception, Path]:
     raise AssertionError("a round whose task exits 1 must be a RunnerError")
 
 
-@check("collect: a gradle round whose test failed names that test and what it "
+@logic("collect: a gradle round whose test failed names that test and what it "
        "threw, not the first task gradle ran")
 def _(report):
     """The console of a connected test task that failed named the task and
@@ -4535,7 +4563,7 @@ def _(report):
     assert "passed: StartupBenchmark.startupHot, StartupBenchmark.startupCold" in text, text
 
 
-@check("collect: a gradle round that failed keeps the traces its tests wrote beside "
+@logic("collect: a gradle round that failed keeps the traces its tests wrote beside "
        "the set, by the test that wrote them, and the set before where it was")
 def _(report):
     """The task's own output directory, where the traces of the tests that
@@ -4559,7 +4587,7 @@ def _(report):
     assert "StartupBenchmark_startupCold: 2, its test passed" in text, text
 
 
-@check("collect: composable names in a set that stops nothing are switched on in the "
+@logic("collect: composable names in a set that stops nothing are switched on in the "
        "running app, and the app is not stopped for them")
 def _(report):
     """`reset_policy: none` leaves the app on the screen the scenario scrolls,
@@ -4603,7 +4631,7 @@ def _(report):
         f"a set that stops the app before each repeat is switched on for its cold starts: {asked}"
 
 
-@check("collect: the run log keeps the sentence a failure printed")
+@logic("collect: the run log keeps the sentence a failure printed")
 def _(report):
     """`exit: 2` and nothing else is a line nobody can read a cause off."""
     import time as _time
@@ -4626,7 +4654,7 @@ def _(report):
     assert runs and runs[0].get("error") == "collection error: no device", runs
 
 
-@check("run log: a line names the agent session that ran it, and never a path in its place")
+@logic("run log: a line names the agent session that ran it, and never a path in its place")
 def _(report):
     """Parallel sessions in one checkout write to one log at the same
     seconds; the id is what keeps `reflect` from reading one session's runs
@@ -4658,7 +4686,7 @@ def _(report):
     assert runs and runs[0].get("session") == "doctor-check-1" and "agent" not in runs[0], runs
 
 
-@check("status: a collect in flight, interrupted or failed is a line of its own")
+@logic("status: a collect in flight, interrupted or failed is a line of its own")
 def _(report):
     import time as _time
     from . import state as state_mod
@@ -4680,7 +4708,7 @@ def _(report):
         assert line and line.startswith("failed") and "no device" in line, line
 
 
-@check("collect: a scenario that overruns is an error, and it stops")
+@logic("collect: a scenario that overruns is an error, and it stops")
 def _(report):
     """Two halves of one failure, and neither used to hold.
 
@@ -4725,7 +4753,7 @@ def _(report):
         raise AssertionError("a non-zero scenario must be a RunnerError")
 
 
-@check("thresholds: --set is typed and refuses what does not exist")
+@logic("thresholds: --set is typed and refuses what does not exist")
 def _(report):
     from .analyze import DETECTOR_DIR
     from .main import parse_set
@@ -4778,7 +4806,7 @@ def _(report):
     assert all(src == "default" and not over for _, over, src in plan), plan
 
 
-@check("detectors: tuning some does not switch off the rest")
+@logic("detectors: tuning some does not switch off the rest")
 def _(report):
     """The config's `detectors:` section says thresholds, and only thresholds.
 
@@ -4845,7 +4873,7 @@ def _(report):
         raise AssertionError("a config with every detector off produced a plan")
 
 
-@check("detectors: the report names what was turned off, as a decision")
+@logic("detectors: the report names what was turned off, as a decision")
 def _(report):
     """`absent_ids` used to mean "the config did not mention these".
 
@@ -4881,7 +4909,7 @@ def _(report):
     assert "`frame_jank`" in text, text
 
 
-@check("thresholds: a value the parameter cannot mean is refused, not rendered")
+@logic("thresholds: a value the parameter cannot mean is refused, not rendered")
 def _(report):
     """The quiet one, which is why this is a check and not a comment.
 
@@ -5222,7 +5250,7 @@ def _set_of(tag: str, runs: int) -> dict:
     return side
 
 
-@check("compare --plain says beside a share of late frames the counts of the run it is the share of")
+@logic("compare --plain says beside a share of late frames the counts of the run it is the share of")
 def _(report):
     """Late 4, 3, 4, 3, 3 of 16, 15, 15, 16, 16 frames: each run's share is
     25, 20, 26.7, 18.8 and 18.8%, and their median, which the verdict
@@ -5300,10 +5328,7 @@ def _(report):
     # trace_processor and are simply empty — but "still exist" is an
     # assumption, and if it ever stops holding, every such trace comes back
     # with an error in detectors[].error instead of a clean silent detector.
-    with tempfile.TemporaryDirectory() as tmp:
-        trace = Path(tmp) / "no-frames.perfetto-trace"
-        trace.write_bytes(fixture.build(frames=False))
-        plain = _analyze(trace, Config(FIXTURE_CONFIG))
+    plain = _recorded(frames=False)
     det = next(d for d in plain["detectors"] if d["id"] == "frame_jank")
     assert det["error"] is None, f"empty tables must not be an error: {det['error']}"
     assert det["rows"] == [], det["rows"]
@@ -5321,11 +5346,20 @@ def _(report):
 # silent check fine would tick the ones that never looked.
 
 def _recorded(**variant) -> dict:
-    """The fixture recorded the way `variant` says (`fixture.build`), analysed."""
+    """The fixture recorded the way `variant` says (`fixture.build`), analysed
+    once a process for each binary and variant: several checks read the same
+    one (#491). A copy, since checks write to what they are given."""
+    import copy
+    return copy.deepcopy(_variant(_binary, tuple(sorted(variant.items()))))
+
+
+@functools.cache
+def _variant(binary: str | None, variant: tuple) -> dict:
+    from .analyze import analyze_trace
     with tempfile.TemporaryDirectory() as tmp:
         trace = Path(tmp) / "variant.perfetto-trace"
-        trace.write_bytes(fixture.build(**variant))
-        return _analyze(trace, Config(FIXTURE_CONFIG))
+        trace.write_bytes(fixture.build(**dict(variant)))
+        return analyze_trace(trace, Config(FIXTURE_CONFIG), binary)
 
 
 def _categories_without(name: str) -> tuple[str, ...]:
@@ -5486,7 +5520,7 @@ def _side_with(detectors: dict[str, list[float]], *, echolot: str | None = "1.0.
 SLOWER = [100.0, 102.0, 98.0, 101.0], [200.0, 204.0, 196.0, 202.0]
 
 
-@check("compare gives no verdict on a detector whose code differs between the sides")
+@logic("compare gives no verdict on a detector whose code differs between the sides")
 def _(report):
     """The rows stay, since a wrong-looking table is more useful than none;
     the verdict that they hold does not, since the move may be the tool's.
@@ -5531,7 +5565,7 @@ def _read_by(before_tp: dict, after_tp: dict, **kw) -> tuple[dict, dict[str, str
             {w["id"]: w["text"] for w in cmp["warnings"]}, cmp)
 
 
-@check("compare gives no verdict on two reports read by different builds of trace_processor")
+@logic("compare gives no verdict on two reports read by different builds of trace_processor")
 def _(report):
     """trace_processor turns the trace into the rows, and the same five cold
     starts read by v59.1 and by a build of Perfetto's main gave the startup's
@@ -5569,7 +5603,7 @@ def _(report):
     assert unlike["warnings"] == ["version", "trace-processor"], unlike
 
 
-@check("compare keeps the verdicts of one build of trace_processor, and of a side that does not say")
+@logic("compare keeps the verdicts of one build of trace_processor, and of a side that does not say")
 def _(report):
     """One pin on both sides, or one version line from two binaries named two
     ways, is one build. A pinned side whose report does not name it is the
@@ -5611,7 +5645,7 @@ def _cold_starts(rows: dict[tuple[str, str], list[float]]) -> dict:
     return side
 
 
-@check("compare lists the main thread's move that holds above a sum over a pool")
+@logic("compare lists the main thread's move that holds above a sum over a pool")
 def _(report):
     """Faults injected into one app, 5 cold starts against 18: a 400 ms
     sleep on the main thread in an initializer moved `main_thread_block` by
@@ -5652,7 +5686,7 @@ def _(report):
     assert got == [("uninstrumented_cpu", "Thread-25"), ("runnable_starvation", "main")], got
 
 
-@check("compare holds a move whose range clears the floor, not zero, and says so")
+@logic("compare holds a move whose range clears the floor, not zero, and says so")
 def _(report):
     """Two hundred rows judged at once, and at 95% one in twenty that did
     not move lands on one side of zero by chance: three sets of fifteen cold
@@ -5747,7 +5781,7 @@ def _set_to(scale: float | None, dont_keep: bool | None, runner: str = "launch")
                                  "app_at_stop": "running", **device}] * 4)
 
 
-@check("compare says when the device's animation scales or \"Don't keep activities\" differ")
+@logic("compare says when the device's animation scales or \"Don't keep activities\" differ")
 def _(report):
     """A list scroll on an SM-A515F with all three animation scales at 5 on
     one side and 1 on the other gave 5 to 17 rows that held and no warning
@@ -5799,7 +5833,7 @@ def _(report):
     assert '> ⚠️ "Don\'t keep activities"' not in cold, cold[:3000]
 
 
-@check("\"Don't keep activities\" is read from ActivityManager, not from the setting")
+@logic("\"Don't keep activities\" is read from ActivityManager, not from the setting")
 def _(report):
     """`settings put global always_finish_activities 0` changed the setting
     and not ActivityManager: `dumpsys activity` still said
@@ -5819,7 +5853,7 @@ def _(report):
     assert got == {"animation_scales": None, "always_finish_activities": None}, got
 
 
-@check("compare says throttling on one side when the other has no thermal record")
+@logic("compare says throttling on one side when the other has no thermal record")
 def _(report):
     """Nothing is claimed about the side nobody measured; what the measured
     side says about itself is said. Neither side measured: nothing."""
@@ -5842,7 +5876,7 @@ def _(report):
         w["id"] for w in cmp["warnings"]}, cmp["warnings"]
 
 
-@check("compare: the same recordings on both sides are said, with no verdict")
+@logic("compare: the same recordings on both sides are said, with no verdict")
 def _(report):
     """The same trace names, the same pid and the same window to the
     hundredth: one set of recordings read twice, so whatever moved is the
@@ -6047,7 +6081,7 @@ class _Owned(_Startups):
         return super().query(sql)
 
 
-@check("launch window: a trace where the mask took another process than the app's says "
+@logic("launch window: a trace where the mask took another process than the app's says "
        "so, and names the one it took")
 def _(report):
     """`com.example.app*` matched only `com.example.app.benchmark` in a trace
@@ -6101,7 +6135,7 @@ class _NoProcess:
         return [{"n": 3 if self.named else 0}] if "COUNT(*)" in sql else []
 
 
-@check("a trace with no process the mask matches gives no window, whatever the window; "
+@logic("a trace with no process the mask matches gives no window, whatever the window; "
        "a file with no process at all is no trace")
 def _(report):
     """Every window is read from the process: with none, there is no window,
@@ -6886,7 +6920,7 @@ def _(report):
     assert abs(sum(parts) - row["max_ms"]) <= 0.3, (parts, row["max_ms"])
 
 
-@check("the trace config asks for the frame timeline, and parses")
+@logic("the trace config asks for the frame timeline, and parses")
 def _(report):
     # frame_jank has exactly one source, and it is off unless the config asks.
     # A detector nobody can ever trigger is worse than no detector.
@@ -6905,7 +6939,7 @@ def _(report):
         "a doubled brace survived str.format"
 
 
-@check("a pipe in a cell does not shift the table")
+@logic("a pipe in a cell does not shift the table")
 def _(report):
     # A slice name is whatever someone passed to trace{}, and one pipe in it
     # used to move every column of that row one to the right — in a table an
@@ -6929,7 +6963,7 @@ def _(report):
     assert "a\\|b" in text, text
 
 
-@check("doctor: a check that breaks fails itself, and says which kind of not")
+@logic("doctor: a check that breaks fails itself, and says which kind of not")
 def _(report):
     """`run` caught AssertionError and nothing else.
 
@@ -6970,7 +7004,7 @@ def _(report):
     assert sum(1 for why in out.values() if why) == 3, out
 
 
-@check("doctor: a check the sandbox does not let run is a skip, and only that one")
+@logic("doctor: a check the sandbox does not let run is a skip, and only that one")
 def _(report):
     """Cursor's sandbox refuses a `.cursor/` it did not make. A check that
     writes one says so there and is not a failure; the same refusal anywhere
@@ -6999,7 +7033,7 @@ def _(report):
     assert outside["refused"] and not st.skipped(outside["refused"]), outside
 
 
-@check("doctor: what a check prints stays out of the run hosting it, stderr too")
+@logic("doctor: what a check prints stays out of the run hosting it, stderr too")
 def _(report):
     """The self-check's own noise, on the terminal of whoever ran `init`.
 
@@ -7028,7 +7062,7 @@ def _(report):
     assert not err.getvalue(), f"stderr leaked: {err.getvalue()!r}"
 
 
-@check("reflect: a word after `echolot` is not a subcommand")
+@logic("reflect: a word after `echolot` is not a subcommand")
 def _(report):
     """The readers and the facts disagreed on what counts as a call.
 
@@ -7069,7 +7103,7 @@ def _(report):
     assert claude_code.involves_echolot(real)
 
 
-@check("names: a marker the agent placed comes back under the name it was given")
+@logic("names: a marker the agent placed comes back under the name it was given")
 def _(report):
     """The tool folded away the distinction it had asked the agent to make.
 
@@ -7121,7 +7155,7 @@ def _(report):
         "the two rungs came back merged, which is the whole failure")
 
 
-@check("compare: a pipe does not shift either of its tables")
+@logic("compare: a pipe does not shift either of its tables")
 def _(report):
     """`compare` printed the sixth hand-rolled markdown table.
 
@@ -7161,7 +7195,7 @@ def _(report):
             assert line.replace("\\|", "").count("|") in (4, 8), line
 
 
-@check("one way to say how long ago, on every screen that says it")
+@logic("one way to say how long ago, on every screen that says it")
 def _(report):
     """`status` and `hunt --show` print this one under the other.
 
@@ -7188,7 +7222,7 @@ def _(report):
     assert hunt_mod._epoch is when.iso_epoch, "and its own parse"
 
 
-@check("a table keeps the columns it knows in order, and shows the rest")
+@logic("a table keeps the columns it knows in order, and shows the rest")
 def _(report):
     from . import table
     # Registered columns first, in the order the report declares them; a
@@ -7201,7 +7235,7 @@ def _(report):
     assert table.render([]) == "_empty_"
 
 
-@check("analyze: a relative -o is taken from the config's directory")
+@logic("analyze: a relative -o is taken from the config's directory")
 def _(report):
     from .main import _out_dir
     with tempfile.TemporaryDirectory() as tmp:
@@ -7224,7 +7258,7 @@ def _write_pair(root: Path, project: str, local: str | None) -> Path:
     return path
 
 
-@check("local.yml: overrides precisely, without wiping its section neighbours")
+@logic("local.yml: overrides precisely, without wiping its section neighbours")
 def _(report):
     with tempfile.TemporaryDirectory() as tmp:
         path = _write_pair(
@@ -7242,7 +7276,7 @@ def _(report):
     assert cfg.process == "com.example.app", "another section was wiped"
 
 
-@check("local.yml: its absence alongside is normal, not an error")
+@logic("local.yml: its absence alongside is normal, not an error")
 def _(report):
     with tempfile.TemporaryDirectory() as tmp:
         cfg = Config.load(_write_pair(
@@ -7251,7 +7285,7 @@ def _(report):
     assert cfg.process == "com.example.app"
 
 
-@check("local.yml: named explicitly and missing is an error, not silence")
+@logic("local.yml: named explicitly and missing is an error, not silence")
 def _(report):
     with tempfile.TemporaryDirectory() as tmp:
         path = _write_pair(Path(tmp), "project:\n  process: x\n", None)
@@ -7264,7 +7298,7 @@ def _(report):
 
 # --- the run log ------------------------------------------------------------
 
-@check("the run log goes to the project, not to wherever the command was typed")
+@logic("the run log goes to the project, not to wherever the command was typed")
 def _(report):
     """Everything a run leaves behind follows the config. This did not.
 
@@ -7365,7 +7399,7 @@ def _android_repo(root: Path) -> None:
         "}\n", encoding="utf-8")
 
 
-@check("scan: the app, its variants and the one to measure on, off the build script as text")
+@logic("scan: the app, its variants and the one to measure on, off the build script as text")
 def _(report):
     """The facts setup starts from, which an agent used to read by hand.
 
@@ -7399,7 +7433,7 @@ def _(report):
     assert any("profileable" in n for n in bare.notes), bare.notes
 
 
-@check("scan: a minified build to measure gets its mapping in the draft")
+@logic("scan: a minified build to measure gets its mapping in the draft")
 def _(report):
     """The first round of a minified build would go on `a.b.c` everywhere.
 
@@ -7429,7 +7463,7 @@ def _(report):
     assert "minifyEnabled in buildTypes.release of app/build.gradle, which benchmark starts" in text, text
 
 
-@check("scan: the benchmark, what it measures, and the task that runs it")
+@logic("scan: the benchmark, what it measures, and the task that runs it")
 def _(report):
     from . import scan
     with tempfile.TemporaryDirectory() as tmp:
@@ -7448,7 +7482,7 @@ def _(report):
     assert facts.allowed == ["app/src/main"], facts.allowed
 
 
-@check("scan: a variant the benchmark module's script turns off has no task in the draft")
+@logic("scan: a variant the benchmark module's script turns off has no task in the draft")
 def _(report):
     """The task of a variant `beforeVariants` turns off is one gradle does not have (#1074).
 
@@ -7501,7 +7535,7 @@ def _(report):
     assert "let that script build `benchmarkRelease` too" in words, words
 
 
-@check("scan: a benchmark whose own package begins with the app's is left out of the process")
+@logic("scan: a benchmark whose own package begins with the app's is left out of the process")
 def _(report):
     """`com.example.app*` matched the benchmark's own process too (#467).
 
@@ -7537,7 +7571,7 @@ def _(report):
     assert "`:remote` in core/src/main/AndroidManifest.xml" in masked, masked
 
 
-@check("scan: a scenario for each benchmark class, a scroll's window the whole trace")
+@logic("scan: a scenario for each benchmark class, a scroll's window the whole trace")
 def _(report):
     """A startup class and a scroll class were one scenario, the start (#517).
 
@@ -7582,7 +7616,7 @@ def _(report):
     assert "drives `com.example.app.beta`, a cold start and frame timing" in described, described
 
 
-@check("scan: the build types androidx.baselineprofile adds are variants, and its benchmark one is measured on")
+@logic("scan: the build types androidx.baselineprofile adds are variants, and its benchmark one is measured on")
 def _(report):
     """No build script names them, and `scan` read only the scripts.
 
@@ -7740,7 +7774,7 @@ def _build_src_repo(root: Path) -> None:
         "package com.example.app\nclass MainActivity\n", encoding="utf-8")
 
 
-@check("scan: the flavours a convention plugin registers for each entry of an enum are the app's, "
+@logic("scan: the flavours a convention plugin registers for each entry of an enum are the app's, "
        "and every variant's package carries the suffixes the build code gives it")
 def _(report):
     """Read off the script alone, an app that keeps its build logic in an
@@ -7768,7 +7802,7 @@ def _(report):
     assert not any(v.get("unread") for v in facts.variants), facts.variants
 
 
-@check("scan: a suffix the script takes from a constant of buildSrc is read, and one it cannot read "
+@logic("scan: a suffix the script takes from a constant of buildSrc is read, and one it cannot read "
        "is said, not dropped")
 def _(report):
     """A constant is read where the build code declares it; a suffix set any
@@ -7799,7 +7833,7 @@ def _(report):
         in draft, draft
 
 
-@check("scan: the launch draft names the launcher it starts, by its full class name, an alias by the alias")
+@logic("scan: the launch draft names the launcher it starts, by its full class name, an alias by the alias")
 def _(report):
     """A debug build with a leak detector has a second launcher, and the
     device answers a package with two with its chooser: collect stopped, and
@@ -7873,7 +7907,7 @@ def _gradle_in_a_folder_repo(root: Path) -> None:
         "package com.example.app\nclass MainActivity\n", encoding="utf-8")
 
 
-@check("scan: the app is the module the project's own Gradle build includes, read in the folder that "
+@logic("scan: the app is the module the project's own Gradle build includes, read in the folder that "
        "build is in, not a git submodule's example that sorts first")
 def _(report):
     """A repository that keeps its Gradle build in `android/`, beside a C++
@@ -7901,7 +7935,7 @@ def _(report):
     assert "  mapping: android/app/build/outputs/mapping/bProfileable/mapping.txt" in draft, draft
 
 
-@check("scan: an applicationId the root build script keeps in ext is read, as each form writes and reads it")
+@logic("scan: an applicationId the root build script keeps in ext is read, as each form writes and reads it")
 def _(report):
     """`applicationId rootProject.ext.appId` in the app's script, `appId =
     'com.example.app'` in an `ext` block of the root one: the note quoted the
@@ -7930,7 +7964,7 @@ def _(report):
     assert scan.resolve("ext.appId", code) is None
 
 
-@check("scan: a build type its own source set's manifest makes profileable is the one to measure on, "
+@logic("scan: a build type its own source set's manifest makes profileable is the one to measure on, "
        "of the flavour isDefault marks")
 def _(report):
     """`profileable { initWith release }` carried `<profileable
@@ -8021,7 +8055,7 @@ def _plugin_build_types_repo(root: Path) -> None:
         "package com.example.app\nclass MainActivity\n", encoding="utf-8")
 
 
-@check("scan: an app that sets no applicationId installs as its namespace, and the draft names it so")
+@logic("scan: an app that sets no applicationId installs as its namespace, and the draft names it so")
 def _(report):
     """AGP installs an app that sets no applicationId as its namespace. Read
     for the applicationId alone, every variant of such an app installed as
@@ -8072,7 +8106,7 @@ def _(report):
     assert legacy.app["application_id_by"] == "manifest", legacy.app
 
 
-@check("scan: what a plugin of buildSrc sets of release is read, initWith carries it, and the main "
+@logic("scan: what a plugin of buildSrc sets of release is read, initWith carries it, and the main "
        "manifest makes every variant profileable")
 def _(report):
     """A plugin applied by its class, `plugins.apply(AppPlugin::class)`,
@@ -8117,7 +8151,7 @@ def _(report):
     assert "not read: `buildTypes.configureEach { … }` in " + configurer_rel in wide_draft, wide_draft
 
 
-@check("scan: a benchmark class whose tests start the app in different ways is a scenario for each test")
+@logic("scan: a benchmark class whose tests start the app in different ways is a scenario for each test")
 def _(report):
     """One class held a cold start with no compiled code, a cold start, a
     warm one and a hot one. The draft named its one scenario after the first
@@ -8175,7 +8209,7 @@ def _(report):
                                 variants) == {"benchmark": "release"}
 
 
-@check("collect: several launchers are listed and the project's own is named; runner.activity takes a class name")
+@logic("collect: several launchers are listed and the project's own is named; runner.activity takes a class name")
 def _(report):
     """`… has more than one launcher activity … Set runner.activity` was all
     the error said, with nothing to set it to (#930). It lists what the device
@@ -8277,7 +8311,7 @@ def _(report):
     assert "Not in the window: `never_there`" in text, text[:2000]
 
 
-@check("markers: the build on the phone is read whether its grep ends a name with a zero "
+@logic("markers: the build on the phone is read whether its grep ends a name with a zero "
        "byte or a line break, and a grep that answers otherwise is the reason given")
 def _(report):
     """`collect` reads every prefixed name out of the code of the build on the
@@ -8574,7 +8608,7 @@ def _sample_repo(root: Path) -> None:
         "fun g() { trace(\"generated_noise\") }\n", encoding="utf-8")
 
 
-@check("domains: names, modules and hints are gathered from the sources")
+@logic("domains: names, modules and hints are gathered from the sources")
 def _(report):
     from . import domains as dm
     with tempfile.TemporaryDirectory() as tmp:
@@ -8593,7 +8627,7 @@ def _(report):
     assert found["collection_mapping"].symbol == "fun mapEntities", found
 
 
-@check("domains: a name held in a constant is mapped to the call, not the declaration")
+@logic("domains: a name held in a constant is mapped to the call, not the declaration")
 def _(report):
     """`object Marks { const val X = "x" }` and `AppTraces.start(X)`.
 
@@ -8632,7 +8666,7 @@ def _(report):
     assert "2 of them name the slice through a constant" in text, text
 
 
-@check("domains: a logger named trace is not mistaken for instrumentation")
+@logic("domains: a logger named trace is not mistaken for instrumentation")
 def _(report):
     from . import domains as dm
     with tempfile.TemporaryDirectory() as tmp:
@@ -8651,7 +8685,7 @@ def _(report):
     assert "generated_noise" not in names, names
 
 
-@check("domains: non-literal names are counted, not lost")
+@logic("domains: non-literal names are counted, not lost")
 def _(report):
     from . import domains as dm
     with tempfile.TemporaryDirectory() as tmp:
@@ -8663,7 +8697,7 @@ def _(report):
     assert sum(s.dynamic for s in stats.values()) == 1, stats
 
 
-@check("process mask: a wide match names a few alternatives, not hundreds")
+@logic("process mask: a wide match names a few alternatives, not hundreds")
 def _(report):
     import contextlib
     import io
@@ -8796,7 +8830,7 @@ def _shape(pl) -> list[tuple[str, str, bool]]:
     return [(p.kind, p.source, p.applicable) for p in pl.proposals]
 
 
-@check("mark: the skeleton comes from the platform's vocabulary, not the project's names")
+@logic("mark: the skeleton comes from the platform's vocabulary, not the project's names")
 def _(report):
     from . import mark as mk
     with tempfile.TemporaryDirectory() as tmp:
@@ -8836,7 +8870,7 @@ def _(report):
         assert {p.marker for p in pl2.proposals} >= {"AGENTTMP_compose_Wv3", "AGENTTMP_compose_Ut4"}
 
 
-@check("mark: what it cannot see it says — no launcher, two launchers; an early return is closed")
+@logic("mark: what it cannot see it says — no launcher, two launchers; an early return is closed")
 def _(report):
     from . import mark as mk
     with tempfile.TemporaryDirectory() as tmp:
@@ -8885,7 +8919,7 @@ def _(report):
         assert a == b
 
 
-@check("mark: the base class is the supertype written with a constructor call, wherever "
+@logic("mark: the base class is the supertype written with a constructor call, wherever "
        "it stands in the list, and a base without a body has no onCreate of its own")
 def _(report):
     """`class App : Injectable, Middle()` names an interface first. The first
@@ -8940,7 +8974,7 @@ def _(report):
     assert mk.base_classes("class A(val x: Int) : I, J {", "A") == []
 
 
-@check("mark: what the project has for composition tracing is looked up, not assumed")
+@logic("mark: what the project has for composition tracing is looked up, not assumed")
 def _(report):
     """The note read two build scripts and spoke about the whole project.
 
@@ -8992,7 +9026,7 @@ def _(report):
         assert note(root) == "", note(root)
 
 
-@check("mark --pools: the places the JDK will name, and the ones already named")
+@logic("mark --pools: the places the JDK will name, and the ones already named")
 def _(report):
     """The third way in, and the only one that starts from the report.
 
@@ -9069,7 +9103,7 @@ def _views_app(root: Path, *extra: tuple[str, str]) -> None:
         (root / rel).write_text(text, encoding="utf-8")
 
 
-@check("mark: a Views-only app with a setContent method of its own is not told to add Compose tracing")
+@logic("mark: a Views-only app with a setContent method of its own is not told to add Compose tracing")
 def _(report):
     """A declaration read as a call (#1005).
 
@@ -9111,7 +9145,7 @@ def _(report):
             assert note(root) is not None, (rel, mk.plan(root).notes)
 
 
-@check("mark --pools: a native thread attached to the VM with no name is found where it is attached")
+@logic("mark --pools: a native thread attached to the VM with no name is found where it is attached")
 def _(report):
     """ART calls such a thread `Thread-N`, and the JDK's places do not name it (#1010).
 
@@ -9159,7 +9193,7 @@ def _(report):
         assert "JavaVMAttachArgs" in said and "native" in said, pl.notes
 
 
-@check("mark --pools: a git submodule's threads are counted, not listed, and allowed places come first")
+@logic("mark --pools: a git submodule's threads are counted, not listed, and allowed places come first")
 def _(report):
     """Another repository's perf tests led the list (#1010).
 
@@ -9193,7 +9227,7 @@ def _(report):
                    for n in pl.notes), pl.notes
 
 
-@check("mark: --apply inserts tagged pairs, --remove restores the bytes")
+@logic("mark: --apply inserts tagged pairs, --remove restores the bytes")
 def _(report):
     from . import mark as mk
     with tempfile.TemporaryDirectory() as tmp:
@@ -9228,7 +9262,7 @@ def _(report):
         assert after == before, "remove must restore every file byte for byte"
 
 
-@check("mark: a block written on one line is refused, never mangled")
+@logic("mark: a block written on one line is refused, never mangled")
 def _(report):
     """`setContent { AppRoot() }` — half of Compose is written this way.
 
@@ -9262,7 +9296,7 @@ def _(report):
         assert after == before, "remove must restore every file byte for byte"
 
 
-@check("the investigation keeps every round, even after one is deleted by hand")
+@logic("the investigation keeps every round, even after one is deleted by hand")
 def _(report):
     """`.echolot/out/report.json` is overwritten by every `analyze`.
 
@@ -9463,7 +9497,7 @@ def _(report):
         f"and that is not kept to ask again: {[e['checkout'] for e in kept.values()]}")
 
 
-@check("the cache's key moves with each thing a trace's report is read from, "
+@logic("the cache's key moves with each thing a trace's report is read from, "
        "and not with the trace's path or a key of the config it does not read")
 def _(report):
     """Keyed by content, never by name: the trace's bytes and the account
@@ -9623,7 +9657,7 @@ def _(report):
                 f"an entry {why} was not written again whole")
 
 
-@check("every read of the config a trace's reading makes is in the cache's key, "
+@logic("every read of the config a trace's reading makes is in the cache's key, "
        "or said why it need not be")
 def _(report):
     """The key must move whenever the report could, and a report moves with
@@ -9657,7 +9691,7 @@ def _(report):
         f"{sorted(handed - set(trace_cache.HANDED))}")
 
 
-@check("a kept report whose checkout answers otherwise now is made again")
+@logic("a kept report whose checkout answers otherwise now is made again")
 def _(report):
     """Which composables are the project's, and which packages its sources
     declare, are answered by the checkout, not by the trace or the config,
@@ -9756,7 +9790,7 @@ def _(report):
         f"--full is not the whole report: {full[:300]}")
 
 
-@check("collect: a run outside the open investigation leaves it as it was, and "
+@logic("collect: a run outside the open investigation leaves it as it was, and "
        "does not stand in for its work while it runs")
 def _(report):
     """A collect in flight kept `/echolot` from asking "carry on, or something
@@ -9834,7 +9868,7 @@ def _(report):
         runner._run = real
 
 
-@check("repeats: the merged report describes the run, not the repeat that failed")
+@logic("repeats: the merged report describes the run, not the repeat that failed")
 def _(report):
     """`params` says which thresholds a detector actually used.
 
@@ -10068,7 +10102,7 @@ server.serve_forever()
 """
 
 
-@check("trace_processor: a shell that is not listening yet is asked again in 10 ms, not a second later")
+@logic("trace_processor: a shell that is not listening yet is asked again in 10 ms, not a second later")
 def _(report):
     """perfetto asked a starting shell for its /status, and when nothing
     listened yet it slept a whole second before asking again. A shell listens
@@ -10212,7 +10246,9 @@ sys.stdin.read()
 """
 
 
-@check("trace_processor: a port another echolot drew for its shell is not drawn here until that one lets go")
+@check("trace_processor: a port another echolot drew for its shell is not drawn here until that one lets go",
+       environment="a lock on a byte of a file in this machine's temporary directory, which "
+                   "keeps two runs side by side off one port, and out of each other's traces")
 def _(report):
     """Between drawing a port and its shell listening on it, the port is
     free as far as the kernel knows, and on Linux the next process to ask
@@ -10257,7 +10293,7 @@ def _(report):
     assert granted, f"the lease on {port} outlived the process that took it"
 
 
-@check("reflect: a signal that broke is not checked, and does not read as checked")
+@logic("reflect: a signal that broke is not checked, and does not read as checked")
 def _(report):
     """`skip` and not `info`, for the reason `skip` exists at all.
 
@@ -10284,7 +10320,7 @@ def _(report):
     assert "RuntimeError" in got[0].why, got[0].why
 
 
-@check("reflect: writing local.yml is the project's config, not somebody else's")
+@logic("reflect: writing local.yml is the project's config, not somebody else's")
 def _(report):
     """`config_bypassed` is about analysis that did not use the project's
     config. `local.yml` IS the project's config — the half that is merged on
@@ -10324,7 +10360,7 @@ def _(report):
     assert all(r["config"].endswith("mine.yml") for r in got.rows), got.rows
 
 
-@check("reflect: a config rewrite that leaves the numbers alone is not a threshold edit")
+@logic("reflect: a config rewrite that leaves the numbers alone is not a threshold edit")
 def _(report):
     """The test was "the written text mentions a min_* key", and a `Write`
     carries the whole file. An agent that rewrote echolot.yml to add a domain
@@ -10391,7 +10427,7 @@ def _reflect_session(pdir: Path, sid: str, cwd: Path, at: float, commands: list[
     os.utime(path, (at + 3600, at + 3600))
 
 
-@check("reflect: --hunt N reads the session that worked inside investigation N, not the newest "
+@logic("reflect: --hunt N reads the session that worked inside investigation N, not the newest "
        "one, and the investigation's answer page names the command")
 def _(report):
     """After an investigation the page started, the newest session that used
@@ -10458,7 +10494,7 @@ def _(report):
     assert "<code>echolot reflect --hunt 3</code>" in page, "the answer page does not name reflect --hunt 3"
 
 
-@check("reflect: the advice names what the session did, not the signal's stock sentence")
+@logic("reflect: the advice names what the session did, not the signal's stock sentence")
 def _(report):
     """`help_lookups`, `report_sliced_by_hand`, `doctor_first`: the same
     sentence in every session, "if this repeats, put doctor into analyze
@@ -10495,7 +10531,7 @@ def _(report):
         and "never ran `echolot`" in (doctor.hint or ""), doctor and doctor.hint
 
 
-@check("reflect: each command of a batch is matched to its own line of the run log")
+@logic("reflect: each command of a batch is matched to its own line of the run log")
 def _(report):
     """A batch tool runs its commands one after another, and reflect hands
     each over as a call with the batch's start. The `analyze` after a
@@ -10521,7 +10557,7 @@ def _(report):
     assert got["collect"].recorded is not None and got["collect"].shared == 2, got["collect"]
 
 
-@check("CLI: what the user typed wrong is a sentence and an exit code, never a traceback")
+@logic("CLI: what the user typed wrong is a sentence and an exit code, never a traceback")
 def _(report):
     """Three ways the tool used to end in a Python traceback.
 
@@ -10587,7 +10623,7 @@ def _(report):
         assert path.read_bytes() == was, "a file that could not be read was written"
 
 
-@check("mark: --remove deletes its own lines and nothing that carries code")
+@logic("mark: --remove deletes its own lines and nothing that carries code")
 def _(report):
     """The other half of the same promise.
 
@@ -10604,7 +10640,7 @@ def _(report):
     assert not mk.is_applied_line(f'    // TODO {mk.TAG} clean this up')
 
 
-@check("mark: a marker added by hand in C or C++ is left in the code, by its place, "
+@logic("mark: a marker added by hand in C or C++ is left in the code, by its place, "
        "until it is taken out")
 def _(report):
     """`hunt`, its cleanup check and `--remove` all read the markers off one walk.
@@ -10650,7 +10686,7 @@ def _(report):
     assert after == text, after
 
 
-@check("domains: no instrumentation is a report, not an empty output")
+@logic("domains: no instrumentation is a report, not an empty output")
 def _(report):
     from . import domains as dm
     with tempfile.TemporaryDirectory() as tmp:
@@ -10767,7 +10803,7 @@ def _(report):
     assert all(f'"location": "{loc}"' in js for loc in order), "report.json keeps every row"
 
 
-@check("merging repeats: rows a detector kept apart stay apart")
+@logic("merging repeats: rows a detector kept apart stay apart")
 def _(report):
     """Two rows, one location, one run — and the merge used to eat one.
 
@@ -10834,7 +10870,7 @@ def _(report):
         )
 
 
-@check("merging repeats: rows that climb from the first run to the last are said to drift")
+@logic("merging repeats: rows that climb from the first run to the last are said to drift")
 def _(report):
     """A set is read as one state of the device measured again, and nothing
     checked that it was (#508). Eight rows that grow 4% a run, with a
@@ -10976,7 +11012,7 @@ def _(report):
     assert aggregate([report]) is report, "a needless wrapper on a single run"
 
 
-@check("the source walk stops at a worktree, and goes on into a submodule")
+@logic("the source walk stops at a worktree, and goes on into a submodule")
 def _(report):
     """A checkout parked inside the project is not more of the project.
 
@@ -11030,7 +11066,10 @@ def _(report):
 
 # --- the .claude/ layer ----------------------------------------------------
 
-@check(".claude/ layer: every part of the template is present")
+@check(".claude/ layer: every part of the template is present",
+       environment="the files the package installed here carries: the layer `init` installs "
+                   "and every page `guide` prints, which an install that left out its "
+                   "package-data lacks")
 def _(report):
     import json as _json
     from .layer import CLAUDE_DIR, guide_topics
@@ -11053,7 +11092,7 @@ def _(report):
     _json.loads((CLAUDE_DIR / "settings.json").read_text(encoding="utf-8"))
 
 
-@check(".claude/ layer: doctor tells stale from customised from current, "
+@logic(".claude/ layer: doctor tells stale from customised from current, "
        "and init leaves a newer one alone")
 def _(report):
     import argparse
@@ -11148,7 +11187,7 @@ def _(report):
         assert by["skills/echolot/SKILL.md"] == "differs", by
 
 
-@check("init: the traces and the machine-local config go into .gitignore")
+@logic("init: the traces and the machine-local config go into .gitignore")
 def _(report):
     """Both have been documented as gitignored since the first commit.
 
@@ -11204,7 +11243,7 @@ def _(report):
             "a worktree has a history to keep traces out of"
 
 
-@check(".claude/ layer: settings.json is merged into, never written over")
+@logic(".claude/ layer: settings.json is merged into, never written over")
 def _(report):
     """The file is the project's, and `--force` was taking it.
 
@@ -11334,7 +11373,7 @@ def _denied(answer):
         else None
 
 
-@check("hook: perf-hunter's edit outside instrumentation.allowed, or under build/, is "
+@logic("hook: perf-hunter's edit outside instrumentation.allowed, or under build/, is "
        "refused with the allowed folders named; inside them, and for anyone else, it goes through")
 def _(report):
     """`reflect` warned about edits outside `allowed` after the session, when
@@ -11369,7 +11408,7 @@ def _(report):
                 f"an edit by {who or 'the main conversation'} was held to the hunt's rules"
 
 
-@check("hook: report.json read with cat, jq or python, or a trace opened, is refused "
+@logic("hook: report.json read with cat, jq or python, or a trace opened, is refused "
        "with the echolot command that answers the same; echolot's own calls go through")
 def _(report):
     """perf-hunter.md says never to cat report.json or cut it up with jq or
@@ -11413,7 +11452,7 @@ def _(report):
             "another agent's read of the report was refused"
 
 
-@check("hook: the hunter's stop is sent back once over a verdict the check refuses or "
+@logic("hook: the hunter's stop is sent back once over a verdict the check refuses or "
        "markers left in the sources; the second stop goes through")
 def _(report):
     """A SubagentStop hook can keep a subagent working with a reason it reads
@@ -11474,7 +11513,7 @@ def _(report):
         assert rules == ["verdict", "verdict", "cleanup_balance"], rules
 
 
-@check("hook: a subagent that runs `echolot guide loop` is held to the loop's rules until "
+@logic("hook: a subagent that runs `echolot guide loop` is held to the loop's rules until "
        "its stop goes through, by its session and its id")
 def _(report):
     """The plugin carries no agents (Codex drops them), so its hunt hands the
@@ -11512,7 +11551,7 @@ def _(report):
         assert _hook_answer(plain) is None, "a state the hook cannot read held the subagent"
 
 
-@check("hook: the wired line leaves before Python for the main conversation, a project with "
+@logic("hook: the wired line leaves before Python for the main conversation, a project with "
        "no echolot.yml and a subagent no hunt holds, and hands a hunter's call to echolot")
 def _(report):
     """The hook runs on every Edit, Write and Bash call of every session in
@@ -11575,7 +11614,7 @@ def _(report):
         assert reaches(root, nobody), "with a subagent on the loop, its calls never reached echolot"
 
 
-@check("hook: input it cannot read, a project with no config and an unknown event let the "
+@logic("hook: input it cannot read, a project with no config and an unknown event let the "
        "step through, and the command never exits 2")
 def _(report):
     """The hook runs on every Edit, Write and Bash call of every session in the
@@ -11619,7 +11658,7 @@ def _(report):
     assert all(h.get("onFailure") == "continue" for g in wired["PreToolUse"] for h in g["hooks"])
 
 
-@check(".claude/ layer: init wires echolot hook into settings.json beside the permission, "
+@logic(".claude/ layer: init wires echolot hook into settings.json beside the permission, "
        "a layer from before reads stale, and uninit takes the hooks out")
 def _(report):
     """Claude Code ignores `hooks` in the frontmatter of an agent a plugin
@@ -11659,7 +11698,7 @@ def _(report):
             uninit_mod.unfold(template, theirs)
 
 
-@check("reflect: a step the hook refused is marked so, a signal whose every row was refused "
+@logic("reflect: a step the hook refused is marked so, a signal whose every row was refused "
        "is no warning, and hook_refused lists every refusal")
 def _(report):
     """The transcript still holds a call the hook refused — the agent tried
@@ -11728,7 +11767,7 @@ def _(report):
         assert sig_mod.hook_refused(s, facts_mod.gather(s, None, [], root), None) is None
 
 
-@check("status: the next step follows the project's state, first visit to return")
+@logic("status: the next step follows the project's state, first visit to return")
 def _(report):
     import argparse
     import contextlib
@@ -11825,7 +11864,7 @@ def _(report):
         f"{sorted(NEXT_KINDS)}")
 
 
-@check("init: `--all` is the flag, and `--force` still means the same")
+@logic("init: `--all` is the flag, and `--force` still means the same")
 def _(report):
     """A flag named for what it does, not for insistence.
 
@@ -11856,7 +11895,7 @@ def _(report):
     assert "--all" in line and "--force" not in line, line
 
 
-@check("guide: printed knowledge covers every `next` the tool can produce")
+@logic("guide: printed knowledge covers every `next` the tool can produce")
 def _(report):
     """The guide is what an agent outside Claude Code has to work from.
 
@@ -11882,7 +11921,7 @@ def _(report):
     assert "Never open the trace yourself" in overview
 
 
-@check("guide: a client pointer sends the agent to the guide, not to a copy")
+@logic("guide: a client pointer sends the agent to the guide, not to a copy")
 def _(report):
     """Stubs must stay stubs.
 
@@ -11916,7 +11955,7 @@ def _(report):
             "a project's own AGENTS.md was edited"
 
 
-@check("guide: `guide report` is a page of 8 KB at most, and every part it "
+@logic("guide: `guide report` is a page of 8 KB at most, and every part it "
        "leaves out is a topic it names")
 def _(report):
     """The report reference was one file, 77 KB, and `guide report` printed
@@ -11940,7 +11979,7 @@ def _(report):
         assert guide_text(topics[t]).startswith("# "), f"`guide {t}` prints no title"
 
 
-@check("explain: a detector says how to read its rows, from the report "
+@logic("explain: a detector says how to read its rows, from the report "
        "reference's page on the detectors")
 def _(report):
     """What the header has no room for — `frame_jank`'s Buffer Stuffing is
@@ -12010,7 +12049,7 @@ _STUBS_040 = {
 }
 
 
-@check("init: run again, the pointer is updated and the project's own text is not")
+@logic("init: run again, the pointer is updated and the project's own text is not")
 @_writes_cursor
 def _(report):
     """The file these stubs go in belongs to the project, not to echolot.
@@ -12088,7 +12127,7 @@ def _(report):
                 f"{host.path} from 0.4.0 was not migrated to the marked form")
 
 
-@check("init: the picker can never hang an agent or the self-check")
+@logic("init: the picker can never hang an agent or the self-check")
 def _(report):
     """The one way this feature could be worse than not having it.
 
@@ -12164,7 +12203,7 @@ def _(report):
                 os.environ[name] = value
 
 
-@check("init: declining Claude Code is remembered, not asked again forever")
+@logic("init: declining Claude Code is remembered, not asked again forever")
 @_writes_cursor
 def _(report):
     """Opting out must not become a loop.
@@ -12235,7 +12274,7 @@ def _uninit(project: Path, **flags) -> tuple[int, str]:
     return code, out.getvalue()
 
 
-@check("uninit: init then uninit leaves a project as it was, and keeps a file "
+@logic("uninit: init then uninit leaves a project as it was, and keeps a file "
        "edited there until --all")
 def _(report):
     """`init` writes into a project in a dozen places, and `uninit` is the
@@ -12298,7 +12337,7 @@ def _(report):
             f"changed {sorted(k for k in before if k in after and before[k] != after[k])}")
 
 
-@check("uninit: the record of the work and the config stay unless --data, and a "
+@logic("uninit: the record of the work and the config stay unless --data, and a "
        "section between the project's lines leaves them as they were")
 def _(report):
     """What `uninit` keeps unless asked, and how it takes a section out (#562).
@@ -12345,7 +12384,7 @@ def _(report):
         assert left == [".git", "AGENTS.md"], left
 
 
-@check("CLI: every verb is grouped by audience and shown in --help")
+@logic("CLI: every verb is grouped by audience and shown in --help")
 def _(report):
     """The header of `--help` is generated, so nothing can quietly fall out.
 
@@ -12419,7 +12458,7 @@ def imported_before_any_command(argv: list[str]) -> set[str]:
     return set(json.loads(run.stdout))
 
 
-@check("CLI: a command is parsed before anything only some commands need is imported")
+@logic("CLI: a command is parsed before anything only some commands need is imported")
 def _(report):
     """`echolot --version` used to start as slowly as `echolot analyze` (#561).
 
@@ -12445,7 +12484,7 @@ def _(report):
             f"command does")
 
 
-@check("CLI: status reports and does not mutate")
+@logic("CLI: status reports and does not mutate")
 def _(report):
     """`status` grew four hidden flags that opened and closed investigations.
 
@@ -12469,7 +12508,7 @@ def _(report):
     raise AssertionError("no subcommands are registered")
 
 
-@check(".claude/ layer: the skill knows every `next` the tool can produce")
+@logic(".claude/ layer: the skill knows every `next` the tool can produce")
 def _(report):
     """A word `status --next` prints that SKILL.md does not list is a dead end.
 
@@ -12484,7 +12523,7 @@ def _(report):
     assert not missing, f"SKILL.md has no branch for: {missing}"
 
 
-@check(".claude/ layer: the skill says the loop does not run in the main context")
+@logic(".claude/ layer: the skill says the loop does not run in the main context")
 def _(report):
     """The rule has to survive a reader who never takes the next hop.
 
@@ -12524,7 +12563,7 @@ def _(report):
         "about, one file over")
 
 
-@check(".claude/ layer: the hunt says to wait for the agent it hands the work to")
+@logic(".claude/ layer: the hunt says to wait for the agent it hands the work to")
 def _(report):
     """A backgrounded hunt is a hunt whose answer nobody reads.
 
@@ -12557,7 +12596,7 @@ def _(report):
         "to wait for it")
 
 
-@check(".claude/ layer: the door sends a measurement, an ANR and traces on disk "
+@logic(".claude/ layer: the door sends a measurement, an ANR and traces on disk "
        "outside any investigation, and asks before a hunt closes the open one")
 def _(report):
     """`/echolot` sent every request in words to a new hunt: "record a
@@ -12605,7 +12644,7 @@ def _(report):
         "came to")
 
 
-@check(".claude/ layer: the hunter names work, and hands back what it measured")
+@logic(".claude/ layer: the hunter names work, and hands back what it measured")
 def _(report):
     """Two rules the subagent had no way to know, and one hunt lost to each.
 
@@ -12673,7 +12712,7 @@ def _(report):
             assert re.search(_CONCLUSION_FIELDS[field], phrase), (field, phrase)
 
 
-@check(".claude/ layer: a delay read in the code is a hypothesis until the trace and "
+@logic(".claude/ layer: a delay read in the code is a hypothesis until the trace and "
        "compare measure it (#1030)")
 def _(report):
     """An agent read a splash's `runLater(init, 100)` and wrote down 100 ms of
@@ -12728,7 +12767,7 @@ def _(report):
     assert "(gap)" in rule, "the rule does not say what to write without a path"
 
 
-@check(".claude/ layer: the hunter leaves a value a person confirmed to them")
+@logic(".claude/ layer: the hunter leaves a value a person confirmed to them")
 def _(report):
     """A value under `_source: confirmed_by_user` is the person's.
 
@@ -12751,7 +12790,7 @@ def _(report):
         "instead of changing it")
 
 
-@check("hunt verdict: a regression names the reference it was set against, and "
+@logic("hunt verdict: a regression names the reference it was set against, and "
        "without one its causes read as where the build spends its time")
 def _(report):
     """Five blind hunts with no build from before the change all named the
@@ -12803,7 +12842,7 @@ def _(report):
     assert v.reads_as(hotspots, old) is None and "against:" not in "\n".join(v.lines(hotspots, old))
 
 
-@check(".claude/ layer: a hunt with no reference says what counts as slow, skips "
+@logic(".claude/ layer: a hunt with no reference says what counts as slow, skips "
        "compare between rounds, and names hotspots, not a regression")
 def _(report):
     """A complaint about how it is now — "the list stutters" — has no earlier
@@ -12843,7 +12882,7 @@ def _(report):
                 f"{name}'s brief does not carry the reference"
 
 
-@check(".claude/ layer: a question no scenario measures gets a scenario of its own, "
+@logic(".claude/ layer: a question no scenario measures gets a scenario of its own, "
        "and --scenario's refusal says the two shapes one takes")
 def _(report):
     """A question about a list stuttering went into the one scenario there
@@ -12878,7 +12917,7 @@ def _(report):
         raise AssertionError("a scenario the config lacks was taken")
 
 
-@check(".claude/ layer: the skill and the agent have frontmatter")
+@logic(".claude/ layer: the skill and the agent have frontmatter")
 def _(report):
     from .layer import CLAUDE_DIR
     for rel in ("skills/echolot/SKILL.md", "agents/perf-hunter.md"):
@@ -12889,7 +12928,9 @@ def _(report):
             f"{rel}: no description — it will never trigger"
 
 
-@check(".claude/ layer: reference links are not broken")
+@check(".claude/ layer: reference links are not broken",
+       environment="the references the skill installed here points at, which an install "
+                   "that left out its package-data lacks")
 def _(report):
     import re as _re
     from .layer import CLAUDE_DIR
@@ -12908,7 +12949,7 @@ def _(report):
     )
 
 
-@check("docs: every document under docs/ is reachable, and no link dangles")
+@logic("docs: every document under docs/ is reachable, and no link dangles")
 def _(report):
     """Reachable from the README or from the index the README points at.
 
@@ -12974,7 +13015,7 @@ def _(report):
 # --- the report as a page --------------------------------------------------
 
 
-@check("report page: where to start is never more checks than Dig deeper takes without "
+@logic("report page: where to start is never more checks than Dig deeper takes without "
        "saying to tick fewer")
 def _(report):
     """The page said "Tick the 4 that need attention and press Dig deeper",
@@ -13012,7 +13053,7 @@ def _(report):
 # --- echolot ui ------------------------------------------------------------
 
 
-@check("ui: a reload of what a press drew sends the browser where that press is made, "
+@logic("ui: a reload of what a press drew sends the browser where that press is made, "
        "and starts nothing")
 def _(report):
     """A page a press drew stays in the address bar under the press's
@@ -13042,7 +13083,7 @@ def _(report):
         assert not any(root.iterdir()), sorted(p.name for p in root.iterdir())
 
 
-@check("ui: the phone that keeps a recording from starting is said whole, what to do "
+@logic("ui: the phone that keeps a recording from starting is said whole, what to do "
        "included, on every page that says it, and no red line is named")
 def _(report):
     """The reason a recording cannot start is said beside a button that
@@ -13072,7 +13113,7 @@ def _(report):
     assert check_mod._stops_recording([computer, {**phone, "tone": ready.GREEN}, app]) is None
 
 
-@check("ui: the time limit is set in an echolot.yml the page did not write: a press changes "
+@logic("ui: the time limit is set in an echolot.yml the page did not write: a press changes "
        "the number on its line, or adds the line, and every other byte stays")
 def _(report):
     """The field under the time limit was offered only for a config that
@@ -13142,7 +13183,7 @@ def _(report):
     assert "Nothing was recorded in this investigation" not in page
 
 
-@check("ui: the agent's panel says the page closed its investigation when the page did, "
+@logic("ui: the agent's panel says the page closed its investigation when the page did, "
        "and that the agent did only when it did, while it ran")
 def _(report):
     """An agent that wrote down no answer, or failed, leaves its
@@ -13195,7 +13236,7 @@ def _(report):
         assert text.startswith("It left the investigation open, and it was closed after that"), text
 
 
-@check("ui: Check again from an investigation's page names the round it compared with, "
+@logic("ui: Check again from an investigation's page names the round it compared with, "
        "not the report before it")
 def _(report):
     """The answer's Check again gives `compare` the investigation's first
@@ -13242,7 +13283,7 @@ def _dig_project(root: Path, allowed: str | None) -> dict:
             "config": {"path": str(path), "scenario": None}}
 
 
-@check("ui: with no folder in instrumentation.allowed, Dig deeper offers no agent and says "
+@logic("ui: with no folder in instrumentation.allowed, Dig deeper offers no agent and says "
        "so once, with where to name one and how")
 def _(report):
     """`instrumentation.allowed` naming no folder was read at the press and
@@ -13274,7 +13315,7 @@ def _(report):
             assert [why for _, why in dig.offer(root, [claude, codex_], st, [])] == [None, None]
 
 
-@check("ui: where one agent can start, Dig deeper says why each other one on this computer "
+@logic("ui: where one agent can start, Dig deeper says why each other one on this computer "
        "cannot")
 def _(report):
     """The page read why it could not start Codex, and said it only when it
@@ -13396,7 +13437,7 @@ def _(report):
         assert handed.startswith(copied + "\n\n") and "- The investigation is open: #3" in handed, handed
 
 
-@check("ui: Dig deeper starts no agent whose shell runs another echolot than the page's own, says "
+@logic("ui: Dig deeper starts no agent whose shell runs another echolot than the page's own, says "
        "which and what to do, and puts the page's own first in the agent's PATH")
 def _(report):
     """Dig deeper starts the person's own Claude Code or Codex, which runs
@@ -13481,7 +13522,7 @@ def _(report):
         dig._shell, dig.own_bin = saved_shell, saved_bin
 
 
-@check("ui: what scan read of the repository is kept between pages, and read again when a file it "
+@logic("ui: what scan read of the repository is kept between pages, and read again when a file it "
        "reads changes or a source comes or goes, not when a source is edited")
 def _(report):
     """The start page ran `scan` at every view and once more for every
@@ -13531,7 +13572,7 @@ def _(report):
         assert len(read) == 4, "a manifest changed and the reading was kept"
 
 
-@check("ui: Refresh forgets what scan read of the repository and sends the browser to the start page")
+@logic("ui: Refresh forgets what scan read of the repository and sends the browser to the start page")
 def _(report):
     """Refresh says it reads everything anew. With the repository's reading
     kept between pages (#931) it has to forget that reading too, or a change
@@ -13555,7 +13596,7 @@ def _(report):
         assert not any(root.iterdir()), sorted(p.name for p in root.iterdir())
 
 
-@check("ui: a folder named on the start page is listed by the names of its recordings, and nothing in it "
+@logic("ui: a folder named on the start page is listed by the names of its recordings, and nothing in it "
        "is opened")
 def _(report):
     """Recordings made elsewhere had no way in from the page (#479). A look
@@ -13599,7 +13640,7 @@ def _(report):
                 raise AssertionError(f"{text[:20]!r} was taken for a path")
 
 
-@check("ui: recordings read from a folder become a report of their own, by `analyze` alone, and the "
+@logic("ui: recordings read from a folder become a report of their own, by `analyze` alone, and the "
        "scenario's report is not touched")
 def _(report):
     """Someone else's recordings read as the report of this project's
@@ -13801,10 +13842,20 @@ def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
 
 
 def run(tp_binary: str | None = None) -> list[tuple[str, str | None]]:
-    """[(check name, None if it passed else the mismatch text)]."""
+    """[(check name, None if it passed else the mismatch text)]: `doctor`'s
+    checks, which `init` and the start of every hunt run too."""
+    return _run(tp_binary, CHECKS)
+
+
+def run_full(tp_binary: str | None = None) -> list[tuple[str, str | None]]:
+    """`doctor --full`: `doctor`'s checks, then those of the CLI's own logic."""
+    return _run(tp_binary, CHECKS + LOGIC)
+
+
+def _run(tp_binary: str | None, checks) -> list[tuple[str, str | None]]:
     global _binary
     _binary, before = tp_binary, _binary
     try:
-        return run_checks(build_report(tp_binary), CHECKS)
+        return run_checks(build_report(tp_binary), checks)
     finally:
         _binary = before

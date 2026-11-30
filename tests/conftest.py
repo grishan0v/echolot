@@ -150,6 +150,24 @@ def no_phone_here(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def no_self_check(request, monkeypatch):
+    """`doctor` runs the self-check, and `init` ends in it: a minute of
+    trace_processor sessions, which a test of what `init` installs or of what
+    a line of `doctor -q` says paid for in full, several times over a run.
+    A test gets a stand-in that passes, and hands in its own where the answer
+    matters. The real one runs in the tests marked `self_check`, the whole of
+    it once, in tests/test_selftest.py; every check also runs there on its
+    own (#491)."""
+    if request.node.get_closest_marker("self_check"):
+        return
+
+    def passes(tp_binary=None):
+        return [("a stand-in for the self-check", None)]
+    monkeypatch.setattr(selftest, "run", passes)
+    monkeypatch.setattr(selftest, "run_full", passes)
+
+
+@pytest.fixture(autouse=True)
 def keep_cwd():
     """Several cases chdir into a temp project, and one of them may fail there.
 

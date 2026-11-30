@@ -372,9 +372,9 @@ kept current beside a chosen plugin says so on its line.
 
 The question is asked only when the CLI parser turned it on **and** there is a
 terminal at both ends, and never under `CI`. `init` is run by agents, and by
-`doctor`'s own self-check many times over into temporary directories: a prompt
-appearing there is a hang rather than a question, so both gates are pinned by
-checks.
+the self-check's checks of `init` many times over into temporary directories,
+under `doctor --full` and the test suite: a prompt appearing there is a hang
+rather than a question, so both gates are pinned by checks.
 
 The answer is kept in `.echolot/hosts.json`, because declining Claude Code has
 to be a state rather than a moment. `.claude/` missing normally means "run
@@ -634,9 +634,10 @@ Cursor's sandbox lets localhost through: with Cursor 3.24 on an SM-A515F,
 `analyze`, `adb devices` and `collect` ran in it and passed. It marks the
 commands it runs, `CURSOR_SANDBOX=seatbelt` on macOS, and refuses any
 `.cursor/` it did not make, a temporary project's included. Two checks of
-`init` in the self-check write one, so there they are skipped and say why,
-and `init` and `doctor` pass with them skipped. A command on Cursor's
-allowlist runs outside its sandbox altogether (#204).
+`init` in the self-check write one. They check echolot's own logic, which
+`init` and `doctor` leave to the test suite; `doctor --full` skips them there,
+says why, and passes with them skipped. A command on Cursor's allowlist runs
+outside its sandbox altogether (#204).
 
 Turning the network on for every command is wider than it needs to be, and
 still leaves the first download of trace_processor nowhere to write: perfetto

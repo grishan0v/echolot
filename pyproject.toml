@@ -142,8 +142,8 @@ select = ["E4", "E7", "E9", "F", "W", "B"]
 [tool.vulture]
 paths = ["echolot", "vulture_whitelist.py"]
 min_confidence = 80
-# selftest.py's checks are all named `_`, and this decorator registers them.
-ignore_decorators = ["@check"]
+# selftest.py's checks are all named `_`, and these decorators register them.
+ignore_decorators = ["@check", "@logic"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -160,8 +160,11 @@ filterwarnings = ["error::DeprecationWarning:echolot.*"]
 # docs/assets/render.py` or an edit of the page puts it right. The canary's
 # leg on Perfetto's main runs these apart from the rest: what they say there
 # is what the next release changes, not a breakage (perfetto-canary.yml).
+# `self_check`: a test that runs the real self-check, where every other test
+# gets a stand-in that passes (`no_self_check` in tests/conftest.py, #491).
 markers = [
     "pinned_output: holds committed text to what the pinned perfetto prints, byte for byte",
+    "self_check: runs the real self-check, which every other test gets a stand-in for",
 ]
 
 [tool.coverage.run]
