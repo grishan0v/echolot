@@ -153,7 +153,7 @@ hr { border: 0; border-top: 1px solid var(--hair); margin: 0; }
 .well { background: var(--well); border-radius: var(--r-well); padding: 16px 18px; display: grid; gap: 12px; }
 .tip { background: var(--lime); color: var(--lime-ink); border-radius: var(--r-well); padding: 14px 16px; font-size: var(--t-sm); line-height: 1.5; }
 .tip b { font-weight: 700; }
-.big { font-size: 40px; line-height: 1; font-weight: 600; font-stretch: 112.5%; letter-spacing: -.03em; }
+.n-big { font-size: 40px; line-height: 1; font-weight: 600; font-stretch: 112.5%; letter-spacing: -.03em; }
 .num-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
 .num-row .of { color: var(--ink-2); font-size: var(--t-sm); overflow-wrap: anywhere; }
 .num-row .of code { background: none; padding: 0; color: var(--ink); font-size: 13px; }
@@ -161,7 +161,7 @@ hr { border: 0; border-top: 1px solid var(--hair); margin: 0; }
   color: var(--accent-ink); font-size: 13px; font-weight: 600; text-decoration: none; }
 .pillink:hover { background: var(--accent-soft); }
 .pillink .i { width: 16px; height: 16px; }
-@media (max-width: 699px) { .tile { padding: 18px; gap: 14px; } .big { font-size: 36px; } }
+@media (max-width: 699px) { .tile { padding: 18px; gap: 14px; } .n-big { font-size: 36px; } }
 
 /* a level: its tint for a whole tile; an icon with its own shape and a word on that tint */
 .lv-red { --tint: var(--red); --tint-ink: var(--red-ink); --tint-soft: var(--red-soft); }

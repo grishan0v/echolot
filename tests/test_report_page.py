@@ -554,7 +554,7 @@ def test_the_overview_is_the_counts():
     check("and each says what it is to a screen reader",
           squares[0].attrs["aria-label"] == "The screen waits for background work: Needs attention")
     check("the figure is how many need the reader most",
-          tile.one("span", "big").text == "1" and "Needs attention" in tile.one("div", "num-row").text)
+          tile.one("span", "n-big").text == "1" and "Needs attention" in tile.one("div", "num-row").text)
 
 
 def test_only_a_check_that_found_something_can_be_ticked():
@@ -617,7 +617,7 @@ def test_the_panel_says_the_rows_sentences_again_and_then_measures():
           tile.one("h3").text == det["plain"]["title"] and tile.one("p", "c-said").text == first + "."
           and tile.one("summary").one("span", "st").text == "Needs attention")
     check("its figure is the time its sentence says (the row is 700 ms, of which it waited 0.5 s), beside the row",
-          tile.one("span", "big").text == "0.5 s" and "waited 0.5 s" in first and tile.one("span", "of").text == "worker_pool_#"
+          tile.one("span", "n-big").text == "0.5 s" and "waited 0.5 s" in first and tile.one("span", "of").text == "worker_pool_#"
           and tile.one("span", "runs-c").text == "in all 3 launches")
     panel = panel_of(page, "main_thread_waits")
     check("Details: the rest of what it found, then why it matters",

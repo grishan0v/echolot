@@ -271,7 +271,7 @@ def tile_head(icon_name: str, title_html: str, sub: str = "", *, right_html: str
 
 def figure(value: str, of_html: str = "", chip_html: str = "") -> str:
     """A tile's big figure, what it is of (already markup), and a chip."""
-    return (f'<div class="num-row"><span class="big">{e(value)}</span>'
+    return (f'<div class="num-row"><span class="n-big">{e(value)}</span>'
             + (f'<span class="of">{of_html}</span>' if of_html else "") + chip_html + "</div>")
 
 
@@ -452,7 +452,7 @@ def agent(total: int, start: str, which: str) -> str:
     largest)."""
     return ('<article class="tile agent lv-act needs-js" id="agent" aria-labelledby="agent-h">'
             + tile_head("agent", "Dig deeper", "With an agent of your own", tag="h3", title_id="agent-h")
-            + '<div class="num-row"><span class="big" id="agent-n">0</span><span class="of">ticked</span></div>'
+            + '<div class="num-row"><span class="n-big" id="agent-n">0</span><span class="of">ticked</span></div>'
             '<p class="agent-say">Tick the checks an agent should take into your code. It comes back with the exact places '
             'and what to change.</p><ul class="agent-list" id="agent-list"></ul>'
             '<div class="rowf"><button type="button" class="btn primary" id="agent-go" disabled>Dig deeper</button>'
