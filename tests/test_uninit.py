@@ -7,13 +7,12 @@ which in a repository is one line of `git status` — empty. Around it, what
 the record of the work, the config, a section whose end is not known, a block
 another checkout's private install needs.
 
-Each test gets git as a fresh machine has it, as in test_private_init.py.
+Each test gets git as a fresh machine has it, as every test does (tests/conftest.py).
 """
 
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -27,15 +26,6 @@ from echolot.main import main  # noqa: E402
 
 PERMISSION = "Bash(echolot:*)"
 EVERY_AGENT = "claude,agents,codex,gemini,cursor,copilot"
-
-
-@pytest.fixture(autouse=True)
-def _git_as_a_fresh_machine_has_it(tmp_path: Path, monkeypatch) -> None:
-    xdg = tmp_path / "xdg"
-    xdg.mkdir()
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
 
 
 def _git(where: Path, *args: str) -> str:

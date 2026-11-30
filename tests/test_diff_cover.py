@@ -213,10 +213,7 @@ def _run_step(tmp_path: Path, changed: int, unrun: int):
     with what the runner and the step's `env:` give it. Returns the finished
     process and the job summary, which already holds what the step before
     wrote to it."""
-    xdg = tmp_path / "xdg"
-    xdg.mkdir()
-    env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
-           "XDG_CONFIG_HOME": str(xdg)}
+    env = dict(os.environ)
     repo = _branch(tmp_path, env, changed, unrun)
 
     found = shutil.which("diff-cover", path=os.pathsep.join(

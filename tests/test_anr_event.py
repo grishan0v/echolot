@@ -269,7 +269,8 @@ def _checkout(root: Path) -> str:
     source.write_text("package com.example.app.data\n\nclass Store {\n"
                       "    fun read(): String {\n        return \"x\"\n    }\n}\n",
                       encoding="utf-8")
-    git = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    git = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.com",
+           "-c", "commit.gpgsign=false"]
     subprocess.run(["git", "init", "-q", str(root)], check=True)
     subprocess.run([*git, "add", "."], check=True)
     subprocess.run([*git, "commit", "-q", "-m", "x"], check=True)

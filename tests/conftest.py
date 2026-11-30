@@ -70,6 +70,26 @@ def no_agent_session(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def git_as_a_fresh_machine_has_it(monkeypatch, tmp_path_factory):
+    """Every git a test starts, its own or echolot's, reads no config of the
+    machine running it (#1114). A global `commit.gpgsign = true` had a commit
+    in a temporary repository wait on GPG for a passphrase, and the suite
+    hung there; a global hooks path, template directory or ignore file
+    reaches a test the same way. Git here has no global or system config, an
+    empty XDG_CONFIG_HOME for the ignore file it would look for there, and a
+    fixed identity to commit under, so a test commits as `t` on any machine
+    and as nobody who runs it. A test that wants a config sets its own."""
+    xdg = tmp_path_factory.getbasetemp() / "empty-xdg"
+    xdg.mkdir(exist_ok=True)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
+    for who in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{who}_NAME", "t")
+        monkeypatch.setenv(f"GIT_{who}_EMAIL", "t@example.com")
+
+
+@pytest.fixture(autouse=True)
 def no_cursor_here(monkeypatch, tmp_path_factory):
     """`echolot` and `doctor` look for a copy of the plugin in Cursor's folder
     under the home directory (#399). A test sees an empty home instead,

@@ -6,7 +6,7 @@ person trying echolot on a repository that is not theirs to change runs
 `init --private` and git shows nothing — not the layer, not a pointer, not
 the permission, not a line in `.gitignore`.
 
-Each test gets git as a fresh machine has it. This one has
+Each test gets git as a fresh machine has it (tests/conftest.py). This one has
 `.claude/settings.local.json` in its global ignore file, put there by Claude
 Code, and a test that passed because of that would prove nothing about a
 machine where Claude Code never wrote the file.
@@ -28,15 +28,6 @@ from echolot.main import main  # noqa: E402
 from tests.support import check  # noqa: E402
 
 PERMISSION = "Bash(echolot:*)"
-
-
-@pytest.fixture(autouse=True)
-def _git_as_a_fresh_machine_has_it(tmp_path: Path, monkeypatch) -> None:
-    xdg = tmp_path / "xdg"
-    xdg.mkdir()
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
 
 
 def _git(where: Path, *args: str) -> str:
