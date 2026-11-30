@@ -158,6 +158,60 @@ def test_a_trace_without_the_process_ends_the_run_as_before(app: Path, monkeypat
     check("-j 3 the same", three == one, (three, one))
 
 
+@pytest.mark.parametrize("where", ["session", "process"])
+def test_a_trace_that_cannot_be_read_again_ends_the_check_without_a_word(
+        app: Path, monkeypatch, where: str) -> None:
+    """The check reads the set a second time. A trace that cannot be read
+    there, its session or its process, ends the check: the section stands
+    as it was printed, with nothing said, as one after another did."""
+    traces = _traces(app)
+    third = Path(traces[2]).name
+    lock = threading.Lock()
+    seen: dict[str, int] = {}
+
+    def again(name: str) -> bool:
+        with lock:
+            seen[name] = seen.get(name, 0) + 1
+            return seen[name] > 1 and name == third
+
+    real_init, real_resolve = tp.TraceSession.__init__, analyze._resolve_process
+
+    def init(self, trace_path, *a, **kw):
+        self._which = Path(trace_path).name
+        if where == "session" and again(self._which):
+            raise ConfigError(f"no such trace: {trace_path}")
+        real_init(self, trace_path, *a, **kw)
+
+    def resolve(tp_, glob, *a, **kw):
+        if where == "process" and again(tp_._which):
+            raise ConfigError("no process in the trace")
+        return real_resolve(tp_, glob, *a, **kw)
+
+    monkeypatch.setattr(tp.TraceSession, "__init__", init)
+    monkeypatch.setattr(analyze, "_resolve_process", resolve)
+    one = _calibrate(app, "-j", "1", *traces)
+    seen.clear()
+    three = _calibrate(app, "-j", "3", *traces)
+    check("it ran", one[0] == 0, one[2][-400:])
+    check("the section is printed, without its check",
+          "main_thread_block:" in one[1] and "analyze would report:" not in one[1], one[1])
+    check("and nothing said about it", "no process" not in one[2] and "no such" not in one[2],
+          one[2][-400:])
+    check("-j 3 the same", three == one, (three[1][-400:], one[1][-400:]))
+
+
+def test_a_binary_that_cannot_be_had_reads_one_trace_after_another(
+        app: Path, monkeypatch) -> None:
+    """The pinned binary is settled before the workers ask for it; one that
+    cannot be had is every trace's error alike, said the way one after
+    another always said it."""
+    def refused(binary=None):
+        raise ConfigError("no trace_processor")
+
+    monkeypatch.setattr(tp, "resolve_binary_path", refused)
+    check("one at a time", main_mod._jobs_settled(_traces(app), 3, None) == 1)
+
+
 def test_a_detector_that_fails_in_the_check_is_left_out_of_it(app: Path, monkeypatch) -> None:
     """The check runs the detectors the section moves once more on every
     trace. One that fails there on one trace is left out of the check, and
