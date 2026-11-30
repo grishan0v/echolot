@@ -4,11 +4,13 @@ name: publish
 #
 #     git tag vX.Y.Z && git push origin vX.Y.Z
 #
-# Three jobs, in order: build the sdist and wheel; upload them to PyPI; create
-# the GitHub Release for the tag with the same two files attached, and notes
-# that list the pull requests merged since the previous tag under a link to
-# the version on PyPI. `--generate-notes` groups them by the sections in
-# .github/release.yml.
+# Four jobs. `build` builds the sdist and wheel, and `publish` uploads them to
+# PyPI. `labels` runs alongside the two: it labels each pull request merged
+# since the previous release by the kind of change it is. `release` waits for
+# both halves, then creates the GitHub Release for the tag with the same two
+# files attached, and notes that list those pull requests under a link to the
+# version on PyPI. `--generate-notes` groups them by the sections in
+# .github/release.yml, which go by the labels `labels` has just set.
 #
 # PyPI authentication is Trusted Publishing (OIDC): no token lives in the
 # repository. PyPI must know this workflow — see docs/publishing.md.
@@ -17,12 +19,13 @@ on:
   push:
     tags: ["v*"]
 
-# The floor, so a job holds only what it declares. `publish` and `release`
-# declare their own below — id-token, and contents:write — and a job's block
-# replaces this one rather than adding to it; `build` needs neither and now
-# says so. It runs `python -m build`, which executes setup code out of the
-# checked-out tree, and it was the one workflow of the three without this
-# line — in the workflow that also carries PyPI's trust relationship.
+# The floor, so a job holds only what it declares. `publish`, `labels` and
+# `release` declare their own below — id-token, pull-requests:write, and
+# contents:write — and a job's block replaces this one rather than adding to
+# it; `build` needs none of them and now says so. It runs `python -m build`,
+# which executes setup code out of the checked-out tree, and it was the one
+# workflow of the three without this line — in the workflow that also carries
+# PyPI's trust relationship.
 permissions:
   contents: read
 
@@ -98,11 +101,159 @@ jobs:
 
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
 
+  # Labels each pull request this release ships by the kind of change it is,
+  # so the notes can group it: .github/release.yml maps each label to a
+  # section. The kind is the type the title opens with, as in
+  # `fix(report): …`. The title is what the notes print, and it can be
+  # corrected up to the tag, which a branch name cannot.
+  #
+  # A title whose type is known decides the kind: the label for that kind goes
+  # on, and the label of any other kind comes off, so a title corrected from
+  # `feat:` to `fix:` moves the pull request from Features to Fixes. A title
+  # without a known type leaves the kind labels as they are, so a label put on
+  # by hand stays. `detector` goes on when the pull request changes a file in
+  # echolot/sql/detectors/, and nothing here takes it off.
+  #
+  # Why here and not on the pull request. labels.yml did this on
+  # `pull_request_target`, the trigger that gives a run started by anyone's
+  # pull request a token that can write. From 2 December 2026 GitHub blocks
+  # that trigger in a public repository unless an Actions policy in its
+  # settings allows it, and this repository has none (#1117). `pull_request`
+  # gives a fork's or dependabot's pull request a read-only token, which
+  # cannot label. Here the tag's own run labels every pull request alike,
+  # those merged while labels.yml was blocked included.
+  #
+  # Which pull requests: the ones merged since the newest release whose tag
+  # this one contains, each found through the commit that merged it. A patch
+  # released from a branch is newer than the last release from main, and the
+  # next tag from main does not contain it: GitHub started the notes of
+  # 0.19.0 at 0.18.0, not 0.18.1, and this rule names the start GitHub chose
+  # for every release so far. `release` passes it on as `--notes-start-tag`,
+  # so the notes list exactly the pull requests this job has seen.
+  #
+  # The token holds `pull-requests: write`, to read the files and set the
+  # labels, and `contents: read`, to read the releases and compare the tags;
+  # never `id-token`, which stays with `publish`. Nothing is checked out and
+  # no action runs. Titles and file names come from the API as data, and
+  # reach neither a shell nor an expression. tests/test_release_notes.py
+  # holds the job to all of that and runs its program.
+  #
+  # `publish` does not wait for this job: a failure here holds back the
+  # GitHub Release, never the upload. Re-running the failed jobs runs it
+  # again, and a second pass changes nothing the first one got right.
+  labels:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read         # to read the releases and compare the tags
+      pull-requests: write   # to read the files and set the labels
+    outputs:
+      previous: ${{ steps.label.outputs.previous }}
+    steps:
+      - name: Label the pull requests this release ships
+        id: label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess, urllib.parse
+
+          # The type a title opens with, and the label .github/release.yml
+          # groups it by.
+          KINDS = {
+              "feat": "enhancement",
+              "perf": "enhancement",
+              "fix": "bug",
+              "docs": "documentation",
+              "build": "maintenance",
+              "chore": "maintenance",
+              "ci": "maintenance",
+              "refactor": "maintenance",
+              "style": "maintenance",
+              "test": "maintenance",
+          }
+          DETECTORS = "echolot/sql/detectors/"
+
+
+          def api(*args):
+              """What `gh api` answers, as JSON. Its errors go to the log."""
+              done = subprocess.run(["gh", "api", *args], check=True,
+                                    stdout=subprocess.PIPE, text=True)
+              return json.loads(done.stdout) if done.stdout.strip() else None
+
+
+          def pages(path):
+              """Every page of a paginated read, in a list."""
+              return api("--paginate", "--slurp", path)
+
+
+          def ref(name):
+              return urllib.parse.quote(name, safe="")
+
+
+          repo, tag = os.environ["GH_REPO"], os.environ["GITHUB_REF_NAME"]
+
+          # The newest release whose tag this one contains. A release's
+          # created_at is the date of its tag's commit. A draft is no release
+          # yet, and on a re-run this tag's own release may be there already.
+          releases = [release for page in pages(f"repos/{repo}/releases?per_page=100")
+                      for release in page if not release["draft"]]
+          releases.sort(key=lambda release: release["created_at"], reverse=True)
+          for release in releases:
+              previous = release["tag_name"]
+              if previous == tag:
+                  continue
+              compared = api(f"repos/{repo}/compare/{ref(previous)}...{ref(tag)}?per_page=1")
+              if compared["status"] in ("ahead", "identical"):
+                  break
+          else:
+              raise SystemExit(f"no release before {tag} for the notes to start from")
+
+          pulls = {}
+          for page in pages(f"repos/{repo}/compare/{ref(previous)}...{ref(tag)}?per_page=100"):
+              for commit in page["commits"]:
+                  for pull in api(f"repos/{repo}/commits/{commit['sha']}/pulls"):
+                      if pull["merged_at"]:
+                          pulls[pull["number"]] = pull
+
+          for number, pull in sorted(pulls.items()):
+              have = {label["name"] for label in pull["labels"]}
+              want, drop = set(), set()
+              found = re.match(r"([a-z]+)(\([^)]*\))?!?: ", pull["title"])
+              kind = KINDS.get(found.group(1)) if found else None
+              if kind:
+                  want.add(kind)
+                  drop = (set(KINDS.values()) - {kind}) & have
+              files = [file["filename"] for page in
+                       pages(f"repos/{repo}/pulls/{number}/files?per_page=100")
+                       for file in page]
+              if any(path.startswith(DETECTORS) for path in files):
+                  want.add("detector")
+
+              labels = f"repos/{repo}/issues/{number}/labels"
+              add = sorted(want - have)
+              if add:
+                  api("-X", "POST", labels,
+                      *[arg for name in add for arg in ("-f", f"labels[]={name}")])
+              for name in sorted(drop):
+                  api("-X", "DELETE", f"{labels}/{ref(name)}")
+              # The number and the labels, never the title: a line of it
+              # that opens with `::` would be read as a command.
+              print(f"#{number}: kind: {kind or 'none in the title'}; "
+                    f"added: {', '.join(add) or 'nothing'}; "
+                    f"removed: {', '.join(sorted(drop)) or 'nothing'}")
+
+          print(f"{len(pulls)} pull requests merged since {previous}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"previous={previous}\n")
+          PY
+
   # Runs only after PyPI has the files, so a GitHub Release never exists for a
-  # version that failed to publish. The attached wheel and sdist are the same
-  # artifact PyPI received, byte for byte.
+  # version that failed to publish, and only after `labels`, so the notes go
+  # by the labels it set. The attached wheel and sdist are the same artifact
+  # PyPI received, byte for byte.
   release:
-    needs: publish
+    needs: [publish, labels]
     runs-on: ubuntu-latest
     permissions:
       contents: write   # to create the release and upload its assets
@@ -112,14 +263,21 @@ jobs:
           name: dist
           path: dist/
 
+      # The notes start where `labels` started. With a start tag gh fetches
+      # the notes itself and joins them to `--notes` with one line break,
+      # where GitHub put a blank line, so the PyPI line ends with one. An
+      # empty start leaves the choice to GitHub, which has always made the
+      # same one.
       - name: Create the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          PREVIOUS: ${{ needs.labels.outputs.previous }}
         run: |
           gh release create "$GITHUB_REF_NAME" \
             --verify-tag \
             --title "echolot ${GITHUB_REF_NAME#v}" \
             --generate-notes \
-            --notes "PyPI: https://pypi.org/project/echolot/${GITHUB_REF_NAME#v}/" \
+            --notes-start-tag "$PREVIOUS" \
+            --notes "PyPI: https://pypi.org/project/echolot/${GITHUB_REF_NAME#v}/"$'\n' \
             dist/*

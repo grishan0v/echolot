@@ -1,13 +1,15 @@
 # The sections of a release's notes. publish.yml creates the release with
 # `gh release create --generate-notes`, and GitHub reads this file by itself:
-# each pull request merged since the previous tag goes under the first section
-# whose labels it carries, and one with none of them under Other.
+# each pull request merged since the previous release goes under the first
+# section whose labels it carries, and one with none of them under Other.
 #
-# The labels come from labels.yml, which sets one from the type a pull
-# request's title opens with, and adds `detector` when it changes a detector's
-# SQL. Detectors come first because they are what a reader of a release most
-# wants to know about: a release that touches one can change what the report
-# says about the same trace, fix or feature alike.
+# The labels come from the `labels` job of publish.yml, which runs on the same
+# tag before the release is created. On each of those pull requests it sets
+# one from the type the title opens with, and adds `detector` when the pull
+# request changes a detector's SQL. Detectors come first because they are
+# what a reader of a release most wants to know about: a release that touches
+# one can change what the report says about the same trace, fix or feature
+# alike.
 #
 # Documentation is docs/ and the README. echolot/guide/ and echolot/claude/
 # are what an agent reads, and they ship in the package, so a change there is

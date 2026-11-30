@@ -7,7 +7,7 @@ only when a workflow changes, and only with zizmor installed. The rules it
 enforces that a reader of this repository would want to see written down are
 read out of the files here instead: no checkout leaves the job's token
 behind, the zizmor step stays one that reports to the diff and writes
-nothing, and the one trigger it would flag keeps the reason it is allowed.
+nothing, and no workflow runs on a trigger it would flag.
 """
 
 from __future__ import annotations
@@ -21,7 +21,6 @@ ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
 FILES = sorted([*WORKFLOWS.glob("*.yml"), *WORKFLOWS.glob("*.yaml")])
 LINT = WORKFLOWS / "workflowlint.yml"
-LABELS = WORKFLOWS / "labels.yml"
 ZIZMOR = "zizmorcore/zizmor-action@"
 
 
@@ -97,20 +96,21 @@ def test_every_file_zizmor_reads_starts_a_run():
     assert (ROOT / ".github" / "zizmor.yml").is_file()
 
 
-def test_the_one_pull_request_target_says_why_it_is_allowed():
-    """zizmor flags the trigger itself; labels.yml is safe for the reason its header gives.
+def test_no_workflow_runs_on_a_trigger_that_hands_a_pull_request_a_writing_token():
+    """Two triggers run with a token that can write, on a pull request anyone can open.
 
-    tests/test_release_notes.py holds the job to that reason. Here the ignore
-    has to sit on the trigger, name the one audit it silences and say why.
+    `pull_request_target` is one: labels.yml ran on it, its one use here,
+    with a zizmor ignore beside it. From 2 December 2026 GitHub blocks it in
+    a public repository unless an Actions policy in its settings allows it,
+    and this repository has none, so the labels that group a release's notes
+    are set by publish.yml on the tag push instead (#1117). `workflow_run`
+    is the other one zizmor's `dangerous-triggers` audit flags. Neither is
+    here, and nothing sets a zizmor finding aside.
     """
-    text = LABELS.read_text(encoding="utf-8")
-    line = next(line for line in text.splitlines() if "pull_request_target:" in line
-                and not line.lstrip().startswith("#"))
-    ignored = re.search(r"# zizmor: ignore\[([\w,-]+)\] *(.*)$", line)
-    assert ignored, "the trigger carries no `# zizmor: ignore[...]`"
-    assert ignored.group(1) == "dangerous-triggers"
-    assert "header" in ignored.group(2), "the ignore points at the header that explains it"
-    assert "That is safe only while nothing here checks out" in text
-    others = [path.name for path in FILES if path != LABELS
-              and "zizmor: ignore" in path.read_text(encoding="utf-8")]
-    assert others == [], f"another finding set aside in {others}"
+    for path in FILES:
+        on = _load(path)[True]   # PyYAML reads the key `on` as True.
+        events = {on} if isinstance(on, str) else set(on)
+        assert not events & {"pull_request_target", "workflow_run"}, path.name
+    ignored = [path.name for path in [*FILES, ROOT / "action.yml"]
+               if "zizmor: ignore" in path.read_text(encoding="utf-8")]
+    assert ignored == [], f"a finding set aside in {ignored}"

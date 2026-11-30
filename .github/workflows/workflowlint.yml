@@ -22,10 +22,10 @@ name: workflowlint
 # false`, and from there every later step of the job can read it, as can
 # anything that uploads the workspace; each checkout here says it, and
 # tests/test_workflows.py holds them to it. A `pull_request_target` trigger
-# runs with a token that can write, on a pull request anyone can open;
-# labels.yml has one on purpose and says beside it why. And with the job's
-# read-only token zizmor asks GitHub about every pinned commit: whether it
-# belongs to the action's own repository or only to a fork of it, which
+# runs with a token that can write, on a pull request anyone can open; no
+# workflow here has one, and the same test keeps it that way. And with the
+# job's read-only token zizmor asks GitHub about every pinned commit: whether
+# it belongs to the action's own repository or only to a fork of it, which
 # GitHub serves under the same name — an impostor commit, which a pin by SHA
 # alone does not rule out — and whether an advisory names the version it is.
 # Any finding fails the job. .github/zizmor.yml turns off the one audit this

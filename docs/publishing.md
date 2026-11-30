@@ -110,7 +110,7 @@ git push origin vX.Y.Z
 Watch the run under **Actions**. When it is green the package is at
 <https://pypi.org/project/echolot/>, `pipx install echolot` works, and the
 release is listed at <https://github.com/grishan0v/echolot/releases>. The
-generated notes list the pull requests merged since the previous tag, by
+generated notes list the pull requests merged since the previous release, by
 title, in the sections [below](#how-the-notes-are-grouped) — edit them in the
 GitHub UI if a version deserves a paragraph.
 
@@ -159,12 +159,23 @@ pull request goes under the first section whose label it carries.
 | Maintenance | `maintenance`, `dependencies`, `github_actions` | `build:`, `chore:`, `ci:`, `refactor:`, `style:`, `test:`; dependabot puts the other two on its own pull requests |
 | Other | any other | a title with none of these types |
 
-`.github/workflows/labels.yml` sets the labels when a pull request is opened,
-again when its title changes, and once more when it is merged: the files it
-ended with are the ones that decide `detector`. The type may carry a scope and
-a `!`: `fix(report): …`, `feat!: …`. A title corrected from `feat:` to `fix:`
-moves the pull request from Features to Fixes. A title without one of these
-types gets no label from the workflow, and a label put on by hand stays.
+The `labels` job of `publish.yml` sets the labels when the tag is pushed, on
+every pull request merged since the previous release, and the `release` job
+writes the notes only once it has finished. The title a pull request has by
+then decides its kind, and the files it was merged with decide `detector`.
+The type may carry a scope and a `!`: `fix(report): …`, `feat!: …`. A title
+with one of these types puts that kind's label on and takes another kind's
+off, so a title corrected from `feat:` to `fix:` moves the pull request from
+Features to Fixes. A title without one of these types gets no label from the
+job, and a label put on by hand stays.
+
+The previous release is the newest one whose tag the new tag contains. A
+patch released from a branch is newer than the last release from `main`, and
+the next tag from `main` does not contain it: the notes of 0.19.0 start at
+0.18.0, though 0.18.1 came out later. GitHub made the same choice for every
+release before the job existed. The job now makes it and hands it to the
+notes with `--notes-start-tag`, so the notes list exactly the pull requests
+it labelled.
 
 `detector` goes on and stays on. A fix to a detector lands under Detectors,
 because it changes what the report says about the same trace, and that is
@@ -175,13 +186,21 @@ Documentation is `docs/` and the README. `echolot/guide/` and
 change there is a feature or a fix.
 
 A pull request in the wrong section is fixed on the pull request, before the
-tag: correct the title, or the label. After the tag, edit the release's notes
-in the GitHub UI.
+tag: correct its title, or, for a title without one of these types, put the
+label on by hand. A kind's label put on by hand against the title's type
+comes off at the tag. After the tag, edit the release's notes in the GitHub
+UI.
 
-The workflow runs on `pull_request_target`, so a pull request from a fork or
-from dependabot gets its label too. That trigger's token can write, which is
-why the workflow reads the title and the list of files and never checks out
-the pull request's code; `tests/test_release_notes.py` holds it to that. The
+The labels are set at the release, and no workflow here runs on
+`pull_request_target`. That trigger hands a run started by anyone's pull
+request a token that can write, and from 2 December 2026 GitHub blocks it in
+a public repository unless an Actions policy in the repository's settings
+allows it; `labels.yml` ran on it until #1117. A pull request from a fork or
+from dependabot is labelled like any other, by the tag's own run. The job's
+token can write to pull requests and read the repository, and nothing more:
+it checks out nothing, reads each title from the API as data, and
+`id-token`, PyPI's trust, stays with the `publish` job.
+`tests/test_release_notes.py` holds it to that and runs its program. The
 labels do not decide the version: the bump pull request says why a release is
 a minor or a patch.
 
