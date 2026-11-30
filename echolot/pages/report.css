@@ -51,8 +51,10 @@
 .lim-k span:last-child { transform: translateX(-100%); }
 
 .dots { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
-.dots a { aspect-ratio: 1; border-radius: 8px; background: var(--tint-soft); box-shadow: inset 0 0 0 1.5px var(--tint); }
+.dots a { position: relative; aspect-ratio: 1; border-radius: 8px; background: var(--tint-soft); box-shadow: inset 0 0 0 1.5px var(--tint); }
 .dots a.lv-red, .dots a.lv-yellow, .dots a.lv-green { background: var(--tint); box-shadow: none; }
+/* a square can send a faint ring as it lands */
+.dots a::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 1.5px var(--tint); opacity: 0; pointer-events: none; }
 .runs-c { display: inline-flex; align-items: center; min-height: 26px; padding: 2px 10px; border-radius: 999px; background: var(--well);
   color: var(--ink-2); font-size: 13px; font-weight: 500; white-space: nowrap; }
 .mb { display: grid; gap: 10px; }
@@ -62,6 +64,41 @@
 .mb-t { grid-column: 1 / -1; position: relative; height: 8px; border-radius: 99px; background: var(--tint-soft); }
 .mb-t i { position: absolute; inset: 0 auto 0 0; min-width: 8px; border-radius: 99px; background: var(--tint); }
 .mb-more { font-size: 13px; color: var(--ink-2); }
+
+/* The arrival of the report (`base.css`, "Motion"): the launch's bars rise from nothing, the main thread's time is
+   drawn from the left, the limit's mark comes first and the launch grows past it, the squares land one after
+   another, each with a faint ring, and a check's largest rows grow. Each of these keeps its resting transform or clip
+   all the time, so the start and the end of its animation lay nothing out. The launch time rolls up to its value
+   (`base.js`). */
+.dots a, .dots a::after, .lim-bar b { transform: scale(1); }
+.runs-p i { clip-path: inset(0 round 9px); }
+.mb-t i, .lim-bar i { clip-path: inset(0 round 99px); }
+.seg { clip-path: inset(-6px round 10px); }
+@media (prefers-reduced-motion: no-preference) {
+  .arrive [data-arrive] .runs-p i { animation: m-rise var(--t-draw) var(--e-out) backwards; animation-delay: 180ms; }
+  .arrive [data-arrive] .runs-p span:nth-child(2) i { animation-delay: 220ms; }
+  .arrive [data-arrive] .runs-p span:nth-child(3) i { animation-delay: 260ms; }
+  .arrive [data-arrive] .runs-p span { animation: m-fade var(--t-state) var(--e-out) backwards; animation-delay: 220ms; }
+  .arrive [data-arrive] .seg { animation: m-wipe var(--t-draw) var(--e-out) backwards; animation-delay: 240ms; }
+  .arrive [data-arrive] .seg-k { animation: m-fade var(--t-state) var(--e-out) backwards; animation-delay: 400ms; }
+  .arrive [data-arrive] .lim-bar b { animation: m-mark var(--t-state) var(--e-out) backwards; animation-delay: 160ms; }
+  .arrive [data-arrive] .lim-bar i { animation: m-grow var(--t-draw) var(--e-out) backwards; animation-delay: 220ms; }
+  .arrive [data-arrive] .lim-k { animation: m-fade var(--t-state) var(--e-out) backwards; animation-delay: 420ms; }
+  .arrive [data-arrive] .dots a { animation: m-land 360ms var(--e-out) backwards; animation-delay: calc(200ms + var(--n, 0) * 14ms); }
+  .arrive [data-arrive] .dots a::after { animation: m-echo-sq 380ms var(--e-out) backwards; animation-delay: calc(240ms + var(--n, 0) * 14ms); }
+  /* squares the first screen does not hold land the first time they come into view, once */
+  .arrive [data-arrive] .dots.m-later a, .arrive [data-arrive] .dots.m-later a::after { animation: none; }
+  .mo .dots.m-land a { animation: m-land 360ms var(--e-out) backwards; animation-delay: calc(var(--n, 0) * 14ms); }
+  .mo .dots.m-land a::after { animation: m-echo-sq 380ms var(--e-out) backwards; animation-delay: calc(40ms + var(--n, 0) * 14ms); }
+  .arrive [data-arrive] .mb-t i { animation: m-grow 420ms var(--e-out) backwards;
+    animation-delay: calc(min(var(--i, 0) * 40ms, 200ms) + 110ms + var(--r, 0ms)); }
+  .arrive [data-arrive] .mb-r:nth-child(2) { --r: 40ms; }
+  .arrive [data-arrive] .mb-r:nth-child(3) { --r: 80ms; }
+  /* the launch time waits for its roll; if the script never comes, it shows at 0.9 s all the same */
+  .arrive .v-num:not(.odo) { animation: m-hold 1ms 900ms backwards; }
+  .mo .dots a { transition: transform var(--t-quick) var(--e-out); }
+  .mo .dots a:hover { transform: scale(1.1); }
+}
 
 /* the technical report, at the end */
 .tech-wrap { margin-top: 16px; }

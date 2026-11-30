@@ -524,7 +524,7 @@ def panel(seen: dict[str, Any], link: Link) -> str:
         rev = f'{seen.get("rounds")}:{seen.get("hunt_status")}'
         return (f'<section class="dig stack gap-3" id="dig" data-state="running" data-rev="{e(rev)}"'
                 + (f' data-poll="{e(poll)}"' if poll else "") + ' aria-label="The agent at work">'
-                f'<div class="dig-now"><i class="dig-spin" aria-hidden="true"></i><p><b id="dig-phase">{e(now)}</b></p></div>'
+                f'<div class="dig-now"><i class="beat" aria-hidden="true"></i><p><b id="dig-phase">{e(now)}</b></p></div>'
                 f'<p class="small sub measure" id="dig-ran">{e(ran)}</p>'
                 f'<div class="callout" id="dig-quiet"{"" if quiet else " hidden"}>{kit.icon("yellow")}'
                 f'<p class="small" id="dig-quiet-t">{e(quiet)}</p></div>'

@@ -949,9 +949,10 @@ def test_where_to_start_is_no_more_than_the_dialog_takes():
 
 
 # `picks.js`, run in node over the few elements it reads: the ticks, the
-# tile that leads to the agent and the dialog. It prints what the button that
-# ticks where to start ticked, whether the dialog then says to tick fewer, and
-# whether it does once one more is ticked.
+# tile that leads to the agent and the dialog, with motion reduced (the
+# motion of `base.js` as a double that changes everything at once). It prints
+# what the button that ticks where to start ticked, whether the dialog then
+# says to tick fewer, and whether it does once one more is ticked.
 PICKS_RUN = r"""
 const fs = require('fs'), vm = require('vm');
 const [script, given] = process.argv.slice(2);
@@ -961,7 +962,8 @@ function el(props) {
   return Object.assign({
     dataset: {}, hidden: false, textContent: '', disabled: false, checked: false, open: false, className: '',
     firstElementChild: null, lastElementChild: null,
-    classList: {contains: () => false},
+    classList: {contains: () => false, add() {}, remove() {}, toggle() {}},
+    style: {setProperty() {}, removeProperty() {}},
     addEventListener(type, f) { (on[type] = on[type] || []).push(f); },
     fire(type, ev) { (on[type] || []).forEach(f => f(ev)); },
     click() { this.fire('click', {target: this}); },
@@ -979,8 +981,13 @@ ids['ask-many'] = el({hidden: true});
 const boxes = checks.map(([id, level, weight]) => el({
   dataset: {id, level, weight: String(weight), title: id, req: '- ' + id},
   classList: {contains: c => c === 'pick'}}));
-const document = el({createElement: () => el(), querySelector: () => null, getElementById: () => null});
-const window = {echolot: {$: id => ids[id] || null, all: sel => sel === '.pick' ? boxes.slice() : [], onPick: []}};
+const document = el({createElement: () => el(), createDocumentFragment: () => el(), createTextNode: () => el(), querySelector: () => null,
+                     getElementById: () => null});
+const motion = {on: () => false, near: () => false, flightTime: () => 600, T: {state: 240}, E: {out: 'ease'},
+  glide: (box, update) => update(), count: (to, n) => { to.textContent = String(n); }, wake() {}, fly: () => false,
+  show(it) { it.hidden = false; }, hide(it) { it.hidden = true; }, openDialog(d) { d.showModal(); }, anim() {},
+  closeDialog(d) { d.close(); d.fire('close', {}); }};
+const window = {echolot: {$: id => ids[id] || null, all: sel => sel === '.pick' ? boxes.slice() : [], onPick: [], motion}};
 vm.runInNewContext(fs.readFileSync(script, 'utf8'), {window, document});
 const ticked = () => boxes.filter(b => b.checked).map(b => b.dataset.id).sort();
 ids['agent-start'].click();
@@ -1138,14 +1145,14 @@ def test_the_markdown_of_a_report_as_html():
 def test_what_a_reader_gets_with_script_switched_off():
     page = page_of(known())
     check("the page says so itself until a script runs",
-          page.one("html").attrs["class"] == "no-js" and page.all("script")[0].text == 'document.documentElement.className = "js";')
+          page.one("html").attrs["class"] == "no-js" and "r.className = 'js';" in page.all("script")[0].text)
     note = page.one("noscript")
     check("and tells the reader what works without it", "Script is switched off" in note.text
           and "the full technical report" in note.text and "Details" in note.text)
     for did in rows_of(page):
         check(f"{did}: in the markup with its sentences, not in a template",
               not rows_of(page)[did].inside("template") and title_of(page, did) and said_of(page, did))
-    for what in page.all("label", "tick") + page.all(id="agent") + page.all(id="pill"):
+    for what in page.all("label", "tick") + page.all(id="agent") + page.all(id="pill") + page.all(id="theme"):
         check("what only script can work is not shown without it", "needs-js" in what.attrs["class"].split(), what.attrs)
     check("a check's measurements open in a fold that needs no script",
           all(r.one("details") if r.tag == "article" else r.tag == "details" for r in rows_of(page).values()))

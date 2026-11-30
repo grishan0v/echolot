@@ -1,6 +1,7 @@
-// What every page shares: two helpers, and one tooltip for every mark that
-// carries exact figures. The other scripts of a page hang their own pieces on
-// `window.echolot`.
+// What every page shares: two helpers, one tooltip for every mark that
+// carries exact figures, the switch between the themes, and the page's motion
+// (`echolot.motion`, below). The other scripts of a page hang their own pieces
+// on `window.echolot`.
 (function () {
   var E = window.echolot = { onPick: [] };
   E.$ = function (id) { return document.getElementById(id); };
@@ -46,4 +47,533 @@
     var over = here.getBoundingClientRect().right - path.getBoundingClientRect().right + 32;
     if (over > 0) path.scrollLeft += over;
   }
+})();
+
+// The page's motion: the echo. `base.css` ("Motion") says what each moment is
+// for; this plays the parts a style cannot. It uses Web Animations and View
+// Transitions where the browser has them, moves only transform, opacity and
+// clip-path, lays a change out once and lets it glide, and does nothing where
+// the reader asked for less motion but short fades. No clock and no chance:
+// the same page plays the same way every time.
+(function () {
+  'use strict';
+  var E = window.echolot, root = document.documentElement;
+  var rmq = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+  var M = E.motion = {};
+
+  // the durations of `base.css`, in milliseconds, and its curves
+  var T = M.T = { press: 100, quick: 160, state: 240, move: 400, draw: 500, arrive: 520, exit: 180, step: 40 };
+  var SPRING = 'linear(0, .013 2%, .046 4%, .093 6%, .149 8%, .209 10%, .303 13%, .394 16%, .507 20%, .627 25%, ' +
+    '.723 30%, .81 36%, .88 43%, .925 50%, .963 60%, .982 70%, .994 85%, 1 100%)';
+  var C = M.E = { out: 'cubic-bezier(.16, 1, .3, 1)', move: 'cubic-bezier(.25, .8, .25, 1)', exit: 'cubic-bezier(.4, 0, 1, 1)',
+    settle: 'cubic-bezier(.22, 1, .36, 1)' };
+  try { if (window.CSS && CSS.supports('transition-timing-function', SPRING)) C.move = SPRING; } catch (err) { /* keep the curve */ }
+
+  M.on = function () { return root.classList.contains('mo') && !(rmq && rmq.matches) && !!root.animate; };
+  if (rmq && rmq.addEventListener) rmq.addEventListener('change', function () { root.classList.toggle('mo', !rmq.matches); });
+
+  function anim(el, frames, o) { return el.animate(frames, o); }
+  M.anim = anim;
+  function quiet(p) { return p.then(null, function () { /* cancelled */ }); }
+  function settled(list) { return Promise.allSettled ? Promise.allSettled(list) : Promise.all(list.map(quiet)); }
+  // Where something is, or null where it is not there to see: a button that
+  // keeps its place while it has nothing to do (`hidden`) is not there either.
+  function rect(el) {
+    if (!el || !el.isConnected || el.hidden) return null;
+    var r = el.getBoundingClientRect();
+    return r.width || r.height ? r : null;
+  }
+  // on screen, or within `margin` of it (a screen's height when not given)
+  function near(el, margin) {
+    var r = el.getBoundingClientRect(), m = margin == null ? innerHeight : margin;
+    return r.bottom > -m && r.top < innerHeight + m && !!(r.width || r.height);
+  }
+  M.near = near;
+  function seen(r) { return !!r && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth; }
+  function px(v) { return Math.round(v * 100) / 100 + 'px'; }
+  function radius(el) { return getComputedStyle(el).borderTopLeftRadius || '0px'; }
+  // The height of one line of a rolling strip, from its style: a measured box
+  // would carry the scale of a tile that is still arriving.
+  function step(el) {
+    var cs = getComputedStyle(el), lh = parseFloat(cs.lineHeight);
+    if (isNaN(lh)) return el.offsetHeight;
+    return lh + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+  }
+
+  // ---------- the arrival ----------
+  // The style plays the ping and the tiles once `drawn` is on the root; this
+  // rolls the launch time, holds the squares back for the first time they are
+  // seen when the first screen does not hold them, and takes the classes away
+  // when every animation of the arrival has ended.
+  M.arrive = function () {
+    if (!root.classList.contains('drawn')) { requestAnimationFrame(M.arrive); return; }
+    var v = document.querySelector('[data-arrive] .v-num');
+    if (v) M.odometer(v, { delay: 110, duration: 680 });
+    var dots = document.querySelector('[data-arrive] .dots');
+    if (dots) {
+      var dr = dots.getBoundingClientRect();
+      if (dr.top > innerHeight - dr.height * .6) {
+        dots.classList.add('m-later');
+        M.firstSight(dots, function () {
+          dots.classList.remove('m-later');
+          if (!M.on()) return;
+          dots.classList.add('m-land');
+          var last = dots.lastElementChild;
+          if (last) last.addEventListener('animationend', function () { dots.classList.remove('m-land'); }, { once: true });
+        });
+      }
+    }
+    // A loop (a page that waits) never ends: the arrival does not wait for it.
+    var anims = document.getAnimations ? document.getAnimations().filter(function (a) {
+      var t = a.effect && a.effect.getComputedTiming ? a.effect.getComputedTiming() : null;
+      return t && t.endTime !== Infinity;
+    }) : [];
+    var end = function () { root.classList.remove('arrive', 'drawn'); };
+    settled(anims.map(function (a) { return a.finished; })).then(end, end);
+  };
+
+  // ---------- figures ----------
+  // A figure rolls up to its value: each digit a strip of glyphs sliding in a
+  // cell that keeps the last glyph's width and baseline. Only transform moves;
+  // the text is put back as it was once the roll ends, and is said whole all
+  // the way.
+  M.odometer = function (el, o) {
+    o = o || {};
+    if (el.classList.contains('odo')) return;
+    el.classList.add('odo');
+    if (!M.on()) return;
+    var text = el.textContent, box = document.createElement('span'), strips = [];
+    box.setAttribute('aria-hidden', 'true');
+    for (var i = 0; i < text.length; i++) {
+      var ch = text.charAt(i);
+      if (ch >= '1' && ch <= '9') {
+        var c = document.createElement('span'), x = document.createElement('span'), s = document.createElement('span');
+        c.className = 'odo-c'; x.className = 'odo-x'; x.textContent = ch; s.className = 'odo-s';
+        for (var d = 0; d <= +ch; d++) { var g = document.createElement('span'); g.textContent = String(d); s.appendChild(g); }
+        c.appendChild(x); c.appendChild(s); box.appendChild(c); strips.push([s, +ch]);
+      } else box.appendChild(document.createTextNode(ch));
+    }
+    if (!strips.length) return;
+    var said = document.createElement('span');
+    said.className = 'vh'; said.textContent = text;
+    var kept = [].slice.call(el.childNodes);
+    el.textContent = ''; el.appendChild(said); el.appendChild(box);
+    var h = step(strips[0][0].firstChild);
+    var runs = strips.map(function (p) {
+      return anim(p[0], [{ transform: 'translateY(0)' }, { transform: 'translateY(' + px(-p[1] * h) + ')' }],
+        { duration: o.duration || 640, delay: o.delay || 0, easing: C.settle, fill: 'both' }).finished;
+    });
+    var done = function () { el.textContent = ''; kept.forEach(function (n) { el.appendChild(n); }); };
+    settled(runs).then(done, done);
+  };
+
+  // A count rolls: up when it grows, down when it shrinks.
+  M.count = function (el, to, o) {
+    o = o || {};
+    to = String(to);
+    var from = el.dataset.n != null ? el.dataset.n : el.textContent.trim();
+    el.dataset.n = to;
+    if (el._roll) { el._roll.cancel(); el._roll = null; }
+    if (from === to) { el.textContent = to; return; }
+    if (!M.on() || !seen(el.getBoundingClientRect())) { el.textContent = to; return; }
+    var up = +to > +from, c = document.createElement('span'), x = document.createElement('span'), s = document.createElement('span');
+    var said = document.createElement('span');
+    said.className = 'vh'; said.textContent = to;
+    c.className = 'odo-c'; c.setAttribute('aria-hidden', 'true'); x.className = 'odo-x'; x.textContent = to; s.className = 'odo-s';
+    [up ? from : to, up ? to : from].forEach(function (t) { var g = document.createElement('span'); g.textContent = t; s.appendChild(g); });
+    c.appendChild(x); c.appendChild(s);
+    el.textContent = ''; el.appendChild(said); el.appendChild(c);
+    var h = step(s.firstChild), a = 'translateY(0)', b = 'translateY(' + px(-h) + ')';
+    var r = el._roll = anim(s, up ? [{ transform: a }, { transform: b }] : [{ transform: b }, { transform: a }],
+      { duration: o.duration || 360, delay: o.delay || 0, easing: C.move, fill: 'both' });
+    quiet(r.finished.then(function () { if (el._roll === r) { el._roll = null; el.textContent = to; } }));
+  };
+
+  // ---------- a box changes height in the flow: laid out once, then it glides ----------
+  // `watch` is what may change place, come or go. What moves is translated
+  // from where it was; what goes leaves a copy that fades where it stood; the
+  // box's bottom edge follows with a clip (growing) or a skirt of its own
+  // colour (shrinking). Nothing is laid out frame by frame. `at` is the moment
+  // the change should show (a token that brings it lands then): until then
+  // everything holds its old place, and then it all changes at once.
+  M.glide = function (box, update, o) {
+    o = o || {};
+    if (!M.on() || !box || !near(box, 0)) { update(); return; }
+    var watch = (o.watch || []).filter(function (el) { return el && el !== box; });
+    var before = watch.map(rect), copies = watch.map(function (el, i) { return before[i] ? el.cloneNode(true) : null; });
+    var parents = watch.map(function (el) { return el.parentNode; });
+    var b0 = box.getBoundingClientRect();
+    update();
+    var b1 = box.getBoundingClientRect(), dur = o.duration || T.move, R = radius(box), at = o.at || 0;
+    box.classList.add('m-glide');
+    var runs = [];
+    watch.forEach(function (el, i) {
+      var b = before[i], a = rect(el);
+      if (b && a) {
+        var dx = b.left - a.left, dy = b.top - a.top;
+        if (Math.abs(dx) > .5 || Math.abs(dy) > .5)
+          runs.push(anim(el, [{ transform: 'translate(' + px(dx) + ',' + px(dy) + ')' }, { transform: 'none' }],
+            { duration: dur, delay: at, easing: C.move, fill: 'backwards' }).finished);
+      } else if (!b && a) {
+        runs.push(anim(el, [{ opacity: 0 }, { opacity: 1 }], { duration: T.state, delay: at + dur * .35, easing: C.out, fill: 'backwards' }).finished);
+      } else if (b && !a) {
+        var g = copies[i];
+        g.classList.add('m-ghost'); g.setAttribute('aria-hidden', 'true'); g.setAttribute('inert', '');
+        g.removeAttribute('id'); [].forEach.call(g.querySelectorAll('[id]'), function (n) { n.removeAttribute('id'); });
+        // the copy stays in its own list or paragraph, so it keeps its look, and sits exactly where it was
+        var home = parents[i], open = home && home.isConnected && !(home.tagName === 'DETAILS' && !home.open);
+        g.style.left = '0px'; g.style.top = '0px'; g.style.width = px(b.width);
+        (open ? home : box).appendChild(g);
+        var gr = g.getBoundingClientRect();
+        g.style.left = px(b.left - gr.left); g.style.top = px(b.top - gr.top);
+        // it drifts up a little and fades just before the change shows, clearing its place: two texts never sit on each other
+        var f = anim(g, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-4px)' }],
+          { duration: T.exit, delay: at ? Math.max(0, at - 80) : 0, easing: C.exit, fill: 'both' });
+        quiet(f.finished.then(function () { g.remove(); }));
+      }
+    });
+    var dh = b1.height - b0.height;
+    if (dh > .5) {
+      runs.push(anim(box, [{ clipPath: 'inset(0 0 ' + px(dh) + ' 0 round ' + R + ')' }, { clipPath: 'inset(0 round ' + R + ')' }],
+        { duration: dur, easing: C.move }).finished);
+    } else if (dh < -.5) {
+      var k = document.createElement('i'), r = parseFloat(R) || 0;
+      k.className = 'm-skirt'; k.setAttribute('aria-hidden', 'true');
+      k.style.top = px(b1.height - r); k.style.height = px(-dh + r);
+      box.appendChild(k);
+      runs.push(anim(k, [{ transform: 'none' }, { transform: 'translateY(' + px(dh) + ')' }], { duration: dur, easing: C.move, fill: 'forwards' }).finished
+        .then(function () { k.remove(); }, function () { k.remove(); }));
+    }
+    var end = function () { box.classList.remove('m-glide'); };
+    settled(runs).then(end, end);
+  };
+
+  // ---------- a box changes place and size in a grid: one View Transition ----------
+  // The page is not taken (`vt-live`), so it stays live under the morph; only
+  // the box and its neighbours near the screen are named. Without View
+  // Transitions the neighbours glide and the new content fades in.
+  var vtCount = 0;
+  M.morph = function (update, o) {
+    o = o || {};
+    if (!M.on()) { update(); return null; }
+    var cands = [o.box].concat(o.peers || []).filter(function (el) { return el && near(el); });
+    if (!document.startViewTransition) {
+      M.glide(o.box, update, { watch: (o.peers || []).filter(function (el) { return near(el); }) });
+      return null;
+    }
+    var named = [], id = ++vtCount;
+    cands.forEach(function (el, i) {
+      el.style.viewTransitionName = 'm' + id + '-' + i;
+      el.style.viewTransitionClass = (o.cls || 'm-tile') + (el === o.box ? ' m-box' : '');
+      named.push(el);
+    });
+    (o.over || []).forEach(function (el, i) {
+      if (!el || el.hidden) return;
+      el.style.viewTransitionName = 'm' + id + '-over-' + i;
+      el.style.viewTransitionClass = 'm-pill';
+      named.push(el);
+    });
+    root.classList.add('vt-live');
+    var vt = document.startViewTransition(update);
+    var clean = function () {
+      root.classList.remove('vt-live');
+      named.forEach(function (el) { el.style.viewTransitionName = ''; el.style.viewTransitionClass = ''; });
+    };
+    quiet(vt.ready);
+    vt.finished.then(clean, clean);
+    return vt;
+  };
+
+  // ---------- reaching a place: a smooth scroll, then one ring on what was reached ----------
+  M.ping = function (el) {
+    var host = el.matches('details') ? el.querySelector(':scope > summary') || el : el;
+    var ring = document.createElement('i');
+    ring.className = 'm-ring'; ring.setAttribute('aria-hidden', 'true');
+    host.appendChild(ring);
+    if (M.on()) {
+      var r = host.getBoundingClientRect(), echo = ring.cloneNode();
+      host.appendChild(echo);
+      var sx = 1 + 28 / Math.max(r.width, 1), sy = 1 + 28 / Math.max(r.height, 1);
+      quiet(anim(echo, [{ opacity: .6, transform: 'none' }, { opacity: 0, transform: 'scale(' + sx.toFixed(4) + ',' + sy.toFixed(4) + ')' }],
+        { duration: 820, delay: 90, easing: C.out, fill: 'both' }).finished.then(function () { echo.remove(); }));
+    }
+    quiet(anim(ring, [{ opacity: 0 }, { opacity: 1, offset: .1 }, { opacity: 1, offset: .72 }, { opacity: 0 }],
+      { duration: 1600, easing: 'linear' }).finished.then(function () { ring.remove(); }));
+  };
+  M.reach = function (target) {
+    if (!root.animate) return;
+    var r = target.getBoundingClientRect();
+    if (!M.on() || (r.top >= 0 && r.bottom <= innerHeight)) { requestAnimationFrame(function () { M.ping(target); }); return; }
+    var done = false, t;
+    function go() {
+      if (done) return;
+      done = true; clearTimeout(t); document.removeEventListener('scrollend', go, true);
+      M.ping(target);
+    }
+    document.addEventListener('scrollend', go, true);
+    t = setTimeout(go, 1100);
+  };
+
+  // ---------- a token travels from a tick to where Dig deeper keeps it ----------
+  // One element on one smooth arc: a curve lifted towards the top of the
+  // screen, sampled at equal lengths, so its speed follows one easing from
+  // lift-off to landing with no corner on the way. The time grows with the
+  // distance, so a long flight is not a fast one.
+  var FLY_EASE = 'cubic-bezier(.37, 0, .35, 1)';
+  M.flightTime = function (a, b) {
+    var d = Math.hypot((b.left + b.width / 2) - (a.left + a.width / 2), (b.top + b.height / 2) - (a.top + a.height / 2));
+    return Math.round(Math.min(820, Math.max(540, 430 + d * .3)));
+  };
+  function arc(x0, y0, x1, y1, n, box) {
+    var dx = x1 - x0, dy = y1 - y0, d = Math.hypot(dx, dy) || 1;
+    var nx = -dy / d, ny = dx / d;
+    if (ny > 0) { nx = -nx; ny = -ny; }   // bend the path upwards, the way a thrown thing goes
+    var lift = Math.min(72, 22 + d * .12);
+    // the curve's farthest point is half the lift away from the straight line: keep it, and so the token, on
+    // screen (on a phone the token is nearly as wide as the screen, and the path straightens)
+    var mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+    if (nx < 0) lift = Math.min(lift, 2 * (mx - box.x0) / -nx);
+    if (nx > 0) lift = Math.min(lift, 2 * (box.x1 - mx) / nx);
+    if (ny < 0) lift = Math.min(lift, 2 * (my - box.y0) / -ny);
+    lift = Math.max(0, lift);
+    var cx = mx + nx * lift, cy = my + ny * lift;
+    var dense = [], len = [0], i, N = 120;
+    for (i = 0; i <= N; i++) {
+      var t = i / N, u = 1 - t;
+      dense.push([u * u * x0 + 2 * u * t * cx + t * t * x1, u * u * y0 + 2 * u * t * cy + t * t * y1]);
+      if (i) len.push(len[i - 1] + Math.hypot(dense[i][0] - dense[i - 1][0], dense[i][1] - dense[i - 1][1]));
+    }
+    var out = [], j = 0, total = len[N];
+    for (var k = 0; k <= n; k++) {
+      var want = total * k / n;
+      while (j < N - 1 && len[j + 1] < want) j++;
+      var f = (want - len[j]) / ((len[j + 1] - len[j]) || 1);
+      out.push([dense[j][0] + (dense[j + 1][0] - dense[j][0]) * f, dense[j][1] + (dense[j + 1][1] - dense[j][1]) * f]);
+    }
+    return out;
+  }
+  function ease(x) { return x * x * (3 - 2 * x); }
+  // `absorb`: it lands in a count (the pill's, or "and N more") and goes into
+  // it; `host`: a destination still rising (the pill), aimed at where it will stop.
+  M.fly = function (from, to, label, glyph, o) {
+    o = o || {};
+    if (!M.on() || !from || !to) return false;
+    var a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
+    if (!seen(a) || !seen(b)) return false;
+    var chip = document.createElement('span'), t = document.createElement('span');
+    chip.className = 'm-fly'; chip.setAttribute('aria-hidden', 'true');
+    if (glyph) chip.appendChild(glyph);
+    t.textContent = label; chip.appendChild(t);
+    // landing on a row, the token is exactly as wide as the row, so both cut a long title at the same letter
+    if (!o.absorb) chip.style.maxWidth = px(Math.min(b.width + 23, innerWidth - 16));
+    document.body.appendChild(chip);
+    var c = chip.getBoundingClientRect(), rise = 0;
+    if (o.host && window.DOMMatrix) rise = new DOMMatrix(getComputedStyle(o.host).transform).m42;
+    var x0 = Math.min(Math.max(8, a.left + a.width / 2 - c.width / 2), innerWidth - c.width - 8), y0 = a.top + a.height / 2 - c.height / 2;
+    var x1 = o.absorb ? b.left + b.width / 2 - c.width / 2 : Math.min(Math.max(8, b.left - 9), innerWidth - c.width - 8);
+    var y1 = b.top - rise + b.height / 2 - c.height / 2;
+    var dur = o.duration || M.flightTime(a, b), delay = o.delay || 0, hold = o.absorb ? 0 : 180, n = 36;
+    var path = arc(x0, y0, x1, y1, n, { x0: 8, x1: innerWidth - c.width - 8, y0: 8 });
+    // it lifts off at 72 % of its size and is whole a fifth of the way; into a count it shrinks again over the
+    // second half and is gone as it arrives
+    var frames = path.map(function (q, k) {
+      var p = k / n, s = p < .2 ? .72 + .28 * ease(p / .2) : 1;
+      if (o.absorb && p > .5) s = 1 - .84 * ease((p - .5) / .5);
+      return { offset: p, transform: 'translate(' + px(q[0]) + ',' + px(q[1]) + ') scale(' + s.toFixed(3) + ')' };
+    });
+    anim(chip, frames, { duration: dur, delay: delay, easing: FLY_EASE, fill: 'both' });
+    var all = dur + hold, inAt = (.12 * dur) / all;
+    var fade = o.absorb ? [{ opacity: 0 }, { opacity: 1, offset: inAt }, { opacity: 1, offset: .74 }, { opacity: 0 }]
+      : [{ opacity: 0 }, { opacity: 1, offset: inAt }, { opacity: 1, offset: dur / all }, { opacity: 0 }];
+    var gone = anim(chip, fade, { duration: all, delay: delay, easing: 'linear', fill: 'both' });
+    quiet(gone.finished.then(function () { chip.remove(); }, function () { chip.remove(); }));
+    return { land: delay + dur };
+  };
+
+  // ---------- something becomes possible: it wakes, and sends one ring ----------
+  M.wake = function (btn, delay) {
+    if (!M.on()) return;
+    btn.style.setProperty('--wake-delay', (delay || 0) + 'ms');
+    btn.classList.remove('m-wake'); void btn.offsetWidth; btn.classList.add('m-wake');
+    var end = function (ev) {
+      if (ev.animationName !== 'm-wake') return;
+      btn.classList.remove('m-wake'); btn.style.removeProperty('--wake-delay'); btn.removeEventListener('animationend', end);
+    };
+    btn.addEventListener('animationend', end);
+  };
+
+  // ---------- something that floats in from an edge: the pill ----------
+  M.show = function (el) {
+    if (!el.hidden && !el._hiding) return;
+    if (el._anim) el._anim.cancel();
+    el._hiding = false; el.hidden = false;
+    if (!root.animate) return;
+    if (!M.on()) { el._anim = anim(el, [{ opacity: 0 }, { opacity: 1 }], { duration: T.quick, easing: C.out }); return; }
+    var base = getComputedStyle(el).transform, at = base === 'none' ? '' : base + ' ';
+    el._anim = anim(el, [{ opacity: 0, transform: at + 'translateY(28px)' }, { opacity: 1, transform: at + 'translateY(0)' }], { duration: T.move, easing: C.move });
+  };
+  M.hide = function (el) {
+    if (el.hidden || el._hiding) return;
+    if (el._anim) el._anim.cancel();
+    if (!root.animate) { el.hidden = true; return; }
+    el._hiding = true;
+    var base = getComputedStyle(el).transform, at = base === 'none' ? '' : base + ' ';
+    var a = el._anim = anim(el, M.on() ? [{ opacity: 1, transform: at + 'translateY(0)' }, { opacity: 0, transform: at + 'translateY(16px)' }]
+      : [{ opacity: 1 }, { opacity: 0 }], { duration: T.exit, easing: C.exit, fill: 'forwards' });
+    quiet(a.finished.then(function () { if (el._hiding && el._anim === a) { el._hiding = false; el.hidden = true; a.cancel(); } }));
+  };
+
+  // ---------- a dialog grows out of the button that opened it (a sheet on a phone) ----------
+  function sheet() { return matchMedia('(max-width: 699px)').matches; }
+  M.openDialog = function (d, from) {
+    if (d._closing) { d._closing.cancel(); d._closing = null; }
+    if (!d.open) d.showModal();
+    if (!root.animate) return;
+    if (!M.on()) { anim(d, [{ opacity: 0 }, { opacity: 1 }], { duration: T.quick, easing: C.out }); return; }
+    if (sheet()) {
+      anim(d, [{ transform: 'translateY(100%)' }, { transform: 'none' }], { duration: T.move + 80, easing: C.move });
+    } else {
+      var r = d.getBoundingClientRect(), o = from ? from.getBoundingClientRect() : null;
+      var ox = o && (o.width || o.height) ? o.left + o.width / 2 - r.left : r.width / 2;
+      var oy = o && (o.width || o.height) ? o.top + o.height / 2 - r.top : r.height / 2;
+      d.style.transformOrigin = px(ox) + ' ' + px(oy);
+      anim(d, [{ opacity: 0, transform: 'scale(.86)' }, { opacity: 1, transform: 'none' }], { duration: T.move, easing: C.move });
+    }
+    [].forEach.call(d.querySelectorAll('.ask-list > li'), function (li, i) {
+      anim(li, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }],
+        { duration: T.state + 40, delay: 140 + i * T.step, easing: C.out, fill: 'backwards' });
+    });
+  };
+  // It leaves faster than it came; the dialog's own `close` follows.
+  M.closeDialog = function (d) {
+    if (!d.open || d._closing) return;
+    if (!root.animate) { d.close(); return; }
+    var frames = !M.on() ? [{ opacity: 1 }, { opacity: 0 }] : sheet() ? [{ transform: 'none' }, { transform: 'translateY(100%)' }]
+      : [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.95)' }];
+    var a = d._closing = anim(d, frames, { duration: sheet() && M.on() ? T.exit + 60 : T.exit, easing: C.exit, fill: 'forwards' });
+    quiet(a.finished.then(function () { if (d._closing !== a) return; d._closing = null; d.close(); a.cancel(); }));
+  };
+
+  // ---------- the theme spreads from its switch ----------
+  M.theme = function (btn, apply) {
+    if (!document.startViewTransition) { apply(); return; }
+    var r = btn.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    var far = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    root.style.setProperty('--vx', px(x)); root.style.setProperty('--vy', px(y)); root.style.setProperty('--vr', px(far + 2));
+    root.classList.add('vt-theme');
+    var vt = document.startViewTransition(apply);
+    var clean = function () { root.classList.remove('vt-theme'); };
+    quiet(vt.ready);
+    vt.finished.then(clean, clean);
+  };
+
+  // once, the first time most of an element is on screen
+  M.firstSight = function (el, fn) {
+    if (!('IntersectionObserver' in window)) { fn(); return; }
+    var io = new IntersectionObserver(function (seen) {
+      if (seen[0].intersectionRatio >= .6) { io.disconnect(); fn(); }
+    }, { threshold: [.6] });
+    io.observe(el);
+  };
+
+  // A loop (the mark that pings while the page waits, a breathing dot) runs
+  // only while its element is on screen and the page is looked at: `cls` is
+  // on it then, and off otherwise.
+  M.loop = function (el, cls) {
+    cls = cls || 'on';
+    var vis = true, page = !document.hidden, stopped = false;
+    var set = function () { el.classList.toggle(cls, vis && page && !stopped); };
+    if ('IntersectionObserver' in window) new IntersectionObserver(function (seen) { vis = seen[0].isIntersecting; set(); }).observe(el);
+    document.addEventListener('visibilitychange', function () { page = !document.hidden; set(); });
+    set();
+    return { stop: function () { stopped = true; set(); } };
+  };
+
+  // A line of words changes over: the old one rises out, and once it has
+  // cleared its place the new one rises in, so two texts never sit on each other.
+  M.say = function (el, text) {
+    if (el.textContent === text) return;
+    if (!M.on() || !near(el, 0)) { el.textContent = text; return; }
+    var old = el.cloneNode(true);
+    el.textContent = text;
+    var r = el.getBoundingClientRect(), box = el.offsetParent || el.parentNode;
+    var b = box.getBoundingClientRect ? box.getBoundingClientRect() : { left: 0, top: 0 };
+    old.removeAttribute('id'); old.classList.add('m-ghost'); old.setAttribute('aria-hidden', 'true');
+    old.style.left = px(r.left - b.left - (box.clientLeft || 0)); old.style.top = px(r.top - b.top - (box.clientTop || 0)); old.style.width = px(r.width);
+    el.parentNode.insertBefore(old, el);
+    quiet(anim(old, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-8px)' }],
+      { duration: T.exit, easing: C.exit, fill: 'both' }).finished.then(function () { old.remove(); }, function () { old.remove(); }));
+    anim(el, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }],
+      { duration: T.move, delay: T.exit - 20, easing: C.out, fill: 'backwards' });
+  };
+
+  // ---------- what every page wires ----------
+
+  // the theme: the system's until the reader picks one, then theirs for the rest of this tab
+  function themeLabel() {
+    var dark = root.dataset.theme ? root.dataset.theme === 'dark' : !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+    E.all('.theme').forEach(function (b) { b.setAttribute('aria-label', dark ? 'Switch to the light theme' : 'Switch to the dark theme'); });
+    return dark;
+  }
+  themeLabel();
+  if (window.matchMedia) {
+    var scheme = matchMedia('(prefers-color-scheme: dark)');
+    if (scheme.addEventListener) scheme.addEventListener('change', themeLabel);
+  }
+  E.all('.theme').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      M.theme(btn, function () {
+        var dark = themeLabel();
+        root.dataset.theme = dark ? 'light' : 'dark';
+        try { sessionStorage.setItem('echolot-theme', root.dataset.theme); } catch (err) { /* kept for this page only */ }
+        themeLabel();
+      });
+    });
+  });
+
+  // A fold opens in place: a check's Details opens its tile to the grid's
+  // whole width, and the tiles around it travel to their new places; a fold
+  // in a dialog grows the dialog; any other fold unrolls, and what is below
+  // it glides. Where motion is reduced, a fold opens as it always did.
+  function below(el, stop) {
+    var out = [];
+    for (var n = el; n && n !== stop && n !== document.body; n = n.parentElement) {
+      for (var s = n.nextElementSibling; s; s = s.nextElementSibling) if (near(s)) out.push(s);
+    }
+    return out;
+  }
+  E.all('details').forEach(function (d) {
+    var s = d.querySelector(':scope > summary');
+    if (!s) return;
+    s.addEventListener('click', function (ev) {
+      if (!M.on() || ev.defaultPrevented) return;
+      // a link or a button inside the summary does what it does
+      var hit = ev.target.closest && ev.target.closest('a, button, input, label');
+      if (hit && hit !== s && s.contains(hit)) return;
+      ev.preventDefault();
+      var opening = !d.open, body = [].slice.call(d.children).filter(function (c) { return c !== s; });
+      var toggle = function () { d.open = opening; };
+      var tile = d.closest('.tile'), dialog = d.closest('dialog');
+      if (d.classList.contains('more') && tile && tile.parentElement) {
+        var peers = [].slice.call(tile.parentElement.children).filter(function (t) { return t !== tile && t.classList.contains('tile'); });
+        var pill = E.$('pill');
+        M.morph(toggle, { box: tile, peers: peers, over: pill ? [pill] : [] });
+      } else if (dialog) {
+        M.morph(toggle, { box: dialog, cls: 'm-tile m-float' });
+      } else {
+        M.glide(tile || d.parentElement, toggle, { watch: below(d, d.closest('main')).concat(opening ? [] : body) });
+      }
+    });
+  });
+
+  // A square of the overview, or a level's count, leads to its check: a smooth scroll, then one ring on the check.
+  E.all('.dots a, .legend a').forEach(function (a) {
+    a.addEventListener('click', function () {
+      var t = document.getElementById((a.getAttribute('href') || '').slice(1));
+      if (t) M.reach(t);
+    });
+  });
+
+  // the page's own arrival
+  if (root.classList.contains('arrive')) M.arrive();
 })();

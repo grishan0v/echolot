@@ -340,11 +340,12 @@ def _more(c: dict[str, Any], body_html: str) -> str:
     return kit.more(body_html, kit.pill(c["level"]))
 
 
-def _check_tile(c: dict[str, Any], ctx: Any, several: bool, placed: str = "") -> str:
+def _check_tile(c: dict[str, Any], ctx: Any, several: bool, placed: str = "", at: str = "") -> str:
     """A check that found something: its icon and title, the tick, its figure
     and its largest rows, its first sentence; under Details the rest of what
     it found, why that matters, and its measurements. `placed` is the links
-    to its rows' longest occurrences on the timeline, already drawn."""
+    to its rows' longest occurrences on the timeline, already drawn; `at`,
+    its place in the page's arrival (`kit.arrive`), if it has one."""
     first, rest = _first(c["said"])
     row = c["rows"][0] if c["rows"] else None
     tick = kit.tick_box(c["key"], c["kind"], c["title"], _request_lines(c), weight=_weight(c)) if c["hot"] else ""
@@ -355,12 +356,12 @@ def _check_tile(c: dict[str, Any], ctx: Any, several: bool, placed: str = "") ->
              + (f'<div><h4 class="more-k">Why it matters</h4><p class="c-why">{e(c["why"])}</p></div>' if c["why"] else "")
              + placed)
     return (f'<article class="tile chk {kit.TINT[c["kind"]]}" id="check-{e(c["key"])}" data-group="{c["kind"]}" '
-            f'aria-labelledby="t-{e(c["key"])}">{head}{figure}{_bars(c)}<p class="c-said">{kit.prose(first)}</p>'
+            f'aria-labelledby="t-{e(c["key"])}"{at}>{head}{figure}{_bars(c)}<p class="c-said">{kit.prose(first)}</p>'
             + _more(c, f'<div class="more-txt">{words}</div><div class="more-m">{_measurements(c, ctx, several)}</div>')
             + "</article>")
 
 
-def _group(kind: str, items: list[dict[str, Any]], ctx: Any, several: bool, links: Any) -> str:
+def _group(kind: str, items: list[dict[str, Any]], ctx: Any, several: bool, links: Any, at: str = "") -> str:
     """The checks that found nothing, or that did not run, as one wide tile: a
     row each, its icon, title and sentence; a reason every one of them gives
     is said once above them. Each row opens to why the check matters and its
@@ -387,7 +388,7 @@ def _group(kind: str, items: list[dict[str, Any]], ctx: Any, several: bool, link
                     f'<span class="grp-t"><span class="grp-n">{e(c["title"])}</span>{word}{said}</span>{kit.drawn("chev")}</summary>'
                     f'<div class="grp-b">{why}{links(c)}{_measurements(c, ctx, several)}</div></details>')
     note = f'<div class="well grp-all"><p>{kit.prose(next(iter(reasons)))}</p></div>' if shared else ""
-    return (f'<article class="tile grp wide {kit.TINT[kind]}" id="group-{kind}" aria-labelledby="group-{kind}-h">'
+    return (f'<article class="tile grp wide {kit.TINT[kind]}" id="group-{kind}" aria-labelledby="group-{kind}-h"{at}>'
             + kit.tile_head("fine" if kind == "green" else "not_checked", e(title), sub, tag="h3", title_id=f"group-{kind}-h")
             + f'{note}<div class="grp-list">{"".join(rows)}</div></article>')
 
@@ -465,7 +466,7 @@ def _launch(report: dict[str, Any], ctx: Any, link_html: str) -> str:
     w = report.get("window") or {}
     head = kit.tile_head("launch", e(report.get("scenario") or "The window"), w.get("process") or "", right_html=link_html,
                          tag="p")
-    return (f'<article class="tile launch lv-time" aria-labelledby="v-h">{head}'
+    return (f'<article class="tile launch lv-time" aria-labelledby="v-h"{kit.arrive(0)}>{head}'
             f'<div class="v"><div class="v-say">{h1}{kit.verdict_pill(v.get("level"), large=True)}'
             + (f'<p class="lead">{e(rest)}</p>' if rest else "") + f"</div>{_runs_bars(report, ctx)}</div>"
             + _main_thread(report, took) + "</article>")
@@ -495,7 +496,7 @@ def _limit_tile(report: dict[str, Any], limit_html: str) -> str:
     else:
         body = (kit.figure("None", "set")
                 + '<p class="small sub">With a limit, the report says whether the app opens fast enough.</p>')
-    return (f'<article class="tile lim-tile {kit.TINT[kind]}" aria-labelledby="lim-h">'
+    return (f'<article class="tile lim-tile {kit.TINT[kind]}" aria-labelledby="lim-h"{kit.arrive(1)}>'
             + kit.tile_head("limit", "Time limit", "Optional: how long the launch may take", title_id="lim-h")
             + body + limit_html + "</article>")
 
@@ -532,8 +533,9 @@ def _overview(checks: list[dict[str, Any]], report: dict[str, Any], ctx: Any) ->
     kind, level = next(((k, lv) for k, lv in order if count[k]), order[-1])
     big = count[kind] if total else 0
     word = "Need attention" if kind == "red" and big > 1 else kit.word(level)
-    dots = "".join(f'<a href="#check-{e(c["key"])}" class="{kit.TINT[c["kind"]]}" data-tip="{e(c["title"])}&#10;{e(kit.word(c["level"]))}" '
-                   f'aria-label="{e(c["title"])}: {e(kit.word(c["level"]))}"></a>' for c in checks)
+    dots = "".join(f'<a href="#check-{e(c["key"])}" class="{kit.TINT[c["kind"]]}" style="--n:{n}" '
+                   f'data-tip="{e(c["title"])}&#10;{e(kit.word(c["level"]))}" '
+                   f'aria-label="{e(c["title"])}: {e(kit.word(c["level"]))}"></a>' for n, c in enumerate(checks))
     grey = (kit.word(plain.NOT_CHECKED) if not any(c["level"] == plain.MOVE_MARKER for c in checks)
             else "Not checked, or a marker to move")
     named = {"red": kit.word(plain.NEEDS_ATTENTION), "yellow": kit.word(plain.WORTH_A_LOOK), "green": kit.word(plain.FINE),
@@ -545,7 +547,7 @@ def _overview(checks: list[dict[str, Any]], report: dict[str, Any], ctx: Any) ->
         tag, href = ("a", f' href="{e(target)}"') if target else ("span", "")
         legend.append(f'<{tag}{href} class="lgd {kit.TINT[k]}{"" if count[k] else " zero"}" data-view="{k}">{kit.icon(k)}'
                       f'<span>{e(named[k])}</span><b>{count[k]}</b></{tag}>')
-    return (f'<article class="tile sum {kit.TINT[kind]}" aria-labelledby="sum-h">'
+    return (f'<article class="tile sum {kit.TINT[kind]}" aria-labelledby="sum-h"{kit.arrive(3)}>'
             + kit.tile_head("checks", f"{total} {'check' if total == 1 else 'checks'}", "The ones that need you first",
                             tag="h3", title_id="sum-h")
             + (kit.figure(str(big), chip_html=f'<span class="st {kind}">{kit.icon(kind)}{e(word)}</span>') if total else "")
@@ -583,11 +585,19 @@ def _checks_html(checks: list[dict[str, Any]], report: dict[str, Any], ctx: Any,
     hot = [c for c in checks if c["hot"]]
     green = [c for c in checks if not c["hot"] and c["kind"] == "green"]
     grey = [c for c in checks if not c["hot"] and c["kind"] != "green"]
-    agent = kit.agent(len(hot), *reversed(_start_words(checks))) if hot else ""
-    tiles = "".join(_check_tile(c, ctx, several, placed(c)) for c in hot)
-    groups = _group("green", green, ctx, several, placed) + _group("grey", grey, ctx, several, placed)
-    none = '<p class="tile none">No check ran on these recordings.</p>' if not checks else ""
-    return (f'<div class="sec-h"><h2 class="h2">What echolot checked</h2><p class="sub measure">{e(said)}</p></div>'
+    agent = kit.agent(len(hot), *reversed(_start_words(checks)), at=kit.arrive(7)) if hot else ""
+    # The first row of the grid comes back with the overview, the second a
+    # step later; what is further down is not on the first screen.
+    places = iter((4, 5, 6, 7))
+
+    def at(there: bool = True) -> str:
+        i = next(places, None) if there else None
+        return kit.arrive(i) if i is not None else ""
+    tiles = "".join(_check_tile(c, ctx, several, placed(c), at()) for c in hot)
+    groups = (_group("green", green, ctx, several, placed, at(bool(green)))
+              + _group("grey", grey, ctx, several, placed, at(bool(grey))))
+    none = f'<p class="tile none"{at()}>No check ran on these recordings.</p>' if not checks else ""
+    return (f'<div class="sec-h"{kit.arrive(2)}><h2 class="h2">What echolot checked</h2><p class="sub measure">{e(said)}</p></div>'
             f'<section class="checks" aria-label="What echolot checked"><div class="c-side">{_overview(checks, report, ctx)}{agent}</div>'
             f'<div class="grid">{tiles}{groups}{none}</div></section>')
 

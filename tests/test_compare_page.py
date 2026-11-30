@@ -568,8 +568,10 @@ def test_what_a_reader_gets_with_script_switched_off():
     page = read(text)
     check("the root says so until a script runs", page.one("html").attrs["class"] == "no-js")
     check("nothing needs a note: every check opens in place, and the counts are links",
-          not page.all("noscript") and not page.all("button") and not page.all("template")
+          not page.all("noscript") and not page.all("template")
           and all(r.tag == "details" or r.one("details", "more") for r in rows_of(page).values()))
+    check("its one button is the switch of the theme, which needs script and is not shown without it",
+          [(b.attrs["id"], "needs-js" in b.attrs["class"].split()) for b in page.all("button")] == [("theme", True)])
 
 
 def test_the_top_bar_takes_the_steps_and_this_one_is_after_the_fix():

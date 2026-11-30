@@ -103,7 +103,9 @@
 .field input:focus-visible { outline: 0; box-shadow: inset 0 0 0 2px var(--accent); }
 .field input:disabled { opacity: .45; }
 
-/* a run: a list that ticks itself, every row there from the start */
+/* a run: a bar of how far it is, and a list that ticks itself, every row there from the start */
+.run-bar { height: 6px; max-width: var(--col); border-radius: 99px; background: var(--hair); overflow: hidden; }
+.run-bar i { display: block; height: 100%; border-radius: 99px; background: var(--accent); transform-origin: 0 50%; }
 .run { display: grid; gap: 2px; }
 .run li { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: start; gap: 0 10px; min-height: 34px; padding: 4px 0; }
 .run-t b { margin-right: 6px; }
@@ -111,10 +113,9 @@
 .run .wait { color: var(--ink-2); }
 .run .wait b { font-weight: 400; }
 .run-i { display: grid; place-items: center; height: 26px; }
-.spin, .ring { display: block; width: 18px; height: 18px; border-radius: 50%; }
-.spin { border: 2.5px solid var(--accent-soft); border-top-color: var(--accent); }
-.ring { box-shadow: inset 0 0 0 1.5px var(--hair-2); }
-@media (prefers-reduced-motion: no-preference) { .spin { animation: spin .8s linear infinite; } @keyframes spin { to { transform: rotate(360deg); } } }
+.ring { display: block; width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--hair-2); }
+/* While the phone works the bar moves on as each step ends, and a step that ends lands its mark (`start.js`). */
+@media (prefers-reduced-motion: no-preference) { .mo .run-bar i { transition: transform var(--t-move) var(--e-move); } }
 
 /* how a check came out, in counts, and what a command that failed said */
 .counts { display: flex; flex-wrap: wrap; gap: 8px 22px; font-size: var(--t-sm); color: var(--ink-2); }

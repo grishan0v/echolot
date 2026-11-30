@@ -215,11 +215,14 @@ the line says so.
 A press that reaches the server all the same is held against the project as
 it stands at that moment, and refused with the same sentence.
 
-**A run in progress** takes the button's place: **Stop**, and a list with a
-row per launch, one for reading the recordings and, when a comparison follows,
-one for that. Every row is there from the start, so what is left can be seen.
-A row is waiting, in progress or done, by its icon and by its words. You can
-watch the phone meanwhile: the app opens and closes by itself.
+**A run in progress** takes the button's place: **Stop**, a bar of how far
+it is, and a list with a row per launch, one for reading the recordings and,
+when a comparison follows, one for that. Every row is there from the start, so
+what is left can be seen. A row is waiting, in progress or done, by its icon
+and by its words; the one in progress has a dot that breathes. The bar is the
+share of the rows done, and moves on only when one is: it never runs ahead of
+the run. While it runs, the mark in the top bar pings slowly. You can watch
+the phone meanwhile: the app opens and closes by itself.
 
 The page learns how far a run is from two files, and from nothing kept in the
 server: the run's own (`.echolot/log/check.json`) and the one `collect` writes
@@ -402,7 +405,24 @@ said, not linked.
 The top bar is a path through them: **Start**, **Report**, **Agent's answer**,
 **After the fix**. A step leads to its page once it has something to show;
 until then it is said, quiet, so the way ahead can be seen from the first
-visit.
+visit. Going from one to the next, the page changes over and the mark of the
+step you are on slides along the path.
+
+At the end of the bar a switch turns the page dark or light; the new theme
+spreads from it over the page. Until it is pressed, a page follows the
+system's theme; once pressed, the choice holds for the pages of that browser
+tab.
+
+**How the pages move.** A page arrives the way an echo comes back: the mark's
+arcs light up, the tiles come in reading order, the launch time rolls up to
+its value and the bars grow to theirs. It is over in under a second, and
+everything can be clicked from the first moment. A tick sends the check's name
+to the tile that leads to the agent (see [Dig deeper](#dig-deeper-from-the-page)),
+**Details** opens a check's tile to the full width while the tiles around it
+move aside, and a square of the overview leads to its check with a ring. Where
+the system asks for less motion, nothing travels: what changes fades in its
+place. With script switched off the pages stand still, and nothing on them is
+hidden.
 
 - **Report** is the last report of the scenario the start page is about.
   Under its verdict, and in each check's details, a moment of the report
@@ -474,7 +494,12 @@ things in sentences; the terminal's own lines are here:
 
 A report says what is slow; an agent finds where in the code and what to
 change. On a report, tick the checks to start from and press **Dig deeper**.
-The button beside it ticks where to start: the checks that need attention, or
+Each tick sends the check's name to its row in the Dig deeper tile, or to the
+count of the pill at the bottom when the tile is out of view, and the count and
+the button answer as it lands. The tile keeps three rows for the ticked checks,
+so a tick moves nothing on the page; with more than three ticked, the third
+row says how many more. **Clear** beside the count unticks them all.
+The button beside **Dig deeper** ticks where to start: the checks that need attention, or
 with none of those the two that found the largest thing. One investigation
 answers one question, so the request
 ([as the report puts it together](analysing.md#the-report-as-a-page)) leads
@@ -584,8 +609,9 @@ its verdict.
 
 **While it works**, its investigation's page is where the browser goes. The
 rounds come in as they always do (each report it files, round by round), and
-above them a line says what the agent is doing, read from what runs under it
-and never from what it prints: building the app, putting it on the phone,
+above them a line says what the agent is doing, beside a dot that breathes; the
+line rolls over to the next as the agent moves on. It is read from what runs
+under it and never from what it prints: building the app, putting it on the phone,
 recording, reading the recordings, putting markers in, looking at the
 investigation, writing down the answer (only while it closes the
 investigation), or, with none of those, reading the code and deciding. When nothing

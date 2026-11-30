@@ -931,8 +931,8 @@ def test_every_state_is_one_page_with_ids_of_its_own_and_one_next_step(project, 
 def test_with_script_switched_off_every_step_is_a_form_or_a_fold(project):
     page = page_of(site_of(project.app()))
     form = page.one("form", id="setup-form")
-    needs = [n for n in page.walk() if "needs-js" in (n.attrs.get("class") or "").split()]
-    check("only the buttons that copy need script, and they are hidden without it",
+    needs = [n for n in page.walk() if "needs-js" in (n.attrs.get("class") or "").split() and n.attrs.get("id") != "theme"]
+    check("only the buttons that copy need script, and they are hidden without it (and the switch of the theme)",
           needs and all(n.tag == "button" and "data-setup-copy" in n.attrs for n in needs), [n.attrs for n in needs])
     check("the choice, the limit and the button are the form's own", form.one("input", type="radio").attrs["name"] == "what"
           and form.one("input", id="limit").attrs["name"] == "limit" and form.one("button", id="setup-go").attrs["type"] == "submit")

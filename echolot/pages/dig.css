@@ -31,13 +31,12 @@ a.lnk { color: var(--accent-ink); font-weight: 600; text-decoration: underline; 
 .dig-cmd { margin: 0; padding: 10px 14px; border-radius: 14px; background: var(--well); font: 400 var(--t-xs)/1.6 var(--mono);
   white-space: pre-wrap; overflow-wrap: anywhere; max-width: var(--col); }
 
-/* the agent at work: what it does now, with a ring that turns, and Stop */
-.dig { max-width: var(--col); padding: 20px 24px; border-radius: var(--r-tile); background: var(--tile); box-shadow: var(--lift); }
-.dig > * { min-width: 0; }
+/* the agent at work, on its investigation's page as wide as the tiles around it: what it does now, with a dot that
+   breathes, and Stop; its lines keep a reading length */
+.dig { position: relative; padding: 20px 24px; border-radius: var(--r-tile); background: var(--tile); box-shadow: var(--lift); }
+.dig > * { min-width: 0; max-width: 68ch; }
 .dig-now { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: center; gap: 0 10px; }
 .dig-now p { overflow-wrap: anywhere; }
-.dig-spin { display: block; width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid var(--accent-soft); border-top-color: var(--accent); }
-@media (prefers-reduced-motion: no-preference) { .dig-spin { animation: dig-spin .8s linear infinite; } @keyframes dig-spin { to { transform: rotate(360deg); } } }
 .dig .btn.press { min-height: 44px; padding: 10px 20px; }
 .dig-said { margin: 0; padding: 10px 14px; border-radius: 14px; background: var(--well); font: 400 var(--t-xs)/1.6 var(--mono);
   white-space: pre-wrap; overflow-wrap: anywhere; }

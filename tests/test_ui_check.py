@@ -600,9 +600,9 @@ def test_a_run_ticks_its_launches_off_from_collects_own_file(project, done, expe
     page = page_of(site)
     check("every row is there from the start, and the launches are ticked off as collect counts them",
           rows(page) == expected, rows(page))
-    check("the row in progress turns, the waiting ones are rings, a done one has its tick",
-          [("spin" if li.all("i", "spin") else "ring" if li.all("i", "ring") else "icon") for li in page.one("ol", "run").all("li")]
-          == [{"now": "spin", "wait": "ring", "done": "icon"}[state] for state, _, _ in expected])
+    check("the row in progress has a dot that breathes, the waiting ones are rings, a done one has its tick",
+          [("beat" if li.all("i", "beat") else "ring" if li.all("i", "ring") else "icon") for li in page.one("ol", "run").all("li")]
+          == [{"now": "beat", "wait": "ring", "done": "icon"}[state] for state, _, _ in expected])
     check("the phone may be watched", note in page.one("p", id="run-note").text)
     stop = [f for f in page.all("form") if f.attrs["action"] == f"/{site.token}/check/stop"]
     check("the button gave way to Stop", len(stop) == 1 and stop[0].one("button").text == "Stop"

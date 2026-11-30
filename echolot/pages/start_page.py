@@ -33,8 +33,8 @@ REFRESH_S = 3
 _REFRESH = f'<noscript><meta http-equiv="refresh" content="{REFRESH_S}"></noscript>\n'
 
 # The mark of a row that is waiting, and of the one in progress: a ring, and
-# a ring that turns.
-_RING, _SPIN = '<i class="ring"></i>', '<i class="spin"></i>'
+# a ring with a dot in it that breathes while the page waits.
+_RING, _NOW = '<i class="ring"></i>', '<i class="beat"></i>'
 _ROW_ICON = {"done": "green", "failed": "red", "stopped": "grey", "cut": "grey"}
 
 
@@ -86,10 +86,19 @@ def run_rows(rows: Sequence[dict[str, str]]) -> str:
     out = []
     for row in rows:
         how = row["state"]
-        mark = _SPIN if how == "now" else kit.icon(_ROW_ICON[how]) if how in _ROW_ICON else _RING
+        mark = _NOW if how == "now" else kit.icon(_ROW_ICON[how]) if how in _ROW_ICON else _RING
         out.append(f'<li class="{e(how)}"><span class="run-i">{mark}</span><span class="run-t"><b>{e(row["name"])}</b> '
                    f'<span>{e(row["note"])}</span></span></li>')
     return "".join(out)
+
+
+def bar(rows: Sequence[dict[str, str]]) -> str:
+    """How far a run is, as a bar: the share of its steps done, and nothing
+    more, so it moves when a step ends and never runs ahead of the run. It
+    says nothing the list does not, and a screen reader hears the list and
+    the line under it (`run-said`)."""
+    share = sum(1 for row in rows if row["state"] == "done") / len(rows) if rows else 0.0
+    return f'<div class="run-bar" id="run-bar" aria-hidden="true"><i style="transform:scaleX({share:.4f})"></i></div>'
 
 
 def progress(found: dict[str, Any] | None) -> str:
@@ -131,7 +140,7 @@ def _run(run: dict[str, Any], link: Link) -> str:
         poll = link("check-state")
         note = f'<p class="small sub measure" id="run-note">{kit.prose(run["note"])}</p>'
         return ('<div class="stack gap-3" id="run" data-state="running"'
-                + (f' data-poll="{e(poll)}"' if poll else "") + f'>{button}{rows}{note}'
+                + (f' data-poll="{e(poll)}"' if poll else "") + f'>{button}{bar(run["rows"])}{rows}{note}'
                 f'<p class="vh" role="status" id="run-said">{e(_plain(run["words"]))}</p></div>')
     parts = [rows]
     if run["title"] or run["text"]:

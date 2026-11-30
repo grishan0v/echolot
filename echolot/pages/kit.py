@@ -90,13 +90,48 @@ def fonts() -> str:
     return "\n".join(rules)
 
 
+# The one script of a page's head, right after its styles and before anything
+# is drawn. The root carries `js` from here on (`no-js` until then, so a style
+# can tell a reader with script switched off). A theme the reader picked on an
+# earlier page of this tab is put back before the first frame (`base.js` keeps
+# it). The face starts being read now, while the rest of the page still is:
+# left to the first layout, it would swap in later and lay the whole page out
+# again in the middle of its arrival. Then the page's motion (`base.css`,
+# "Motion"): `mo` where the reader has not asked for less of it; `arrive`
+# where the page is being looked at, so it plays its arrival; and `drawn` once
+# its first frame is drawn and its face is ready, at most 300 ms later, so a
+# slow machine sees the arrival from its first step. Where no frame is drawn
+# for two seconds (a window that draws nothing), it goes all the same, so the
+# page is never held at its first step. No clock and no chance: the same page
+# plays the same way every time.
+HEAD_SCRIPT = """<script>
+(function (r) {
+  r.className = 'js';
+  try { var t = sessionStorage.getItem('echolot-theme'); if (t === 'dark' || t === 'light') r.dataset.theme = t; } catch (err) { /* no storage */ }
+  if (document.fonts) { document.fonts.load('semi-expanded 600 76px "Mona Sans"', '0123456789.s'); document.fonts.load('400 16px "Mona Sans"'); }
+  if (!window.matchMedia || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  r.classList.add('mo');
+  if (document.visibilityState !== 'visible' || !window.requestAnimationFrame) return;
+  r.classList.add('arrive');
+  var go = function () { r.classList.add('drawn'); };
+  requestAnimationFrame(function () { requestAnimationFrame(function () {
+    if (document.fonts && document.fonts.status !== 'loaded') { document.fonts.ready.then(go); setTimeout(go, 300); } else go();
+  }); });
+  setTimeout(go, 2000);
+})(document.documentElement);
+</script>
+"""
+
+
 def document(title: str, body_html: str, *, css: Iterable[str], js: Iterable[str],
              policy: str | None = None, head_html: str = "") -> str:
     """One self-contained file: the page's face, then the named stylesheets
     and scripts of the package, written into it in the order given.
 
-    The root carries `no-js` until the first script runs, so a style can tell
-    a reader with script switched off (`.needs-js` is hidden for them).
+    The head ends with `HEAD_SCRIPT`: the root's `js`, the theme the reader
+    picked, the face read early, and whether the page moves. A reader with
+    script switched off keeps `no-js` (`.needs-js` is hidden for them) and a
+    page that stands still.
 
     `policy` is the content policy the page carries, the strict one unless a
     served page names `SERVED`. `head_html` is markup for the head, for the
@@ -111,14 +146,31 @@ def document(title: str, body_html: str, *, css: Iterable[str], js: Iterable[str
         f'<meta http-equiv="Content-Security-Policy" content="{policy or _POLICY}">\n'
         '<meta name="color-scheme" content="light dark">\n'
         f"<title>{e(title)}</title>\n{head_html}"
-        '<script>document.documentElement.className = "js";</script>\n'
-        f"<style>\n{style}\n</style>\n</head>\n<body>\n{body_html}\n"
+        f"<style>\n{style}\n</style>\n{HEAD_SCRIPT}</head>\n<body>\n{body_html}\n"
         f"<script>\n{script}\n</script>\n</body>\n</html>\n")
 
 
-# The mark: an echo going out from a point, in the ink of the page.
-MARK = ('<span class="mark"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h.01M7.2 6.6a4.8 4.8 0 0 1 0 6.8'
-        'M10.2 4a8.6 8.6 0 0 1 0 12M13.3 2.2a11.4 11.4 0 0 1 0 15.6"/></svg></span>')
+# The mark: an echo going out from a point, in the ink of the page. The point
+# and each arc are a stroke of their own, so the arcs can light up one after
+# another: once as the page arrives, and slowly over and over while the page
+# waits for the phone.
+MARK = ('<span class="mark"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h.01"/>'
+        '<path d="M7.2 6.6a4.8 4.8 0 0 1 0 6.8"/><path d="M10.2 4a8.6 8.6 0 0 1 0 12"/>'
+        '<path d="M13.3 2.2a11.4 11.4 0 0 1 0 15.6"/></svg></span>')
+# The switch between the light and the dark theme: a sun in the light one, a
+# moon in the dark one. The system's theme until the reader picks one; the new
+# theme spreads from the switch. It needs script, as every switch does.
+THEME = ('<button type="button" class="theme needs-js" id="theme" aria-label="Switch the theme">'
+         '<svg class="i sun" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13.4a3.4 3.4 0 1 0 0-6.8 3.4 3.4 0 0 0 0 6.8Z'
+         'M10 2.4v1.6M10 16v1.6M2.4 10H4M16 10h1.6M4.6 4.6l1.1 1.1M14.3 14.3l1.1 1.1M4.6 15.4l1.1-1.1M14.3 5.7l1.1-1.1"/></svg>'
+         '<svg class="i moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.2 12.6A6.6 6.6 0 0 1 7.4 3.8a6.6 6.6 0 1 0 '
+         '8.8 8.8Z"/></svg></button>')
+
+
+def arrive(i: int) -> str:
+    """The attributes of a tile that comes back as the page arrives, `i`-th in
+    reading order (`base.css`, "Motion"): only what can be on the first screen."""
+    return f' data-arrive style="--i:{i}"'
 
 
 def topbar(crumbs: Sequence[str], steps: Sequence[tuple[str, str | None, bool]] = ()) -> str:
@@ -137,7 +189,7 @@ def topbar(crumbs: Sequence[str], steps: Sequence[tuple[str, str | None, bool]] 
                         for label, href, here in steps)
         path = f'<nav class="steps" aria-label="Steps">{links}</nav>'
     return (f'<header class="top"><span class="brand">{MARK}<span>echolot</span></span>'
-            + (f'<span class="crumb">{crumb}</span>' if crumb else "") + path + "</header>")
+            + (f'<span class="crumb">{crumb}</span>' if crumb else "") + path + THEME + "</header>")
 
 
 # ---------------------------------------------------------------------------
@@ -414,29 +466,38 @@ def tick_box(ident: str, kind: str, title: str, request: str, weight: float | No
     it is ticked, one line per row. `weight` is how large the largest thing
     the check found is, for the button that ticks where to start."""
     heavy = f'data-weight="{weight:.3f}" ' if weight is not None else ""
+    # The two words take one place as wide as the longer one, so a tick
+    # never wraps the title beside it anew. The box's own name says what it
+    # is; the words are for the eye.
     return (f'<label class="tick needs-js"><input type="checkbox" class="pick" id="pick-{e(ident)}" data-id="{e(ident)}" '
             f'data-level="{e(kind)}" {heavy}data-title="{e(title)}" data-req="{e(request)}" aria-label="Tick: {e(title)}">'
-            f'<span class="tick-b">{CHECK}</span><span class="tick-w"><span class="off">Tick</span>'
+            f'<span class="tick-b">{CHECK}</span><span class="tick-w" aria-hidden="true"><span class="off">Tick</span>'
             '<span class="on">Ticked</span></span></label>')
 
 
-def agent(total: int, start: str, which: str) -> str:
+def agent(total: int, start: str, which: str, at: str = "") -> str:
     """The tile that leads to the agent, beside the checks from the start: how
-    many are ticked as its figure, what they are, Dig deeper with why it waits
-    while nothing is, and the button that ticks where to start. `total` is how
-    many checks can be ticked, `start` the words of that button and `which`
-    the ones it ticks, said in the tip (`picks.js` picks them: those that need
-    attention, the `FOCUS` largest of them when there are more, or the two
-    largest)."""
-    return ('<article class="tile agent lv-act needs-js" id="agent" aria-labelledby="agent-h">'
+    many are ticked as its figure, with Clear beside it, what they are, Dig
+    deeper with why it waits while nothing is, and the button that ticks
+    where to start. `total` is how many checks can be ticked, `start` the
+    words of that button and `which` the ones it ticks, said in the tip
+    (`picks.js` picks them: those that need attention, the `FOCUS` largest of
+    them when there are more, or the two largest).
+
+    A tick changes nothing of the tile's size, so nothing below it moves: the
+    ticked checks have a place of their own three rows high, where the line on
+    why Dig deeper waits stands while nothing is ticked; Clear and the button
+    that ticks where to start keep their places while they have nothing to do
+    (`picks.css`). `at` is its place in the page's arrival (`arrive`)."""
+    return (f'<article class="tile agent lv-act needs-js" id="agent" aria-labelledby="agent-h"{at}>'
             + tile_head("agent", "Dig deeper", "With an agent of your own", tag="h3", title_id="agent-h")
-            + '<div class="num-row"><span class="n-big" id="agent-n">0</span><span class="of">ticked</span></div>'
+            + '<div class="num-row"><span class="n-big" id="agent-n">0</span><span class="of">ticked</span>'
+            '<button type="button" class="btn quiet clear" id="agent-clear" hidden>Clear</button></div>'
             '<p class="agent-say">Tick the checks an agent should take into your code. It comes back with the exact places '
-            'and what to change.</p><ul class="agent-list" id="agent-list"></ul>'
+            'and what to change.</p><div class="agent-slot"><ul class="agent-list" id="agent-list"></ul>'
+            '<p class="small sub" id="agent-why" role="status">Dig deeper waits for at least one tick.</p></div>'
             '<div class="rowf"><button type="button" class="btn primary" id="agent-go" disabled>Dig deeper</button>'
-            f'<button type="button" class="btn quiet" id="agent-start" data-n="{total}">{e(start)}</button>'
-            '<button type="button" class="btn quiet" id="agent-clear" hidden>Clear</button></div>'
-            '<p class="small sub" id="agent-why" role="status">Dig deeper waits for at least one tick.</p>'
+            f'<button type="button" class="btn quiet" id="agent-start" data-n="{total}">{e(start)}</button></div>'
             f'<p class="tip"><b>Not sure where to start?</b> Tick {e(which)} and press <b>Dig deeper</b>. One '
             'investigation answers one question: an agent takes it into your code and comes back with the exact places '
             'and what to change.</p></article>')
@@ -444,8 +505,10 @@ def agent(total: int, start: str, which: str) -> str:
 
 def follow() -> str:
     """The pill that follows the reader once something is ticked and the tile
-    that leads to the agent is out of view: how many, Clear, Dig deeper."""
-    return ('<div class="pill needs-js" id="pill" hidden><span class="pill-t" id="pill-t"></span>'
+    that leads to the agent is out of view: how many, Clear, Dig deeper. The
+    count is a piece of its own, so it can roll."""
+    return ('<div class="pill needs-js" id="pill" hidden><span class="pill-t" id="pill-t"><span class="pill-n" id="pill-n">0'
+            '</span><span class="pill-w" id="pill-w"> checks ticked</span></span>'
             '<button type="button" class="btn quiet" id="pill-clear">Clear</button>'
             '<button type="button" class="btn primary" id="pill-go">Dig deeper</button></div>')
 

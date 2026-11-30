@@ -74,9 +74,34 @@
   }
 
   var run = E.$('run'), url = run && run.getAttribute('data-poll'), rows = E.$('run-rows'), said = E.$('run-said');
+  var M = E.motion, bar = E.$('run-bar');
+  // While the phone works, the mark in the top bar pings slowly and the step
+  // in progress breathes, as long as someone can see them (`motion.loop`).
+  if (run && run.getAttribute('data-state') === 'running' && M) {
+    var mark = document.querySelector('.top .mark');
+    if (mark) M.loop(mark, 'ping');
+    M.loop(run, 'beating');
+  }
   if (!url || !rows || !window.fetch || !window.DOMParser) return;
   var last = null;
   function later() { setTimeout(ask, 1000); }
+  // A row is put in place only when it changed, so a step in progress keeps
+  // breathing; a step that ends lands its mark, and the bar moves on.
+  function redraw(list) {
+    var old = [].slice.call(rows.children), fresh = [].slice.call(document.importNode(list, true).children), done = 0;
+    fresh.forEach(function (li, i) {
+      var was = old[i];
+      if (li.className === 'done') done++;
+      if (was && was.className === li.className && was.textContent === li.textContent) return;
+      if (was) rows.replaceChild(li, was); else rows.appendChild(li);
+      var mark = li.querySelector('.run-i > *');
+      if (was && was.className !== li.className && li.className !== 'wait' && mark && M && M.on()) {
+        M.anim(mark, [{ opacity: 0, transform: 'scale(.45)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: M.E.out });
+      }
+    });
+    old.slice(fresh.length).forEach(function (li) { li.remove(); });
+    if (bar && fresh.length) bar.firstElementChild.style.transform = 'scaleX(' + (done / fresh.length).toFixed(4) + ')';
+  }
   function ask() {
     fetch(url, { cache: 'no-store', credentials: 'same-origin' }).then(function (reply) {
       if (!reply.ok) throw new Error('refused');
@@ -87,9 +112,7 @@
       if (!now || now.getAttribute('data-state') !== 'running') { location.replace(location.pathname); return; }
       var list = now.querySelector('ol');
       if (list && text !== last) {
-        var fresh = document.importNode(list, true);
-        rows.textContent = '';
-        while (fresh.firstChild) rows.appendChild(fresh.firstChild);
+        redraw(list);
         last = text;
       }
       var words = now.getAttribute('data-said') || '';

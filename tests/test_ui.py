@@ -1536,10 +1536,11 @@ def test_the_start_pages_own_styles_keep_to_the_tokens_and_to_themselves():
     shared = "".join(kit.asset(n) for n in ("base.css", "tiles.css", "picks.css", "report.css", "answer.css"))
     theirs = set(re.findall(r"\.([a-z][a-z0-9-]*)", re.sub(r"/\*.*?\*/", "", shared, flags=re.S)))
     # A class the start page styles and another sheet styles too is one it
-    # means to build on; any other meeting of the two is an accident. The
-    # answer's own sheet is never in the same page, and is held to the same:
-    # a name means one thing in the package.
-    meant = {"page", "ico", "rowf"} & mine
+    # means to build on (`mo` is the page's motion, on the root); any other
+    # meeting of the two is an accident. The answer's own sheet is never in
+    # the same page, and is held to the same: a name means one thing in the
+    # package.
+    meant = {"page", "ico", "rowf", "mo"} & mine
     check("no class of it is another sheet's by accident", not (mine & theirs) - meant, sorted((mine & theirs) - meant))
     check("the tokens are the shared ones", not _blocks(css, ":root {"))
 
@@ -1568,7 +1569,8 @@ def test_what_a_reader_gets_with_script_switched_off(project):
     check("and the number of launches is its field, wherever it stands on the page",
           page.one("input", id="launches").attrs["form"] == "check-form")
     needs = [n for n in page.walk() if "needs-js" in (n.attrs.get("class") or "").split()]
-    check("nothing on the page needs script", not needs, [n.tag for n in needs])
+    check("nothing on the page needs script but the switch of the theme, which is not shown without it",
+          [n.attrs.get("id") for n in needs] == ["theme"], [n.tag for n in needs])
     check("Refresh and See the report are links", {a.text for a in page.all("a", "btn")} == {"Refresh", "See the report"})
     check("a page that shows no run does not load itself again", "http-equiv=\"refresh\"" not in get(site).body)
     check("and All settings is a fold of the browser's own", page.one("details", id="settings").all("summary")[0].text == "All settings")

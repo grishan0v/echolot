@@ -1,0 +1,322 @@
+#!/usr/bin/env python3
+"""The motion of the pages (#1141): what it may move, and what it leaves.
+
+`base.css` ("Motion") and `base.js` (`echolot.motion`) move the pages: the
+arrival, a tick that sends a token into Dig deeper, Details that opens a tile
+to the full width, the theme that spreads from its switch, the pages that wait.
+What is pinned here:
+
+  - without script nothing moves, and where the reader asked for less motion
+    nothing travels: every animation hangs on a class only the page's script
+    sets, inside the media query that says motion is welcome, and what changes
+    for that reader is colour and opacity;
+  - no clock and no chance: the scripts read no time and draw no number;
+  - the tiles of the first screen come back in reading order, and the squares
+    of the overview in theirs;
+
+and, in a headless Chrome where one is found (`tests/browser.py`):
+
+  - at rest, a page that moved is the page that did not: the arrival leaves no
+    class behind, and every element's opacity, transform and clip is what it
+    is where motion is reduced;
+  - with script off, nothing outside what needs script is hidden or moved;
+  - a tick moves no tile and changes no tile's size, at the widths of a phone,
+    a tablet and a laptop.
+
+What it looks like is looked at in a browser, as the demo of #1141 was: frame
+by frame, and in DevTools for its frame rate.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import echolot  # noqa: E402
+from echolot.pages import kit, report_page  # noqa: E402
+from tests import browser  # noqa: E402
+from tests.support import check  # noqa: E402
+from tests.test_report_page import read  # noqa: E402
+
+PAGES = Path(echolot.__file__).resolve().parent / "pages"
+SHEETS = sorted(p.name for p in PAGES.glob("*.css"))
+SCRIPTS = sorted(p.name for p in PAGES.glob("*.js"))
+# The classes only a script puts on the page: the root's `mo`, `arrive` and
+# `vt-…`, and the pieces of a moment (`m-…`); the loops' `ping` and `beating`
+# sit under `mo` as well.
+SCRIPT_CLASS = re.compile(r"\.(mo|arrive|drawn|vt-[a-z]+|m-[a-z-]+)\b")
+WELCOME = "@media (prefers-reduced-motion: no-preference)"
+
+
+def rules(css: str) -> list[tuple[tuple[str, ...], str, str]]:
+    """Every style rule of a sheet: the at-rules around it, its selector, its
+    declarations. Keyframes are left out: they say how, not what moves."""
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    out, around, i, start = [], [], 0, 0
+    while i < len(css):
+        ch = css[i]
+        if ch == "{":
+            head = css[start:i].strip()
+            if head.startswith("@keyframes"):
+                depth, j = 1, i + 1
+                while depth:
+                    depth += {"{": 1, "}": -1}.get(css[j], 0)
+                    j += 1
+                i = start = j
+                continue
+            if head.startswith(("@media", "@supports", "@container")):
+                around.append(" ".join(head.split()))
+                i = start = i + 1
+                continue
+            end = css.index("}", i)
+            out.append((tuple(around), " ".join(head.split()), css[i + 1:end]))
+            i = start = end + 1
+            continue
+        if ch == "}":
+            around.pop()
+            start = i + 1
+        i += 1
+    return out
+
+
+def declarations(body: str) -> list[tuple[str, str]]:
+    return [(name.strip(), value.strip()) for name, _, value in
+            (d.partition(":") for d in body.split(";")) if value.strip()]
+
+
+# --- what may move, and when ------------------------------------------------------------------
+
+def test_without_script_nothing_moves_and_a_reader_who_asked_for_less_sees_nothing_travel():
+    for sheet in SHEETS:
+        for around, selector, body in rules(kit.asset(sheet)):
+            for name, value in declarations(body):
+                if name in ("animation", "animation-name") and value != "none":
+                    where = f"{sheet}: {selector} {{ {name}: {value} }}"
+                    transition = "::view-transition" in selector
+                    check(f"{where}: an animation hangs on what only script sets",
+                          transition or SCRIPT_CLASS.search(selector), where)
+                    check(f"{where}: and is played only where motion is welcome",
+                          WELCOME in around or (transition and ".vt-" in selector), where)
+                if name == "transition" and WELCOME not in around:
+                    check(f"{sheet}: {selector}: what changes for every reader changes colour or opacity, and travels not",
+                          "transform" not in value and "translate" not in value, value)
+
+
+def test_the_arrival_holds_only_what_it_moves_until_the_page_is_drawn():
+    gate = [(around, selector) for around, selector, body in rules(kit.asset("base.css"))
+            if "animation-play-state" in body]
+    check("two rules hold the arrival back, outside any media query",
+          [s for _, s in gate] == [".arrive:not(.drawn) :is([data-arrive], [data-arrive] *, .mark path)",
+                                   ".arrive:not(.drawn) [data-arrive] *::after"] and all(not a for a, _ in gate), gate)
+    check("the head script lets it go once the first frame is drawn, or after two seconds whatever happens",
+          "r.classList.add('drawn')" in kit.HEAD_SCRIPT and "setTimeout(go, 2000)" in kit.HEAD_SCRIPT, kit.HEAD_SCRIPT)
+
+
+def test_no_clock_and_no_chance_in_the_scripts():
+    for name in SCRIPTS:
+        text = kit.asset(name)
+        for word in ("Math.random", "Date.now", "new Date", "performance.now", "crypto."):
+            check(f"{name} has no {word}", word not in text)
+    check("nor has the head script", not any(w in kit.HEAD_SCRIPT for w in ("Math.random", "Date", "performance.")))
+
+
+def test_the_first_screen_comes_back_in_reading_order(demo_report):
+    page = read(report_page.render(demo_report))
+    arriving = [(n.tag, (n.attrs.get("class") or "").split()[:2], n.attrs["style"])
+                for n in page.walk() if "data-arrive" in n.attrs]
+    check("the launch, the limit (none here), the heading, the overview, the first four checks and Dig deeper",
+          [(tag, style) for tag, _, style in arriving] == [
+              ("article", "--i:0"), ("div", "--i:2"), ("article", "--i:3"), ("article", "--i:7"),
+              ("article", "--i:4"), ("article", "--i:5"), ("article", "--i:6"), ("article", "--i:7")], arriving)
+    check("Dig deeper comes back with the fourth check", [c for _, c, s in arriving if s == "--i:7"]
+          == [["tile", "agent"], ["tile", "chk"]], arriving)
+    squares = [a.attrs["style"] for a in page.one("div", "dots").all("a")]
+    check("each square of the overview has its place in the order they land in",
+          squares == [f"--n:{n}" for n in range(len(squares))], squares)
+    check("the mark is a point and three arcs, so the arcs can light up one after another",
+          len(page.one("span", "mark").all("path")) == 4)
+
+
+# --- in a browser --------------------------------------------------------------------------------
+
+CHROME = browser.find()
+needs_chrome = pytest.mark.skipif(CHROME is None, reason="no Chrome here to run the page")
+
+# Waits until nothing of a moment is left: the arrival's classes, a View
+# Transition, an animation that runs, a token, a copy that fades. True if it
+# got there. What a page shows only where script is off (<noscript>) is not
+# looked at.
+REST = """new Promise(done => { let n = 0; (function wait() {
+  const busy = /\\b(arrive|vt-[a-z]+)\\b/.test(document.documentElement.className)
+    || document.getAnimations().some(a => a.playState === 'running' || a.playState === 'pending')
+    || document.querySelector('.m-fly, .m-ghost, .m-skirt, .m-ring');
+  if (busy && n++ < 160) return setTimeout(wait, 50);
+  done(!busy); })(); })"""
+# What the eye gets of each element: how opaque, how moved, how cut, whether shown.
+LOOK = """(within => [...document.querySelectorAll(within)].filter(el => el.id !== 'tip' && !el.closest('#tip, noscript')
+  && !(%s && el.closest('.needs-js'))).map(el => { const cs = getComputedStyle(el);
+  return [el.tagName, el.id, cs.opacity, cs.transform, cs.clipPath, cs.visibility, cs.display]; }))(%s)"""
+# Where every tile is and how large, at the top of the page.
+TILES = """(() => { document.documentElement.style.scrollBehavior = 'auto'; scrollTo(0, 0);
+  return [...document.querySelectorAll('main .tile, main .sec-h')].map(t => { const r = t.getBoundingClientRect();
+    return [t.id || t.className, Math.round(r.top + scrollY), Math.round(r.left), Math.round(r.width), Math.round(r.height)]; }); })()"""
+
+
+@pytest.fixture(scope="module")
+def chrome():
+    if CHROME is None:
+        pytest.skip("no Chrome here to run the page")
+    one = browser.Chrome(CHROME)
+    try:
+        yield one
+    finally:
+        one.close()
+
+
+@pytest.fixture(scope="module")
+def report_file(tmp_path_factory, demo_report) -> str:
+    path = tmp_path_factory.mktemp("motion") / "report.html"
+    path.write_text(report_page.render(demo_report), encoding="utf-8")
+    return path.as_uri()
+
+
+def opened(chrome: browser.Chrome, url: str, width: int, height: int, **how: Any) -> browser.Tab:
+    tab = chrome.page(width, height, **how)
+    tab.goto(url)
+    return tab
+
+
+@needs_chrome
+@pytest.mark.parametrize("width, height", [(1440, 900), (390, 844)])
+def test_at_rest_a_page_that_moved_is_the_page_that_did_not(chrome, report_file, width, height):
+    moved = opened(chrome, report_file, width, height)
+    try:
+        check("the page moved", "mo" in moved.eval("document.documentElement.className").split())
+        check("and came to rest", moved.eval(REST) is True)
+        check("the arrival leaves no class behind", moved.eval("document.documentElement.className") == "js mo")
+        after = moved.eval(LOOK % ("false", "'body *'"))
+    finally:
+        moved.close()
+    still = opened(chrome, report_file, width, height, reduce=True)
+    try:
+        check("where motion is reduced it does not move", still.eval("document.documentElement.className") == "js")
+        before = still.eval(LOOK % ("false", "'body *'"))
+    finally:
+        still.close()
+    differ = [(a, b) for a, b in zip(after, before, strict=False) if a != b]
+    check("every element is as opaque, as moved and as cut as where motion is reduced, and shown the same",
+          len(after) == len(before) and not differ, differ[:5] or (len(after), len(before)))
+
+
+@needs_chrome
+def test_with_script_off_nothing_but_what_needs_script_is_hidden_or_moved(chrome, report_file):
+    off = opened(chrome, report_file, 1440, 900, script=False)
+    try:
+        check("the root says script is off", off.eval("document.documentElement.className") == "no-js")
+        without = off.eval(LOOK % ("true", "'main *'"))
+    finally:
+        off.close()
+    still = opened(chrome, report_file, 1440, 900, reduce=True)
+    try:
+        check("the page with script came to rest", still.eval(REST) is True)
+        with_script = still.eval(LOOK % ("true", "'main *'"))
+    finally:
+        still.close()
+    differ = [(a, b) for a, b in zip(without, with_script, strict=False) if a != b]
+    check("everything else is shown, whole and in place, as with script", without and len(without) == len(with_script)
+          and not differ, differ[:5] or (len(without), len(with_script)))
+
+
+# Ticking through the five checks of the demo that can be ticked: the fourth
+# and the fifth do not fit the three rows Dig deeper keeps for them.
+ACTIONS = [
+    ("tick the first", "document.querySelectorAll('.chk .pick')[0].click()"),
+    ("tick the second", "document.querySelectorAll('.chk .pick')[1].click()"),
+    ("tick the third", "document.querySelectorAll('.chk .pick')[2].click()"),
+    ("tick a fourth, which does not fit", "document.querySelectorAll('.chk .pick')[3].click()"),
+    ("tick a fifth", "document.querySelectorAll('.chk .pick')[4].click()"),
+    ("untick the fourth", "document.querySelectorAll('.chk .pick')[3].click()"),
+    ("Clear", "document.getElementById('agent-clear').click()"),
+    ("the button that ticks where to start", "document.getElementById('agent-start').click()"),
+    ("untick everything", "document.querySelectorAll('.pick').forEach(c => { if (c.checked) c.click(); })"),
+]
+
+
+@needs_chrome
+@pytest.mark.parametrize("width, height, reduce", [
+    (1440, 900, True), (1100, 900, True), (782, 864, False), (414, 896, True), (390, 844, True)])
+def test_a_tick_moves_no_tile_and_changes_no_tiles_size(chrome, report_file, width, height, reduce):
+    """At the middle width the overview and Dig deeper stand side by side
+    above the checks, where a tick once pushed the whole grid down: there it
+    moves as it does for a reader, token and all, and every action waits for
+    its motion to end."""
+    tab = opened(chrome, report_file, width, height, reduce=reduce)
+    try:
+        check("the page came to rest", tab.eval(REST) is True)
+        before = tab.eval(TILES)
+        check("there are tiles to watch", len(before) > 8, before)
+        for said, action in ACTIONS:
+            tab.eval(action)
+            check(f"{said}: its motion ends", tab.eval(REST) is True)
+            now = tab.eval(TILES)
+            moved = [(a, b) for a, b in zip(before, now, strict=False) if a != b]
+            check(f"{said}: no tile moved or changed its size", len(now) == len(before) and not moved, moved)
+            before = now
+        check("nothing went wrong in the page", not [e for e in tab.chrome.events
+                                                     if e.get("method") == "Runtime.exceptionThrown"])
+    finally:
+        tab.close()
+
+
+@needs_chrome
+def test_more_ticked_than_the_tile_has_rows_for_is_said_in_its_third_row(chrome, report_file):
+    tab = opened(chrome, report_file, 1440, 900)
+    try:
+        tab.eval(REST)
+        for k in range(5):
+            tab.eval(f"document.querySelectorAll('.chk .pick')[{k}].click()")
+        check("the motion ends", tab.eval(REST) is True)
+        shown = tab.eval("""[...document.querySelectorAll('#agent-list > li')].filter(li => li.getClientRects().length)
+          .map(li => li.textContent)""")
+        check("two rows, then how many more", len(shown) == 3 and shown[2] == "and 3 more", shown)
+        check("and the count says five", tab.eval("document.getElementById('agent-n').textContent") == "5")
+        check("Dig deeper woke", tab.eval("document.getElementById('agent-go').disabled") is False)
+    finally:
+        tab.close()
+
+
+@needs_chrome
+def test_the_theme_switch_changes_the_theme_and_says_which_it_leads_to(chrome, report_file):
+    tab = opened(chrome, report_file, 1440, 900)
+    try:
+        tab.eval(REST)
+        check("in the light theme it offers the dark one",
+              tab.eval("document.getElementById('theme').getAttribute('aria-label')") == "Switch to the dark theme")
+        tab.eval("document.getElementById('theme').click()")
+        tab.eval(REST)
+        check("pressed, the page is dark", tab.eval("document.documentElement.dataset.theme") == "dark"
+              and tab.eval("getComputedStyle(document.body).backgroundColor") == "rgb(5, 5, 6)")
+        check("and it offers the light one",
+              tab.eval("document.getElementById('theme').getAttribute('aria-label')") == "Switch to the light theme")
+        check("the choice holds for this tab", tab.eval("sessionStorage.getItem('echolot-theme')") == "dark")
+    finally:
+        tab.close()
+
+
+def test_the_scripts_parse_where_node_is_here():
+    """`base.js` holds the motion now; the other page scripts lean on it."""
+    import shutil
+    import subprocess
+    if shutil.which("node") is None:
+        pytest.skip("node is not here to parse the scripts")
+    for name in ("base.js", "picks.js", "start.js", "dig_poll.js"):
+        done = subprocess.run(["node", "--check", str(PAGES / name)], capture_output=True, text=True)
+        check(f"{name} is JavaScript", done.returncode == 0, done.stderr)
+    check("and the head script too", json.dumps(kit.HEAD_SCRIPT) and "<script>" in kit.HEAD_SCRIPT)

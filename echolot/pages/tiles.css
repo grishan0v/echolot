@@ -16,7 +16,7 @@
 
 /* counts that lead to what they count */
 .legend { display: grid; gap: 2px; }
-.legend .lgd { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 7px 10px; margin: 0 -10px;
+.legend .lgd { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 7px 10px; margin: 0 -10px;
   border-radius: 12px; text-decoration: none; font-size: 14.5px; }
 .legend a.lgd:hover { background: var(--well); }
 .legend b { font-weight: 600; }
@@ -50,7 +50,7 @@ details[open] > summary .more-w .l { display: inline; }
 
 /* rows of a tile that open */
 .grp-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 24px; }
-.grp-r > summary { list-style: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 10px;
+.grp-r > summary { position: relative; list-style: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 10px;
   margin: 0 -10px; border-radius: 14px; cursor: pointer; }
 .grp-r > summary::-webkit-details-marker { display: none; }
 .grp-r > summary:hover { background: var(--well); }
@@ -73,7 +73,6 @@ details[open] > summary .more-w .l { display: inline; }
 .tech > details[open] > summary > .i { transform: rotate(180deg); }
 .tech-b { display: grid; gap: 28px; padding-top: 22px; }
 .tech-b > * { min-width: 0; }
-@media (prefers-reduced-motion: no-preference) { .more-w .i, .grp-r > summary > .i, .tech > details > summary > .i { transition: transform .18s cubic-bezier(.2, .8, .2, 1); } }
 
 /* Markdown, as it is written */
 .md { display: grid; gap: var(--s3); font-size: var(--t-sm); line-height: 1.5; }

@@ -5,29 +5,51 @@
 .tick { position: relative; flex: none; display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px 0 8px; border-radius: 999px;
   background: var(--well); color: var(--ink-2); font-size: 13.5px; font-weight: 600; cursor: pointer; }
 .tick input { position: absolute; inset: -4px; width: calc(100% + 8px); height: calc(100% + 8px); margin: 0; opacity: 0; cursor: pointer; }
-.tick-b { width: 22px; height: 22px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--control); background: var(--tile); display: grid; place-items: center; }
-.tick-b svg { width: 14px; height: 14px; fill: none; stroke: var(--on-accent); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round;
-  stroke-dasharray: 16; stroke-dashoffset: 16; }
-.tick .on { display: none; }
+.tick-b { position: relative; width: 22px; height: 22px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--control); background: var(--tile);
+  display: grid; place-items: center; }
+.tick-b svg { position: relative; width: 14px; height: 14px; fill: none; stroke: var(--on-accent); stroke-width: 2.4; stroke-linecap: round;
+  stroke-linejoin: round; stroke-dasharray: 16; stroke-dashoffset: 16; }
+/* a disc that fills the circle, and a ring that can echo out of it */
+.tick-b::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--accent); opacity: 0; }
+.tick-b::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--accent); opacity: 0; pointer-events: none; }
+/* "Tick" and "Ticked" share one place as wide as the longer word, so the title beside them never wraps anew */
+.tick-w { display: inline-grid; }
+.tick-w > span { grid-area: 1 / 1; }
+.tick-w > .on, .tick:has(input:checked) .tick-w > .off { opacity: 0; }
+.tick:has(input:checked) .tick-w > .on { opacity: 1; }
 .tick:hover { color: var(--ink); }
 .tick:hover .tick-b { box-shadow: inset 0 0 0 1.5px var(--ink-2); }
 .tick:has(input:checked) { background: var(--accent-soft); color: var(--accent-ink); }
-.tick:has(input:checked) .tick-b { background: var(--accent); box-shadow: none; }
+.tick:has(input:checked) .tick-b { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.tick:has(input:checked) .tick-b::before { opacity: 1; }
 .tick:has(input:checked) .tick-b svg { stroke-dashoffset: 0; }
-.tick:has(input:checked) .on { display: inline; }
-.tick:has(input:checked) .off { display: none; }
 .tick:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-.tile:has(.tick input:checked) { box-shadow: inset 0 0 0 2px var(--accent); }
+/* a ticked check's tile is ringed in violet, on a layer of its own, so the ring can fade without repainting the tile */
+.tile.chk::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 2px var(--accent); opacity: 0;
+  pointer-events: none; transform: scale(1); }
+.tile.chk:has(.tick input:checked)::after { opacity: 1; }
 @media (max-width: 699px) {
   .tick { width: 44px; height: 44px; padding: 0; justify-content: center; }
   .tick-w { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 
-/* the tile that leads to the agent */
+/* the tile that leads to the agent. A tick changes nothing of its size: Clear stands beside the count; the ticked
+   checks have a place of their own three rows high, a line each, where the line on why Dig deeper waits stands while
+   nothing is ticked; more than three, and the third row says how many more; Clear and the button that ticks where to
+   start keep their places while they have nothing to do. */
 .agent-say { font-size: var(--t-sm); color: var(--ink-2); }
+.agent .num-row .clear { margin-left: auto; align-self: center; min-height: 36px; padding: 6px 12px; font-size: var(--t-sm); }
+.agent-slot { display: grid; align-content: start; min-height: 82px; }
 .agent-list { display: grid; gap: 8px; }
-.agent-list li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; font-size: var(--t-sm); font-weight: 600; }
-.agent-list .ico { margin-top: 2px; }
+.agent-list li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; font-size: var(--t-sm); line-height: 22px;
+  font-weight: 600; }
+.agent-list li > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agent-list .ico { margin-top: 3px; }
+.agent-list.many > li:nth-child(n+3):not(.more):not(.m-ghost) { display: none; }
+.agent-list > li.more { display: block; padding-left: 26px; font-weight: 400; color: var(--ink-2); white-space: nowrap; }
+.agent-list .more-n { font-weight: 600; color: var(--ink); }
+.agent .rowf > #agent-start[hidden], .agent .num-row > #agent-clear[hidden] { display: inline-flex !important; visibility: hidden; }
+@media (pointer: coarse) { .agent .num-row .clear { min-height: 44px; } }
 
 /* the pill: once something is ticked and the tile is out of view */
 .pill { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 20; transform: translate(-50%, 0);
@@ -39,14 +61,6 @@
   .pill { left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); transform: none; max-width: none; }
   .pill .btn.primary { margin-left: auto; }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .pill:not([hidden]) { animation: pill-in .22s cubic-bezier(.2, .8, .2, 1); }
-  .tick-b svg { transition: stroke-dashoffset .2s cubic-bezier(.2, .8, .2, 1) .04s; }
-  .tick-b { transition: background-color .15s, box-shadow .15s; }
-  .flash { animation: flash 1.2s cubic-bezier(.2, .8, .2, 1); }
-}
-@keyframes pill-in { from { translate: 0 24px; opacity: 0; } to { translate: 0 0; opacity: 1; } }
-@keyframes flash { 0%, 40% { box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 6px var(--accent-soft); } 100% { box-shadow: var(--lift); } }
 /* What gets focus, or is jumped to, stops above the pill, never under it. */
 html:has(#pill) { scroll-padding-bottom: 96px; }
 
@@ -68,4 +82,34 @@ pre.req { margin: 0; padding: 14px 16px; border-radius: 14px; background: var(--
 @media (max-width: 699px) {
   dialog.ask { width: 100vw; margin: auto 0 0; border-radius: var(--r-tile) var(--r-tile) 0 0; max-height: 90vh; }
   .ask-in { padding: 22px var(--gutter-r) calc(20px + env(safe-area-inset-bottom, 0px)) var(--gutter-l); }
+}
+
+/* the token that carries a tick to where Dig deeper keeps it: its row in the tile, or the pill's count (`motion.fly`) */
+.m-fly { position: fixed; left: 0; top: 0; z-index: 40; pointer-events: none; display: inline-flex; align-items: center; gap: 10px;
+  max-width: min(320px, calc(100vw - 16px)); padding: 6px 14px 6px 9px; border-radius: 999px; background: var(--float); box-shadow: var(--shadow);
+  font: 600 var(--t-sm)/1.35 var(--sans); color: var(--ink); white-space: nowrap; will-change: transform, opacity; }
+.m-fly > span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.m-fly > svg { flex: none; }
+@media (max-width: 699px) { .m-fly { max-width: min(240px, calc(100vw - 32px)); } }
+
+/* what is kept for a reader who asks for less motion: what changed fades in or out */
+.tick-b::before, .tile.chk::after, .tick-w > span { transition: opacity var(--t-quick) var(--e-out); }
+.tick { transition: background-color var(--t-quick) var(--e-out), color var(--t-quick) var(--e-out); }
+.x { transition: background-color var(--t-quick) var(--e-out), color var(--t-quick) var(--e-out); }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* a tick: the disc fills from its centre, the check draws, one ring echoes out, the tile's ring comes on */
+  .mo .tick-b::before { opacity: 1; transform: scale(0); transition: transform 140ms var(--e-exit); }
+  .mo .tick:has(input:checked) .tick-b::before { transform: scale(1); transition: transform var(--t-state) var(--e-out); }
+  .mo .tick-b svg { transition: stroke-dashoffset 100ms var(--e-exit); }
+  .mo .tick:has(input:checked) .tick-b svg { transition: stroke-dashoffset 260ms var(--e-out) 90ms; }
+  .mo .tick:has(input:checked) .tick-b::after { animation: m-echo 600ms var(--e-out) 60ms backwards; }
+  .mo .tile.chk::after { transition: opacity var(--t-quick) var(--e-exit); }
+  .mo .tile.chk:has(.tick input:checked)::after { animation: m-lock var(--t-move) var(--e-out); transition: none; }
+  .mo .tick, .mo .x { transition: background-color var(--t-quick) var(--e-out), color var(--t-quick) var(--e-out), transform var(--t-press) var(--e-out); }
+  .mo .tick:active, .mo .x:active { transform: scale(.96); }
+  .mo .tick:has(input:focus-visible) { animation: m-focus 150ms var(--e-out); }
+  /* a row comes into Dig deeper under its token as it lands; the line "and N more" rises into the third place */
+  .mo .m-row-in { animation: m-row var(--t-state) var(--e-out) backwards; animation-delay: var(--row-delay, 0ms); }
+  .mo .agent-list > li.more.m-row-in { animation-name: m-up; }
 }

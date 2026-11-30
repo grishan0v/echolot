@@ -113,6 +113,18 @@ svg.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor;
 .steps a[aria-current="page"] { background: var(--ink); color: var(--tile); font-weight: 600; }
 .steps .later { color: var(--ink-3); }
 .steps .later::before { content: ""; width: 5px; height: 5px; margin-right: 8px; border-radius: 50%; background: currentColor; opacity: .6; }
+/* the switch between the themes: at the end of the bar, a sun in the light theme and a moon in the dark one */
+.theme { flex: none; width: 42px; height: 42px; margin-left: auto; border: 0; border-radius: 50%; background: var(--tile); color: var(--ink-2);
+  display: grid; place-items: center; cursor: pointer; box-shadow: var(--lift); }
+.steps ~ .theme { margin-left: 0; }
+.theme:hover { color: var(--ink); }
+.theme .moon { display: none; }
+:root[data-theme="dark"] .theme .sun { display: none; }
+:root[data-theme="dark"] .theme .moon { display: block; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .theme .sun { display: none; }
+  :root:not([data-theme="light"]) .theme .moon { display: block; }
+}
 main { padding-top: var(--s2); }
 .stack { display: grid; gap: var(--s4); min-width: 0; }
 .stack > * { min-width: 0; }
@@ -130,9 +142,10 @@ hr { border: 0; border-top: 1px solid var(--hair); margin: 0; }
   .steps::-webkit-scrollbar { display: none; }
   .steps::after { content: ""; flex: 0 0 24px; }
   .steps a, .steps span { padding: 0 12px; }
+  .steps ~ .theme { margin-left: auto; }
   .gap-6 { gap: var(--s5); }
 }
-@media (pointer: coarse) { .steps a, .steps span { min-height: 44px; } }
+@media (pointer: coarse) { .steps a, .steps span { min-height: 44px; } .theme { width: 44px; height: 44px; } }
 
 /* a screen of one column: its headline on the ground, every block under it a tile */
 .sheet.stack { gap: 16px; }
@@ -207,7 +220,11 @@ details.tg > .tg-b > * { min-width: 0; }
 details.tg.big > summary { font-size: var(--t-md); color: var(--ink); min-height: 44px; }
 details.tg.big > .tg-b { padding-top: var(--s3); gap: var(--s4); }
 @media (pointer: coarse) { details.tg > summary, details.tg.big > summary { min-height: 44px; } }
-@media (prefers-reduced-motion: no-preference) { .tw { transition: transform .18s cubic-bezier(.2, .8, .2, 1); } }
+
+/* what is in progress: a ring with a dot in it, which breathes while the page waits (`base.css`, "Motion") */
+.beat { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1.5px var(--accent); }
+.beat::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 
 /* a callout: a block with a ground of its own */
 .callout { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 12px; padding: 14px 16px; background: var(--well); border-radius: var(--r-well); }
@@ -308,6 +325,178 @@ details.tg.big > .tg-b { padding-top: var(--s3); gap: var(--s4); }
 code.at { overflow-wrap: break-word; }
 .at-p { display: inline-block; max-width: 100%; vertical-align: top; }
 .at-in { display: block; font-family: var(--mono); font-size: var(--t-xs); line-height: 1.5; color: var(--ink-2); overflow-wrap: break-word; }
+
+/* ---------------------------------------------------------------------------
+   Motion: the echo. echolot sends a ping, and the page is the echo coming back: the mark's arcs light up from the
+   source out, the tiles come back in reading order, the figures and drawings settle on their values; later every
+   action that makes something possible answers with one ring.
+
+   What it keeps to, because echolot is a tool about performance:
+     - only transform, opacity and clip-path move; colour changes only on small controls; nothing is laid out frame
+       by frame (a box that changes size is laid out once and then glides, or morphs in a View Transition);
+     - the arrival is over by about 800 ms, starts from a page that reads in full without it, and nothing waits for
+       an animation to be clicked;
+     - a reader who asks for less motion gets short fades for what changed and no travel; with script off nothing
+       moves and nothing is hidden;
+     - no clock and no chance: the same page plays the same way every time.
+
+   Two classes on the root gate it, both set by the first script in the head (`kit.HEAD_SCRIPT`): `mo`, motion is
+   allowed (not under prefers-reduced-motion: reduce), and `arrive`, the arrival is playing (`drawn` once the first
+   frame is drawn; both go when it ends; a page opened in a tab nobody looks at has neither). Every moving rule sits
+   inside the media query as well. The script that plays the rest is `base.js` (`echolot.motion`). */
+:root {
+  /* how long, by the size of what changes */
+  --t-press: 100ms;   /* a press answered */
+  --t-quick: 160ms;   /* colour, hover, a fade */
+  --t-state: 240ms;   /* a control changes state */
+  --t-move: 400ms;    /* a box changes place or size, a dialog opens */
+  --t-draw: 500ms;    /* a drawing grows to its value */
+  --t-arrive: 520ms;  /* a tile comes back */
+  --t-exit: 180ms;    /* anything leaving: faster than it came */
+  --t-step: 40ms;     /* the gap between neighbours in a sequence */
+  /* the curves */
+  --e-out: cubic-bezier(.16, 1, .3, 1);    /* arrive and draw: a fast start, a long settle */
+  --e-move: cubic-bezier(.25, .8, .25, 1); /* move and resize; a spring that does not overshoot where linear() exists */
+  --e-exit: cubic-bezier(.4, 0, 1, 1);     /* leave: speed up away */
+}
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --e-move: linear(0, .013 2%, .046 4%, .093 6%, .149 8%, .209 10%, .303 13%, .394 16%, .507 20%, .627 25%,
+      .723 30%, .81 36%, .88 43%, .925 50%, .963 60%, .982 70%, .994 85%, 1 100%);
+  }
+}
+
+/* the pieces that are there whether anything moves or not */
+.mark path { transform-box: fill-box; }
+/* a figure that rolls: a cell keeps the last glyph's width and baseline, a strip of glyphs slides inside it, and
+   its soft top and bottom edges let a glyph come in and leave instead of being cut */
+.odo-c { display: inline-block; position: relative; padding: .06em .25em .12em; margin: -.06em -.25em -.12em;
+  -webkit-mask-image: linear-gradient(transparent, var(--ink) .07em, var(--ink) calc(100% - .14em), transparent);
+  mask-image: linear-gradient(transparent, var(--ink) .07em, var(--ink) calc(100% - .14em), transparent); }
+.odo-c > .odo-x { visibility: hidden; }
+.odo-s { position: absolute; top: 0; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; will-change: transform; }
+.odo-s > span { display: block; padding: .06em 0 .12em; white-space: pre; }
+/* A tile can carry a ring of its own: the one a square or a link of the page leads to. */
+.tile { position: relative; }
+.m-ring { position: absolute; inset: 0; z-index: 2; border-radius: inherit; box-shadow: 0 0 0 2px var(--accent); opacity: 0; pointer-events: none; }
+/* A box whose height changed glides to it (`motion.glide`): growing, its new part is uncovered; shrinking, a skirt
+   of its own colour follows its bottom edge up; what left it fades where it stood. */
+.m-glide { isolation: isolate; }
+.m-skirt { position: absolute; left: 0; right: 0; z-index: -1; background: inherit; border-radius: 0 0 var(--r-tile) var(--r-tile); pointer-events: none; }
+.m-ghost { position: absolute; margin: 0; pointer-events: none; }
+/* Every piece that moves in a sequence keeps its resting transform or clip all the time: a browser lays the page out
+   again when a transform or a clip comes or goes, and with the resting one always there, the start and the end of a
+   staggered animation cost no layout. */
+.arrive [data-arrive], .cr-p .dot, .cr-p .thr { transform: scale(1); }
+.cr-p .bar { clip-path: inset(0 round 99px); }
+
+/* what is kept for a reader who asks for less motion: colours that settle, no travel */
+.btn, .pillink, .theme, .steps a, .legend a, details > summary {
+  transition: background-color var(--t-quick) var(--e-out), color var(--t-quick) var(--e-out), box-shadow var(--t-quick) var(--e-out); }
+
+/* A box that changes place and size in a grid morphs, in a View Transition (`motion.morph`). The page itself is not
+   taken (`vt-live`): it stays live and clickable under the morph, and only the named boxes move. A tile keeps its
+   corners and its colour while it grows, and its words never stretch. */
+:root.vt-live { view-transition-name: none; }
+::view-transition { pointer-events: none; }
+::view-transition-group(*) { animation-duration: var(--t-move); animation-timing-function: var(--e-move); }
+::view-transition-image-pair(*) { animation-duration: var(--t-move); }
+::view-transition-old(*), ::view-transition-new(*) { animation-duration: var(--t-move); animation-timing-function: var(--e-out); }
+::view-transition-group(*.m-tile) { border-radius: var(--r-tile); overflow: clip; background: var(--tile); }
+::view-transition-old(*.m-tile), ::view-transition-new(*.m-tile) { inline-size: auto; block-size: auto; inset: 0 auto auto 0; }
+/* the box that opens rides above its neighbours, and its content changes over in the first half of the move */
+::view-transition-group(*.m-box) { z-index: 2; }
+::view-transition-old(*.m-box), ::view-transition-new(*.m-box) { animation-duration: 220ms; }
+::view-transition-group(*.m-pill) { animation: none; z-index: 3; }
+::view-transition-group(*.m-float) { background: var(--float); }
+/* the new theme spreads from its switch, as a circle (a short fade where motion is reduced) */
+:root.vt-theme::view-transition-old(root), :root.vt-theme::view-transition-new(root) { mix-blend-mode: normal; }
+:root.vt-theme::view-transition-old(root) { animation: none; }
+:root.vt-theme.mo::view-transition-new(root) { animation: m-reveal 620ms var(--e-move); }
+:root.vt-theme:not(.mo)::view-transition-new(root) { animation-duration: var(--t-state); }
+/* From one page of `echolot ui` to the next (Start, Report, the agent's answer, after the fix) the page changes
+   over, and the step it is on slides along the path in the top bar. */
+:root:not(.vt-theme)::view-transition-old(root), :root:not(.vt-theme)::view-transition-new(root) { animation-duration: var(--t-state); }
+:root:not(.vt-live):not(.vt-theme) .steps [aria-current="page"] { view-transition-name: step; }
+
+/* The arrival holds its first step until the page has drawn its first frame and its face is ready (`drawn`). Only what
+   the arrival moves is held, so starting it touches a few hundred elements instead of the whole page. */
+.arrive:not(.drawn) :is([data-arrive], [data-arrive] *, .mark path) { animation-play-state: paused !important; }
+.arrive:not(.drawn) [data-arrive] *::after { animation-play-state: paused !important; }
+
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+  html.mo { scroll-behavior: smooth; }
+
+  /* the ping: the mark's arcs light up from the source out */
+  .arrive .mark path { animation: m-arc 460ms var(--e-out) backwards; }
+  .arrive .mark path:nth-child(2) { animation-delay: 70ms; }
+  .arrive .mark path:nth-child(3) { animation-delay: 140ms; }
+  .arrive .mark path:nth-child(4) { animation-delay: 210ms; }
+  /* the echo: tile by tile, in reading order (`kit.arrive`) */
+  .arrive [data-arrive] { animation: m-arrive var(--t-arrive) var(--e-out) backwards; animation-delay: calc(var(--i, 0) * var(--t-step)); }
+
+  /* a press gives a little; a button that wakes takes its colour as what woke it lands */
+  .mo .btn:not(:disabled), .mo .theme { transition: background-color var(--t-quick) var(--e-out), color var(--t-quick) var(--e-out),
+    box-shadow var(--t-quick) var(--e-out), transform var(--t-press) var(--e-out); }
+  .mo .btn:not(:disabled):active, .mo .theme:active { transform: scale(.96); }
+  .mo .btn.primary { transition: background-color var(--t-state) var(--e-out) var(--wake-delay, 0ms), color var(--t-state) var(--e-out) var(--wake-delay, 0ms),
+    transform var(--t-press) var(--e-out); }
+  .mo .tw, .mo .more-w .i, .mo .grp-r > summary > .i, .mo .tech > details > summary > .i { transition: transform var(--t-state) var(--e-move); }
+  /* focus locks on: its ring closes in */
+  .mo :focus-visible { animation: m-focus 150ms var(--e-out); }
+
+  /* something becomes possible: it wakes, and sends one ring (`motion.wake`) */
+  .mo .btn.primary { position: relative; }
+  .mo .m-wake { animation: m-wake 640ms var(--e-move) var(--wake-delay, 0ms); }
+  .mo .m-wake::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 2px var(--accent); pointer-events: none;
+    animation: m-halo 700ms var(--e-out) calc(var(--wake-delay, 0ms) + 60ms) both; }
+  .mo .m-wake:focus-visible { animation: m-wake 640ms var(--e-move) var(--wake-delay, 0ms), m-focus 150ms var(--e-out); }
+
+  /* a check's Details: once the tile has opened, its chart draws */
+  .mo details.more[open] .cr-p .bar { animation: m-grow var(--t-draw) var(--e-out) backwards; animation-delay: 180ms; }
+  .mo details.more[open] .cr:nth-of-type(3) .cr-p .bar { animation-delay: 230ms; }
+  .mo details.more[open] .cr:nth-of-type(4) .cr-p .bar { animation-delay: 280ms; }
+  .mo details.more[open] .cr:nth-of-type(n+5) .cr-p .bar { animation-delay: 330ms; }
+  .mo details.more[open] .cr-p .dot { animation: m-land 320ms var(--e-out) backwards; animation-delay: 460ms; }
+  .mo details.more[open] .cr-p .thr { animation: m-mark var(--t-state) var(--e-out) backwards; animation-delay: 120ms; }
+  .mo details.more[open] :is(.more-txt, .key, .cr.ax, .more-m > p) { animation: m-fade var(--t-state) var(--e-out) backwards; animation-delay: 140ms; }
+  /* a fold, a row that opens, a tile that is one fold: what it holds unrolls */
+  .mo details.tg[open] > .tg-b, .mo .grp-r[open] > .grp-b, .mo .tech > details[open] > .tech-b {
+    animation: m-unroll var(--t-move) var(--e-out) backwards; animation-delay: 90ms; }
+
+  /* waiting: the mark pings slowly, one ping every 1.8 s, and what is in progress breathes; opacity only, and only
+     while the page is looked at and they are on screen (`motion.loop`) */
+  .mo .mark.ping path:nth-child(n+2) { animation: m-sonar 1800ms cubic-bezier(.4, 0, .2, 1) infinite; }
+  .mo .mark.ping path:nth-child(3) { animation-delay: 180ms; }
+  .mo .mark.ping path:nth-child(4) { animation-delay: 360ms; }
+  .mo .beating .beat::before { animation: m-breath 1600ms ease-in-out infinite alternate; }
+}
+
+@keyframes m-arc { from { opacity: .12; } }
+@keyframes m-arrive { from { opacity: 0; transform: translateY(14px) scale(.985); } }
+@keyframes m-fade { from { opacity: 0; } }
+@keyframes m-hold { from, to { opacity: 0; } }
+@keyframes m-rise { from { clip-path: inset(100% 0 0 0 round 9px); } to { clip-path: inset(0 round 9px); } }
+@keyframes m-grow { from { clip-path: inset(0 100% 0 0 round 99px); } to { clip-path: inset(0 round 99px); } }
+@keyframes m-wipe { from { clip-path: inset(0 100% 0 0 round 10px); } to { clip-path: inset(-6px round 10px); } }
+@keyframes m-mark { from { opacity: 0; transform: scaleY(.2); } }
+@keyframes m-land { from { opacity: 0; transform: scale(.45); } }
+@keyframes m-echo { from { opacity: .5; transform: scale(1); } to { opacity: 0; transform: scale(1.75); } }
+@keyframes m-echo-sq { from { opacity: .45; transform: scale(1); } to { opacity: 0; transform: scale(1.4); } }
+@keyframes m-halo { from { opacity: .45; transform: scale(1); } to { opacity: 0; transform: scale(1.12, 1.4); } }
+@keyframes m-lock { from { opacity: 0; } }
+@keyframes m-wake { 0% { transform: none; } 35% { transform: scale(1.045); } 100% { transform: none; } }
+@keyframes m-row { from { opacity: 0; transform: translateX(var(--row-x, -8px)); } }
+@keyframes m-unroll { from { opacity: 0; transform: translateY(-6px); } }
+@keyframes m-up { from { opacity: 0; transform: translateY(6px); } }
+@keyframes m-focus { from { outline-offset: 7px; outline-color: transparent; } }
+@keyframes m-sonar { 0% { opacity: .16; } 22% { opacity: 1; } 60%, 100% { opacity: .16; } }
+@keyframes m-breath { from { opacity: .35; } to { opacity: 1; } }
+@keyframes m-reveal {
+  from { clip-path: circle(0 at var(--vx, 50%) var(--vy, 0)); }
+  to { clip-path: circle(var(--vr, 150vmax) at var(--vx, 50%) var(--vy, 0)); }
+}
 
 @media print {
   .needs-js, .theme { display: none !important; }
