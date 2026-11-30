@@ -200,6 +200,14 @@ def app(cfg: Config | None, facts: scan_mod.Facts | None, said: dict[str, list[s
         if name:
             return _line(GREY, name, "is named in the config. Its code is not in this folder, so "
                          "echolot cannot say which build of it to measure.", behind)
+        if facts is not None and facts.looked:
+            # The root of a project whose modules were read: it was told that
+            # no Android app was in its folder (#1101). Where echolot looked,
+            # and how it reads a manifest, instead.
+            return _line(RED, "The app", f"was not found in this project: echolot read the modules in "
+                         f"{looked_words(facts.looked)}, and no manifest of theirs declares a launcher Activity, "
+                         "the screen the launcher opens. It reads a module's `src/main/AndroidManifest.xml`, or "
+                         "the file its build script names with `manifest.srcFile`.", behind)
         return _line(RED, "The app", "was not found: no Android project with a launcher Activity is in "
                      "this folder. Start `echolot ui` in the folder of the app's project.", behind)
     lead = name or "The app"
@@ -248,6 +256,13 @@ def app(cfg: Config | None, facts: scan_mod.Facts | None, said: dict[str, list[s
                  "under a longer name, and a phone that answers to this one may have another build on "
                  f"it: `adb shell pm list packages {base}` lists the ones installed.")
     return _line(GREEN, lead, text, behind)
+
+
+def looked_words(looked: list[str]) -> str:
+    """The module folders `scan` read for an app it did not find: three by
+    name, the rest counted."""
+    names = ["this folder" if f in ("", ".") else f"`{f}`" for f in looked]
+    return ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
 
 
 def measured(cfg: Config | None, facts: scan_mod.Facts) -> dict | None:
@@ -769,10 +784,13 @@ def read(project: Path, config: str, src: Sources, tp_binary: str | None = None,
     said = scan_says(facts)
     ready = [computer(st, says), phone(cfg, facts, said, src), app(cfg, facts, said)]
     step = next_step(st, says, cfg)
-    if step["kind"] in ("init", "setup") and not (facts is not None and facts.app) and not app_name(cfg, facts):
+    if step["kind"] in ("init", "setup") and not (facts is not None and (facts.app or facts.looked)) \
+            and not app_name(cfg, facts):
         # No app in this folder: `init` here writes echolot's files into the
         # wrong one, and an agent has nothing to set up. The step is the app
-        # line's own advice (#556).
+        # line's own advice (#556). A project whose modules `scan` read and
+        # found no launcher in keeps its step: it is the folder to set up,
+        # and an agent can read the build where `scan` cannot (#1101).
         step.update(text="echolot found no Android app in this folder. Start `echolot ui` in the folder of "
                          "the app's project.", command=None, how=None, note=None)
     if step.get("what") == "collect" and any(line["tone"] == RED for line in ready[1:]):

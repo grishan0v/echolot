@@ -63,10 +63,11 @@ from __future__ import annotations
 
 import fnmatch
 import hashlib
+import os
 import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, NamedTuple
 
 from .config import DEFAULT_PREFIX, ConfigError
 from .domains import (NATIVE_EXT, files_ending, files_named, gradle_module, in_test_set,
@@ -475,17 +476,232 @@ def source_files(root: Path) -> list[Path]:
             if not in_test_set(p, root)]
 
 
-def manifests(root: Path) -> list[Path]:
-    """Every src/main manifest in the project, from the pruned walk.
+class Manifest(NamedTuple):
+    """The manifest the build reads for a module's `main` source set, and the
+    module's folder: the one its build script is in, which a manifest the
+    script names need not be under."""
+    path: Path
+    module: Path
+
+
+def manifests(root: Path) -> list[Manifest]:
+    """Every module's `main` manifest, from the pruned walk.
+
+    The one a module's own build script names with `manifest.srcFile`
+    (`source_sets`), where it names one; else every manifest under a `main`
+    folder, AGP's default being `src/main/AndroidManifest.xml`. A project laid
+    out as Android Studio's older ones were keeps a library's manifest beside
+    its build script and its code in `src/`, and that manifest declared the
+    app's launcher Activity: read off `src/main` alone, `scan` found no app,
+    `mark` had nothing to mark, and the start page told the root of the
+    project that no Android app was in its folder (#1101). A module whose
+    script names another file has its `src/main` one left out, as the build
+    leaves it out.
 
     `rglob` found them inside a git worktree parked under `.claude/` too, so
     the app module appeared twice and `plan` asked for `--module` to tell two
     copies of the same manifest apart.
     """
+    named: dict[Path, Path] = {}
+    for script in build_scripts(root):
+        mf = source_sets(script).get("main", SourceSet()).manifest
+        if mf is not None and _inside(mf, root) and mf.is_file():
+            named[script.parent] = mf
+    replaced = {m / "src" / "main" / "AndroidManifest.xml" for m in named}
     # Relative to the root: a checkout inside a directory named `main` let
     # every `src/debug` manifest through.
-    return [p for p in files_named(root, "AndroidManifest.xml")
-            if "main" in p.relative_to(root).parts]
+    found = {Manifest(p, module_dir_of(p)) for p in files_named(root, "AndroidManifest.xml")
+             if "main" in p.relative_to(root).parts and p not in replaced}
+    return sorted(found | {Manifest(mf, m) for m, mf in named.items()})
+
+
+def no_launcher(root: Path, read: list[Manifest] | None = None) -> str:
+    """That no manifest read here declares a launcher Activity, naming the
+    ones read, in the words `scan` and `mark` both say. "Pass --root" after
+    a note that named no file sent the reader to a module whose manifest went
+    unread again (#1101)."""
+    read = manifests(root) if read is None else read
+    if not read:
+        return ("no manifest here declares a launcher Activity: there is none where echolot reads one, a "
+                "module's src/main/AndroidManifest.xml or the file its build script names with manifest.srcFile")
+    names = [_rel(m.path, root) for m in read]
+    listed = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
+    if len(names) == 1:
+        return f"the one manifest read here, {listed}, declares no launcher Activity"
+    return f"none of the {len(names)} manifests read here declares a launcher Activity: {listed}"
+
+
+def _inside(path: Path, root: Path) -> bool:
+    """Whether a path made whole lies under the root, `..` and all."""
+    try:
+        rel = os.path.relpath(path, root)
+    except ValueError:   # another drive
+        return False
+    return rel != os.pardir and not rel.startswith(os.pardir + os.sep)
+
+
+def module_name(module: Path, root: Path) -> str:
+    """`:path:module` of a module's folder, by the build script in it or the
+    nearest one above."""
+    return gradle_module(module / "build.gradle", root)
+
+
+def build_scripts(root: Path) -> list[Path]:
+    """Every module's build script, from the pruned walk."""
+    return [p for p in files_ending(root, (".gradle", ".gradle.kts")) if p.name in _BUILD_SCRIPTS]
+
+
+_BUILD_SCRIPTS = ("build.gradle", "build.gradle.kts")
+
+
+# --- what a build script sets of its source sets' files -------------------------
+
+class SourceSet(NamedTuple):
+    """What a module's build script sets of one source set's files: the
+    manifest `manifest.srcFile` names, and the folders `java.srcDirs` and
+    `kotlin.srcDirs` name. Each a path made whole from the module's folder."""
+    manifest: Path | None = None
+    sources: tuple[Path, ...] = ()
+
+
+# Where a script configures source sets: their container, `sourceSets { … }`,
+# or one set through it, `sourceSets.main`, `sourceSets["main"]`,
+# `sourceSets.getByName("main")`. Matched on the text with strings blanked.
+_SOURCE_SETS = re.compile(r"\bsourceSets\b\s*(?:(?P<open>\{)|\??\.\s*(?=[A-Za-z_])|(?=\[))")
+# One set, by how a script names it: `main`, `getByName("main")`,
+# `named("main")`, `maybeCreate("free")`, Kotlin's `["main"]`, Groovy's
+# `'main'`, then its block, `.apply { … }` or `.configure { … }` included, or
+# the rest of a statement that goes through it (`main.manifest.srcFile …`).
+_SET = (r"""(?:(?:getByName|named|maybeCreate|create|register|findByName)\s*\(\s*["'](?P<call>[\w-]+)["']\s*\)"""
+        r"""|\[\s*["'](?P<index>[\w-]+)["']\s*\]|["'](?P<quoted>[\w-]+)["']|(?P<word>[A-Za-z_]\w*))"""
+        r"""(?:\s*\??\.\s*(?:apply|configure|run|also)\b)?\s*(?P<then>[{.])""")
+_SET_AFTER = re.compile(_SET)
+_SET_ENTRY = re.compile(r"(?<![\w.$])" + _SET)
+# Words that open a block or a chain inside the container and name no set.
+_NOT_A_SET = frozenset({"all", "configureEach", "forEach", "each", "matching", "whenObjectAdded",
+                        "apply", "configure", "run", "also", "let", "with", "it", "this",
+                        "getting", "creating", "if", "else", "when", "try", "do", "for", "while",
+                        "finally"})
+# A set's manifest, called or assigned: `manifest.srcFile("x")`,
+# `manifest.srcFile 'x'`, `manifest.srcFile = file("x")`, `manifest { srcFile "x" }`.
+_SRC_FILE = re.compile(r"\bmanifest\s*(?:\.\s*srcFile|\{\s*srcFile)\b")
+# Its sources: `java.srcDirs("src", "gen")`, `java.srcDir 'src'`,
+# `java.srcDirs = ['src']`, `kotlin.setSrcDirs(listOf("src"))`, `java { srcDirs … }`.
+_SRC_DIRS = re.compile(r"\b(?:java|kotlin)\s*(?:\.\s*(?:srcDirs?|setSrcDirs)|\{\s*(?:srcDirs?|setSrcDirs))\b")
+# A string literal, and where one names a path from another folder than the
+# module's: the root project's, the build's output, a parent.
+_PATH_LITERAL = re.compile(r"""(["'])((?:(?!\1)[^\\\n]|\\.)*)\1""")
+_ELSEWHERE = re.compile(r"\b(?:rootProject|rootDir|settingsDir|buildDir|buildDirectory|parent|parentFile"
+                        r"|getParentFile)\b")
+_PROJECT_DIR = re.compile(r"^\$(?:\{\s*(?:project\.)?projectDir\s*\}|(?:project\.)?projectDir\b)/*")
+
+
+def source_sets(script: Path) -> dict[str, SourceSet]:
+    """The source sets a module's build script sets files of, by name: one
+    reader for `scan` and `mark` (#1101).
+
+    Read off the text as a person reads it, nothing evaluated: the sets a
+    script names in `sourceSets { … }` or through it, and in each the paths
+    written as strings, from the module's folder (`file("x")`, `"x"`,
+    `"$projectDir/x"`). A string under an `if` counts whichever way it goes:
+    `java.srcDirs(if (v4) listOf("src", "vlc4/src") else listOf("src",
+    "vlc3/src"))` names three folders of the build's sources. A path from
+    another folder (`rootProject.file`, `$buildDir`) or built in code is left
+    out, and so is a set configured from a convention plugin.
+    """
+    try:
+        text = script.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return {}
+    if "sourceSets" not in text:
+        return {}
+    # Comments out on both; strings kept on one, for the names and the paths,
+    # and blanked on the other, for the braces and the words.
+    kept, code = strip_noise(text, strings=False), strip_noise(text)
+    module = script.parent
+    found: dict[str, SourceSet] = {}
+    for name, start, end in _set_spans(kept, code):
+        manifest, sources = found.get(name, SourceSet())
+        for m in _SRC_FILE.finditer(code, start, end):
+            named = _paths(kept[m.end():_statement_end(code, m.end())], module)
+            manifest = named[0] if named else manifest
+        for m in _SRC_DIRS.finditer(code, start, end):
+            sources += tuple(dict.fromkeys(p for p in _paths(kept[m.end():_statement_end(code, m.end())], module)
+                                           if p not in sources))
+        found[name] = SourceSet(manifest, sources)
+    return found
+
+
+def _set_spans(kept: str, code: str) -> list[tuple[str, int, int]]:
+    """Each place a script configures a source set: the set's name, and where
+    the text that configures it begins and ends."""
+    out = []
+    for m in _SOURCE_SETS.finditer(code):
+        if not m.group("open"):
+            one = _SET_AFTER.match(kept, m.end())
+            span = _set_span(one, kept, code) if one else None
+            out += [span] if span else []
+            continue
+        close = match_brace(code, m.end() - 1)
+        if close is None:
+            continue
+        for one in _SET_ENTRY.finditer(kept, m.end(), close):
+            # The container's own entries, not what their blocks hold.
+            if code.count("{", m.end(), one.start()) == code.count("}", m.end(), one.start()):
+                span = _set_span(one, kept, code)
+                out += [span] if span else []
+    return out
+
+
+def _set_span(one: re.Match, kept: str, code: str) -> tuple[str, int, int] | None:
+    """A set named by `_SET`, and the span that configures it: its block, or
+    the rest of the statement after it. None where the match is no set, or
+    is inside a string."""
+    if one.group("word") in _NOT_A_SET:
+        return None
+    name = one.group("call") or one.group("index") or one.group("quoted") or one.group("word")
+    at = one.start("then")
+    if code[at] != kept[at]:
+        return None
+    if kept[at] == ".":
+        return name, at, _statement_end(code, at + 1)
+    close = match_brace(code, at)
+    return None if close is None else (name, at + 1, close)
+
+
+def _statement_end(code: str, start: int) -> int:
+    """Where the statement that runs on from `start` ends: at its line's end,
+    a `;` or the `}` around it, past any `(` or `[` it has opened."""
+    depth = 0
+    for i in range(start, len(code)):
+        c = code[i]
+        if c in "([":
+            depth += 1
+        elif c in ")]":
+            depth -= 1
+            if depth < 0:
+                return i
+        elif depth == 0 and c in "\n;}":
+            return i
+    return len(code)
+
+
+def _paths(arg: str, module: Path) -> list[Path]:
+    """The paths the string literals of an argument name, from the module's
+    folder, made whole. A literal is left out when it is built in code (a
+    template other than `$projectDir`), absolute, or from another folder:
+    after `rootProject`, `$rootDir` or the build directory."""
+    out: list[Path] = []
+    after = 0
+    for m in _PATH_LITERAL.finditer(arg):
+        elsewhere = _ELSEWHERE.search(arg, after, m.start())
+        after = m.end()
+        value = _PROJECT_DIR.sub("", m.group(2), count=1)
+        if elsewhere or not value or "$" in value or value.startswith(("/", "\\", "~")) \
+                or re.match(r"[A-Za-z]:[\\/]", value):
+            continue
+        out.append(Path(os.path.normpath(module / value)))
+    return out
 
 
 def launcher_activities(text: str) -> list[str]:
@@ -1252,12 +1468,11 @@ def plan(root: Path, package: str | None = None, allowed: list[str] | None = Non
         # A mistyped --module: the launchers are there.
         out.ambiguity.append(
             f"--module {module} matches none of: "
-            + ", ".join(f"{gradle_module(c[0], root)} ({c[4] or 'package unknown'})" for c in found))
+            + ", ".join(f"{module_name(c[1], root)} ({c[4] or 'package unknown'})" for c in found))
         return out
     if not candidates:
-        out.notes.append("no launcher Activity in any AndroidManifest.xml under src/main — "
-                         "this tree has no app entry point to mark (a library, or the app "
-                         "module lives elsewhere: pass --root)")
+        out.notes.append(no_launcher(root) + " — this tree has no app entry point to mark (a library, "
+                         "or the app module lives elsewhere: pass --root)")
         return out
     if len(candidates) > 1:
         # project.package can settle it only when the modules are known by
@@ -1265,12 +1480,12 @@ def plan(root: Path, package: str | None = None, allowed: list[str] | None = Non
         distinct = len({frozenset(c[5]) for c in candidates}) == len(candidates)
         out.ambiguity.append(
             "several modules declare a launcher Activity: "
-            + ", ".join(f"{gradle_module(c[0], root)} ({c[4] or 'package unknown'})" for c in candidates)
+            + ", ".join(f"{module_name(c[1], root)} ({c[4] or 'package unknown'})" for c in candidates)
             + (" — pass --module, or set project.package so one matches" if distinct
                else " — pass --module"))
         return out
     mf, mdir, mtext, launchers, pkg, _ = candidates[0]
-    out.module = gradle_module(mf, root)
+    out.module = module_name(mdir, root)
     out.package = out.package or pkg
     if len(launchers) > 1:
         # Two different classes, aliases already folded into their target.
@@ -1308,18 +1523,17 @@ def _app_candidates(root: Path, package: str | None, module: str | None
     `--module`, and by the package when that leaves exactly one; and every
     launcher module before `--module`, for saying what it matched none of."""
     found = []
-    for mf in manifests(root):
+    for mf, mdir in manifests(root):
         text = mf.read_text(encoding="utf-8", errors="replace")
         launchers = launcher_activities(text)
         if not launchers:
             continue
-        mdir = module_dir_of(mf)
         found.append((mf, mdir, text, launchers, module_package(mdir, text),
                       module_ids(mdir, text)))
     candidates = found
     if module:
         candidates = [c for c in candidates
-                      if gradle_module(c[0], root) == module or _rel(c[1], root) == module.strip(":").replace(":", "/")]
+                      if module_name(c[1], root) == module or _rel(c[1], root) == module.strip(":").replace(":", "/")]
     if len(candidates) > 1 and package:
         # Exact first: an installed id that is a module's own beats one that
         # merely starts with it.

@@ -87,7 +87,8 @@ own, with `echolot scan`'s words under it, and the step stays the one under
 
 | what `scan` found | the page says |
 |---|---|
-| no module with a launcher Activity | that no Android app is in this folder |
+| no module and no manifest at all | that no Android app is in this folder |
+| modules, and no manifest of theirs declares a launcher Activity | which module folders it read, and how it reads a manifest: a module's `src/main/AndroidManifest.xml`, or the file its build script names with `manifest.srcFile`; the step stays, and an agent can set the project up |
 | an `applicationId`, or a suffix of the build to measure, set in a way `scan` does not read (a constant or an enum entry of `buildSrc` or `build-logic`, or a string in the root build script's `ext`, it does read; an app that sets none installs as its namespace, which `scan` takes) | that it could not read the app's name from the build files |
 
 A macrobenchmark that measures the launch (`StartupTimingMetric`) is set up

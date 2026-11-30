@@ -55,10 +55,13 @@ echolot mark --remove            # удалить все маркеры с то�
 
 ## Что сообщает, если не может найти
 
-- нет `AndroidManifest.xml` с launcher-активностью под `src/main` — «no launcher
-  Activity in any AndroidManifest.xml under src/main — this tree has no app
-  entry point to mark», ничего не предлагается; `--root` указывает путь к
-  приложению;
+- нет манифеста с launcher-активностью — «none of the 3 manifests read here
+  declares a launcher Activity: app/src/main/AndroidManifest.xml, … — this
+  tree has no app entry point to mark», ничего не предлагается; `--root`
+  указывает путь к приложению. Манифест модуля — файл, который его
+  build-скрипт называет в `manifest.srcFile` внутри `sourceSets.main`, на
+  Groovy или Kotlin, если называет: в старых проектах Android Studio манифест
+  лежит рядом с build-скриптом. Иначе это `src/main/AndroidManifest.xml`;
 - два модуля с launcher-активностью (например, приложение и приложение для
   часов) — неоднозначность останавливает команду, пока `--module` или
   `project.package` не выберет один;

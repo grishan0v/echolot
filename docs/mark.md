@@ -56,10 +56,13 @@ in a test is not where the app opens its database.
 
 ## What it says when it cannot see
 
-- no `AndroidManifest.xml` with a launcher under `src/main` — "no launcher
-  Activity in any AndroidManifest.xml under src/main — this tree has no app
-  entry point to mark", nothing proposed, and `--root` is how to point it at
-  the app
+- no manifest with a launcher — "none of the 3 manifests read here declares
+  a launcher Activity: app/src/main/AndroidManifest.xml, … — this tree has no
+  app entry point to mark", nothing proposed, and `--root` is how to point it
+  at the app. A module's manifest is the file its build script names with
+  `manifest.srcFile` in `sourceSets.main`, Groovy or Kotlin, where it names
+  one: an older Android Studio project keeps it beside the build script.
+  Else it is `src/main/AndroidManifest.xml`
 - two modules with a launcher (an app and a wear app) — an ambiguity that
   stops the command until `--module` or `project.package` settles it
 - two launcher activities in one manifest — the same stop, since `--module`

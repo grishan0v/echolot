@@ -39,8 +39,11 @@ it came from:
   trace**; the note says so, repeat it to the human immediately. A build
   type, flavour or variant whose own source set's manifest
   (`src/<buildType>/AndroidManifest.xml`) carries the tag is profileable
-  too, and the line says which. Where several modules declare a launcher
-  Activity, the app is the one a settings file of the project includes,
+  too, and the line says which. A module's manifest, and a source set's, is
+  the file its build script names with `manifest.srcFile`, where it names
+  one, else `src/main/AndroidManifest.xml` (`src/<set>/…`). Where several
+  modules declare a launcher Activity, the app is the one a settings file
+  of the project includes,
   never one in a git submodule (`.gitmodules`) or a third-party folder
   (`3party/`, `third_party/`, `vendor/`…); the note lists the others and
   why each was passed over. Where the Gradle build is in a folder of its
@@ -128,8 +131,10 @@ it came from:
   its `_evidence` says which.
   The
   `runner` section carries `_evidence` alone, and `instrumentation` neither
-  — its `allowed` list is every module's `src/main` the scan found, test
-  modules left out, for the human to confirm in question 4
+  — its `allowed` list is every module's `src/main` the scan found, and
+  each folder outside it that a module's script names with `java.srcDirs`
+  or `kotlin.srcDirs` for its main sources, test modules left out, for the
+  human to confirm in question 4
 
 Do not read `build.gradle` yourself for any of this; `scan --json` has the
 facts if a value needs checking. Then existing instrumentation:

@@ -130,6 +130,13 @@ def draft(facts: scan_mod.Facts | None) -> dict[str, Any]:
     if facts is None:
         return {"can": False, "plain": "echolot could not read this folder, so it cannot tell which app is here.",
                 "says": []}
+    if not facts.app and facts.looked:
+        # The root of a project whose modules were read is no folder without
+        # an app (#1101): it says where echolot looked, and the agent's way
+        # stays open.
+        return {"can": False, "says": [("echolot scan", note) for note in facts.notes[:1]],
+                "plain": f"echolot read the modules in {ready.looked_words(facts.looked)} and cannot tell which "
+                         "one is the app: no manifest of theirs declares a screen that the launcher opens."}
     if not facts.app:
         return {"can": False, "no_app": True, "says": [("echolot scan", note) for note in facts.notes[:1]],
                 "plain": "echolot found no Android app in this folder: no module here has a screen that the "

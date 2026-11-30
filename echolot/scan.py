@@ -148,6 +148,9 @@ class Facts:
     devices: list[dict[str, Any]] | None = None
     allowed: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    # Where no app was found: the folders of the modules read for it, from
+    # the root. Empty where an app was found, or no module is here (#1101).
+    looked: list[str] = field(default_factory=list)
 
 
 # --- the app module -----------------------------------------------------------
@@ -233,12 +236,12 @@ def _vendored(rel: str, subs: list[str]) -> str | None:
     return f"under {folder}/, another project's code" if folder else None
 
 
-def _candidate(root: Path, mf: Path, text: str, launchers: list[str], subs: list[str]) -> dict[str, Any]:
+def _candidate(root: Path, mf: Path, mdir: Path, text: str, launchers: list[str],
+               subs: list[str]) -> dict[str, Any]:
     """A module with a launcher Activity, with what ranks it among the others."""
-    mdir = mark.module_dir_of(mf)
     build = gradle_build_of(root, mdir)
     rel = mark._rel(mdir, root)
-    module = gradle_module(mf, build)
+    module = mark.module_name(mdir, build)
     settings = settings_file(build)
     listed = included(settings) if settings else None
     inside = mark._rel(mdir, build)
@@ -253,6 +256,17 @@ def _candidate(root: Path, mf: Path, text: str, launchers: list[str], subs: list
             # shallower, the one named `app` (the template's name), the path.
             "rank": (vendored is not None, taken is False, len(module.strip(":").split(":")),
                      mdir.name != "app", rel)}
+
+
+def _looked(root: Path, read: list[mark.Manifest]) -> list[str]:
+    """Where `app_module` looked for a launcher Activity and found none: the
+    folders of the modules whose manifests it read, else of every build
+    script here, the root's left out beside the others. Empty where there
+    is neither, a folder with no Gradle project in it (#1101)."""
+    folders = {m.module for m in read} or {s.parent for s in mark.build_scripts(root)}
+    if len(folders) > 1:
+        folders.discard(root)
+    return sorted(mark._rel(f, root) for f in folders)
 
 
 def _module_words(c: dict[str, Any], root: Path) -> str:
@@ -275,14 +289,15 @@ def app_module(root: Path, facts: Facts) -> dict[str, Any] | None:
     top = root.resolve()
     subs = [p.relative_to(top).as_posix() for p in submodules(root)]
     found = []
-    for mf in mark.manifests(root):
+    read = mark.manifests(root)
+    for mf, mdir in read:
         text = mf.read_text(encoding="utf-8", errors="replace")
         launchers = mark.launcher_activities(text)
         if launchers:
-            found.append(_candidate(root, mf, text, launchers, subs))
+            found.append(_candidate(root, mf, mdir, text, launchers, subs))
     if not found:
-        facts.notes.append("no AndroidManifest.xml under src/main declares a launcher "
-                           "Activity — a library, or the app lives elsewhere (pass --root)")
+        facts.looked = _looked(root, read)
+        facts.notes.append(mark.no_launcher(root, read) + " — a library, or the app lives elsewhere (pass --root)")
         return None
     found.sort(key=lambda c: c["rank"])
     chosen = found[0]
@@ -360,26 +375,31 @@ def profileable_source_sets(root: Path, app: dict[str, Any] | None) -> dict[str,
     made to measure on, `profileable { initWith release }`, carried the tag
     in its own source set; read off `src/main` alone it was "unknown", and
     `scan` sent the user to a release build that shows no application
-    slices (#1006). A test source set is never the app.
+    slices (#1006). A test source set is never the app. A set's manifest is
+    the file the module's script names with `manifest.srcFile`, where it
+    names one (#1101), else `src/<set>/AndroidManifest.xml`.
     """
     if not app:
         return {}
     src = root / app["dir"] / "src"
     try:
-        sets = sorted(d for d in src.iterdir() if d.is_dir())
+        sets = {d.name: d / "AndroidManifest.xml" for d in src.iterdir() if d.is_dir()}
     except OSError:
-        return {}
+        sets = {}
+    if app.get("build_script"):
+        sets.update((name, s.manifest) for name, s in mark.source_sets(root / app["build_script"]).items()
+                    if s.manifest is not None)
     out: dict[str, str] = {}
-    for d in sets:
-        if d.name == "main" or d.name.startswith(_TEST_SOURCE_SETS):
+    for name in sorted(sets):
+        if name == "main" or name.startswith(_TEST_SOURCE_SETS):
             continue
-        mf = d / "AndroidManifest.xml"
+        mf = sets[name]
         try:
             text = mf.read_text(encoding="utf-8", errors="replace") if mf.is_file() else ""
         except OSError:
             continue
         if profileable_tag(text):
-            out[d.name] = mark._rel(mf, root)
+            out[name] = mark._rel(mf, root)
     return out
 
 
@@ -3505,30 +3525,57 @@ def allowed_paths(root: Path, gradle: Path | None = None) -> list[str]:
     the root's by default, each glob from the root: a build in `android/`
     gets `android/feature/*/src/main`, and a submodule's example beside it
     is not the app's code (#1003).
+
+    A folder a module's script names for its `main` sources outside
+    `src/main`, `java.srcDirs("src")` in a project laid out the older way,
+    is a line of its own where sources are in it (#1101): the library with
+    most of an app's code kept it in `src/`, which `domains` counts and no
+    `src/main` glob covers.
     """
     gradle = gradle or root
     base = Path(mark._rel(gradle, root)).parts if gradle != root else ()
     seen = set()
     tests = test_modules(root)
     logic: dict[tuple[str, ...], bool] = {}
+    named = _source_folders(gradle)
     for path in source_files(gradle):
         parts = path.relative_to(gradle).parts
-        if "src" not in parts or "main" not in parts:
-            continue
-        i = parts.index("src")
-        if i == 0 or parts[i + 1:i + 2] != ("main",):
-            continue
-        module = parts[:i]
-        if "/".join(base + module) in tests or module[0] == "buildSrc":
+        i = parts.index("src") if "src" in parts and "main" in parts else 0
+        if i and parts[i + 1:i + 2] == ("main",):
+            module = parts[:i]
+            entry = "/".join([*base, module[0]] + ["*"] * (len(module) - 1) + ["src", "main"])
+        else:
+            folder = next((d for d in named if d in path.parents), None)
+            if folder is None:
+                continue
+            module, entry = named[folder], "/".join(base + folder.relative_to(gradle).parts)
+        if not module or "/".join(base + module) in tests or module[0] == "buildSrc":
             continue
         if module not in logic:
             _, script = _build_script(gradle.joinpath(*module))
             logic[module] = bool(_BUILD_LOGIC.search(_strip(script)))
         if logic[module]:
             continue
-        pattern = "/".join([*base, module[0]] + ["*"] * (len(module) - 1) + ["src", "main"])
-        seen.add(pattern)
+        seen.add(entry)
     return sorted(seen)
+
+
+def _source_folders(gradle: Path) -> dict[Path, tuple[str, ...]]:
+    """The folders each module's script names for its `main` sources, but
+    the ones under its `src/main`: folder → the module, as parts from
+    `gradle`. The outer first, so a file in two is counted under the one
+    that holds the other."""
+    out: dict[Path, tuple[str, ...]] = {}
+    for script in mark.build_scripts(gradle):
+        module = script.parent.relative_to(gradle).parts
+        for folder in mark.source_sets(script).get("main", mark.SourceSet()).sources:
+            try:
+                rel = folder.relative_to(gradle).parts
+            except ValueError:
+                continue
+            if rel[len(module):len(module) + 2] != ("src", "main"):
+                out.setdefault(folder, module)
+    return dict(sorted(out.items(), key=lambda item: (len(item[0].parts), item[0])))
 
 
 def _app_and_variants(root: Path, facts: Facts) -> BuildCode:

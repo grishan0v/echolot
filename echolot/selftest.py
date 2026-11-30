@@ -7514,6 +7514,49 @@ def _(report):
             "is `:app-one`, the app module read. The others: `:app-two:benchmarks`") in text, text
 
 
+@logic("scan and mark: a module's manifest is the file its build script names with manifest.srcFile, "
+       "and its code the folders java.srcDirs names")
+def _(report):
+    """A project laid out as Android Studio's older ones were kept a library's
+    manifest beside its build script, `manifest.srcFile 'AndroidManifest.xml'`,
+    and its code in `src/`. That manifest declared the launcher Activity.
+    Read off `src/main` alone, `scan` found no app and `mark` nothing to
+    mark, and `instrumentation.allowed` left the library's code out (#1101).
+    """
+    from . import mark, scan
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        files = {
+            "settings.gradle": "include ':app', ':core'\n",
+            "app/build.gradle": "apply plugin: 'com.android.application'\nandroid { namespace 'com.example.app' }\n",
+            "app/src/main/AndroidManifest.xml": (
+                '<manifest xmlns:android="http://schemas.android.com/apk/res/android">'
+                '<application android:name=".App" /></manifest>\n'),
+            "app/src/main/java/com/example/app/App.kt": "package com.example.app\n\nclass App : Application()\n",
+            "core/build.gradle": (
+                "apply plugin: 'com.android.library'\n"
+                "android {\n    namespace 'com.example.core'\n    sourceSets {\n        main {\n"
+                "            manifest.srcFile 'AndroidManifest.xml'\n            java.srcDirs = ['src']\n"
+                "        }\n    }\n}\n"),
+            "core/AndroidManifest.xml": (
+                '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application>'
+                f'<activity android:name=".MainActivity">{_LAUNCHER_FILTER}</activity></application></manifest>\n'),
+            "core/src/com/example/core/MainActivity.kt": (
+                "package com.example.core\n\nclass MainActivity : Activity() {\n"
+                "    override fun onCreate(savedInstanceState: Bundle?) {\n"
+                "        super.onCreate(savedInstanceState)\n    }\n}\n"),
+        }
+        for rel, text in files.items():
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_text(text, encoding="utf-8")
+        facts = scan.describe(root, devices=False)
+        pl = mark.plan(root, allowed=facts.allowed)
+    assert facts.app and facts.app["activity"] == "com.example.core.MainActivity", (facts.app, facts.notes)
+    assert facts.allowed == ["app/src/main", "core/src"], facts.allowed
+    started = [(p.file, p.applicable) for p in pl.proposals if p.kind == "activity_oncreate"]
+    assert started == [("core/src/com/example/core/MainActivity.kt", True)], (started, pl.notes)
+
+
 @logic("scan: the app, its variants and the one to measure on, off the build script as text")
 def _(report):
     """The facts setup starts from, which an agent used to read by hand.
@@ -11165,7 +11208,7 @@ def _(report):
 
         assert len(domains.source_files(root)) == alone, \
             "a worktree's copies of the sources were counted as the project's"
-        assert [str(m.relative_to(root)) for m in mk.manifests(root)] == \
+        assert [str(m.path.relative_to(root)) for m in mk.manifests(root)] == \
             ["app/src/main/AndroidManifest.xml"], mk.manifests(root)
         pl = mk.plan(root, package="com.example.app")
         assert pl.module == ":app" and not pl.ambiguity, pl.ambiguity
