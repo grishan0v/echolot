@@ -25,7 +25,7 @@ CSS = ("base.css", "start.css")
 JS = ("base.js", "start.js")
 
 Link = Callable[..., "str | None"]
-Steps = Sequence[tuple[str, str, bool]]
+Steps = Sequence[tuple[str, str | None, bool]]
 
 # How often the page of a run asks again where script is off, in seconds.
 # With script on the list is asked for once a second and redrawn in place.
@@ -469,7 +469,7 @@ def notice(title: str, text: str, back: str | None = None, steps: Steps = ()) ->
     show on it yet, or a press that started nothing. `text` is prose, with
     names in backticks."""
     way = f'<div class="rowf"><a class="btn line" href="{e(back)}">Back to the start</a></div>' if back else ""
-    main = (f'<main><div class="col stack gap-5"><div class="stack gap-3"><h1 class="h1">{e(title)}</h1>'
-            f'<p class="lead">{kit.prose(text)}</p></div>{way}</div></main>')
+    main = (f'<main><div class="col"><div class="tile stack gap-5"><div class="stack gap-3"><h1 class="h1">{e(title)}</h1>'
+            f'<p class="lead">{kit.prose(text)}</p></div>{way}</div></div></main>')
     return kit.document(f"echolot: {title}", f'<div class="page no-dock">{kit.topbar([], steps)}{main}</div>',
                         css=CSS, js=JS, policy=kit.SERVED)

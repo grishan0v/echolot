@@ -393,7 +393,7 @@ def _technical(cmp: dict[str, Any]) -> str:
     return kit.fold("The full technical comparison", f'<div class="md">{written}</div>', "big")
 
 
-def render(cmp: dict[str, Any], *, steps: Sequence[tuple[str, str, bool]] = (),
+def render(cmp: dict[str, Any], *, steps: Sequence[tuple[str, str | None, bool]] = (),
            policy: str | None = None) -> str:
     """The page for a comparison, as one self-contained HTML document.
 

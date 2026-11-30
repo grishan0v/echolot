@@ -732,7 +732,7 @@ def _process(rounds: list[tuple[int, dict[str, Any] | None]]) -> Any:
 
 
 def render(hunt: dict[str, Any], reports: verdict_mod.Reports, again: str | None = None,
-           action_html: str = "", steps: Sequence[tuple[str, str, bool]] = (),
+           action_html: str = "", steps: Sequence[tuple[str, str | None, bool]] = (),
            crumb: str | Sequence[str] | None = None, policy: str | None = None,
            agent: dict[str, Any] | None = None, local_time: bool = False) -> str:
     """The page for an investigation, as one self-contained HTML document.

@@ -125,11 +125,24 @@ hr { border: 0; border-top: 1px solid var(--hair); margin: 0; }
 @media (max-width: 699px) {
   .top { padding-block: 12px 14px; }
   .crumb { order: 3; width: 100%; font-size: 13px; }
+  /* the path scrolls sideways, fading at its end; the room after the last
+     step lets that step come clear of the fade */
   .steps { order: 4; margin-left: 0; width: 100%; overflow-x: auto; scrollbar-width: none;
-    -webkit-mask-image: linear-gradient(to right, var(--ink) 85%, transparent); mask-image: linear-gradient(to right, var(--ink) 85%, transparent); }
+    -webkit-mask-image: linear-gradient(to right, var(--ink) calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to right, var(--ink) calc(100% - 28px), transparent); }
+  .steps::-webkit-scrollbar { display: none; }
+  .steps::after { content: ""; flex: 0 0 24px; }
+  .steps a, .steps span { padding: 0 12px; }
   .gap-6 { gap: var(--s5); }
 }
 @media (pointer: coarse) { .steps a, .steps span { min-height: 44px; } }
+
+/* a screen of one column: its headline on the ground, every block under it a tile */
+.sheet.stack { gap: 16px; }
+.sheet > :first-child { padding: 8px 4px 8px; }
+.sheet > * + * { background: var(--tile); border-radius: var(--r-tile); padding: 20px 24px; box-shadow: var(--lift); }
+.sheet > .callout { gap: 0 14px; background: var(--tile); border-radius: var(--r-tile); padding: 20px 24px; }
+@media (max-width: 699px) { .sheet > * + *, .sheet > .callout { padding: 18px; } }
 
 /* type */
 .h1 { font-size: var(--t-2xl); line-height: 1.15; font-weight: 700; letter-spacing: -.02em; text-wrap: balance; overflow-wrap: anywhere; }

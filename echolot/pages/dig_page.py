@@ -118,7 +118,7 @@ def _code_list(items: Sequence[str]) -> str:
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
-def consent(c: dict[str, Any], link: Link, steps: Sequence[tuple[str, str, bool]] = ()) -> str:
+def consent(c: dict[str, Any], link: Link, steps: Sequence[tuple[str, str | None, bool]] = ()) -> str:
     """The screen between a press of Dig deeper and the agent: everything a
     person agrees to by pressing Start, in plain words, and the way out.
 
@@ -182,7 +182,7 @@ def consent(c: dict[str, Any], link: Link, steps: Sequence[tuple[str, str, bool]
                               "the project's folder: the investigation is opened first, then "
                               f"{name} is started in it, with the request below and nothing to answer it.</p>" + runs))
     parts.append(kit.fold("The request text", f'<pre class="req" id="dig-request" tabindex="0">{e(c["copy"])}</pre>'))
-    main = f'<main><div class="col stack gap-6">{"".join(parts)}</div></main>'
+    main = f'<main><div class="col stack gap-6 sheet">{"".join(parts)}</div></main>'
     page = f'<div class="page no-dock">{kit.topbar(["Dig deeper"], steps)}{main}</div>'
     return kit.document("echolot: dig deeper", page, css=("base.css", "picks.css", *CSS), js=("base.js", *FORM_JS),
                         policy=kit.SERVED)

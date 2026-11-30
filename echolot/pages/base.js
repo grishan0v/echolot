@@ -38,4 +38,12 @@
   document.addEventListener('focusout', hide);
   window.addEventListener('scroll', hide, { passive: true, capture: true });
   E.hideTip = hide;
+
+  // On a narrow screen the path in the top bar scrolls sideways: the page's
+  // own step is brought into view, clear of the fade at its end.
+  var path = document.querySelector('.steps'), here = path && path.querySelector('[aria-current]');
+  if (here) {
+    var over = here.getBoundingClientRect().right - path.getBoundingClientRect().right + 32;
+    if (over > 0) path.scrollLeft += over;
+  }
 })();

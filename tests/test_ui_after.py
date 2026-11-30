@@ -98,12 +98,21 @@ def test_no_comparison_no_step_and_a_page_that_says_so(project):
     check("and no step leads there", steps == ["Start", "Report"], steps)
 
 
+def leads_after(site) -> bool:
+    """Whether the start page's path leads to After the fix. With nothing to
+    show the step is still there, said quietly with no address."""
+    steps = read(get(site).body).one("nav", "steps")
+    later = [s.text for s in steps.all("span", "later")]
+    check("a step with nothing to show is said, with no address", "After the fix" in later
+          or "After the fix" in [a.text for a in steps.all("a")], later)
+    return "After the fix" in [a.text for a in steps.all("a")]
+
 def test_a_comparison_written_without_its_reading_is_not_a_page(project):
     compared(project.ready(), flags=())
     site = site_of(project)
     check("the table alone is for a terminal", get(site, "after").status == 404
           and "echolot compare --html" in read(get(site, "after").body).text)
-    check("so there is no step", "After the fix" not in read(get(site).body).text)
+    check("so no step leads there", not leads_after(site))
 
 
 def test_a_comparison_older_than_the_report_is_of_the_one_before(project):
@@ -113,7 +122,7 @@ def test_a_comparison_older_than_the_report_is_of_the_one_before(project):
     late = time.time() + 60
     os.utime(folder / "report.json", (late, late))
     check("a report written since is not what was compared", get(site, "after").status == 404
-          and "After the fix" not in read(get(site).body).text)
+          and not leads_after(site))
 
 
 def test_a_comparison_of_two_other_reports_is_not_this_ones(project):
@@ -143,7 +152,7 @@ def test_two_other_reports_compared_by_the_command_are_not_this_ones(project):
     code, _, err = run("compare", str(folder / "before.json"), str(folder / "again.json"), "-o", str(folder), "--html")
     check("the other comparison was made, over the one before", code == 0, err)
     check("so the page says there is none of the last report", get(site, "after").status == 404
-          and "After the fix" not in read(get(site).body).text)
+          and not leads_after(site))
 
 
 @pytest.mark.parametrize("text", ["", "{", "[]", '{"kind": "report"}', '{"kind": "comparison", "plain": []}'])
@@ -177,7 +186,7 @@ def test_a_comparison_with_a_field_of_the_wrong_kind_says_it_does_not_read(proje
           reply.status == 404 and "The comparison does not read" in text and "echolot compare --html" in text, reply.status)
     check("naming what is wrong", said.replace("`", "") in text.replace("`", ""), text)
     check("the start page still draws, with no step that leads there",
-          get(site).status == 200 and "After the fix" not in read(get(site).body).one("nav", "steps").text)
+          get(site).status == 200 and not leads_after(site))
 
 
 @pytest.mark.parametrize("side", ["before", "after"])

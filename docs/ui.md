@@ -400,7 +400,9 @@ said, not linked.
 ## The other pages
 
 The top bar is a path through them: **Start**, **Report**, **Agent's answer**,
-**After the fix**. A step is there once it has something to show.
+**After the fix**. A step leads to its page once it has something to show;
+until then it is said, quiet, so the way ahead can be seen from the first
+visit.
 
 - **Report** is the last report of the scenario the start page is about.
   Under its verdict, and in each check's details, a moment of the report

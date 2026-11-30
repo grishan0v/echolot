@@ -717,7 +717,10 @@ def test_every_link_of_every_page_leads_to_a_page(project):
 
 def test_the_steps_are_a_path_once_there_are_two(project):
     project.ready()
-    check("one page is no path", not start(project).all("nav", "steps"))
+    first = start(project).one("nav", "steps")
+    check("one page that leads somewhere, and the steps ahead said quietly, with no address",
+          [a.text for a in first.all("a")] == ["Start"] and len(first.all("span", "later")) == 3
+          and not [s for s in first.all("span", "later") if "href" in s.attrs])
     project.report()
     site = site_of(project)
     steps = read(get(site).body).one("nav", "steps").all("a")
@@ -931,7 +934,10 @@ def test_a_first_visit(project, adb, reads_only):
     check("the step is init", command == "echolot init" and "not set up in this project yet" in text, (text, command))
     check("the settings say there is no config, and show what scan would start one from",
           "None yet" in setting(page, "Config").text and "window: {name: launch" in setting(page, "A config to start from").text)
-    check("no report, said once", "No report yet" in page.text and not page.all("nav", "steps"))
+    check("no report, said once", "No report yet" in page.text)
+    check("the path ahead is there from the first visit, quiet where nothing is to show yet",
+          [a.text for a in page.one("nav", "steps").all("a")] == ["Start"]
+          and [s.text for s in page.one("nav", "steps").all("span", "later")] == ["Report", "Agent's answer", "After the fix"])
 
 
 def test_no_config_yet(project, reads_only):
@@ -1138,7 +1144,9 @@ def test_a_project_with_several_scenarios(project):
     check("each scenario's last report, or that it has none",
           reports[0].text.startswith("coldStart No report yet.") and reports[1].one("a").attrs["href"].endswith("/report/feedScroll"),
           [r.text for r in reports])
-    check("the first scenario has no report, so Report is no step", not page.all("nav", "steps"))
+    check("the first scenario has no report, so Report leads nowhere yet",
+          [a.text for a in page.one("nav", "steps").all("a")] == ["Start"]
+          and "Report" in [s.text for s in page.one("nav", "steps").all("span", "later")])
     check("the other one's opens", get(site, "report/feedScroll").status == 200)
     check("a name the config does not have is no page", get(site, "report/nope").status == 404
           and get(site, "report/coldStart").status == 404)
@@ -1472,7 +1480,8 @@ def test_which_investigation_the_step_leads_to(project, demo_report):
     states = fx.states(demo_report)
     project.ready()
     site = site_of(project)
-    check("no investigation: no step, and the address says there is none", not read(get(site).body).all("nav", "steps")
+    check("no investigation: no step to follow, and the address says there is none",
+          "Agent's answer" not in [a.text for a in read(get(site).body).one("nav", "steps").all("a")]
           and get(site, "answer").status == 404 and "No investigation yet" in get(site, "answer").body)
     check("a number no investigation has", get(site, "hunt/7/answer").status == 404
           and "No such investigation" in get(site, "hunt/7/answer").body)

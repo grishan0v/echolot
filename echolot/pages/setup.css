@@ -4,7 +4,7 @@
 
 /* every file a press writes, in groups by what it is for */
 .writes { display: grid; gap: var(--s3); padding-left: 0; list-style: none; counter-reset: writes; max-width: var(--col); }
-.writes > li { display: grid; gap: var(--s1); padding-top: var(--s2); border-top: 1px solid var(--line); }
+.writes > li { display: grid; gap: var(--s1); padding-top: var(--s2); border-top: 1px solid var(--hair); }
 .writes > li > p { color: var(--ink-2); }
 .files { display: grid; gap: 2px; list-style: none; padding-left: 0; }
 .files li { overflow-wrap: anywhere; }
@@ -17,4 +17,4 @@
 #setup .yaml { max-width: var(--col); }
 
 /* the other way, the agent's: under the button, behind a hairline */
-#setup .other { padding-top: var(--s4); border-top: 1px solid var(--line); max-width: var(--col); }
+#setup .other { padding-top: var(--s4); border-top: 1px solid var(--hair); max-width: var(--col); }

@@ -87,7 +87,7 @@ def _inside(view: dict[str, Any]) -> str:
     return f'<ul class="far-inside stack gap-2" aria-label="Folders inside it">{items}</ul>'
 
 
-def look(view: dict[str, Any], link: Link, steps: Sequence[tuple[str, str, bool]] = ()) -> str:
+def look(view: dict[str, Any], link: Link, steps: Sequence[tuple[str, str | None, bool]] = ()) -> str:
     """The screen a look draws: what the folder holds and, where it holds
     recordings, the press that reads them. `view` is `ui._look`'s, from
     `echolot.elsewhere`."""
@@ -118,7 +118,7 @@ def look(view: dict[str, Any], link: Link, steps: Sequence[tuple[str, str, bool]
     if view.get("look"):
         parts.append('<div class="stack gap-3"><h2 class="h2">Another folder</h2>'
                      + field(view["look"], view.get("typed") or "", label="Look in it") + "</div>")
-    main = f'<main><div class="col stack gap-6">{"".join(parts)}</div></main>'
+    main = f'<main><div class="col stack gap-6 sheet">{"".join(parts)}</div></main>'
     return kit.document("echolot: recordings in a folder",
                         f'<div class="page no-dock">{kit.topbar([], steps)}{main}</div>',
                         css=CSS, js=JS, policy=kit.SERVED)

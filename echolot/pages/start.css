@@ -1,50 +1,59 @@
-/* The start page of `echolot ui`: the headline and what is ready side by side,
-   the next step and the reports under the headline, all settings under ready.
-   One column below 900 px, in the order headline, ready, next, reports, settings. */
+/* The start page of `echolot ui`, as tiles: the headline across the top, then
+   the button that checks the app, the next step and the reports in tiles of
+   their own beside what is ready, all settings under ready. One column below
+   900 px, in the order headline, ready, check, next, reports, settings. */
 
-/* a page with no bar at the bottom needs no room for one */
+/* a page with no pill at the bottom needs no room for one */
 .page.no-dock { padding-bottom: var(--s8); }
 
-/* Ready may be taller than the headline: it runs on beside the next step, and
-   the settings follow it, so no gap opens under the headline. */
-.start { display: grid; grid-template-columns: minmax(0, 1fr) 360px; grid-template-rows: auto auto 1fr;
-  grid-template-areas: "head ready" "body ready" "body set"; gap: var(--s6) var(--s7); align-items: start; }
+/* Ready may be taller than the headline: it runs on beside the check, and the
+   settings follow it, so no gap opens under the headline. */
+.start { display: grid; grid-template-columns: minmax(0, 1fr) 380px; grid-template-rows: auto auto 1fr;
+  grid-template-areas: "head head" "body ready" "body set"; gap: 16px; align-items: start; }
 .start > * { min-width: 0; }
-.start-head { grid-area: head; }
+.start-head { grid-area: head; padding: 8px 4px 12px; }
+.start-head h1 { font-size: 40px; line-height: 1.1; letter-spacing: -.025em; max-width: 24ch; }
 .start-ready { grid-area: ready; }
-.start-body { grid-area: body; }
+.start-body { grid-area: body; gap: 16px; }
 .start-set { grid-area: set; }
+.start-ready, .start-set, .start-body > section, .start-body > .dig {
+  background: var(--tile); border-radius: var(--r-tile); padding: 20px 24px; box-shadow: var(--lift); }
 @media (max-width: 900px) {
-  .start { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "head" "ready" "body" "set"; gap: var(--s5); }
+  .start { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "head" "ready" "body" "set"; }
+}
+@media (max-width: 699px) {
+  .start-head h1 { font-size: 30px; }
+  .start-ready, .start-set, .start-body > section, .start-body > .dig { padding: 18px; }
 }
 
-/* ready: three sentences, each after its icon, on the one ground of the page */
-.ready { padding: var(--s4); border-radius: var(--r2); background: var(--surface); display: grid; gap: var(--s2); font-size: var(--t-sm); line-height: 1.5; }
-.ready li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 8px; }
+/* ready: three sentences, each after its icon */
+.ready { display: grid; gap: 10px; font-size: var(--t-sm); line-height: 1.5; }
+.ready li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; }
 .ready .ico { margin-top: 3px; }
 .ready span { overflow-wrap: anywhere; }
-.ready code { background: var(--hover); }
 
 /* the command to copy */
 .command { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s2) var(--s3); max-width: var(--col); }
-.command code { flex: 1 1 16rem; min-width: 0; padding: 9px 12px; border-radius: var(--r2); font-size: var(--t-sm); line-height: 22px;
+.command code { flex: 1 1 16rem; min-width: 0; padding: 10px 14px; border-radius: 14px; font-size: var(--t-sm); line-height: 22px;
   white-space: pre-wrap; overflow-wrap: anywhere; }
 .command .w { display: inline-block; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
 
-/* the last reports, and the investigations with what each filed */
+/* the last reports, and the investigations with what each filed: rows of a tile */
 .reps, .invs { display: grid; }
-.rep { display: grid; gap: var(--s2); padding: var(--s4) 0; border-top: 1px solid var(--line); }
-.rep:last-child { border-bottom: 1px solid var(--line); }
-.rep.empty { padding: var(--s3) 0; }
+.rep { display: grid; gap: var(--s2); padding: var(--s4) 0; border-top: 1px solid var(--hair); }
+.rep:first-child { border-top: 0; padding-top: 0; }
+.rep:last-child { padding-bottom: 0; }
+.rep.empty { padding-block: var(--s3); }
 .rep > .rowf { gap: var(--s2) var(--s3); }
 .rep > .rowf:last-child { padding-top: var(--s1); }
 .says { overflow-wrap: anywhere; }
-.inv { display: grid; gap: var(--s1); padding: var(--s3) 0; border-top: 1px solid var(--line); }
-.inv:last-child { border-bottom: 1px solid var(--line); }
+.inv { display: grid; gap: var(--s1); padding: var(--s3) 0; border-top: 1px solid var(--hair); }
 .inv > p { max-width: 68ch; overflow-wrap: anywhere; }
 .inv-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s3); }
-.inv-r { display: flex; flex-wrap: wrap; gap: 0 var(--s4); }
-.inv-r a { display: inline-flex; align-items: center; min-height: 32px; color: var(--accent-ink); font-weight: 600; }
+.inv-r { display: flex; flex-wrap: wrap; gap: 0 var(--s2); }
+.inv-r a { display: inline-flex; align-items: center; min-height: 32px; padding: 0 10px; margin-left: -10px; border-radius: 999px;
+  color: var(--accent-ink); font-weight: 600; text-decoration: none; }
+.inv-r a:hover { background: var(--accent-soft); }
 @media (pointer: coarse) { .inv-r a { min-height: 44px; } }
 
 /* all settings: the shared list of a label and its value, and under a value
@@ -52,64 +61,64 @@
 .settings dd { display: grid; gap: var(--s1); line-height: 1.5; }
 .settings dd > * { min-width: 0; }
 .settings .says { color: var(--ink-2); font-size: var(--t-xs); line-height: 1.5; }
-.settings .who { font-family: var(--mono); padding: 0 4px; border-radius: var(--r1); background: var(--surface); white-space: nowrap; }
-.yaml { margin: 0; padding: 10px 12px; border-radius: var(--r2); background: var(--surface); font: 400 var(--t-xs)/1.6 var(--mono);
+.settings .who { font-family: var(--mono); padding: 0 6px; border-radius: var(--r1); background: var(--well); white-space: nowrap; }
+.yaml { margin: 0; padding: 10px 14px; border-radius: 14px; background: var(--well); font: 400 var(--t-xs)/1.6 var(--mono);
   white-space: pre-wrap; overflow-wrap: anywhere; }
 .each { display: grid; font-size: var(--t-xs); line-height: 1.5; }
-.each li { display: grid; gap: 0 var(--s2); padding: 6px 0; border-top: 1px solid var(--line); }
-.each li:last-child { border-bottom: 1px solid var(--line); }
+.each li { display: grid; gap: 0 var(--s2); padding: 6px 0; border-top: 1px solid var(--hair); }
+.each li:first-child { border-top: 0; }
 .each code { justify-self: start; }
 
 /* the button that checks the app, and the line beside it: what a press does,
    or why it cannot run */
-.press { min-height: 48px; padding: 12px 24px; font-size: var(--t-md); }
+.press { min-height: 52px; padding: 14px 28px; font-size: var(--t-md); }
 .go { gap: var(--s3) var(--s4); }
 .go-hint { flex: 1 1 14rem; max-width: 68ch; }
 .lnk { color: var(--accent-ink); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; }
 
-/* one choice of several: a card that is a radio */
+/* one choice of several: a card that is a radio, in a well */
 .opts { display: grid; gap: var(--s2); }
-.opt { position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 2px 12px; padding: 12px 16px 12px 14px;
-  border-radius: var(--r2); box-shadow: inset 0 0 0 1px var(--line-2); cursor: pointer; }
+.opt { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 2px 12px; padding: 14px 16px 14px 14px;
+  border-radius: var(--r-well); background: var(--well); cursor: pointer; }
 .opt input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.opt .rd { grid-row: 1 / 3; width: 18px; height: 18px; margin-top: 3px; display: grid; place-items: center;
-  border: 1.5px solid var(--control); border-radius: 50%; background: var(--bg); }
-.opt .rd::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); opacity: 0; }
+.opt .rd { grid-row: 1 / 3; width: 20px; height: 20px; margin-top: 2px; display: grid; place-items: center;
+  border-radius: 50%; background: var(--tile); box-shadow: inset 0 0 0 1.5px var(--control); }
+.opt .rd::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--on-accent); opacity: 0; }
 .opt-t { font-weight: 600; overflow-wrap: anywhere; }
 .opt-d { grid-column: 2; color: var(--ink-2); font-size: var(--t-sm); line-height: 1.45; overflow-wrap: anywhere; }
-.opt:hover { background: var(--surface); }
-.opt:has(input:checked) { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
-.opt:has(input:checked) .rd { border-color: var(--accent); }
+.opt:hover { background: var(--hover); }
+.opt:has(input:checked) { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+.opt:has(input:checked) .rd { background: var(--accent); box-shadow: none; }
 .opt:has(input:checked) .rd::after { opacity: 1; }
 .opt:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .opt:has(input:disabled) { cursor: default; }
-.opt:has(input:disabled):hover { background: transparent; }
+.opt:has(input:disabled):hover { background: var(--well); }
 .opt:has(input:disabled:checked):hover { background: var(--accent-soft); }
 .opt input:disabled { cursor: default; }
 
 /* a sentence with a field in it: the number of launches */
-.field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.field input { width: 64px; height: 40px; padding: 0 8px; text-align: center; border: 0; border-radius: var(--r2); background: var(--bg);
-  box-shadow: inset 0 0 0 1px var(--control); }
+.field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.field input { width: 76px; height: 44px; padding: 0 10px; text-align: center; border: 0; border-radius: 12px; background: var(--tile);
+  box-shadow: inset 0 0 0 1.5px var(--control); font-size: 17px; font-weight: 600; color: var(--accent-ink); }
+.field input:focus-visible { outline: 0; box-shadow: inset 0 0 0 2px var(--accent); }
 .field input:disabled { opacity: .45; }
-@media (pointer: coarse) { .field input { height: 44px; } }
 
 /* a run: a list that ticks itself, every row there from the start */
 .run { display: grid; gap: 2px; }
-.run li { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: start; gap: 0 10px; min-height: 32px; padding: 3px 0; }
+.run li { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: start; gap: 0 10px; min-height: 34px; padding: 4px 0; }
 .run-t b { margin-right: 6px; }
 .run-t > span { color: var(--ink-2); font-size: var(--t-sm); white-space: nowrap; }
-.run .wait { color: var(--ink-3); }
+.run .wait { color: var(--ink-2); }
 .run .wait b { font-weight: 400; }
 .run-i { display: grid; place-items: center; height: 26px; }
-.spin, .ring { display: block; width: 16px; height: 16px; border-radius: 50%; }
-.spin { border: 2px solid var(--line-2); border-top-color: var(--accent); }
-.ring { border: 1.5px solid var(--line-2); }
+.spin, .ring { display: block; width: 18px; height: 18px; border-radius: 50%; }
+.spin { border: 2.5px solid var(--accent-soft); border-top-color: var(--accent); }
+.ring { box-shadow: inset 0 0 0 1.5px var(--hair-2); }
 @media (prefers-reduced-motion: no-preference) { .spin { animation: spin .8s linear infinite; } @keyframes spin { to { transform: rotate(360deg); } } }
 
 /* how a check came out, in counts, and what a command that failed said */
-.counts { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: var(--t-sm); color: var(--ink-2); }
-.counts li { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.counts b { color: var(--ink); font-weight: 700; font-size: var(--t-md); }
-.printed { margin: 0; padding: 10px 12px; border-radius: var(--r2); background: var(--surface); font: 400 var(--t-xs)/1.6 var(--mono);
+.counts { display: flex; flex-wrap: wrap; gap: 8px 22px; font-size: var(--t-sm); color: var(--ink-2); }
+.counts li { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.counts b { color: var(--ink); font-weight: 600; font-size: 22px; font-stretch: 112.5%; }
+.printed { margin: 0; padding: 10px 14px; border-radius: 14px; background: var(--well); font: 400 var(--t-xs)/1.6 var(--mono);
   white-space: pre-wrap; overflow-wrap: anywhere; max-width: var(--col); }
