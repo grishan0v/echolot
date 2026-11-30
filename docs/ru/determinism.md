@@ -29,7 +29,7 @@ echolot doctor
 ## The .claude/ layer in this project
 
   10 template files: 10 current
-  installed by echolot 0.19.0, this is 0.19.0
+  installed by echolot 0.20.0, this is 0.20.0
   the layer is current.
 
 ## Self-check on a synthetic trace
@@ -49,7 +49,7 @@ echolot наружу. Это режим для субагента перед с�
 которые второму читателю в той же сессии пришлось бы платить контекстом снова.
 
 ```
-echolot 0.19.0 · trace_processor v59.1 · perfetto 0.59.1 · python 3.14.7
+echolot 0.20.0 · trace_processor v59.1 · perfetto 0.59.1 · python 3.14.7
 layer: current (10 files)
 self-check: N of N passed
 ```
@@ -394,7 +394,7 @@ stderr и продолжает с бинарником из флага или с
 `doctor -q` пишет то же в первой строке:
 
 ```
-echolot 0.19.0 · trace_processor … (custom binary from toolchain.tp_binary in local.yml) · …
+echolot 0.20.0 · trace_processor … (custom binary from toolchain.tp_binary in local.yml) · …
 ```
 
 а подвал под находками в `report.md` выглядит так:
