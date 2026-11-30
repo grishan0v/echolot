@@ -123,7 +123,11 @@ def test_a_project_s_own_directory_gets_its_own(own: Path) -> None:
     mine = {d.id: d for d in load_detectors(own)}
     check("the file of the same name there is the project's",
           mine["main_thread_block"].title == "The project's own", mine["main_thread_block"].title)
-    check("read from there", mine["main_thread_block"].path == path, mine["main_thread_block"].path)
+    # The other files there are the shipped ones byte for byte, and are
+    # still the project's.
+    check("every one read from there", all(d.path.parent == own for d in mine.values()),
+          [d.path for d in mine.values()])
+    check("and is what it says", list(mine.values()) == _fresh(own))
     again = load_detectors(DETECTOR_DIR)
     check("the shipped ones stay what they say", again == shipped == _fresh(DETECTOR_DIR))
     check("not one of them from the project's directory",
