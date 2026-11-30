@@ -113,7 +113,14 @@ the launch: that one is `slower` or `faster`, a move under a fifth (or with
 single launches overlapping) that is not called a change — the same build
 recorded on two days moved up to 18%. Report it with its range and the
 checks the verdict names; do not call it a regression on its own, nor
-noise.
+noise. In a window that runs to the end of the recording, whose length and
+check sums hide one screen's block, a "no clear change" verdict also names
+the findings that moved for sure inside checks that did not,
+`plain.verdict.findings_moved`: a main-thread row that holds and moved
+150 ms or more by the medians, or one in every run of one side only at
+150 ms or more in each; never a row of `frame_jank` or
+`main_thread_outlier`. Report such a finding with its range: it is the
+table's own row, and it is what the change did there.
 
 **`count` before and after** separates "called more often" from "became slower
 inside". `inflate` at 12 → 31 occurrences and `loadAll` growing 73× at one

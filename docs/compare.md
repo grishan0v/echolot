@@ -1150,7 +1150,10 @@ move clearly while checks below it did says so: "No clear change in the
 launch, but 2 checks moved", and the sentence names each with its two sums. A
 500 ms wait added to a library's `onCreate` grew a launch that ended on
 `reportFullyDrawn` by 7%, under the fifth, while two checks went 0.9 s to
-1.3 s and 0.3 s to 0.7 s; the headline said only "No clear change". Up to four notes follow it: whether the
+1.3 s and 0.3 s to 0.7 s; the headline said only "No clear change". A window
+that runs to the end of the recording names the findings that moved for sure
+inside checks that did not, too: "No clear change in the run, but one finding
+moved" ([below](#a-finding-that-moved-in-a-window-of-the-recording)). Up to four notes follow it: whether the
 launch is within `scenario.budget_ms`, in the sentence the report's own
 [plain reading](analysing.md#a-plain-reading) has for it; that the repeats are
 too few for the Holds column, or, with fewer than three a side, for anything to
@@ -1174,7 +1177,7 @@ much it needs you. Here it has a movement: which way it went.
 | better, worse | what the check found, added up, clearly moved |
 | gone | it found something before and finds nothing now, and what it found was more than a small or occasional thing |
 | new | the same the other way round |
-| no change | it found something on a side, and no move can be called: the sentence says why |
+| no change | it found something on a side, and no move can be called: the sentence says why, and in a window that runs to the end of the recording names the findings in it that moved for sure ([below](#a-finding-that-moved-in-a-window-of-the-recording)) |
 | not compared | it looked both times, but not by one measure: its thresholds changed between the two (named, from what to what), the echolot that read it did (`version`, `detector-changed`), or the trace_processor (`trace-processor`), or both sides are the same recordings (`same-traces`). Whatever moved is the config's or the tool's, so it is called neither better nor worse. With the same recordings the verdict at the top says that too, as `not_compared`. So does a pair whose app was compiled differently (`compile`: another filter, or a profile from another reason): every check is not compared, and the verdict is "Can't tell: the app was compiled differently", since the same code runs a cold launch 30% or more faster or slower compiled another way |
 | fine both times | it looked both times and found nothing |
 | not checked | it could not look on one side or on both, or one of the reports is too old to say (it says why); `compare` leaves such a check out of its table too |
@@ -1328,6 +1331,68 @@ or with a report written before the late frames were counted, the verdict
 says why the window says nothing and what to do. A window that ends where
 the scenario does, on an end anchor or a launch, is judged by its length as
 before. The floor is `FRAMES_FLOOR` in `echolot/moves.py`.
+
+### A finding that moved, in a window of the recording
+
+Such a window cannot move, and a check's sum over it carries seconds of
+other work. A 400 ms block planted in the first composition of one screen of
+a journey, recorded for 15 s with a start anchor and no end, grew that
+screen's row, `Compose:insertMovableContent`, from 137 ms to 509 ms, and
+the move held: `+173 … +560`. The check it is in went from 3.5 s to 3.9 s,
+under a fifth, and the late frames from 24% to 22%. The regression and its
+fix both read "No clear change". A twentieth of the window, the bar a move
+clears to be news in a launch, is here a twentieth of the recording: 713 ms
+of 14.3 s, more than any one screen takes.
+
+So under a verdict of no clear change, the reading names the findings that
+moved for sure inside checks that did not:
+
+```
+NO CHANGE     No clear change in the run, but one finding moved. The app made 24% of its frames late
+              before and 22% after: 71 of 293 frames in the middle run, then 63 of 283. A change
+              under 20%, or under one frame in a hundred, is not counted. The run took 14.3 s before
+              and 14.3 s after: the window runs to the end of the recording, so its length is the
+              recording's and not the app's. But one finding moved for sure, in a check that did
+              not: `Compose:insertMovableContent` (Heavy work on the main thread) went from 137 ms
+              to 509 ms, a move that holds: 95% sure, between +173 ms and +560 ms. Measured on 5
+              runs before and 5 after.
+```
+
+A finding is named when it is time of the main thread, as [the
+order](#the-order) reads it, and either is on both sides, moved by 150 ms or
+more by the medians, and holds ([the Holds column](#the-holds-column)), or
+is on one side only, in every run of it, with 150 ms or more in each:
+"`buildIndex` (Heavy work on the main thread) is new, in every run after:
+412 ms a run". 150 ms is what a row of the main thread needs to need
+attention on a report ([A plain reading](analysing.md#a-plain-reading)):
+time a person sees, whatever the recording's length. The check's own item
+says the same after its sums, and of the checks that did not move it comes
+first. Checks that moved are named as above, and the findings after them:
+"No clear change in the run, but one check and one finding moved".
+
+The rows of two checks are never named this way, `frame_jank`'s and
+`main_thread_outlier`'s. Each sums exceptions, the frames that came late or
+the occurrences far longer than their name's median, and one more of them in
+a run moves the row by a whole one; the late frames are what the verdict of
+such a window is read from anyway. Fifteen runs of that journey on one
+build, in three sittings within an hour, and ten of the slow build in two,
+split at random 200 times at each size:
+
+| the two sides | named |
+|---|---:|
+| one build against itself, 4 to 8 runs a side, with those two checks' rows | 31 of 1,000 splits |
+| the same, without them | 3 of 1,000 |
+| the slow build against the other, 4 or 5 runs a side, both ways | the block, in 800 of 800 |
+| the same, 3 runs a side | nothing: no row holds |
+
+The four pairs of that round, the regression and the fix twice each, name
+the block; its four pairs of one build against itself, and the cold starts
+recorded beside them, read as they did, word for word. Nothing is named in
+a window that ends where the scenario does, where a twentieth of the window
+stays the bar, nor for a row on both sides without a verdict in the Holds
+column: four runs a side, or three against five. A verdict that moved, more
+or fewer frames late, keeps its words, and the check's item names its
+finding all the same. The bar is `ROW_MS` in `echolot/moves.py`.
 
 With the flag the reading is kept in `comparison.json` as well, under `plain`.
 `comparison.md` stays the table. Without `--plain` and `--html` `compare`
@@ -1522,7 +1587,11 @@ others: `scenario` and `process`, what the two reports are of; `verdict`
 (`movement`: `better`, `worse`, `slower`, `faster`, `no_change` or
 `not_compared`; a `headline` and the sentence, `text`; `checks_moved`, the ids
 of the checks that moved under a verdict of no clear change, slower or
-faster; `by`, `window` or `frames`, what it was
+faster; `findings_moved`, the findings that moved for sure inside checks
+that did not, under no clear change in a window that runs to the end of the
+recording, each with its `check`, `location`, `change`, `before_ms` and
+`after_ms`, and for one on both sides the range, `low_ms` and `high_ms`;
+`by`, `window` or `frames`, what it was
 read from, and `frames`, each side's late frames — `late` and `count`, the
 medians, `share` and its `low` and `high` over the runs, `runs`, and `middle`,
 the `late` and `count` of the run the share is of, or of the two it is halfway
@@ -1535,7 +1604,8 @@ warnings it says, under `warnings`) and `checks`, one item per detector:
 and stayed, and under `before` and `after` what that report said of the check:
 its `attention`, its findings added up for a typical launch (`ms`, `null` for
 none), and its own sentence (`found`); a check judged by its main thread's
-rows has them added up under `main`. A movement is never under a key called
+rows has them added up under `main`, and a check that did not move lists
+its findings that did under `findings_moved`, in the shape above. A movement is never under a key called
 `level` or `attention`: those are the reports' words for another thing.
 
 Schema 2 is this shape. Schema 1 carried `overlap` — whether the min–max

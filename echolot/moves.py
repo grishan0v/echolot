@@ -11,6 +11,8 @@ the same two reports give the same words every time.
     (`HELD_SHARE`). A window
     that runs to the end of the recording is as long as the recording, and
     is judged by the share of frames the app made late (`FRAMES_FLOOR`);
+    under no clear change it names the findings that moved for sure inside
+    checks that did not (`ROW_MS`);
   - notes under it, when they apply: whether the time limit is met
     (`scenario.budget_ms`), that the repeats are too few to say which single
     changes hold, and that the two sides were not recorded alike. The last
@@ -55,7 +57,8 @@ not move their way (`_threads`).
 
 When a move is called, and what that rule was measured on, is by `SHARE`,
 `LAUNCH_SHARE` and `LEAST_RUNS` below; when a move that is not called one
-is still named, by `HELD_SHARE`.
+is still named, by `HELD_SHARE`; when a finding inside a check that did not
+move is, by `ROW_MS`.
 
 `read` is the reading of two reports and the comparison built from them.
 `annotate` puts it into the comparison under `plain`. `render` is the same
@@ -75,6 +78,7 @@ from .merge import metric_of
 from .files import runs as _runs
 from .plain import with_reading as _read
 from .words import counted as _counted
+from .words import counted_in_words as _in_words
 
 BETTER, WORSE, NO_CHANGE, GONE, NEW, FINE_BOTH, NOT_CHECKED = (
     "better", "worse", "no_change", "gone", "new", "fine_both", "not_checked")
@@ -168,6 +172,39 @@ TWO_DAYS = 0.18
 # a hundred, so that 0.4% against 0.6% of the frames, a fifth apart and three
 # frames in seven hundred, is not news.
 FRAMES_FLOOR = 0.01
+
+# A window that runs to the end of the recording cannot move, and a check's
+# sum over it carries seconds of other work. A 400 ms block planted in the
+# first composition of one screen of a journey grew that screen's row,
+# `Compose:insertMovableContent`, from 137 to 509 ms, a move that held
+# (+173 to +560 ms), while the check it is in went from 3.5 s to 3.9 s,
+# under a fifth, and the share of late frames from 24% to 22%. The
+# regression and its fix both read "No clear change" (#1122). A twentieth of
+# such a window, the bar a move clears to be news in a launch
+# (`LAUNCH_SHARE`, `HELD_SHARE`, `compare`'s order), is a twentieth of the
+# recording: 713 ms of 14.3 s, more than any one screen takes.
+#
+# So there, under a verdict of no clear change, the reading names the
+# findings that moved for sure in checks that did not (`_for_sure`): a row
+# of the main thread's own time whose move holds and is `ROW_MS` or more by
+# the medians, as `compare`'s order reads news, or one on one side only, in
+# every run of it and `ROW_MS` or more in each. The bar is the time a row of
+# the main thread needs to need attention on a report (`plain.FLOOR_MS`):
+# time a person sees, whatever the recording's length.
+#
+# Not the rows of `_TALLIES`. Each sums exceptions, the frames that came
+# late or the occurrences far longer than their name's median, and a run
+# with one more of them moves the row by a whole one; the late frames are
+# what the verdict itself judges such a window by. Fifteen runs of that
+# journey on one build, in three sittings within an hour, and ten of the
+# slow build in two, split at random 200 times at each size from four to
+# eight a side: with those rows a finding was named in 31 of 1,000 splits,
+# late frames and single moments of one sitting against another; without
+# them in 3. The planted block was named in all 800 comparisons of four and
+# five runs of the slow build against as many of the other, both ways, and
+# in none at three a side, where no row holds.
+ROW_MS = plain.FLOOR_MS
+_TALLIES = frozenset({"frame_jank", "main_thread_outlier"})
 
 # `compare`'s warnings that say the two sides were recorded or read under
 # different conditions, each as a person would say it. A time can move for
@@ -338,6 +375,9 @@ class _Ctx:
         if ctx.noun == "recording" and not any(launch_mod.is_whole(w) or _open(w) for w in (wb, wa)):
             ctx.noun = ctx.kind
         self.noun, self.plural = ctx.noun, ctx.plural
+        # A window as long as the recording on either side: its late frames
+        # judge it (`FRAMES_FLOOR`), and its findings are named by `ROW_MS`.
+        self.opened = _open(wb) or _open(wa)
         # Whose thread a row is of, as the plain reading of a report tells it.
         self.whose = ctx
         self.nb, self.na = _runs(before), _runs(after)
@@ -703,12 +743,11 @@ def _verdict(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any],
                               "The same code runs at another speed compiled another way, a cold launch by "
                               "30% or more on one phone, so no move here is called a change: record both on "
                               "builds compiled the same way.", measured)}
-    opened = _open(before.get("window") or {}) or _open(after.get("window") or {})
-    w = _by_window(b, a, ctx, cmp.get("window"), named=not opened)
+    w = _by_window(b, a, ctx, cmp.get("window"), named=not ctx.opened)
     out["by"] = "window"
     by_window = {**out, "movement": w["movement"], "headline": w["headline"],
                  "text": _said(w["took"], w["why"], "" if w["few"] else measured)}
-    if not opened:
+    if not ctx.opened:
         return by_window
     # The window runs to the end of the recording: its length is the
     # recording's, which a script may fix whatever the app does.
@@ -892,6 +931,54 @@ def _moved(b: dict[str, Any], a: dict[str, Any], ctx: _Ctx) -> tuple[bool, str]:
     return True, ""
 
 
+def _for_sure(row: dict[str, Any], ctx: _Ctx) -> dict[str, Any] | None:
+    """A finding of the comparison that moved for sure in a window that runs
+    to the end of the recording (`ROW_MS`), as the reading says it; None for
+    any other. Of the main thread's own time (`on_main`, as the table's
+    order reads it, and not of a check in `_TALLIES`), with three runs a
+    side or more, and either on both sides, its move holding and `ROW_MS` or
+    more by the medians, or on one side only, in every run of it, and
+    `ROW_MS` or more in each."""
+    if not (ctx.opened and ctx.enough and row.get("on_main")) or row.get("detector") in _TALLIES:
+        return None
+    metric = str(row.get("metric") or "total_ms")
+    b, a = row.get("before") or {}, row.get("after") or {}
+    out = {"location": row.get("location"), "change": row.get("change"),
+           "before_ms": _number(b.get(metric)), "after_ms": _number(a.get(metric))}
+    if row.get("change") in (compare.APPEARED, compare.VANISHED):
+        # The side it is on: every run of it, and the least of them.
+        face, ms = (a, out["after_ms"]) if row.get("change") == compare.APPEARED else (b, out["before_ms"])
+        seen, least = plain.found_in(face), _number(face.get("min"))
+        if seen is None or seen[0] != seen[1] or ((ms or 0.0) if least is None else least) < ROW_MS:
+            return None
+        return out
+    shift = row.get("shift") or {}
+    if row.get("holds") is not True or abs(_number(row.get("delta_ms")) or 0.0) < ROW_MS:
+        return None
+    return {**out, "low_ms": shift.get("low_ms"), "high_ms": shift.get("high_ms")}
+
+
+def _finding_said(found: dict[str, Any], ctx: _Ctx, title: str | None = None) -> str:
+    """One finding that moved for sure, in a clause: what it was before and
+    after, in whole milliseconds as `_ms` says a move (`hum` said 137 ms
+    and 509 ms as 0.1 s and 0.5 s), and its range; `title`, its check's,
+    in brackets after its name."""
+    name = f"`{found['location']}`" + (f" ({title})" if title else "")
+    if found["change"] == compare.APPEARED:
+        return f"{name} is new, in every {ctx.noun} after: {_ms(found['after_ms'])[1:]} a {ctx.noun}"
+    if found["change"] == compare.VANISHED:
+        return f"{name} is gone, from every {ctx.noun} before: {_ms(found['before_ms'])[1:]} a {ctx.noun}"
+    return (f"{name} went from {_ms(found['before_ms'])[1:]} to {_ms(found['after_ms'])[1:]}, a move that "
+            f"holds: {stats.CONFIDENCE_PCT}% sure, between {_ms(found['low_ms'])} and {_ms(found['high_ms'])}")
+
+
+def _findings_said(said: list[str]) -> str:
+    """Clauses of `_finding_said`, at most `NAMES_SAID` of them, and how
+    many more there are."""
+    more = len(said) - NAMES_SAID
+    return "; ".join(said[:NAMES_SAID]) + (f"; and {more} more" if more > 0 else "")
+
+
 def _findings(rows: list[dict[str, Any]]) -> dict[str, int]:
     gone = sum(1 for r in rows if r["change"] == compare.VANISHED)
     new = sum(1 for r in rows if r["change"] == compare.APPEARED)
@@ -1013,6 +1100,13 @@ def _check(did: str, db: dict[str, Any] | None, da: dict[str, Any] | None,
                 text = (f"On the main thread, what this check found went from {_amount(mb)} to "
                         f"{_amount(ma)}. On the other threads, added up, it went from {_amount(rb)} to "
                         f"{_amount(ra)}.")
+    # A check that did not move, in a window as long as the recording, says
+    # the findings in it that did (`ROW_MS`): its sum carries seconds of
+    # other work, and one screen's block is lost in them (#1122).
+    sure = [f for f in (_for_sure(r, ctx) for r in rows) if f] if movement == NO_CHANGE else []
+    if sure:
+        text = (f"{text} But {_in_words(len(sure), 'finding', 'findings')} moved for sure: "
+                f"{_findings_said([_finding_said(f, ctx) for f in sure])}.")
     for side in (b, a):
         for key in ("low_ms", "high_ms", "blind"):
             side.pop(key, None)
@@ -1020,6 +1114,8 @@ def _check(did: str, db: dict[str, Any] | None, da: dict[str, Any] | None,
            "before": b, "after": a, "findings": found}
     if main:
         out["main"] = main
+    if sure:
+        out["findings_moved"] = sure
     return out
 
 
@@ -1030,10 +1126,12 @@ _RANK = {WORSE: 0, NEW: 0, BETTER: 1, GONE: 1, NO_CHANGE: 2, NOT_COMPARED: 2, FI
 
 def _order(check: dict[str, Any], place: int) -> tuple:
     """Within a kind, the largest move first; then as the reports list them.
-    A check judged by its main thread's rows moved by as much as they did."""
+    A check judged by its main thread's rows moved by as much as they did.
+    Of the checks that did not move, one with a finding that moved for sure
+    comes first, whatever its sum did (#1122)."""
     sides = check.get("main") or {k: check[k]["ms"] for k in ("before", "after")}
     b, a = sides["before"] or 0.0, sides["after"] or 0.0
-    return _RANK[check["movement"]], -abs(a - b), -max(a, b), place
+    return _RANK[check["movement"]], not check.get("findings_moved"), -abs(a - b), -max(a, b), place
 
 
 # ---------------------------------------------------------------------------
@@ -1097,26 +1195,44 @@ def _with_checks(verdict: dict[str, Any], checks: list[dict[str, Any]], ctx: _Ct
     A window that moved slower or faster, short of a change, names them too,
     as where that time went: 150 ms planted in `Application.onCreate` is the
     158 ms the launch took longer and the 0.2 s to 0.4 s of what runs before
-    the first screen (#1076)."""
+    the first screen (#1076).
+
+    In a window as long as the recording it names the findings that moved
+    for sure in checks that did not, as well (`ROW_MS`): a 400 ms block in
+    one screen of a journey grew its row ×3.7 in every run while the check
+    it is in moved under a fifth (#1122)."""
     held = verdict.get("movement") in (SLOWER, FASTER)
     if not held and (verdict.get("movement") != NO_CHANGE or verdict.get("headline") != "No clear change"):
         return
     moved = [c for c in checks if c["movement"] in _WAY]
-    if not moved:
+    sure = [(c, f) for c in checks for f in c.get("findings_moved") or []]
+    if not moved and not sure:
         return
-    verdict["checks_moved"] = [c["id"] for c in moved]
+    if moved:
+        verdict["checks_moved"] = [c["id"] for c in moved]
+    if sure:
+        verdict["findings_moved"] = [{"check": c["id"], **f} for c, f in sure]
     if not held:
-        verdict["headline"] = (f"No clear change in the {ctx.noun}, but "
-                               + ("one check moved" if len(moved) == 1 else f"{len(moved)} checks moved"))
+        what = [_in_words(len(moved), "check", "checks") if moved else "",
+                _in_words(len(sure), "finding", "findings") if sure else ""]
+        verdict["headline"] = f"No clear change in the {ctx.noun}, but {' and '.join(w for w in what if w)} moved"
 
     def said(c: dict[str, Any]) -> str:
         sides = c.get("main") or {k: c[k]["ms"] for k in ("before", "after")}
         b, a = ({"ms": sides[k]} for k in ("before", "after"))
         return f"{c['title']}, {_WAY[c['movement']]}: {_amount(b)} to {_amount(a)}"
-    which = "this check" if len(moved) == 1 else "these checks"
-    lead = f"{which[0].upper()}{which[1:]} moved with it" if held else f"But {which} moved"
-    but = (f"{lead}, every {ctx.noun} of one side past every {ctx.noun} of the other: "
-           + "; ".join(said(c) for c in moved) + ".")
+    parts = []
+    if moved:
+        which = "this check" if len(moved) == 1 else "these checks"
+        lead = f"{which[0].upper()}{which[1:]} moved with it" if held else f"But {which} moved"
+        parts.append(f"{lead}, every {ctx.noun} of one side past every {ctx.noun} of the other: "
+                     + "; ".join(said(c) for c in moved) + ".")
+    if sure:
+        where = "a check" if len({c["id"] for c, _ in sure}) == 1 else "checks"
+        parts.append(f"{'And' if moved else 'But'} {_in_words(len(sure), 'finding', 'findings')} moved for sure, "
+                     f"in {where} that did not: "
+                     + _findings_said([_finding_said(f, ctx, c["title"]) for c, f in sure]) + ".")
+    but = " ".join(parts)
     measured = f"Measured on {ctx.a_side}."
     text = str(verdict.get("text") or "")
     if text.endswith(measured):
