@@ -1,19 +1,25 @@
 """Pages for a person: the report, and what comes after it, as HTML.
 
-A page is one file that opens from disk: no network, no font or script
-fetched, system fonts, inline SVG, plain CSS and a little script. The same
-input gives the same bytes.
+A page is one file that opens from disk: no network, nothing fetched, its
+face (Mona Sans, from `fonts/`) written into it, inline SVG, plain CSS and a
+little script. The same input gives the same bytes. A page is tiles on a soft
+ground: `base.css` says how colour is spent, and `kit` has the pieces.
 
 What a page is made of is kept apart from the page, so that the next one is
 arranged from the same pieces:
 
-    kit.py          the pieces as Python: the document, the frame, a level's
-                    icon and pill, a fold, a chart, the table with its filter
-                    and panel, the tick box, the bar and the request
-    base.css/.js    tokens, type, levels, folds, buttons, charts, the tooltip
+    kit.py          the pieces as Python: the document and its face, the
+                    frame, a tile's head and figure, drawn icons, a level's
+                    icon and chip, a fold, a chart, the table with its filter
+                    and panel (the answer's and the comparison's), the tick,
+                    the tile that leads to the agent, its pill, the request
+    base.css/.js    tokens, type, tiles, levels, folds, buttons, charts, the tooltip
+    fonts/          Mona Sans, two files as Google Fonts serves them, and OFL.txt
     table.css/.js   the filter by level, the table as a grid, the panel
-    picks.css/.js   the tick box, the selection bar, the request to copy
-    report.css      what is the report's alone: its columns, report.md as HTML
+    picks.css/.js   the tick, the tile that leads to the agent and its pill,
+                    the request to copy
+    report.css      what is the report's alone: the launch, the time limit,
+                    the checks as tiles, report.md as HTML
     start.css/.js   what is the start page's alone: ready, the command to copy,
                     the reports there are, all settings
 

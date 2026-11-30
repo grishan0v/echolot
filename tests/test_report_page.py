@@ -13,7 +13,8 @@ What is pinned here:
     with no budget, one from before the plain keys, a detector that failed,
     many rows, a long name, one recording;
   - the technical report under the fold holds what report.md holds;
-  - the request for an agent is put together from the rows of what is ticked.
+  - the request for an agent is put together from the rows of what is ticked;
+  - the one thing a page reads besides itself is its own face, written into it.
 
 What the page does when it is clicked is script, and is looked at in a browser:
 here the script is only held to parsing, where node is there to parse it.
@@ -21,6 +22,7 @@ here the script is only held to parsing, where node is there to parse it.
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import copy
 import hashlib
@@ -190,11 +192,50 @@ def page_of(report, **kw) -> Node:
 
 
 def rows_of(page: Node) -> dict[str, Node]:
-    return {r.attrs["data-id"]: r for r in page.all("div", "tr")}
+    """Every check as the page draws it, by its key, in the page's order: the
+    tile of one that found something, the row of one that is fine or did
+    not run, in the tile of its group."""
+    return {n.attrs["id"][len("check-"):]: n for n in page.walk()
+            if n.attrs.get("id", "").startswith("check-") and "data-group" in n.attrs}
 
 
 def panel_of(page: Node, did: str) -> Node:
-    return page.one("template", id=f"peek-{did}")
+    """What a check's Details opens: the rest of what it found, why that
+    matters, and its measurements."""
+    it = rows_of(page)[did]
+    return it.one("div", "more-b") if it.tag == "article" else it.one("div", "grp-b")
+
+
+def title_of(page: Node, did: str) -> str:
+    it = rows_of(page)[did]
+    return it.one("h3").text if it.tag == "article" else it.one("span", "grp-n").text
+
+
+def level_of(page: Node, did: str) -> str:
+    """A check's level as the page says it: the chip at the foot of its tile,
+    the chip on its row, or the heading of the group its row is in."""
+    it = rows_of(page)[did]
+    chips = it.one("summary").all("span", "st")
+    if chips:
+        return chips[0].text
+    return page.one("article", id=f"group-{it.attrs['data-group']}").one("h3").text.split(" · ")[0]
+
+
+def said_of(page: Node, did: str) -> str:
+    """What a check found, what fine means for it, or why it could not look:
+    all of it, wherever the page says it."""
+    it = rows_of(page)[did]
+    if it.tag == "article":
+        return " ".join([it.one("p", "c-said").text] + [r.text for r in it.all("p", "c-rest")])
+    own = it.all("span", "grp-s")
+    if own:
+        return own[0].text
+    return page.one("article", id=f"group-{it.attrs['data-group']}").one("div", "grp-all").text
+
+
+def why_of(page: Node, did: str) -> str:
+    found = rows_of(page)[did].all("p", "c-why")
+    return found[0].text if found else ""
 
 
 @pytest.fixture(scope="module")
@@ -221,6 +262,15 @@ IN_A_STYLE = ("url(", "@import", "@font-face", "image-set(", "expression(", "@na
 SCHEME = re.compile(r"(?i)(?<![-\w])(?:https?|ftp|wss?|data|blob|file|javascript|mailto):")
 
 
+FACES = re.sub(r"\s+", " ", kit.fonts()).strip()
+
+
+def own_face(page_text: str) -> str:
+    """A page without its face and its policy, the two places that say `data:`."""
+    text = page_text.replace(kit.fonts(), "")
+    return re.sub(r'<meta http-equiv="Content-Security-Policy" content="[^"]*">', "", text)
+
+
 def outside(page_text: str) -> list[str]:
     """Every way the file points outside itself. Empty for a page that is its own."""
     page = read(page_text)
@@ -238,8 +288,11 @@ def outside(page_text: str) -> list[str]:
             if n.tag == "meta" and name == "http-equiv" and (value or "").lower() == "refresh":
                 found.append("<meta http-equiv=refresh>")
     for style in page.all("style"):
-        found += [f"style: {word}" for word in IN_A_STYLE if word in style.text]
-        found += [f"style: {m.group(0)}" for m in SCHEME.finditer(style.text)]
+        # The page's face is written into it from the package: the one thing a
+        # style may load, held to that by its own test below.
+        text = style.text.replace(FACES, "")
+        found += [f"style: {word}" for word in IN_A_STYLE if word in text]
+        found += [f"style: {m.group(0)}" for m in SCHEME.finditer(text)]
     for script in page.all("script"):
         found += [f"script: {word}" for word in REACHING_OUT if word in script.text]
         found += [f"script: {m.group(0)}" for m in SCHEME.finditer(script.text)]
@@ -250,8 +303,9 @@ def test_the_page_names_no_address_of_any_kind(demo_report, fixture_report):
     for name, rep in (("the demo", demo_report), ("the fixture", fixture_report), ("by hand", known())):
         text = report_page.render(rep, where=".echolot/out/report.json")
         check(f"{name}: nothing loads and nothing reaches out", not outside(text), outside(text))
+        bare = own_face(text)
         check(f"{name}: no address anywhere in the file, as text either",
-              not SCHEME.search(text) and "//www." not in text, SCHEME.findall(text)[:5])
+              not SCHEME.search(bare) and "//www." not in bare, SCHEME.findall(bare)[:5])
         page = read(text)
         check(f"{name}: two scripts, both written into the file",
               [s.attrs for s in page.all("script")] == [{}, {}], [s.attrs for s in page.all("script")])
@@ -262,8 +316,30 @@ def test_the_browser_is_told_to_hold_the_page_to_it():
     page = page_of(known())
     policy = page.one("meta", http_equiv="Content-Security-Policy").attrs["content"]
     check("nothing may be fetched", "default-src 'none'" in policy, policy)
+    check("a font only from the page itself", "font-src data:;" in policy and policy.count("data:") == 1, policy)
     check("only what is written into the file runs", "http" not in policy and "*" not in policy, policy)
     check("it cannot be pointed elsewhere", "base-uri 'none'" in policy and "form-action 'none'" in policy, policy)
+
+
+def test_the_one_thing_a_page_reads_besides_itself_is_its_own_face():
+    """Mona Sans, written into the page from the package (#1092): two faces,
+    each a file of `pages/fonts` as data, under the licence that ships beside
+    them, whose notice every page carries."""
+    faces = kit.fonts()
+    sources = re.findall(r"url\(([^)]*)\)", faces)
+    check("two faces, and nothing else a style loads", len(sources) == 2 and faces.count("@font-face") == 2, faces[:200])
+    for source, name in zip(sources, ("MonaSans-text.woff2", "MonaSans-figures.woff2"), strict=True):
+        check(f"{name}: written in as data", source.startswith("data:font/woff2;base64,"), source[:40])
+        check(f"{name}: the package's file, byte for byte",
+              base64.b64decode(source.split(",", 1)[1]) == (PAGES / "fonts" / name).read_bytes())
+    check("the figures' face holds only what a figure says, digits and units",
+          "unicode-range: U+20, U+2E, U+30-39, U+4E, U+65, U+6D-6F, U+73;" in faces)
+    licence = (PAGES / "fonts" / "OFL.txt").read_text(encoding="utf-8")
+    check("the licence ships beside the files", licence.startswith("Copyright 2022 The Mona Sans Project Authors")
+          and "SIL OPEN FONT LICENSE Version 1.1" in licence)
+    check("and every page says whose face it is", kit.FONT_NOTICE in report_page.render(known()))
+    check("no rule asks for the face's tabular figures, which are drawn for code",
+          all("tabular-nums" not in kit.asset(n) for n in report_page.CSS))
 
 
 NASTY = '"><script src=https://example.com/x.js></script><img src=x onerror=alert(1)>`</template>&amp;'
@@ -286,10 +362,10 @@ def test_a_name_out_of_a_trace_cannot_become_markup():
     page = read(text)
     check("no element came out of a name", not outside(text.replace("https:", "")), outside(text))
     check("still two scripts and no image", len(page.all("script")) == 2 and not page.all("img"))
-    check("and no template was closed early", len(page.all("template")) == 4, len(page.all("template")))
     rows = rows_of(page)
+    check("and no element was closed early: every check is drawn", len(rows) == 4, sorted(rows))
     check("the name is there as text, whole",
-          NASTY in rows["main_thread_waits"].one("h3").text and NASTY in rows["main_thread_waits"].one("div", "c-w").text)
+          NASTY in title_of(page, "main_thread_waits") and NASTY in why_of(page, "main_thread_waits"))
     check("an id that is no file name is not used as one", "check-3" in rows, sorted(rows))
     tick = rows["main_thread_waits"].one("input")
     check("the request carries the name as it is", NASTY in tick.attrs["data-req"], tick.attrs["data-req"])
@@ -346,7 +422,7 @@ def test_the_verdict_is_the_reports_first_sentence_and_the_rest():
     pill = main_.one("span", "lg")
     check("the level: its word, its tint and its icon together",
           pill.text == "Over the limit" and "red" in pill.attrs["class"] and pill.all("svg"), pill.attrs)
-    check("the scenario beside it", "coldStart" in pill.parent.text)
+    check("the scenario names its tile", page.one("article", "launch").one("p", "t-title").text == "coldStart")
 
 
 def test_two_times_of_the_verdict_and_its_range_never_read_alike():
@@ -417,33 +493,36 @@ def test_a_report_with_no_window_has_a_verdict_and_no_measure():
 def test_a_row_per_check_the_ones_that_need_the_reader_first():
     page = page_of(known())
     rows = rows_of(page)
-    check("one row per detector", len(rows) == 6)
+    check("one for each detector", len(rows) == 6)
     check("red, then yellow by what it found, then fine, then not checked",
           list(rows) == ["main_thread_waits", "uninstrumented_cpu", "binder_txn",
                          "gc_pressure", "monitor_contention", "io_wait"], list(rows))
-    check("grouped for the filter", [r.attrs["data-group"] for r in rows.values()]
+    check("each with its level's group", [r.attrs["data-group"] for r in rows.values()]
           == ["red", "yellow", "yellow", "green", "green", "grey"])
-    table = page.one("div", "tb")
-    check("it is a table to a screen reader", table.attrs["role"] == "table"
-          and [h.text for h in table.all("span", role="columnheader")]
-          == ["Tick", "Check", "How it touches the app", "Level", "Details"])
+    check("one that found something is a tile of its own, one that did not a row in its group's",
+          [r.tag for r in rows.values()] == ["article"] * 3 + ["details"] * 3
+          and rows["gc_pressure"].parent.parent.attrs["id"] == "group-green"
+          and rows["io_wait"].parent.parent.attrs["id"] == "group-grey")
     for did, r in rows.items():
-        check(f"{did}: a row of five cells", r.attrs["role"] == "row" and len(r.all("div", role="cell")) == 5)
+        check(f"{did}: its title is what the tile or the row is called",
+              r.tag != "article" or r.attrs["aria-labelledby"] == f"t-{did}")
 
 
 def test_every_word_in_a_row_is_the_reports():
     rep = known()
-    rows = rows_of(page_of(rep))
+    page = page_of(rep)
     for det in rep["detectors"]:
-        r, words = rows[det["id"]], det["plain"]
+        did, words = det["id"], det["plain"]
         said = words["found"] or (words["clean"] if det["attention"] == "fine" else words["reason"])
-        check(f"{det['id']}: the title", r.one("h3").text == words["title"])
-        check(f"{det['id']}: what it found, or what clean means, or why it could not look",
-              r.one("p", "tr-f").text == said.replace("`", ""), (r.one("p", "tr-f").text, said))
-        check(f"{det['id']}: how it touches the app", r.one("div", "c-w").text == words["why"])
-        check(f"{det['id']}: the level's word", r.one("span", "st").text == kit.WORD[det["attention"]])
-    waits = rows["main_thread_waits"].one("p", "tr-f")
-    check("a name in a sentence is code", [c.text for c in waits.all("code")] == ["worker_pool_#", "loadConfig"])
+        check(f"{did}: the title", title_of(page, did) == words["title"])
+        check(f"{did}: what it found, or what clean means, or why it could not look",
+              said_of(page, did) == said.replace("`", ""), (said_of(page, did), said))
+        check(f"{did}: how it touches the app", why_of(page, did) == words["why"], why_of(page, did))
+        check(f"{did}: the level's word", level_of(page, did) == kit.WORD[det["attention"]], level_of(page, did))
+    waits = rows_of(page)["main_thread_waits"]
+    check("a name in a sentence is code", [c.text for c in waits.one("p", "c-said").all("code")
+                                           + [c for r in waits.all("p", "c-rest") for c in r.all("code")]]
+          == ["worker_pool_#", "loadConfig"])
 
 
 def test_a_level_is_never_colour_alone():
@@ -455,42 +534,53 @@ def test_a_level_is_never_colour_alone():
     check("a triangle for the amber one, which is pale on white", "M8 1.7 15 14H1" in shapes["yellow"])
 
 
-def test_the_filter_is_the_counts():
-    views = page_of(known()).one("div", "views").all("button")
-    check("all, then one per level, with its count",
-          [(b.attrs["data-view"], b.one("span", "v-w").text, b.one("b").text) for b in views]
-          == [("all", "All", "6"), ("red", "Needs attention", "1"), ("yellow", "Worth a look", "2"),
-              ("green", "Fine", "2"), ("grey", "Not checked", "1")])
-    check("all is the one pressed", [b.attrs["aria-pressed"] for b in views] == ["true"] + ["false"] * 4)
-    check("each level with its icon, all without", [len(b.all("svg")) for b in views] == [0, 1, 1, 1, 1])
+def test_the_overview_is_the_counts():
+    tile = page_of(known()).one("article", "sum")
+    levels = tile.one("div", "legend").all(cls="lgd")
+    check("one line per level, with its count",
+          [(n.attrs["data-view"], n.one("span").text, n.one("b").text) for n in levels]
+          == [("red", "Needs attention", "1"), ("yellow", "Worth a look", "2"), ("green", "Fine", "2"),
+              ("grey", "Not checked", "1")])
+    check("each leads to its first check, or to its group",
+          [n.attrs.get("href") for n in levels] == ["#check-main_thread_waits", "#check-uninstrumented_cpu",
+                                                    "#group-green", "#group-grey"])
+    check("each with the icon of its level", [len(n.all("svg")) for n in levels] == [1, 1, 1, 1])
+    squares = tile.one("div", "dots").all("a")
+    check("a square per check, in the page's order, in the colour of its level",
+          [(a.attrs["href"], a.attrs["class"]) for a in squares]
+          == [("#check-main_thread_waits", "lv-red"), ("#check-uninstrumented_cpu", "lv-yellow"),
+              ("#check-binder_txn", "lv-yellow"), ("#check-gc_pressure", "lv-green"),
+              ("#check-monitor_contention", "lv-green"), ("#check-io_wait", "lv-grey")])
+    check("and each says what it is to a screen reader",
+          squares[0].attrs["aria-label"] == "The screen waits for background work: Needs attention")
+    check("the figure is how many need the reader most",
+          tile.one("span", "big").text == "1" and "Needs attention" in tile.one("div", "num-row").text)
 
 
 def test_only_a_check_that_found_something_can_be_ticked():
     page = page_of(known())
     rows = rows_of(page)
     for did, hot in (("main_thread_waits", True), ("binder_txn", True), ("gc_pressure", False), ("io_wait", False)):
-        check(f"{did}: a tick box in the row", bool(rows[did].all("input")) == hot)
-        check(f"{did}: and its twin in the panel", bool(panel_of(page, did).all("input")) == hot)
-        check(f"{did}: quiet rows are marked so", ("quiet" in rows[did].attrs["class"].split()) != hot)
-    tick, twin = rows["binder_txn"].one("input"), panel_of(page, "binder_txn").one("input")
-    check("the two are one tick", tick.attrs["data-id"] == twin.attrs["data-id"] == "binder_txn"
-          and tick.attrs["data-req"] == twin.attrs["data-req"])
-    check("only the row's has the id", tick.attrs.get("id") == "pick-binder_txn" and "id" not in twin.attrs)
+        check(f"{did}: a tick in its tile", bool(rows[did].all("input")) == hot)
+    tick = rows["binder_txn"].one("input")
+    check("one tick a check, with its id", tick.attrs["id"] == "pick-binder_txn" and tick.attrs["data-id"] == "binder_txn")
     check("it says what it ticks", tick.attrs["aria-label"] == "Tick: Calls to the system or to other apps")
-    check("the bar counts what can be ticked", page.one("button", id="dock-all").attrs["data-n"] == "3")
+    check("the tile that leads to the agent counts what can be ticked",
+          page.one("button", id="agent-start").attrs["data-n"] == "3")
 
 
 def test_a_report_with_nothing_to_tick_has_no_bar_and_no_request():
     page = page_of(plain.annotate(make([entry("gc_pressure", []), entry("anr", [])], budget=4000.0)))
-    check("no bar and no request", not page.all("div", "dock") and not page.all("dialog", "ask"))
+    check("no tile that leads to the agent, no pill, no request",
+          not page.all(id="agent") and not page.all(id="pill") and not page.all("dialog", "ask"))
     check("and no advice to tick", "Dig deeper" not in page.one("main").text)
-    check("the panel is still there", len(page.all("dialog", "peek")) == 1)
+    check("every check is still there", len(rows_of(page)) == 2)
 
 
 def test_no_check_at_all():
     rep = plain.annotate(make([]))
     page = page_of(rep)
-    check("it says so", page.one("p", "tb-none").text == "No check ran on these recordings.")
+    check("it says so", page.one("p", "none").text == "No check ran on these recordings.")
     check("0 checks", "0 checks, the ones" in page.one("main").text)
 
 
@@ -511,7 +601,8 @@ def test_a_detector_and_a_level_this_version_does_not_know():
     r = rows_of(page)["from_the_future"]
     pill = r.one("span", "st")
     check("its word is shown as it is, in grey: not called fine, nor asked to be ticked",
-          pill.text == "On fire" and "grey" in pill.attrs["class"] and not r.all("input"), pill.attrs)
+          pill.text == "On fire" and "grey" in pill.attrs["class"] and r.attrs["data-group"] == "grey"
+          and not r.all("input"), pill.attrs)
     check("and its rows are still drawn", len(panel_of(page, "from_the_future").all("i", "bar")) == 1)
 
 
@@ -519,18 +610,22 @@ def test_a_detector_and_a_level_this_version_does_not_know():
 
 def test_the_panel_says_the_rows_sentences_again_and_then_measures():
     page = page_of(known())
-    panel = panel_of(page, "main_thread_waits")
+    tile = rows_of(page)["main_thread_waits"]
     det = known()["detectors"][-1]
-    check("the level, the title, what was found, how it touches the app",
-          panel.one("span", "st").text == "Needs attention" and panel.one("h2").text == det["plain"]["title"]
-          and det["plain"]["found"].replace("`", "") in panel.text and det["plain"]["why"] in panel.text)
-    check("the title is what the dialog is called", panel.one("h2").attrs["id"] == "peek-title")
-    deep = panel.one("div", "deep")
-    check("then Details, shown at once: no fold inside", deep.one("h3").text == "Details" and not deep.all("details"))
-    check("the detector by its id and its own title",
-          deep.one("code").text == "main_thread_waits" and "title of main_thread_waits" in deep.text)
-    check("nothing technical is in the row itself",
-          "main_thread_waits" not in rows_of(page)["main_thread_waits"].text.replace("pick-", ""))
+    first, rest = det["plain"]["found"].replace("`", "").split(". ", 1)
+    check("the tile: the title, the first sentence of what was found, the level at its foot",
+          tile.one("h3").text == det["plain"]["title"] and tile.one("p", "c-said").text == first + "."
+          and tile.one("summary").one("span", "st").text == "Needs attention")
+    check("its figure is the time its sentence says (the row is 700 ms, of which it waited 0.5 s), beside the row",
+          tile.one("span", "big").text == "0.5 s" and "waited 0.5 s" in first and tile.one("span", "of").text == "worker_pool_#"
+          and tile.one("span", "runs-c").text == "in all 3 launches")
+    panel = panel_of(page, "main_thread_waits")
+    check("Details: the rest of what it found, then why it matters",
+          panel.one("p", "c-rest").text == rest and panel.one("p", "c-why").text == det["plain"]["why"])
+    check("then the detector by its id and its own title",
+          "main_thread_waits" in [c.text for c in panel.all("code")] and "title of main_thread_waits" in panel.text)
+    outside_details = tile.text.replace(tile.one("details").text, "")
+    check("nothing technical is in the tile itself", "main_thread_waits" not in outside_details, outside_details)
 
 
 def test_a_row_of_the_report_is_a_bar_with_a_dot_per_recording():
@@ -612,9 +707,9 @@ def test_a_check_with_no_rows_says_that_it_has_none_and_why():
     page = page_of(known())
     fine, blind = panel_of(page, "gc_pressure"), panel_of(page, "io_wait")
     check("fine: nothing above its limit", "No rows: the check found nothing above its limit." in fine.text, fine.text)
-    check("not checked: it could not run, and the reason is the report's",
+    check("not checked: it could not run, and the reason is the report's, on its row",
           "No rows: the check could not run." in blind.text
-          and "These recordings do not carry the phone's state. Record with it on." in blind.text, blind.text)
+          and said_of(page, "io_wait") == "These recordings do not carry the phone's state. Record with it on.", blind.text)
     check("neither draws a chart", not fine.all("div", "chart") and not blind.all("div", "chart"))
     check("a check without thresholds says so", "no threshold" in fine.text)
 
@@ -622,9 +717,8 @@ def test_a_check_with_no_rows_says_that_it_has_none_and_why():
 def test_a_detector_that_failed_is_not_checked_and_shows_its_error():
     rep = plain.annotate(make([entry("gc_pressure", [], error="no such table: slice_x")], budget=500.0))
     page = page_of(rep)
-    r = rows_of(page)["gc_pressure"]
     check("grey, with the reason the report gives",
-          r.one("span", "st").text == "Not checked" and r.one("p", "tr-f").text == "It failed to run on these recordings.")
+          level_of(page, "gc_pressure") == "Not checked" and said_of(page, "gc_pressure") == "It failed to run on these recordings.")
     panel = panel_of(page, "gc_pressure")
     check("the error itself is in the panel, as code", "The error:" in panel.text
           and "no such table: slice_x" in [c.text for c in panel.all("code")])
@@ -711,17 +805,17 @@ def test_a_report_from_before_the_plain_keys_is_read_as_the_terminal_reads_it(fi
     rows = rows_of(page)
     check("a row per detector", len(rows) == len(want["detectors"]) == 16)
     for det in want["detectors"]:
-        check(f"{det['id']}: the level the plain reading gives",
-              rows[det["id"]].one("span", "st").text == kit.WORD[det["attention"]])
+        check(f"{det['id']}: the level the plain reading gives", level_of(page, det["id"]) == kit.WORD[det["attention"]],
+              level_of(page, det["id"]))
     check("and its verdict", page.one("h1").text in want["verdict"]["text"])
 
 
 def test_a_report_from_before_checked_says_not_checked_and_why():
     silent = entry("gc_pressure", [])
     del silent["checked"]
-    r = rows_of(page_of(make([silent])))["gc_pressure"]
-    check("not checked, never fine", r.one("span", "st").text == "Not checked")
-    check("with the reason", r.one("p", "tr-f").text.startswith("This report was written before echolot recorded"))
+    page = page_of(make([silent]))
+    check("not checked, never fine", level_of(page, "gc_pressure") == "Not checked")
+    check("with the reason", said_of(page, "gc_pressure").startswith("This report was written before echolot recorded"))
 
 
 # --- the request for an agent --------------------------------------------------------------
@@ -806,9 +900,9 @@ def test_where_to_start_is_what_needs_attention_or_the_two_largest():
     page = page_of(red)
     check("with one that needs attention, that one", [c["key"] for c in report_page.where_to_start(
         report_page.checks(red))] == ["main_thread_waits"])
-    check("the button says so", page.one("button", id="dock-all").text == "Tick the one that needs attention")
-    check("and so does the sentence under the table",
-          any("Tick the one that needs attention and press Dig deeper" in c.text for c in page.all("div", "callout")))
+    check("the button says so", page.one("button", id="agent-start").text == "Tick the one that needs attention")
+    check("and so does the tip beside it",
+          any("Tick the one that needs attention and press Dig deeper" in c.text for c in page.all("p", "tip")))
     yellow = plain.annotate(make([entry("binder_txn", [row("Sync", 41.0)]), entry("gc_pressure", [row("gc", 90.0)]),
                                   entry("io_wait", [row("main", 60.0)])], startup=False))
     picks = report_page.where_to_start(report_page.checks(yellow))
@@ -817,12 +911,12 @@ def test_where_to_start_is_what_needs_attention_or_the_two_largest():
     page = page_of(yellow)
     check("their weight is on the box for the script to choose by",
           rows_of(page)["gc_pressure"].one("input").attrs["data-weight"] == "90.000")
-    check("and the button says it", page.one("button", id="dock-all").text == "Tick the two largest")
+    check("and the button says it", page.one("button", id="agent-start").text == "Tick the two largest")
     check("more than three ticked is too much for one question: the dialog has the sentence",
           page.one("dialog", "ask").attrs["data-focus"] == "3"
           and "One investigation looks at one question. With {n} checks ticked"
           in page.one("dialog", "ask").attrs["data-many-note"]
-          and "hidden" in page.one("div", id="ask-many").attrs)
+          and "hidden" in page.one("p", id="ask-many").attrs)
 
 
 RED = ("main_thread_block", "main_thread_waits", "monitor_contention", "uninstrumented_cpu")
@@ -839,10 +933,10 @@ def test_where_to_start_is_no_more_than_the_dialog_takes():
     check("of those, the three that found the largest thing",
           picks == ["uninstrumented_cpu", "monitor_contention", "main_thread_waits"] and len(picks) == kit.FOCUS, picks)
     page = page_of(four)
-    check("the button says how many", page.one("button", id="dock-all").text == "Tick the 3 largest that need attention")
-    check("and the sentence under the table, of how many",
+    check("the button says how many", page.one("button", id="agent-start").text == "Tick the 3 largest that need attention")
+    check("and the tip beside it, of how many",
           any("Tick the 3 largest of the 4 that need attention and press Dig deeper" in c.text
-              for c in page.all("div", "callout")), [c.text for c in page.all("div", "callout")])
+              for c in page.all("p", "tip")), [c.text for c in page.all("p", "tip")])
     ask = page.one("dialog", "ask").attrs
     check("the dialog speaks past the same number, and names it",
           ask["data-focus"] == str(kit.FOCUS) == "3"
@@ -850,14 +944,14 @@ def test_where_to_start_is_no_more_than_the_dialog_takes():
     three = plain.annotate(make([entry(d, [row("main", 300.0 + 50 * i)]) for i, d in enumerate(RED[:3])]))
     check("three that need attention are all three", len(report_page.where_to_start(report_page.checks(three))) == 3)
     page = page_of(three)
-    check("and are said as before", page.one("button", id="dock-all").text == "Tick the ones that need attention"
-          and any("Tick the 3 that need attention and press Dig deeper" in c.text for c in page.all("div", "callout")))
+    check("and are said as before", page.one("button", id="agent-start").text == "Tick the ones that need attention"
+          and any("Tick the 3 that need attention and press Dig deeper" in c.text for c in page.all("p", "tip")))
 
 
-# `picks.js`, run in node over the few elements it reads: the boxes, a row's
-# and its panel's twin, the bar and the dialog. It prints what the button
-# that ticks where to start ticked, whether the dialog then says to tick
-# fewer, and whether it does once one more is ticked.
+# `picks.js`, run in node over the few elements it reads: the ticks, the
+# tile that leads to the agent and the dialog. It prints what the button that
+# ticks where to start ticked, whether the dialog then says to tick fewer, and
+# whether it does once one more is ticked.
 PICKS_RUN = r"""
 const fs = require('fs'), vm = require('vm');
 const [script, given] = process.argv.slice(2);
@@ -865,35 +959,39 @@ const {focus, checks} = JSON.parse(given);
 function el(props) {
   const on = {};
   return Object.assign({
-    dataset: {}, hidden: false, textContent: '', disabled: false, checked: false, firstElementChild: null,
+    dataset: {}, hidden: false, textContent: '', disabled: false, checked: false, open: false, className: '',
+    firstElementChild: null, lastElementChild: null,
     classList: {contains: () => false},
     addEventListener(type, f) { (on[type] = on[type] || []).push(f); },
     fire(type, ev) { (on[type] || []).forEach(f => f(ev)); },
     click() { this.fire('click', {target: this}); },
-    focus() {}, setAttribute() {}, appendChild() {}, showModal() {}, close() {},
+    focus() {}, setAttribute() {}, appendChild() {}, showModal() { this.open = true; }, close() { this.open = false; },
+    closest() { return null; }, querySelector() { return null; },
   }, props);
 }
 const ids = {};
-['dock', 'dock-t', 'dock-go', 'dock-clear', 'ask-list', 'ask-text', 'ask-copy', 'ask-said', 'ask-close']
-  .forEach(id => { ids[id] = el(); });
-ids['dock-all'] = el({dataset: {n: String(checks.length)}});
+['agent', 'agent-n', 'agent-list', 'agent-go', 'agent-why', 'agent-clear', 'ask-list', 'ask-text', 'ask-said',
+ 'ask-close'].forEach(id => { ids[id] = el(); });
+ids['agent-start'] = el({dataset: {n: String(checks.length)}});
+ids['ask-copy'] = el({lastElementChild: el()});
 ids['ask'] = el({dataset: {focus: String(focus)}});
-ids['ask-many'] = el({hidden: true, firstElementChild: el()});
-const boxes = [].concat(...checks.map(([id, level, weight]) => [0, 1].map(() => el({
+ids['ask-many'] = el({hidden: true});
+const boxes = checks.map(([id, level, weight]) => el({
   dataset: {id, level, weight: String(weight), title: id, req: '- ' + id},
-  classList: {contains: c => c === 'pick'}}))));
-const document = el({createElement: () => el(), querySelector: () => null});
+  classList: {contains: c => c === 'pick'}}));
+const document = el({createElement: () => el(), querySelector: () => null, getElementById: () => null});
 const window = {echolot: {$: id => ids[id] || null, all: sel => sel === '.pick' ? boxes.slice() : [], onPick: []}};
 vm.runInNewContext(fs.readFileSync(script, 'utf8'), {window, document});
-const ticked = () => [...new Set(boxes.filter(b => b.checked).map(b => b.dataset.id))].sort();
-ids['dock-all'].click();
-const out = {started: ticked(), gone: ids['dock-all'].hidden};
-ids['dock-go'].click();
+const ticked = () => boxes.filter(b => b.checked).map(b => b.dataset.id).sort();
+ids['agent-start'].click();
+const out = {started: ticked(), gone: ids['agent-start'].hidden};
+ids['agent-go'].click();
 out.warned = !ids['ask-many'].hidden;
+ids['ask'].close(); ids['ask'].fire('close', {});
 const rest = boxes.find(b => !b.checked);
 rest.checked = true;
 document.fire('change', {target: rest});
-ids['dock-go'].click();
+ids['agent-go'].click();
 out.more = !ids['ask-many'].hidden;
 console.log(JSON.stringify(out));
 """
@@ -941,8 +1039,10 @@ def test_the_request_dialog_says_what_an_agent_does_and_where_to_paste():
     check("its heading names it", ask.attrs["aria-labelledby"] == "ask-h" and ask.one("h2").text == "Dig deeper with an agent")
     check("three sentences on what the agent does", ask.all("p")[0].text.count(". ") == 2 and ask.all("p")[0].text.endswith("."))
     check("where to paste", "Paste the request into Claude Code, Codex or Cursor opened on the project." in ask.text)
-    check("the text under a fold, and Copy first", ask.one("summary").text == "The request text"
-          and [b.text for b in ask.all("button")] == ["Copy the request", "Close"])
+    check("the text under a fold, Copy the one button with words, and Close by its name",
+          ask.one("summary").text == "The request text"
+          and [b.text for b in ask.all("button")] == ["", "Copy the request"]
+          and ask.one("button", id="ask-close").attrs["aria-label"] == "Close")
 
 
 # --- the folds ------------------------------------------------------------------------------
@@ -965,7 +1065,7 @@ def squeezed(text: str) -> str:
 def test_the_technical_report_holds_what_report_md_holds(demo_report, fixture_report):
     for name, rep in (("the demo", demo_report), ("the fixture", fixture_report), ("by hand", known())):
         page = page_of(rep)
-        fold = [d for d in page.all("details") if d.one("summary").text == "The full technical report"][0]
+        fold = page.one("article", id="technical")
         got = squeezed(fold.one("div", "md").text)
         text = report_mod.to_markdown(plain.annotate(copy.deepcopy(rep)))
         # A link to Perfetto UI is its words on the page, which names no
@@ -979,7 +1079,7 @@ def test_the_technical_report_holds_what_report_md_holds(demo_report, fixture_re
 
 def test_the_technical_report_draws_the_window_and_every_row(demo_report):
     page = page_of(demo_report)
-    fold = [d for d in page.all("details") if d.one("summary").text == "The full technical report"][0]
+    fold = page.one("article", id="technical")
     charts = {c.one("p", "chart-h").text: c for c in fold.all("div", "chart")}
     check("two charts above report.md", list(charts) == ["Where the main thread was during the window",
                                                          "Every row on one axis"], list(charts))
@@ -1000,7 +1100,7 @@ def test_the_technical_report_draws_the_window_and_every_row(demo_report):
 
 def test_a_report_too_bare_to_write_out_still_gives_a_page():
     page = page_of({"detectors": [entry("gc_pressure", [])]})
-    check("the table is there", len(rows_of(page)) == 1)
+    check("the check is there", len(rows_of(page)) == 1)
     check("and the fold says what is missing", "The technical report cannot be written out" in page.one("div", "md").text)
 
 
@@ -1041,16 +1141,15 @@ def test_what_a_reader_gets_with_script_switched_off():
           page.one("html").attrs["class"] == "no-js" and page.all("script")[0].text == 'document.documentElement.className = "js";')
     note = page.one("noscript")
     check("and tells the reader what works without it", "Script is switched off" in note.text
-          and "the full technical report" in note.text)
-    for r in rows_of(page).values():
-        check("every row is in the markup with its three sentences, not in a template",
-              not r.inside("template") and r.one("h3").text and r.one("p", "tr-f").text and r.one("div", "c-w").text)
-    for what in (page.all("label", "ck") + page.all("button", "rowbtn") + page.all("div", "dock")):
+          and "the full technical report" in note.text and "Details" in note.text)
+    for did in rows_of(page):
+        check(f"{did}: in the markup with its sentences, not in a template",
+              not rows_of(page)[did].inside("template") and title_of(page, did) and said_of(page, did))
+    for what in page.all("label", "tick") + page.all(id="agent") + page.all(id="pill"):
         check("what only script can work is not shown without it", "needs-js" in what.attrs["class"].split(), what.attrs)
-    check("the filter is counts and no buttons until script enables them",
-          all("disabled" in b.attrs for b in page.one("div", "views").all("button")))
-    check("the measurements are under a fold that needs no script",
-          any(d.one("summary").text == "The full technical report" for d in page.all("details")))
+    check("a check's measurements open in a fold that needs no script",
+          all(r.one("details") if r.tag == "article" else r.tag == "details" for r in rows_of(page).values()))
+    check("and so does the full technical report", page.one("article", id="technical").one("details"))
 
 
 # --- the shared pieces ----------------------------------------------------------------------
@@ -1077,11 +1176,13 @@ def test_a_mark_past_the_end_of_the_axis_is_not_drawn():
 
 def test_the_top_bar_takes_the_steps_of_the_pages_to_come():
     bar = read(kit.topbar(["com.example.app", None, "coldStart"],
-                          [("Start", "#start", False), ("Report", "#report", True)]))
+                          [("Start", "#start", False), ("Report", "#report", True), ("After the fix", None, False)]))
     check("where the page is about, without what is not known", bar.one("span", "crumb").text == "com.example.app coldStart")
     steps = bar.one("nav").all("a")
     check("the steps as a path, the current one marked for a screen reader",
           [(a.text, a.attrs.get("aria-current")) for a in steps] == [("Start", None), ("Report", "page")])
+    check("a step not reached yet is said, quietly, and leads nowhere",
+          [s.text for s in bar.one("nav").all("span", "later")] == ["After the fix"])
     check("and none where there is no other page", not read(kit.topbar(["com.example.app"])).all("nav"))
 
 
@@ -1137,6 +1238,8 @@ def test_the_pieces_ship_with_the_package():
           {p.name for p in PAGES.iterdir() if p.suffix in (".css", ".js")} ^ used)
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     check("the wheel is told to carry them", '"pages/*.css"' in pyproject and '"pages/*.js"' in pyproject)
+    check("and the face with its licence", '"pages/fonts/*.woff2"' in pyproject and '"pages/fonts/OFL.txt"' in pyproject
+          and all((PAGES / "fonts" / n).is_file() for n in ("MonaSans-text.woff2", "MonaSans-figures.woff2", "OFL.txt")))
 
 
 def test_the_page_is_made_of_the_shared_pieces_in_order():
@@ -1154,10 +1257,13 @@ def test_the_scripts_parse(name):
 
 def test_ids_are_unique_outside_the_templates(demo_report):
     page = page_of(demo_report)
-    ids = [n.attrs["id"] for n in page.walk() if "id" in n.attrs and not n.inside("template")]
+    ids = [n.attrs["id"] for n in page.walk() if "id" in n.attrs]
     check("no id twice", len(ids) == len(set(ids)), sorted(i for i in set(ids) if ids.count(i) > 1))
-    opens = {b.attrs["data-open"] for b in page.all("button", "rowbtn")}
-    check("every Details button has its panel", opens == {t.attrs["id"][5:] for t in page.all("template")})
+    check("every square of the overview leads to a check that is there",
+          {a.attrs["href"][1:] for a in page.one("div", "dots").all("a")} == {f"check-{k}" for k in rows_of(page)})
+    check("and every tick is in the tile of its check",
+          all(t.attrs["id"] == f"pick-{t.attrs['data-id']}" and rows_of(page)[t.attrs["data-id"]].all("input")
+              for t in page.all("input", "pick")))
 
 
 # --- the commands ---------------------------------------------------------------------------
@@ -1217,8 +1323,8 @@ def test_a_page_that_stands_there_is_written_again_and_none_is_written_unasked(p
     check("the page that stood there is written again, without --html", code == 0 and page != first, err[-300:])
     check("from the report just written",
           page == report_page.render(rep, where=".echolot/out/report.json", last=True)
-          and rows_of(read(page))["main_thread_block"].one("span", "st").text == "Fine"
-          and rows_of(read(first))["main_thread_block"].one("span", "st").text != "Fine")
+          and level_of(read(page), "main_thread_block") == "Fine"
+          and level_of(read(first), "main_thread_block") != "Fine")
     check("and named on stderr with the other files",
           f"→ {out / 'report.html'}  (it stood there from an earlier report: written again from this one)" in err
           and "removed" not in err, err[-400:])
@@ -1275,7 +1381,7 @@ def test_a_missed_anchor_heads_the_page():
     check("outside the technical report's fold", not warned.inside("details"))
     raw = report_page.render(missed_report())
     check("above the headline and the first check",
-          raw.index('id="window-warning"') < raw.index("<h1") < raw.index('class="tr'))
+          raw.index('id="window-warning"') < raw.index("<h1") < raw.index('class="tile chk'))
     check("the headline judges nothing", page.one("h1").text == "There is no measured launch to judge", page.one("h1").text)
 
 
@@ -1301,7 +1407,7 @@ def test_a_line_break_in_a_name_keeps_its_row_one_row():
     rows = [line for line in written.splitlines() if "break #7" in line]
     check("report.md has the row on one line, and the name with it",
           len(rows) == 1 and rows[0].startswith("|") and "pipe \\| in name #4" in rows[0], rows)
-    fold = [d for d in page_of(rep).all("details") if d.one("summary").text == "The full technical report"][0]
+    fold = page_of(rep).one("article", id="technical")
     md_ = fold.one("div", "md")
     check("the page draws no extra table from it", "break #7" not in "".join(p.text for p in md_.all("p"))
           and not [th for th in md_.all("th") if "name #4" in th.text])
@@ -1311,7 +1417,8 @@ def test_a_marker_to_move_is_grey_and_cannot_be_ticked():
     near = row("AGENTTMP_app_marker", 2442.48, count=2,
                detail="near miss: entered from 2: (top level),load_state — on DefaultDispatch")
     rep = plain.annotate(make([entry("repeated_work", [near]), entry("gc_pressure", [])], duration=5700.0))
-    tr = rows_of(page_of(rep))["repeated_work"]
-    check("its own word, grey", tr.one("span", "st").text == "A marker to move" and tr.attrs["data-group"] == "grey",
+    page = page_of(rep)
+    tr = rows_of(page)["repeated_work"]
+    check("its own word, grey", level_of(page, "repeated_work") == "A marker to move" and tr.attrs["data-group"] == "grey",
           tr.attrs)
     check("nothing to tick", not tr.all("input"))

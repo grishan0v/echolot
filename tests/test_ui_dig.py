@@ -980,7 +980,7 @@ def test_the_served_report_has_the_time_limit_and_dig_deeper(tmp_path, monkeypat
     body = get(site, "report").body
     shown = page(get(site, "report"))
     check("the time limit beside the verdict", shown.all("section", id=limit_page.ID)
-          and body.index(f'id="{limit_page.ID}"') < body.index('class="tb report"'))
+          and body.index(f'id="{limit_page.ID}"') < body.index('class="checks"'))
     check("the way to the agent in the request dialog", shown.one("form", id="ask-start-form").attrs["action"]
           == f"/{site.token}/dig/ask")
     check("and the same as boxes where script is off", 'class="stack gap-3 dig-no-js"' in body)

@@ -30,7 +30,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tests.support import check  # noqa: E402
-from tests.test_report_page import SCHEME, outside, read  # noqa: E402
+from tests.test_report_page import SCHEME, outside, own_face, read  # noqa: E402
 from tests.test_ui import LAUNCH, Project, adb, get, running, site_of  # noqa: E402,F401
 
 from echolot import fixture, render, timeline, ui  # noqa: E402
@@ -184,7 +184,7 @@ def test_a_served_report_page_links_its_moments_to_the_timeline_page(marker_repo
     page = report_page.render(rep, timeline=lambda i: f"/t/timeline/{i}")
     hrefs = {a.attrs["href"] for a in read(page).all("a") if a.attrs.get("href", "").startswith("/t/")}
     check("every moment has its link", hrefs == {f"/t/timeline/{i}" for i in range(count)}, sorted(hrefs))
-    check("and nothing else leaves the page", not SCHEME.search(page), SCHEME.findall(page)[:3])
+    check("and nothing else leaves the page", not SCHEME.search(own_face(page)), SCHEME.findall(own_face(page))[:3])
     none = report_page.render(rep, timeline=lambda i: None)
     check("a moment whose recording is not there has no link", "/timeline/" not in none and not outside(none))
 

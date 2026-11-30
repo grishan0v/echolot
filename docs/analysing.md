@@ -1091,32 +1091,46 @@ echolot report --html                               # the page of the last repor
 echolot report path/to/003.json --html              # of another one: 003.html, beside it
 ```
 
-It is the plain reading laid out as a document, for someone who has never
-opened a trace. From the top:
+It is the plain reading laid out as tiles, for someone who has never opened a
+trace. From the top:
 
-- **The verdict**: the level, how long the launch takes against the limit,
-  and how many recordings that was measured on.
-- **A filter by level**, which is the counts as well: all, needs attention,
-  worth a look, fine, not checked.
-- **A table, one row per check**, the ones that need the reader first. A row
-  says what was checked and what was found, how that touches the app, and the
-  level. Nothing technical is in a row. A check that is fine carries its clean
-  result there, and one that could not run carries the reason.
-- **Details** on a row opens a panel with that check's measurements: the
-  detector's id and title, its thresholds and where they came from, and its
-  rows as bars on a millisecond axis, the median as a bar and each recording
-  as a dot. A line marks where the check fires for a detector whose one
-  threshold is a floor under the measure drawn (`main_thread_block`'s
-  `min_slice_ms`, say); a detector that fires on either of two thresholds
-  has no single line, and its numbers are in the text.
-- **How the colours are chosen**, in a sentence per level.
-- **The full technical report**: where the main thread was during the window,
-  every row of every detector on one axis, and then `report.md` itself as
-  HTML, line for line.
+- **The launch**: the verdict's first sentence with its time large, its level,
+  and how many recordings that was measured on; the fastest, median and
+  slowest launch as bars; and how the main thread spent the window, as one bar
+  of its states' shares (working, asleep or idle, waiting for a free core,
+  held up in the system).
+- **The time limit**: the limit, with the launch drawn against it, or that
+  none is set. A page written to disk with no limit has no such tile: the
+  verdict's chip says it.
+- **Every check at once**: a square per check in its level's colour, each
+  leading to the check; the count of every level; and how the colours are
+  chosen, in a sentence per level.
+- **A tile per check that found something**, the ones that need the reader
+  first: what was checked, its figure (the first time its own sentence says a
+  time) beside the name in the trace it is about and how many recordings found
+  it, its largest rows as bars, three at most, and the first sentence of what
+  was found. Its level is a chip at its foot. Nothing technical is in a tile.
+- **Details** opens a tile to the full width: the rest of what was found, why
+  it matters, and the check's measurements: the detector's id and title, its
+  thresholds and where they came from, and its rows as bars on a millisecond
+  axis, the median as a bar and each recording as a dot. A line marks where
+  the check fires for a detector whose one threshold is a floor under the
+  measure drawn (`main_thread_block`'s `min_slice_ms`, say); a detector that
+  fires on either of two thresholds has no single line, and its numbers are in
+  the text.
+- **The checks that are fine, and the ones that did not run**, one tile each:
+  a row per check with its title and its clean result or the reason it could
+  not run. A reason every one of them gives is said once, above them. Each row
+  opens to why the check matters and its technical line.
+- **The full technical report**, a closed tile at the end: where the main
+  thread was during the window, every row of every detector on one axis, and
+  then `report.md` itself as HTML, line for line.
 
-A check that found something can be ticked. **Dig deeper** puts together the
-request for an agent from what is ticked, to copy and paste into an agent
-opened on the project:
+A check that found something can be ticked in its tile. The tile beside the
+checks says how many are ticked and which, and **Dig deeper** there puts
+together the request for an agent from them, to copy and paste into an agent
+opened on the project. Once something is ticked and that tile is out of view,
+a pill at the bottom of the window does the same:
 
 ```text
 /echolot-hunt `coldStart` takes 1,136 ms, the median of 5 launches, and has no time limit set. Find what is behind the rows below, and where that is in the code.
@@ -1150,17 +1164,20 @@ attention, or with none of those the two that found the largest thing. With
 more than three ticked, the dialog says that one investigation looks at one
 question and suggests ticking three at most. So of more than three that need
 attention, the button ticks the three that found the largest thing, and the
-sentence under the table says so: "Tick the 3 largest of the 4 that need
-attention". A page written to disk starts nothing
+tip beside it says so: "Tick the 3 largest of the 4 that need attention". A
+page written to disk starts nothing
 itself; the same report served by `echolot ui` can start Claude Code on the
 request ([Dig deeper from the page](ui.md#dig-deeper-from-the-page)).
 
 What holds for the file:
 
 - **One file, nothing fetched.** The styles and the script are written into
-  it, the icons are inline SVG and the fonts are the system's. It names no
-  address, and it carries a Content-Security-Policy that refuses any, so it
-  opens from disk, from a CI artefact or from an attachment.
+  it, the icons are inline SVG, and so is its face, Mona Sans: two files that
+  ship with echolot, under the SIL Open Font License
+  (`echolot/pages/fonts/OFL.txt`), as Google Fonts serves them. It names no
+  address, and it carries a Content-Security-Policy that refuses any and lets
+  a font come from the page itself and from nowhere else, so it opens from
+  disk, from a CI artefact or from an attachment.
 - **The same report gives the same bytes.** No clock is read and nothing is
   numbered at random.
 - **Every word about a check is the report's**: `plain`, `attention`,
@@ -1169,10 +1186,11 @@ What holds for the file:
   is read the way `echolot report --plain` reads it, and the file is left as
   it was.
 - **Light and dark** by the system's setting, and readable on a phone: the
-  table becomes a list and the panel a screen of its own.
-- **With script switched off** every row and its three sentences are there,
-  and the technical report opens with the measurements. The filter, the panel
-  and the request need script, and the page says so at the top.
+  tiles stack in one column.
+- **With script switched off** every check and its sentences are there, and
+  Details and the technical report open with the measurements, since they are
+  folds. Ticking, the tile that leads to the agent and the request need
+  script, and the page says so at the top.
 - **It gates nothing.** A red verdict is still exit 0.
 
 The page beside a report is always of that report. Once a `report.html`

@@ -4,10 +4,14 @@ Every function returns HTML as a string and escapes what it is given, unless
 its argument is named `html` or its docstring says the text is already markup.
 The classes are the ones `base.css`, `table.css` and `picks.css` style, and the
 ids are the ones `base.js`, `table.js` and `picks.js` look for.
+
+A page is tiles on a soft ground (`tile_head`, `icon_tile`, `figure`), in
+Mona Sans, which `document` writes into the page from `fonts/`.
 """
 
 from __future__ import annotations
 
+import base64
 import functools
 import html
 import math
@@ -46,21 +50,48 @@ def prose(text: Any) -> str:
 # the document
 
 # Nothing is fetched, and the browser is told to hold the page to that: with
-# this policy an address that got into the page by any road is not loaded.
+# this policy an address that got into the page by any road is not loaded. The
+# one font a page reads is written into it (`data:`), from the package.
 _POLICY = ("default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
-           "base-uri 'none'; form-action 'none'")
+           "font-src data:; base-uri 'none'; form-action 'none'")
 # A page that `echolot ui` serves may do two things more, both with the
 # server it came from and with no other: send it a form (a button that starts
 # a check is one), and ask it again how far a run is. A page written to disk
 # has no server, and keeps the policy above.
 SERVED = ("default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
-          "base-uri 'none'; form-action 'self'; connect-src 'self'")
+          "font-src data:; base-uri 'none'; form-action 'self'; connect-src 'self'")
+
+# The face of every page: Mona Sans, two files of it as Google Fonts serves
+# them, unmodified (its licence reserves the name "Mona" for the face as its
+# authors made it). The text in its Latin subset at normal width; the big
+# figures semi-expanded, in a file that holds only the characters a figure
+# uses. Both go into the page whole, so the same input still gives the same
+# bytes. `fonts/OFL.txt` is the licence they ship under.
+# The notice names no address: a page names none (the licence that ships
+# beside the files does, and so does the font's own metadata).
+FONT_NOTICE = ('/* Mona Sans. Copyright 2022 The Mona Sans Project Authors, with Reserved Font Name "Mona". '
+               "Licensed under the SIL Open Font License, Version 1.1, which ships with echolot as "
+               "echolot/pages/fonts/OFL.txt. */")
+_FACES = (("MonaSans-text.woff2", "100%", ""),
+          ("MonaSans-figures.woff2", "112.5%", "U+20, U+2E, U+30-39, U+4E, U+65, U+6D-6F, U+73"))
+
+
+@functools.lru_cache(maxsize=1)
+def fonts() -> str:
+    """The @font-face rules of the page's face, each file written in as data."""
+    rules = [FONT_NOTICE]
+    for name, stretch, chars in _FACES:
+        data = base64.b64encode((HERE / "fonts" / name).read_bytes()).decode("ascii")
+        only = f" unicode-range: {chars};" if chars else ""
+        rules.append(f'@font-face {{ font-family: "Mona Sans"; src: url(data:font/woff2;base64,{data}) format("woff2"); '
+                     f"font-weight: 400 700; font-stretch: {stretch}; font-style: normal; font-display: swap;{only} }}")
+    return "\n".join(rules)
 
 
 def document(title: str, body_html: str, *, css: Iterable[str], js: Iterable[str],
              policy: str | None = None, head_html: str = "") -> str:
-    """One self-contained file: the named stylesheets and scripts of the
-    package are written into it, in the order given.
+    """One self-contained file: the page's face, then the named stylesheets
+    and scripts of the package, written into it in the order given.
 
     The root carries `no-js` until the first script runs, so a style can tell
     a reader with script switched off (`.needs-js` is hidden for them).
@@ -70,7 +101,7 @@ def document(title: str, body_html: str, *, css: Iterable[str], js: Iterable[str
     one page that needs it: a run in progress that refreshes itself where
     script is off.
     """
-    style = "\n".join(asset(name) for name in css)
+    style = "\n".join([fonts(), *(asset(name) for name in css)])
     script = "\n".join(asset(name) for name in js)
     return (
         '<!doctype html>\n<html lang="en" class="no-js">\n<head>\n<meta charset="utf-8">\n'
@@ -83,26 +114,28 @@ def document(title: str, body_html: str, *, css: Iterable[str], js: Iterable[str
         f"<script>\n{script}\n</script>\n</body>\n</html>\n")
 
 
-MARK = ('<svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="13" fill="var(--mark)"/>'
-        '<circle cx="14" cy="8" r="2.6" fill="var(--mark-a)"/><circle cx="9.5" cy="14.5" r="2.6" fill="var(--mark-b)"/>'
-        '<circle cx="18.5" cy="14.5" r="2.6" fill="var(--mark-b)"/><circle cx="14" cy="20.5" r="2.6" fill="var(--mark-c)"/></svg>')
+# The mark: an echo going out from a point, in the ink of the page.
+MARK = ('<span class="mark"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h.01M7.2 6.6a4.8 4.8 0 0 1 0 6.8'
+        'M10.2 4a8.6 8.6 0 0 1 0 12M13.3 2.2a11.4 11.4 0 0 1 0 15.6"/></svg></span>')
 
 
-def topbar(crumbs: Sequence[str], steps: Sequence[tuple[str, str, bool]] = ()) -> str:
+def topbar(crumbs: Sequence[str], steps: Sequence[tuple[str, str | None, bool]] = ()) -> str:
     """The bar at the top: the mark, the name, where this page is about (the
     app, the scenario), and the steps as a path when there are other pages to
-    go to. A step is `(label, href, is_this_page)`."""
+    go to. A step is `(label, href, is_this_page)`; one with no `href` is a
+    step not reached yet, shown quiet so the path ahead can be seen."""
     # A space either side of the slash: the line breaks there, between two
     # names, and never inside one ("col / dStart", #825).
     crumb = ' <i aria-hidden="true"></i> '.join(e(c) for c in crumbs if c)
     path = ""
     if steps:
         here_attr = ' aria-current="page"'
-        links = "".join(f'<a href="{e(href)}"{here_attr if here else ""}>{e(label)}</a>'
+        links = "".join(f'<a href="{e(href)}"{here_attr if here else ""}>{e(label)}</a>' if href
+                        else f'<span class="later">{e(label)}</span>'
                         for label, href, here in steps)
         path = f'<nav class="steps" aria-label="Steps">{links}</nav>'
-    return (f'<header class="top"><div class="top-in"><span class="brand">{MARK}<span>echolot</span></span>'
-            + (f'<span class="crumb">{crumb}</span>' if crumb else "") + path + "</div></header>")
+    return (f'<header class="top"><span class="brand">{MARK}<span>echolot</span></span>'
+            + (f'<span class="crumb">{crumb}</span>' if crumb else "") + path + "</header>")
 
 
 # ---------------------------------------------------------------------------
@@ -172,6 +205,77 @@ def sprites() -> str:
 
 
 # ---------------------------------------------------------------------------
+# a tile: an icon in a tinted square, a title and a line under it, a figure
+
+# Drawn icons, one stroke and one weight on a 20 x 20 grid: what a page is
+# about, and one for each check, so that a check is known again by its face.
+# A check this version has no icon for gets a dot.
+_PATHS = {
+    "launch": "M10 17.6a6.6 6.6 0 1 0 0-13.2 6.6 6.6 0 0 0 0 13.2ZM10 7.6v3.6l2.2 1.6M8 2.4h4",
+    "limit": "M5 17.5v-15M5 3.5h9.5l-2.2 3.6 2.2 3.6H5",
+    "checks": "M4 5.6l1.5 1.5L8.2 4.4M10.6 6H16M4 11.6l1.5 1.5 2.7-2.7M10.6 12H16M10.6 16H16",
+    "agent": "M8.6 14.2a5.6 5.6 0 1 0 0-11.2 5.6 5.6 0 0 0 0 11.2ZM12.7 12.7 17 17M7.2 7l-1.5 1.6 1.5 1.6M10 7l1.5 1.6L10 10.2",
+    "doc": "M5 2.6h7l3 3v11.8H5zM12 2.6v3h3M7.6 9h4.8M7.6 12h4.8M7.6 15h2.8",
+    "info": "M10 17.2a7.2 7.2 0 1 0 0-14.4 7.2 7.2 0 0 0 0 14.4ZM10 9.2v4.6M10 6.6v.1",
+    "fine": "M5 10.2l3.2 3.2L15 6.6",
+    "not_checked": "M10 17.2a7.2 7.2 0 1 0 0-14.4 7.2 7.2 0 0 0 0 14.4ZM6.8 10h6.4",
+    "chev": "M5 7.6l5 5 5-5",
+    "close": "M5.5 5.5l9 9M14.5 5.5l-9 9",
+    "out": "M11 4h5v5M16 4l-7 7M14 12.2V16H4V6h3.8",
+    "copy": "M7.2 7.2h9v9h-9zM3.8 12.8V3.8h9",
+    "dot": "M10 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z",
+    # the checks
+    "main_thread_waits": "M6 3h8M6 17h8M7 3c0 3.6 6 4.4 6 7s-6 3.4-6 7M13 3c0 3.6-6 4.4-6 7s6 3.4 6 7",
+    "uninstrumented_cpu": "M10 17.2a7.2 7.2 0 1 0 0-14.4 7.2 7.2 0 0 0 0 14.4ZM7.9 8a2.1 2.1 0 1 1 2.9 1.9c-.5.3-.8.7-.8 1.3v.4M10 14v.1",
+    "main_thread_outlier": "M2.5 14h3l1.7-2 1.8 2 2.2-9.5 2.1 9.5 1.7-2h2.5",
+    "main_thread_block": "M5.5 8.5h9l1.8 8.5H3.7l1.8-8.5ZM7.8 8.5V6.7a2.2 2.2 0 0 1 4.4 0v1.8",
+    "binder_txn": "M4 7h11.5M12.5 4l3 3-3 3M16 13H4.5M7.5 10l-3 3 3 3",
+    "monitor_contention": "M5 9.2h10V17H5zM7.2 9.2V6.8a2.8 2.8 0 0 1 5.6 0v2.4M10 12.4v1.6",
+    "anr": "M10 2.5v15M3.5 6.2l13 7.6M3.5 13.8l13-7.6M8.2 4 10 5.6 11.8 4M8.2 16 10 14.4l1.8 1.6",
+    "anr_risk": "M10 17.2a7.2 7.2 0 1 0 0-14.4 7.2 7.2 0 0 0 0 14.4ZM8.4 7.4v5.2M11.6 7.4v5.2",
+    "app_init": "M6.5 4.2 15.5 10l-9 5.8V4.2Z",
+    "composables": "M10 3 2.8 6.8 10 10.6l7.2-3.8L10 3ZM2.8 10.2 10 14l7.2-3.8M2.8 13.6 10 17.4l7.2-3.8",
+    "frame_jank": "M3 5h4v10H3zM8.5 5h4v10h-4zM14 5h3v10h-3",
+    "gc_pressure": ("M4.2 9.6a6 6 0 0 1 10.3-3.9l1.2 1.2M15.7 3.8v3.1h-3.1M15.8 10.4a6 6 0 0 1-10.3 3.9l-1.2-1.2"
+                    "M4.3 16.2v-3.1h3.1"),
+    "io_wait": "M4 5c0-1.1 2.7-2 6-2s6 .9 6 2-2.7 2-6 2-6-.9-6-2ZM4 5v10c0 1.1 2.7 2 6 2s6-.9 6-2V5M4 10c0 1.1 2.7 2 6 2s6-.9 6-2",
+    "main_thread_kernel_waits": ("M10 12.6a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.2ZM10 2.6v2.2M10 15.2v2.2M2.6 10h2.2"
+                                 "M15.2 10h2.2M4.8 4.8l1.5 1.5M13.7 13.7l1.5 1.5M4.8 15.2l1.5-1.5M13.7 6.3l1.5-1.5"),
+    "repeated_work": "M7.2 7.2h9v9h-9zM3.8 12.8V3.8h9",
+    "runnable_starvation": "M6 6h8v8H6zM8.2 3v3M11.8 3v3M8.2 14v3M11.8 14v3M3 8.2h3M3 11.8h3M14 8.2h3M14 11.8h3",
+}
+
+
+def drawn(name: str) -> str:
+    """A drawn icon by its name, or a dot for one this version does not draw."""
+    return f'<svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="{_PATHS.get(name) or _PATHS["dot"]}"/></svg>'
+
+
+def icon_tile(name: str) -> str:
+    """A drawn icon in the tinted square a tile opens with."""
+    return f'<span class="ic">{drawn(name)}</span>'
+
+
+# A level's tint for a whole tile: its icon, its chip, its drawings.
+TINT = {"red": "lv-red", "yellow": "lv-yellow", "green": "lv-green", "grey": "lv-grey"}
+
+
+def tile_head(icon_name: str, title_html: str, sub: str = "", *, right_html: str = "", tag: str = "h2",
+              title_id: str = "") -> str:
+    """A tile's first line: its icon, its title (already markup) and a line
+    under it, and what stands at its right (a link, a tick)."""
+    ident = f' id="{e(title_id)}"' if title_id else ""
+    return (f'<div class="t-head">{icon_tile(icon_name)}<div><{tag} class="t-title"{ident}>{title_html}</{tag}>'
+            + (f'<p class="t-sub">{e(sub)}</p>' if sub else "") + f"</div>{right_html}</div>")
+
+
+def figure(value: str, of_html: str = "", chip_html: str = "") -> str:
+    """A tile's big figure, what it is of (already markup), and a chip."""
+    return (f'<div class="num-row"><span class="big">{e(value)}</span>'
+            + (f'<span class="of">{of_html}</span>' if of_html else "") + chip_html + "</div>")
+
+
+# ---------------------------------------------------------------------------
 # a fold, a list
 
 
@@ -230,8 +334,9 @@ def _tick(v: float) -> str:
 
 def chart(rows: Sequence[dict[str, Any]], top: float, *, mark: float | None = None,
           unit: str = "ms, median", title: str = "") -> str:
-    """One form for every chart: a row per thing measured, a thin bar from a
-    common baseline, a dot per run, the figures in text at the right.
+    """One form for every chart: a row per thing measured, its name and its
+    figures on one line, under them a bar on a track from a common baseline
+    and a dot per run.
 
     A row is a dict: `name`, and `mono` when the name is an identifier; `subs`,
     the lines under the name; `value`, where the bar ends; `dots`, one per run;
@@ -239,7 +344,7 @@ def chart(rows: Sequence[dict[str, Any]], top: float, *, mark: float | None = No
     `tip`, the exact figures for the tooltip (a row with one can take focus).
     `mark` is where the check fires on the same axis, or None.
 
-    A row with `quiet` is drawn in the chart's soft neutral: it stands beside
+    A row with `quiet` is drawn in the soft blue of time: it stands beside
     the others to make up the whole and is no measure of what they measure.
     The colour is set on that bar alone and not by a class, because the
     stylesheet is written into every page: a page with no such row keeps the
@@ -258,9 +363,8 @@ def chart(rows: Sequence[dict[str, Any]], top: float, *, mark: float | None = No
         tip = r.get("tip")
         focus = f' tabindex="0" data-tip="{e(chr(10).join(tip))}"' if tip else ""
         fill = ";background:var(--data-soft)" if r.get("quiet") else ""
-        out.append(f'<div class="cr"{focus}><div class="cr-n">{name}{subs}</div>'
-                   f'<div class="cr-p">{line}<i class="bar" style="width:{_pct(r["value"], top)}{fill}"></i>{dots}</div>'
-                   f'<div class="cr-v"><b>{e(r["figure"])}</b>{notes}</div></div>')
+        out.append(f'<div class="cr"{focus}><div class="cr-n">{name}{subs}</div><div class="cr-v"><b>{e(r["figure"])}</b>{notes}</div>'
+                   f'<div class="cr-p">{line}<i class="bar" style="width:{_pct(r["value"], top)}{fill}"></i>{dots}</div></div>')
     return f'<div class="chart">{"".join(out)}</div>'
 
 
@@ -326,29 +430,46 @@ def peek(what: str = "check", back: str = "Back to the report") -> str:
 # ticking rows, and the request for an agent
 
 
-def tick_box(ident: str, kind: str, title: str, request: str, twin: bool = False,
-             weight: float | None = None) -> str:
-    """A box to tick. `request` is what goes to the agent when it is ticked,
-    one line per row. A `twin` is the same tick drawn a second time, in the
-    panel: the two move together. `weight` is how large the largest thing
+def tick_box(ident: str, kind: str, title: str, request: str, weight: float | None = None) -> str:
+    """The tick of a check, at the right of its tile's first line: a round
+    box and the word, 44 px to hit. `request` is what goes to the agent when
+    it is ticked, one line per row. `weight` is how large the largest thing
     the check found is, for the button that ticks where to start."""
-    own = "" if twin else f'id="pick-{e(ident)}" '
     heavy = f'data-weight="{weight:.3f}" ' if weight is not None else ""
-    return (f'<label class="ck needs-js"><input type="checkbox" class="pick" {own}data-id="{e(ident)}" data-level="{e(kind)}" '
-            f'{heavy}data-title="{e(title)}" data-req="{e(request)}" aria-label="Tick: {e(title)}">'
-            f'<span class="ck-box">{CHECK}</span></label>')
+    return (f'<label class="tick needs-js"><input type="checkbox" class="pick" id="pick-{e(ident)}" data-id="{e(ident)}" '
+            f'data-level="{e(kind)}" {heavy}data-title="{e(title)}" data-req="{e(request)}" aria-label="Tick: {e(title)}">'
+            f'<span class="tick-b">{CHECK}</span><span class="tick-w"><span class="off">Tick</span>'
+            '<span class="on">Ticked</span></span></label>')
 
 
-def dock(total: int, start: str = "Tick where to start") -> str:
-    """The bar at the bottom that leads to the agent, there before anything
-    is ticked. `total` is how many rows can be ticked, and `start` the words
-    of the button that ticks the ones to start from (`picks.js` picks them:
-    those that need attention, the `FOCUS` largest of them when there are
-    more, or the two largest)."""
-    return (f'<div class="dock needs-js" id="dock" data-n="0"><div class="dock-in"><p class="dock-t" id="dock-t" role="status">Nothing ticked yet</p><div class="dock-b">'
-            f'<button type="button" class="btn quiet" id="dock-all" data-n="{total}">{e(start)}</button>'
-            '<button type="button" class="btn quiet" id="dock-clear" hidden>Clear</button></div>'
-            '<button type="button" class="btn primary" id="dock-go" disabled>Dig deeper</button></div></div>')
+def agent(total: int, start: str, which: str) -> str:
+    """The tile that leads to the agent, beside the checks from the start: how
+    many are ticked as its figure, what they are, Dig deeper with why it waits
+    while nothing is, and the button that ticks where to start. `total` is how
+    many checks can be ticked, `start` the words of that button and `which`
+    the ones it ticks, said in the tip (`picks.js` picks them: those that need
+    attention, the `FOCUS` largest of them when there are more, or the two
+    largest)."""
+    return ('<article class="tile agent lv-act needs-js" id="agent" aria-labelledby="agent-h">'
+            + tile_head("agent", "Dig deeper", "With an agent of your own", tag="h3", title_id="agent-h")
+            + '<div class="num-row"><span class="big" id="agent-n">0</span><span class="of">ticked</span></div>'
+            '<p class="agent-say">Tick the checks an agent should take into your code. It comes back with the exact places '
+            'and what to change.</p><ul class="agent-list" id="agent-list"></ul>'
+            '<div class="rowf"><button type="button" class="btn primary" id="agent-go" disabled>Dig deeper</button>'
+            f'<button type="button" class="btn quiet" id="agent-start" data-n="{total}">{e(start)}</button>'
+            '<button type="button" class="btn quiet" id="agent-clear" hidden>Clear</button></div>'
+            '<p class="small sub" id="agent-why" role="status">Dig deeper waits for at least one tick.</p>'
+            f'<p class="tip"><b>Not sure where to start?</b> Tick {e(which)} and press <b>Dig deeper</b>. One '
+            'investigation answers one question: an agent takes it into your code and comes back with the exact places '
+            'and what to change.</p></article>')
+
+
+def follow() -> str:
+    """The pill that follows the reader once something is ticked and the tile
+    that leads to the agent is out of view: how many, Clear, Dig deeper."""
+    return ('<div class="pill needs-js" id="pill" hidden><span class="pill-t" id="pill-t"></span>'
+            '<button type="button" class="btn quiet" id="pill-clear">Clear</button>'
+            '<button type="button" class="btn primary" id="pill-go">Dig deeper</button></div>')
 
 
 # The request for an agent, block by block: the question, what the report
@@ -385,16 +506,17 @@ def ask(question: str, warnings: Sequence[str], tail: str, *, start_html: str = 
         f'<dialog class="ask" id="ask" aria-labelledby="ask-h" data-question="{e(question)}" '
         f'data-warn-head="{e(WARN_HEAD)}" data-warn="{e(warned)}" data-rows-head="{e(ROWS_HEAD)}" '
         f'data-tail="{e(tail)}" data-focus="{FOCUS}" data-many-note="{e(MANY_NOTE)}"><div class="ask-in">'
-        '<h2 class="h2" id="ask-h">Dig deeper with an agent</h2>'
+        f'<div class="ask-h lv-act">{icon_tile("agent")}<h2 class="h2" id="ask-h">Dig deeper with an agent</h2>'
+        f'<button type="button" class="x" id="ask-close" aria-label="Close">{drawn("close")}</button></div>'
         '<p>An agent takes these items into your code. It puts temporary markers around the suspect places and runs '
         'the app again. It comes back with the exact lines and what to change.</p>'
-        '<div class="callout" id="ask-many" hidden><p class="small"></p></div>'
+        '<p class="tip" id="ask-many" hidden></p>'
         '<ul class="ask-list" id="ask-list"></ul>'
         + (start_html or '<p class="small sub">Paste the request into Claude Code, Codex or Cursor opened on the project.</p>')
-        + f'<details class="tg"><summary>{TW}<span>The request text</span></summary>'
+        + f'<div class="rowf"><button type="button" class="btn {copy_look}" id="ask-copy"{"" if starts else " autofocus"}>'
+        f'{drawn("copy")}<span>Copy the request</span></button></div>'
+        f'<details class="tg"><summary>{TW}<span>The request text</span></summary>'
         '<div class="tg-b"><pre class="req" id="ask-text" tabindex="0"></pre></div></details>'
-        f'<div class="rowf"><button type="button" class="btn {copy_look}" id="ask-copy"{"" if starts else " autofocus"}>Copy the request</button>'
-        '<button type="button" class="btn quiet" id="ask-close">Close</button></div>'
         '<p class="vh" id="ask-said" role="status"></p></div></dialog>')
 
 
@@ -543,7 +665,7 @@ def notes(items: Iterable[tuple[str, str, str]]) -> str:
 
 def chart2(rows: Sequence[dict[str, Any]], top: float, *, unit: str = "ms, median", title: str = "") -> str:
     """Before and after in one row: two lanes on one axis, before above in the
-    chart's soft neutral, after below in the colour of measured time.
+    soft blue of time, after below in its full blue.
 
     A row is a dict as for `chart`, with a side in place of `value` and `dots`:
     `before` and `after`, each `{"value": …, "dots": […]}` or None for a side
@@ -566,9 +688,8 @@ def chart2(rows: Sequence[dict[str, Any]], top: float, *, unit: str = "ms, media
         said = "".join(f"<span>{e(n)}</span>" for n in r.get("notes") or () if n)
         tip = r.get("tip")
         focus = f' tabindex="0" data-tip="{e(chr(10).join(tip))}"' if tip else ""
-        out.append(f'<div class="cr"{focus}><div class="cr-n">{name}{subs}</div>'
-                   f'<div class="cr-p two">{lanes}</div>'
-                   f'<div class="cr-v"><b>{e(r["figure"])}</b>{said}</div></div>')
+        out.append(f'<div class="cr"{focus}><div class="cr-n">{name}{subs}</div><div class="cr-v"><b>{e(r["figure"])}</b>{said}</div>'
+                   f'<div class="cr-p two">{lanes}</div></div>')
     return f'<div class="chart">{"".join(out)}</div>'
 
 

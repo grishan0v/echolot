@@ -1,18 +1,21 @@
 """The report as a page a person reads: `report.html`, beside `report.json`.
 
 `report.md` is a table for an agent and a terminal. This is the same report
-for someone who has never opened a trace: a verdict, then one row per check
-with what it looked at, what it found and how that touches the app, each
-marked by how much attention it needs. Nothing technical is in a row; opening
-one shows that check's measurements in a panel. Ticking rows and pressing
+for someone who has never opened a trace, as tiles: the launch with its time
+large, the launches and the main thread's states drawn; the time limit; every
+check as a square of its level's colour; a tile per check that found
+something, with what it found, its figure and its largest rows, and under
+Details why that matters and its measurements; one tile for the checks that
+are fine and one for those that did not run. Ticking checks and pressing
 "Dig deeper" puts together the request for an agent, to copy.
 
 Everything said about a check is the report's own: `plain`, `attention`,
 `checked` and `reason` per detector, `verdict` at the top (`echolot/plain.py`).
 The page adds labels and nothing else, and judges nothing: no level is worked
 out here, except that a report written before those keys existed is read the
-way `echolot report --plain` reads it. The technical report under the fold is
-report.md itself, as HTML.
+way `echolot report --plain` reads it. A tile's big figure is the first time
+its own sentence says. The technical report at the end is report.md itself,
+as HTML.
 
 One file, nothing fetched, and the same report gives the same bytes: no clock
 is read and nothing is numbered at random.
@@ -38,15 +41,15 @@ from ..plain import found_in as _seen
 from ..plain import with_reading as _read
 from ..words import is_number as _is_number
 
-CSS = ("base.css", "table.css", "picks.css", "report.css")
-JS = ("base.js", "picks.js", "table.js")
+CSS = ("base.css", "picks.css", "report.css")
+JS = ("base.js", "picks.js")
 
 # How many rows of one check go into the request for an agent, and how much of
 # a row's evidence: the agent reads the rest from the report itself.
 REQUEST_ROWS = 4
 REQUEST_DETAIL = 120
-# How much of a row's evidence the panel shows under its name. All of it is in
-# the technical report under the fold.
+# How much of a row's evidence a check's Details shows under its name. All of
+# it is in the technical report at the end.
 PANEL_DETAIL = 160
 
 _SAFE_ID = re.compile(r"[A-Za-z0-9_-]+")
@@ -271,53 +274,183 @@ def _weight(c: dict[str, Any]) -> float:
     return max((_value(r) for r in c["rows"]), default=0.0)
 
 
-def _row(c: dict[str, Any]) -> str:
-    tick = kit.tick_box(c["key"], c["kind"], c["title"], _request_lines(c), weight=_weight(c)) if c["hot"] else ""
-    return (f'<div class="tr{"" if c["hot"] else " quiet"}" role="row" data-id="{e(c["key"])}" data-group="{c["kind"]}">'
-            f'<div class="c-ck" role="cell">{tick}</div>'
-            f'<div class="c-t" role="cell"><h3 class="tr-t">{e(c["title"])}</h3><p class="tr-f">{kit.prose(c["said"])}</p></div>'
-            f'<div class="c-w" role="cell">{e(c["why"])}</div>'
-            f'<div class="c-l" role="cell">{kit.pill(c["level"])}</div>'
-            f'<div class="c-go" role="cell">{kit.details_btn(c["key"], c["title"])}</div></div>')
+
+# ---------------------------------------------------------------------------
+# a check's tile
 
 
-def _timeline_html(found: list[tuple[int, "timeline_mod.Moment"]], href: Any) -> str:
-    """Links that open moments of the report in Perfetto UI with their trace
-    (#132), on `echolot ui`'s timeline page: `href` gives its address for a
-    moment, by the moment's index among the report's, or None for one whose
-    recording is not on disk. Nothing on a page written to disk, which names
-    no address outside itself: report.md has the links to Perfetto UI."""
-    links = []
-    for i, m in found:
-        served = href(i) if href else None
-        if served:
-            links.append(f'<a href="{e(served)}" target="_blank" rel="noopener">'
-                         f'{md.inline(timeline_mod.label(m))}</a>')
-    return f'<p class="small">Open in Perfetto UI: {" · ".join(links)}</p>' if links else ""
+# A time as the sentences say it, "0.7 s" or "85 ms", outside a name in
+# backticks: what a tile's big figure is read from.
+_TIME = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?) (ms|s)\b")
 
 
-def _panel(c: dict[str, Any], ctx: Any, several: bool, placed: str = "") -> str:
-    """What the panel shows for a check: the row's own sentences again, the
-    same tick, and under a hairline its measurements. `placed` is the links
+def _said_ms(v: float) -> str:
+    """A row's figure in a tile: milliseconds under a second, seconds above."""
+    if v < 1000:
+        return f"{v:.0f} ms" if v >= 10 else f"{v:.1f} ms"
+    return f"{v / 1000:.2f}".rstrip("0").rstrip(".") + " s"
+
+
+def _first(said: str) -> tuple[str, str]:
+    """A check's sentences: the first one, which the tile shows, and the rest,
+    which Details does."""
+    m = _FIRST_SENTENCE.fullmatch(said or "")
+    return (m.group(1), m.group(2)) if m else (said or "", "")
+
+
+def _figure(c: dict[str, Any], first: str) -> str:
+    """The big figure of a check's tile: the first time its own sentence says,
+    so that the figure and the words never disagree ("waited 4 ms" under a
+    figure of the row's 16 ms would), or its first row's where the sentence
+    says none."""
+    found = _TIME.search(re.sub(r"`[^`]*`", "", first))
+    if found:
+        return f"{found.group(1)} {found.group(2)}"
+    return _said_ms(_value(c["rows"][0]))
+
+
+def _runs_chip(row: dict[str, Any], ctx: Any) -> str:
+    """In how many of the recordings the first row was found, as a quiet chip."""
+    seen = _seen(row)
+    if not seen:
+        return ""
+    k, n = seen
+    said = f"in all {n} {ctx.plural}" if k == n else f"in {k} of {n} {ctx.plural}"
+    return f'<span class="runs-c">{e(said)}</span>'
+
+
+def _bars(c: dict[str, Any]) -> str:
+    """A check's largest rows, three at most, as bars in its tint: its
+    measurements at a glance. A check of one row has its figure, and no bar."""
+    rows = c["rows"]
+    if len(rows) < 2:
+        return ""
+    biggest = sorted(rows, key=lambda r: -_value(r))
+    top = _value(biggest[0]) or 1.0
+    out = [f'<div class="mb-r"><span class="mb-n">{e(r.get("location"))}</span><span class="mb-v">{e(_said_ms(_value(r)))}</span>'
+           f'<span class="mb-t"><i style="width:{_value(r) / top * 100:.1f}%"></i></span></div>' for r in biggest[:3]]
+    if len(rows) > 3:
+        out.append(f'<p class="mb-more">and {len(rows) - 3} more under Details</p>')
+    return f'<div class="mb" aria-hidden="true">{"".join(out)}</div>'
+
+
+def _more(c: dict[str, Any], body_html: str) -> str:
+    """The fold at the foot of a check's tile: the level's chip, then Details,
+    which opens the tile to the full width."""
+    return (f'<details class="more"><summary>{kit.pill(c["level"])}<span class="more-w"><span class="o">Details</span>'
+            f'<span class="l">Less</span>{kit.drawn("chev")}</span></summary><div class="more-b">{body_html}</div></details>')
+
+
+def _check_tile(c: dict[str, Any], ctx: Any, several: bool, placed: str = "") -> str:
+    """A check that found something: its icon and title, the tick, its figure
+    and its largest rows, its first sentence; under Details the rest of what
+    it found, why that matters, and its measurements. `placed` is the links
     to its rows' longest occurrences on the timeline, already drawn."""
-    tick = ""
-    if c["hot"]:
-        tick = (f'<div class="tickrow">{kit.tick_box(c["key"], c["kind"], c["title"], _request_lines(c), twin=True, weight=_weight(c))}'
-                '<span>Tick this check</span></div>')
-    quiet = "" if c["hot"] else ' class="sub"'
-    said = f'<p{quiet}>{kit.prose(c["said"])}</p>' if c["said"] else ""
-    why = f'<p class="small sub">{e(c["why"])}</p>' if c["why"] else ""
-    return kit.template(c["key"], f'<div>{kit.pill(c["level"])}</div><h2 class="h2" id="peek-title">{e(c["title"])}</h2>'
-                                  f'{said}{why}{tick}{kit.deep(placed + _measurements(c, ctx, several))}')
+    first, rest = _first(c["said"])
+    row = c["rows"][0] if c["rows"] else None
+    tick = kit.tick_box(c["key"], c["kind"], c["title"], _request_lines(c), weight=_weight(c)) if c["hot"] else ""
+    head = kit.tile_head(c["id"], e(c["title"]), right_html=tick, tag="h3", title_id=f"t-{c['key']}")
+    figure = (kit.figure(_figure(c, first), f"<code>{e(row.get('location') or '(no name)')}</code>", _runs_chip(row, ctx))
+              if row is not None else "")
+    words = ((f'<p class="c-rest">{kit.prose(rest)}</p>' if rest else "")
+             + (f'<div><h4 class="more-k">Why it matters</h4><p class="c-why">{e(c["why"])}</p></div>' if c["why"] else "")
+             + placed)
+    return (f'<article class="tile chk {kit.TINT[c["kind"]]}" id="check-{e(c["key"])}" data-group="{c["kind"]}" '
+            f'aria-labelledby="t-{e(c["key"])}">{head}{figure}{_bars(c)}<p class="c-said">{kit.prose(first)}</p>'
+            + _more(c, f'<div class="more-txt">{words}</div><div class="more-m">{_measurements(c, ctx, several)}</div>')
+            + "</article>")
+
+
+def _group(kind: str, items: list[dict[str, Any]], ctx: Any, several: bool, links: Any) -> str:
+    """The checks that found nothing, or that did not run, as one wide tile: a
+    row each, its icon, title and sentence; a reason every one of them gives
+    is said once above them. Each row opens to why the check matters and its
+    technical line."""
+    if not items:
+        return ""
+    n = len(items)
+    reasons = {c["said"] for c in items}
+    shared = n > 1 and len(reasons) == 1
+    if kind == "green":
+        title = f"{kit.WORD[plain.FINE]} · {n}"
+        sub = f"{n} {'check' if n == 1 else 'checks'} looked and found nothing above {'its' if n == 1 else 'their'} limit"
+    else:
+        title = f"{kit.WORD[plain.NOT_CHECKED]} · {n}"
+        sub = f"{n} {'check' if n == 1 else 'checks'} did not run on these recordings, or found only advice"
+        if all(c["level"] == plain.NOT_CHECKED for c in items):
+            sub = f"{n} {'check' if n == 1 else 'checks'} did not run on these recordings"
+    rows = []
+    for c in items:
+        word = "" if c["level"] in (plain.FINE, plain.NOT_CHECKED) else f'<span class="grp-w">{kit.pill(c["level"])}</span>'
+        said = "" if shared else f'<span class="grp-s">{kit.prose(c["said"])}</span>'
+        why = f'<p class="c-why">{e(c["why"])}</p>' if c["why"] else ""
+        rows.append(f'<details class="grp-r" id="check-{e(c["key"])}" data-group="{c["kind"]}"><summary>{kit.icon_tile(c["id"])}'
+                    f'<span class="grp-t"><span class="grp-n">{e(c["title"])}</span>{word}{said}</span>{kit.drawn("chev")}</summary>'
+                    f'<div class="grp-b">{why}{links(c)}{_measurements(c, ctx, several)}</div></details>')
+    note = f'<div class="well grp-all"><p>{kit.prose(next(iter(reasons)))}</p></div>' if shared else ""
+    return (f'<article class="tile grp wide {kit.TINT[kind]}" id="group-{kind}" aria-labelledby="group-{kind}-h">'
+            + kit.tile_head("fine" if kind == "green" else "not_checked", e(title), sub, tag="h3", title_id=f"group-{kind}-h")
+            + f'{note}<div class="grp-list">{"".join(rows)}</div></article>')
 
 
 # ---------------------------------------------------------------------------
-# the blocks of the page, top to bottom
+# the top of the page: the launch, the time limit, what the report warns of
 
 
-def _verdict(report: dict[str, Any], ctx: Any) -> str:
-    """The large pill with the scenario's name beside it, the first sentence of
-    the verdict as the headline, the rest under it with how it was measured."""
+# The verdict's first sentence, "The launch takes 1.9 s.", with its time apart.
+_LEAD = re.compile(r"(.*?\btakes) (\S+ (?:ms|s))\.?$")
+
+
+def _runs_bars(report: dict[str, Any], ctx: Any) -> str:
+    """The launches as bars from one baseline: the fastest, the median and the
+    slowest (two for two recordings). Their lengths are what they are, so
+    launches that barely differ look alike."""
+    w = report.get("window") or {}
+    n, low, high, mid = _runs(report), w.get("duration_ms_min"), w.get("duration_ms_max"), w.get("duration_ms")
+    if n < 2 or not all(_is_number(x) and x > 0 for x in (low, high, mid)):
+        return ""
+    bits = [("fastest", low), ("slowest", high)] if n == 2 else [("fastest", low), ("median", mid), ("slowest", high)]
+    top = max(x for _, x in bits)
+    bars = "".join(f'<span class="{"med" if said == "median" else ""}" tabindex="0" data-tip="{e(said)}&#10;{e(kit.exact(x))} ms">'
+                   f'<i style="height:{x / top * 64:.1f}px"></i>{x / 1000:.2f} s</span>' for said, x in bits)
+    words = " · ".join(said for said, _ in bits)
+    return (f'<div class="runs"><div class="runs-p" role="img" aria-label="{e(words.capitalize())} of {n} {e(ctx.plural)}">{bars}</div>'
+            f'<p class="runs-k">{e(words.capitalize())} of {n} {e(ctx.plural)}</p></div>')
+
+
+# The main thread's states as a reader says them, the report's own words in the tooltip.
+_STATES = (("on_cpu", "working", "s-on"), ("sleeping", "asleep or idle", "s-sleep"),
+           ("waiting_for_cpu", "waiting for a free core", "s-wait"), ("in_kernel", "held up in the system", "s-kernel"))
+
+
+def _main_thread(report: dict[str, Any], took: str) -> str:
+    """How the main thread spent the window, as one bar of its states' shares:
+    not when each came, how much of each there was."""
+    budget = (report.get("window") or {}).get("main_thread") or {}
+    window = float(budget.get("window_ms") or 0)
+    if not window:
+        return ""
+    labels = dict(render_mod.BUDGET_LABELS)
+    seg, key = [], []
+    for k, said, cls in _STATES:
+        ms = float(budget.get(k) or 0)
+        if ms <= 0:
+            continue
+        share = ms / window * 100
+        inside = f"{e(said)} · {plain.hum(ms)}" if share >= 14 else ""
+        tip = f"{e(labels.get(k, k))}&#10;{e(kit.exact(ms))} ms, {share:.1f}% of {e(kit.exact(window))} ms"
+        seg.append(f'<i class="{cls}{"" if inside else " s-small"}" style="flex:{ms:.2f} 1 0" tabindex="0" data-tip="{tip}">{inside}</i>')
+        key.append(f'<li><i class="sw {cls}"></i>{e(said)} <b>{plain.hum(ms)}</b> {share:.0f}%</li>')
+    return (f'<div class="well mt"><div class="mt-h"><p class="mt-t">How the main thread spent the {e(took)}</p>'
+            '<p class="mt-s">The main thread draws the screen and answers taps. Shares, not the order they came in.</p></div>'
+            f'<div class="seg" role="img" aria-label="How the main thread spent the {e(took)}">{"".join(seg)}</div>'
+            f'<ul class="seg-k">{"".join(key)}</ul></div>')
+
+
+def _launch(report: dict[str, Any], ctx: Any, link_html: str) -> str:
+    """The verdict as a tile: its first sentence as the heading with the time
+    large, the verdict's chip, the rest of it and how it was measured, the
+    launches, and how the main thread spent the window."""
     v = report.get("verdict") or {}
     text = str(v.get("text") or "").strip()
     m = _FIRST_SENTENCE.fullmatch(text)
@@ -326,14 +459,169 @@ def _verdict(report: dict[str, Any], ctx: Any) -> str:
     # How the window was measured is a range of recordings' lengths when the
     # window is the recording, and says nothing of the scenario.
     rest = " ".join(part for part in (rest, "" if warning else _measured(report, ctx)) if part)
-    scenario = f'<span class="small sub">{e(report["scenario"])}</span>' if report.get("scenario") else ""
-    # Above the headline, where a person reads first (#557): a window that is
-    # not the scenario's makes every number under it about something else.
-    first = (f'<div class="callout" id="window-warning" role="note">{kit.icon("red")}'
-             f'<p>{kit.prose(warning)}</p></div>' if warning else "")
-    return (f'<div class="stack gap-3">{first}<div class="rowf">{kit.verdict_pill(v.get("level"), large=True)}{scenario}</div>'
-            f'<h1 class="h1">{e(headline.rstrip("."))}</h1>'
-            + (f'<p class="lead">{e(rest)}</p>' if rest else "") + _notes(report) + "</div>")
+    found = _LEAD.fullmatch(headline)
+    took = found.group(2) if found else plain.hum(ctx.window_ms)
+    h1 = (f'<h1 class="v-h" id="v-h"><span class="v-lead">{e(found.group(1))}</span> <span class="v-num">{e(found.group(2))}</span></h1>'
+          if found else f'<h1 class="v-h v-plain" id="v-h">{e(headline.rstrip("."))}</h1>')
+    w = report.get("window") or {}
+    head = kit.tile_head("launch", e(report.get("scenario") or "The window"), w.get("process") or "", right_html=link_html,
+                         tag="p")
+    return (f'<article class="tile launch lv-time" aria-labelledby="v-h">{head}'
+            f'<div class="v"><div class="v-say">{h1}{kit.verdict_pill(v.get("level"), large=True)}'
+            + (f'<p class="lead">{e(rest)}</p>' if rest else "") + f"</div>{_runs_bars(report, ctx)}</div>"
+            + _main_thread(report, took) + "</article>")
+
+
+def _limit_tile(report: dict[str, Any], limit_html: str) -> str:
+    """The time limit as a tile: the limit as its figure and the launch drawn
+    against it, or that none is set; then what sets it, where the page can
+    (`limit_html`, `limit_page.beside`). A page on disk with no limit has no
+    such tile: the verdict's chip says it."""
+    v = report.get("verdict") or {}
+    budget, window = v.get("budget_ms"), float((report.get("window") or {}).get("duration_ms") or 0)
+    has = _is_number(budget) and budget > 0
+    if not has and not limit_html:
+        return ""
+    kind = kit.tone(v.get("level"))
+    if has:
+        top = max(budget, window) * 1.08
+        text = str(v.get("text") or "")
+        found = _LEAD.fullmatch((_FIRST_SENTENCE.fullmatch(text.strip()) or [None, text])[1] or "")
+        took = found.group(2) if found else plain.hum(window)
+        body = (kit.figure(plain.hum_limit(budget), "allowed")
+                + f'<div class="lim-draw" role="img" aria-label="The launch, {e(took)}, against the limit, {e(plain.hum_limit(budget))}">'
+                f'<div class="lim-bar"><i style="width:{window / top * 100:.1f}%"></i><b style="left:{budget / top * 100:.1f}%"></b></div>'
+                f'<p class="lim-k"><span style="left:{budget / top * 100:.1f}%">limit {e(plain.hum_limit(budget))}</span>'
+                f'<span style="left:{window / top * 100:.1f}%">launch {e(took)}</span></p></div>')
+    else:
+        body = (kit.figure("None", "set")
+                + '<p class="small sub">With a limit, the report says whether the app opens fast enough.</p>')
+    return (f'<article class="tile lim-tile {kit.TINT[kind]}" aria-labelledby="lim-h">'
+            + kit.tile_head("limit", "Time limit", "Optional: how long the launch may take", title_id="lim-h")
+            + body + limit_html + "</article>")
+
+
+def _warned(report: dict[str, Any]) -> str:
+    """What the report warns of, above everything: a window that is not the
+    scenario's (#557) makes every number under it about something else; then
+    the CLI's own notes on the window."""
+    v = report.get("verdict") or {}
+    out = []
+    if v.get("warning"):
+        out.append(f'<div class="tile warn lv-red" id="window-warning" role="note">{kit.icon_tile("info")}'
+                   f'<p>{kit.prose(v["warning"])}</p></div>')
+    notes = window_notes(report)
+    if notes:
+        said = "".join(f"<p>{kit.prose(n)}</p>" for n in notes)
+        out.append(f'<div class="tile warn lv-yellow" id="window-notes" role="note">{kit.icon_tile("info")}'
+                   f'<div class="stack gap-2">{said}</div></div>')
+    return "".join(out)
+
+
+# ---------------------------------------------------------------------------
+# the checks, as a whole
+
+
+def _overview(checks: list[dict[str, Any]], report: dict[str, Any], ctx: Any) -> str:
+    """Every check at once: the count of the level that needs the reader most
+    as the figure, a square per check in its colour that leads to it, and the
+    counts of every level with what each colour means."""
+    count = {k: sum(1 for c in checks if c["kind"] == k) for k in kit.TONES}
+    total = len(checks)
+    order = (("red", plain.NEEDS_ATTENTION), ("yellow", plain.WORTH_A_LOOK), ("green", plain.FINE),
+             ("grey", plain.NOT_CHECKED))
+    kind, level = next(((k, lv) for k, lv in order if count[k]), order[-1])
+    big = count[kind] if total else 0
+    word = "Need attention" if kind == "red" and big > 1 else kit.word(level)
+    dots = "".join(f'<a href="#check-{e(c["key"])}" class="{kit.TINT[c["kind"]]}" data-tip="{e(c["title"])}&#10;{e(kit.word(c["level"]))}" '
+                   f'aria-label="{e(c["title"])}: {e(kit.word(c["level"]))}"></a>' for c in checks)
+    grey = (kit.word(plain.NOT_CHECKED) if not any(c["level"] == plain.MOVE_MARKER for c in checks)
+            else "Not checked, or a marker to move")
+    named = {"red": kit.word(plain.NEEDS_ATTENTION), "yellow": kit.word(plain.WORTH_A_LOOK), "green": kit.word(plain.FINE),
+             "grey": grey}
+    legend = []
+    for k in kit.TONES:
+        first = next((c for c in checks if c["kind"] == k), None)
+        target = (f"#group-{k}" if k in ("green", "grey") and not first["hot"] else f'#check-{first["key"]}') if first else ""
+        tag, href = ("a", f' href="{e(target)}"') if target else ("span", "")
+        legend.append(f'<{tag}{href} class="lgd {kit.TINT[k]}{"" if count[k] else " zero"}" data-view="{k}">{kit.icon(k)}'
+                      f'<span>{e(named[k])}</span><b>{count[k]}</b></{tag}>')
+    return (f'<article class="tile sum {kit.TINT[kind]}" aria-labelledby="sum-h">'
+            + kit.tile_head("checks", f"{total} {'check' if total == 1 else 'checks'}", "The ones that need you first",
+                            tag="h3", title_id="sum-h")
+            + (kit.figure(str(big), chip_html=f'<span class="st {kind}">{kit.icon(kind)}{e(word)}</span>') if total else "")
+            + (f'<div class="dots" role="list" aria-label="Every check by its level">{dots}</div>' if total else "")
+            + f'<div class="legend">{"".join(legend)}</div>{_rule(ctx.noun)}</article>')
+
+
+def _rule(noun: str) -> str:
+    """How a level is chosen, in a sentence each, with the numbers `plain` holds."""
+    share, floor = f"{plain.SHARE:.0%}", f"{plain.FLOOR_MS / 1000:g} s"
+    return kit.fold("How the colours are chosen", kit.quiet_list([
+        ("red", kit.WORD[plain.NEEDS_ATTENTION],
+         f"One thing the main thread spent or lost holds at least {share} of the {noun} and at least {floor}, in every {noun}."),
+        ("yellow", kit.WORD[plain.WORTH_A_LOOK],
+         f"The check found something else: smaller, on another thread, or not in every {noun}."),
+        ("grey", kit.WORD[plain.MOVE_MARKER],
+         "The check found only a marker put one level off: advice on where it sits, not a finding."),
+        ("green", kit.WORD[plain.FINE], "The check ran and found nothing above its limit."),
+        ("grey", kit.WORD[plain.NOT_CHECKED],
+         "The check could not run on these recordings. Green always means looked at and fine."),
+    ]))
+
+
+def _checks_html(checks: list[dict[str, Any]], report: dict[str, Any], ctx: Any, several: bool,
+                 placed: Any) -> str:
+    """The section of the checks: its heading and line, the overview and the
+    tile that leads to the agent beside the tiles of the checks that found
+    something, then the ones that are fine and the ones that did not run."""
+    total = len(checks)
+    said = (f"{total} {'check' if total == 1 else 'checks'}, the ones that need you first. "
+            "Each says what it looked at, why that matters to the app, and what it found.")
+    off = len((report.get("summary") or {}).get("absent_ids") or [])
+    if off:
+        said += f" {off} more {'check is' if off == 1 else 'checks are'} switched off in the config."
+    hot = [c for c in checks if c["hot"]]
+    green = [c for c in checks if not c["hot"] and c["kind"] == "green"]
+    grey = [c for c in checks if not c["hot"] and c["kind"] != "green"]
+    agent = kit.agent(len(hot), *reversed(_start_words(checks))) if hot else ""
+    tiles = "".join(_check_tile(c, ctx, several, placed(c)) for c in hot)
+    groups = _group("green", green, ctx, several, placed) + _group("grey", grey, ctx, several, placed)
+    none = '<p class="tile none">No check ran on these recordings.</p>' if not checks else ""
+    return (f'<div class="sec-h"><h2 class="h2">What echolot checked</h2><p class="sub measure">{e(said)}</p></div>'
+            f'<section class="checks" aria-label="What echolot checked"><div class="c-side">{_overview(checks, report, ctx)}{agent}</div>'
+            f'<div class="grid">{tiles}{groups}{none}</div></section>')
+
+
+def _timeline_html(found: list[tuple[int, "timeline_mod.Moment"]], href: Any, short: bool = False) -> str:
+    """Links that open moments of the report in Perfetto UI with their trace
+    (#132), on `echolot ui`'s timeline page: `href` gives its address for a
+    moment, by the moment's index among the report's, or None for one whose
+    recording is not on disk. Nothing on a page written to disk, which names
+    no address outside itself: report.md has the links to Perfetto UI.
+
+    `short` is the one link at the head of the launch's tile: it says what it
+    does, and which moment it opens is its tooltip and, for a screen reader,
+    the rest of its name."""
+    links = []
+    for i, m in found:
+        served = href(i) if href else None
+        if served and short:
+            links.append(f'<a class="pillink" href="{e(served)}" target="_blank" rel="noopener" '
+                         f'title="{e(timeline_mod.label(m).replace("`", ""))}">Open in Perfetto UI'
+                         f'<span class="vh">: {md.inline(timeline_mod.label(m))}</span>{kit.drawn("out")}</a>')
+        elif served:
+            links.append(f'<a class="pillink" href="{e(served)}" target="_blank" rel="noopener">'
+                         f'{md.inline(timeline_mod.label(m))}{kit.drawn("out")}</a>')
+    if not links:
+        return ""
+    if short:
+        return f'<p class="links">{" ".join(links)}</p>'
+    return f'<p class="links"><span class="links-k">Open in Perfetto UI:</span> {" ".join(links)}</p>'
+
+
+# ---------------------------------------------------------------------------
+# what the verdict says beside its sentence, and where to start
 
 
 def window_notes(report: dict[str, Any]) -> list[str]:
@@ -350,14 +638,6 @@ def window_notes(report: dict[str, Any]) -> list[str]:
     except (KeyError, TypeError, ValueError, ZeroDivisionError):
         return []
     return [re.sub(r"^>\s*(?:⚠️\s*)?", "", line).replace("**", "") for line in lines]
-
-
-def _notes(report: dict[str, Any]) -> str:
-    notes = window_notes(report)
-    if not notes:
-        return ""
-    said = "".join(f"<p>{kit.prose(n)}</p>" for n in notes)
-    return f'<div class="callout" id="window-notes" role="note">{kit.icon("yellow")}<div class="stack gap-2">{said}</div></div>'
 
 
 def _measured(report: dict[str, Any], ctx: Any) -> str:
@@ -379,52 +659,6 @@ def _measured(report: dict[str, Any], ctx: Any) -> str:
             break
     return f"Measured on {n} {ctx.plural}, from {a} to {b}."
 
-
-_NO_SCRIPT = ("<noscript><div class=\"callout fig\"><p><b>Script is switched off in this browser.</b> Every check, "
-              "what it found and how that touches the app are in the table below, and the measurements are in "
-              "the full technical report at the end. The filter by level, the panel with one check's "
-              "measurements and the request for an agent need script.</p></div></noscript>")
-
-
-def _table(checks: list[dict[str, Any]], report: dict[str, Any], ctx: Any) -> str:
-    total = len(checks)
-    count = {k: sum(1 for c in checks if c["kind"] == k) for k in kit.TONES}
-    # One filter per colour. Grey holds the checks that could not run and the
-    # markers to move, and its name says both when both are there.
-    grey = (kit.word(plain.NOT_CHECKED) if not any(c["level"] == plain.MOVE_MARKER for c in checks)
-            else "Not checked, or a marker to move")
-    named = {"red": kit.word(plain.NEEDS_ATTENTION), "yellow": kit.word(plain.WORTH_A_LOOK),
-             "green": kit.word(plain.FINE), "grey": grey}
-    views = kit.views([("all", "", "All", total)]
-                      + [(k, kit.icon(k), named[k], count[k]) for k in kit.TONES])
-    said = (f"{total} {'check' if total == 1 else 'checks'}, the ones that need you first. "
-            "Each says what it looked at, why that matters to the app, and what it found.")
-    off = len((report.get("summary") or {}).get("absent_ids") or [])
-    if off:
-        said += f" {off} more {'check is' if off == 1 else 'checks are'} switched off in the config."
-    head = kit.head([("c-ck", "Tick", False), ("c-t", "Check", True), ("c-w", "How it touches the app", True),
-                     ("c-l", "Level", True), ("c-go", "Details", False)])
-    rows = "".join(_row(c) for c in checks) or '<p class="tb-none">No check ran on these recordings.</p>'
-    return (f'<section class="stack gap-3"><div class="stack gap-2"><h2 class="h2">What echolot checked</h2>'
-            f'<p class="sub measure">{e(said)}</p></div>'
-            f'<div>{views}<div class="tbw"><div class="tb report" role="table" aria-label="What echolot checked">'
-            f'{head}<div role="rowgroup">{rows}</div></div></div></div>{_rule(ctx.noun)}</section>')
-
-
-def _rule(noun: str) -> str:
-    """How a level is chosen, in a sentence each, with the numbers `plain` holds."""
-    share, floor = f"{plain.SHARE:.0%}", f"{plain.FLOOR_MS / 1000:g} s"
-    return kit.fold("How the colours are chosen", kit.quiet_list([
-        ("red", kit.WORD[plain.NEEDS_ATTENTION],
-         f"One thing the main thread spent or lost holds at least {share} of the {noun} and at least {floor}, in every {noun}."),
-        ("yellow", kit.WORD[plain.WORTH_A_LOOK],
-         f"The check found something else: smaller, on another thread, or not in every {noun}."),
-        ("grey", kit.WORD[plain.MOVE_MARKER],
-         "The check found only a marker put one level off: advice on where it sits, not a finding."),
-        ("green", kit.WORD[plain.FINE], "The check ran and found nothing above its limit."),
-        ("grey", kit.WORD[plain.NOT_CHECKED],
-         "The check could not run on these recordings. Green always means looked at and fine."),
-    ]))
 
 
 def where_to_start(checks: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -458,19 +692,6 @@ def _start_words(checks: list[dict[str, Any]]) -> tuple[str, str]:
         return "the one that is worth a look", "Tick the one worth a look"
     return "the two largest", "Tick the two largest"
 
-
-def _next_step(checks: list[dict[str, Any]]) -> str:
-    """What to do with the rows that found something: tick where to start,
-    dig deeper."""
-    hot = [c for c in checks if c["hot"]]
-    if not hot:
-        return ""
-    kind = "red" if any(c["kind"] == "red" for c in hot) else "yellow"
-    which, _ = _start_words(checks)
-    text = (f"<b>Not sure where to start?</b> Tick {e(which)} and press <b>Dig deeper</b>. One investigation "
-            "answers one question: an agent takes it into your code and comes back with the exact places and "
-            "what to change.")
-    return f'<div class="callout fig needs-js">{kit.icon(kind)}<p>{text}</p></div>'
 
 
 # The request's first words: the command that hunts, in an agent that has
@@ -611,9 +832,9 @@ _BEFORE_PROCESS = "before the process started"
 
 def _technical(report: dict[str, Any], ctx: Any, several: bool,
                links: dict[str, str] | None = None) -> str:
-    """The fold at the end: where the main thread was, every row of every
-    detector on one axis, and report.md as it is written. `links` sends its
-    links to Perfetto UI to a served page's timeline instead (`md.inline`)."""
+    """The tile at the end, closed: where the main thread was, every row of
+    every detector on one axis, and report.md as it is written. `links` sends
+    its links to Perfetto UI to a served page's timeline instead (`md.inline`)."""
     parts = []
     unit = "ms, median" if several else "ms"
     budget = (report.get("window") or {}).get("main_thread") or {}
@@ -641,8 +862,8 @@ def _technical(report: dict[str, Any], ctx: Any, several: bool,
                           "tip": [_BEFORE_PROCESS, f"{kit.exact(late)} ms",
                                   f"{late / window * 100:.1f}% of {kit.exact(window)} ms"]})
         if marks:
-            parts.append("<div>" + kit.chart(marks, kit.nice_top(max(m["value"] for m in marks)), unit=unit,
-                                             title="Where the main thread was during the window") + "</div>")
+            parts.append('<div class="lv-time">' + kit.chart(marks, kit.nice_top(max(m["value"] for m in marks)), unit=unit,
+                                                             title="Where the main thread was during the window") + "</div>")
     marks, values = [], []
     for det in report.get("detectors") or []:
         for row in det.get("rows") or []:
@@ -651,7 +872,7 @@ def _technical(report: dict[str, Any], ctx: Any, several: bool,
             values += seen
     if marks:
         marks.sort(key=lambda m: -m["value"])
-        parts.append("<div>" + kit.chart(marks, kit.nice_top(max(values)), unit=unit, title="Every row on one axis")
+        parts.append('<div class="lv-time">' + kit.chart(marks, kit.nice_top(max(values)), unit=unit, title="Every row on one axis")
                      + kit.chart_key("median" if several else f"this {ctx.noun}",
                                      f"each {ctx.noun}" if several else None) + "</div>")
     try:
@@ -661,18 +882,25 @@ def _technical(report: dict[str, Any], ctx: Any, several: bool,
         written = (f'<p class="sub">The technical report cannot be written out: this report.json lacks '
                    f'what it is written from ({e(type(err).__name__)}: {e(err)}).</p>')
     parts.append(f'<div class="md">{written}</div>')
-    return kit.fold("The full technical report", "".join(parts), "big")
+    return (f'<article class="tile tech" id="technical"><details><summary>{kit.icon_tile("doc")}<div>'
+            '<h2 class="t-title">The full technical report</h2><p class="t-sub">Where the main thread was, every row on one '
+            f'axis, and report.md as an agent reads it</p></div>{kit.drawn("chev")}</summary>'
+            f'<div class="tech-b">{"".join(parts)}</div></details></article>')
 
 
-_NO_SCRIPT_SERVED = ("<noscript><div class=\"callout fig\"><p><b>Script is switched off in this browser.</b> Every check, "
-                     "what it found and how that touches the app are in the table below, and the measurements are in "
-                     "the full technical report at the end. The filter by level and the panel with one check's "
-                     "measurements need script. To dig deeper, tick the checks in the list under the table.</p>"
-                     "</div></noscript>")
+_NO_SCRIPT = ("<noscript><div class=\"tile callout\"><p><b>Script is switched off in this browser.</b> Every check, "
+              "what it found and how that touches the app are on this page, and each check's measurements open under "
+              "Details; the full technical report is at the end. Ticking checks and the request for an agent need "
+              "script.</p></div></noscript>")
+
+_NO_SCRIPT_SERVED = ("<noscript><div class=\"tile callout\"><p><b>Script is switched off in this browser.</b> Every "
+                     "check, what it found and how that touches the app are on this page, and each check's measurements "
+                     "open under Details; the full technical report is at the end. To dig deeper, tick the checks in "
+                     "the list under the checks.</p></div></noscript>")
 
 
 def render(report: dict[str, Any], where: str | None = None, last: bool = True, *,
-           steps: Sequence[tuple[str, str, bool]] = (), crumb: str | None = None,
+           steps: Sequence[tuple[str, str | None, bool]] = (), crumb: str | None = None,
            policy: str | None = None, limit: dict[str, Any] | None = None,
            dig: dict[str, Any] | None = None, timeline: Any = None) -> str:
     """The page for a report, as one self-contained HTML document.
@@ -685,9 +913,9 @@ def render(report: dict[str, Any], where: str | None = None, last: bool = True, 
     (`echolot ui`); a page written to disk has none. `crumb` says which report
     this is when it is not the scenario's last: "investigation 3, report 2".
     `policy` is the content policy of a page that is served (`kit.SERVED`).
-    `limit` is the time limit beside the verdict, already drawn, with its own
-    styles (`limit_page.beside`): only a served page has it, since a page on
-    disk cannot change a config.
+    `limit` is the time limit's field, already drawn, with its own styles
+    (`limit_page.beside`): only a served page has it, since a page on disk
+    cannot change a config. It goes into the time limit's tile.
 
     `dig` is what a served page adds to start an agent from it
     (`pages/dig_page.report_parts`): `ask`, markup for the request dialog;
@@ -711,19 +939,22 @@ def render(report: dict[str, Any], where: str | None = None, last: bool = True, 
     links = {timeline_mod.url(m): served for i, m in enumerate(found)
              if timeline and (served := timeline(i))}
     window = timeline_mod.window_of(found)
-    main = ('<main><div class="wide stack gap-6">'
-            + _verdict(report, ctx) + (_timeline_html([window], timeline) if window else "")
-            + (limit or {}).get("html", "") + (_NO_SCRIPT_SERVED if dig else _NO_SCRIPT)
-            + _table(checks, report, ctx) + _next_step(checks) + ((dig.get("noscript") or "") if dig else "")
-            + "<hr>" + _technical(report, ctx, several, links)
-            + "".join(_panel(c, ctx, several, _timeline_html(timeline_mod.of_detector(found, c["id"]), timeline))
-                      for c in checks) + "</div></main>")
+
+    def placed(c: dict[str, Any]) -> str:
+        return _timeline_html(timeline_mod.of_detector(found, c["id"]), timeline)
+
+    main = ("<main>" + (_NO_SCRIPT_SERVED if dig else _NO_SCRIPT) + _warned(report)
+            + '<section class="hero" aria-label="The launch">'
+            + _launch(report, ctx, _timeline_html([window], timeline, short=True) if window else "")
+            + _limit_tile(report, (limit or {}).get("html", "")) + "</section>"
+            + _checks_html(checks, report, ctx, several, placed)
+            + ((dig.get("noscript") or "") if dig else "")
+            + f'<div class="tech-wrap">{_technical(report, ctx, several, links)}</div></main>')
     lead, warned, tail = _request(report, where, last)
     body = (f'<div class="page">{kit.topbar([w.get("process"), report.get("scenario"), crumb], steps)}{main}</div>'
-            + (kit.dock(hot, _start_words(checks)[1])
+            + (kit.follow()
                + kit.ask(lead, warned, tail, start_html=(dig or {}).get("ask") or "", starts=bool((dig or {}).get("starts")))
-               + kit.sprites() if hot else "")
-            + kit.peek("check", "Back to the report"))
+               + kit.sprites() if hot else ""))
     title = "echolot report" + (f": {report['scenario']}" if report.get("scenario") else "")
     extra = (limit or {}, dig or {})
     return kit.document(title, body, css=CSS + tuple(c for part in extra for c in part.get("css") or ()),

@@ -26,7 +26,7 @@ from echolot.analyze import analyze_trace  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_compare import compare, det, report  # noqa: E402
 from tests.test_frame_stuffing import _read, _row  # noqa: E402
-from tests.test_report_page import page_of, panel_of, rows_of  # noqa: E402
+from tests.test_report_page import page_of, panel_of, rows_of, said_of  # noqa: E402
 
 NEVER_SHOWN = ("21 of 462 frames were never shown, in all 5 runs. Each was dropped for a "
                "later one: whatever moved on the screen skipped a step there. Whose that "
@@ -169,7 +169,7 @@ def test_the_page_says_the_same() -> None:
     page = page_of(_fixture_set())
     row = rows_of(page)["frame_jank"]
     check("yellow, not red", row.attrs["data-group"] == "yellow", row.attrs)
-    said = row.one("p", "tr-f").text
+    said = said_of(page, "frame_jank")
     check("the app's late frames first, then the frames never shown",
           said.startswith("4 of 21 frames came late because of the app, in all 3 launches")
           and "7 of 21 frames were never shown, in all 3 launches." in said, said)

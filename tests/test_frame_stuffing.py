@@ -26,7 +26,7 @@ from echolot.config import Config  # noqa: E402
 from echolot.analyze import analyze_trace  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_compare import compare, det, report  # noqa: E402
-from tests.test_report_page import page_of, panel_of, rows_of  # noqa: E402
+from tests.test_report_page import page_of, panel_of, rows_of, said_of  # noqa: E402
 
 QUEUED = ("1254 of 1440 frames waited in a queue behind the frame before, in all 5 runs. "
           "They reached the screen without a stutter, only later than they could: the "
@@ -162,7 +162,7 @@ def test_the_page_says_the_same() -> None:
     page = page_of(_fixture_set())
     row = rows_of(page)["frame_jank"]
     check("yellow, not red", row.attrs["data-group"] == "yellow", row.attrs)
-    said = row.one("p", "tr-f").text
+    said = said_of(page, "frame_jank")
     check("the app's late frames first, all 7 of them, then the queue",
           said.startswith("7 of 25 frames came late because of the app, in all 3 launches")
           and "12 of 25 frames waited in a queue behind the frame before" in said, said)

@@ -6,14 +6,14 @@
 .tb.causes { --cols: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1.15fr) 7.5rem 6rem; --areas: "t wh do bk go"; }
 .tb.causes .tr-t { font-size: var(--t-lg); line-height: 1.35; }
 .tr-m { margin: 4px 0 6px; font-size: var(--t-sm); line-height: 1.5; color: var(--ink-2); overflow-wrap: anywhere; }
-.tr-m b { color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tr-m b { color: var(--ink); white-space: nowrap; }
 .tr-s { font-size: var(--t-sm); line-height: 1.5; color: var(--ink-2); overflow-wrap: anywhere; }
 .tr-t + .tr-s { margin-top: 4px; }
 .c-wh { font-size: var(--t-sm); line-height: 1.7; }
 .at-l { display: block; }
 .at-l + .at-l { margin-top: 6px; }
 .c-do { overflow-wrap: anywhere; }
-.c-bk { font-size: var(--t-sm); line-height: 1.6; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.c-bk { font-size: var(--t-sm); line-height: 1.6; overflow-wrap: anywhere; }
 [data-label]::before { content: attr(data-label); display: none; color: var(--ink-2); font: 400 var(--t-sm)/1.4 var(--sans); }
 @container (max-width: 899px) {
   .tb.causes { --cols: minmax(0, 1fr) 7.5rem; --areas: "t bk" "wh wh" "do do" "go go"; }
@@ -45,7 +45,7 @@
 /* the rounds of an investigation, the oldest first */
 .timeline { display: grid; gap: var(--s4); max-width: var(--col); }
 .timeline > li { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: 4px 16px; }
-.timeline .when { color: var(--ink-2); font-size: var(--t-sm); font-variant-numeric: tabular-nums; padding-top: 2px; }
+.timeline .when { color: var(--ink-2); font-size: var(--t-sm); padding-top: 2px; }
 .repcard { margin-top: var(--s2); padding: 12px 14px; border-radius: var(--r2); background: var(--surface); display: grid; gap: 6px; font-size: var(--t-sm); }
 .repcard > * { min-width: 0; overflow-wrap: anywhere; }
 .repcard code { background: var(--hover); }

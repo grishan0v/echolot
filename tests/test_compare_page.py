@@ -39,7 +39,7 @@ from echolot.main import main  # noqa: E402
 from echolot.pages import compare_page, kit  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_moves import entry, known, report, row, steady  # noqa: E402
-from tests.test_report_page import SCHEME, outside, read  # noqa: E402
+from tests.test_report_page import SCHEME, outside, own_face, read  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGES = Path(echolot.__file__).resolve().parent / "pages"
@@ -95,7 +95,7 @@ def test_the_page_names_no_address_of_any_kind(demo):
         text = compare_page.render(cmp)
         check(f"{name}: nothing loads and nothing reaches out", not outside(text), outside(text))
         check(f"{name}: no address anywhere in the file, as text either",
-              not SCHEME.search(text) and "//www." not in text, SCHEME.findall(text)[:5])
+              not SCHEME.search(own_face(text)) and "//www." not in text, SCHEME.findall(own_face(text))[:5])
         page = read(text)
         check(f"{name}: two scripts, both written into the file",
               [s.attrs for s in page.all("script")] == [{}, {}], [s.attrs for s in page.all("script")])

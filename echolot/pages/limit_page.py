@@ -48,8 +48,8 @@ def _field(found: dict[str, Any], action: str, back: str) -> str:
             f'<input type="hidden" name="rest" value="{e(found["rest"])}">'
             f'<input type="hidden" name="back" value="{e(back)}">{scenario}'
             f'<div class="lim-row"><label class="lim-field" for="{ID}-in">It should take no longer than '
-            f'<input type="text" inputmode="decimal" maxlength="6" id="{ID}-in" name="limit"{value} autocomplete="off" '
-            f'aria-describedby="{ID}-h"> seconds</label>'
+            f'<span class="lim-in"><input type="text" inputmode="decimal" maxlength="6" id="{ID}-in" name="limit"{value} '
+            f'autocomplete="off" aria-describedby="{ID}-h"> seconds</span></label>'
             '<button type="submit" class="btn line">Set the limit</button></div>'
             f'<p class="small sub measure" id="{ID}-h">From {low:g} to {high:g}{empty}. {kit.prose(_does(found))}</p>'
             '</form>')

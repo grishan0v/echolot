@@ -58,7 +58,6 @@
 .each { display: grid; font-size: var(--t-xs); line-height: 1.5; }
 .each li { display: grid; gap: 0 var(--s2); padding: 6px 0; border-top: 1px solid var(--line); }
 .each li:last-child { border-bottom: 1px solid var(--line); }
-.each span { font-variant-numeric: tabular-nums; }
 .each code { justify-self: start; }
 
 /* the button that checks the app, and the line beside it: what a press does,
@@ -91,7 +90,7 @@
 /* a sentence with a field in it: the number of launches */
 .field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .field input { width: 64px; height: 40px; padding: 0 8px; text-align: center; border: 0; border-radius: var(--r2); background: var(--bg);
-  box-shadow: inset 0 0 0 1px var(--control); font-variant-numeric: tabular-nums; }
+  box-shadow: inset 0 0 0 1px var(--control); }
 .field input:disabled { opacity: .45; }
 @media (pointer: coarse) { .field input { height: 44px; } }
 
@@ -111,6 +110,6 @@
 /* how a check came out, in counts, and what a command that failed said */
 .counts { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: var(--t-sm); color: var(--ink-2); }
 .counts li { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.counts b { color: var(--ink); font-weight: 700; font-size: var(--t-md); font-variant-numeric: tabular-nums; }
+.counts b { color: var(--ink); font-weight: 700; font-size: var(--t-md); }
 .printed { margin: 0; padding: 10px 12px; border-radius: var(--r2); background: var(--surface); font: 400 var(--t-xs)/1.6 var(--mono);
   white-space: pre-wrap; overflow-wrap: anywhere; max-width: var(--col); }

@@ -129,7 +129,8 @@ there.
 ### The time limit, later
 
 The same sentence with its field, "It should take no longer than … seconds",
-stands beside the verdict of the report the page shows, and under **All
+stands in the time limit's tile beside the verdict of the report the page
+shows, and under **All
 settings › Time limit**, with the limit in force in it and the line of
 `echolot.yml` a press changes. **Set the limit** writes the number; an empty
 field takes the limit off.

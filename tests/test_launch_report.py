@@ -276,8 +276,7 @@ CHART = "Where the main thread was during the window"
 def _main_thread_chart(report: dict) -> tuple[list, str]:
     """The rows of the page's main-thread chart, and the page itself."""
     page = report_page.render(report)
-    fold = [d for d in read(page).all("details")
-            if d.one("summary").text == "The full technical report"][0]
+    fold = read(page).one("article", id="technical")
     chart = [c for c in fold.all("div", "chart") if c.one("p", "chart-h").text == CHART][0]
     return [r for r in chart.all("div", "cr") if "ax" not in r.attrs["class"].split()], page
 

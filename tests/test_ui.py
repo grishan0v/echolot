@@ -55,7 +55,7 @@ from echolot import when as when_mod  # noqa: E402
 from echolot.pages import answer_page, kit, start_page  # noqa: E402
 from tests import answer_fixture as fx  # noqa: E402
 from tests.support import check  # noqa: E402
-from tests.test_report_page import SCHEME, _blocks, entry, known, make, outside, read, row  # noqa: E402
+from tests.test_report_page import SCHEME, _blocks, entry, known, level_of, make, outside, own_face, read, row, rows_of  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGES = Path(echolot.__file__).resolve().parent / "pages"
@@ -512,7 +512,8 @@ def test_the_pages_reach_this_server_and_nothing_else_and_the_browser_is_told_so
                          if not re.fullmatch(rf"<(a href|form action)='{own}[^']*'>", found) and found != "<form>"]
             asks = ASKS_ITS_SERVER if name in ("start", "no page") else set()
             check(f"{name}: nothing loads and nothing reaches out", set(strangers) <= asks, strangers)
-            check(f"{name}: no address of another place anywhere in it", not SCHEME.search(body), SCHEME.findall(body)[:5])
+            check(f"{name}: no address of another place anywhere in it", not SCHEME.search(own_face(body)),
+                  SCHEME.findall(own_face(body))[:5])
             policy = headers["Content-Security-Policy"]
             check(f"{name}: the policy is sent, the page's own and no frame",
                   "default-src 'none'" in policy and "frame-ancestors 'none'" in policy and "http" not in policy, policy)
@@ -1250,8 +1251,8 @@ def test_a_report_from_before_the_plain_keys(project):
     check("it is read as `report --plain` reads it", card.one("span", "st").text == "Over the limit"
           and "The launch takes 1.9 s. You allowed 0.5 s" in card.text, card.text)
     page = read(get(site, "report").body)
-    check("and its page has a level for every check", len(page.all("div", "tr")) == 6
-          and all(r.all("span", "st") for r in page.all("div", "tr")))
+    check("and its page has a level for every check", len(rows_of(page)) == 6
+          and all(level_of(page, did) for did in rows_of(page)))
     check("the file is not touched", json.loads((project.root / ".echolot/out/report.json").read_text()) == old)
 
 
@@ -1310,7 +1311,7 @@ def test_one_moment_reads_the_same_on_the_start_page_and_the_answer_page(project
     about = dict((d.one("dt").text, d.one("dd").text) for d in read(reply.body).one("dl", "props").all("div"))
     check("the answer page says the same moments", reply.status == 200 and about["Opened"] == "2026-10-15 17:38 CEST"
           and about["Closed"].startswith("2026-10-15 17:42 CEST"), about)
-    check("and no time in UTC", "UTC" not in read(reply.body).text)
+    check("and no time in UTC", "UTC" not in read(own_face(reply.body)).text)
     shown = said_by(["hunt", "--show", "5"])
     check("the clock hunt --show reads", "17:38" in shown and "17:42" in shown, shown)
 
