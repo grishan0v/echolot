@@ -316,18 +316,29 @@ def _merge_unjudged(runs: list[list[dict[str, Any]]], whole) -> list[dict[str, A
     """The surfaces the timeline does not hold, across the repeats (#1011):
     per surface, the median of what it presented and of what the timeline
     held of it, each repeat's in `values`, none in a repeat that did not list
-    it, and in how many it was listed. The thread and the call are the first
-    repeat's that listed it: a thread the app did not name is `Thread-18` in
-    one start and `Thread-19` in the next."""
+    it, and in how many it was listed. A surface is one by its name with the
+    runtime's numbers folded, as a row is (`names.runtime_name`): an identity
+    hash in a name is a new one in every process, and one window listed by
+    0.19.0 was five surfaces of a set of five, each in one repeat and 0 frames
+    by the median (#1107). Two of one repeat's that fold to one name are
+    added up. The name, the thread and the call are the first repeat's that
+    listed it: a thread the app did not name is `Thread-18` in one start and
+    `Thread-19` in the next."""
     by_surface: dict[str, list[dict[str, Any] | None]] = {}
     for at, listed in enumerate(runs):
         for s in listed:
-            by_surface.setdefault(s["surface"], [None] * len(runs))[at] = s
+            seen = by_surface.setdefault(names_mod.runtime_name(s["surface"]),
+                                         [None] * len(runs))
+            if seen[at]:
+                s = {**seen[at], "presents": seen[at]["presents"] + s["presents"],
+                     "judged": (seen[at].get("judged") or 0) + (s.get("judged") or 0)}
+            seen[at] = s
     out = []
-    for surface, seen in by_surface.items():
+    for seen in by_surface.values():
         first = next(s for s in seen if s)
         presents = [s["presents"] if s else 0 for s in seen]
-        out.append({"surface": surface, "thread": first.get("thread"), "call": first.get("call"),
+        out.append({"surface": first["surface"], "thread": first.get("thread"),
+                    "call": first.get("call"),
                     "presents": whole(presents), "values": presents,
                     "judged": whole([(s.get("judged") or 0) if s else 0 for s in seen]),
                     "runs": f"{sum(1 for s in seen if s)}/{len(runs)}"})

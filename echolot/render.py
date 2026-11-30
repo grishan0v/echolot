@@ -21,7 +21,8 @@ from . import sets as sets_mod
 from . import table
 from . import timeline as timeline_mod
 from . import when as when_mod
-from .merge import CORE_KINDS, THREADS, _FLOORED, _merge_debuggable, metric_of, short_runs
+from .merge import (CORE_KINDS, THREADS, _FLOORED, _merge_debuggable, metric_of, said_surfaces,
+                    short_runs)
 
 COLUMNS = ["location", "threads", "runs", "count", "self_ms", "total_ms", "max_ms",
            "covered_ms", "code", "detail"]
@@ -173,7 +174,7 @@ def _unjudged_lines(w: dict[str, Any]) -> list[str]:
     draws into from a thread of its own (#1011). Silent or not, its rows
     are about the app's windows only."""
     frames = w.get("frames")
-    surfaces = frames.get("unjudged") if isinstance(frames, dict) else None
+    surfaces = said_surfaces(frames)
     if not surfaces:
         return []
     each = []

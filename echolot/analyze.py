@@ -2377,9 +2377,16 @@ def _frames_info(tp, window: dict) -> dict | None:
 # SurfaceFlinger some older way has none, and is not listed.
 _QUEUED = "onFrameAvailable - "
 # The queues of the app's windows, which ViewRootImpl names after itself:
-# `VRI[MainActivity]@5c1f3e2`, `ViewRootImpl[MainActivity]` before Android 13.
-# Their frames carry the vsync id the frame timeline is kept by.
-_WINDOWS = ("VRI[", "ViewRootImpl[")
+# `VRI[MainActivity]@5c1f3e2`, `ViewRootImpl[MainActivity]` before Android 13,
+# and `ViewRootImpl@5c1f3e2[MainActivity]` on a Samsung phone of Android 13,
+# its identity hash before the title. Held against a queue's name with the
+# hash folded, as a row's name is (`names.runtime_name`). Their frames carry
+# the vsync id the frame timeline is kept by. The third form was missing: on
+# that phone every report listed the app's own window as a surface the
+# timeline does not hold, with none of its frames judged, since the timeline
+# names the window's layer after the activity (`TX - com.example.app/…`) and
+# not after its queue (#1107).
+_WINDOWS = ("VRI[", "ViewRootImpl[", "ViewRootImpl@#[")
 
 
 def _unjudged(tp, lo: int, hi: int) -> list[dict] | None:
@@ -2420,7 +2427,7 @@ def _unjudged(tp, lo: int, hi: int) -> list[dict] | None:
     surfaces: dict[str, dict] = {}
     for r in rows:
         surface = re.sub(r"#\d+$", "", str(r["queue"] or ""))
-        if not surface or surface.startswith(_WINDOWS):
+        if not surface or names_mod.runtime_name(surface).startswith(_WINDOWS):
             continue
         s = surfaces.setdefault(surface, {"surface": surface, "presents": 0, "by": 0})
         s["presents"] += r["n"]

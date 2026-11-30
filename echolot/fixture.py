@@ -328,6 +328,9 @@ SURFACE_PRESENTS_MS = [110 + i * 16 for i in range(60)] + [1150, 1166, 1182]
 # The app's window's own queue, presented to by its RenderThread: the frames
 # the timeline is about, and a surface that is never listed.
 WINDOW_QUEUE = "VRI[MainActivity]@5c1f3e2#1"
+# The same queue as a Samsung phone of Android 13 names it, the window's
+# identity hash before its title, with `build(window=…)` (#1107).
+WINDOW_QUEUE_HASH_FIRST = "ViewRootImpl@5c1f3e2[MainActivity]#0"
 WINDOW_PRESENTS_MS = [200 + i * 50 for i in range(5)]
 # With `surface="judged"`: an app that hands its surface's frames a vsync id,
 # so the timeline holds 40 of the 60, on time.
@@ -341,15 +344,15 @@ def _present(call: str, queue: str, at: float, children=()) -> tuple:
                                       [("queueBuffer", at + 0.6, 0.8, [queued])])])
 
 
-def _surface_slices() -> dict[int, list]:
-    """The renderer's presents and the RenderThread's, by thread."""
-    return {
-        TID_RENDERER: [_present("QueuePresentKHR", f"{SURFACE}#2", at)
-                       for at in SURFACE_PRESENTS_MS],
-        TID_RENDER: [(f"DrawFrames {i + 1}", at, 4,
-                      [_present("eglSwapBuffersWithDamageKHR", WINDOW_QUEUE, at + 1)])
-                     for i, at in enumerate(WINDOW_PRESENTS_MS)],
-    }
+def _surface_slices(surface: bool, window: str) -> dict[int, list]:
+    """The renderer's presents, with `surface`, and the RenderThread's to the
+    window's queue `window`, by thread."""
+    out = {TID_RENDERER: [_present("QueuePresentKHR", f"{SURFACE}#2", at)
+                          for at in SURFACE_PRESENTS_MS]} if surface else {}
+    out[TID_RENDER] = [(f"DrawFrames {i + 1}", at, 4,
+                        [_present("eglSwapBuffersWithDamageKHR", window, at + 1)])
+                       for i, at in enumerate(WINDOW_PRESENTS_MS)]
+    return out
 
 # --- slices ----------------------------------------------------------------
 # Shape: (name, start_ms, dur_ms, [children])
@@ -2838,7 +2841,7 @@ def build(frames: bool = True, environment: bool = True,
           activities: tuple[str, ...] = (), boot: bool = False,
           drawing: bool = False, realtime_ns: int | None = None,
           unfinished: bool = False, surface: str | None = None,
-          cut: bool = False, topology: bool = True,
+          window: str | None = None, cut: bool = False, topology: bool = True,
           worker: tuple[str, ...] | None = None, main: tuple[str, ...] = ()) -> bytes:
     """The fixture trace. `frames=False` leaves out the frame timeline.
 
@@ -2916,6 +2919,12 @@ def build(frames: bool = True, environment: bool = True,
     a map or a game has it, `"judged"` with 40 of them there. None by
     default.
 
+    `window` names the queue of the app's window its RenderThread presents
+    those frames of the window to, `WINDOW_QUEUE` by default:
+    `WINDOW_QUEUE_HASH_FIRST` as a Samsung phone names it (#1107). Given
+    alone, the RenderThread's frames of the window are there and no
+    `SurfaceView`.
+
     `cut=True` writes the app's process into the process list under a name
     cut from the front, `CUT_NAME`, and names the other app's process
     `BENCHMARK_PROCESS`, as one trace in fifteen of a startup
@@ -2952,6 +2961,8 @@ def build(frames: bool = True, environment: bool = True,
         snapshot.clocks.add(clock_id=1, timestamp=realtime_ns)  # REALTIME
     if surface:
         threads = {**threads, TID_RENDERER: "Thread-7", TID_RENDER: "RenderThread"}
+    elif window:
+        threads = {**threads, TID_RENDER: "RenderThread"}
     process_tree(builder, [(APP_PID, CUT_NAME if cut else APP_NAME, threads),
                            (OTHER_PID, BENCHMARK_PROCESS if cut else OTHER_NAME, other_threads),
                            (SF_PID, SF_NAME, sf_threads),
@@ -3018,9 +3029,10 @@ def build(frames: bool = True, environment: bool = True,
                 (ts, order, "print", tid, buf)
             )
 
-    # The presents of `surface`, on CPU 0: their threads have no time on a CPU
-    # of their own here, and a print needs a CPU to sit on.
-    for tid, tree_slices in (_surface_slices() if surface else {}).items():
+    # The presents of `surface` and `window`, on CPU 0: their threads have no
+    # time on a CPU of their own here, and a print needs a CPU to sit on.
+    planted = _surface_slices(bool(surface), window or WINDOW_QUEUE) if surface or window else {}
+    for tid, tree_slices in planted.items():
         for ts, order, kind, name in _flatten(tree_slices, [], seq):
             buf = f"B|{APP_PID}|{name}\n" if kind == "B" else f"E|{APP_PID}\n"
             by_cpu.setdefault(0, []).append((ts, order, "print", tid, buf))

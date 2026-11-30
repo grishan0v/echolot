@@ -73,6 +73,13 @@ def short_runs(runs: Any) -> tuple[int, int] | None:
     return (k, n) if k < n else None
 
 
+def said_surfaces(frames: Any) -> list[dict[str, Any]]:
+    """The surfaces of `window.frames.unjudged` that a view says (#1011):
+    each but one whose median is no frame, listed in fewer than half the
+    repeats. Said, it read "the app also presented 0 frames on …" (#1107)."""
+    listed = frames.get("unjudged") if isinstance(frames, dict) else None
+    return [s for s in listed or [] if s.get("presents")]
+
 
 def _one_run(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Rows of one repeat that a folded name made one: added up.

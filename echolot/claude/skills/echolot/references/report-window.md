@@ -158,7 +158,11 @@ draws into with Vulkan or GL — none of which `count`, `late` or `frame_jank`
 judged: `surface`, `thread`, `call` (what the thread presented with,
 `QueuePresentKHR` or `eglSwapBuffers…`), `presents`, and `judged`, how many of
 them the timeline holds; merged, the medians, each run's presents in `values`
-and `runs`, the repeats that listed it.
+and `runs`, the repeats that listed it. Merged, a surface is one by its name
+with the runtime's numbers folded, an identity hash among them, and is named
+after the first repeat that listed it; one whose median is no frame (listed
+in fewer than half the repeats) stays here unsaid: no view of the report
+names it.
 
 **`window.drawn`** — how many frames the app's threads drew in the window, by
 their `DrawFrame` and `Choreographer#doFrame` slices (`count`; merged, the

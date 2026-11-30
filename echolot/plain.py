@@ -56,7 +56,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import launch as launch_mod
-from .merge import metric_of
+from .merge import metric_of, said_surfaces
 from .tp import load_detectors
 from .words import counted as _count
 
@@ -862,7 +862,7 @@ def unjudged_said(report: dict[str, Any]) -> str | None:
     it, "hardly any frame came late" was said of a map that `frame_jank`
     never looked at. None when there are none."""
     frames = (report.get("window") or {}).get("frames")
-    surfaces = frames.get("unjudged") if isinstance(frames, dict) else None
+    surfaces = said_surfaces(frames)
     if not surfaces:
         return None
     one = len(surfaces) == 1

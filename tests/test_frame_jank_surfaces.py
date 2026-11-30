@@ -34,9 +34,9 @@ LISTED = {"surface": fixture.SURFACE, "thread": "Thread-7", "call": "QueuePresen
           "presents": 60, "judged": 0}
 
 
-def _report(tmp_path: Path, surface: str | None) -> dict:
+def _report(tmp_path: Path, surface: str | None, **variant) -> dict:
     trace = tmp_path / "s.perfetto-trace"
-    trace.write_bytes(fixture.build(surface=surface))
+    trace.write_bytes(fixture.build(surface=surface, **variant))
     return analyze_trace(trace, Config(selftest.FIXTURE_CONFIG))
 
 
@@ -49,6 +49,37 @@ def test_the_surface_is_listed_with_its_presents_thread_and_call(tmp_path: Path)
     check("the timeline's frames are counted as before", frames["count"] == 24, frames)
     check("the surface: the 60 presents of the window, not the 3 after it, nor the "
           "window's own queue", frames.get("unjudged") == [LISTED], frames)
+
+
+def test_a_window_named_with_its_hash_before_its_title_is_no_surface(tmp_path: Path) -> None:
+    """A Samsung phone of Android 13 names the app's window's queue
+    `ViewRootImpl@<hash>[MainActivity]`, and every report from it listed the
+    window as a surface the timeline does not hold, none of its frames
+    judged, while the timeline held them under the activity's layer (#1107)."""
+    alone = _report(tmp_path, None, window=fixture.WINDOW_QUEUE_HASH_FIRST)["window"]["frames"]
+    check("the window's own frames: nothing listed", "unjudged" not in alone, alone)
+    beside = _report(tmp_path, "unjudged", window=fixture.WINDOW_QUEUE_HASH_FIRST)
+    frames = beside["window"]["frames"]
+    check("a SurfaceView a thread of the app's own draws into still is, alone",
+          frames.get("unjudged") == [LISTED], frames)
+
+
+def test_every_name_a_window_s_queue_has_is_left_out() -> None:
+    """ViewRootImpl names the queue of each window of the app after itself:
+    `VRI[…]@<hash>`, `ViewRootImpl[…]` before Android 13 and, on a Samsung
+    phone of Android 13, `ViewRootImpl@<hash>[…]` (#1107), a popup's title a
+    hash of its own. None of them is a surface the timeline misses."""
+    windows = ("VRI[MainActivity]@5c1f3e2#1", "ViewRootImpl[MainActivity]#0",
+               "ViewRootImpl@502257d[MainActivity]#0",
+               "ViewRootImpl@95787e6[PopupWindow:fadebac]#3")
+    queued = [{"queue": q, "thread": "RenderThread", "tid": 3, "n": 30, "last": 7}
+              for q in windows]
+    queued.append({"queue": f"{fixture.SURFACE}#2", "thread": "Thread-7", "tid": 77, "n": 60,
+                   "last": 9})
+    tp = _Tp(onFrameAvailable=queued, actual_frame_timeline_slice=[{"n": 0}],
+             ancestor_slice=[{"name": "QueuePresentKHR"}, {"name": "queueBuffer"}])
+    got = analyze_mod._unjudged(tp, 0, 10)
+    check("the SurfaceView alone", got == [LISTED], got)
 
 
 def test_a_surface_whose_frames_the_timeline_holds_is_not_listed(tmp_path: Path) -> None:
@@ -95,6 +126,48 @@ def test_repeats_keep_each_runs_presents(tmp_path: Path) -> None:
     listed = report_mod.aggregate(runs)["window"]["frames"]["unjudged"]
     check("the median, each run's, none where it was not listed, the first run's thread",
           listed == [{**LISTED, "values": [60, 64, 0], "runs": "2/3"}], listed)
+
+
+def test_over_repeats_a_name_with_an_identity_hash_is_one_surface(tmp_path: Path) -> None:
+    """0.19.0 listed a Samsung phone's window once a repeat, by the identity
+    hash each process gave it: five surfaces of a set of five, each in one
+    repeat and 0 frames by the median (#1107). Merged, a surface's name is
+    folded as a row's is: one surface, named after the first repeat that
+    listed it, and two names of one repeat that fold to one are added up."""
+    one = _report(tmp_path, "unjudged")
+    runs = [copy.deepcopy(one) for _ in range(3)]
+    runs[0]["window"]["frames"]["unjudged"] = [
+        {**LISTED, "surface": "ViewRootImpl@502257d[MainActivity]"}]
+    runs[1]["window"]["frames"]["unjudged"] = [
+        {**LISTED, "surface": "ViewRootImpl@95787e6[MainActivity]"},
+        {**LISTED, "surface": "ViewRootImpl@3197540[MainActivity]"}]
+    del runs[2]["window"]["frames"]["unjudged"]
+    listed = report_mod.aggregate(runs)["window"]["frames"]["unjudged"]
+    check("one surface: 60, then the 60 and 60 of two hashes, then none",
+          listed == [{**LISTED, "surface": "ViewRootImpl@502257d[MainActivity]",
+                      "values": [60, 120, 0], "runs": "2/3"}], listed)
+
+
+def test_a_surface_the_typical_repeat_drew_nothing_on_is_not_said(tmp_path: Path) -> None:
+    """Listed in one repeat of three, a surface is no frame by the median,
+    and the report said "the app also presented 0 frames on …" (#1107). It
+    stays in the report, and no view says it."""
+    one = _report(tmp_path, "unjudged")
+    runs = [copy.deepcopy(one) for _ in range(3)]
+    for run in runs[1:]:
+        del run["window"]["frames"]["unjudged"]
+    got = report_mod.aggregate(runs)
+    listed = got["window"]["frames"]["unjudged"]
+    check("kept, with each run's",
+          listed == [{**LISTED, "presents": 0, "values": [60, 0, 0], "runs": "1/3"}], listed)
+    for name, text in (("report.md", report_mod.to_markdown(got)),
+                       ("overview", render_mod.overview(got)),
+                       ("--window", render_mod.window_view(got)),
+                       ("--detector frame_jank", render_mod.detector_view(got, "frame_jank"))):
+        check(f"not said in {name}", "the frame timeline holds of the app" not in text,
+              text[:1500])
+    det = _jank(plain.annotate(got))
+    check("nor in the plain reading", "also" not in det["plain"], det["plain"])
 
 
 class _Tp:
