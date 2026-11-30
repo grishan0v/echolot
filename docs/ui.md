@@ -93,9 +93,14 @@ own, with `echolot scan`'s words under it, and the step stays the one under
 
 A macrobenchmark that measures the launch (`StartupTimingMetric`) is set up
 like an app with none: the same window, run by the benchmark. Where `scan`
-drafts several scenarios, one for each test of a class that starts the app
-in different ways or one for each class, the file holds them all and the
-time limit goes under the first, the one a check takes. A macrobenchmark that
+drafts several scenarios, one for each test of a class that starts or compiles
+the app in different ways or one for each class, the file holds them all and the
+time limit goes under the first, the one a check takes. A class's tests go in
+the order of how close each comes to what users run: a cold start before a
+warm and a hot one, and of those, the test that compiles the app with its
+baseline profile, as an install from the Play Store has it, before one that
+leaves the profile out, one that compiles all of the app, and one that
+compiles none of it. A macrobenchmark that
 measures a section of its own, or names no metric `scan` reads, needs where
 its window begins and ends picked from a trial recording, so the page sets up
 how the app opens instead, as for an app with no benchmark: echolot opens the
@@ -334,6 +339,18 @@ and when the recordings it was to read are no longer in the folder.
 **Several scenarios** in the config are cards to choose from, each with what it
 measures and where it stands: not checked yet, recordings that wait, or when
 it was last checked. The scenario goes to the commands as `--scenario`.
+
+Where the cards are tests of one benchmark that start or compile the app in
+different ways, the first line of each says how, in words, with the test's
+name under it: "The launch, as users get it from the Play Store", "The launch
+without the baseline profile", "The launch with nothing compiled ahead of
+time", or "The warm launch" beside "The cold launch". The sentence under the
+name says what the benchmark does to the app before it measures, and what that
+makes of the numbers. The page reads this from each scenario's
+`window._evidence`, where `scan` wrote the test's `StartupMode` and
+`CompilationMode`. The card closest to what users run is marked **Start
+here** and is the one chosen when the page opens, unless an open
+investigation is about another.
 
 **The number of launches** for one press is under **All settings**, from 1
 to 20. It starts at `runner.iterations` in the config, the number `echolot

@@ -164,14 +164,22 @@ def _run(run: dict[str, Any], link: Link) -> str:
     return f'<div class="stack gap-3" id="run" data-state="{e(run["status"])}">{"".join(parts)}</div>'
 
 
+def _card(c: dict[str, Any], frozen: bool) -> str:
+    """One scenario's card: its name, or what it measures in words with the
+    name under that; the mark of the one to start with; and the sentence
+    that says what it measures and where it stands."""
+    start = ' <span class="opt-start">Start here</span>' if c.get("start") else ""
+    named = f'<span class="opt-n"><code>{e(c["name"])}</code></span>' if c.get("title") else ""
+    return (f'<label class="opt"><input type="radio" name="what" form="check-form" value="{e(c["do"] + ":" + c["name"])}"'
+            f'{" checked" if c["chosen"] else ""}{" disabled" if frozen else ""}><span class="rd"></span>'
+            f'<span class="opt-t">{e(c.get("title") or c["name"])}{start}</span>{named}'
+            f'<span class="opt-d">{kit.prose(c["text"])}</span></label>')
+
+
 def _choices(offer: dict[str, Any], frozen: bool) -> str:
     """One card per scenario of the config, when it names several. A radio:
     the one the page is about is chosen."""
-    cards = "".join(
-        f'<label class="opt"><input type="radio" name="what" form="check-form" value="{e(c["do"] + ":" + c["name"])}"'
-        f'{" checked" if c["chosen"] else ""}{" disabled" if frozen else ""}><span class="rd"></span>'
-        f'<span class="opt-t">{e(c["name"])}</span><span class="opt-d">{kit.prose(c["text"])}</span></label>'
-        for c in offer["choices"])
+    cards = "".join(_card(c, frozen) for c in offer["choices"])
     return ('<div class="stack gap-3"><h2 class="h2" id="q-what">What do you want to check?</h2>'
             f'<div class="opts" role="radiogroup" aria-labelledby="q-what">{cards}</div></div>')
 

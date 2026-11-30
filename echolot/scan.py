@@ -23,7 +23,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from . import mark
+from . import benchmodes, mark
 from .config import DEFAULT_PREFIX
 from .sets import CLASS_ARG
 from .domains import SKIP_DIRS, constants, gradle_module, source_files, submodules
@@ -31,6 +31,7 @@ from .domains import SKIP_DIRS, constants, gradle_module, source_files, submodul
 # --- reading a build script as text -------------------------------------------
 
 _STRING = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'')
+_SPACE = re.compile(r"\s*")
 
 
 def _strip(text: str) -> str:
@@ -2580,14 +2581,10 @@ _TEST_FUN = re.compile(
     r"@Test\b(?:\s*\([^)]*\))?(?:\s*@[\w.]+(?:\s*\([^)]*\))?)*\s*"
     r"(?:(?:public|override|open|suspend|final)\s+)*(?:fun|void)\s+(\w+)\s*\(")
 # How a test starts the app and how its code is compiled first, as
-# Macrobenchmark's `measureRepeated` takes them.
-_START_MODE = re.compile(r"\bStartupMode\s*\.\s*(COLD|WARM|HOT)\b")
+# Macrobenchmark's `measureRepeated` takes them: a start also as the named
+# argument with the value imported on its own, `startupMode = COLD`.
+_START_MODE = re.compile(r"\b(?:StartupMode\s*\.\s*|startupMode\s*=\s*)(COLD|WARM|HOT)\b")
 _COMPILATION_MODE = re.compile(r"\bCompilationMode\s*\.\s*(\w+)")
-# The order the draft takes a class's tests in: a cold start first, the one
-# the launch window was decided on; of those, the compilation a user's
-# install has, a profile's (`Partial`, Macrobenchmark's default), first.
-_MODE_ORDER = {"COLD": 0, "WARM": 1, "HOT": 2}
-_COMPILATION_ORDER = {"Partial": 0, "DEFAULT": 0, "Full": 1, "None": 2, "Ignore": 3}
 _CLASS = re.compile(r"\bclass\s+(\w+)")
 _PACKAGE = re.compile(r"^\s*package\s+([\w.]+)", re.MULTILINE)
 _METRIC = re.compile(r"TraceSectionMetric\s*\(\s*(?:\"([^\"]+)\"|([\w.]+))")
@@ -2661,13 +2658,15 @@ _KIND_SAID = {FRAMES: _FRAME_METRIC, SECTION: _SECTION_METRIC, LAUNCH: _STARTUP_
 def _member_body(code: str, k: int) -> str:
     """The body of the function whose parameters close at `k`: its braces,
     or, for Kotlin's `fun cold() = rule.measureRepeated(…) { … }`, the
-    expression up to the line the next member begins on."""
+    expression up to the line the next member begins on. The expression may
+    begin on the line after the `=`."""
     head = re.match(r"\s*(?::\s*[^{=\n]+)?\s*([{=])", code[k:])
     if not head:
         return ""
     i = k + head.end()
     if head.group(1) == "{":
         return _balanced(code, i) or ""
+    i = _SPACE.match(code, i).end()
     depth, j = 0, i
     while j < len(code):
         ch = code[j]
@@ -2744,8 +2743,12 @@ def mixed_starts(cls: dict) -> bool:
 
 
 def _test_order(t: dict) -> tuple:
-    compiled = (t.get("compilation") or "Partial").split("(", 1)[0]
-    return (_MODE_ORDER.get(t.get("start") or "", 3), _COMPILATION_ORDER.get(compiled, 2))
+    """The order the draft takes a class's tests in, closest to what users
+    run first (`benchmodes.order`): a cold start first, the one the launch
+    window was decided on; of those, the app compiled with its baseline
+    profile, as an install from the Play Store has it, before the profile
+    left out."""
+    return benchmodes.order(t.get("start"), t.get("compilation"))
 
 
 def _as_glob(section: str) -> str:
@@ -4366,8 +4369,8 @@ def _kind_words(cls: dict, own: str | None = None) -> str:
 def _starts_word(cls: dict) -> str:
     """The starts a startup class measures, in words: `a cold start`, or
     each kind its tests make, `cold, warm and hot starts`."""
-    starts = sorted({t["start"] for t in cls.get("modes") or [] if t.get("start") in _MODE_ORDER},
-                    key=_MODE_ORDER.get)
+    starts = sorted({t["start"] for t in cls.get("modes") or [] if t.get("start") in benchmodes.START_ORDER},
+                    key=benchmodes.START_ORDER.get)
     if not starts:
         return "a cold start"
     if len(starts) == 1:

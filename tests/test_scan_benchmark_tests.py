@@ -14,7 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from echolot import project_setup, scan, selftest  # noqa: E402
+from echolot import benchmodes, project_setup, scan, selftest  # noqa: E402
 from echolot.config import Config  # noqa: E402
 from tests.support import check  # noqa: E402
 
@@ -108,6 +108,17 @@ def test_a_mode_set_in_a_function_the_test_calls() -> None:
         ("COLD", "None()"), ("COLD", "Partial(BaselineProfileMode.Require)")], modes)
 
 
+def test_a_start_imported_on_its_own_and_a_body_on_the_next_line() -> None:
+    modes = scan.test_modes(scan._strip(
+        "@Test\nfun profile() =\n    startup(CompilationMode.Partial(baselineProfileMode = Require))\n\n"
+        "@Test\nfun none() = startup(CompilationMode.None())\n\n"
+        "private fun startup(mode: CompilationMode) = rule.measureRepeated(\n"
+        "  compilationMode = mode,\n  startupMode = COLD,\n) { startActivityAndWait() }\n"))
+    check("the expression after the line of its `=`, and `startupMode = COLD`",
+          [(t["name"], t["start"], t["compilation"]) for t in modes] == [
+              ("profile", "COLD", "Partial(baselineProfileMode = Require)"), ("none", "COLD", "None()")], modes)
+
+
 def test_a_test_that_says_neither_is_no_other_way() -> None:
     cls = {"modes": [{"name": "start", "start": "COLD", "compilation": None},
                      {"name": "scroll", "start": None, "compilation": None}]}
@@ -125,6 +136,52 @@ def test_a_scenario_for_each_test_a_cold_start_first(tmp_path: Path) -> None:
     check("the first is the launch", cfg.scenario_name == "startupCold" and cfg.scenario_window == "launch",
           cfg.raw)
     check("its filter that test", cfg.runner["gradle_args"] == [FILTER + "#startupCold"], cfg.runner)
+
+
+SAMPLE_LIKE = """package com.example.benchmark
+
+class StartupBenchmark {
+  @get:Rule val benchmarkRule = MacrobenchmarkRule()
+
+  @Test
+  fun startupWithoutPreCompilation() = startup(CompilationMode.None())
+
+  @Test
+  fun startupWithPartialCompilationAndDisabledBaselineProfile() = startup(
+    CompilationMode.Partial(baselineProfileMode = Disable, warmupIterations = 1),
+  )
+
+  @Test
+  fun startupPrecompiledWithBaselineProfile() =
+    startup(CompilationMode.Partial(baselineProfileMode = Require))
+
+  @Test
+  fun startupFullyPrecompiled() = startup(CompilationMode.Full())
+
+  private fun startup(compilationMode: CompilationMode) = benchmarkRule.measureRepeated(
+    packageName = "com.example.app.beta",
+    metrics = listOf(StartupTimingMetric()),
+    compilationMode = compilationMode,
+    iterations = 20,
+    startupMode = COLD,
+  ) { startActivityAndWait() }
+}
+"""
+
+
+def test_the_baseline_profile_one_first_wherever_the_file_has_it(tmp_path: Path) -> None:
+    cfg = _load(_repo(tmp_path, SAMPLE_LIKE))
+    check("closest to what users run first: the profile's, then without it, all of it, none of it", cfg.scenarios == [
+        "startupPrecompiledWithBaselineProfile", "startupWithPartialCompilationAndDisabledBaselineProfile",
+        "startupFullyPrecompiled", "startupWithoutPreCompilation"], cfg.scenarios)
+    check("the first is the one a check takes", cfg.runner["gradle_args"] == [
+        FILTER + "#startupPrecompiledWithBaselineProfile"], cfg.runner)
+    read = {name: benchmodes.of_config(cfg.select(name)) for name in cfg.scenarios}
+    check("the page reads back from the evidence what the test does", read == {
+        "startupPrecompiledWithBaselineProfile": benchmodes.Mode("COLD", benchmodes.PROFILE),
+        "startupWithPartialCompilationAndDisabledBaselineProfile": benchmodes.Mode("COLD", benchmodes.WARMED, 1),
+        "startupFullyPrecompiled": benchmodes.Mode("COLD", benchmodes.FULL),
+        "startupWithoutPreCompilation": benchmodes.Mode("COLD", benchmodes.NONE)}, read)
 
 
 def test_each_name_and_its_filter_say_the_same(tmp_path: Path) -> None:
