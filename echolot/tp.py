@@ -64,8 +64,9 @@ import shutil
 import subprocess
 import sqlite3
 import sys
+import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -366,7 +367,14 @@ class Detector:
 
     @classmethod
     def from_file(cls, path: Path) -> "Detector":
-        text = path.read_text(encoding="utf-8")
+        return cls.from_text(path, path.read_text(encoding="utf-8"))
+
+    @classmethod
+    def from_text(cls, path: Path, text: str) -> "Detector":
+        """The detector `text` says, read from `path`: the file named when
+        it is refused, and whose name is its id and title where the header
+        gives none. `load_detectors` reads a file once, for this and for
+        what it keeps the parse by."""
         try:
             header = parse_header(text)
             meta, params, calibrations = header.meta, header.params, header.calibrations
@@ -1058,7 +1066,25 @@ def _coerce(raw: str) -> Any:
 
 
 def load_detectors(directory: Path) -> list[Detector]:
-    found = [Detector.from_file(p) for p in sorted(directory.glob("*.sql"))]
+    """The detectors of `directory`, one for each `*.sql`, in name order.
+
+    A file is parsed once a process while what it says stays the same
+    (#1118). Every call used to parse all of them: 738 calls in one
+    `doctor` when #1094 measured it, at 31.6 ms each, a quarter of its
+    90 s. `analyze` asks at every trace of a set, from every worker reading
+    one side by side (#488). Each call still lists the directory and reads
+    every file, and a parse is kept by the file's path and its text: an
+    edited detector is parsed again, an added one is read and a removed one
+    is gone, and the call costs about a millisecond. The text, rather than
+    the file's time and size, for the reason `mapping.packet_for` gives: a
+    file rewritten within the clock's tick keeps both, and a test or a hunt
+    that edits a detector and loads it again in the same process would get
+    the one before.
+
+    Each call hands out detectors of its own: a caller that changes one, or
+    a dict or a list in one, changes nothing the next call gets.
+    """
+    found = [_detector_at(p) for p in sorted(directory.glob("*.sql"))]
     # A name made of another detector's: `anr` may write `_det_anr_risk` by
     # its own rule, and would write over `anr_risk`'s pieces.
     owner: dict[str, str] = {}
@@ -1070,6 +1096,37 @@ def load_detectors(directory: Path) -> list[Detector]:
                     f"`{owner[table]}` too. Two detectors cannot share a table")
             owner[table] = d.id
     return found
+
+
+# Each detector file's last parse, by its path: the text it was parsed from,
+# and the detector, which only copies of leave this module.
+_parses: dict[Path, tuple[str, Detector]] = {}
+_parses_lock = threading.Lock()
+
+
+def _detector_at(path: Path) -> Detector:
+    """A copy of the detector the file says, parsed again only when its text
+    is not the one parsed last.
+
+    One lock for every file: the workers that read a set side by side ask
+    for the same files at once, and the first parses each while the others
+    wait for it, rather than every worker parsing all of them.
+    """
+    text = path.read_text(encoding="utf-8")
+    with _parses_lock:
+        kept = _parses.get(path)
+        if kept is None or kept[0] != text:
+            kept = _parses[path] = (text, Detector.from_text(path, text))
+    return _own_copy(kept[1])
+
+
+def _own_copy(d: Detector) -> Detector:
+    """`d` with a copy of its own of each dict, list and set in it. What they
+    hold (numbers, strings, frozen `Calibration`s), its tuples and its path
+    do not change."""
+    values = {f.name: getattr(d, f.name) for f in fields(d)}
+    return replace(d, **{name: type(value)(value) for name, value in values.items()
+                         if isinstance(value, (dict, list, set))})
 
 
 def render_sql(text: str, params: dict[str, Any]) -> str:
