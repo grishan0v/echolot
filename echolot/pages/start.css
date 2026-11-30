@@ -85,7 +85,13 @@
   border-radius: 50%; background: var(--tile); box-shadow: inset 0 0 0 1.5px var(--control); }
 .opt .rd::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--on-accent); opacity: 0; }
 .opt-t { font-weight: 600; overflow-wrap: anywhere; }
+.opt-n { grid-column: 2; font-size: var(--t-sm); line-height: 1.45; overflow-wrap: anywhere; }
 .opt-d { grid-column: 2; color: var(--ink-2); font-size: var(--t-sm); line-height: 1.45; overflow-wrap: anywhere; }
+/* the mark of the card to start with: an outline, so that it reads on a
+   chosen card's tint as on a well */
+.opt-start { display: inline-block; margin-left: 4px; padding: 1px 9px; border-radius: 999px; vertical-align: 1px;
+  box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--accent-ink); font-size: 12px; line-height: 1.5;
+  font-weight: 600; white-space: nowrap; }
 .opt:hover { background: var(--hover); }
 .opt:has(input:checked) { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
 .opt:has(input:checked) .rd { background: var(--accent); box-shadow: none; }

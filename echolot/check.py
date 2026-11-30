@@ -44,7 +44,7 @@ from typing import Any, Callable, NamedTuple
 
 from . import compare as compare_mod
 from . import files as files_mod
-from . import job, ready, recorder, runner, state, stats, when
+from . import benchmodes, job, ready, recorder, runner, state, stats, when
 from .config import LAUNCH, NO_ANCHOR, PACKAGE, Config, ConfigError
 from .runner import DURATION_MS, GRADLE_LOG, ITERATIONS, MODE
 from .stabilize import COOLDOWN
@@ -352,6 +352,7 @@ def offer(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
     each = ([(sc["name"], sc["files"], sc["report"], bool(sc["focus"])) for sc in st["scenarios"]] if st.get("scenarios")
             else [(known["scenario"], (st.get("traces") or {}).get("files"), st.get("report"), True)])
     no_phone = _stops_recording(lines)
+    tests: dict[str, benchmodes.Mode] = {}
     asked: dict[str, bool | None] = {}
     # A check of this page's own that runs is not asked into either, though
     # nothing above stops a press for it: its button is not drawn meanwhile.
@@ -366,6 +367,9 @@ def offer(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
             # The config loaded a moment ago, every scenario with it: it was
             # changed since, and the next reading says how it stands.
             continue
+        test = benchmodes.of_config(cfg)
+        if test is not None:
+            tests[name] = test
         if mode == "gradle" and package and package not in asked:
             asked[package] = _on_phone(lines, package) if quiet else None
         unread = _unread(project, files, report)
@@ -386,6 +390,10 @@ def offer(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
             "runs": [step["shown"] for step in runs],
             "section": section, "iterations": iterations, "launches": n,
             "label": LABEL[READ] if do == READ else LABEL["again" if before else "first"],
+            # Its card: the first line, what it measures in words where the
+            # scenario's name alone does not tell its siblings apart (`title`,
+            # the name then below it), and the sentence under that.
+            "title": None, "start": False, "stands": _stands(unread, report),
             "text": f"{_measures(cfg)} {_stands(unread, report)}",
             "hints": hints,
             "hint": hints.get(str(n)) or hint(do, mode, None, section, unread=unread, before=before,
@@ -400,10 +408,37 @@ def offer(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
             # reads them again reads (`again`, after the time limit changed).
             "there": len(files or ()),
         })
+    if several:
+        _tell_apart(out["choices"], tests, st)
     picked = chosen(out)
     if picked is not None:
         out["launches"] = picked["launches"]
     return out
+
+
+def _tell_apart(choices: list[dict[str, Any]], tests: dict[str, benchmodes.Mode], st: dict[str, Any]) -> None:
+    """The cards of a benchmark's tests that start the app or compile it in
+    different ways, put in words a person new to this can choose by: each
+    says how its test prepares the app, and the one closest to what users run
+    is marked as the place to start. That one is chosen when the page opens,
+    unless an open investigation is about another: the page is about the
+    investigation's then. Cards whose tests do not read apart stay as their
+    names and sentences have them."""
+    first = benchmodes.start_here(tests)
+    if first is None:
+        return
+    starts, kinds = benchmodes.apart(tests)
+    for c in choices:
+        test = tests.get(c["name"])
+        if test is not None:
+            c["title"] = benchmodes.title(test, starts, kinds)
+            c["text"] = " ".join(p for p in (benchmodes.said(test, starts, kinds), c["stands"]) if p)
+        c["start"] = c["name"] == first
+    hunt = st.get("hunt") or {}
+    theirs = hunt.get("scenario") if hunt.get("status", "open") == "open" else None
+    if not any(c["name"] == theirs for c in choices):
+        for c in choices:
+            c["chosen"] = c["start"]
 
 
 def chosen(found: dict[str, Any], name: str | None = None) -> dict[str, Any] | None:

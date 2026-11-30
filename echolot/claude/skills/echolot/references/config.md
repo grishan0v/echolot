@@ -314,7 +314,9 @@ several classes `scan` drafts `scenarios:` itself, a scenario for each named
 after its class, the class filter in that scenario's `runner.gradle_args`,
 the cold start first; a class whose tests start the app in different ways
 (`StartupMode`, `CompilationMode`) is a scenario for each test instead,
-named after it, its filter `<Class>#<test>`; a frame-timing class's window is `whole`, since the
+named after it, its filter `<Class>#<test>`, closest to what users run first:
+a cold start, and of those the test that compiles the app with its baseline
+profile; a frame-timing class's window is `whole`, since the
 sections its test writes (`trace(…)`, `traced(…)`) are slices of the
 benchmark's own process, not the app's. A question about a journey no
 scenario measures gets one of these before it is hunted, never the one
