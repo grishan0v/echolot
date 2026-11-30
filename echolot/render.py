@@ -220,6 +220,28 @@ def unfinished_said(left: list[dict[str, Any]], read: int) -> str:
             f"outlasts the launch.")
 
 
+def crashed_said(left: list[dict[str, Any]], read: int) -> str:
+    """The sentence for the traces `analyze` left out because the app crashed
+    in them while it started (#1123): its process ended before its first
+    frame, and the platform recorded no launch of it. It used to be said as
+    no launch, naming the next package's launch, the system's dialog that
+    said the app had stopped."""
+    k = len(left)
+    named = ", ".join(f"`{Path(e['trace']).name}`" for e in left)
+    lived = [e.get("lived_ms") for e in left]
+    when = ""
+    if all(isinstance(v, (int, float)) for v in lived):
+        each = [f"{v:,.0f}" for v in lived]
+        when = (f", {each[0]} ms after it started" if k == 1 else
+                f", {', '.join(each[:-1])} and {each[-1]} ms after it started")
+    it, they = ("it", "it holds") if k == 1 else ("each one", "they hold")
+    trace = "The trace does not" if k == 1 else "The traces do not"
+    return (f"Left out: {named}. The app crashed while it started in {it}: its process "
+            f"ended before its first frame{when}, so {they} no launch to read. {trace} hold "
+            f"why; `adb logcat -b crash` on the phone does. The numbers are over the "
+            f"other {read}.")
+
+
 def no_window_said(left: list[dict[str, Any]], read: int) -> str:
     """The sentence for the traces `analyze` left out because they gave no
     window at all (#466): no process the mask matches, or no launch of it
@@ -243,7 +265,8 @@ def no_window_said(left: list[dict[str, Any]], read: int) -> str:
 def left_out_lines(report: dict[str, Any]) -> list[str]:
     """What a merged report says of the recordings it is not over, each kind
     in its own words: one recording named twice, starts that were not cold,
-    launches that ended elsewhere or had not ended, traces with no window.
+    launches that ended elsewhere or had not ended, an app that crashed while
+    it started, traces with no window.
     The report's header and the overview say them under the runs, and the
     page beside the window's length: each is a set smaller than recorded."""
     traces = report.get("traces")
@@ -258,6 +281,8 @@ def left_out_lines(report: dict[str, Any]) -> list[str]:
         out.append(f"> ⚠️ {elsewhere_said(report['ended_elsewhere'], read)}")
     if report.get("unfinished"):
         out.append(f"> ⚠️ {unfinished_said(report['unfinished'], read)}")
+    if report.get("crashed"):
+        out.append(f"> ⚠️ {crashed_said(report['crashed'], read)}")
     if report.get("no_window"):
         out.append(f"> ⚠️ {no_window_said(report['no_window'], read)}")
     return out

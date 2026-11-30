@@ -992,7 +992,8 @@ not one of them: `bindApplication` to `activityStart` in a cold start draws
 nothing because nothing was drawn yet, and its round goes on. Under
 `scenario.window: launch` the round stops too when the trace holds no launch
 of the app, with the reason `analyze` would give, such as a
-[permission dialog over the launch](#a-permission-dialog-over-the-launch).
+[permission dialog over the launch](#a-permission-dialog-over-the-launch) or
+an app that crashed while it started.
 The trace waits for this reading beside the set, and
 the set from before moves only once it is let in: a round that stops here
 leaves `.echolot/traces` as it found it. With `-n 1` the trace is kept and

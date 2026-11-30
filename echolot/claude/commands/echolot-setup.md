@@ -288,7 +288,10 @@ Look not at the findings but at `window`:
   says the launch was. `analyze` stopping at `no launch of <process>` means
   the app was not started inside the recording: use `runner.mode: launch`.
   When it says a permission dialog took the launch, run the `pm grant` it
-  names (or tap Allow on the phone) and record again. A set goes on without
+  names (or tap Allow on the phone) and record again. When it says the app
+  crashed while it started, the build crashes: `adb logcat -b crash` shows
+  the exception, and a release build that throws where the debug build does
+  not is worth checking for a class R8 removed. A set goes on without
   such a trace while the rest are more than half of it, and names it under
   the Traces line (`Left out: … no window to read`): read that sentence, it
   is the same one. When it says `project.process` took another process than

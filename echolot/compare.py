@@ -822,7 +822,8 @@ def _check(before: dict, after: dict,
 # The recordings a report left out of its set, by the key it lists them
 # under, and the few words for why.
 LEFT_OUT = (("not_cold", "not a cold start"), ("ended_elsewhere", "ended on another activity"),
-            ("unfinished", "its launch had not ended"), ("no_window", "no window to read"))
+            ("unfinished", "its launch had not ended"),
+            ("crashed", "the app crashed while it started"), ("no_window", "no window to read"))
 
 
 def _left_out(report: dict) -> list[tuple[str, str]]:

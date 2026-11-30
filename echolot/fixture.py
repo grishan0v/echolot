@@ -2671,6 +2671,13 @@ def content_after(*, settled: bool = False, touched: bool = False, cut: bool = F
 # native helper by fork and exec at 300, as Crashpad does. The fork lives 60
 # ms under the app's own name, forks again and goes; its child runs the
 # helper, named by the helper's path under the app's install directory.
+#
+# `crashed()` (#1123): the app crashes while it starts. The intent at 40,
+# zygote starts the app's process at 100, and its main thread opens
+# `bindApplication` at 110 and never closes it: at 540 it reports the
+# exception to the system, and the process ends at 600. The platform cancels
+# the launch at 580, and the system's dialog that says the app stopped is
+# the trace's one launch, CRASH_DIALOG's, 620 to 800.
 ZYGOTE_PID = 300
 APP_UID = 10123
 RESTART_NEW_PID = 4300
@@ -2685,6 +2692,11 @@ CHILD_FORK_PID = 4400
 CHILD_HELPER_PID = 4401
 CHILD_FORK_MS = (300, 360)
 CHILD_HELPER = f"{INSTALL[0]}lib/arm64/libcrashpad_handler.so"
+CRASH_LAUNCH_MS = (40, 580)
+CRASH_BORN_MS = 100
+CRASH_DIED_MS = 600
+CRASH_DIALOG = "com.example.errors"
+CRASH_DIALOG_MS = (620, 800)
 _NEWTASK = 0x01200011   # SIGCHLD, CLONE_CHILD_SETTID, CLONE_CHILD_CLEARTID: a process
 
 
@@ -2772,6 +2784,47 @@ def native_child() -> bytes:
             (ms(born + 2), next(seq), "newtask", CHILD_FORK_PID, CHILD_HELPER_PID, APP_NAME[-15:]),
             (ms(gone), next(seq), "free", CHILD_FORK_PID, APP_NAME[-15:])],
     }
+    ftrace(builder, by_cpu)
+    return builder.serialize()
+
+
+def crashed(died: bool = True, launched: bool = True) -> bytes:
+    """The scene above. `died=False` keeps the app's process alive to the
+    end of the recording, and `launched=False` leaves out the app's launch:
+    a process the system started for something else. Neither is a crash
+    while the app started."""
+    builder = TraceProtoBuilder()
+    config(builder, frames=False)
+    _listed(builder, 0, [(ZYGOTE_PID, 1, ["zygote64"], {ZYGOTE_PID: "main"}),
+                         (SS_PID, 1, [SS_NAME], SS_THREADS)])
+    _listed(builder, CRASH_BORN_MS + 1,
+            [(APP_PID, ZYGOTE_PID, [APP_NAME], {APP_PID: APP_NAME[-15:]})])
+    seq = iter(range(10**6))
+    main = [(110, "B|{pid}|bindApplication\n"), (112, "B|{pid}|makeApplication\n"),
+            (118, "E|{pid}\n"), (540, "B|{pid}|binder transaction\n")]
+    by_cpu: dict[int, list] = {
+        0: [(ms(t), next(seq), "print", APP_PID, buf.format(pid=APP_PID)) for t, buf in main],
+        1: [(ms(CRASH_BORN_MS), next(seq), "newtask", ZYGOTE_PID, APP_PID, "main")],
+    }
+    if died:
+        by_cpu[1].append((ms(CRASH_DIED_MS), next(seq), "free", APP_PID, APP_NAME[-15:]))
+    began, canceled = CRASH_LAUNCH_MS
+    marks = []
+    if launched:
+        app = f"launchingActivity#{LAUNCH_ID}"
+        marks += [(began, f"S|{SS_PID}|{app}|{LAUNCH_ID}"),
+                  (began + 20, f"S|{SS_PID}|launching: {APP_NAME}|0"),
+                  (canceled, f"F|{SS_PID}|launching: {APP_NAME}|0"),
+                  (canceled, f"F|{SS_PID}|{app}|{LAUNCH_ID}"),
+                  (canceled, f"B|{SS_PID}|{app}:canceled:{APP_NAME}"), (canceled, f"E|{SS_PID}")]
+    dialog, drawn = CRASH_DIALOG_MS
+    other = f"launchingActivity#{LAUNCH_ID + 1}"
+    marks += [(dialog, f"S|{SS_PID}|{other}|{LAUNCH_ID + 1}"),
+              (drawn, f"F|{SS_PID}|{other}|{LAUNCH_ID + 1}"),
+              (drawn, f"B|{SS_PID}|{other}:completed:{CRASH_DIALOG}"), (drawn, f"E|{SS_PID}"),
+              # The recording runs on past the dialog's first frame.
+              (1000, f"B|{SS_PID}|idle"), (1001, f"E|{SS_PID}")]
+    by_cpu[2] = [(ms(at), next(seq), "print", SS_PID, buf + "\n") for at, buf in marks]
     ftrace(builder, by_cpu)
     return builder.serialize()
 

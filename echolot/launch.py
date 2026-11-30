@@ -150,13 +150,9 @@ def _no_launch(process: str, trace: str | None, launches: list[dict],
     package = process.split(":", 1)[0]
     where = f" {Path(trace).name}" if trace else ""
     head = f"no launch of {process} in trace{where}"
-    record = recording.kept(trace, "launch") if trace else None
-    record = record if isinstance(record, dict) else {}
-    others = list(dict.fromkeys(str(s["package"]) for s in launches
-                                if s.get("package") and s["package"] != package))
-    dialog = next((p for p in others if permission_dialog(p)), None)
-    if dialog is None and permission_dialog(record.get("activity")):
-        dialog = str(record["activity"]).split("/", 1)[0]
+    record = _kept(trace)
+    others = _others(package, launches)
+    dialog = _dialog(package, launches, record)
     if dialog:
         ungranted = record.get("ungranted")
         return (f"{head}: its launch is {dialog}'s. A permission dialog came up over "
@@ -177,6 +173,135 @@ def _no_launch(process: str, trace: str | None, launches: list[dict],
     return (f"{head}{held}, so `window: launch` has nothing to take the window "
             f"from. {how}. For a scenario that is not a launch, name `start` and "
             f"`end` instead.")
+
+
+def _kept(trace: str | None) -> dict[str, Any]:
+    """What `collect` kept beside the trace of the launch it started, {} for
+    a trace it did not record."""
+    from . import recording
+
+    record = recording.kept(trace, "launch") if trace else None
+    return record if isinstance(record, dict) else {}
+
+
+def _others(package: str, launches: list[dict]) -> list[str]:
+    """The packages of the trace's launches that are not the app's, each once."""
+    return list(dict.fromkeys(str(s["package"]) for s in launches
+                              if s.get("package") and s["package"] != package))
+
+
+def _dialog(package: str, launches: list[dict], record: dict[str, Any]) -> str | None:
+    """The permission dialog's package when one took the launch (#810): read
+    from the trace's launches, or from the activity `collect` kept beside a
+    trace that holds none."""
+    dialog = next((p for p in _others(package, launches) if permission_dialog(p)), None)
+    if dialog is None and permission_dialog(record.get("activity")):
+        dialog = str(record["activity"]).split("/", 1)[0]
+    return dialog
+
+
+# Where a cold start was when its main thread's outermost open slice is one
+# of the two the platform writes around the app's own code: what the slice's
+# name does not tell a person who has not read ActivityThread.
+_STAGES = {"bindApplication": "where the app's Application and its content providers "
+                              "are created",
+           "activityStart": "where its first activity is created"}
+
+
+def crashed(tp, upid: int) -> dict[str, Any] | None:
+    """How the app crashed while it started (#1123), or None when it did not.
+
+    A process of the name the process `upid` has, other than a fork named
+    after its parent (see `analyze._resolve_process`), that started inside the
+    recording and ended inside it with no frame drawn on its main thread,
+    while the platform's launch of its package was under way: the launch's
+    `launching: <package>` section spans its start, or the platform canceled
+    a launch of the package after it started. A process the system starts
+    for a broadcast or a job and stops again has no launch under way, and
+    one that drew a frame got past its start.
+
+    The platform then records no launch of the app: its launch is canceled,
+    and the trace's next launch is often the system's own dialog saying the
+    app stopped, whose package the reason used to name. Every life of the
+    name is looked at, since the one a mask takes is the one with the most
+    slices when no launch ties one to it.
+
+    The first such process: `pid`, `started_s` from the recording's start,
+    `lived_ms`, `in` — the outermost slice its main thread still had open
+    when it ended, None when it had none — and `canceled`. The trace holds
+    no exit code or signal to add: the kernel's record of a thread's end
+    carries neither, and `collect` records no signal events.
+    """
+    named = tp.query(f"SELECT name FROM process WHERE upid = {int(upid)}")
+    name = named[0]["name"] if named else None
+    if not name:
+        return None
+    package = sql_value(str(name).split(":", 1)[0])
+    lives = tp.query(f"""
+        SELECT * FROM (
+            SELECT p.upid AS upid, p.pid AS pid, p.start_ts AS start_ts, p.end_ts AS end_ts,
+                   (SELECT start_ts FROM trace_bounds) AS began,
+                   EXISTS (SELECT 1 FROM slice c
+                            WHERE c.name GLOB 'launchingActivity#*:canceled:{package}'
+                              AND c.ts >= p.start_ts) AS canceled,
+                   EXISTS (SELECT 1 FROM slice l
+                            WHERE l.name = 'launching: {package}' AND l.ts <= p.end_ts
+                              AND (l.dur < 0 OR l.ts + l.dur >= p.start_ts)) AS launching
+            FROM process p
+            LEFT JOIN process q ON q.upid = p.parent_upid
+            WHERE p.name = '{sql_value(str(name))}'
+              AND NOT COALESCE(q.name = p.name, 0)
+              AND p.start_ts >= (SELECT start_ts FROM trace_bounds)
+              AND p.end_ts IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM thread t
+                                JOIN thread_track tt ON tt.utid = t.utid
+                                JOIN slice s ON s.track_id = tt.id
+                               WHERE t.upid = p.upid AND t.tid = p.pid
+                                 AND s.name GLOB 'Choreographer#doFrame*'))
+        WHERE canceled OR launching
+        ORDER BY start_ts, upid LIMIT 1
+    """)
+    if not lives:
+        return None
+    life = lives[0]
+    open_ = tp.query(f"""
+        SELECT s.name AS name FROM slice s
+        JOIN thread_track tt ON s.track_id = tt.id
+        JOIN thread t ON tt.utid = t.utid
+        WHERE t.upid = {int(life['upid'])} AND t.tid = {int(life['pid'])} AND s.dur < 0
+        ORDER BY s.depth, s.ts LIMIT 1
+    """)
+    return {"pid": int(life["pid"]),
+            "started_s": round((life["start_ts"] - life["began"]) / 1e9, 3),
+            "lived_ms": round((life["end_ts"] - life["start_ts"]) / 1e6, 1),
+            "in": open_[0]["name"] if open_ else None,
+            "canceled": bool(life["canceled"])}
+
+
+def crash_facts(died: dict[str, Any]) -> str:
+    """`crashed`'s reading in words: when the process started and ended, and
+    where its main thread was."""
+    stage = ""
+    if died.get("in"):
+        gloss = _STAGES.get(died["in"])
+        stage = (f", with its main thread still in `{died['in']}`"
+                 + (f", {gloss}" if gloss else ""))
+    return (f"its process started {died['started_s']:.1f} s into the recording and ended "
+            f"{died['lived_ms']:,.0f} ms later, before its first frame{stage}")
+
+
+# Where the reason for a crash is, which the trace does not hold.
+CRASH_LOG = ("The trace does not hold why it crashed: `adb logcat -b crash` on the phone "
+             "prints the exception and its stack.")
+
+
+def _crashed_said(process: str, trace: str | None, died: dict[str, Any]) -> str:
+    """What is said of a trace in which the app crashed while it started."""
+    where = f" in trace {Path(trace).name}" if trace else ""
+    canceled = ": the platform canceled it" if died.get("canceled") else ""
+    return (f"{process} crashed while it started{where}: {crash_facts(died)}. "
+            f"`window: launch` has no launch of it to take the window from{canceled}. "
+            f"{CRASH_LOG} Fix the crash, then record again.")
 
 
 def _stranger(tp, process: str, app: str | None) -> dict[str, Any] | None:
@@ -232,6 +357,19 @@ class Unfinished(NoLaunch):
     holding no launch at all. `analyze` leaves such a repeat out of its set."""
 
 
+class Crashed(NoLaunch):
+    """A trace in which the app crashed while it started (#1123): its process
+    started inside the recording and ended before its first frame (`crashed`).
+    The platform recorded no launch of the app, and the trace read as holding
+    the launches of other packages, the dialog that said the app had stopped
+    among them, which the sentence named. `analyze` leaves such a repeat out
+    of its set, and `lived_ms` is how long the process lived."""
+
+    def __init__(self, message: str, lived_ms: float | None = None):
+        super().__init__(message)
+        self.lived_ms = lived_ms
+
+
 def _unfinished(tp, process: str, trace: str | None, began: int) -> str:
     """What is said of a launch the recording stopped in the middle of."""
     from . import recording
@@ -258,7 +396,9 @@ def find(tp, upid: int, trace: str | None = None,
     Runs after `context.sql`, whose `_proc` and `_slice` it reads. Raises
     ConfigError for a trace that holds no launch of the process: there is no
     window to fall back to, and the whole trace under a scenario called a
-    launch would be a report about something else. `app` is the config's
+    launch would be a report about something else: `Crashed` when the app
+    crashed while it started, `Unfinished` when the recording stopped in the
+    middle of the launch, `NoLaunch` otherwise. `app` is the config's
     `project.package`: when the process is not the app's, that is what the
     sentence says.
 
@@ -289,6 +429,16 @@ def find(tp, upid: int, trace: str | None = None,
     of_package = [s for s in launches if s["package"] == package]
     mine = [s for s in launches if s["own"]] or of_package
     if not mine:
+        # The app crashed while it started: its process ended before its
+        # first frame, and the platform canceled the launch (#1123). Not
+        # when the mask took another app's process, which says nothing of
+        # the app's start, or when a permission dialog took the launch,
+        # which is said as it was (#466, #810).
+        stranger = _stranger(tp, process, app)
+        died = (None if stranger or _dialog(package, launches, _kept(trace))
+                else crashed(tp, upid))
+        if died is not None:
+            raise Crashed(_crashed_said(process, trace, died), died["lived_ms"])
         # A launch still open at the end of the recording, the app's main
         # thread at work inside it: the platform's launch with no first frame
         # yet, which the module does not list (#921).
@@ -302,8 +452,7 @@ def find(tp, upid: int, trace: str | None = None,
         """)
         if still:
             raise Unfinished(_unfinished(tp, process, trace, still[0]["ts"]))
-        raise NoLaunch(_no_launch(process, trace, launches,
-                                  _stranger(tp, process, app)))
+        raise NoLaunch(_no_launch(process, trace, launches, stranger))
     chosen = mine[0]
     start, launch_end = chosen["ts"], chosen["ts_end"]
     # The launches the app went on to by itself are the same start (#1008).

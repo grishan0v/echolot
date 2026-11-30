@@ -237,7 +237,9 @@ The trace has to hold the launch, which it does when the app is started
 inside the recording: `launch` mode does that, and so does a startup
 macrobenchmark. `analyze` refuses a trace with no launch of the process, and
 names it; when a permission dialog took the launch, it says so and names the
-`pm grant` command. In a set it leaves such a trace out instead, and one with
+`pm grant` command; when the app's process ended before its first frame, it
+says the app crashed while it started, and `adb logcat -b crash` on the phone
+has the stack (`crashed` in `report.json`). In a set it leaves such a trace out instead, and one with
 no process the mask matches under any window, while the traces with a window
 are more than half of the set: `Left out: …` under the report's Traces line,
 `no_window` in `report.json`. When the mask took another process in the app's

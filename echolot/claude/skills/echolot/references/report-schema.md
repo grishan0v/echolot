@@ -147,7 +147,9 @@ trace's last `performCreate:`): another journey, such as an app opening the
 page read last by itself; each has its `repeat`, its `activity` and the
 `others`' one. `window.activities` counts them instead when as many ended on
 each and none could be left out. `unfinished` lists the launches left out
-because the recording stopped before their first frame, and `no_window` the
+because the recording stopped before their first frame, `crashed` the repeats
+in which the app crashed while it started — its process ended before its
+first frame, after `lived_ms` — and `no_window` the
 traces left out because the window could not be taken from them at all: no
 process `project.process` matches, or no launch of it under `window: launch`.
 Each has its `trace` and `said`, the sentence `analyze` would have stopped on

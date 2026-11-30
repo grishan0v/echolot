@@ -693,7 +693,9 @@ its name. `report.json` lists it under `no_window` with that sentence, `runs`
 counts the traces the medians are over, and `compare` and the report's page
 say the set is smaller than what was recorded. A launch the recording stopped
 in the middle of is left out the same way, under `unfinished` (see
-[A window that is the launch](#a-window-that-is-the-launch)).
+[A window that is the launch](#a-window-that-is-the-launch)), and so is a
+repeat in which the app crashed while it started, under `crashed`, with how
+long its process lived (`lived_ms`).
 
 It holds while the traces with a window are more than half of the set. One
 recording that went wrong is an accident of that recording. Most of a set
@@ -1503,6 +1505,22 @@ the permission (see
 [A permission dialog over the launch](collecting.md#a-permission-dialog-over-the-launch)),
 and otherwise it says `collect` started the app and the platform recorded no
 launch of it.
+
+An app that crashes while it starts leaves no launch either: the platform
+cancels it, and the trace's next launch is often the system's dialog saying
+the app stopped. A release build that threw in `Application.onCreate` was
+said as "no launch of the app; the launches it holds are of" that dialog's
+package, and the crash was not named (#1123). When the app's process started
+inside the recording and ended before its first frame, while the platform's
+launch of it was under way, `analyze` says the app crashed while it started:
+when its process started and how long it lived, and the outermost slice its
+main thread still had open, such as `bindApplication`, where the app's
+`Application` and its content providers are created. The trace holds no
+exception, exit code or signal: `adb logcat -b crash` on the phone has the
+stack. In a set such a repeat is left out under `crashed`, and `probe` says
+the same under the process's threads. A process that ended with no launch of
+the app under way is not called a crash, and `probe` says only when it
+started and ended.
 
 A launch the recording stopped in the middle of is in the trace with no end,
 and Perfetto's startup table leaves it out: a debug build of a large app that

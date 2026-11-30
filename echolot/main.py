@@ -242,6 +242,9 @@ def _probe(args, tp_binary: str | None, cfg: Config | None = None) -> int:
                                       flag=True)[0]
             upid = int(chosen["upid"])
             print(f"\n## Threads of process {chosen['name']} (pid {chosen['pid']})\n")
+            ended = _ended_said(tp, chosen)
+            if ended:
+                print(f"{ended}\n")
             # Sorted by CPU rather than slice count: a thread with zero slices
             # and hundreds of milliseconds of Running is precisely the blind
             # spot setup is looking for. By slice count it would sit at the
@@ -289,6 +292,30 @@ def _probe(args, tp_binary: str | None, cfg: Config | None = None) -> int:
                   "for the scenario's anchors: --process <a name from the table>, or "
                   "-c <echolot.yml> whose project names it.")
     return 0
+
+
+def _ended_said(tp, chosen: dict[str, Any]) -> str | None:
+    """What `probe` says of the process it lists the threads of when that
+    process ended inside the recording, None when it lived to the end, as
+    most do.
+
+    An app that crashed while it started left a trace `probe` listed the
+    threads of with nothing said of the process's end, and `analyze` named
+    the launch of another package (#1123). The crash is said as `analyze`
+    reads it (`launch.crashed`); any other end, with when it was."""
+    if chosen.get("end_ts") is None:
+        return None
+    died = launch_mod.crashed(tp, int(chosen["upid"]))
+    if died is not None and died["pid"] == chosen["pid"]:
+        return (f"{chosen['name']} crashed while it started: "
+                f"{launch_mod.crash_facts(died)}. {launch_mod.CRASH_LOG}")
+    began = tp.query("SELECT start_ts FROM trace_bounds")[0]["start_ts"]
+    ended = (chosen["end_ts"] - began) / 1e9
+    start = chosen.get("start_ts")
+    if start is None or start < began:
+        return f"The process ended {ended:.1f} s into the recording."
+    return (f"The process started {(start - began) / 1e9:.1f} s into the recording and "
+            f"ended {(chosen['end_ts'] - start) / 1e6:,.0f} ms later, {ended:.1f} s into it.")
 
 
 # Lock waits: never an anchor, and their names run to 350 characters
@@ -893,6 +920,8 @@ def cmd_analyze(args) -> int:
             rep["ended_elsewhere"] = got.ended_elsewhere
         if got.unfinished:
             rep["unfinished"] = got.unfinished
+        if got.crashed:
+            rep[_CRASHED] = got.crashed
         if got.no_window:
             rep[_NO_WINDOW] = got.no_window
         if got.activities:
@@ -1040,11 +1069,14 @@ def cmd_analyze(args) -> int:
     return 0
 
 
-# What reading a set keeps of a trace whose launch had not ended (#921), and
-# of one that gave no window at all (#466), in place of its report. The
-# second is also the report's key for the traces left out so.
+# What reading a set keeps of a trace whose launch had not ended (#921), of
+# one in which the app crashed while it started (#1123), and of one that gave
+# no window at all (#466), in place of its report. Each is also the report's
+# key for the traces left out so.
 _UNFINISHED = "unfinished"
+_CRASHED = "crashed"
 _NO_WINDOW = "no_window"
+_LEFT = (_UNFINISHED, _CRASHED, _NO_WINDOW)
 
 
 @dataclass
@@ -1056,6 +1088,7 @@ class _Repeats:
     same_recording: list[list[str]]
     not_cold: list[dict[str, Any]]
     unfinished: list[dict[str, Any]]
+    crashed: list[dict[str, Any]]
     no_window: list[dict[str, Any]]
     ended_elsewhere: list[dict[str, Any]]
     # How many launches ended on each activity, when as many ended on two and
@@ -1094,12 +1127,15 @@ def _read_set(paths: list[str],
     if warm:
         print(f"[!] {render_mod.not_cold_said(warm, len(traces))}", file=sys.stderr)
     # A launch the recording stopped in the middle of is no repeat of the
-    # set (#921), and nor is a trace that gives no window at all (#466):
-    # left out, and named, while the rest are more than half.
-    reports, unfinished, no_window = _with_window(read(traces))
+    # set (#921), nor is one the app crashed in while it started (#1123),
+    # nor a trace that gives no window at all (#466): left out, and named,
+    # while the rest are more than half.
+    reports, unfinished, crashed, no_window = _with_window(read(traces))
     if unfinished:
         print(f"[!] {render_mod.unfinished_said(unfinished, len(reports))}",
               file=sys.stderr)
+    if crashed:
+        print(f"[!] {render_mod.crashed_said(crashed, len(reports))}", file=sys.stderr)
     if no_window:
         print(f"[!] {render_mod.no_window_said(no_window, len(reports))}",
               file=sys.stderr)
@@ -1111,28 +1147,38 @@ def _read_set(paths: list[str],
     if elsewhere:
         print(f"[!] {render_mod.elsewhere_said(elsewhere, len(reports))}",
               file=sys.stderr)
-    return _Repeats(reports, same, warm, unfinished, no_window, elsewhere, mixed)
+    return _Repeats(reports, same, warm, unfinished, crashed, no_window, elsewhere, mixed)
 
 
 def _or_no_window(read: Callable[[str], dict[str, Any]]) -> Callable[[str], dict[str, Any]]:
     """`read` of one trace of a set, with a trace that gives no window handed
     back as what was said of it rather than raised: `_read_set` leaves it out
-    of the set, where the error ended the whole set (#466, #921)."""
+    of the set, where the error ended the whole set (#466, #921, #1123)."""
     def one(trace: str) -> dict[str, Any]:
         try:
             return read(trace)
         except launch_mod.Unfinished as e:
             return {"trace": trace, _UNFINISHED: str(e)}
+        except launch_mod.Crashed as e:
+            return {"trace": trace, _CRASHED: str(e), "lived_ms": e.lived_ms}
         except NoWindow as e:
             return {"trace": trace, _NO_WINDOW: str(e)}
     return one
 
 
+def _left_said(left: dict[str, Any]) -> str:
+    """What was said of one trace `_or_no_window` handed back."""
+    return next(left[k] for k in _LEFT if k in left)
+
+
 def _with_window(reports: list[dict[str, Any]]) -> tuple[
-        list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+        list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]],
+        list[dict[str, Any]]]:
     """The reports of traces that gave a window, then the traces left out:
-    those whose launch had not ended when the recording stopped (#921), and
-    those that gave no window at all (#466), each with what was said of it.
+    those whose launch had not ended when the recording stopped (#921), those
+    in which the app crashed while it started (#1123), with how long its
+    process lived, and those that gave no window at all (#466), each with
+    what was said of it.
 
     One such trace failed the whole set: one in fifteen of a macrobenchmark
     round carried the app's process under a name cut to fifteen characters,
@@ -1146,21 +1192,23 @@ def _with_window(reports: list[dict[str, Any]]) -> tuple[
     recording are its fastest. With none left, the first one's sentence is
     the error, as it is for a trace given alone.
     """
-    kept = [r for r in reports if _UNFINISHED not in r and _NO_WINDOW not in r]
-    left = [r for r in reports if _UNFINISHED in r or _NO_WINDOW in r]
+    kept = [r for r in reports if not any(k in r for k in _LEFT)]
+    left = [r for r in reports if any(k in r for k in _LEFT)]
     if left and not kept:
-        raise NoWindow(left[0].get(_UNFINISHED) or left[0][_NO_WINDOW])
+        raise NoWindow(_left_said(left[0]))
     if left and len(kept) * 2 <= len(reports):
         raise NoWindow(_too_few_said(left, kept))
     return (kept,
             [{"trace": r["trace"], "said": r[_UNFINISHED]} for r in left if _UNFINISHED in r],
+            [{"trace": r["trace"], "said": r[_CRASHED], "lived_ms": r.get("lived_ms")}
+             for r in left if _CRASHED in r],
             [{"trace": r["trace"], "said": r[_NO_WINDOW]} for r in left if _NO_WINDOW in r])
 
 
 def _too_few_said(left: list[dict[str, Any]], kept: list[dict[str, Any]]) -> str:
     """Why a set is refused whose traces with a window are half of it or fewer."""
     n, k = len(left) + len(kept), len(kept)
-    first = left[0].get(_UNFINISHED) or left[0][_NO_WINDOW]
+    first = _left_said(left[0])
     first = first if first.endswith(".") else f"{first}."
     rest = "the one that does is" if k == 1 else f"the {k} that do are"
     give = "gives" if len(left) == 1 else "give"
