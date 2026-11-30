@@ -104,15 +104,20 @@ def _under(rel: str, dirs: tuple[str, ...]) -> bool:
 
 def watched(root: Path, facts: scan_mod.Facts | None) -> Callable[[str], bool]:
     """Which files count by their contents, not only by being there: the
-    ones read by name, the build code, and a benchmark module's sources."""
+    ones read by name, the build code, a benchmark module's sources, and
+    the class a benchmark extends in another module, whose rule and tests
+    it runs (#1104)."""
     gradle = scan_mod.gradle_dir(root, facts.app if facts else None)
     code = tuple(d.relative_to(root).as_posix() for d in scan_mod.build_code_dirs(root, gradle))
     benchmarks = tuple(str(b["dir"]).strip("/") for b in (facts.benchmarks if facts else ())
                        if b.get("dir") and str(b["dir"]).strip("/") not in ("", "."))
+    extended = frozenset(i["file"] for b in (facts.benchmarks if facts else ()) for c in b["classes"]
+                         for i in c.get("inherits") or ())
 
     def counts(rel: str) -> bool:
         name = rel.rsplit("/", 1)[-1]
-        return name in NAMED or name.endswith(CATALOG) or _under(rel, code) or _under(rel, benchmarks)
+        return (name in NAMED or name.endswith(CATALOG) or _under(rel, code) or _under(rel, benchmarks)
+                or rel in extended)
     return counts
 
 

@@ -178,11 +178,15 @@ def draft(facts: scan_mod.Facts | None) -> dict[str, Any]:
                 "plain": "The draft has a value echolot could not fill in from the repository: "
                          + ", ".join(f"`{key}`" for key in left) + "."}
     chosen = scan_mod.preferred(facts.variants)
-    several = next((note for note in facts.notes if note.startswith("several modules declare a launcher")), None)
+    mode = str((raw.get("runner") or {}).get("mode") or "launch")
+    # Which of several was taken: the app, and in gradle mode the benchmark
+    # module, one for each app in a repository of several (#1104).
+    several = [("echolot scan", note) for note in facts.notes
+               if note.startswith("several modules declare a launcher")
+               or (mode == "gradle" and note.startswith("several modules have a macrobenchmark"))]
     return {"can": True, "text": text, "raw": raw, "package": str(project["package"]),
             "variant": (chosen or {}).get("name"), "script": facts.app.get("build_script"),
-            "mode": str((raw.get("runner") or {}).get("mode") or "launch"),
-            "noted": [("echolot scan", several)] if several else []}
+            "mode": mode, "noted": several}
 
 
 def _reads(text: str) -> dict[str, Any] | None:

@@ -494,6 +494,21 @@ build type the app does not have, `benchmark { matchingFallbacks += "release" }`
 installs the app's `release` to run against, and `scan` names that build in
 the module's lines.
 
+A class with a MacrobenchmarkRule that cannot run by itself, an abstract one
+or one with no `@Test`, is not drafted: a filter by it runs nothing. A
+repository of several apps keeps its startup benchmark in such a class of a
+shared library, and each app's test module runs it under a class of its own,
+`class StartupBenchmarks : BaseStartupBenchmarks()`. `scan` drafts each class
+that extends it and can run, through others that cannot, in its own module:
+that module's tasks, a filter on that class, and the tests and what they
+measure read from the classes it extends. A class of the same name in another
+package is not one of them: a supertype is taken by its full name, or by its
+simple name where the source imports it or shares its package. Of several
+such modules, the draft takes the one whose `targetProjectPath` names the app
+module read, else the first found, and a note says which and lists the
+others. A class that nothing here extends is named in a note, and no
+benchmark is drafted from it.
+
 A benchmark module whose script turns some of its variants off has no task
 for them, and `scan` lists and drafts only the tasks that remain. It reads
 `androidComponents { beforeVariants { variant.enable = … } }` and the older
@@ -511,6 +526,21 @@ filter leaves its variants out of the table the same way. Where the build to
 start from sets `signingConfig = null`, outright or in one branch of an `if`,
 the output and the draft say it is, or may be, built unsigned: an unsigned APK
 does not install.
+
+A filter that sits in an `if` on a Gradle property is read with that
+property. `if (!isBenchmarkEnabled()) { beforeVariants { variant ->
+variant.enable = false } }`, in the module's script or in a convention plugin
+it applies, with `isBenchmarkEnabled()` reading
+`providers.gradleProperty("benchmark")`, turns every variant off unless the
+build passes `-Pbenchmark=true`. `scan` lists the tasks there are with the
+property, says they exist only with it, and the draft passes it in each
+`gradle_args`. The property is read from `providers.gradleProperty`,
+`hasProperty`, `findProperty`, `property` and `properties[…]`, also through a
+function of the build code with no parameters that returns one. A side of
+`||` that reads only a property Android Studio passes on a sync
+(`android.injected.…`) counts for nothing: a build from the command line never
+has it. A filter in an `if` that runs only where a property is passed is in no
+build without it, and is left out.
 
 The class filter in `gradle_args` runs every test of the class. A test that
 starts no launch inside its recording writes a trace with no launch in it,

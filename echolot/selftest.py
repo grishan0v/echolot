@@ -7399,6 +7399,121 @@ def _android_repo(root: Path) -> None:
         "}\n", encoding="utf-8")
 
 
+def _apps_with_shared_benchmark(root: Path, *, apps: tuple[str, ...] = ("one", "two")) -> None:
+    """Two apps, `:app-one` and `:app-two`, and a startup benchmark that each
+    app's test module runs from an abstract class of a shared library, the
+    shape of a repository of several apps (#1104). The settings include the
+    apps named in `apps`. The test modules apply a convention plugin of
+    `build-logic` whose filter builds their variants only with
+    `-Pbenchmark=true`."""
+    files = {
+        "settings.gradle.kts": 'pluginManagement { includeBuild("build-logic") }\n'
+                               "include(" + ", ".join(f'":app-{a}", ":app-{a}:benchmarks"' for a in apps)
+                               + ', ":benchmarks")\n',
+        "build.gradle.kts": "",
+        "gradle/libs.versions.toml": '[plugins]\nexample-benchmark = { id = "com.example.benchmark" }\n',
+        "build-logic/build.gradle.kts": (
+            "plugins { `kotlin-dsl` }\n"
+            "gradlePlugin {\n  plugins {\n    register(\"benchmark\") {\n"
+            "      id = \"com.example.benchmark\"\n      implementationClass = \"BenchmarkConventionPlugin\"\n"
+            "    }\n  }\n}\n"),
+        "build-logic/src/main/kotlin/BenchmarkConventionPlugin.kt": (
+            "import org.gradle.api.Plugin\nimport org.gradle.api.Project\n\n"
+            "class BenchmarkConventionPlugin : Plugin<Project> {\n"
+            "  override fun apply(target: Project): Unit = with(target) {\n"
+            "    pluginManager.apply(\"com.android.test\")\n"
+            "    androidComponents {\n"
+            "      // They double the build: built when asked for.\n"
+            "      if (!isBenchmarkEnabled()) {\n"
+            "        beforeVariants { variant -> variant.enable = false }\n"
+            "      }\n    }\n  }\n}\n"),
+        "build-logic/src/main/kotlin/BenchmarkProperty.kt": (
+            "import org.gradle.api.Project\n\n"
+            "internal fun Project.isBenchmarkEnabled(): Boolean =\n"
+            "  providers.gradleProperty(\"benchmark\").map(String::toBoolean).getOrElse(false) ||\n"
+            "    providers.gradleProperty(\"android.injected.invoked.from.ide\").isPresent\n"),
+        "benchmarks/build.gradle.kts": (
+            "plugins { id(\"com.android.library\") }\nandroid { namespace = \"com.example.benchmarks\" }\n"),
+        "benchmarks/src/main/kotlin/com/example/benchmarks/BaseStartupBenchmarks.kt": (
+            "package com.example.benchmarks\n\n"
+            "import androidx.benchmark.macro.junit4.MacrobenchmarkRule\n"
+            "import org.junit.Rule\nimport org.junit.Test\n\n"
+            "/** A cold start, for the test module of each app to extend. */\n"
+            "abstract class BaseStartupBenchmarks {\n"
+            "  @get:Rule\n  val rule = MacrobenchmarkRule()\n\n"
+            "  @Test\n  fun startup() = rule.measureRepeated(\n"
+            "    packageName = InstrumentationRegistry.getArguments().getString(\"targetAppId\")!!,\n"
+            "    metrics = listOf(StartupTimingMetric()),\n"
+            "    startupMode = StartupMode.COLD,\n"
+            "  ) {\n    pressHome()\n    startActivityAndWait()\n  }\n}\n"),
+    }
+    for a in ("one", "two"):
+        files |= {
+            f"app-{a}/build.gradle.kts": (
+                "plugins { id(\"com.android.application\") }\n"
+                f"android {{\n  namespace = \"com.example.{a}\"\n"
+                f"  defaultConfig {{ applicationId = \"com.example.{a}\" }}\n}}\n"),
+            f"app-{a}/src/main/AndroidManifest.xml": (
+                '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application>'
+                '<activity android:name=".MainActivity"><intent-filter>'
+                '<action android:name="android.intent.action.MAIN" />'
+                '<category android:name="android.intent.category.LAUNCHER" />'
+                '</intent-filter></activity></application></manifest>\n'),
+            f"app-{a}/src/main/kotlin/com/example/{a}/MainActivity.kt": f"package com.example.{a}\n\nclass MainActivity\n",
+            f"app-{a}/benchmarks/build.gradle.kts": (
+                "plugins { alias(libs.plugins.example.benchmark) }\n"
+                f"android {{\n  namespace = \"com.example.{a}.benchmarks\"\n  targetProjectPath = \":app-{a}\"\n}}\n"
+                "dependencies { implementation(projects.benchmarks) }\n"),
+            f"app-{a}/benchmarks/src/main/kotlin/com/example/{a}/benchmarks/StartupBenchmarks.kt": (
+                f"package com.example.{a}.benchmarks\n\n"
+                "import androidx.test.ext.junit.runners.AndroidJUnit4\n"
+                "import com.example.benchmarks.BaseStartupBenchmarks\n"
+                "import org.junit.runner.RunWith\n\n"
+                "@RunWith(AndroidJUnit4::class)\nclass StartupBenchmarks : BaseStartupBenchmarks()\n"),
+        }
+    for rel, text in files.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+
+@logic("scan: a benchmark kept in an abstract class of a shared library runs in each app's test module, "
+       "and a variant built only with a Gradle property is drafted with it")
+def _(report):
+    """A repository of two apps kept its startup benchmark in `abstract
+    class BaseStartupBenchmarks` of a library, and each app's test module
+    ran it as `class StartupBenchmarks : BaseStartupBenchmarks()`. `scan`
+    took every source with `MacrobenchmarkRule` in it, so it drafted the
+    library, a module with no test to run, with a filter on a class that
+    cannot run, and never named the modules that do (#1104). A class that
+    cannot run is not drafted now; the classes that extend it and run are,
+    each in its module, and of several the one whose targetProjectPath is
+    the app read comes first. Their convention plugin turns every variant
+    off unless `-Pbenchmark=true` is passed: the draft passes it.
+    """
+    from . import scan
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _apps_with_shared_benchmark(root)
+        facts = scan.describe(root, devices=False)
+        draft = "\n".join(scan.skeleton(facts))
+        text = scan.render(facts)
+    assert [b["module"] for b in facts.benchmarks] == [":app-one:benchmarks", ":app-two:benchmarks"], facts.benchmarks
+    b = facts.benchmarks[0]
+    assert [c["name"] for c in b["classes"]] == ["com.example.one.benchmarks.StartupBenchmarks"], b
+    assert b["classes"][0]["tests"] == ["startup"] and b["classes"][0]["kind"] == scan.LAUNCH, b
+    assert b["package_name"] == "com.example.one", b
+    assert b["needs"]["property"] == "benchmark" and b["needs"]["value"] == "true", b
+    assert 'gradle_task: ":app-one:benchmarks:connectedReleaseAndroidTest"' in draft, draft
+    assert ('  gradle_args:\n    - "-Pbenchmark=true"\n'
+            '    - "-Pandroid.testInstrumentationRunnerArguments.class=com.example.one.benchmarks.StartupBenchmarks"'
+            ) in draft, draft
+    assert "class=com.example.benchmarks" not in draft and 'gradle_task: ":benchmarks:' not in draft, draft
+    assert "its variants exist only with `-Pbenchmark=true`" in text, text
+    assert ("several modules have a macrobenchmark, and `:app-one:benchmarks` is drafted: its targetProjectPath "
+            "is `:app-one`, the app module read. The others: `:app-two:benchmarks`") in text, text
+
+
 @logic("scan: the app, its variants and the one to measure on, off the build script as text")
 def _(report):
     """The facts setup starts from, which an agent used to read by hand.

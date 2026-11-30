@@ -89,7 +89,13 @@ it came from:
   tasks by variant. Each class says which kind it is: it measures frames
   and not the launch (`FrameTimingMetric`), it measures the launch
   (`StartupTimingMetric`), it measures a section (`TraceSectionMetric`), it
-  only sets `StartupMode`, or its own file names none of these
+  only sets `StartupMode`, or its own file names none of these. A class
+  with the rule that cannot run by itself (abstract, or with no `@Test`)
+  is no benchmark: each class that extends it and runs is, in its own test
+  module, and of several such modules the one whose `targetProjectPath` is
+  the app module read comes first, with a note naming the others. Variants
+  that exist only with a Gradle property are said so (`-Pbenchmark=true`),
+  and the draft passes it in `gradle_args`
 - the devices attached
 - a config to start from — the skeleton the questions below refine. What
   it read off the tree says `_source: derived` with its `_evidence` (the

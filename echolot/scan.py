@@ -21,7 +21,7 @@ import os
 import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from . import mark
 from .config import DEFAULT_PREFIX
@@ -1842,13 +1842,13 @@ def variant_filters(text: str) -> list[dict[str, Any]]:
             # `beforeVariants(selector().all(), callback)`: a lambda passed
             # some other way, read as nothing but there.
             out.append({"kind": m.group(1), "selector": selector, "select": None, "param": None,
-                        "stmts": [("do", "enable = ?")]})
+                        "stmts": [("do", "enable = ?")], "at": m.start()})
             continue
         param = re.match(r"\s*(\w+)\s*->", body)
         out.append({"kind": m.group(1), "selector": selector,
                     "select": _selector(selector) if selector else [],
                     "param": param.group(1) if param else None,
-                    "stmts": _statements(body[param.end():] if param else body)})
+                    "stmts": _statements(body[param.end():] if param else body), "at": m.start()})
     return out
 
 
@@ -2344,13 +2344,15 @@ def switches(filters: list[dict[str, Any]], v: dict[str, Any]) -> tuple[dict[str
 
 
 def turned_off(text: str, variants: list[dict[str, Any]],
-               keys: tuple[str, ...] = ("enable",)) -> dict[str, Any]:
+               keys: tuple[str, ...] = ("enable",), filters: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Which of `variants` a script's filters turn off: `off`, the names
     whose `keys` some filter sets to false; `unsure`, those a condition not
     read decides; `by`, the kinds of filter the script has; `unread`, those
-    conditions quoted. Empty lists where the script has no filter."""
+    conditions quoted. Empty lists where the script has no filter. Of
+    `filters` alone where they are given, filters of that script."""
     out: dict[str, Any] = {"off": [], "unsure": [], "by": [], "unread": []}
-    filters = [f for f in variant_filters(text) if _touched(f["stmts"]) & set(keys)]
+    filters = [f for f in (variant_filters(text) if filters is None else filters)
+               if _touched(f["stmts"]) & set(keys)]
     if not filters:
         return out
     out["by"] = list(dict.fromkeys(f["kind"] for f in filters))
@@ -2363,6 +2365,190 @@ def turned_off(text: str, variants: list[dict[str, Any]],
             out["unsure"].append(v["name"])
             out["unread"] += [u for u in unread if u not in out["unread"]]
     return out
+
+
+# --- a filter a Gradle property decides ---------------------------------------
+
+# A project whose benchmark variants double its build builds them only when
+# asked: the filter that turns them off sits in an `if` on a Gradle property,
+# `if (!isBenchmarkEnabled()) { beforeVariants { it.enable = false } }` in a
+# convention plugin, and `isBenchmarkEnabled()` reads
+# `providers.gradleProperty("benchmark")`. Without `-Pbenchmark=true` the
+# module has no task at all, and the draft named one (#1104). The `if` is read
+# when it reads one property and nothing else: the filter runs in a build that
+# does not pass it, or only in one that does.
+_IF_AT = re.compile(r"(?<![\w.$])if\s*\(")
+_GRADLE_PROPERTY = re.compile(
+    r"""\b(gradleProperty|hasProperty|findProperty|property)\s*\(\s*["']([\w.-]+)["']\s*\)"""
+    r"""|\bproperties\s*(?:\[\s*|\.\s*get\s*\(\s*)["']([\w.-]+)["']\s*[\])]""")
+# What Android Studio passes on a sync, and a build from the command line
+# never has: a side of `||` that reads only these stands for nothing there.
+_IDE_PROPERTY = "android.injected."
+# What reads a property's value out, and a default where it is not passed:
+# none of them changes which value turns the condition on.
+_READ_OUT = re.compile(r"\.(?:orNull|getOrNull\(\)|get\(\)|toString\(\))|as\??String\??"
+                       r"""|\.(?:getOrElse|orElse)\((?:false|"false"|'false'|""|'')\)|\?:(?:false|"false"|'false')""")
+_TO_BOOLEAN = re.compile(r"\.map(?:\((?:String::toBoolean(?:Strict)?|\{it\.toBoolean(?:Strict)?\(\)\})\)"
+                         r"|\{it\.toBoolean(?:Strict)?\(\)\})|\.toBoolean(?:Strict)?\(\)")
+
+
+def _cut(text: str, op: str) -> list[str]:
+    """`text` cut at each `op` outside brackets and strings."""
+    out, depth, start, k = [], 0, 0, 0
+    while k < len(text):
+        ch = text[k]
+        if ch in "\"'":
+            s = _STRING.match(text, k)
+            if s:
+                k = s.end()
+                continue
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        elif depth == 0 and text.startswith(op, k):
+            out.append(text[start:k])
+            k = start = k + len(op)
+            continue
+        k += 1
+    out.append(text[start:])
+    return [s.strip() for s in out]
+
+
+def _span(text: str, i: int) -> tuple[int, int]:
+    """Where the branch of an `if` that starts at `i` is: its block, else
+    its one statement."""
+    while i < len(text) and text[i].isspace():
+        i += 1
+    if i < len(text) and text[i] == "{":
+        j = _closer(text, i)
+        return i, len(text) if j is None else j + 1
+    return i, _statement_end(text, i)
+
+
+def _guards(text: str, at: int) -> list[tuple[str, bool]]:
+    """The condition of each `if` the statement at `at` is inside, the
+    outermost first, and whether it is in that `if`'s `else`."""
+    out = []
+    for m in _IF_AT.finditer(text, 0, at):
+        j = _closer(text, m.end() - 1)
+        if j is None or j >= at:
+            continue
+        then = _span(text, j + 1)
+        if then[0] <= at < then[1]:
+            out.append((text[m.end():j], False))
+            continue
+        other = _ELSE.match(text, then[1])
+        if other:
+            branch = _span(text, other.end())
+            if branch[0] <= at < branch[1]:
+                out.append((text[m.end():j], True))
+    return out
+
+
+def _returned(name: str, texts: list[str]) -> str | None:
+    """What a function with no parameters returns, as written: the
+    expression of `fun Project.isX(): Boolean = …`, or of the one `return`
+    its block has. None where `texts` declare no such function, or two."""
+    head = re.compile(rf"\bfun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?{re.escape(name)}\s*\(\s*\)"
+                      rf"|\b(?:def|boolean|Boolean)\s+{re.escape(name)}\s*\(\s*\)")
+    found: set[str | None] = set()
+    for text in texts:
+        for m in head.finditer(text):
+            body = re.match(r"\s*(?::\s*[^{=\n]+)?\s*([{=])", text[m.end():])
+            if not body:
+                continue
+            i = m.end() + body.end()
+            if body.group(1) == "=":
+                found.add(" ".join(text[i:_statement_end(text, i)].split()))
+                continue
+            stmts = _statements(_balanced(text, i) or "")
+            ret = re.fullmatch(r"(?:return\b)?\s*(.+)", stmts[0][1], re.S) \
+                if len(stmts) == 1 and stmts[0][0] == "do" else None
+            found.add(" ".join(ret.group(1).split()) if ret else None)
+    return next(iter(found)) if len(found) == 1 else None
+
+
+def _read_property(expr: str) -> tuple[str, str | None, bool] | None:
+    """A condition that reads one Gradle property and nothing else:
+    `project.hasProperty("x")`, `providers.gradleProperty("x").isPresent`,
+    `….map(String::toBoolean).getOrElse(false)`, `findProperty("x") ==
+    "true"`, `….toString().toBoolean()`, `!= null`. The property, the value
+    it is compared or converted with (None: any), and whether the condition
+    holds when it is passed so."""
+    reads = list(_GRADLE_PROPERTY.finditer(expr))
+    if len(reads) != 1 or not re.fullmatch(r"(?:\w+\s*\.\s*)*", expr[:reads[0].start()]):
+        return None
+    m = reads[0]
+    how, name = m.group(1) or "properties", m.group(2) or m.group(3)
+    rest = _READ_OUT.sub("", re.sub(r"\s+", "", expr[m.end():]).replace("?.", ".").replace("!!", ""))
+    value = None
+    boolean = _TO_BOOLEAN.match(rest)
+    if boolean:
+        rest, value = rest[boolean.end():], "true"
+    if value is None and how == "gradleProperty" and not rest.startswith((".isPresent", "==", "!=")):
+        return None  # a Provider is no condition by itself
+    if rest in ("", "==true", "!=false"):
+        return name, value, True
+    if rest in ("==false", "!=true"):
+        return name, value, False
+    if value is None and rest in (".isPresent", ".isPresent()", "!=null", "==null"):
+        return name, None, rest != "==null"
+    same = re.fullmatch(r"""(==|!=|\.equals\()(["'])([^"']*)\2\)?""", rest)
+    if value is None and same:
+        return name, same.group(3), same.group(1) != "!="
+    return None
+
+
+def _property_condition(cond: str, texts: list[str], depth: int = 0) -> tuple[str, str | None, bool] | None:
+    """The Gradle property a condition is decided by, through a function of
+    the build code it calls too (`isBenchmarkEnabled()`): the property, the
+    value it is passed with, None where any will do, and whether the
+    condition holds when it is passed (True) or when it is not. None for a
+    condition decided by anything else as well."""
+    e, negated = " ".join(cond.split()), False
+    while e:
+        if e.startswith("(") and _closer(e, 0) == len(e) - 1:
+            e = e[1:-1].strip()
+        elif e.startswith("!") and not e.startswith("!="):
+            negated, e = not negated, e[1:].strip()
+        else:
+            break
+    sides = [s for s in _cut(e, "||") if not (_GRADLE_PROPERTY.search(s) and all(
+        (r.group(2) or r.group(3)).startswith(_IDE_PROPERTY) for r in _GRADLE_PROPERTY.finditer(s)))]
+    if depth > 4 or len(sides) != 1:
+        return None
+    call = re.fullmatch(r"(?:[\w.]+\s*\.\s*)?(\w+)\s*\(\s*\)", sides[0])
+    if sides[0] != e:
+        found = _property_condition(sides[0], texts, depth + 1)
+    elif len(_cut(e, "&&")) > 1:
+        return None
+    elif call and call.group(1) not in ("gradleProperty", "hasProperty", "findProperty", "property"):
+        body = _returned(call.group(1), texts)
+        found = _property_condition(body, texts, depth + 1) if body else None
+    else:
+        found = _read_property(e)
+    if found is None:
+        return None
+    return found[0], found[1], found[2] != negated
+
+
+def _gate(text: str, at: int, texts: list[str]) -> dict[str, Any] | None:
+    """The Gradle property that decides whether the variant filter at `at`
+    of `text` runs: `property`, the `value` to pass it with, and `default`,
+    whether the filter runs in a build that does not pass it, with the `if`
+    as written. None where no `if` is around the filter, or one decided by
+    anything else; `texts` are where a function it calls is looked up."""
+    guards = _guards(text, at)
+    if len(guards) != 1:
+        return None
+    cond, other = guards[0]
+    found = _property_condition(cond, [text, *texts])
+    if found is None:
+        return None
+    name, value, holds = found
+    return {"property": name, "value": value or "true", "default": holds == other,
+            "if": f"if ({' '.join(cond.split())})"}
 
 
 # --- the benchmark ------------------------------------------------------------
@@ -2445,6 +2631,11 @@ def _kind(code: str, metrics: list[str]) -> str | None:
     if _STARTUP_MODE.search(code):
         return STARTUP_MODE
     return None
+
+
+# What a class's kind is read from (`_kind`). Of a class and those it
+# extends, the one that constructs it is the file the draft's evidence names.
+_KIND_SAID = {FRAMES: _FRAME_METRIC, SECTION: _SECTION_METRIC, LAUNCH: _STARTUP_METRIC, STARTUP_MODE: _STARTUP_MODE}
 
 
 def _member_body(code: str, k: int) -> str:
@@ -2548,20 +2739,204 @@ def _as_glob(section: str) -> str:
     return escaped.replace("%", "*")
 
 
+# A class as a source declares it (#1104): whether it can run by itself, and
+# what it extends. A test class that cannot run, an abstract one, an
+# interface, or one with no test, is where a project keeps the rule and the
+# measuring code for the classes that run: `abstract class
+# BaseStartupBenchmarks { @get:Rule val rule = MacrobenchmarkRule() … }` in a
+# shared library, `class StartupBenchmarks : BaseStartupBenchmarks()` in each
+# app's test module.
+_DECLARATION = re.compile(r"(?<![\w.:$])(class|interface)\s+([A-Za-z_]\w*)")
+_ABSTRACT = re.compile(r"\b(?:abstract|sealed)\b")
+# A test JUnit runs: `@Test`, `@org.junit.Test`, not `@TestOnly`.
+_HAS_TEST = re.compile(r"@(?:org\.junit\.)?Test(?![\w.])")
+_IMPORT = re.compile(r"^\s*import\s+(?:static\s+)?([\w.]+(?:\.\*)?)", re.MULTILINE)
+
+
+def _supertypes(code: str, i: int) -> tuple[list[str], int]:
+    """What the class whose name ends at `i` extends and implements, the
+    names as written (`Base`, `com.example.Base`), and where its header
+    ends: at the `{` of its body, or where the line ends when it has none."""
+    n = len(code)
+    k = i
+    if re.match(r"\s*<", code[k:]):
+        depth, j = 0, code.index("<", k)
+        while j < n:
+            if code[j] == "<":
+                depth += 1
+            elif code[j] == ">" and code[j - 1] != "-":
+                depth -= 1
+                if depth == 0:
+                    break
+            j += 1
+        k = j + 1
+    # Kotlin's primary constructor, with what may stand before it.
+    m = re.match(r"[ \t]*(?:(?:@[\w.]+(?:\([^)]*\))?|public|protected|private|internal)\s+)*"
+                 r"(?:constructor\s*)?\(", code[k:])
+    if m:
+        j = _closer(code, k + m.end() - 1)
+        if j is None:
+            return [], n
+        k = j + 1
+    written = ""
+    kotlin = re.match(r"\s*:(?!:)", code[k:])
+    java = re.match(r"\s*(?:extends\s+([^{;]*?))?\s*(?:implements\s+([^{;]*?))?\s*(?=\{)", code[k:])
+    if kotlin:
+        k += kotlin.end()
+        start, depth = k, 0
+        while k < n:
+            ch = code[k]
+            if ch in "\"'":
+                s = _STRING.match(code, k)
+                if s:
+                    k = s.end()
+                    continue
+            if ch in "(<[":
+                depth += 1
+            elif ch in ")]" or (ch == ">" and code[k - 1] != "-"):
+                depth -= 1
+            elif depth <= 0 and ch == "{":
+                break
+            elif depth <= 0 and ch == "\n" and not code[start:k].rstrip().endswith((",", ":")) \
+                    and not code[k:].lstrip().startswith((",", "{")):
+                break
+            k += 1
+        written = re.split(r"\bwhere\b", code[start:k])[0]
+    elif java and (java.group(1) or java.group(2)):
+        written = ",".join(g for g in (java.group(1), java.group(2)) if g)
+        k += java.end()
+    names = []
+    for part in _split(written):
+        part = re.split(r"\bby\b", part)[0]
+        m = re.match(r"\s*(?:@[\w.]+(?:\([^)]*\))?\s*)*([A-Za-z_][\w.]*)", part)
+        if m:
+            names.append(m.group(1))
+    return names, k
+
+
+def _declarations(code: str) -> list[dict[str, Any]]:
+    """Each class and interface a source declares, its comments out: its
+    name, whether it cannot run by itself (`abstract`: an abstract or a
+    sealed class, an interface), its supertypes as written, and its text,
+    the header and the body."""
+    out = []
+    for m in _DECLARATION.finditer(code):
+        line = code[code.rfind("\n", 0, m.start()) + 1:m.start()]
+        if re.search(r"\b(?:enum|annotation)\s*$", line):
+            continue
+        supers, k = _supertypes(code, m.end())
+        j = k
+        while j < len(code) and code[j] in " \t\r\n":
+            j += 1
+        end = k
+        if j < len(code) and code[j] == "{":
+            close = _closer(code, j)
+            end = len(code) if close is None else close + 1
+        out.append({"name": m.group(2), "abstract": m.group(1) == "interface" or bool(_ABSTRACT.search(line)),
+                    "supers": supers, "text": code[m.start():end]})
+    return out
+
+
+def _names_base(written: str, imports: list[str], pkg: str, base: dict[str, Any]) -> bool:
+    """Whether a supertype as a source writes it is `base`: by its full
+    name, else by its simple name where the source is in its package or
+    imports it, the class or its package's `*`. A name alone would tie two
+    libraries' `BaseBenchmark` together."""
+    if "." in written:
+        return written == base["name"]
+    if written != base["simple"]:
+        return False
+    return pkg == base["pkg"] or base["name"] in imports or f"{base['pkg']}.*" in imports
+
+
+def _heirs(bases: list[dict[str, Any]], texts: dict[Path, str]) -> list[dict[str, Any]]:
+    """The classes that run in place of `bases`, classes with a
+    MacrobenchmarkRule that cannot run by themselves: each class of the
+    sources in `texts` that extends one of them, through others that cannot
+    run either, and can run itself. Each with `chain`, the classes it
+    extends from the nearest to the one with the rule."""
+    found: list[dict[str, Any]] = []
+    frontier = bases
+    # By file as well: each app's test module has its own `StartupBenchmarks`
+    # of one package.
+    seen = {(b["path"], b["simple"]) for b in bases}
+    for _ in range(4):
+        if not frontier:
+            break
+        word = re.compile(r"\b(?:" + "|".join(sorted({re.escape(b["simple"]) for b in frontier})) + r")\b")
+        further = []
+        for path, text in texts.items():
+            if not word.search(text):
+                continue
+            code = _strip(text)
+            pkg_m = _PACKAGE.search(code)
+            pkg = pkg_m.group(1) if pkg_m else ""
+            imports = _IMPORT.findall(code)
+            for decl in _declarations(code):
+                name = f"{pkg}.{decl['name']}" if pkg else decl["name"]
+                base = next((b for b in frontier for w in decl["supers"] if _names_base(w, imports, pkg, b)), None)
+                if base is None or (path, decl["name"]) in seen:
+                    continue
+                seen.add((path, decl["name"]))
+                chain = [base, *base["chain"]]
+                heir = {"name": name, "simple": decl["name"], "pkg": pkg, "path": path, "text": text,
+                        "code": decl["text"], "chain": chain}
+                runs = not decl["abstract"] and any(_HAS_TEST.search(c["code"]) for c in (heir, *chain))
+                (found if runs else further).append(heir)
+        frontier = further
+    return found
+
+
+def _cannot_run(code: str, cls: re.Match | None) -> str | None:
+    """Why the class a source with a MacrobenchmarkRule declares first
+    cannot run by itself, or None where it can: `abstract`, or `no @Test`
+    in the source."""
+    if cls:
+        line = code[code.rfind("\n", 0, cls.start()) + 1:cls.start()]
+        if _ABSTRACT.search(line):
+            return "abstract"
+    if not _HAS_TEST.search(code):
+        return "no @Test"
+    return None
+
+
 def benchmarks_of(root: Path, build: BuildCode | None = None,
-                  gradle: Path | None = None, variants: list[dict] | None = None) -> list[dict[str, Any]]:
-    """Every source with a MacrobenchmarkRule: the tests, what they measure, who they drive.
+                  gradle: Path | None = None, variants: list[dict] | None = None,
+                  notes: list[str] | None = None) -> list[dict[str, Any]]:
+    """Every class with a MacrobenchmarkRule that runs: the tests, what they measure, who they drive.
 
     A module's own flavours are read as the app's are (`module_flavors`): a
     benchmark module that calls the build code's flavour function has the
     app's flavours in its task names. Of the Gradle build in `gradle`, the
     root's by default: module paths are that build's, files from the root.
     With the app's `variants`, which of its own variants the module's script
-    turns off (`_module_filters`)."""
+    turns off (`_module_filters`).
+
+    A class that cannot run by itself, abstract or with no `@Test`, is not
+    one: a filter by it runs nothing. The classes that extend it and run are,
+    each in its own module, the rule, the tests and what they measure read
+    from the class and those it extends (#1104). Where none does, `notes`
+    says so."""
     gradle = gradle or root
     out = []
     by_module: dict[str, dict] = {}
     sources = source_files(gradle)
+    # Every source's text, read once, when it is needed: for a constant a
+    # benchmark names from elsewhere, and for the classes that extend one
+    # that cannot run.
+    read: dict[Path, str] | None = None
+
+    def texts() -> dict[Path, str]:
+        nonlocal read
+        if read is None:
+            read = {}
+            for src in sources:
+                try:
+                    read[src] = src.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+        return read
+
     # The project's constants, read only when a benchmark names one its own
     # file does not declare. A large app keeps its section names in a
     # constants object of another module (`TraceSectionMetric(AppTraces.
@@ -2576,15 +2951,10 @@ def benchmarks_of(root: Path, build: BuildCode | None = None,
         if simple in consts:
             return consts[simple]
         if everywhere is None:
-            texts = {}
-            for src in sources:
-                try:
-                    texts[src] = src.read_text(encoding="utf-8", errors="replace")
-                except OSError:
-                    continue
-            everywhere = constants(texts)
+            everywhere = constants(texts())
         return everywhere.get(simple)
 
+    bases: list[dict[str, Any]] = []
     for path in sources:
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
@@ -2592,73 +2962,32 @@ def benchmarks_of(root: Path, build: BuildCode | None = None,
             continue
         if "MacrobenchmarkRule" not in text:
             continue
-        module = gradle_module(path, gradle)
-        entry = by_module.setdefault(module, {"module": module, "dir": None, "classes": [],
-                                              "metrics": [], "package_name": None,
-                                              "startup": False, "runner_args": {}})
-        consts = constants({path: text})
-        pkg = _PACKAGE.search(text)
         # In the code, not in a comment: the KDoc Android Studio's template
         # puts above its benchmark says "This test class benchmarks…", and
         # `benchmarks` went into the skeleton's class filter.
         code = _strip(text)
         cls = _CLASS.search(code)
-        metrics: list[str] = []
-        unresolved: list[str] = []
-        # From the code: a metric in a comment measures nothing, and its
-        # name would otherwise be listed as a constant not found.
-        for lit, ident in _METRIC.findall(code):
-            name = lit or resolve(ident, consts)
-            if name:
-                if _as_glob(name) not in metrics:
-                    metrics.append(_as_glob(name))
-            elif ident not in unresolved:
-                # Kept by its identifier, so the draft can say which name to
-                # look up rather than only that one was not read.
-                unresolved.append(ident)
-        # The sections the test writes itself, by the name its code gives
-        # them: a constant's value where it is found, else the constant as
-        # written. A parameter (`trace(name) { … }` in a helper) is no name.
-        traced: list[str] = []
-        for lit, ident in _OWN_SECTION.findall(code):
-            name = lit or resolve(ident, consts) or (
-                ident if "." in ident or re.fullmatch(r"[A-Z][A-Z0-9_]*", ident) else None)
-            if name and name not in traced:
-                traced.append(name)
-        # Each class keeps its own metrics, so the skeleton takes the class,
-        # its test and its end anchor from one file.
-        # Each test with how it starts the app (#1045); the tests by name as
-        # before where a test is no shape read for that.
-        modes = test_modes(code)
-        entry["classes"].append({
-            "file": mark._rel(path, root),
-            "name": (pkg.group(1) + "." if pkg else "") + (cls.group(1) if cls else path.stem),
-            "tests": [t["name"] for t in modes] or _TEST.findall(text),
-            "modes": modes,
-            "metrics": metrics,
-            "unresolved": unresolved,
-            "startup": "StartupTimingMetric" in text or "StartupMode" in text,
-            # `StartupTimingMetric` by itself, apart from `StartupMode`:
-            # whether the launch is what this class measures.
-            "measures_launch": bool(_STARTUP_METRIC.search(code)),
-            "measures_frames": bool(_FRAME_METRIC.search(code)),
-            "traced": traced,
-            "kind": _kind(code, metrics),
-        })
-        for name in metrics:
-            if name not in entry["metrics"]:
-                entry["metrics"].append(name)
-        target = (re.search(r'packageName\s*=\s*"([^"]+)"', text)
-                  or re.search(r'packageName\s*=\s*([\w.]+)', text))
-        if target and not entry["package_name"]:
-            val = target.group(1)
-            entry["package_name"] = val if '"' in target.group(0) else resolve(val, consts)
-        if "StartupTimingMetric" in text or "StartupMode.COLD" in text:
-            entry["startup"] = True
-        mdir = path
-        while mdir != gradle and not (mdir / "build.gradle.kts").exists() and not (mdir / "build.gradle").exists():
-            mdir = mdir.parent
-        entry["dir"] = mark._rel(mdir, root)
+        why = _cannot_run(code, cls)
+        if why:
+            pkg_m = _PACKAGE.search(code)
+            pkg = pkg_m.group(1) if pkg_m else ""
+            simple = cls.group(1) if cls else path.stem
+            bases.append({"name": f"{pkg}.{simple}" if pkg else simple, "simple": simple, "pkg": pkg,
+                          "path": path, "text": text, "code": code, "chain": [], "why": why})
+            continue
+        _take(by_module, path, text, code, cls.group(1) if cls else path.stem, root, gradle, resolve)
+    heirs = _heirs(bases, texts()) if bases else []
+    for heir in heirs:
+        _take(by_module, heir["path"], "\n".join(c["text"] for c in (heir, *heir["chain"])),
+              "\n".join(c["code"] for c in (heir, *heir["chain"])), heir["simple"],
+              root, gradle, resolve, heir)
+    if notes is not None:
+        ran = {h["chain"][-1]["name"] for h in heirs}
+        for b in bases:
+            if b["name"] not in ran:
+                notes.append(f"`{b['name']}` ({mark._rel(b['path'], root)}) has a MacrobenchmarkRule and cannot "
+                             f"run by itself ({b['why']}), and no class here that extends it runs: no "
+                             "benchmark is drafted from it")
     aliases = catalog_aliases(gradle) if by_module else set()
     for entry in by_module.values():
         spath, stext = _build_script(root / entry["dir"]) if entry["dir"] else (None, "")
@@ -2696,42 +3025,162 @@ def benchmarks_of(root: Path, build: BuildCode | None = None,
         entry["target"] = _value(s, "targetProjectPath")
         entry["missing_dimensions"] = dict(_MISSING_DIMENSION.findall(s))
         if variants is not None and spath:
-            _module_filters(entry, whole, mark._rel(spath, root), reached(whole, build), variants)
+            _module_filters(entry, whole, mark._rel(spath, root), reached(whole, build), variants, build)
         out.append(entry)
     return out
 
 
+def _take(by_module: dict[str, dict], path: Path, text: str, code: str, simple: str,
+          root: Path, gradle: Path, resolve: Callable[[str, dict[str, str | None]], str | None],
+          heir: dict[str, Any] | None = None) -> None:
+    """One benchmark class into the entry of its module: the class `simple`
+    declared in `path`, its tests and what they measure read off `code`,
+    with `text` as written. For a class that extends others (`heir`, from
+    `_heirs`), both are its own and those of the classes it extends, its own
+    first: the tests it inherits run under its name."""
+    chain = heir["chain"] if heir else []
+    module = gradle_module(path, gradle)
+    entry = by_module.setdefault(module, {"module": module, "dir": None, "classes": [],
+                                          "metrics": [], "package_name": None,
+                                          "startup": False, "runner_args": {}})
+    consts = constants({path: text})
+    pkg = _PACKAGE.search(text)
+    metrics: list[str] = []
+    unresolved: list[str] = []
+    # From the code: a metric in a comment measures nothing, and its
+    # name would otherwise be listed as a constant not found.
+    for lit, ident in _METRIC.findall(code):
+        name = lit or resolve(ident, consts)
+        if name:
+            if _as_glob(name) not in metrics:
+                metrics.append(_as_glob(name))
+        elif ident not in unresolved:
+            # Kept by its identifier, so the draft can say which name to
+            # look up rather than only that one was not read.
+            unresolved.append(ident)
+    # The sections the test writes itself, by the name its code gives
+    # them: a constant's value where it is found, else the constant as
+    # written. A parameter (`trace(name) { … }` in a helper) is no name.
+    traced: list[str] = []
+    for lit, ident in _OWN_SECTION.findall(code):
+        name = lit or resolve(ident, consts) or (
+            ident if "." in ident or re.fullmatch(r"[A-Z][A-Z0-9_]*", ident) else None)
+        if name and name not in traced:
+            traced.append(name)
+    # Each class keeps its own metrics, so the skeleton takes the class,
+    # its test and its end anchor from one file.
+    # Each test with how it starts the app (#1045); the tests by name as
+    # before where a test is no shape read for that. A test the class
+    # overrides is its own.
+    modes = test_modes(code)
+    if chain:
+        modes = list({t["name"]: t for t in reversed(modes)}.values())[::-1]
+    cls = {
+        "file": mark._rel(path, root),
+        "name": (pkg.group(1) + "." if pkg else "") + simple,
+        "tests": [t["name"] for t in modes] or _TEST.findall(text),
+        "modes": modes,
+        "metrics": metrics,
+        "unresolved": unresolved,
+        "startup": "StartupTimingMetric" in text or "StartupMode" in text,
+        # `StartupTimingMetric` by itself, apart from `StartupMode`:
+        # whether the launch is what this class measures.
+        "measures_launch": bool(_STARTUP_METRIC.search(code)),
+        "measures_frames": bool(_FRAME_METRIC.search(code)),
+        "traced": traced,
+        "kind": _kind(code, metrics),
+    }
+    if heir:
+        # What it extends, and the class that constructs what its kind is
+        # read from, where that is not its own: the files the output and the
+        # draft name (#1104).
+        cls["inherits"] = [{"name": c["name"], "file": mark._rel(c["path"], root)} for c in chain]
+        said = _KIND_SAID.get(cls["kind"])
+        measuring = next((c for c in (heir, *chain) if said and said.search(c["code"])), heir)
+        if measuring is not heir:
+            cls["measured_in"] = {"name": measuring["simple"], "file": mark._rel(measuring["path"], root)}
+    entry["classes"].append(cls)
+    for name in metrics:
+        if name not in entry["metrics"]:
+            entry["metrics"].append(name)
+    target = (re.search(r'packageName\s*=\s*"([^"]+)"', text)
+              or re.search(r'packageName\s*=\s*([\w.]+)', text))
+    if target and not entry["package_name"]:
+        val = target.group(1)
+        entry["package_name"] = val if '"' in target.group(0) else resolve(val, consts)
+    if "StartupTimingMetric" in text or "StartupMode.COLD" in text:
+        entry["startup"] = True
+    mdir = path
+    while mdir != gradle and not (mdir / "build.gradle.kts").exists() and not (mdir / "build.gradle").exists():
+        mdir = mdir.parent
+    entry["dir"] = mark._rel(mdir, root)
+
+
 def _module_filters(bench: dict, whole: str, script: str,
-                    runs: list[tuple[str, str, str | None]], variants: list[dict]) -> None:
+                    runs: list[tuple[str, str, str | None]], variants: list[dict],
+                    code: BuildCode | None = None) -> None:
     """Which of a benchmark module's variants its script turns off (`off`),
     and which a condition not read decides (`unsure`), with the filter
     that does (`filtered_by`) and those conditions (`filter_unread`).
 
     A task of a variant turned off is one `./gradlew` does not have. In a
     `com.android.test` module a variant is its tests; in any other its
-    instrumented tests can be turned off apart, `enableAndroidTest`."""
+    instrumented tests can be turned off apart, `enableAndroidTest`.
+
+    A filter in an `if` on a Gradle property (`_gate`), in the script or in
+    the build code it runs, is read for the build the draft starts (#1104).
+    The variants one turns off where the property is not passed exist with
+    it: `needs` says which, and the draft passes it. Then a filter that runs
+    only where it is passed runs too, and one on another property runs where
+    that is not passed, as a build from the command line has it."""
     keys = ("enable",) if _TEST_PLUGIN.search(whole) else ("enable", "android_test")
+    texts = [whole, *(code.texts.values() if code else ())]
+    found_in = [(whole, script, f, f"{f['kind']} in {script}") for f in variant_filters(whole)
+                if _touched(f["stmts"]) & set(keys)]
+    for rel, body, via in runs:
+        how = f"the plugin `{via}` {script} applies" if via else f"a call in {script}"
+        text = _strip(body)
+        found_in += [(text, rel, f, f"{f['kind']} in {rel}, which {how} runs") for f in variant_filters(text)
+                     if _touched(f["stmts"]) & set(keys)]
+    gates = [_gate(text, f["at"], texts) for text, _, f, _ in found_in]
+    first = next((g for g in gates if g and g["default"]), None)
+    passed = (first["property"], first["value"]) if first else None
+    gated = [(text, f, where) for (text, _, f, where), g in zip(found_in, gates, strict=True)
+             if g and (g["property"], g["value"]) == passed and g["default"]]
+    # Filters that do not run in that build: those of a property it does not
+    # pass that run only where it is, and those it turns off by passing it.
+    left = {(rel, f["at"]) for (_, rel, f, _), g in zip(found_in, gates, strict=True)
+            if g and ((g["property"], g["value"]) == passed) == g["default"]}
+    own = [f for f in variant_filters(whole) if (script, f["at"]) not in left]
     # `debug` and `release` the module has whether or not it declares them,
     # and its build types leave out unless declared. One the filter names
     # and keeps is one its tasks run: `variant.buildType in ["release", …]`.
-    named = {s for f in variant_filters(whole) for s in _strings_in(f["stmts"]) | {v for _, v in f["select"] or []}}
+    named = {s for f in own for s in _strings_in(f["stmts"]) | {v for _, v in f["select"] or []}}
     kept = [t for t in ("debug", "release") if t in named and t not in (bench.get("build_types") or [])]
     if kept and bench.get("build_types"):
         extra = _module_variants({**bench, "build_types": kept}, variants)
-        probe = turned_off(whole, extra, keys)
+        probe = turned_off(whole, extra, keys, own)
         bench["build_types"] = [t for t in kept if any(
             v["build_type"] == t and v["name"] not in probe["off"] for v in extra)] + bench["build_types"]
     mine = _module_variants(bench, variants)
-    found = turned_off(whole, mine, keys)
+    found = turned_off(whole, mine, keys, own)
     bench["off"], bench["unsure"] = found["off"], found["unsure"]
     if found["by"]:
         bench["filtered_by"] = " and ".join(found["by"]) + f" in {script}"
     bench["filter_unread"] = [f"`{u}` of {bench['filtered_by']}" for u in found["unread"]]
-    coded = _coded_filters(runs, script, keys)
+    coded = _coded_filters(runs, script, keys, left)
     if coded:
         # Every task is unsure then, the module's own turned off aside.
         bench["filter_unread"] += coded
         bench["unsure"] = [v["name"] for v in mine if v["name"] not in bench["off"]]
+    cut: set[str] = set()
+    for text, f, _ in gated:
+        alone = turned_off(text, mine, keys, [f])
+        cut |= set(alone["off"]) | set(alone["unsure"])
+    if cut and first:
+        bench["needs"] = {"property": first["property"], "value": first["value"], "if": first["if"],
+                          "by": " and ".join(dict.fromkeys(where for *_, where in gated)),
+                          "variants": [v["name"] for v in mine if v["name"] in cut]}
 
 
 # The plugin applied, in every way a build script applies one. `android.test`
@@ -2930,6 +3379,32 @@ def _benchmark_targets(facts: Facts) -> None:
         if not bench.get("package_name") and target and target.get("application_id"):
             bench["package_name"] = target["application_id"]
             bench["package_by"] = {"target": bench["target"], "variant": target["name"]}
+
+
+def _benchmark_first(facts: Facts) -> None:
+    """Of several benchmark modules, the one the draft takes first, and a
+    note that says which and why, with the others, as `app_module` says it
+    of several modules with a launcher Activity.
+
+    The one whose targetProjectPath names the app module read, else the
+    first found. A repository of several apps has a benchmark module for
+    each, every one extending the same class of a shared library, and the
+    draft took whichever came first (#1104)."""
+    if len(facts.benchmarks) < 2:
+        return
+    app = (facts.app or {}).get("module")
+    facts.benchmarks.sort(key=lambda b: not app or b.get("target") != app)
+    chosen = facts.benchmarks[0]
+    if app and chosen.get("target") == app:
+        why = f": its targetProjectPath is `{app}`, the app module read"
+    elif app:
+        why = f", the first found: none names `{app}`, the app module read, in its targetProjectPath"
+    else:
+        why = ", the first found"
+    facts.notes.append(f"several modules have a macrobenchmark, and `{chosen['module']}` is drafted{why}. "
+                       "The others: " + ", ".join(
+                           f"`{b['module']}`" + (f" (targetProjectPath `{b['target']}`)" if b.get("target") else "")
+                           for b in facts.benchmarks[1:]))
 
 
 def _passed_over(facts: Facts, chosen: dict) -> dict[str, str] | None:
@@ -3145,14 +3620,16 @@ def _variants_built(facts: Facts, whole: str, script: str,
 
 
 def _coded_filters(runs: list[tuple[str, str, str | None]], script: str,
-                   keys: tuple[str, ...]) -> list[str]:
+                   keys: tuple[str, ...], left: set[tuple[str, int]] = frozenset()) -> list[str]:
     """The build code a script runs that turns variants off, in words:
     `beforeVariants in X, which the plugin y that script applies runs`. Not
     read: a convention plugin is applied to modules of every kind, and
-    which of them its filter is for is not in its text."""
+    which of them its filter is for is not in its text. Less those `left`
+    names by their file and where they are in it, read elsewhere."""
     out = []
     for rel, body, via in runs:
-        kinds = [f["kind"] for f in variant_filters(_strip(body)) if _touched(f["stmts"]) & set(keys)]
+        kinds = [f["kind"] for f in variant_filters(_strip(body))
+                 if _touched(f["stmts"]) & set(keys) and (rel, f["at"]) not in left]
         if kinds:
             how = f"the plugin `{via}` {script} applies" if via else f"a call in {script}"
             out.append(" and ".join(dict.fromkeys(kinds)) + f" in {rel}, which {how} runs")
@@ -3335,8 +3812,9 @@ def describe(root: Path, *, devices: bool = True) -> Facts:
     gradle = gradle_dir(root, facts.app)
     # Before the notes: which flavour a benchmark module runs against
     # decides the variant the applicationId note reads.
-    facts.benchmarks = benchmarks_of(root, code, gradle, facts.variants)
+    facts.benchmarks = benchmarks_of(root, code, gradle, facts.variants, facts.notes)
     _benchmark_targets(facts)
+    _benchmark_first(facts)
     if facts.app and any(b.get("own_package") for b in facts.benchmarks):
         # Whether the draft can name the app's process exactly, and leave
         # the benchmark's own out of the mask (#467).
@@ -3486,6 +3964,26 @@ def _id_evidence(facts: Facts, chosen: dict | None) -> str:
     return f"applicationId in {where}"
 
 
+def _measured(cls: dict) -> str:
+    """The file a class's measuring code is in, as its evidence names it:
+    its own, or that of a class it extends, by name (#1104)."""
+    base = cls.get("measured_in")
+    if not base:
+        return cls["file"]
+    return f"{base['file']} ({base['name']}, which {cls['name'].rsplit('.', 1)[-1]} extends)"
+
+
+def _rule_in(cls: dict) -> str:
+    """Where a class's MacrobenchmarkRule is, as the runner's evidence names
+    it: its own file, or the class it extends that holds the rule, with the
+    class that runs (#1104)."""
+    chain = cls.get("inherits")
+    if not chain:
+        return cls["file"]
+    return (f"{chain[-1]['file']} ({chain[-1]['name'].rsplit('.', 1)[-1]}), which "
+            f"{cls['name'].rsplit('.', 1)[-1]} in {cls['file']} extends")
+
+
 def _frames_evidence(cls: dict, own: str | None) -> str:
     """Why a class that measures frames gets the whole trace for a window.
 
@@ -3494,7 +3992,7 @@ def _frames_evidence(cls: dict, own: str | None) -> str:
     benchmark's process: a window is read from the app's alone, and an
     anchor of theirs matched nothing (#517).
     """
-    words = (f"FrameTimingMetric in {cls['file']}, and no StartupTimingMetric: the benchmark "
+    words = (f"FrameTimingMetric in {_measured(cls)}, and no StartupTimingMetric: the benchmark "
              "measures the frames of its measure block, not the launch, and each trace it "
              "writes holds one repeat of that block, so the window is the whole trace")
     if cls.get("metrics"):
@@ -3523,7 +4021,7 @@ def _window(pick: dict | None, bench: dict | None, facts: Facts, pad: str) -> li
         pattern = "; a pattern, `%` read as `*`" if "*" in pick["metrics"][0] else ""
         return [start,
                 f'{pad}end: {{name: "{pick["metrics"][0]}", _source: derived, '
-                f'_evidence: "TraceSectionMetric in {pick["file"]}{pattern}; '
+                f'_evidence: "TraceSectionMetric in {_measured(pick)}{pattern}; '
                 f'confirm against a probe"}}']
     if pick and pick.get("kind") == LAUNCH:
         # A startup macrobenchmark, the project best prepared for the same
@@ -3543,11 +4041,11 @@ def _window(pick: dict | None, bench: dict | None, facts: Facts, pad: str) -> li
                    "record no launch for it: analyze then says it found none"
                    if pick.get("start") == "HOT" else "")
             return [f'{pad}window: {{name: launch, _source: derived, _evidence: "StartupTimingMetric '
-                    f'in {pick["file"]}, in {pick["test"]}' + (f" ({how})" if how else "")
+                    f'in {_measured(pick)}, in {pick["test"]}' + (f" ({how})" if how else "")
                     + ': the benchmark measures the launch, and the runner runs this test alone'
                     + hot + '; ' + _THE_TRACE_DECIDES + '"}']
         return [f'{pad}window: {{name: launch, _source: derived, _evidence: "StartupTimingMetric '
-                f'in {pick["file"]}: the benchmark measures the launch, and the runner below runs '
+                f'in {_measured(pick)}: the benchmark measures the launch, and the runner below runs '
                 f'it; ' + _THE_TRACE_DECIDES + '"}']
     if not bench and facts.app:
         # How the app opens, the one scenario whose window nobody has to
@@ -3561,7 +4059,7 @@ def _window(pick: dict | None, bench: dict | None, facts: Facts, pad: str) -> li
     if pick and pick.get("unresolved"):
         return [start,
                 f'{pad}end: {{name: "?", _source: default, _evidence: "TraceSectionMetric('
-                f'{pick["unresolved"][0]}) in {pick["file"]}: its value was not read here. '
+                f'{pick["unresolved"][0]}) in {_measured(pick)}: its value was not read here. '
                 'Put the string it holds, or pick from `echolot probe`"}']
     return [start,
             f'{pad}end: {{name: "?", _source: default, _evidence: "pick from `echolot probe` — '
@@ -3588,6 +4086,10 @@ def skeleton(facts: Facts) -> list[str]:
     # (#1045).
     classes = _units(bench)
     pick = classes[0] if classes else None
+    # The Gradle property the module's variants exist only with, which each
+    # list of gradle_args below passes (#1104).
+    needs = (bench or {}).get("needs")
+    flag = [f'"-P{needs["property"]}={needs["value"]}"'] if needs else []
     # A minified variant's frames come back as R8 named them, and the first
     # round would go on reading `a.b.c`. So its mapping is named, built or
     # not: AGP writes the file when the variant is built, which in gradle
@@ -3650,7 +4152,8 @@ def skeleton(facts: Facts) -> list[str]:
         for name, cls in zip(_scenario_names(classes), classes, strict=True):
             out.append(f"  {name}:")
             out += _window(cls, bench, facts, "    ")
-            out += ["    runner:", "      gradle_args:", f'        - "{_CLASS_ARG}{_unit_filter(cls)}"']
+            out += ["    runner:", "      gradle_args:", *(f"        - {f}" for f in flag),
+                    f'        - "{_CLASS_ARG}{_unit_filter(cls)}"']
     else:
         # The name says what the filter below runs: its one test, else the
         # class, whose tests all run.
@@ -3674,6 +4177,7 @@ def skeleton(facts: Facts) -> list[str]:
             out.append(f'  project_root: "{app["gradle_root"]}"')
         if pick and len(classes) == 1:
             out.append("  gradle_args:")
+            out += [f"    - {f}" for f in flag]
             out.append(f'    - "{_CLASS_ARG}{_unit_filter(pick)}"')
         # No `iterations`: the benchmark's measureRepeated sets the count, and
         # collect warns that the key does not reach it.
@@ -3695,17 +4199,20 @@ def skeleton(facts: Facts) -> list[str]:
         if task and any(task == f"{bench['module']}:connected{_cap(n)}AndroidTest" for n in bench.get("unsure") or []):
             whose += ("; " + _unsure_words(bench) + f" — `./gradlew {bench['module']}:tasks --all | grep "
                       "connected` lists the tasks there are").replace('"', "'")
+        if needs:
+            whose += (f"; gradle_args pass -P{needs['property']}={needs['value']}: without it, {needs['by']}, turns "
+                      f"the module's variants off ({needs['if']})").replace('"', "'")
         if app.get("gradle_root"):
             whose += f"; the Gradle build is in {app['gradle_root']}/, where gradle mode runs"
         files = list(dict.fromkeys(c["file"] for c in classes))
         if len(classes) > 1 and len(files) == 1:
-            rule = (f"MacrobenchmarkRule in {files[0]}: its tests start the app in different ways, and "
+            rule = (f"MacrobenchmarkRule in {_rule_in(classes[0])}: its tests start the app in different ways, and "
                     "each scenario above runs its own test")
         elif len(classes) > 1:
             rule = (f"MacrobenchmarkRule in {len(files)} classes of {bench['module']}: each "
                     "scenario above runs its own")
         else:
-            rule = f'MacrobenchmarkRule in {pick["file"] if pick else bench["module"]}'
+            rule = f'MacrobenchmarkRule in {_rule_in(pick) if pick else bench["module"]}'
         out += [f'  _evidence: "{rule}' + whose + '"']
     elif app.get("activity"):
         # The launcher by name, not left for the device to resolve: a debug
@@ -3954,7 +4461,10 @@ def render(facts: Facts) -> str:
                        f"`{by['variant']}` of `{by['target']}`, the module its targetProjectPath "
                        "names, installs as")
         for c in b["classes"]:
-            out.append(f"- `{c['name']}` ({c['file']}): " + (", ".join(c["tests"]) or "no @Test")
+            # What it extends, where the rule and the tests it runs are (#1104).
+            out.append(f"- `{c['name']}` ({c['file']})"
+                       + "".join(f", which extends `{i['name']}` ({i['file']})" for i in c.get("inherits") or [])
+                       + ": " + (", ".join(c["tests"]) or "no @Test")
                        + " — " + _kind_words(c, b.get("own_package")) + _mixed_words(c))
         if b["metrics"]:
             out.append("- measures the sections: " + ", ".join(f"`{m}`" for m in b["metrics"])
@@ -3963,10 +4473,24 @@ def render(facts: Facts) -> str:
             out.append("- runner arguments in its build script: "
                        + ", ".join(f"`{k}={v}`" for k, v in b["runner_args"].items()))
         tasks = gradle_tasks(b, facts.variants)
+        needs = b.get("needs")
+        flag = f"-P{needs['property']}={needs['value']}" if needs else ""
         if tasks:
             out.append("- gradle tasks, by the variants: " + ", ".join(f"`{t}`" for t in tasks[:6])
                        + (" …" if len(tasks) > 6 else "")
-                       + f" — `./gradlew {b['module']}:tasks --all | grep connected` lists what exists")
+                       + f" — `./gradlew {b['module']}:tasks --all{' ' + flag if flag else ''} | grep connected` "
+                         "lists what exists")
+        if needs:
+            # A filter in an `if` on a Gradle property turns them off in a
+            # build that does not pass it (#1104).
+            names = needs["variants"]
+            every = set(names) >= {n for n in (m["name"] for m in _module_variants(b, facts.variants))
+                                   if n not in (b.get("off") or [])}
+            which = ("its variants exist" if every else ", ".join(f"`{n}`" for n in names[:6])
+                     + (" …" if len(names) > 6 else "") + (" exists" if len(names) == 1 else " exist"))
+            out.append(f"- {which} only with `{flag}`: without it, {needs['by']}, turns "
+                       f"{'it' if len(names) == 1 and not every else 'them'} off (`{needs['if']}`), "
+                       "and the draft passes it")
         if b.get("off"):
             # Their tasks are not in that list (#1074).
             out.append(f"- {b['filtered_by']} turns off " + ", ".join(f"`{n}`" for n in b["off"][:6])

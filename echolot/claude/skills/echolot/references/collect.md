@@ -201,7 +201,12 @@ The task name is often ambiguous (the baselineprofile plugin adds flavours) —
 variant the module's script turns off (`beforeVariants { variant.enable =
 … }`, `variantFilter { setIgnore(true) }`) has no task: `echolot scan` drafts
 one that remains, on the app build it installs, and says when the condition
-is one it does not read.
+is one it does not read. A
+benchmark kept in an abstract class of a shared library runs in each test
+module that extends it: `echolot scan` drafts that module, with a filter on
+the class that runs. A variant built only with a Gradle property (`if
+(!isBenchmarkEnabled()) { beforeVariants { … } }`) is drafted with the
+property in `gradle_args`.
 
 A Compose app that ships `androidx.compose.runtime:runtime-tracing` names its
 composables in the trace only when the run switches its Perfetto SDK on:
