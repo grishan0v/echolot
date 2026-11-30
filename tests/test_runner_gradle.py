@@ -102,7 +102,7 @@ def test_a_gradle_run_says_which_knobs_it_ignored(tmp_path, monkeypatch):
     project.mkdir()
     said: list[str] = []
 
-    monkeypatch.setattr(runner, "run_command", lambda *a, **kw: 1.0)
+    monkeypatch.setattr(runner, "run_command", lambda *a, **kw: runner.Ran(1.0, "", ""))
     monkeypatch.setattr(runner, "harvest",
                         lambda *a, **kw: [{"path": tmp_path / "t", "size": 1}])
 

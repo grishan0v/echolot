@@ -40,7 +40,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from echolot import codex, hosts, job, ready, recorder, state, ui  # noqa: E402
+from echolot import codex, hosts, job, ready, recorder, runner, state, ui  # noqa: E402
 from echolot import main as main_mod  # noqa: E402
 from echolot import project_setup as setup_mod  # noqa: E402
 from echolot import scan as scan_mod  # noqa: E402
@@ -52,6 +52,8 @@ from tests.test_report_page import _blocks, read  # noqa: E402
 from tests.test_scan_benchmark_kinds import LAUNCH as STARTUP_CLASS  # noqa: E402
 from tests.test_scan_benchmark_kinds import SECTION as SECTION_CLASS  # noqa: E402
 from tests.test_scan_benchmark_kinds import project as benchmark_project  # noqa: E402
+from tests.test_scan_variant_filters import APP as UNSIGNED_APP  # noqa: E402
+from tests.test_scan_variant_filters import repo as unsigned_repo  # noqa: E402
 from tests.test_ui import (  # noqa: E402
     APP, BENCHMARK, GRADLE, HEAD, LAUNCH, PAGES, SEVERAL, Adb, Project, get, lines, running, said_by, setting, site_of,
 )
@@ -715,6 +717,48 @@ def test_what_comes_before_the_first_check(project, adb):
 def test_a_macrobenchmark_installs_its_own_build(project):
     page = page_of(site_of(project.app().config(BENCHMARK).agents().doctor()))
     check("nothing to install by hand", not page.all("aside", id="setup-first"))
+
+
+def _unsigned_release(project: Project, app: str = UNSIGNED_APP) -> str:
+    """A project whose release build is unsigned where its keys are not, with
+    the config `scan` drafts for it, as the page writes it."""
+    unsigned_repo(project.root, app=app)
+    config = "\n".join(scan_mod.skeleton(scan_mod.describe(project.root, devices=False))) + "\n"
+    project.config(config).agents().doctor()
+    return config
+
+
+def test_a_macrobenchmark_whose_build_may_be_unsigned_says_so_before_the_first_check(project, tmp_path, monkeypatch):
+    monkeypatch.setenv("ANDROID_USER_HOME", str(tmp_path / "android-home"))
+    config = _unsigned_release(project)
+    note = page_of(site_of(project)).one("aside", id="setup-first").text
+    check("which build is installed, and that it may not install, in scan's words", note.startswith(
+        "Before the first check: the macrobenchmark builds internalRelease and installs it on the phone. It may be "
+        "built unsigned: buildTypes.release of app/build.gradle sets signingConfig = null in one branch of an if, "
+        "and where that branch is taken internalRelease is unsigned and does not install. The check would then "
+        "stop at the install, after minutes of build."), note)
+    check("then the fix, with every argument it takes", all(arg in note for arg in runner.signing_args()), note)
+    check("the button stays: on this computer the branch may sign it",
+          "disabled" not in page_of(site_of(project)).one("button", id="check-go").attrs)
+    signed = config.replace("  gradle_args:\n", "  gradle_args:\n" + "".join(
+        f'    - "{arg}"\n' for arg in runner.signing_args()))
+    check("the arguments went where the round reads them", signed != config)
+    project.config(signed)
+    check("a config that signs it is told nothing", not page_of(site_of(project)).all("aside", id="setup-first"))
+
+
+def test_a_build_that_is_always_unsigned_is_said_to_be(project):
+    always = UNSIGNED_APP.replace("""            if (project.hasProperty('useUploadSigning')) {
+                signingConfig = signingConfigs.upload
+            } else {
+                println "Signing properties not found, release artifacts will not be signed."
+                signingConfig = null
+            }""", "            signingConfig = null")
+    check("the fixture changed", always != UNSIGNED_APP)
+    _unsigned_release(project, app=always)
+    note = page_of(site_of(project)).one("aside", id="setup-first").text
+    check("it is, not it may be", "It is built unsigned: buildTypes.release of app/build.gradle sets "
+          "signingConfig = null, and an unsigned APK does not install." in note, note)
 
 
 def test_a_config_whose_code_is_elsewhere_names_no_task(project):

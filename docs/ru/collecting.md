@@ -409,6 +409,38 @@ runner:
 трейсы недоделанного прогона остаются в каталоге вывода модуля, а предыдущий
 набор — в `.echolot/traces`.
 
+Задача может и закончиться удачно, не записав ни одного трейса. Connected-задача
+тестов так делает, когда нужный ей APK не установился: она печатает причину,
+которую назвал телефон, не запускает ни одного теста и заканчивается
+`BUILD SUCCESSFUL`. `collect` читает напечатанное задачей и называет APK,
+причину и исправление:
+
+```text
+collection error: gradle finished, but `app-release-unsigned.apk` did not install on the phone, so the benchmark did not run and wrote no trace. The phone said: INSTALL_PARSE_FAILED_NO_CERTIFICATES: Failed to collect certificates from …
+→ the APK is not signed, and a phone installs only signed ones. Sign it. With this computer's debug key add these four to `runner.gradle_args`, …
+```
+
+Релизная сборка, чей тип сборки ставит `signingConfig = null` там, где нет её
+ключей (например, ключи есть только на CI), на любом другом компьютере
+собирается неподписанной. Четыре аргумента подписывают её отладочным ключом
+компьютера — тем, которым подписана любая отладочная сборка (он лежит в
+`~/.android` или там, куда указывает `ANDROID_USER_HOME`):
+
+```yaml
+runner:
+  gradle_args:
+    - "-Pandroid.injected.signing.store.file=/Users/me/.android/debug.keystore"
+    - "-Pandroid.injected.signing.store.password=android"
+    - "-Pandroid.injected.signing.key.alias=androiddebugkey"
+    - "-Pandroid.injected.signing.key.password=android"
+```
+
+Собственный `runner.gradle_args` сценария заменяет общий список, поэтому если
+он у сценария есть, аргументы идут в него. Если неудачной установки в выводе
+нет, сообщение предлагает проверить, что задача — макробенчмарк, что она
+действительно запускалась и что `runner.project_root` указывает на проект,
+который записал трейсы.
+
 Connected-задача тестов, закончившись удачно или нет, удаляет приложение,
 которое тестировала, а с ним и установку, что стояла на телефоне до раунда,
 вместе с её данными. Следующий раунд `launch` тогда останавливается на
@@ -1050,13 +1082,14 @@ startup_iter000-warm.perfetto-trace`.
 исправление в начале `error` этого запуска, а за ними — столько полного
 сообщения, сколько поместится в 800 символов, которые он хранит.
 
-Четыре сбоя Gradle приходят с тем единственным, что их исправляет:
+Пять сбоев Gradle приходят с тем единственным, что их исправляет:
 
 | вывод говорит | что это | исправление |
 |---|---|---|
 | `Perfetto SDK` / `binary verification` | SDK-половину трассировки не удалось настроить в приложении — обычно из-за устаревшего `libtracing_perfetto.so` в его code_cache | переустановить приложение или `pm clear`, где устройство это позволяет; или выключить эту половину через `-Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.perfettoSdkTracing.enable=false` в `runner.gradle_args` |
 | `ERRORS (not suppressed): EMULATOR, …` | бенчмарк не принимает устройство или его состояние | исправить состояние или добавить `…androidx.benchmark.suppressErrors=` с перечисленными в выводе именами, например `EMULATOR,LOW-BATTERY`, в `runner.gradle_args` |
 | `No online devices found` / `no devices/emulators found` / `device offline` | Gradle не нашёл устройства, которым мог бы воспользоваться | `adb devices` должен показать одно как `device`; серийный номер, названный через `--device` или `runner.device`, доходит до Gradle как `ANDROID_SERIAL` и должен быть среди показанных |
+| `INSTALL_PARSE_FAILED_NO_CERTIFICATES` | APK не подписан, а неподписанный APK телефон не устанавливает | подписать его: четыре аргумента `-Pandroid.injected.signing.*` в `runner.gradle_args` подписывают его отладочным ключом этого компьютера (их список — в [режиме `gradle`](#gradle--трейсы-пишет-макроbenchmark)); или дать Gradle ключи, которые ищет скрипт сборки |
 | `INSTALL_FAILED` / `signatures do not match` | APK не установился | сначала удалите приложение с устройства — сборка с другой подписью не встанет поверх установленной |
 
 ### Якоря, которые код больше не пишет

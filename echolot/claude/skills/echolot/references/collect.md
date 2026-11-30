@@ -322,14 +322,35 @@ A failure prints the lines that matter from both of gradle's streams — the
 instrumentation's own exception lives on stdout, "What went wrong" on stderr.
 `.echolot/log/runs.jsonl` keeps it as the run's `error`: the line that names
 the cause and the fix first, then as much of the full message as fits in 800
-characters. Four failures come with what fixes them, each learned on a real
-device:
+characters.
+
+A round can also end well and write no trace: the connected test task prints
+that an APK did not install, runs no test, and ends `BUILD SUCCESSFUL`.
+`collect` then names the APK, the phone's reason and its fix:
+
+```text
+collection error: gradle finished, but `app-release-unsigned.apk` did not install on the phone, so the benchmark did not run and wrote no trace. The phone said: INSTALL_PARSE_FAILED_NO_CERTIFICATES: …
+```
+
+An unsigned release build (its build type sets `signingConfig = null` where
+the keys are not) is signed with the computer's debug key by four items in
+`runner.gradle_args`, in the scenario's own list where it has one, since that
+list replaces the shared one: `-Pandroid.injected.signing.store.file=` and the
+absolute path of `~/.android/debug.keystore`,
+`-Pandroid.injected.signing.store.password=android`,
+`-Pandroid.injected.signing.key.alias=androiddebugkey`,
+`-Pandroid.injected.signing.key.password=android`. The error prints them with
+this computer's path. The key changes who signed the build, not how fast it
+runs.
+
+Five failures come with what fixes them, each learned on a real device:
 
 | the line says | what it is | the fix |
 |---|---|---|
 | `Perfetto SDK` / `binary verification` | the SDK half of the tracing could not be set up in the app — a stale `libtracing_perfetto.so` in its code_cache | reinstall or `pm clear`; or `-Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.perfettoSdkTracing.enable=false` in `runner.gradle_args` — the atrace half still carries the app's sections |
 | `ERRORS (not suppressed): EMULATOR, …` | the benchmark refuses the device or its state | fix the state, or `…androidx.benchmark.suppressErrors=` with the names it lists, `EMULATOR,LOW-BATTERY` for one |
 | `No online devices found` | gradle found no device it could use | `adb devices`; with several attached, `--device` or `runner.device` picks one — `collect` hands it to gradle as `ANDROID_SERIAL`, so it has to be one `adb devices` lists |
+| `INSTALL_PARSE_FAILED_NO_CERTIFICATES` | the APK is not signed, and a phone installs no APK that is not | the four signing items above in `runner.gradle_args`, or the keys the build script signs with |
 | `INSTALL_FAILED` / `signatures do not match` | the APK did not install | uninstall the app from the device first — a build signed differently cannot go over the one that is there |
 
 ## For calibration

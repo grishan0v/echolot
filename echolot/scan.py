@@ -3492,6 +3492,13 @@ def _unsigned_words(bt: dict, variant: dict, script: str | None, draft: bool = F
     return f"It is built unsigned: {where} sets `signingConfig = null`, and an unsigned APK does not install."
 
 
+def unsigned_said(variant: dict | None, facts: Facts) -> str | None:
+    """What the output says of a variant that may be built unsigned, or None
+    where its build type signs it or does not say."""
+    bt = _unsigned(variant, facts.build_types) if variant else None
+    return _unsigned_words(bt, variant, (facts.app or {}).get("build_script")) if bt else None
+
+
 # --- the rest -----------------------------------------------------------------
 
 def devices_attached() -> list[dict[str, Any]] | None:
@@ -4455,9 +4462,9 @@ def render(facts: Facts) -> str:
                            f"`{chosen['name']}`, which `{passed['task']}` runs against. To measure "
                            f"`{passed['variant']}`, let that script build `{passed['own']}` too; "
                            f"`{passed['own_task']}` then runs against it.")
-            unsigned = _unsigned(chosen, facts.build_types)
+            unsigned = unsigned_said(chosen, facts)
             if unsigned:
-                out.append(_unsigned_words(unsigned, chosen, (app or {}).get("build_script")))
+                out.append(unsigned)
             flavours = {v.get("flavor") for v in facts.variants}
             if chosen.get("default_flavors") and len(flavours) > 1:
                 # Of its flavours, the one the project marks (#1006).

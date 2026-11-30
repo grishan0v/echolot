@@ -55,7 +55,7 @@ from typing import Any, Callable
 
 import yaml
 
-from . import check, codex, hosts, ignore, job, layer, plain, ready, recorder, state, when
+from . import check, codex, hosts, ignore, job, layer, plain, ready, recorder, runner, state, when
 from . import scan as scan_mod
 from .config import LAUNCH as LAUNCH_WINDOW
 from .config import Config, ConfigError
@@ -456,12 +456,15 @@ def by_hand(st: dict[str, Any], facts: scan_mod.Facts | None, step: dict[str, An
             "sections": [key for key in wanted if key not in ("scenario", "scenarios")]}
 
 
-def first_check(project: Path, st: dict[str, Any], lines: list[dict[str, Any]]) -> str | None:
+def first_check(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
+                facts: scan_mod.Facts | None = None) -> str | None:
     """What stands between a config and the first press of **Check the app**,
-    where the page can tell: the build that is measured has to be on the
-    phone. echolot records the build that is there and installs none (in
-    `launch` mode), and it does not ask the phone which one that is. Said
-    until the scenario has been recorded once."""
+    where the page can tell. In `launch` mode the build that is measured has
+    to be on the phone: echolot records the build that is there and installs
+    none, and it does not ask the phone which one that is. In `gradle` mode
+    the macrobenchmark builds and installs it, and a build `scan` reads as
+    unsigned does not install (`_unsigned_first`). Said until the scenario has
+    been recorded once."""
     cfg = _loaded(st)
     if cfg is None or state.next_kind(st) not in ("hunt", "init-force", "fix-settings"):
         return None
@@ -469,7 +472,10 @@ def first_check(project: Path, st: dict[str, Any], lines: list[dict[str, Any]]) 
     if st.get("report") or st.get("collect") or traces.get("count") or st.get("hunt"):
         return None
     try:
-        if str(cfg.value(MODE)) != "launch":
+        mode = str(cfg.value(MODE))
+        if mode == "gradle":
+            return _unsigned_first(cfg, facts)
+        if mode != "launch":
             return None
     except ConfigError:
         return None
@@ -487,6 +493,23 @@ def first_check(project: Path, st: dict[str, Any], lines: list[dict[str, Any]]) 
     if any(line["tone"] == "red" for line in lines[1:2]):
         text += " And the phone has to be connected: the line marked red says how."
     return text
+
+
+def _unsigned_first(cfg: Config, facts: scan_mod.Facts | None) -> str | None:
+    """Before a macrobenchmark's first round: the build it installs may come
+    out unsigned on this computer, and a phone installs no APK that is not
+    signed. The connected test task then runs no test, and minutes of build
+    end with nothing recorded. Said where `scan` reads `signingConfig = null`
+    in the build type of the variant the config measures, in `scan`'s words,
+    and the round's gradle_args name no key to sign with."""
+    if facts is None or not facts.app or runner.signs(cfg.runner):
+        return None
+    chosen = ready.measured(cfg, facts)
+    said = scan_mod.unsigned_said(chosen, facts)
+    if chosen is None or said is None:
+        return None
+    return (f"Before the first check: the macrobenchmark builds `{chosen['name']}` and installs it on the phone. "
+            f"{said} The check would then stop at the install, after minutes of build. {runner.sign_words()}")
 
 
 # ---------------------------------------------------------------------------
@@ -638,7 +661,7 @@ def view(project: Path, config: str, st: dict[str, Any], facts: scan_mod.Facts |
     found = (reading(project, st, job.read(project, JOB)) or offer(project, config, st, facts, step)
              or by_hand(st, facts, step))
     # A config that waits for its scenario has its own thing to do first.
-    first = None if found is not None and found["state"] == "by-hand" else first_check(project, st, lines)
+    first = None if found is not None and found["state"] == "by-hand" else first_check(project, st, lines, facts)
     if found is None and first is None:
         return None
     return {**(found or {"state": None}), "first": first}

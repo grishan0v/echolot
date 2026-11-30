@@ -378,6 +378,55 @@ def _suppress(text: str) -> str:
             f"suppressErrors={names or '<the names it lists>'} to runner.gradle_args")
 
 
+# The Gradle properties that sign every APK of a build with a key named on the
+# command line, in place of the signingConfig its build type names: the
+# keystore, its password, the key's alias and the key's password.
+SIGNING = ("android.injected.signing.store.file", "android.injected.signing.store.password",
+           "android.injected.signing.key.alias", "android.injected.signing.key.password")
+
+
+def debug_keystore() -> Path:
+    """Where the Android tools keep this computer's debug key, the one every
+    debug build is signed with: in `ANDROID_USER_HOME` where that is set, in
+    `.android` under `ANDROID_SDK_HOME` where that is, else in `~/.android`."""
+    user = os.environ.get("ANDROID_USER_HOME")
+    if user:
+        return Path(user) / "debug.keystore"
+    sdk_home = os.environ.get("ANDROID_SDK_HOME")
+    return (Path(sdk_home) if sdk_home else Path.home()) / ".android" / "debug.keystore"
+
+
+def signing_args() -> list[str]:
+    """The four `-P` arguments that sign a gradle round's APKs with this
+    computer's debug key. Its passwords and alias are the same on every
+    computer: the Android tools make the key that way."""
+    store, password, alias, key_password = SIGNING
+    return [f"-P{store}={debug_keystore()}", f"-P{password}=android",
+            f"-P{alias}=androiddebugkey", f"-P{key_password}=android"]
+
+
+def signs(section: dict) -> bool:
+    """Whether a runner section's gradle_args name a key to sign with."""
+    return any(f"{SIGNING[0]}=" in arg for arg in _listed(section, GRADLE_ARGS))
+
+
+def sign_words() -> str:
+    """How a gradle round's APKs get signed with this computer's debug key,
+    as the sentence a person or an agent acts on. A scenario's own
+    gradle_args take the place of the shared list, so the arguments go into
+    the list the round reads."""
+    made = "" if debug_keystore().exists() else ", which the first debug build made on it creates,"
+    return (f"With this computer's debug key{made} add these four to `runner.gradle_args`, in the scenario's "
+            "own list where it has one (it replaces the shared one): "
+            + ", ".join(f"`{arg}`" for arg in signing_args()) + ".")
+
+
+def _unsigned(_text: str) -> str:
+    """The hint for an APK the phone refused because nothing signed it."""
+    return (f"the APK is not signed, and a phone installs only signed ones. Sign it. {sign_words()} "
+            "Or give gradle the keys the build script signs with")
+
+
 # Each hint is a sentence, or a function of the failure's text for one that
 # has to quote it.
 KNOWN_FAILURES: list[tuple[re.Pattern, str | Callable[[str], str]]] = [
@@ -400,11 +449,58 @@ KNOWN_FAILURES: list[tuple[re.Pattern, str | Callable[[str], str]]] = [
      "gradle found no device it could use: `adb devices` should list one as "
      "`device`, and a serial named with --device or runner.device — which "
      "reaches gradle as ANDROID_SERIAL — has to be one of those listed"),
+    # A release build whose signingConfig is null where its keys are not:
+    # the phone refuses the APK with this code, and the connected test task
+    # may still end well (#1169). Uninstalling, the hint below, does nothing
+    # for it.
+    (re.compile(r"INSTALL_PARSE_FAILED_NO_CERTIFICATES"), _unsigned),
     (re.compile(r"INSTALL_FAILED|Installation failed|signatures do not match",
                 re.IGNORECASE),
      "the APK did not install: uninstall the app on the device first — a build "
      "signed differently cannot go over the one that is there"),
 ]
+
+
+# How a connected test task says an APK did not go onto the phone. The
+# plugin's own line names the APK (`Failed to install APK <path>: …`), and the
+# phone's reason is a code, on that line or one of the next few: adb's
+# `adb: failed to install <path>: Failure [INSTALL_PARSE_FAILED_NO_CERTIFICATES:
+# …]`, ddmlib's `InstallException: INSTALL_FAILED_UPDATE_INCOMPATIBLE: …`.
+# "Failed to uninstall" is another line: the task clearing the phone first.
+_NOT_INSTALLED = re.compile(r"\bfailed to install\b|\bInstallException\b|\bINSTALL_(?:PARSE_)?FAILED_",
+                            re.IGNORECASE)
+_INSTALL_CODE = re.compile(r"\bINSTALL_(?:PARSE_)?FAILED_[A-Z0-9_]+")
+_REFUSED = re.compile(r"Failure \[(?P<why>[^\]]+)\]")
+_APK_NAME = re.compile(r"([^\s/\\:'\"]+\.apk)\b")
+
+
+@dataclass(frozen=True)
+class NotInstalled:
+    """An APK a gradle round could not put on the phone: the file's name,
+    where a line names it, and the phone's reason, its code first."""
+
+    apk: str | None
+    reason: str
+
+
+def not_installed(out: str, err: str) -> NotInstalled | None:
+    """The first APK the output says did not install, or None. The reason is
+    the phone's: what adb's `Failure [...]` holds, else the line from its
+    code on, else the line that says the install failed."""
+    lines = [ln.strip() for ln in f"{out or ''}\n{err or ''}".splitlines() if ln.strip()]
+    for i, line in enumerate(lines):
+        if not _NOT_INSTALLED.search(line):
+            continue
+        near = lines[i:i + 4]
+        apk = next((m.group(1) for m in map(_APK_NAME.search, near) if m), None)
+        coded = next((ln for ln in near if _INSTALL_CODE.search(ln)), None)
+        if coded is None:
+            reason = line
+        else:
+            refused = _REFUSED.search(coded)
+            reason = refused.group("why") if refused else coded[_INSTALL_CODE.search(coded).start():]
+        return NotInstalled(apk, reason.strip()[:300])
+    return None
 
 
 def failure_lines(out: str, err: str, limit: int = 20) -> list[str]:
@@ -1141,9 +1237,21 @@ def sampling(section: dict, log: Callable[[str], None] = print) -> int | None:
     return hz
 
 
+@dataclass(frozen=True)
+class Ran:
+    """A scenario command that ended well: how long it took, in seconds, and
+    what it printed on each stream. A connected test task ends well with no
+    test run when an APK did not install, and says so only in what it
+    printed."""
+
+    seconds: float
+    out: str
+    err: str
+
+
 def run_command(command: str, timeout: float, knob: str = "runner.timeout_s",
                 cwd: Path | None = None,
-                env: dict[str, str] | None = None) -> float:
+                env: dict[str, str] | None = None) -> Ran:
     """Lets something else drive the scenario while we record the trace.
 
     The command comes from the project's own config — the same level of trust
@@ -1217,7 +1325,7 @@ def run_command(command: str, timeout: float, knob: str = "runner.timeout_s",
                              gist=failure_gist(proc.returncode, out, err))
         failed.printed = (out or "", err or "")
         raise failed
-    return time.monotonic() - started
+    return Ran(time.monotonic() - started, out or "", err or "")
 
 
 def _terminate_as_exit():
@@ -1826,6 +1934,31 @@ def gradle_failed(error: RunnerError, root: Path, since: float, out_dir: Path, n
     return failed
 
 
+def nothing_written(root: Path, ran: Ran) -> RunnerError:
+    """A gradle round that ended well and wrote no trace, said with the cause
+    its output names. An APK that did not install is one: the connected test
+    task says so among the rest of what it prints, runs no test, and still
+    ends well. Without one, what to check."""
+    missed = not_installed(ran.out, ran.err)
+    if missed is None:
+        return RunnerError(
+            f"gradle finished but no new traces appeared under "
+            f"{root.resolve()}. Check that the task really is a "
+            f"macrobenchmark, that it actually ran, and that "
+            f"runner.project_root points at the project that wrote them.")
+    what = f"`{missed.apk}`" if missed.apk else "an APK the benchmark needs"
+    fixes = hints(missed.reason)
+    said = (f"gradle finished, but {what} did not install on the phone, so the benchmark did not run "
+            f"and wrote no trace. The phone said: {missed.reason}")
+    # The code alone, where the reason has one: the run log keeps 800
+    # characters of the gist, and the fix comes after it.
+    code = _INSTALL_CODE.match(missed.reason)
+    short = (code.group(0) if code else missed.reason if len(missed.reason) <= 120
+             else missed.reason[:119] + "…")
+    return RunnerError(said + "".join(f"\n→ {fix}" for fix in fixes),
+                       gist=" → ".join([f"{what} did not install: {short}", *fixes]))
+
+
 def _gradle_round(package: str, out_dir: Path, section: dict, device: str | None,
                   name: str, log: Callable[[str], None], *, settle: bool, under: int,
                   tell: Callable[..., None], make_room: Callable[[], None]) -> list[dict]:
@@ -1903,22 +2036,19 @@ def _gradle_round(package: str, out_dir: Path, section: dict, device: str | None
                         log("  cooldown: before the task only; the macrobenchmark "
                             "runs its repeats back to back")
                     settled.cool()
-                    spent = run_command(command, timeout=timeout, knob="runner.timeout_s",
-                                        cwd=root, env=env)
+                    ran = run_command(command, timeout=timeout, knob="runner.timeout_s",
+                                      cwd=root, env=env)
             else:
-                spent = run_command(command, timeout=timeout, knob="runner.timeout_s",
-                                    cwd=root, env=env)
+                ran = run_command(command, timeout=timeout, knob="runner.timeout_s",
+                                  cwd=root, env=env)
         except RunnerError as e:
             raise gradle_failed(e, root, since, out_dir, name, account) from None
+        spent = ran.seconds
         # A build that failed raised above, and one that wrote nothing
         # copies nothing: either way the previous set stays where it was.
         results = harvest(root, since, out_dir, name, before_copy=make_room)
         if not results:
-            raise RunnerError(
-                f"gradle finished but no new traces appeared under "
-                f"{root.resolve()}. Check that the task really is a "
-                f"macrobenchmark, that it actually ran, and that "
-                f"runner.project_root points at the project that wrote them.")
+            raise nothing_written(root, ran)
     except RunnerError:
         _uninstalled(phone, package, had, log)
         raise
@@ -2193,7 +2323,7 @@ def record_one(p: Prepared, settled, i: int, attempt: int,
     else:
         spent = run_command(p.command, timeout=duration_ms // 1000 + 300,
                             knob="runner.duration_ms",
-                            env={"ANDROID_SERIAL": dev})
+                            env={"ANDROID_SERIAL": dev}).seconds
         if spent * 1000 > duration_ms:
             log(f"  [!] the scenario ran {spent:.0f}s against a "
                 f"{duration_ms / 1000:.0f}s recording window — the trace "

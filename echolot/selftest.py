@@ -4444,7 +4444,7 @@ def _(report):
         def task(*a, **kw):
             if fails:
                 raise runner.RunnerError("the scenario command returned 1")
-            return 1.0
+            return runner.Ran(1.0, "", "")
 
         said: list[str] = []
         saved = runner._run, runner.run_command, runner.harvest

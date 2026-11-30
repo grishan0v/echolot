@@ -802,6 +802,22 @@ def test_a_recording_that_fails_shows_what_collect_said(project):
     check("the button is there to press again", button(page).text == "Check the app" and "disabled" not in button(page).attrs)
 
 
+def test_a_macrobenchmark_whose_apk_did_not_install_shows_the_reason_and_the_fix_whole(project, tmp_path, monkeypatch):
+    """The hint names four arguments and a path: longer than the 400
+    characters the page used to cut a line at, mid-word."""
+    from echolot import runner
+    from tests.test_install_failed import PRINTED, REFUSED
+
+    monkeypatch.setenv("ANDROID_USER_HOME", str(tmp_path / "android-home"))
+    said = str(runner.nothing_written(project.root, runner.Ran(56.0, PRINTED, "")))
+    site, _ = serving(project.app().config(BENCHMARK).agents().doctor(), fail="collect", says=said, mode="gradle")
+    press(site, fields={"what": "record:startup"})
+    printed = page_of(site).one("pre", "printed").raw().splitlines()
+    check("what the phone said", printed[-2].endswith(f"The phone said: {REFUSED}"), printed)
+    check("and the fix, to its last word", printed[-1] == said.splitlines()[-1] and len(printed[-1]) > 400
+          and printed[-1].endswith("Or give gradle the keys the build script signs with"), printed)
+
+
 def test_a_recording_that_fails_midway_keeps_what_it_recorded(project):
     site, _ = serving(project.ready(), fail="collect", fail_at=2, says="repeat 3 of 3: the screen went dark.")
     press(site, fields={"what": "record:coldStart"})

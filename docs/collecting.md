@@ -401,6 +401,35 @@ A task that fails harvests nothing, whatever the benchmark wrote before it
 failed: the traces of a half-finished run stay in the module's output
 directory, and the previous set stays in `.echolot/traces`.
 
+A task can also end well and write no trace. The connected test task does
+that when an APK it needs did not install: it prints the phone's reason, runs
+no test and ends `BUILD SUCCESSFUL`. `collect` reads what the task printed
+and names the APK, the reason and the fix:
+
+```text
+collection error: gradle finished, but `app-release-unsigned.apk` did not install on the phone, so the benchmark did not run and wrote no trace. The phone said: INSTALL_PARSE_FAILED_NO_CERTIFICATES: Failed to collect certificates from …
+→ the APK is not signed, and a phone installs only signed ones. Sign it. With this computer's debug key add these four to `runner.gradle_args`, …
+```
+
+A release build whose build type sets `signingConfig = null` where its keys
+are not, on CI only say, comes out unsigned on every other computer. Four
+arguments sign it with the computer's debug key, the one every debug build is
+signed with (in `~/.android`, or where `ANDROID_USER_HOME` says):
+
+```yaml
+runner:
+  gradle_args:
+    - "-Pandroid.injected.signing.store.file=/Users/me/.android/debug.keystore"
+    - "-Pandroid.injected.signing.store.password=android"
+    - "-Pandroid.injected.signing.key.alias=androiddebugkey"
+    - "-Pandroid.injected.signing.key.password=android"
+```
+
+A scenario's own `runner.gradle_args` takes the place of the shared list, so
+where a scenario has one, they go into that one. With no install that failed,
+the sentence says to check that the task is a macrobenchmark, that it ran, and
+that `runner.project_root` is the project that wrote the traces.
+
 The connected test task uninstalls the app it tested when it ends, passed or
 failed, and an install that was on the phone before the round goes with it,
 its data too. The next `launch` round then stops on an app that is not
@@ -1015,13 +1044,14 @@ The run log, `.echolot/log/runs.jsonl`, keeps the same cause and fix at the
 head of the run's `error`, followed by as much of the full message as fits in
 the 800 characters it keeps.
 
-Four gradle failures come with the one thing that fixes them:
+Five gradle failures come with the one thing that fixes them:
 
 | the output says | what it is | the fix |
 |---|---|---|
 | `Perfetto SDK` / `binary verification` | the SDK half of the tracing could not be set up in the app — usually a stale `libtracing_perfetto.so` in its code_cache | reinstall, or `pm clear` where the device allows it; or turn that half off with `-Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.perfettoSdkTracing.enable=false` in `runner.gradle_args` |
 | `ERRORS (not suppressed): EMULATOR, …` | the benchmark refuses the device or its state | fix the state, or `…androidx.benchmark.suppressErrors=` with the names it lists, `EMULATOR,LOW-BATTERY` for one in `runner.gradle_args` |
 | `No online devices found` / `no devices/emulators found` / `device offline` | gradle found no device it could use | `adb devices` should list one as `device`; a serial named with `--device` or `runner.device` reaches gradle as `ANDROID_SERIAL` and has to be one of those listed |
+| `INSTALL_PARSE_FAILED_NO_CERTIFICATES` | the APK is not signed, and a phone installs no APK that is not | sign it: four `-Pandroid.injected.signing.*` arguments in `runner.gradle_args` sign it with this computer's debug key ([`gradle` mode](#gradle--the-macrobenchmark-writes-its-own) lists them); or give gradle the keys the build script signs with |
 | `INSTALL_FAILED` / `signatures do not match` | the APK did not install | uninstall the app from the device first — a build signed differently cannot go over the one that is there |
 
 ### Anchors the code no longer writes

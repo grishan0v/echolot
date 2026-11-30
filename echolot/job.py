@@ -132,11 +132,14 @@ def read(project: Path, name: str, alive: Callable[[int], bool] | None = None) -
 TAIL_BYTES = 64 * 1024
 
 
-def said(project: Path, name: str, step: str, lines: int = 12, width: int = 400) -> list[str]:
+def said(project: Path, name: str, step: str, lines: int = 12, width: int = 1200) -> list[str]:
     """The last lines a command printed, as it printed them: what a page shows
-    under its own sentence when the command failed. Long lines are cut, and
-    of a long file only the end is read: a build that failed can print
-    megabytes before the line that says why."""
+    under its own sentence when the command failed. Long lines are cut, after
+    a whole word where one ends in the second half of the width, and of a long
+    file only the end is read: a build that failed can print megabytes before
+    the line that says why. The width holds echolot's own sentences whole, a
+    hint with the arguments to add among them, and cuts a line of a build's
+    that is no sentence: a classpath, a blob."""
     try:
         with open(log_path(project, name, step), "rb") as log:
             log.seek(0, os.SEEK_END)
@@ -148,7 +151,15 @@ def said(project: Path, name: str, step: str, lines: int = 12, width: int = 400)
     if size > TAIL_BYTES:
         text = text.split("\n", 1)[-1]      # the first line read is the end of a longer one
     kept = [line.rstrip() for line in text.splitlines() if line.strip()]
-    return [line if len(line) <= width else line[:width] + " …" for line in kept[-lines:]]
+    return [_cut(line, width) for line in kept[-lines:]]
+
+
+def _cut(line: str, width: int) -> str:
+    if len(line) <= width:
+        return line
+    head = line[:width + 1]
+    space = head.rfind(" ")
+    return (head[:space].rstrip() if space > width // 2 else line[:width]) + " …"
 
 
 # ---------------------------------------------------------------------------

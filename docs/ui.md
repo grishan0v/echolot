@@ -119,7 +119,12 @@ recorded once it also says what stands between the two: the build you want
 measured has to be on the phone, because in `launch` mode echolot opens what
 is installed there and installs nothing. It names the gradle task that
 installs it where the build files say one. And the phone has to be connected,
-which its line under **Ready** says.
+which its line under **Ready** says. A macrobenchmark builds and installs the
+app itself; where `scan` reads `signingConfig = null` in the build it installs
+and `runner.gradle_args` names no key to sign with, the page says that the
+build is, or may be, unsigned and would not install, and gives the four
+arguments that [sign it with this computer's debug
+key](collecting.md#gradle--the-macrobenchmark-writes-its-own).
 
 **When setup does not finish**, `echolot.yml` is written already. If `echolot
 init` failed, the page shows the last lines it printed and the file with all
