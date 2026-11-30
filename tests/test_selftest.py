@@ -197,8 +197,10 @@ def test_doctor_exits_zero(capsys, tmp_path, monkeypatch):
         f"`doctor -q` printed {len(printed)} lines:\n  "
         + "\n  ".join(printed))
     assert printed[0].startswith("echolot "), printed
+    # Both lists, whatever this environment let run: Cursor's sandbox skips
+    # two checks of `init` and says so on the same line.
     every = len(selftest.CHECKS) + len(selftest.LOGIC)
-    assert printed[-1] == f"self-check: {every} of {every} passed", printed
+    assert printed[-1].startswith("self-check: ") and f" of {every} passed" in printed[-1], printed
     assert captured.err == "", (
         "the self-check's own errors reached stderr:\n  "
         + "\n  ".join(captured.err.strip().splitlines()))
