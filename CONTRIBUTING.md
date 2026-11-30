@@ -39,8 +39,11 @@ to `vulture_whitelist.py` with the reason. `vulture --min-confidence 60` also
 lists the functions nothing names, which need checking by hand.
 
 `diff-cover` is what CI runs on a pull request's 3.14 leg: it puts a warning
-on each changed line no test ran and does not fail the run yet. It needs
-Python 3.11 or newer, so on 3.10 the dev extra installs without it.
+on each changed line no test ran, and fails the pull request when fewer than
+80% of its changed lines ran; `--fail-under=80` on the command above gives the
+same answer here. A line that needs no test takes `# pragma: no cover` and
+the reason. diff-cover needs Python 3.11 or newer, so on 3.10 the dev extra
+installs without it.
 
 A pull request that changes a workflow or the root `action.yml` also runs
 `workflowlint`: actionlint and then zizmor, and any finding of either fails

@@ -43,11 +43,12 @@ values:
 pull request and on all five versions the classifiers claim for `main`,
 written out again by hand; `ruff check .` and `vulture` beside
 pytest on 3.14; on a pull request's 3.14 leg, `diff-cover`, which puts a
-warning on each line the pull request changed that no test ran and fails
-nothing yet; and a `package` job that looks at the README three ways, builds the
-artefacts and installs them. The `protect-main` ruleset requires two of those
-to pass before a merge: `checks`, which passes only when every Python version
-that ran passed, the linter with them, and `package`. A break that only 3.11,
+warning on each line the pull request changed that no test ran and fails the
+leg when fewer than 80% of the changed lines ran; and a `package` job that
+looks at the README three ways, builds the artefacts and installs them. The
+`protect-main` ruleset requires two of those to pass before a merge: `checks`,
+which passes only when every Python version that ran passed, the linter with
+them, and `package`. A break that only 3.11,
 3.12 or 3.13 has shows up on `main` after the merge, so look at the run there
 before cutting a tag.
 

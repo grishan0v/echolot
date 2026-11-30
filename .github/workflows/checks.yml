@@ -170,7 +170,8 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       # The lines this pull request changed that no test ran, each marked on
-      # the diff where it was written.
+      # the diff where it was written; when they are more than a fifth of the
+      # lines it changed, the pull request fails here.
       #
       # The gate in pyproject.toml (`[tool.coverage.report] fail_under`)
       # guards the package as a whole, and the package sits about six points
@@ -195,13 +196,29 @@ jobs:
       # step above found coverage data to write: when pytest died before
       # that, pytest is the red step and there is nothing here to read.
       #
-      # It does not fail yet. For two weeks it only points, so the warnings
-      # can be read on real pull requests before anything waits on them; the
-      # gate comes after that as `--fail-under=80`, which none of the last
-      # fifty or so pull requests would have failed and six would have failed
-      # at 90, over defensive branches more than missing tests. A line that
-      # needs no test says so with `# pragma: no cover` and the reason, and
-      # both coverage and diff-cover leave it out.
+      # The gate is `--fail-under=80`, and it holds the merge through the
+      # `checks` context below, like every other step of this leg. It is a
+      # floor for the change the total cannot see, not the coverage a pull
+      # request is meant to reach: pull requests here cover about 96% of the
+      # lines they change, none of the sixty-odd measured for #1059 fell below
+      # 80, and about one in nine would have failed at 90 — the first six of
+      # them over defensive branches more than missing tests. Single lines
+      # are what the warnings are for. A line that needs no test says so with
+      # `# pragma: no cover` and the reason, and both coverage and diff-cover
+      # leave it out.
+      #
+      # A short pull request is held to the same 80%, so one unrun line in
+      # three fails it, and that line gets a test or the pragma.
+      # `--minimum-change`, which passes any change shorter than a given
+      # number of lines, would also pass a short change none of whose lines
+      # ran.
+      #
+      # diff-cover writes its reports before it compares the total with the
+      # gate, so a failing pull request gets the summary too: the script keeps
+      # diff-cover's exit status, appends the report, and exits with that
+      # status. The error it prints then is the line the pull request's list
+      # of checks shows. With no report, diff-cover stopped before it measured
+      # anything, and its own message in the log says why.
       #
       # The base branch's name comes in through `env:`, like everything a
       # script here reads from an event: an expression written inside `run:`
@@ -211,10 +228,20 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
+          report="$RUNNER_TEMP/diff-cover.md"
+          status=0
           diff-cover coverage.xml \
             --compare-branch="origin/$BASE_REF" \
-            --format "github-annotations:warning,markdown:$RUNNER_TEMP/diff-cover.md"
-          cat "$RUNNER_TEMP/diff-cover.md" >> "$GITHUB_STEP_SUMMARY"
+            --fail-under=80 \
+            --format "github-annotations:warning,markdown:$report" \
+            || status=$?
+          if [ -f "$report" ]; then
+            cat "$report" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$status" -ne 0 ]; then
+              echo "::error title=Coverage of the changed lines::Fewer than 80% of the lines this pull request changed ran in a test. A warning marks each line no test ran, and the job summary lists them all; such a line gets a test, or '# pragma: no cover' and the reason."
+            fi
+          fi
+          exit "$status"
 
       - name: Upload coverage report
         if: always() && matrix.python == '3.14'
@@ -248,8 +275,10 @@ jobs:
         #
         # ruff is a step of the 3.14 leg, so the linter gates through this
         # context without a branch rule having to be edited — a linter nothing
-        # waits for is decoration. `package` keeps the separate context it
-        # already had; moving that one is a different decision.
+        # waits for is decoration. On a pull request the coverage of the lines
+        # it changed is a step of that leg too, and gates the same way.
+        # `package` keeps the separate context it already had; moving that one
+        # is a different decision.
         run: |
           echo "selfchecks: ${{ needs.selfchecks.result }}"
           [ "${{ needs.selfchecks.result }}" = "success" ] || exit 1
