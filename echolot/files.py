@@ -478,7 +478,8 @@ _PLAIN = Obj({
     "checks": need(ListOf(Obj({**_LEVELED, **_SAID, "id": may(TEXT), "why": may(TEXT),
                                "before": may(_PLAIN_SIDE), "after": may(_PLAIN_SIDE)}))),
     "window": need(Obj({"before": may(_WINDOW_SIDE), "after": may(_WINDOW_SIDE),
-                        "budget_ms": may(NUMBER), "noun": may(TEXT)})),
+                        "budget_ms": may(NUMBER), "noun": may(TEXT),
+                        "startup": may(Obj({"before": may(_WINDOW_SIDE), "after": may(_WINDOW_SIDE)}))})),
     "scenario": may(TEXT), "process": may(TEXT),
 })
 _COMPARED_SIDE = Obj({"path": may(TEXT), "runs": may(WHOLE), "generated_at": may(TEXT),

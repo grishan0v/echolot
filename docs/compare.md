@@ -1144,13 +1144,16 @@ BETTER        Faster by 0.7 s. The launch went from 2.1 s to 1.4 s, 33% less. Me
 ```
 
 No model writes any of it: the same two reports give the same words. The
-verdict is by the scenario's window, or by the frames the app made late when
-the window runs to the end of the recording (below). A window that did not
+verdict is by the scenario's window, by its first frame as well in a launch
+that runs past it ([below](#a-launch-that-runs-past-its-first-frame)), or by
+the frames the app made late when the window runs to the end of the
+recording (below). A window that did not
 move clearly while checks below it did says so: "No clear change in the
 launch, but 2 checks moved", and the sentence names each with its two sums. A
 500 ms wait added to a library's `onCreate` grew a launch that ended on
 `reportFullyDrawn` by 7%, under the fifth, while two checks went 0.9 s to
-1.3 s and 0.3 s to 0.7 s; the headline said only "No clear change". A window
+1.3 s and 0.3 s to 0.7 s; the headline said only "No clear change", and now
+says the launch is slower to its first frame. A window
 that runs to the end of the recording names the findings that moved for sure
 inside checks that did not, too: "No clear change in the run, but one finding
 moved" ([below](#a-finding-that-moved-in-a-window-of-the-recording)). Up to four notes follow it: whether the
@@ -1290,6 +1293,78 @@ frames judge (below). On [the page](#the-comparison-as-a-page) the verdict's
 pill is grey, with the arrow of its direction. The bar is `HELD_SHARE` in
 `echolot/moves.py`.
 
+### A launch that runs past its first frame
+
+A launch whose window closes on the app's `reportFullyDrawn` holds the work
+after the first frame, and that work can hide a move before it. A browser
+app called `reportFullyDrawn` about 1.3 s after its first frame. A library's
+`onCreate` that joined, on the main thread, a worker sleeping 500 ms made the
+main thread wait 534 ms longer, and the platform's startup, the second line
+above the table, took most of it:
+
+```
+Scenario window: **4425.5 → 4590.82 ms**  (+165.3, ×1.04) · holds: yes, +80.8 … +349.8
+Startup (platform): **2847.28 → 3345.48 ms**  (+498.2, ×1.17) · holds: yes, +406.0 … +547.9
+```
+
+Every launch of the 19 after reached its first frame later than every launch
+of the 19 before. The whole launch moved 4%: the time from the first frame to
+`reportFullyDrawn` went from 1.58 s to 1.25 s, the work it waits for having
+gone on beside the wait. Its range stopped short of a twentieth of the
+launch, and the verdict read "No clear change"; so did the revert, whose
+startup moved −396 ms and held.
+
+So such a launch is read twice, by the same rule: as a whole, and to its
+first frame, the line `compare` already tests. The line that reached further
+is the verdict, a change before a move short of one, and the whole launch
+where the two reach as far. Two lines that moved opposite ways, the first
+frame sooner and the whole launch later, are no change, and the headline
+names both: "Faster to the first frame, slower as a whole", as late frames
+against the window are. When the first frame decided, the whole launch is
+said after it, with the time after the first frame, and the note on the time
+limit says that the limit is on the whole launch, not on its first frame:
+
+```
+SLOWER        Slower to the first frame by 498 ms, under 20%. The time to the first frame went from
+              2.8 s to 3.3 s, 17% more, and the move holds: 95% sure, it lies between +406 ms and
+              +548 ms, more than 5% of the time to the first frame. A move under 20% is not called a
+              change: the same build recorded on two days was up to 18% apart, every launch of one
+              day slower than every launch of the other. Two sets of the build before, compared,
+              show how far it moves by itself. The whole launch, to the app's reportFullyDrawn,
+              moved less, from 4.4 s to 4.6 s, 4% more: the time after the first frame went from 1.6
+              s to 1.2 s. These checks moved with it, every launch of one side past every launch of
+              the other: The screen waits for background work, worse: 0.1 s to 0.6 s; What runs
+              before the first screen is created, worse: 0.7 s to 1.2 s. Measured on 19 launches
+              before and 19 after.
+```
+
+The 19 cold starts of the build, the 20 of its revert recorded 25 minutes
+later, and the 19 with the wait, drawn at random 1,500 times at each size;
+moved is better, worse, slower or faster:
+
+| the two sides | 15 against 10 | 7 against 8 | 5 against 5 | 4 against 4 |
+|---|---|---|---|---|
+| one build split at random, the whole launch moved | 0 | 0 | 0 | 0.1% |
+| one build split at random, the first frame moved | 0 | 0 | 0 | 0 |
+| one sitting against the other, the whole launch | 0 | 0.1% | 0.3% | 0.3% |
+| one sitting against the other, the first frame | 0 | 0 | 0 | 0 |
+| the wait against the build, the whole launch | 0 | 0.3% | 0.1% | 0.1% |
+| the wait against the build, the first frame | 100% | 100% | 99.6% | 88% |
+| the revert against the wait, the whole launch | 0 | 0 | 0 | 0 |
+| the revert against the wait, the first frame | 100% | 99% | 72% | 57% |
+
+Five cold starts a side of the same three builds, recorded on another day,
+read alike: the wait slower to the first frame by 504 ms while the whole
+launch read no clear change, and the revert, and two sets of one build, no
+clear change on both lines. Nothing else is read twice: a launch that closes
+on its first frame is one line, a window cut by anchors is the scenario's own
+measure, where the startup may lie partly outside it, and the startup is not
+read where its two sides are of two kinds, cold and warm, or where a side
+keeps no startup per launch. On [the page](#the-comparison-as-a-page) the
+chart draws the first frame under the whole launch, with the time limit's
+line across the whole launch alone. All of it is one app on one phone; the
+reasoning is beside `HELD_SHARE` in `echolot/moves.py`.
+
 ### A window that runs to the end of the recording
 
 A scenario with no end anchor, or one whose end anchor missed, has a window as
@@ -1414,7 +1489,9 @@ Top to bottom:
 
 - the verdict, its notes, and one sentence on what a colour means here, in a
   tile beside the whole window before and after as a chart, with the time
-  limit as a line;
+  limit as a line; for a launch that runs past its first frame, that first
+  frame before and after under it, which the limit's line does not cross
+  ([A launch that runs past its first frame](#a-launch-that-runs-past-its-first-frame));
 - the counts by movement, beside the checks: got better, did not change, got
   worse and not compared (when any did), fine both times, not checked, each
   leading to the first check it counts, with how a movement is decided under
@@ -1591,12 +1668,14 @@ faster; `findings_moved`, the findings that moved for sure inside checks
 that did not, under no clear change in a window that runs to the end of the
 recording, each with its `check`, `location`, `change`, `before_ms` and
 `after_ms`, and for one on both sides the range, `low_ms` and `high_ms`;
-`by`, `window` or `frames`, what it was
-read from, and `frames`, each side's late frames — `late` and `count`, the
+`by`, what it was read from: `window`, `frames`, `startup` where the first
+frame of a launch that runs past it decided, or `window and startup` where
+the two moved opposite ways; and `frames`, each side's late frames — `late` and `count`, the
 medians, `share` and its `low` and `high` over the runs, `runs`, and `middle`,
 the `late` and `count` of the run the share is of, or of the two it is halfway
 between — where the window runs to the end of the recording), `window` (each side's median, least and
-most launch, and the runs), `notes` (`id`: `budget`, `few_runs`, `unlike`,
+most launch, and the runs; under `startup` the same of the first frame, for a
+launch that runs past it), `notes` (`id`: `budget`, `few_runs`, `unlike`,
 `names`;
 `attention`, a `title` and a `text`; `unlike` also lists the ids of the
 warnings it says, under `warnings`) and `checks`, one item per detector:

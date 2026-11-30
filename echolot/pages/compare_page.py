@@ -127,25 +127,42 @@ def _window_row(name: str, side: dict[str, Any], noun: str, plural: str, quiet: 
              "notes": notes, "tip": tip, "quiet": quiet}, [ms, low, high])
 
 
+def _measured(*sides: dict[str, Any]) -> bool:
+    return all(_is_number(s.get(k)) and s[k] > 0 for s in sides for k in ("ms", "low_ms", "high_ms"))
+
+
 def _window(reading: dict[str, Any]) -> str:
-    """The whole window before and after, on one axis, with the time limit."""
+    """The whole window before and after, on one axis, with the time limit;
+    and its first frame, when the reading has a launch that runs past it
+    (`moves._first_frame`): the verdict is read from both lines, and the
+    limit's line is not drawn across the first frame's, which it is not for."""
     w = reading["window"]
     b, a = w.get("before") or {}, w.get("after") or {}
-    if not all(_is_number(s.get(k)) and s[k] > 0 for s in (b, a) for k in ("ms", "low_ms", "high_ms")):
+    if not _measured(b, a):
         return ""
     noun, plural = _words(w.get("noun"))
-    before, seen_b = _window_row("Before", b, noun, plural, quiet=True)
-    after, seen_a = _window_row("After", a, noun, plural, quiet=False)
+    first = w.get("startup") if isinstance(w.get("startup"), dict) else {}
+    fb, fa = first.get("before") or {}, first.get("after") or {}
+    two = isinstance(fb, dict) and isinstance(fa, dict) and _measured(fb, fa)
+    whole = f"Whole {noun}, " if two else ""
+    before, seen_b = _window_row(f"{whole}before".capitalize(), b, noun, plural, quiet=True)
+    after, seen_a = _window_row(f"{whole}after".capitalize(), a, noun, plural, quiet=False)
+    rows, seen = [before, after], seen_b + seen_a
+    if two:
+        for name, side, quiet in (("First frame, before", fb, True), ("First frame, after", fa, False)):
+            row, values = _window_row(name, side, noun, plural, quiet=quiet)
+            rows.append({**row, "unmarked": True})
+            seen += values
     budget = w.get("budget_ms") if _is_number(w.get("budget_ms")) and w["budget_ms"] > 0 else None
-    top = kit.nice_top(max(seen_b + seen_a + ([budget] if budget else [])))
+    top = kit.nice_top(max(seen + ([budget] if budget else [])))
     exact = b.get("runs") == 3 and a.get("runs") == 3
     several = (b.get("runs") or 1) > 1 or (a.get("runs") or 1) > 1
     dot = (f"each {noun}" if exact else f"the fastest and the slowest {noun}") if several else None
-    key = kit.chart_key("median" if several else f"the {noun}", dot,
-                        f"your limit, {plain.hum_limit(budget)}" if budget else None)
+    limit = f"your limit, {plain.hum_limit(budget)}" + (f", on the whole {noun}" if two else "") if budget else None
+    key = kit.chart_key("median" if several else f"the {noun}", dot, limit)
+    title = f"The whole {noun} and its first frame, before and after" if two else f"The whole {noun}, before and after"
     return ('<div class="cmp-fig">'
-            + kit.chart([before, after], top, mark=budget, unit="ms, median" if several else "ms",
-                        title=f"The whole {noun}, before and after") + key + "</div>")
+            + kit.chart(rows, top, mark=budget, unit="ms, median" if several else "ms", title=title) + key + "</div>")
 
 
 # ---------------------------------------------------------------------------
@@ -404,7 +421,10 @@ def _rule(noun: str, plural: str) -> str:
             f"beating the fastest {noun} of the slower side, and, where both reports keep each {noun}'s window, a "
             f"move that holds as the technical comparison's rows do, 95% sure. A move that holds past "
             f"{launch} of the {noun}, 95% sure, and is not called a change, under {share} or with single "
-            f"{plural} of the two sides overlapping, is slower or faster. A window that runs to the end of "
+            f"{plural} of the two sides overlapping, is slower or faster. A {noun} that runs past its first frame, "
+            f"to the app's reportFullyDrawn, is judged to that first frame as well, the same way: the verdict is "
+            f"the one of the two that moved, and two that moved opposite ways are not called a change. "
+            f"A window that runs to the end of "
             f"the recording is as "
             f"long as the recording, and is judged by the share of frames the app made late instead, the same way "
             f"and by at least one frame in a hundred.</p>")

@@ -8,7 +8,9 @@ the same two reports give the same words every time.
   - a verdict by the scenario's window: better, worse, or no clear change, in
     a sentence with the two times and how many launches a side; slower or
     faster when the window's move holds and is not called a change
-    (`HELD_SHARE`). A window
+    (`HELD_SHARE`). A launch that runs past its first frame, to the app's
+    `reportFullyDrawn`, is read to that first frame as well, by the same
+    rule, and the verdict is the line that moved (`_first_frame`). A window
     that runs to the end of the recording is as long as the recording, and
     is judged by the share of frames the app made late (`FRAMES_FLOOR`);
     under no clear change it names the findings that moved for sure inside
@@ -39,8 +41,9 @@ Here it says which way a check moved (`movement`):
 
 and two that only the verdict has:
 
-  slower       the window's move holds, past a twentieth of it, and is not
-  faster       called a change: under a fifth, or single launches overlap
+  slower       the window's move, or its first frame's, holds past a
+  faster       twentieth of it and is not called a change: under a fifth,
+               or single launches overlap
 
 The two words are kept apart in the keys: a check's item carries `movement`,
 and what each report said of it stays under `before` and `after` as
@@ -158,6 +161,45 @@ LEAST_RUNS = 3
 # between two days (`TWO_DAYS`, measured with `SHARE`).
 HELD_SHARE = LAUNCH_SHARE
 TWO_DAYS = 0.18
+
+# A launch window that closes on the app's `reportFullyDrawn` runs past the
+# first frame, and the work after that frame can hide a move before it. A
+# browser app called it about 1.3 s after its first frame; a library's
+# `onCreate` that joined, on the main thread, a worker sleeping 500 ms made
+# the main thread wait 534 ms more, and the platform's startup, from the
+# intent to the first frame, moved +498 ms, every launch of 19 after later
+# than every launch of 19 before, the range +406 to +548 ms. The window
+# moved +165 ms, 4%: the time from the first frame to `reportFullyDrawn`
+# went from 1.58 s to 1.25 s, the work it waits for having run on beside the
+# wait. Its range, +81 to +350 ms, stopped short of a twentieth, and the
+# verdict read "No clear change"; so did the revert, the startup -396 ms,
+# -481 to -324 ms (#1174).
+#
+# So such a launch is read twice by the window's rule: as a whole, and to
+# its first frame as `compare` already tests it (#532). The line that moved
+# is the verdict, a change before a move short of one, the whole launch
+# where the two read alike; two lines that moved opposite ways are not
+# called a change, as late frames against the window are not. The same
+# build, 19 cold starts and 20 more recorded 25 minutes later (the revert),
+# drawn at random 1,500 times at each size, and how often each line read as
+# moved, better, worse, slower or faster:
+#
+#                                            15 v 10   7 v 8   5 v 5   4 v 4
+#   one build, split at random   the window     0        0       0      0.1%
+#                                the startup    0        0       0      0
+#   one sitting against the other the window    0        0.1%    0.3%   0.3%
+#                                the startup    0        0       0      0
+#   the wait against the build   the window     0        0.3%    0.1%   0.1%
+#                                the startup  100%     100%     99.6%   88%
+#   the revert against the wait  the window     0        0       0      0
+#                                the startup  100%      99%     72%     57%
+#
+# Five cold starts a side of the same three builds, recorded on another day,
+# read alike: the wait slower to the first frame by 504 ms and the window
+# no clear change; the revert, and two sets of one build, no clear change on
+# both lines. A launch that closes on its first frame is one line twice, and
+# a window cut by anchors is the scenario's own measure, where the startup
+# may lie partly outside it: neither is read twice.
 
 # A window that runs to the end of the recording is as long as the recording,
 # and a scripted scroll or drag is recorded for a fixed time: five pairs of
@@ -419,6 +461,38 @@ def _window_side(report: dict[str, Any]) -> dict[str, Any]:
             "runs": _runs(report)}
 
 
+def _startup_side(report: dict[str, Any]) -> dict[str, Any]:
+    """The platform's startup on one side, as `_window_side` has the window:
+    its median, the fastest and the slowest launch, and the launches."""
+    s = (report.get("window") or {}).get("startup") or {}
+    ms = _number(s.get("dur_ms"))
+    values = [float(v) for v in s.get("values") or [] if _number(v) is not None]
+    return {"ms": ms, "low_ms": min(values) if values else ms, "high_ms": max(values) if values else ms,
+            "runs": _runs(report)}
+
+
+def _first_frame(before: dict[str, Any], after: dict[str, Any],
+                 cmp: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]] | None:
+    """The startup's two sides and `compare`'s test of its move, for two
+    launches that both run past their first frame to the app's
+    `reportFullyDrawn`; None for any other pair. Both need a startup of one
+    kind, cold against cold, kept launch by launch where a side has more
+    than one: without them its move has no range (`compare`'s `untested`)
+    and its fastest and slowest launch are not known."""
+    tested = cmp.get("startup")
+    if not isinstance(tested, dict) or tested.get("untested"):
+        return None
+    kinds = tested.get("type") or {}
+    if kinds.get("before") != kinds.get("after"):
+        return None
+    if any((rep.get("window") or {}).get("defined_by") != launch_mod.FULLY_DRAWN for rep in (before, after)):
+        return None
+    b, a = _startup_side(before), _startup_side(after)
+    if not b["ms"] or not a["ms"]:
+        return None
+    return b, a, tested
+
+
 def _open(window: dict[str, Any]) -> bool:
     """Does the window run to the end of the recording, by what its report
     says: no end anchor, or one that missed, and no launch to close it? A
@@ -555,10 +629,14 @@ def _ms(ms: float) -> str:
 
 
 def _by_window(b: dict[str, Any], a: dict[str, Any], ctx: _Ctx,
-               tested: dict[str, Any] | None = None, named: bool = True) -> dict[str, Any]:
+               tested: dict[str, Any] | None = None, named: bool = True,
+               what: str | None = None, to: str = "") -> dict[str, Any]:
     """Better, worse or no clear change, by the window's length: the
     movement, the headline, what the window did (`took`) and why that is not
-    a change (`why`). `few` when the launches are too few for any.
+    a change (`why`). `few` when the launches are too few for any. `what` is
+    the line's name in a sentence, the window's noun when None, and `to`
+    what the headline says it is faster or slower to: the startup's line is
+    read by the same rule (`_first_frame`).
 
     `tested` is `compare`'s window (#532): when its runs gave the move a
     range and the move does not hold, no change is called however far the
@@ -577,6 +655,7 @@ def _by_window(b: dict[str, Any], a: dict[str, Any], ctx: _Ctx,
     recording, and its late frames judge it."""
     was, now = plain.hum(b["ms"]), plain.hum(a["ms"])
     pct = _percent(b["ms"], a["ms"])
+    what = what or ctx.noun
     fast, slow = (a, b) if a["ms"] < b["ms"] else (b, a)
     far = abs(a["ms"] - b["ms"]) >= SHARE * slow["ms"]
     # More than half of the faster side's launches beat the fastest of the slower.
@@ -587,16 +666,16 @@ def _by_window(b: dict[str, Any], a: dict[str, Any], ctx: _Ctx,
         faster = a["ms"] < b["ms"]
         gap = plain.hum(abs(a["ms"] - b["ms"]))
         return {"movement": BETTER if faster else WORSE,
-                "headline": f"{'Faster' if faster else 'Slower'} by {gap}",
-                "took": f"The {ctx.noun} went from {was} to {now}, {pct}.", "why": "", "few": False}
+                "headline": f"{'Faster' if faster else 'Slower'}{to} by {gap}",
+                "took": f"The {what} went from {was} to {now}, {pct}.", "why": "", "few": False}
     held = _holds_past(tested, a["ms"] - b["ms"], slow["ms"]) if named and ctx.enough else None
     if held:
         faster = a["ms"] < b["ms"]
         said_b, said_a = plain.hum_apart(b["ms"], a["ms"])
-        took = (f"The {ctx.noun} went from {said_b} to {said_a}" + (f", {pct}" if pct else "")
+        took = (f"The {what} went from {said_b} to {said_a}" + (f", {pct}" if pct else "")
                 + f", and the move holds: {stats.CONFIDENCE_PCT}% sure, it lies between "
                 f"{_ms(held['low_ms'])} and {_ms(held['high_ms'])}, more than {HELD_SHARE:.0%} of the "
-                f"{ctx.noun}.")
+                f"{what}.")
         if far:
             # Past the fifth, and a launch of the slower side as fast as half of the other's.
             but = f"but single {ctx.plural} overlap"
@@ -609,12 +688,12 @@ def _by_window(b: dict[str, Any], a: dict[str, Any], ctx: _Ctx,
                    f"{ctx.noun} of the other. Two sets of the build before, compared, show how far it "
                    "moves by itself.")
         return {"movement": FASTER if faster else SLOWER,
-                "headline": f"{'Faster' if faster else 'Slower'} by {_ms(abs(a['ms'] - b['ms']))[1:]}, {but}",
+                "headline": f"{'Faster' if faster else 'Slower'}{to} by {_ms(abs(a['ms'] - b['ms']))[1:]}, {but}",
                 "took": took, "why": why, "few": False}
     # Two times that read alike are said without the few percent between them:
     # "1.1 s before and 1.1 s after, 4% more" asks a reader which of the two to believe.
     alike = was == now
-    took = f"The {ctx.noun} took {was} before and {now} after" + (f", {pct}" if pct and not alike else "") + "."
+    took = f"The {what} took {was} before and {now} after" + (f", {pct}" if pct and not alike else "") + "."
     if not ctx.enough:
         few = (f"One {ctx.noun} a side cannot tell a change from a hiccup"
                if max(ctx.nb, ctx.na) == 1 else
@@ -699,13 +778,15 @@ def _held(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any]) ->
 
 
 def _verdict(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any],
-             ctx: _Ctx) -> dict[str, Any]:
+             ctx: _Ctx, first: tuple[dict[str, Any], dict[str, Any], dict[str, Any]] | None = None
+             ) -> dict[str, Any]:
     """Better, worse or no clear change, by the scenario's window; by the
     frames the app made late when the window runs to the end of the
-    recording and so cannot move (`FRAMES_FLOOR`). Not compared at all when
-    both sides are one set of recordings: nothing in the app moved (#713);
-    nor when the app was compiled differently on the two: whatever moved,
-    the compile alone can have moved it (#808)."""
+    recording and so cannot move (`FRAMES_FLOOR`); by its first frame as
+    well when it runs past that frame (`first`, `_first_frame`). Not
+    compared at all when both sides are one set of recordings: nothing in
+    the app moved (#713); nor when the app was compiled differently on the
+    two: whatever moved, the compile alone can have moved it (#808)."""
     b, a = _window_side(before), _window_side(after)
     out: dict[str, Any] = {"movement": NOT_COMPARED, "before_ms": b["ms"], "after_ms": a["ms"]}
     if not cmp.get("comparable", True):
@@ -748,7 +829,8 @@ def _verdict(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any],
     by_window = {**out, "movement": w["movement"], "headline": w["headline"],
                  "text": _said(w["took"], w["why"], "" if w["few"] else measured)}
     if not ctx.opened:
-        return by_window
+        return _and_first_frame(by_window, w, (b, a, cmp.get("window")), first, ctx, measured) if first \
+            else by_window
     # The window runs to the end of the recording: its length is the
     # recording's, which a script may fix whatever the app does.
     fb, fa = _late_side(before), _late_side(after)
@@ -783,12 +865,64 @@ def _verdict(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any],
             "text": _said(late, why, length, "" if few else measured)}
 
 
+# `verdict.by` of a launch read to its first frame too (`_first_frame`): the
+# startup decided it, or the two lines moved opposite ways.
+BY_STARTUP, BY_BOTH = "startup", "window and startup"
+# How far a line's reading goes: a change, then a move short of one.
+_REACH = {BETTER: 2, WORSE: 2, FASTER: 1, SLOWER: 1}
+_DOWN = (BETTER, FASTER)
+
+
+def _and_first_frame(by_window: dict[str, Any], w: dict[str, Any],
+                     whole: tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None],
+                     first: tuple[dict[str, Any], dict[str, Any], dict[str, Any]],
+                     ctx: _Ctx, measured: str) -> dict[str, Any]:
+    """The verdict of a launch that runs past its first frame (`_first_frame`):
+    the window's, unless the startup's line, read by the same rule, reached
+    further the same way; then the startup's, with the whole launch said
+    beside it. Two lines that moved opposite ways are no change, and the
+    headline names both."""
+    fb, fa, tested = first
+    s = _by_window(fb, fa, ctx, tested, what="time to the first frame", to=" to the first frame")
+    if s["movement"] not in _REACH:
+        return by_window
+    if w["movement"] in _REACH and (w["movement"] in _DOWN) != (s["movement"] in _DOWN):
+        b, a, window = whole
+        rest = _by_window(b, a, ctx, window, what=f"whole {ctx.noun}")
+        first_way, whole_way = ("Faster", "slower") if s["movement"] in _DOWN else ("Slower", "faster")
+        return {**by_window, "movement": NO_CHANGE, "by": BY_BOTH,
+                "headline": f"{first_way} to the first frame, {whole_way} as a whole",
+                "text": _said(s["took"], rest["took"], "One reads as faster and the other as slower, so neither "
+                                                       "is called a change.", measured)}
+    if _REACH.get(w["movement"], 0) >= _REACH[s["movement"]]:
+        return by_window
+    return {**by_window, "movement": s["movement"], "by": BY_STARTUP, "headline": s["headline"],
+            "text": _said(s["took"], s["why"], _whole_beside(whole[0], whole[1], fb, fa, ctx), measured)}
+
+
+def _whole_beside(b: dict[str, Any], a: dict[str, Any], fb: dict[str, Any], fa: dict[str, Any],
+                  ctx: _Ctx) -> str:
+    """The whole launch, said after its first frame decided the verdict: its
+    two times, and the time from the first frame to `reportFullyDrawn`, the
+    window's less the startup's, which took up the difference when the
+    whole moved less the same way."""
+    said_b, said_a = plain.hum_apart(b["ms"], a["ms"])
+    pct = _percent(b["ms"], a["ms"])
+    tail_b, tail_a = plain.hum_apart(b["ms"] - fb["ms"], a["ms"] - fa["ms"])
+    moved, first_moved = a["ms"] - b["ms"], fa["ms"] - fb["ms"]
+    lead = f"The whole {ctx.noun}, to the app's reportFullyDrawn,"
+    took = f" from {said_b} to {said_a}" + (f", {pct}" if pct else "")
+    if moved * first_moved >= 0 and abs(moved) < abs(first_moved):
+        return f"{lead} moved less,{took}: the time after the first frame went from {tail_b} to {tail_a}."
+    return f"{lead} went{took}, and the time after the first frame from {tail_b} to {tail_a}."
+
+
 # ---------------------------------------------------------------------------
 # the notes under it
 
 
 def _notes(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any],
-           ctx: _Ctx) -> list[dict[str, str]]:
+           ctx: _Ctx, by: str | None = None) -> list[dict[str, str]]:
     """What follows the verdict, in the order a reader needs it.
 
     Launches too few for any move to be called come first: that note is why
@@ -796,6 +930,11 @@ def _notes(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any],
     pressed the button twice on the same code has to meet it before anything
     else. Launches that are enough for a verdict and too few for `compare`'s
     Holds column are a smaller thing, and come after the limit.
+
+    The limit is the report's, held against the whole window. A verdict
+    that speaks of the first frame (`by`, `_first_frame`) has the note say
+    so: "Faster to the first frame" over "Still over the limit. The launch
+    takes 4.54 s" read as a fix that did nothing.
     """
     out = []
     if not ctx.enough:
@@ -814,8 +953,12 @@ def _notes(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any],
         else:
             title = "Within the limit."
         # The level and the sentence are the report's own, of the launch as it is now.
+        text = str(now.get("text") or "")
+        if by in (BY_STARTUP, BY_BOTH):
+            text = _said(text, f"The limit is on the whole {ctx.noun}, to the app's reportFullyDrawn, not on "
+                               "its first frame.")
         out.append({"id": "budget", "attention": now.get("level") or plain.NOT_CHECKED,
-                    "title": title, "text": str(now.get("text") or "")})
+                    "title": title, "text": text})
     if ctx.enough and stats.cut(ctx.nb, ctx.na) is None:
         out.append({"id": "few_runs", "attention": plain.WORTH_A_LOOK,
                     "title": "Not certain check by check yet.",
@@ -1144,7 +1287,8 @@ def read(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any]) -> 
     reading."""
     before, after = _read(before), _read(after)
     ctx = _Ctx(before, after)
-    verdict = _verdict(before, after, cmp, ctx)
+    first = _first_frame(before, after, cmp)
+    verdict = _verdict(before, after, cmp, ctx, first)
     budget = _number((after.get("verdict") or {}).get("budget_ms"))
     out: dict[str, Any] = {
         # What the two reports are of, as they name it: a page's heading.
@@ -1153,9 +1297,13 @@ def read(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any]) -> 
         "verdict": verdict,
         "window": {"noun": ctx.noun, "before": _window_side(before), "after": _window_side(after),
                    "budget_ms": budget},
-        "notes": _notes(before, after, cmp, ctx),
+        "notes": _notes(before, after, cmp, ctx, verdict.get("by")),
         "checks": [],
     }
+    if first:
+        # The first frame of a launch that runs past it, beside the whole:
+        # a page draws the two lines the verdict is read from.
+        out["window"]["startup"] = {"before": first[0], "after": first[1]}
     if not cmp.get("comparable", True):
         # Two apps, or two stretches: no check of one is a change in the other.
         return out

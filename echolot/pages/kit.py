@@ -423,7 +423,8 @@ def chart(rows: Sequence[dict[str, Any]], top: float, *, mark: float | None = No
     the lines under the name; `value`, where the bar ends; `dots`, one per run;
     `figure`, the bold text at the right, and `notes`, the lines under it;
     `tip`, the exact figures for the tooltip (a row with one can take focus).
-    `mark` is where the check fires on the same axis, or None.
+    `mark` is where the check fires on the same axis, or None; a row with
+    `unmarked` is one the mark is not for, and goes without its line.
 
     A row with `quiet` is drawn in the soft blue of time: it stands beside
     the others to make up the whole and is no measure of what they measure.
@@ -445,7 +446,8 @@ def chart(rows: Sequence[dict[str, Any]], top: float, *, mark: float | None = No
         focus = f' tabindex="0" data-tip="{e(chr(10).join(tip))}"' if tip else ""
         fill = ";background:var(--time-2)" if r.get("quiet") else ""
         out.append(f'<div class="cr"{focus}><div class="cr-n">{name}{subs}</div><div class="cr-v"><b>{e(r["figure"])}</b>{notes}</div>'
-                   f'<div class="cr-p">{line}<i class="bar" style="width:{_pct(r["value"], top)}{fill}"></i>{dots}</div></div>')
+                   f'<div class="cr-p">{"" if r.get("unmarked") else line}<i class="bar" '
+                   f'style="width:{_pct(r["value"], top)}{fill}"></i>{dots}</div></div>')
     return f'<div class="chart">{"".join(out)}</div>'
 
 

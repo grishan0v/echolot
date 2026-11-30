@@ -113,7 +113,15 @@ the launch: that one is `slower` or `faster`, a move under a fifth (or with
 single launches overlapping) that is not called a change — the same build
 recorded on two days moved up to 18%. Report it with its range and the
 checks the verdict names; do not call it a regression on its own, nor
-noise. In a window that runs to the end of the recording, whose length and
+noise. A launch window closed on `reportFullyDrawn` is read to its first
+frame as well, by the same rule, from `startup`: work after the first frame
+can hide a move before it (a 0.5 s wait moved the startup +498 ms and the
+window +165 ms). The line that reached further is the verdict,
+`plain.verdict.by: "startup"` with a headline "Slower to the first frame
+by …"; two lines that moved opposite ways are `no_change` with
+`by: "window and startup"`. Report the first frame's move as the launch's,
+with the window's beside it; the time limit is on the window.
+In a window that runs to the end of the recording, whose length and
 check sums hide one screen's block, a "no clear change" verdict also names
 the findings that moved for sure inside checks that did not,
 `plain.verdict.findings_moved`: a main-thread row that holds and moved
