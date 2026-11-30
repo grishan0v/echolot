@@ -67,6 +67,18 @@ moves with how busy the scenario is: on the cold starts above it came out at
 119.7 ms, and a 100 ms block of the main thread stopped being a row. A slice
 that is long for this app is `main_thread_outlier`'s to find.
 
+## A set read side by side
+
+`calibrate` reads the traces at once, each in a trace_processor of its own, the
+way `analyze` reads a set (see
+[A set read side by side](analysing.md#a-set-read-side-by-side)): as many as
+the traces, the cores and half the machine's memory allow. `-j N` says how
+many instead, and `-j 1` reads them one after another. The section is the same
+either way: what each trace measured is taken in the order the traces were
+given, and what its reading printed comes out whole, in that order. The first
+trace that cannot be read ends the run with its own error, as before. The
+check of the section on its own runs reads the set again, the same way.
+
 ## A proposal, not an edit
 
 The command deliberately **does not edit the config itself**. Thresholds define

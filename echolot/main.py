@@ -804,7 +804,7 @@ def parse_set(values: list[str], detectors) -> dict[str, dict]:
 def cmd_analyze(args) -> int:
     from .analyze import DETECTOR_DIR, analyze_trace
     from .pages import report_page
-    from .tp import load_detectors, resolve_binary_path
+    from .tp import load_detectors
     _resolved_config(args)
     try:
         _noise_asked(args)
@@ -863,17 +863,7 @@ def cmd_analyze(args) -> int:
             print(f"[!] {render_mod.not_cold_said(warm, len(traces))}", file=sys.stderr)
         # Side by side, each in its own trace_processor, and merged in that
         # order (#488). See parallel.py.
-        jobs = parallel.jobs_for(traces, getattr(args, "jobs", None))
-        if jobs > 1:
-            # The pinned binary settled once, here, before the workers ask
-            # for it: its download's lock is a file lock, held per process,
-            # and every worker would have downloaded it at once. A binary
-            # that cannot be had is every trace's error alike, and one after
-            # another says it the way it always did.
-            try:
-                resolve_binary_path(tp_binary)
-            except ConfigError:
-                jobs = 1
+        jobs = _jobs_settled(traces, getattr(args, "jobs", None), tp_binary)
         # A trace read before, with all this run reads the same, comes from
         # the project's cache without a trace_processor (#571).
         kept = None if getattr(args, "no_cache", False) else trace_cache.Kept.of(cfg)
@@ -4497,6 +4487,31 @@ def _init_finish(args, target: Path, chosen: list, rule: str | None) -> int:
     return code
 
 
+def _jobs_settled(traces, asked: int | None, tp_binary: str | None) -> int:
+    """How many of the traces to read at once (parallel.jobs_for), for
+    `analyze` and `calibrate`.
+
+    The pinned binary settled once, here, before the workers ask for it: its
+    download's lock is a file lock, held per process, and every worker would
+    have downloaded it at once. A binary that cannot be had is every trace's
+    error alike, and one after another says it the way it always did.
+    """
+    from .tp import resolve_binary_path
+    jobs = parallel.jobs_for(traces, asked)
+    if jobs > 1:
+        try:
+            resolve_binary_path(tp_binary)
+        except ConfigError:
+            jobs = 1
+    return jobs
+
+
+class _Refused(Exception):
+    """A trace `calibrate` cannot read, with the line the run ends on. The
+    check of the section on its own runs ends on one without a word, as it
+    always did."""
+
+
 def cmd_calibrate(args) -> int:
     """Thresholds from a healthy run instead of numbers pulled from thin air.
 
@@ -4562,12 +4577,19 @@ def cmd_calibrate(args) -> int:
     failed: dict[str, int] = {d.id: 0 for d in detectors}
     windows: list[float] = []
 
-    for trace in args.traces:
+    # The traces side by side, each in its own trace_processor, as `analyze`
+    # reads a set (#488, #560): what each one measured, and what its reading
+    # printed, come back in the order the traces were given.
+    jobs = _jobs_settled(args.traces, getattr(args, "jobs", None), tp_binary)
+
+    def measure(trace: str) -> tuple[float, dict[str, tuple[list, list] | None]]:
+        """The trace's window, and each detector's rows: every row it
+        measured and the rows the thresholds in effect show; None for a
+        detector whose query failed."""
         try:
             session = TraceSession(trace, tp_binary)
         except ConfigError as e:
-            print(f"error: {e}", file=sys.stderr)
-            return 2
+            raise _Refused(f"error: {e}") from e
         with session as tp:
             try:
                 procs = _resolve_process(tp, cfg.process, scenario=cfg)
@@ -4576,26 +4598,42 @@ def cmd_calibrate(args) -> int:
                 # thread slices, came out of calibrate as a traceback.
                 bounds = _setup_context(tp, cfg, procs[0]["upid"])
             except ConfigError as e:
-                print(f"{trace}: {e}", file=sys.stderr)
-                return 2
-            windows.append((bounds["ts_end"] - bounds["ts_start"]) / 1e6)
+                raise _Refused(f"{trace}: {e}") from e
+            window = (bounds["ts_end"] - bounds["ts_start"]) / 1e6
             _include_modules(tp, detectors)
+            rows: dict[str, tuple[list, list] | None] = {}
             for d in detectors:
                 try:
                     measured = tp.query(d.render(overrides.get(d.id))[0])
                 except Exception as e:
-                    failed[d.id] += 1
                     print(f"[!] {d.id} on {trace}: {e}", file=sys.stderr)
-                    current[d.id] = None
+                    rows[d.id] = None
                     continue
                 # One query: every row it measured, each marked with whether
                 # the thresholds in effect show it (#832). A detector without
                 # `@fires` shows every row it returns.
                 every = [{k: v for k, v in r.items() if k != "over_bar"} for r in measured]
-                per_run[d.id].append(every)
-                if current[d.id] is not None:
-                    current[d.id].append([r for r, m in zip(every, measured, strict=True)
-                                          if not d.fires or m.get("over_bar")])
+                rows[d.id] = (every, [r for r, m in zip(every, measured, strict=True)
+                                      if not d.fires or m.get("over_bar")])
+            return window, rows
+
+    try:
+        runs = parallel.in_order(args.traces, measure, jobs)
+    except _Refused as e:
+        print(e, file=sys.stderr)
+        return 2
+    for window, rows in runs:
+        windows.append(window)
+        for d in detectors:
+            got = rows[d.id]
+            if got is None:
+                failed[d.id] += 1
+                current[d.id] = None
+                continue
+            every, shown = got
+            per_run[d.id].append(every)
+            if current[d.id] is not None:
+                current[d.id].append(shown)
 
     spread = ""
     if len(windows) > 1 and max(windows) > 2 * min(windows):
@@ -4680,7 +4718,7 @@ def cmd_calibrate(args) -> int:
               f"\n# scenario fills the report with its own normal rows."
               f"\n# --below-defaults proposes the lower numbers.")
     _calibrate_check(args.traces, tp_binary, cfg, measured, overrides,
-                     proposed, current, total)
+                     proposed, current, total, jobs)
     if skipped:
         print(f"\n# Thresholds left uncalibrated: {skipped}. Not a failure — on"
               f"\n# a healthy run these phenomena are simply rare. Either keep"
@@ -4695,7 +4733,7 @@ def cmd_calibrate(args) -> int:
 def _calibrate_check(traces: list[str], tp_binary, cfg, measured: dict,
                      overrides: dict, proposed: dict[str, dict[str, Any]],
                      current: dict[str, list[list[dict]] | None],
-                     total: int) -> None:
+                     total: int, jobs: int = 1) -> None:
     """The proposal tried on the runs it came from (#509).
 
     A threshold calibrated on healthy runs should leave those runs quiet, or
@@ -4720,27 +4758,41 @@ def _calibrate_check(traces: list[str], tp_binary, cfg, measured: dict,
             moved[det_id] = after
     if not moved:
         return
-    runs: dict[str, list[list[dict]]] = {i: [] for i in moved}
-    for trace in traces:
+    # A detector that fails on one trace is dropped from the check, and not
+    # asked of the traces read after it.
+    dropped: set[str] = set()
+
+    def again(trace: str) -> dict[str, list[dict]]:
         try:
             session = TraceSession(trace, tp_binary)
-        except ConfigError:
-            return
+        except ConfigError as e:
+            raise _Refused(str(e)) from e
         with session as tp:
             try:
                 procs = _resolve_process(tp, cfg.process, scenario=cfg)
                 _setup_context(tp, cfg, procs[0]["upid"])
-            except ConfigError:
-                return
-            _include_modules(tp, [measured[i] for i in moved])
-            for det_id, after in list(moved.items()):
+            except ConfigError as e:
+                raise _Refused(str(e)) from e
+            _include_modules(tp, [measured[i] for i in moved if i not in dropped])
+            rows = {}
+            for det_id, after in moved.items():
+                if det_id in dropped:
+                    continue
                 try:
-                    runs[det_id].append(
-                        tp.query(measured[det_id].render(after)[0]))
+                    rows[det_id] = tp.query(measured[det_id].render(after)[0])
                 except Exception:
-                    moved.pop(det_id)
+                    dropped.add(det_id)
+            return rows
+
+    try:
+        got = parallel.in_order(traces, again, jobs)
+    except _Refused:
+        return
+    for det_id in dropped:
+        moved.pop(det_id)
     if not moved:
         return
+    runs = {det_id: [rows[det_id] for rows in got] for det_id in moved}
 
     def count(det_id: str, per_run: list[list[dict]]) -> int:
         return len(report_mod.merge_rows(per_run, measured[det_id].identity, total))
@@ -5506,7 +5558,7 @@ class _Versions(argparse.Action):
 
 
 def _jobs(text: str) -> int:
-    """`analyze -j`: how many traces at once, one or more."""
+    """`analyze -j` and `calibrate -j`: how many traces at once, one or more."""
     try:
         value = int(text)
     except ValueError:
@@ -5908,6 +5960,11 @@ def build_parser() -> argparse.ArgumentParser:
     cal.add_argument("--below-defaults", action="store_true",
                      help="propose a threshold below the shipped default too; "
                           "without it, the default is kept")
+    cal.add_argument("-j", "--jobs", type=_jobs, default=None, metavar="N",
+                     help="how many traces to read at once, each in its own "
+                          "trace_processor (default: as many as the cores and half "
+                          "the memory allow; 1 reads them one after another). The "
+                          "section is the same either way")
     cal.set_defaults(func=cmd_calibrate)
 
     an = add("analyze", "pipeline", "<trace...|dir>", "run the detectors, build a Marker Report",

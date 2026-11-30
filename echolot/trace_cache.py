@@ -231,20 +231,31 @@ def toolchain(tp_binary: str | None, tp_source: str | None) -> dict[str, Any]:
     return toolchain_info(tp_binary, tp_source)
 
 
+# What every trace's key shares is worked out by one worker while the others
+# wait for it. An `lru_cache` holds back no one while its first call runs: with
+# a set read side by side (#488), every worker asked at once, and twelve
+# hashed a mapping of 77 MB twelve times over, at the moment their
+# trace_processors were starting (#560).
+_shared = threading.Lock()
+
+
 def key(trace, cfg, plan, tp_binary: str | None = None, tp_source: str | None = None) -> str:
     """What names a trace's kept report. Raises OSError for a trace that
     cannot be read."""
     path = Path(trace)
     beside = recording_mod.sidecar(path)
+    with _shared:
+        code, chain, mapping = (code_digest(), toolchain(tp_binary, tp_source),
+                                mapping_digest(cfg.mapping))
     body = {
         "format": FORMAT,
-        "code": code_digest(),
+        "code": code,
         "trace": _file_digest(path),
         "beside": _file_digest(beside) if beside.is_file() else None,
-        "toolchain": toolchain(tp_binary, tp_source),
+        "toolchain": chain,
         "config": {name: read(cfg) for name, read in KEYED.items()},
         "detectors": [[d.id, overrides, source] for d, overrides, source in plan],
-        "mapping": mapping_digest(cfg.mapping),
+        "mapping": mapping,
     }
     text = json.dumps(body, sort_keys=True, ensure_ascii=False, default=repr)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:32]

@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import functools
 import io
 import json
 import os
 import sys
+import threading
 import time
 import zlib
 from pathlib import Path
@@ -148,6 +150,33 @@ def test_heard_keeps_this_threads_lines_one_after_another_and_side_by_side() -> 
     check("and the run prints them in order",
           err.getvalue().splitlines() == ["[!] trace 0", "[!] trace 1", "[!] trace 2"],
           err.getvalue())
+
+
+def test_what_every_key_shares_is_worked_out_once_side_by_side(
+        tmp_path: Path, monkeypatch) -> None:
+    """echolot's code, the trace_processor and the build's mapping are the
+    run's, and worked out once however many workers ask at the same moment
+    (#560): an `lru_cache` holds no one back while its first call runs, and
+    twelve workers hashed a mapping of 77 MB twelve times over."""
+    kept, cfg, plan = _kept(tmp_path)
+    calls: list[str] = []
+
+    @functools.lru_cache(maxsize=1)
+    def slow() -> str:
+        calls.append(threading.current_thread().name)
+        time.sleep(0.2)
+        return "this echolot"
+
+    monkeypatch.setattr(trace_cache, "code_digest", slow)
+    traces = []
+    for n in range(3):
+        p = tmp_path / f"{n}.perfetto-trace"
+        p.write_bytes(f"recording {n}".encode())
+        traces.append(p)
+    keys = parallel.in_order(traces, lambda t: trace_cache.key(t, cfg, plan), 3)
+    check("worked out by one worker", len(calls) == 1, calls)
+    check("and each trace keyed with it, as one after another",
+          keys == [trace_cache.key(t, cfg, plan) for t in traces], keys)
 
 
 CONFIG = """\
