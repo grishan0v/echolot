@@ -3777,6 +3777,7 @@ def cmd_collect(args) -> int:
             progress=progress.update,
             planted=planted,
             check_first=lambda trace: _scenario_ran(cfg, trace, args),
+            gradle_log=project / runner.GRADLE_LOG,
         )
     except KeyboardInterrupt:
         # Ctrl-C, or Stop in `echolot ui`, which asks the same way. The

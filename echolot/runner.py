@@ -503,24 +503,62 @@ def not_installed(out: str, err: str) -> NotInstalled | None:
     return None
 
 
+# Gradle's own account of why a build failed: the lines under "* What went
+# wrong:", each cause indented under the one it explains, down to "* Try:".
+# They are in the build's own words — "A problem occurred configuring root
+# project", "Dependency requires at least JVM runtime version 21" — which
+# `_INTERESTING` does not know, and only the heading was kept (#1168). Under
+# "* Try:" is Gradle's advice: a line `_BOILERPLATE` does not know ("Run this
+# build using a Java 21 or newer JVM") is about this failure, the rest about
+# every one.
+_WENT_WRONG = re.compile(r"^\s*\*\s*What went wrong:")
+_TRY = re.compile(r"^\s*\*\s*Try:")
+# Where either ends: Gradle's next section (`* Exception is:`), the end of the
+# build, or what stands between two failures of one build.
+_SECTION_END = re.compile(r"^\s*(\*\s|BUILD (FAILED|SUCCESSFUL)|FAILURE:|={10,}|\d+: Task failed)")
+REASON, ADVICE = "reason", "advice"
+
+
+def _sections(stream: str):
+    """Each line of a stream with the part of Gradle's report it is in:
+    `REASON` under "* What went wrong:", `ADVICE` under "* Try:", None for
+    any other line and for the two headings."""
+    within = None
+    for line in stream.splitlines():
+        if _WENT_WRONG.match(line) or _TRY.match(line):
+            within = REASON if _WENT_WRONG.match(line) else ADVICE
+            yield None, line
+            continue
+        if within and _SECTION_END.match(line):
+            within = None
+        yield within, line
+
+
 def failure_lines(out: str, err: str, limit: int = 20) -> list[str]:
     """The lines of a failed command worth reading, out of both streams.
 
     Both, in order, deduplicated: the instrumentation error on stdout and
-    the "What went wrong" block on stderr are two halves of one story. When
-    nothing matches, the tail of whatever was printed — a failure that says
-    nothing recognisable is still a failure.
+    the "What went wrong" block on stderr are two halves of one story. That
+    block is kept whole, with the indentation that says which cause is under
+    which, and so is Gradle's advice for this failure. Elsewhere, the lines
+    that look like a failure. When nothing matches, the tail of whatever was
+    printed — a failure that says nothing recognisable is still a failure.
     """
     picked: list[str] = []
     seen: set[str] = set()
     for stream in (out or "", err or ""):
-        for line in stream.splitlines():
+        for part, line in _sections(stream):
             text = line.strip()
-            if not text or text in seen or _BOILERPLATE.match(line) or _WARNING.match(line):
+            if not text or text in seen:
                 continue
-            if _TASK.match(line) and not _TEST_FAILED.search(text):
+            if part == REASON:
+                seen.add(text)
+                picked.append(line.rstrip()[:300])
                 continue
-            if _INTERESTING.search(text):
+            if _BOILERPLATE.match(line) or _WARNING.match(line):
+                continue
+            if part == ADVICE or (_INTERESTING.search(text) and not (
+                    _TASK.match(line) and not _TEST_FAILED.search(text))):
                 seen.add(text)
                 picked.append(text[:300])
     if not picked:
@@ -562,30 +600,54 @@ _CLASS_THROWN = re.compile(r"[A-Za-z0-9_$.]*[a-z0-9_$](Exception|Error)\s*:\s*\S
 _TEST_FAILED = re.compile(r"\bFAILED\s*$")
 
 
+def _cause(out: str, err: str) -> str | None:
+    """The innermost cause Gradle gave under "* What went wrong:": the last
+    line it marks with `>`, without the mark. None where there is none: the
+    block's first line is Gradle's frame, "Execution failed for task …",
+    which says where the failure was and not why."""
+    for stream in (err or "", out or ""):
+        marked = [line.strip() for part, line in _sections(stream)
+                  if part == REASON and line.strip().startswith(">")]
+        if marked:
+            return marked[-1].lstrip("> ").strip()
+    return None
+
+
+def _advice(out: str, err: str) -> list[str]:
+    """Gradle's advice under "* Try:" for this failure, without its marks."""
+    said = [line.strip().lstrip("> ").strip() for stream in (out or "", err or "")
+            for part, line in _sections(stream)
+            if part == ADVICE and line.strip() and not _BOILERPLATE.match(line)]
+    return list(dict.fromkeys(said))
+
+
 def failure_gist(code: int, out: str, err: str) -> str:
     """The one line of a failed command that says why, and what fixes it.
 
     Of the lines `failure_lines` picked: one a known failure matches, else
     what was thrown — a JVM exception by its class name, the first after a
     test's `FAILED` line before any other — else a lowercase `error:` line,
-    else gradle's "there were failing tests", else the first that looked
-    interesting, else the last thing the command printed. Then every hint,
-    whole — the hint is the half an agent acts on, and the run log cuts what
-    it keeps at 800 characters, so it goes near the front rather than after
-    twenty lines of gradle.
+    else gradle's "there were failing tests", else the innermost cause under
+    Gradle's "What went wrong", else the first that looked interesting, else
+    the last thing the command printed. Then every hint, whole — the hint is
+    the half an agent acts on, and the run log cuts what it keeps at 800
+    characters, so it goes near the front rather than after twenty lines of
+    gradle — and Gradle's own advice for the failure after them.
     """
     lines = failure_lines(out, err)
     failed = next((i for i, ln in enumerate(lines) if _TEST_FAILED.search(ln)), None)
     after = lines[failed + 1:] if failed is not None else []
+    cause = _cause(out, err)
     said = ([ln for ln in lines if hints(ln)]
             or [ln for ln in after if _CLASS_THROWN.search(ln)]
             or [ln for ln in lines if _CLASS_THROWN.search(ln)]
             or [ln for ln in lines if _THROWN.search(ln)]
             or [ln for ln in lines if _FAILING.search(ln)]
+            or ([cause] if cause else [])
             or [ln for ln in lines if _INTERESTING.search(ln)]
             or lines[-1:]
             or [f"the scenario command returned {code} and printed nothing"])[0]
-    return " → ".join([said[:200], *_fixes(lines, out, err)])
+    return " → ".join([said.strip()[:200], *_fixes(lines, out, err), *_advice(out, err)])
 
 
 # --- where a collect stands, for whoever asks while it runs -------------------
@@ -597,6 +659,10 @@ def failure_gist(code: int, out: str, err: str) -> str:
 # answer: written when the run starts, once per iteration, and when it ends,
 # with why, when it ended badly. `status` reads it.
 PROGRESS_FILE = Path(".echolot") / "log" / "collect.json"
+# Everything the last gradle round printed, its build and its tests, whole: a
+# failure's own lines are what the error quotes, and the rest of a reason is
+# here. `collect` names it under the error, and the page beside its own log.
+GRADLE_LOG = Path(".echolot") / "log" / "gradle.log"
 
 
 class Progress:
@@ -1249,9 +1315,27 @@ class Ran:
     err: str
 
 
+def keep_printed(path: Path | None, command: str, cwd: Path | None, out: str, err: str,
+                 ended: str) -> None:
+    """A command's whole output in a file of its own, under what ran, where,
+    and how it ended: stdout, then stderr. A copy that cannot be written is
+    lost and nothing else is: the round's own words still say the cause."""
+    if path is None:
+        return
+    head = f"# {command}\n" + (f"# in {Path(cwd).resolve()}\n" if cwd is not None else "")
+    body = (out or "") + ("\n" if out and not out.endswith("\n") else "") + (err or "")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"{head}# {ended}; it printed this on stdout, then on stderr:\n\n{body}",
+                        encoding="utf-8")
+    except OSError:
+        pass
+
+
 def run_command(command: str, timeout: float, knob: str = "runner.timeout_s",
                 cwd: Path | None = None,
-                env: dict[str, str] | None = None) -> Ran:
+                env: dict[str, str] | None = None,
+                keep: Path | None = None) -> Ran:
     """Lets something else drive the scenario while we record the trace.
 
     The command comes from the project's own config — the same level of trust
@@ -1282,6 +1366,10 @@ def run_command(command: str, timeout: float, knob: str = "runner.timeout_s",
     `shell=True` the child is `sh -c`; killing that leaves what it started —
     a gradle run, an adb shell driving the app — going into the next
     iteration, where it records over the trace we are recording.
+
+    `keep` is a file for everything the command printed, however it ended
+    (`keep_printed`): the error keeps the lines that matter, and a build's
+    other thousands of lines are where the rest of a reason is.
     """
     import time
     started = time.monotonic()
@@ -1306,7 +1394,8 @@ def run_command(command: str, timeout: float, knob: str = "runner.timeout_s",
         out, err = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
         _kill_tree(proc)
-        proc.communicate()
+        out, err = proc.communicate()
+        keep_printed(keep, command, cwd, out, err, f"stopped after {timeout:g} s, still running")
         raise RunnerError(
             f"the scenario command was still running after {timeout:g}s and "
             f"was stopped:\n  {command[:300]}\n"
@@ -1316,10 +1405,13 @@ def run_command(command: str, timeout: float, knob: str = "runner.timeout_s",
         ) from None
     except BaseException:
         _kill_tree(proc)
-        proc.communicate()
+        out, err = proc.communicate()
+        keep_printed(keep, command, cwd, out, err, "stopped before it ended")
         raise
     finally:
         _restore(previous)
+    keep_printed(keep, command, cwd, out, err,
+                 f"exit code {proc.returncode} after {time.monotonic() - started:.0f} s")
     if proc.returncode != 0:
         failed = RunnerError(failure_message(command, proc.returncode, out, err),
                              gist=failure_gist(proc.returncode, out, err))
@@ -1665,6 +1757,7 @@ def collect(package: str, out_dir: Path, iterations: int,
             progress: Callable[..., None] | None = None,
             planted: Planted | None = None,
             check_first: Callable[[Path], tuple[str | None, str | None]] | None = None,
+            gradle_log: Path | None = None,
             ) -> list[dict]:
     """N repeats of a scenario. The mode decides who drives it.
 
@@ -1699,6 +1792,10 @@ def collect(package: str, out_dir: Path, iterations: int,
     In command mode the scenario may install the app itself, so a build
     found lacking is read again after the first repeat, and the set stops
     there. Gradle mode builds the app from the code and is not asked.
+
+    `gradle_log` is where a gradle round keeps everything its task printed
+    (`GRADLE_LOG` beside the config, from `collect`); an error of the round
+    names it.
 
     `check_first` reads the first repeat's trace in launch and command modes
     and says whether the scenario got where it was going (#536): `(stop,
@@ -1753,7 +1850,8 @@ def collect(package: str, out_dir: Path, iterations: int,
 
     if mode == "gradle":
         return _gradle_round(package, out_dir, section, device, name, log,
-                             settle=settle, under=under, tell=tell, make_room=make_room)
+                             settle=settle, under=under, tell=tell, make_room=make_room,
+                             gradle_log=gradle_log)
 
     p = prepare(package, section, iterations, device=device, name=name,
                 names=names, under=under, planted=planted, log=log)
@@ -1959,9 +2057,30 @@ def nothing_written(root: Path, ran: Ran) -> RunnerError:
                        gist=" → ".join([f"{what} did not install: {short}", *fixes]))
 
 
+def _with_log(error: RunnerError, gradle_log: Path | None, since: float) -> RunnerError:
+    """A gradle round's error with where everything the task printed is, as
+    its last line: the lines the error quotes are what matters of thousands,
+    and a reason can be longer than they are. Said only where this round
+    wrote the file, since `since`: a task that never started leaves the last
+    round's."""
+    try:
+        if gradle_log is None or gradle_log.stat().st_mtime < since - 1:
+            return error
+    except OSError:
+        return error
+    try:
+        shown = gradle_log.resolve().relative_to(Path.cwd().resolve()).as_posix()
+    except (OSError, ValueError):
+        shown = str(gradle_log)
+    said = RunnerError(f"{error}\neverything gradle printed is in {shown}", gist=error.gist)
+    said.printed = getattr(error, "printed", None)
+    return said
+
+
 def _gradle_round(package: str, out_dir: Path, section: dict, device: str | None,
                   name: str, log: Callable[[str], None], *, settle: bool, under: int,
-                  tell: Callable[..., None], make_room: Callable[[], None]) -> list[dict]:
+                  tell: Callable[..., None], make_room: Callable[[], None],
+                  gradle_log: Path | None = None) -> list[dict]:
     """`collect` in gradle mode: the macrobenchmark records its repeats, and
     the traces it wrote are collected."""
     import time
@@ -2037,18 +2156,19 @@ def _gradle_round(package: str, out_dir: Path, section: dict, device: str | None
                             "runs its repeats back to back")
                     settled.cool()
                     ran = run_command(command, timeout=timeout, knob="runner.timeout_s",
-                                      cwd=root, env=env)
+                                      cwd=root, env=env, keep=gradle_log)
             else:
                 ran = run_command(command, timeout=timeout, knob="runner.timeout_s",
-                                  cwd=root, env=env)
+                                  cwd=root, env=env, keep=gradle_log)
         except RunnerError as e:
-            raise gradle_failed(e, root, since, out_dir, name, account) from None
+            raise _with_log(gradle_failed(e, root, since, out_dir, name, account), gradle_log,
+                            since) from None
         spent = ran.seconds
         # A build that failed raised above, and one that wrote nothing
         # copies nothing: either way the previous set stays where it was.
         results = harvest(root, since, out_dir, name, before_copy=make_room)
         if not results:
-            raise nothing_written(root, ran)
+            raise _with_log(nothing_written(root, ran), gradle_log, since)
     except RunnerError:
         _uninstalled(phone, package, had, log)
         raise

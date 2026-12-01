@@ -320,6 +320,11 @@ whole build either way, and once is enough to find that out.
 
 A failure prints the lines that matter from both of gradle's streams — the
 instrumentation's own exception lives on stdout, "What went wrong" on stderr.
+Gradle's reason is kept whole: every line under `* What went wrong:`, as it
+indents them, and the advice under `* Try:` about this failure (`Run this
+build using a Java 21 or newer JVM`). Everything the task printed is in
+`.echolot/log/gradle.log`, which the error names on its last line: read it
+there rather than running the task again.
 `.echolot/log/runs.jsonl` keeps it as the run's `error`: the line that names
 the cause and the fix first, then as much of the full message as fits in 800
 characters.

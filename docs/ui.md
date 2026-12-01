@@ -250,7 +250,7 @@ nothing and is told what is running.
 |---|---|
 | finished | "Done. The short version:", how many checks stand at each level, **See the report** and **Check again** |
 | was stopped | what was kept |
-| failed | which step did not finish and what was kept; then the command as you would type it, the last lines it printed, as it printed them, and the file with all of them |
+| failed | which step did not finish and what was kept; then the command as you would type it, the last lines it printed, as it printed them, and the file with all of them; for a macrobenchmark, also `.echolot/log/gradle.log`, everything its task printed |
 | was cut short from outside (`echolot ui` stopped, the terminal closed, the computer asleep) | that it was cut short, and what was kept. A run whose process is gone is never shown as still running |
 
 Ctrl-C in the terminal of `echolot ui` ends a check that is running, the way
@@ -827,6 +827,7 @@ the button does, and **Read them**, all of it under `.echolot/`:
 |---|---|
 | `.echolot/log/check.json` | the last check: its process, each command with its state and exit code, how it ended |
 | `.echolot/log/check.collect.log`, `check.analyze.log`, `check.compare.log` | what each command printed, as it printed it |
+| `.echolot/log/gradle.log` | with a macrobenchmark, everything its task printed, written by `collect` |
 | `.echolot/log/check.stop` | a request to stop, while one is pending |
 | `before.json` beside the report | the report before a **Check again**, for `compare` |
 | `comparison.html` beside the report | the comparison as a page, the one **After the fix** shows; `compare --html` writes it with the comparison |

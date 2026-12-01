@@ -818,6 +818,44 @@ def test_a_macrobenchmark_whose_apk_did_not_install_shows_the_reason_and_the_fix
           and printed[-1].endswith("Or give gradle the keys the build script signs with"), printed)
 
 
+def test_a_macrobenchmark_whose_build_failed_shows_the_reason_and_where_all_of_it_is(project):
+    """Gradle's reason is several lines under "What went wrong", and the
+    error that quotes it is longer than the twelve lines the page showed."""
+    from echolot import runner
+    from tests.test_gradle_reason import ERR, OUT
+
+    a_run(project.app().config(BENCHMARK).agents().doctor(), "collect", mode="gradle", launches=None,
+          scenario="startup", end="failed")
+    log = project.root / ".echolot" / "log"
+    command = "./gradlew :benchmark:connectedBenchmarkAndroidTest"
+    said = runner.failure_message(command, 1, OUT, ERR) + f"\neverything gradle printed is in {runner.GRADLE_LOG}"
+    (log / "check.collect.log").write_text(f"gradle: {command}\n  in {project.root}\ncollection error: {said}\n",
+                                           encoding="utf-8")
+    (project.root / runner.GRADLE_LOG).write_text(f"# {command}\n{OUT}{ERR}", encoding="utf-8")
+    page = page_of(site_of(project))
+    printed = page.one("pre", "printed").raw().splitlines()
+    check("collect's error from its first line to its last", len(printed) > 12
+          and "collection error: the scenario command returned 1:" in printed
+          and printed[-1] == "everything gradle printed is in .echolot/log/gradle.log", printed)
+    check("the reason in it, to its innermost cause", "      > Dependency requires at least JVM runtime version 21. "
+          "This build uses a Java 20 JVM." in [ln[2:] for ln in printed], printed)
+    where = page.one("div", id="run").all("p")[-2].text
+    check("and the page names both files", where == "Everything it printed is in .echolot/log/check.collect.log, "
+          "and everything gradle printed in .echolot/log/gradle.log.", where)
+    old = time.time() - 3600
+    os.utime(project.root / runner.GRADLE_LOG, (old, old))
+    check("a file from before this run is not named", "gradle printed in" not in page_of(site_of(project)).one(
+        "div", id="run").text)
+
+
+def test_a_recording_of_the_launch_names_no_gradle_log(project):
+    a_run(project.ready(), "collect", end="failed")
+    (project.root / ".echolot" / "log" / "check.collect.log").write_text("collection error: no phone\n",
+                                                                       encoding="utf-8")
+    (project.root / ".echolot" / "log" / "gradle.log").write_text("# a macrobenchmark's round\n", encoding="utf-8")
+    check("its own log alone", "gradle printed" not in page_of(site_of(project)).one("div", id="run").text)
+
+
 def test_a_recording_that_fails_midway_keeps_what_it_recorded(project):
     site, _ = serving(project.ready(), fail="collect", fail_at=2, says="repeat 3 of 3: the screen went dark.")
     press(site, fields={"what": "record:coldStart"})

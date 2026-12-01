@@ -45,7 +45,7 @@ from typing import Any, Callable
 from . import files as files_mod
 from . import job, ready, recorder, state, stats, when
 from .config import LAUNCH, NO_ANCHOR, Config, ConfigError
-from .runner import DURATION_MS, ITERATIONS, MODE
+from .runner import DURATION_MS, GRADLE_LOG, ITERATIONS, MODE
 from .stabilize import COOLDOWN
 from .pages import compare_page, report_page
 from .words import counted as _counted
@@ -78,6 +78,11 @@ READ_S = 2.5
 NEWS_S = 24 * 3600.0
 
 LABEL = {"first": "Check the app", "again": "Check again", READ: "Read the recordings"}
+
+# How many of the last lines a command printed the page shows when it failed:
+# `collect`'s error, Gradle's whole "What went wrong" block and its advice
+# among them, and where the rest is.
+SAID_LINES = 20
 
 
 class Refusal(Exception):
@@ -819,9 +824,24 @@ def reading(project: Path, st: dict[str, Any], run: dict[str, Any] | None,
     else:
         view["title"] = "The check did not finish."
     if ended is not None:
-        view["said"] = {"who": ended.get("shown") or where or "", "lines": job.said(project, JOB, str(where)),
-                        "log": ended.get("log") or ""}
+        view["said"] = {"who": ended.get("shown") or where or "",
+                        "lines": job.said(project, JOB, str(where), lines=SAID_LINES),
+                        "log": ended.get("log") or "", "gradle": _gradle_log(project, run, ended)}
     return view
+
+
+def _gradle_log(project: Path, run: dict[str, Any], step: dict[str, Any]) -> str | None:
+    """Where everything a macrobenchmark's task printed is (`GRADLE_LOG`),
+    when this run's recording wrote it: its own log holds `collect`'s words,
+    which quote the lines that matter of thousands."""
+    if (run.get("what") or {}).get("mode") != "gradle" or step.get("id") != "collect":
+        return None
+    try:
+        if (project / GRADLE_LOG).stat().st_mtime + 1 < (step.get("started") or 0):
+            return None
+    except OSError:
+        return None
+    return GRADLE_LOG.as_posix()
 
 
 def view(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],

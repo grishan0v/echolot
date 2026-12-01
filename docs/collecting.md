@@ -1000,6 +1000,23 @@ java.lang.IllegalStateException: …`, and the error lists how many failed and
 which passed. A line of gradle's for a task it ran is never the cause unless
 that task `FAILED`, whatever words its name holds.
 
+A build that failed is said with Gradle's own reason, whole: every line under
+`* What went wrong:`, indented as Gradle indents each cause under the one it
+explains, and the advice under `* Try:` that is about this failure, such as
+`Run this build using a Java 21 or newer JVM` (the lines about every failure,
+`--stacktrace` and the like, are left out). The innermost cause leads the
+line `echolot` shows, with that advice after it:
+
+```text
+failed 1m ago: Dependency requires at least JVM runtime version 21. This build uses a Java 20 JVM. → Run this build using a Java 21 or newer JVM.
+```
+
+Everything the task printed, its build and its tests, both streams, is kept
+in `.echolot/log/gradle.log` beside the config, under the command, where it
+ran and how it ended; each round writes it anew, a round that ended well too.
+The error of a round names the file on its last line, `everything gradle
+printed is in .echolot/log/gradle.log`, when that round wrote it.
+
 The traces such a round wrote before it failed are not collected into the
 set, and the set before stays where it was. They are copied beside it, into
 `.echolot/traces/<scenario>-failed-<when>/`, under the names the benchmark

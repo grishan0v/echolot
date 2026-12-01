@@ -118,11 +118,14 @@ def _counts(tally: Sequence[tuple[str, int, str]]) -> str:
 
 def _said(said: dict[str, Any] | None) -> str:
     """What the command that failed printed, as it printed it, under which
-    command it was."""
+    command it was, and the files with all of it: its own, and the one with
+    everything a macrobenchmark's task printed."""
     if not said:
         return ""
     lines = said.get("lines") or ["(it printed nothing)"]
-    where = (f'<p class="small sub">Everything it printed is in <code>{e(said["log"])}</code>.</p>'
+    gradle = (f', and everything gradle printed in <code>{e(said["gradle"])}</code>' if said.get("gradle")
+              else "")
+    where = (f'<p class="small sub">Everything it printed is in <code>{e(said["log"])}</code>{gradle}.</p>'
              if said.get("log") else "")
     return (f'<div class="stack gap-2"><p class="small"><code>{e(said["who"])}</code> said:</p>'
             f'<pre class="printed" tabindex="0">{e(chr(10).join(lines))}</pre>{where}</div>')
