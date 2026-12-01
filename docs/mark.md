@@ -219,7 +219,8 @@ debuggable variant is never named: a debug install would put a build that
 runs slower and differently in place of the one measured. A build type that
 starts from another with `initWith` installs and is debuggable as that one
 is, since AGP copies both along with the rest. Where the app module applies
-`androidx.baselineprofile`, the plugin's `benchmarkRelease` comes first, and
+`androidx.baselineprofile`, in its script or through a convention plugin
+the script applies, the plugin's `benchmarkRelease` comes first, and
 its `nonMinifiedRelease`, built without R8 to generate profiles, is never
 named. A build `scan` reads as unsigned on this computer, whose build type
 sets `signingConfig = null`, outright or in one branch of an `if`, is named

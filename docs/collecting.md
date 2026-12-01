@@ -1451,7 +1451,15 @@ from another variable are named in a note. The
 `benchmarkRelease` that the `androidx.baselineprofile` plugin
 adds, which no build script names, is minified as `release` is, and `scan`
 takes it as the variant to measure: it is profileable whatever the manifest
-says. The path is where AGP writes the mapping when the variant is
+says. The plugin counts where the app's script applies it and where build code
+the script runs does: a convention plugin of `build-logic` that calls
+`pluginManager.apply("androidx.baselineprofile")`, by its id or by its
+catalog name (`libs.plugins.….get().pluginId`), itself, in a plugin it
+applies or in a function it calls, and a script the app's script applies
+with `apply from:`. A benchmark module that gets the plugin
+either way has the same two build types, so its task is
+`connected<Flavor>BenchmarkReleaseAndroidTest`, and the output says where
+the plugin is applied. Its `.consumer` part alone adds no build type. The path is where AGP writes the mapping when the variant is
 built, so it may name a file that is not there yet. `gradle` mode builds the
 variant with the first collect; in `launch` mode it is there once you build
 the variant. Until then `analyze` says so, on stderr and at the top of the

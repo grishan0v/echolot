@@ -1734,13 +1734,24 @@ def _enum_flavors(body: str, code: BuildCode | None) -> list[dict[str, Any]] | N
 # (#906): for `release`, `benchmarkRelease` to measure on and
 # `nonMinifiedRelease` to generate profiles with. Applied to a
 # `com.android.test` module, it gives that module the same two, which is
-# where the benchmark runs. Its `.consumer` part alone adds none.
+# where the benchmark runs. Its `.consumer` part alone adds none. A module
+# gets it from its own script or from the build code that script runs, a
+# convention plugin's `pluginManager.apply(…)` (#1146).
 BASELINE_PROFILE = "androidx.baselineprofile"
 BENCHMARK_PREFIX = "benchmark"
 NON_MINIFIED_PREFIX = "nonMinified"
 _BASELINE_PROFILE_ID = r"androidx\.baselineprofile(?:\.apptarget|\.producer)?"
-_PLUGIN_ID = re.compile(rf"""(?:\bid\s*\(?\s*|\bapply\s+plugin\s*:\s*)["']{_BASELINE_PROFILE_ID}["']""")
-_PLUGIN_ALIAS = re.compile(r"\balias\s*\(?\s*\w+\.plugins\.([\w.]+)")
+# By its id: `id("…")` and `apply plugin: "…"` in a script, `apply("…")`
+# and `apply(plugin = "…")` there or on a plugin manager in build code.
+_PLUGIN_ID = re.compile(rf"""(?:\bid\s*\(?\s*|\bapply\s+plugin\s*:\s*|\bapply\s*\(\s*(?:plugin\s*=\s*)?)"""
+                        rf"""["']{_BASELINE_PROFILE_ID}["']""")
+# By the name a version catalog gives it: `alias(libs.plugins.bp)` in a
+# script; `apply(libs.plugins.bp.get().pluginId)` and
+# `apply(libs.findPlugin("bp").get().get().pluginId)` in build code.
+_PLUGIN_ALIAS = re.compile(
+    r"\balias\s*\(?\s*\w+\.plugins\.([\w.]+)"
+    r"|\bapply\s*\(\s*(?:plugin\s*=\s*)?\w+\.plugins\.([\w.]+?)(?:\.asProvider\(\))?\.get\(\)\.pluginId"
+    r"""|\bapply\s*\(\s*(?:plugin\s*=\s*)?\w+\.findPlugin\(\s*["']([\w.-]+)["']\s*\)""")
 # The names a version catalog usually gives it, for a catalog this does not read.
 _USUAL_ALIAS = re.compile(r"(?:[\w.]*\.)?baseline\.?profile(?:\.apptarget|\.producer)?")
 _CATALOG_ENTRY = re.compile(
@@ -1767,16 +1778,41 @@ def catalog_aliases(root: Path) -> set[str]:
 
 
 def applies_baseline_profile(script: str, aliases: set[str]) -> bool:
-    """Whether a build script, its comments out, applies androidx.baselineprofile.
+    """Whether a build script or a file of build code, its comments out,
+    applies androidx.baselineprofile.
 
-    By its id, `id("androidx.baselineprofile")` or `apply plugin:`, or by
-    the alias a version catalog gives it: `aliases` from `catalog_aliases`,
-    and the names catalogs usually choose.
+    By its id, `id("androidx.baselineprofile")`, `apply plugin:` or
+    `pluginManager.apply("…")`, or by the alias a version catalog gives it:
+    `aliases` from `catalog_aliases`, and the names catalogs usually choose.
     """
     if _PLUGIN_ID.search(script):
         return True
-    return any(m.group(1) in aliases or _USUAL_ALIAS.fullmatch(m.group(1))
-               for m in _PLUGIN_ALIAS.finditer(script))
+    for m in _PLUGIN_ALIAS.finditer(script):
+        name = re.sub(r"[-_]", ".", m.group(1) or m.group(2) or m.group(3))
+        if name in aliases or _USUAL_ALIAS.fullmatch(name):
+            return True
+    return False
+
+
+def gets_baseline_profile(whole: str, runs: list[tuple[str, str, str | None]],
+                          aliases: set[str], script: str) -> tuple[bool, str | None]:
+    """Whether a module gets androidx.baselineprofile, and from where in
+    words when its script `whole` does not apply it itself: the file of the
+    build code it runs that does (`runs`, from `reached`), `X, which the
+    plugin y <script> applies runs`.
+
+    One reading for both, so a convention plugin that applies it to every
+    app and every test module gives each the build types it would give them
+    in their own scripts. Before, only the script was read: `scan` started
+    from `release` and drafted a benchmark task that did not run on
+    `benchmarkRelease` (#1146).
+    """
+    if applies_baseline_profile(whole, aliases):
+        return True, None
+    for rel, body, via in runs:
+        if applies_baseline_profile(body, aliases):
+            return True, _run_by(rel, via, script)
+    return False, None
 
 
 def baseline_profile_types(found: dict[str, dict[str, Any]]) -> None:
@@ -3367,7 +3403,13 @@ def benchmarks_of(root: Path, build: BuildCode | None = None,
         # The plugin gives a test module `benchmarkRelease` and
         # `nonMinifiedRelease` whatever it declares, and the benchmark runs
         # in the first: its task is `connectedBenchmarkReleaseAndroidTest`.
-        entry["baseline_profile"] = applies_baseline_profile(whole, aliases)
+        # Applied in its script, by a convention plugin it applies or by a
+        # script it applies with `apply from:` (#1146).
+        runs = reached(whole, build, applied)
+        srel = mark._rel(spath, root) if spath else ""
+        entry["baseline_profile"], plugin_from = gets_baseline_profile(whole, runs, aliases, srel)
+        if plugin_from:
+            entry["baseline_profile_from"] = plugin_from
         own_types = [b for b in build_types_of(s, entry["baseline_profile"])
                      if not b.get("implicit") or b.get("added_by")]
         entry["build_types"] = [b["name"] for b in own_types]
@@ -3389,7 +3431,7 @@ def benchmarks_of(root: Path, build: BuildCode | None = None,
         entry["target"] = _value(s, "targetProjectPath")
         entry["missing_dimensions"] = dict(_MISSING_DIMENSION.findall(s))
         if variants is not None and spath:
-            _module_filters(entry, whole, mark._rel(spath, root), reached(whole, build, applied), variants, build)
+            _module_filters(entry, whole, srel, runs, variants, build)
         out.append(entry)
     return out
 
@@ -3952,9 +3994,6 @@ def _app_and_variants(root: Path, facts: Facts, chosen: dict[str, Any] | None = 
     if facts.app and facts.app.get("build_script"):
         whole = _strip((root / facts.app["build_script"]).read_text(encoding="utf-8", errors="replace"))
     stext = android_block(whole)
-    plugin = bool(whole) and applies_baseline_profile(whole, catalog_aliases(gradle))
-    if facts.app and plugin:
-        facts.app["plugins"] = [BASELINE_PROFILE]
     code = modules.code(gradle)
     script = (facts.app or {}).get("build_script") or "build.gradle"
     applied, unread_applied = applied_scripts(root, gradle, root / script if whole else None, whole)
@@ -3967,6 +4006,14 @@ def _app_and_variants(root: Path, facts: Facts, chosen: dict[str, Any] | None = 
     flavors, dims = module_flavors(whole, stext, code, script, facts.notes, applied)
     facts.flavors = flavors
     runs = reached(whole, code, applied) if whole else []
+    # In its script, or in the build code it runs: a convention plugin, or a
+    # script it applies with `apply from:` (#1146).
+    plugin, plugin_from = gets_baseline_profile(whole, runs, catalog_aliases(gradle), script) \
+        if whole else (False, None)
+    if facts.app and plugin:
+        facts.app["plugins"] = [BASELINE_PROFILE]
+        if plugin_from:
+            facts.app["baseline_profile_from"] = plugin_from
     coded, unread_types = coded_build_types(runs, script)
     facts.build_types = build_types_of(stext, plugin, coded)
     if facts.app:
@@ -4083,9 +4130,14 @@ def _coded_filters(runs: list[tuple[str, str, str | None]], script: str,
         kinds = [f["kind"] for f in variant_filters(_strip(body))
                  if _touched(f["stmts"]) & set(keys) and (rel, f["at"]) not in left]
         if kinds:
-            how = _how(via, script)
-            out.append(" and ".join(dict.fromkeys(kinds)) + f" in {rel}, which {how} runs")
+            out.append(" and ".join(dict.fromkeys(kinds)) + f" in {_run_by(rel, via, script)}")
     return list(dict.fromkeys(out))
+
+
+def _run_by(rel: str, via: str | None, script: str) -> str:
+    """A file of build code a script runs, in words: `X, which the plugin y
+    <script> applies runs`, `X, which `apply from:` in <script> runs`."""
+    return f"{rel}, which {_how(via, script)} runs"
 
 
 def module_flavors(whole: str, stext: str, code: BuildCode, script: str, notes: list[str],
@@ -4711,7 +4763,9 @@ def skeleton(facts: Facts, *, own_runner: bool = False) -> list[str]:
         # No `iterations`: the benchmark's measureRepeated sets the count, and
         # collect warns that the key does not reach it.
         if bench.get("baseline_profile"):
-            whose = f"; {BASELINE_PROFILE} in its build script gives the module its build types"
+            frm = bench.get("baseline_profile_from")
+            whose = (f"; {BASELINE_PROFILE}, applied in {frm}, gives the module its build types" if frm
+                     else f"; {BASELINE_PROFILE} in its build script gives the module its build types")
         elif bench.get("flavors") or bench.get("build_types"):
             whose = "; the module declares its own variants"
         else:
@@ -4923,10 +4977,12 @@ def render(facts: Facts) -> str:
         out += _build_code_words(facts)
         added = [b["name"] for b in facts.build_types if b.get("added_by") and b.get("implicit")]
         if added and app:
+            # Applied in the app's script, or by build code it runs (#1146).
+            where = f"in {app['baseline_profile_from']}" if app.get("baseline_profile_from") else "there"
             out.append("")
             out.append(", ".join(f"`{b}`" for b in added)
                        + f" {'is' if len(added) == 1 else 'are'} not in {app.get('build_script')}: "
-                       f"{BASELINE_PROFILE}, applied there, adds them for each build type that is "
+                       f"{BASELINE_PROFILE}, applied {where}, adds them for each build type that is "
                        "not debuggable — not debuggable and profileable, the benchmark one "
                        "minified as its build type is, the other built without R8 to generate "
                        "profiles.")
