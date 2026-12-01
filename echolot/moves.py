@@ -988,8 +988,9 @@ def _notes(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any],
     return out
 
 
-# How many names of each side the note below says by name.
+# How many names of each side the note below says by name, and how it ends.
 NAMES_SAID = 3
+NAMES_TAIL = " No check reads these, so no check moves for them; `echolot compare --names` lists them all."
 
 
 def _one_side_note(names: dict[str, Any], ctx: _Ctx) -> dict[str, str] | None:
@@ -1020,9 +1021,7 @@ def _one_side_note(names: dict[str, Any], ctx: _Ctx) -> dict[str, str] | None:
     if not parts:
         return None
     return {"id": "names", "attention": plain.WORTH_A_LOOK,
-            "title": "Work only one side has.",
-            "text": " ".join(parts) + " No check reads these, so no check moves for them; "
-                                      "`echolot compare --names` lists them all."}
+            "title": "Work only one side has.", "text": " ".join(parts) + NAMES_TAIL}
 
 
 def _one_side_runs(rows: list[dict[str, Any]], side: str,

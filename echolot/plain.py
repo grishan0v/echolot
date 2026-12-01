@@ -440,6 +440,23 @@ def _name(text: Any) -> str:
     return "`" + str(text).replace("`", "'") + "`"
 
 
+# The kernel keeps fifteen characters of a thread's name. A name that long is
+# taken for one it cut, but for the threads of the runtime and of WebView whose
+# names are that long whole; a name folded with `#` is not the trace's, and
+# its length says nothing.
+KEPT = 15
+WHOLE_AT_KEPT = frozenset({"Jit thread pool", "FinalizerDaemon", "Chrome_IOThread"})
+
+
+def thread_said(name: Any) -> str:
+    """A thread's name as a reader is shown it: one the kernel cut ends in
+    `…`, so that `SharedPreferenc` is not read, or searched for in the code,
+    as a name whole."""
+    text = str(name if name is not None else "")
+    cut = len(text) == KEPT and "#" not in text and text not in WHOLE_AT_KEPT
+    return text + "…" if cut else text
+
+
 # ---------------------------------------------------------------------------
 # whose time a row is
 
@@ -450,6 +467,29 @@ def _name(text: Any) -> str:
 # thread, and a worker that never named itself carries it too.
 MAIN = "main"
 NAMED_MAIN = frozenset({"uninstrumented_cpu", "runnable_starvation", "monitor_contention"})
+# The detectors whose row is a thread, by its name; and those whose row is the
+# thread that let the main thread go.
+THREAD_ROWS = NAMED_MAIN | {"binder_txn", "io_wait"}
+MAIN_SAID = "the main thread"
+WAKER_ROWS = frozenset({"main_thread_waits", "main_thread_kernel_waits"})
+
+
+def where_said(det_id: str, row: dict[str, Any], ctx: _Ctx | None = None, *, main: bool | None = None) -> str:
+    """Where a row is, as a page shows it: "the main thread" for the main
+    thread's own row of a detector whose rows are threads, which the report
+    names `main` or as the kernel does, after the package's last fifteen
+    characters; a thread's name the kernel cut, marked (`thread_said`); any
+    other row as the report names it. Whether a row is the main thread's is
+    `main` where the caller has it (a comparison's row keeps it as
+    `on_main`), else read off the row and its report (`ctx`)."""
+    location = row.get("location")
+    if location in (None, ""):
+        return "(no name)"
+    if main is None:
+        main = ctx is not None and _on_main(det_id, row, ctx)
+    if det_id in THREAD_ROWS and main:
+        return MAIN_SAID
+    return thread_said(location) if det_id in THREAD_ROWS | WAKER_ROWS else str(location)
 
 
 # Detectors whose rows are, by what they measure, time of the main thread or
@@ -629,7 +669,7 @@ def _pool(row: dict[str, Any]) -> str:
     more than one: `DefaultDispatch` alone read as one thread that waited
     3.8 s in a 5.7 s launch (#511)."""
     n = _threads(row)
-    return _name(row.get("location")) + (f" ({n} threads together)" if n > 1 else "")
+    return _name(thread_said(row.get("location"))) + (f" ({n} threads together)" if n > 1 else "")
 
 
 def _threads(row: dict[str, Any]) -> int:
@@ -654,13 +694,13 @@ def _f_waits(rows, ctx):
         # do, and the row's thread posted its next message.
         n = len(rows) - 1
         out = (_clause(f"The main thread had nothing to do for {hum(idle)}", _runs(top, ctx))
-               + f", each time until {_name(top['location'])} posted its next message.")
+               + f", each time until {_name(thread_said(top['location']))} posted its next message.")
         out += " That is not waiting: while idle, it could still draw and answer taps."
         if n > 0:
             out += f" {_count(n, 'other thread', 'other threads')} woke it, too."
         return out
     n = sum(1 for r in rows if r is not top and _blocked(r) > 0)
-    out = _sentence(f"The main thread waited {hum(v)} for {_name(top['location'])}",
+    out = _sentence(f"The main thread waited {hum(v)} for {_name(thread_said(top['location']))}",
                     _runs(top, ctx)) + _share(v, ctx)
     inside = _BLOCKED_IN.search(str(top.get("detail") or ""))
     if inside:
@@ -738,7 +778,7 @@ def _f_binder(rows, ctx):
     else:
         n = _threads(top)
         who = f"{n} background threads together" if n > 1 else "a background thread"
-        out = _sentence(f"{_name(top['location'])}, {who}, spent {hum(v)} "
+        out = _sentence(f"{_name(thread_said(top['location']))}, {who}, spent {hum(v)} "
                         f"on {calls}", _runs(top, ctx)) + longest
     return out + _also(rows, "more thread made", "more threads made", "long calls, too.")
 
@@ -794,7 +834,7 @@ def _f_gc(rows, ctx):
     v = _value(top)
     thread = str(top.get("thread") or top.get("detail") or "")
     main = _on_main("gc_pressure", top, ctx)
-    where = " on the main thread" if main else (f" on {_name(thread)}" if thread else "")
+    where = " on the main thread" if main else (f" on {_name(thread_said(thread))}" if thread else "")
     out = _clause(f"Memory clean-up ran {_count(int(top.get('count') or 1), 'time', 'times')}"
                   f"{where}", _runs(top, ctx)) + f": {hum(v)} together"
     if top.get("max_ms"):
@@ -831,7 +871,7 @@ def _f_kernel(rows, ctx):
     top = rows[0]
     v = _value(top)
     out = _sentence(f"The main thread was held up inside the system for {hum(v)}, until "
-                    f"{_name(top['location'])} let it go", _runs(top, ctx)) + _share(v, ctx)
+                    f"{_name(thread_said(top['location']))} let it go", _runs(top, ctx)) + _share(v, ctx)
     n = len(rows) - 1
     if n > 0:
         out += f" {_count(n, 'other thread', 'other threads')} let it go after a hold-up, too."

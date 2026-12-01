@@ -697,12 +697,15 @@ def move_pill(movement: Any, large: bool = False) -> str:
     return f'<span class="st {kind}{" lg" if large else ""}">{move_icon(movement)}{e(said)}</span>'
 
 
-def notes(items: Iterable[tuple[str, str, str]]) -> str:
+def notes(items: Iterable[tuple[str, ...]]) -> str:
     """What follows a verdict in its own block: `(tone, title, sentence)`,
-    each an icon and a sentence whose first words are bold. Names written in
-    backticks become <code>. Nothing for no notes."""
-    rows = "".join(f"<li>{icon(k if k in _SHAPE else 'grey')}<p><b>{e(title)}</b> {prose(said)}</p></li>"
-                   for k, title, said in items)
+    each an icon and a sentence whose first words are bold, and where a
+    fourth part is given, a fold under the sentence (already markup). Names
+    written in backticks become <code>. Nothing for no notes."""
+    rows = "".join(f"<li>{icon(k if k in _SHAPE else 'grey')}<div class=\"stack gap-2\"><p><b>{e(title)}</b> "
+                   f"{prose(said)}</p>{more[0]}</div></li>" if more else
+                   f"<li>{icon(k if k in _SHAPE else 'grey')}<p><b>{e(title)}</b> {prose(said)}</p></li>"
+                   for k, title, said, *more in items)
     return f'<ul class="notes">{rows}</ul>' if rows else ""
 
 

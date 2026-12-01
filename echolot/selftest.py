@@ -2796,7 +2796,7 @@ def _(report):
     assert (main["window_ms"], main["in_rows_ms"]) == (395.0, 55.0), main
     from . import plain as plain_mod
     said = plain_mod.render(got, width=400)
-    assert ("`DefaultDispatch` (3 threads together) waited 60 ms for a lock" in said), said
+    assert ("`DefaultDispatch…` (3 threads together) waited 60 ms for a lock" in said), said
 
 
 @check("compare reads an older report's main-thread row as `main`")

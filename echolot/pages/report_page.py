@@ -175,16 +175,23 @@ def _thresholds(det: dict[str, Any], fires: tuple[str, float, str] | None) -> st
     return " · ".join(bits + [" and ".join(source) if source else "built-in"])
 
 
-def _mark(row: dict[str, Any], ctx: Any, subs: list[str], several: bool) -> tuple[dict[str, Any], list[float]]:
+def _mark(row: dict[str, Any], ctx: Any, subs: list[str], several: bool,
+          det_id: str | None = None) -> tuple[dict[str, Any], list[float]]:
     """One row of the report as a row of a chart: the bar to its value (the
-    median over the recordings), a dot for each recording it was found in."""
+    median over the recordings), a dot for each recording it was found in.
+    Given the check it is of, it is named as a reader is shown it
+    (`plain.where_said`), and the tip adds the name the trace gives it where
+    that is another; else by the name the report gives it."""
     metric = merge_mod.metric_of(row)
     value = _value(row)
-    name = str(row.get("location")) if row.get("location") not in (None, "") else "(no name)"
+    name = (plain.where_said(det_id, row, ctx) if det_id is not None else
+            str(row.get("location")) if row.get("location") not in (None, "") else "(no name)")
     spread = (row.get("spread") or {}).get(metric) or {}
     dots = [float(v) for v in spread.get("values") or [] if _is_number(v)] if several else []
     seen = _seen(row)
     notes, tip = [], [name]
+    if row.get("location") not in (None, "") and name != str(row["location"]):
+        tip.append(f"in the trace: {row['location']}")
     if several:
         if dots and min(dots) != max(dots):
             notes.append(f"{kit.ms(min(dots))} – {kit.ms(max(dots))}")
@@ -208,7 +215,7 @@ def _mark(row: dict[str, Any], ctx: Any, subs: list[str], several: bool) -> tupl
     if isinstance(threads, int) and threads > 1:
         notes.append(f"{threads} threads together")
         tip.append(f"threads added up: {threads}")
-    mark = {"name": name, "subs": subs, "value": value, "dots": dots,
+    mark = {"name": name, "mono": name != plain.MAIN_SAID, "subs": subs, "value": value, "dots": dots,
             "figure": f"{kit.ms(value)} ms", "notes": notes, "tip": tip}
     return mark, [value, *dots]
 
@@ -232,7 +239,8 @@ def _measurements(c: dict[str, Any], ctx: Any, several: bool) -> str:
         return "".join(out)
     marks, values = [], [fires[1]] if fires else []
     for row in rows:
-        mark, seen = _mark(row, ctx, [row.get("code"), render_mod.clip_evidence(row.get("detail"), PANEL_DETAIL)], several)
+        mark, seen = _mark(row, ctx, [row.get("code"), render_mod.clip_evidence(row.get("detail"), PANEL_DETAIL)],
+                           several, c["id"])
         marks.append(mark)
         values += seen
     out.append(kit.chart(marks, kit.nice_top(max(values)), mark=fires[1] if fires else None,
@@ -319,7 +327,7 @@ def _runs_chip(row: dict[str, Any], ctx: Any) -> str:
     return f'<span class="runs-c">{e(said)}</span>'
 
 
-def _bars(c: dict[str, Any]) -> str:
+def _bars(c: dict[str, Any], ctx: Any) -> str:
     """A check's largest rows, three at most, as bars in its tint: its
     measurements at a glance. A check of one row has its figure, and no bar."""
     rows = c["rows"]
@@ -327,8 +335,11 @@ def _bars(c: dict[str, Any]) -> str:
         return ""
     biggest = sorted(rows, key=lambda r: -_value(r))
     top = _value(biggest[0]) or 1.0
-    out = [f'<div class="mb-r"><span class="mb-n">{e(r.get("location"))}</span><span class="mb-v">{e(_said_ms(_value(r)))}</span>'
-           f'<span class="mb-t"><i style="width:{_value(r) / top * 100:.1f}%"></i></span></div>' for r in biggest[:3]]
+    names = [plain.where_said(c["id"], r, ctx) for r in biggest[:3]]
+    out = [f'<div class="mb-r"><span class="mb-n{" mb-w" if name == plain.MAIN_SAID else ""}">{e(name)}</span>'
+           f'<span class="mb-v">{e(_said_ms(_value(r)))}</span>'
+           f'<span class="mb-t"><i style="width:{_value(r) / top * 100:.1f}%"></i></span></div>'
+           for name, r in zip(names, biggest[:3], strict=True)]
     if len(rows) > 3:
         out.append(f'<p class="mb-more">and {len(rows) - 3} more under Details</p>')
     return f'<div class="mb" aria-hidden="true">{"".join(out)}</div>'
@@ -364,13 +375,14 @@ def _check_tile(c: dict[str, Any], ctx: Any, several: bool, placed: str = "", at
     tick = kit.tick_box(c["key"], c["kind"], c["title"], _request_lines(c), weight=_weight(c)) if c["hot"] else ""
     head = kit.tile_head(c["id"], e(c["title"]), right_html=tick, tag="h3", title_id=f"t-{c['key']}")
     head += f'<p class="c-since">{since}</p>' if since else ""
-    figure = (kit.figure(_figure(c, first), f"<code>{e(row.get('location') or '(no name)')}</code>", _runs_chip(row, ctx))
-              if row is not None else "")
+    where = plain.where_said(c["id"], row, ctx) if row is not None else ""
+    figure = (kit.figure(_figure(c, first), e(where) if where == plain.MAIN_SAID else f"<code>{e(where)}</code>",
+                         _runs_chip(row, ctx)) if row is not None else "")
     words = ((f'<p class="c-rest">{kit.prose(rest)}</p>' if rest else "")
              + (f'<div><h4 class="more-k">Why it matters</h4><p class="c-why">{e(c["why"])}</p></div>' if c["why"] else "")
              + placed)
     return (f'<article class="tile chk {kit.TINT[c["kind"]]}" id="check-{e(c["key"])}" data-group="{c["kind"]}" '
-            f'aria-labelledby="t-{e(c["key"])}"{at}>{head}{figure}{_bars(c)}<p class="c-said">{kit.prose(first)}</p>'
+            f'aria-labelledby="t-{e(c["key"])}"{at}>{head}{figure}{_bars(c, ctx)}<p class="c-said">{kit.prose(first)}</p>'
             + _more(c, f'<div class="more-txt">{words}</div><div class="more-m">{_measurements(c, ctx, several)}</div>')
             + "</article>")
 
@@ -903,7 +915,7 @@ def _technical(report: dict[str, Any], ctx: Any, several: bool,
     marks, values = [], []
     for det in report.get("detectors") or []:
         for row in det.get("rows") or []:
-            mark, seen = _mark(row, ctx, [str(det.get("id") or "")], several)
+            mark, seen = _mark(row, ctx, [str(det.get("id") or "")], several, str(det.get("id") or ""))
             marks.append(mark)
             values += seen
     if marks:

@@ -109,8 +109,8 @@ def test_the_main_thread_is_main_and_an_older_report_s_is_its_kernel_name() -> N
 def test_the_plain_reading_counts_the_threads_of_a_pool() -> None:
     rep = contention(pooled("DefaultDispatch", 3800.0, 8), pooled("main", 120.0, 1))
     said = plain.render(rep, width=400)
-    check("the pool's wait is eight threads' together",
-          "`DefaultDispatch` (8 threads together) waited 3.8 s for a lock" in said, said)
+    check("the pool's wait is eight threads' together, under the name the kernel cut, marked as cut",
+          "`DefaultDispatch…` (8 threads together) waited 3.8 s for a lock" in said, said)
 
 
 def test_compare_pairs_an_older_main_row_with_main() -> None:

@@ -1112,6 +1112,9 @@ trace. From the top:
   time) beside the name in the trace it is about and how many recordings found
   it, its largest rows as bars, three at most, and the first sentence of what
   was found. Its level is a chip at its foot. Nothing technical is in a tile.
+  Where a check's rows are threads, the main thread's is "the main thread",
+  not the last fifteen characters of the package the kernel names it after,
+  and a name the kernel cut at fifteen characters ends in "…".
 - **Details** opens a tile to the full width: the rest of what was found, why
   it matters, and the check's measurements: the detector's id and title, its
   thresholds and where they came from, and its rows as bars on a millisecond

@@ -418,8 +418,9 @@ def test_the_waits_rank_the_rows_of_a_report_written_before_926():
             row("SharedPreferenc", 400.0, detail="blocked in activityStart"),
             row("VizWebView", 358.0, detail="idle")]
     said = says("main_thread_waits", rows, duration=13324.0)
-    check("SharedPreferences first, then one other thread waited for; the idle one is none",
-          said.startswith("The main thread waited 0.4 s for `SharedPreferenc`")
+    check("SharedPreferences first, its name marked as the kernel's cut, then one other thread waited for; "
+          "the idle one is none",
+          said.startswith("The main thread waited 0.4 s for `SharedPreferenc…`")
           and said.endswith("It also waited for 1 other thread."), said)
 
 

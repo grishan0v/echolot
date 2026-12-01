@@ -114,7 +114,46 @@ def _again(again: dict[str, Any] | None, made: Any) -> str:
             "still holds.</p>")
 
 
-def _verdict(reading: dict[str, Any], again: str = "", go: str = "") -> str:
+def _one_side(names: Any, noun: str) -> str | None:
+    """The note on the work only one side has, as this page says it: how many
+    kinds, on which side, how long the longest took a launch, and the line
+    that lists them, in one sentence; the names themselves, oat files, JIT
+    signatures and lock descriptions of a hundred characters and more, are
+    in its fold. None where the comparison keeps no names to count."""
+    if not isinstance(names, dict):
+        return None
+    sides = {side: [r for r in names.get(side) or [] if isinstance(r, dict)] for side in ("after", "before")}
+    n = sum(len(rows) for rows in sides.values())
+    if not n:
+        return None
+    kinds = "1 kind of work" if n == 1 else f"{n} kinds of work"
+    if sides["after"] and sides["before"]:
+        where = f"on one side only: {len(sides['after'])} after and {len(sides['before'])} before"
+    else:
+        where = "after only" if sides["after"] else "before only"
+    longest = max((float(r["total_ms"]) for rows in sides.values() for r in rows if _is_number(r.get("total_ms"))),
+                  default=None)
+    each = "" if longest is None else (f", {plain.hum(longest)} a {noun}" if n == 1
+                                       else f", none of them more than {plain.hum(longest)} a {noun}")
+    return f"{kinds} ran {where}{each}.{moves.NAMES_TAIL}"
+
+
+def _notes(reading: dict[str, Any], names: Any = None) -> str:
+    """The reading's notes under the verdict. The one on work only one side
+    has is said in one line, with what the reading says of it, names and
+    all, in a fold under it (`_one_side`)."""
+    noun, _ = _words((reading.get("window") or {}).get("noun"))
+    items = []
+    for n in reading.get("notes") or []:
+        tone, title, text = kit.tone(n.get("attention")), str(n.get("title") or ""), str(n.get("text") or "")
+        short = _one_side(names, noun) if n.get("id") == "names" else None
+        listed = text.removesuffix(moves.NAMES_TAIL)
+        items.append((tone, title, short, kit.fold("The names", f'<p class="small">{kit.prose(listed)}</p>'))
+                     if short else (tone, title, text))
+    return kit.notes(items)
+
+
+def _verdict(reading: dict[str, Any], again: str = "", go: str = "", names: Any = None) -> str:
     """The tile at the top: the large pill with the scenario's name beside
     it, the headline, the sentence, a line where the latest report is this
     comparison's "After" read again, Dig deeper where something got worse
@@ -122,8 +161,7 @@ def _verdict(reading: dict[str, Any], again: str = "", go: str = "") -> str:
     this page; beside them the whole window before and after."""
     v = reading["verdict"]
     scenario = f'<span class="small sub">{e(reading["scenario"])}</span>' if reading.get("scenario") else ""
-    noted = kit.notes((kit.tone(n.get("attention")), str(n.get("title") or ""), str(n.get("text") or ""))
-                      for n in reading.get("notes") or [])
+    noted = _notes(reading, names)
     return (f'<article class="tile cmp-h" aria-labelledby="cmp-h"><div class="cmp-say">'
             f'<div class="rowf">{kit.move_pill(v.get("movement"), large=True)}{scenario}</div>'
             f'<h1 class="h1" id="cmp-h">{e(v.get("headline"))}</h1>'
@@ -301,10 +339,11 @@ def _said(face: Any, lane: dict[str, Any] | None, when: str, noun: str, plural: 
 
 
 def _mark(row: dict[str, Any], noun: str, plural: str, subs: list[Any]) -> tuple[dict[str, Any], list[float]]:
-    """One row of the comparison as a row of a two-lane chart."""
+    """One row of the comparison as a row of a two-lane chart, named as the
+    report page names it (`plain.where_said`)."""
     metric = str(row.get("metric") or "total_ms")
     before, after = _side_face(row.get("before"), metric), _side_face(row.get("after"), metric)
-    name = str(row.get("location")) if row.get("location") not in (None, "") else "(no name)"
+    name = plain.where_said(str(row.get("detector") or ""), row, main=bool(row.get("on_main")))
     if before and after:
         figure = f"{kit.ms(before['value'])} → {kit.ms(after['value'])} ms"
     elif before:
@@ -317,7 +356,8 @@ def _mark(row: dict[str, Any], noun: str, plural: str, subs: list[Any]) -> tuple
     if row.get("matched_by") == "family":
         notes.append("one thing under two names")
     seen = [v for lane in (before, after) if lane for v in (lane["value"], *lane["dots"])]
-    mark = {"name": name, "subs": subs, "before": before, "after": after, "figure": figure, "notes": notes,
+    mark = {"name": name, "mono": name != plain.MAIN_SAID, "subs": subs, "before": before, "after": after,
+            "figure": figure, "notes": notes,
             "tip": [name, _said(row.get("before"), before, "before", noun, plural),
                     _said(row.get("after"), after, "after", noun, plural)]}
     return mark, seen
@@ -584,7 +624,7 @@ def render(cmp: dict[str, Any], *, steps: Sequence[tuple[str, str | None, bool]]
     section = _section(checks, by_check, noun, plural, several) if checks else ""
     ahead = ahead or {}
     go = _dig(ahead["dig"], "go-dig") if ahead.get("dig") else ""
-    main = ('<main><div class="stack cmp">' + _verdict(reading, _again(again, cmp.get("generated_at")), go)
+    main = ('<main><div class="stack cmp">' + _verdict(reading, _again(again, cmp.get("generated_at")), go, cmp.get("names"))
             + section + _ahead(ahead)
             + f'<div class="stack folds">{_every_row(cmp, noun, plural, several)}{_technical(cmp)}</div>'
             + "</div></main>")

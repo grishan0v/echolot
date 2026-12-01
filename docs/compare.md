@@ -1491,7 +1491,10 @@ Top to bottom:
   tile beside the whole window before and after as a chart, with the time
   limit as a line; for a launch that runs past its first frame, that first
   frame before and after under it, which the limit's line does not cross
-  ([A launch that runs past its first frame](#a-launch-that-runs-past-its-first-frame));
+  ([A launch that runs past its first frame](#a-launch-that-runs-past-its-first-frame)).
+  The note on [names on one side only](#names-on-one-side-only) is one line
+  there, how many and how long the longest took, with the names in a fold
+  under it;
 - the counts by movement, beside the checks: got better, did not change, got
   worse and not compared (when any did), fine both times, not checked, each
   leading to the first check it counts, with how a movement is decided under
