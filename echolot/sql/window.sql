@@ -73,6 +73,23 @@ WHERE s.ts < {{ts_end}}
 -- makes both again.
 CREATE PERFETTO INDEX _slice_win_id ON _slice_win(slice_id);
 
+-- The runtime's own threads: those of ART that never run a line of the app's
+-- code, by the name the kernel keeps for each. What their slices name is the
+-- runtime at work — the JIT compiling a method, the collector, the profile
+-- written to disk, a stack dump — and a detector that asks about the app's
+-- work leaves them out by the thread rather than by a list of their slice
+-- names, which grows with every release of the runtime (#1126).
+--
+-- `FinalizerDaemon` and `ReferenceQueueDaemon` are not among them, though
+-- the runtime starts them too: the first runs the app's `finalize()`, the
+-- second its cleaners, and that is the app's code. `FinalizerWatchdogDaemon`
+-- only watches the first, and arrives cut to `FinalizerWatchd`.
+DROP VIEW IF EXISTS _runtime_thread;
+CREATE VIEW _runtime_thread AS
+SELECT column1 AS name
+FROM (VALUES ('Jit thread pool'), ('HeapTaskDaemon'), ('Profile Saver'),
+             ('Signal Catcher'), ('FinalizerWatchd'));
+
 -- How much of each slice its children account for, with an open child read
 -- the way _slice_win reads an open slice: running to the end of the window.
 -- Taken as zero long, its time landed in its own self time and again in each

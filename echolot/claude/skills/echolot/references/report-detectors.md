@@ -49,7 +49,9 @@ a dozen other three-hundred-millisecond things. What made it a bug is that the
 work had already been done.
 
 Two things follow. It looks only at names no other detector claimed, so a row
-here is never a restatement of one above it. And it depends on how markers are
+here is never a restatement of one above it, and only at the app's threads:
+what ART's own threads do — the JIT compiling two methods, the collector — is
+the runtime's work, not the app's done twice. And it depends on how markers are
 named: a marker takes the name of the work it wraps, never of the place it was
 put, or the two entries arrive under two names and there is nothing left to
 compare.

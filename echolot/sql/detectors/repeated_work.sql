@@ -158,6 +158,25 @@
 -- for a finding they would have to cost the same from two callers, which is a
 -- higher bar than it sounds.
 --
+-- ## The runtime's own threads
+--
+-- The masks divide names, and some of the runtime's names belong to no
+-- detector at all. ART's JIT came back on a fourteen-second journey of a
+-- release build:
+--
+--     Compiling OSR                                          2 × 22.5 ms
+--       under  JIT compiling void ….HomeScreen.render() (kind=Osr) …
+--       under  JIT compiling void ….FeedList.bind() (kind=Osr) …
+--
+-- One name, two callers, the same price — and two methods compiled on-stack,
+-- each once, on `Jit thread pool`. Another family in a list would have been
+-- the list again, one release of the runtime behind. The JIT's names change;
+-- its thread does not, and it never runs the app's code. So the rule is the
+-- thread: `_runtime_thread` (window.sql) names ART's threads that run none of
+-- it, the collector's and the profile saver's among them, and nothing on them
+-- is the app's work done twice. The app's own workers stay in — the fixture
+-- keeps a duplicate on one, and one on the main thread, beside the JIT's.
+--
 -- ## The near miss, and why it only ever speaks about your own markers
 --
 -- A marker in the wrong place fails the spread gate rather than the caller
@@ -230,7 +249,7 @@ WITH shallowest AS (
 -- The names under the fold every detector groups by (#831): a caller that
 -- is another frame or another worker each time is one caller.
 folded AS (
-    SELECT s.slice_id, s.name AS raw_name, s.dur,
+    SELECT s.slice_id, s.name AS raw_name, s.dur, s.thread_name AS raw_thread,
            COALESCE(fn.family, s.name)                             AS name,
            COALESCE(ft.family, s.thread_name)                      AS thread_name,
            p.name                                                  AS raw_parent,
@@ -283,6 +302,9 @@ FROM folded s
 WHERE s.raw_name NOT IN (SELECT name FROM _claimed_name)
   AND COALESCE(s.raw_parent, '') NOT IN (SELECT name FROM _claimed_name)
   AND s.slice_id NOT IN (SELECT slice_id FROM nested)
+  -- The app's work, and a runtime thread never runs any — see "The
+  -- runtime's own threads".
+  AND s.raw_thread NOT IN (SELECT name FROM _runtime_thread)
 GROUP BY s.name, s.thread_name
 HAVING COUNT(DISTINCT COALESCE(s.parent, '(top level)')) >= 2
    AND COUNT(DISTINCT COALESCE(s.parent, '(top level)')) <= {{max_callers}}

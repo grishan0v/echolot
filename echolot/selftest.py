@@ -2223,6 +2223,38 @@ def _(report):
         f"it, or the fixture proves nothing: {waiter}")
 
 
+@check("repeated_work: the JIT compiling two methods is the runtime's work, not the app's done twice")
+def _(report):
+    """ART's JIT thread runs none of the app's code, so nothing on it is a row.
+
+    On a journey of a release build the JIT compiled two methods on-stack and
+    wrote each as `JIT compiling … (kind=Osr)` with `Compiling OSR` inside:
+    one name, two callers, 45 ms together at the same price — every gate held,
+    and no mask claims the runtime's compiler, so the leftovers rule let it
+    through (#1126). The rule is the thread: `_runtime_thread` names ART's
+    threads that never run the app's code, and their slices are left out.
+
+    `fixture.runtime_compiles` plants exactly that beside the app's own
+    duplicates, one on the main thread and one on a worker: leaving the JIT
+    out must take nothing of the app's with it.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        trace = Path(tmp) / "runtime.perfetto-trace"
+        trace.write_bytes(fixture.runtime_compiles())
+        got = _analyze(trace, Config(FIXTURE_CONFIG))
+    for r in rows(got, "repeated_work"):
+        assert r["location"] != "Compiling OSR", (
+            f"the JIT compiling two methods came back as work done twice: {r}")
+        assert "Jit thread pool" not in str(r["detail"]), (
+            f"a row on the runtime's compiler thread: {r}")
+    main = one_row(got, "repeated_work", "load_feed")
+    assert (main["count"], main["total_ms"]) == (2, 82.0), main
+    assert "open_home" in main["detail"] and "open_search" in main["detail"], main
+    worker = one_row(got, "repeated_work", "decode_page")
+    assert (worker["count"], worker["total_ms"]) == (2, 71.0), worker
+    assert worker["detail"].endswith("— on FeedLoader"), worker
+
+
 @check("monitor_contention: a wait ART writes as two nested slices counts once")
 def _(report):
     # LockWaiter waits twice, 26 and 27 ms, and ART writes each wait as

@@ -2320,6 +2320,62 @@ def pool() -> bytes:
     return builder.serialize()
 
 
+# --- the runtime compiling on-stack ---------------------------------------------
+#
+# `runtime_compiles()` only, a scene of its own (#1126). ART's JIT compiles two
+# of the app's methods on-stack inside `com.example.app`'s start, and writes
+# each as `JIT compiling … (kind=Osr)` with `Compiling OSR` inside: one name
+# under two callers, 22 and 23 ms, on `Jit thread pool`. That is the shape
+# `repeated_work` is built for, and it is the runtime compiling two methods,
+# each once. Beside it the app's own duplicates, which must still be rows:
+# `load_feed` under `open_home` and `open_search` on the main thread, 40 and
+# 42 ms, and `decode_page` under `fetch_first` and `fetch_again` on a worker,
+# 35 and 36 ms.
+RUNTIME_WORKER = 4601
+RUNTIME_JIT = 4602
+RUNTIME_THREADS = {TID_MAIN: APP_NAME[-15:], RUNTIME_WORKER: "FeedLoader",
+                   RUNTIME_JIT: "Jit thread pool"}
+OSR_APK = "/data/app/~~Zm9v==/com.example.app-YmFy==/base.apk"
+
+
+def runtime_compiles() -> bytes:
+    """The scene above: `AppStart` to the end of `Screen.firstFrame`, 395 ms."""
+    slices = {
+        TID_MAIN: [("AppStart", 0, 400, [
+            ("open_home", 100, 60, [("load_feed", 105, 40, [])]),
+            ("open_search", 200, 60, [("load_feed", 205, 42, [])]),
+            ("Screen.firstFrame", 390, 5, [])])],
+        RUNTIME_WORKER: [
+            ("fetch_first", 50, 40, [("decode_page", 52, 35, [])]),
+            ("fetch_again", 150, 40, [("decode_page", 152, 36, [])])],
+        RUNTIME_JIT: [
+            (f"JIT compiling void com.example.app.HomeScreen.render() (kind=Osr) from {OSR_APK}",
+             120, 24, [("Compiling OSR", 120.5, 22, [])]),
+            (f"JIT compiling void com.example.app.FeedList.bind() (kind=Osr) from {OSR_APK}",
+             250, 25, [("Compiling OSR", 250.5, 23, [])])],
+    }
+    sched = [(0, TID_MAIN, 0, 400, S), (1, RUNTIME_WORKER, 40, 200, S),
+             (2, RUNTIME_JIT, 110, 280, S)]
+    builder = TraceProtoBuilder()
+    config(builder, frames=False)
+    process_tree(builder, [(APP_PID, APP_NAME, RUNTIME_THREADS)])
+    seq = iter(range(10**6))
+    by_cpu: dict[int, list] = {}
+    for cpu, tid, start, end, end_state in sched:
+        idle = f"swapper/{cpu}"
+        by_cpu.setdefault(cpu, []).extend([
+            (ms(start), next(seq), "sched", idle, 0, R, RUNTIME_THREADS[tid], tid),
+            (ms(end), next(seq), "sched", RUNTIME_THREADS[tid], tid, end_state, idle, 0),
+        ])
+    cpu_of = {tid: cpu for cpu, tid, *_ in sched}
+    for tid, tree in slices.items():
+        for ts, order, kind, name in _flatten(tree, [], seq):
+            buf = f"B|{APP_PID}|{name}\n" if kind == "B" else f"E|{APP_PID}\n"
+            by_cpu[cpu_of[tid]].append((ts, order, "print", tid, buf))
+    ftrace(builder, by_cpu)
+    return builder.serialize()
+
+
 # --- names the kernel cut --------------------------------------------------------
 #
 # `cut_names()` only, a scene of its own (#1077). The kernel keeps fifteen

@@ -156,6 +156,7 @@ project-specific belongs inside a detector.
 | `_cpu_in_slice` | time **on CPU inside** top-level slices |
 | `_samples_by_slice` | the process's **callstack samples** in the window, each marked inside a top-level slice or outside every one |
 | `_claimed_name` | slice names a `*name_glob*` already speaks for |
+| `_runtime_thread` | the names of ART's threads that never run the app's code — `Jit thread pool`, `HeapTaskDaemon` and the like |
 | `_sched_win` | what **every CPU** ran in the window, and whose it was: `app`, `other`, or `idle` |
 | `_main_runnable_held` | the main thread's **waits for a CPU**, split by what ran on the core it got next |
 | `_main_runnable_idle` | the same waits against the **other cores' idle** time |
@@ -177,6 +178,12 @@ takes those names out of both.
 Twice it reported a finding that was already in the report under its own
 heading — an ART lock wait, then a GC phase — and this is the rule that
 replaced naming those families one at a time.
+
+Some of the runtime's names belong to no detector, and `repeated_work` leaves
+those out by their thread: `_runtime_thread` names ART's threads that never
+run the app's code. Two methods the JIT compiled on-stack are `Compiling OSR`
+under two `JIT compiling …` parents on `Jit thread pool` — one name, two
+callers, the same price — and not the app's work done twice (#1126).
 
 Not everything worth detecting is a slice. `frame_jank` reads
 `actual_frame_timeline_slice` and `expected_frame_timeline_slice` directly —
