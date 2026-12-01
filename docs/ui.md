@@ -138,7 +138,9 @@ page asks the phone whether the app is there (`pm path`, a read): where it
 is, the note says a check measures that build as it is, and that a change to
 the code reaches a check once the new build is installed; where it is not,
 that the build has to be put there first. It names the gradle task that
-installs the build the config measures, where the build files say one; where
+installs the build the config measures, where the build files say one: the
+task `mark --apply` names first, [by the same
+rule](mark.md#what-comes-next-the-build); where
 `scan` reads that build as unsigned, that task alone, with the four arguments
 that sign it with this computer's debug key, since Android Studio runs no
 build that is not signed. A recording that ended with none made leaves the

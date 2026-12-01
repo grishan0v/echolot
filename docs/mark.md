@@ -206,9 +206,15 @@ app is built and installed again. The line names the gradle task that does
 it, `./gradlew :app:installBenchmark`, where the app module's build script
 shows which variant installs as `project.package`. Two or three that do are
 named together, since which of them is on the phone is not written anywhere.
-With more than three, those of the build type to measure on are named if
-they are three at most; with more still, or none, the line names the package
-instead. A
+The first is the build the config measures, the same task the setup page of
+[`echolot ui`](ui.md) names: the build type to measure on first, and of the
+flavours, the one a benchmark module runs against
+(`missingDimensionStrategy`), then one marked `isDefault`, then the rest by
+name. A build that none of the benchmark module's tasks runs against, where
+its script turns some of them off, comes after those they do. With more than
+three, those of the build type to measure on are named if they are three at
+most, and if they are still more, the ones the benchmark module runs against;
+with more still, or none, the line names the package instead. A
 debuggable variant is never named: a debug install would put a build that
 runs slower and differently in place of the one measured. A build type that
 starts from another with `initWith` installs and is debuggable as that one

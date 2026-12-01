@@ -3734,51 +3734,61 @@ def module_flavors(whole: str, stext: str, code: BuildCode, script: str,
 INSTALL_TASKS_SHOWN = 3
 
 
-def install_tasks(root: Path, package: str | None) -> list[str]:
-    """The gradle tasks that install the variants installing as `package`.
+def to_install(variant: dict, package: str | None) -> bool:
+    """Whether `variant` is a build to put on the phone for a recording of
+    `package`: it installs as that package; it is not debuggable, since a
+    debug build runs slower and differently than the one measured; it is not
+    the `nonMinified…` build androidx.baselineprofile makes to generate
+    profiles, whose code R8 never touched; and its package was read whole,
+    since with a part not read its name here is not the one it has."""
+    return (bool(package) and variant.get("application_id") == package
+            and variant.get("debuggable") is not True and not for_profiles(variant)
+            and not variant.get("unread"))
 
-    `:app:installBenchmark` and the like: in launch and command modes
-    `collect` records the build on the phone, and a change to the code
-    reaches a recording only through one of these (#390). Several when
-    several variants install as it, the one to measure on first as
-    `preferred` ranks them: which one is on the phone is not written
-    anywhere this can read.
 
-    Never a debuggable variant: a debug install would put a build that runs
-    slower and differently in place of the one measured. On a large Kotlin
-    app the only variants the script showed installing as the measured
-    package were debug ones, while the build on the phone was not
-    debuggable. Nor the `nonMinified…` one androidx.baselineprofile builds
-    to generate profiles, whose code R8 never touched; its `benchmark…`
-    one comes first, the build the plugin makes to measure (#906). Where
-    more than INSTALL_TASKS_SHOWN install as the package, only those of the
-    best build type, as `_rank` orders them. Empty then, and when nothing
-    installs as the package, when more than INSTALL_TASKS_SHOWN of that
-    build type do, or when the app module or its applicationId cannot be
-    read: the caller says it in words.
-    """
+def install_task(app: dict, variant: dict) -> str:
+    """The gradle task that installs `variant` of the app module `app`:
+    `:app:installPlayBenchmark`, or `:installRelease` for an app module at
+    the root of its build."""
+    module = app["module"]
+    return f"{'' if module == ':' else module}:install{_cap(variant['name'])}"
+
+
+def install_tasks(root: Path, package: str | None, facts: Facts | None = None) -> list[str]:
+    """The gradle tasks that install the builds `to_install` for `package`,
+    the one the config measures first. In launch and command modes `collect`
+    records the build on the phone, and a change to the code reaches a
+    recording only through one of these; which of them is on the phone is
+    not written anywhere this can read. They are ranked as `preferred` ranks
+    the variants, on the reading `describe` starts from, benchmark modules
+    included (`_app_and_benchmarks`): the builds of the flavour a benchmark
+    module runs against come before the others, and the first task is that
+    of the variant `ready.measured` names, which the setup page names too.
+    `facts` is `describe`'s reading where the caller has it. Where more than
+    INSTALL_TASKS_SHOWN install as the package, only those of the best build
+    type, as `_rank` orders them, and of those, where still more, the ones a
+    benchmark module runs against. None where still more do, where nothing
+    installs as the package, or where the app module or its applicationId
+    cannot be read: the caller says it in words."""
     if not package:
         return []
-    facts = Facts(root=str(root))
-    _app_and_variants(root, facts)
+    if facts is None:
+        facts = _app_and_benchmarks(root)
     if not facts.app:
         return []
-    # Nor one part of whose package was not read: its name here is not the one it has.
-    found = [v for v in facts.variants
-             if v.get("application_id") == package and v.get("debuggable") is not True
-             and not for_profiles(v) and not v.get("unread")]
-    if len(found) > INSTALL_TASKS_SHOWN:
-        # Too many: those of the build type to measure on, if they are few
-        # enough. The plugin's build types doubled what installs as one
-        # package, and three flavours that installed as the store's named
-        # their release builds before it and nothing after.
-        best = min(_rank(v)[0] for v in found)
-        found = [v for v in found if _rank(v)[0] == best]
+    found = [v for v in facts.variants if to_install(v, package)]
+    # Too many: those of the build type to measure on, then those a
+    # benchmark module runs against, while they are more than anyone picks
+    # from. The plugin's build types doubled what installs as one package,
+    # and three flavours that installed as the store's named their release
+    # builds before it and nothing after.
+    for narrow in (lambda v: _rank(v)[0], lambda v: not v.get("benchmarked")):
+        if len(found) > INSTALL_TASKS_SHOWN:
+            best = min(map(narrow, found))
+            found = [v for v in found if narrow(v) == best]
     if len(found) > INSTALL_TASKS_SHOWN:
         return []
-    module = facts.app["module"]
-    return [f"{'' if module == ':' else module}:install{_cap(v['name'])}"
-            for v in sorted(found, key=_rank)]
+    return [install_task(facts.app, v) for v in sorted(found, key=_rank)]
 
 
 # Where a script or the build code sets the applicationId, in any form: a
@@ -3862,16 +3872,28 @@ def _id_note(facts: Facts) -> None:
                            "The config below holds a placeholder")
 
 
-def describe(root: Path, *, devices: bool = True) -> Facts:
+def _app_and_benchmarks(root: Path) -> Facts:
+    """The app module and its variants, and the benchmark modules with what
+    they say of the variants they run against (`_benchmark_targets`): all
+    `_rank` reads of a project, so which of its variants a recording
+    measures. `describe` starts from it, and `install_tasks` reads it alone,
+    without the walk of the sources' folders and the notes `describe` adds."""
     facts = Facts(root=str(root))
     code = _app_and_variants(root, facts)
     # The app's Gradle build, which need not be the root (#1003): its
-    # benchmarks, its processes and its sources, the paths from the root.
-    gradle = gradle_dir(root, facts.app)
+    # benchmarks, the paths from the root.
+    facts.benchmarks = benchmarks_of(root, code, gradle_dir(root, facts.app), facts.variants, facts.notes)
+    _benchmark_targets(facts)
+    return facts
+
+
+def describe(root: Path, *, devices: bool = True) -> Facts:
     # Before the notes: which flavour a benchmark module runs against
     # decides the variant the applicationId note reads.
-    facts.benchmarks = benchmarks_of(root, code, gradle, facts.variants, facts.notes)
-    _benchmark_targets(facts)
+    facts = _app_and_benchmarks(root)
+    # The app's Gradle build: its processes and its sources, the paths from
+    # the root.
+    gradle = gradle_dir(root, facts.app)
     _benchmark_first(facts)
     if facts.app and any(b.get("own_package") for b in facts.benchmarks):
         # Whether the draft can name the app's process exactly, and leave

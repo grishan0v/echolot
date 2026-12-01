@@ -557,17 +557,16 @@ def _install_task(project: Path, cfg: Config, package: str, facts: scan_mod.Fact
     """The gradle task that installs the build to measure, and that build:
     the variant the config measures as `scan` read the whole project
     (`ready.measured`), whose name, flavour and mapping the config's own
-    evidence names. Where it is not one to install (a debug build, one made
-    to generate profiles, one part of whose package is not read), the first
-    task `scan.install_tasks` gives, which ranks the variants without the
-    project's macrobenchmark: beside one, it may name another flavour's."""
+    evidence names. `scan.install_tasks` ranks the variants on the same
+    reading, so its first task, which `mark --apply`, `collect` and the
+    report name, is this one wherever it names any. Where that variant is
+    not one to install (`scan.to_install`), the first task
+    `scan.install_tasks` names, and no build."""
     variant = ready.measured(cfg, facts) if facts is not None and facts.app else None
-    if (variant is not None and variant.get("application_id") == package and variant.get("debuggable") is not True
-            and not scan_mod.for_profiles(variant) and not variant.get("unread")):
-        module = facts.app["module"]
-        return f"{'' if module == ':' else module}:install{scan_mod._cap(variant['name'])}", variant
+    if variant is not None and scan_mod.to_install(variant, package):
+        return scan_mod.install_task(facts.app, variant), variant
     try:
-        tasks = scan_mod.install_tasks(project, package)
+        tasks = scan_mod.install_tasks(project, package, facts)
     except OSError:
         return None
     return (tasks[0], None) if tasks else None

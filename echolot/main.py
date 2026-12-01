@@ -3627,12 +3627,11 @@ def _record_modes(cfg: Config) -> set[str]:
 
 
 def _install_tasks(root: Path, cfg: Config | None) -> list[str]:
-    """The gradle tasks that install the variant the config measures.
-
-    Each one where several variants install as `project.package`: which of
-    them is on the phone is not written anywhere `scan` reads. None where
-    the build scripts do not say, or cannot be read.
-    """
+    """The gradle tasks that install the variant the config measures: its
+    own first, the task the setup page names, then each other one where
+    several variants install as `project.package`, since which of them is on
+    the phone is not written anywhere `scan` reads. None where the build
+    scripts do not say, or cannot be read."""
     from . import scan as scan_mod
 
     package = str(cfg.value(PACKAGE) or "") if cfg is not None else ""
