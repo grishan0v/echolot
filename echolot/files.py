@@ -482,7 +482,10 @@ _PLAIN = Obj({
     "scenario": may(TEXT), "process": may(TEXT),
 })
 _COMPARED_SIDE = Obj({"path": may(TEXT), "runs": may(WHOLE), "generated_at": may(TEXT),
-                      "config_sha": may(TEXT), "config_path": may(TEXT), "defaults": may(FLAG)})
+                      "config_sha": may(TEXT), "config_path": may(TEXT), "defaults": may(FLAG),
+                      # When each recording began: a list that is not all
+                      # text says nothing of which recordings they were.
+                      "recorded_at": may(ListOf(TEXT), drop=True)})
 
 
 class ComparedSide(TypedDict, total=False):
@@ -492,6 +495,9 @@ class ComparedSide(TypedDict, total=False):
     config_sha: str
     config_path: str
     defaults: bool
+    # When each recording of the side began, on the phone's clock, in order
+    # (`compare.began`); null where one of them does not say.
+    recorded_at: list[str] | None
 
 
 class Row(TypedDict, total=False):

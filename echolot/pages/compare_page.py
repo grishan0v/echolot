@@ -32,6 +32,7 @@ from .. import compare as compare_mod
 from .. import files, moves, plain
 from .. import merge as merge_mod
 from .. import render as render_mod
+from .. import when as when_mod
 from . import kit, md
 from .kit import e
 from ..words import is_number as _is_number
@@ -93,10 +94,30 @@ def _colours(noted: bool) -> str:
             f"was not called a change. {where} a colour says how much attention something needs.")
 
 
-def _verdict(reading: dict[str, Any]) -> str:
+def _again(again: dict[str, Any] | None, made: Any) -> str:
+    """Where the latest report is this comparison's "After" read again, the
+    same recordings with the same config: when, whose agent where an
+    investigation filed it, and that the comparison still holds. Nothing
+    otherwise."""
+    if not again:
+        return ""
+    at = when_mod.local(again.get("at"), seconds=False)
+    head = f"Read again at {at}." if at else "Read again since."
+    who = (f'The agent of investigation #{again["hunt"]} read the recordings of "After" again'
+           if again.get("hunt") else 'The recordings of "After" were read again')
+    then = when_mod.local(made, seconds=False)
+    if at and then[:11] == at[:11]:
+        then = then[11:]   # the same day: its date is said once
+    return (f'<p class="small sub measure" id="cmp-again"><b>{e(head)}</b> {e(who)} with the same config, and the '
+            f"latest report comes from that reading. This comparison{e(f', made at {then},' if then else '')} "
+            "still holds.</p>")
+
+
+def _verdict(reading: dict[str, Any], again: str = "") -> str:
     """The tile at the top: the large pill with the scenario's name beside
-    it, the headline, the sentence, the notes and what a colour means on this
-    page; beside them the whole window before and after."""
+    it, the headline, the sentence, a line where the latest report is this
+    comparison's "After" read again, the notes and what a colour means on
+    this page; beside them the whole window before and after."""
     v = reading["verdict"]
     scenario = f'<span class="small sub">{e(reading["scenario"])}</span>' if reading.get("scenario") else ""
     noted = kit.notes((kit.tone(n.get("attention")), str(n.get("title") or ""), str(n.get("text") or ""))
@@ -104,7 +125,7 @@ def _verdict(reading: dict[str, Any]) -> str:
     return (f'<article class="tile cmp-h" aria-labelledby="cmp-h"><div class="cmp-say">'
             f'<div class="rowf">{kit.move_pill(v.get("movement"), large=True)}{scenario}</div>'
             f'<h1 class="h1" id="cmp-h">{e(v.get("headline"))}</h1>'
-            f'<p class="lead">{kit.prose(v.get("text"))}</p>{noted}'
+            f'<p class="lead">{kit.prose(v.get("text"))}</p>{again}{noted}'
             f'<p class="small sub measure">{e(_colours(bool(noted)))}</p></div>{_window(reading)}</article>')
 
 
@@ -455,7 +476,7 @@ def _technical(cmp: dict[str, Any]) -> str:
 
 
 def render(cmp: dict[str, Any], *, steps: Sequence[tuple[str, str | None, bool]] = (),
-           policy: str | None = None) -> str:
+           policy: str | None = None, again: dict[str, Any] | None = None) -> str:
     """The page for a comparison, as one self-contained HTML document.
 
     `cmp` is a comparison with its plain reading in it (`has_reading`): what
@@ -463,6 +484,11 @@ def render(cmp: dict[str, Any], *, steps: Sequence[tuple[str, str | None, bool]]
     the path in the top bar, for a page that has others to go to (`echolot
     ui`); a page written to disk has none. `policy` is the content policy of
     a page that is served (`kit.SERVED`).
+
+    `again` is said where the scenario's latest report is the comparison's
+    newer side read again since (`check.Compared`): `at`, when that report
+    was written, and `hunt`, the investigation that filed it, or None. Only
+    a served page knows the report beside it; one on disk has none.
     """
     if not has_reading(cmp):
         raise ValueError("this comparison carries no plain reading: write it with `echolot compare --html`")
@@ -479,7 +505,7 @@ def render(cmp: dict[str, Any], *, steps: Sequence[tuple[str, str | None, bool]]
         if isinstance(row, dict):
             by_check.setdefault(str(row.get("detector") or ""), []).append(row)
     section = _section(checks, by_check, noun, plural, several) if checks else ""
-    main = ('<main><div class="stack cmp">' + _verdict(reading) + section
+    main = ('<main><div class="stack cmp">' + _verdict(reading, _again(again, cmp.get("generated_at"))) + section
             + f'<div class="stack folds">{_every_row(cmp, noun, plural, several)}{_technical(cmp)}</div>'
             + "</div></main>")
     body = f'<div class="page">{kit.topbar([reading.get("process"), reading.get("scenario")], steps)}{main}</div>'

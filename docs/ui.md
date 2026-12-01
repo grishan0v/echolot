@@ -450,7 +450,14 @@ hidden.
 - **After the fix** is [the comparison as a page](compare.md#the-comparison-as-a-page):
   the last report against the one before it. It is there once a report has
   been compared and the comparison is of the report the **Report** step shows:
-  a comparison older than that report is of the one before, and is not shown.
+  after a report written since from other recordings, or with another config,
+  it is of the one before, and is not shown. The same recordings read again
+  with the same config are the same report. An investigation's agent reads
+  them again on its first step, and writes the last report anew as every
+  `analyze` does; the comparison stays, and says under its verdict when they
+  were read again and by which investigation. A comparison whose sides do not
+  keep when their recordings began, one written before they did, is not shown
+  once a report was written after it.
   It is drawn from `comparison.json` at that moment, so it needs the plain
   reading in it, which `compare --html` and `compare --plain` write; a
   comparison made in a terminal with neither flag is a table for a terminal,
@@ -511,13 +518,15 @@ ticks where to start never ticks more, and of more than three that need
 attention it ticks the three that found the largest thing.
 
 Where `echolot compare` left a comparison of this very report beside it
-(`comparison.json`, whose newer side is this report), the request the screen
+(`comparison.json`, whose newer side is this report, or the same recordings
+read with the same config), the request the screen
 before the start gives to copy, and the one the agent is handed, carry what
 it found worse: the rows new in every run of this report, and the rows that
 grew and hold ([Holds](compare.md#the-holds-column)), in the comparison's
 order, at most eight, each marked `new in 5 of 5 runs` or `grew for sure`. They come after the
 report's warnings and before its rows. A comparison of another report (two
-files named by hand, or one made before the last `analyze`) adds nothing, nor
+files named by hand, or one made before the last `analyze` of other
+recordings or with another config) adds nothing, nor
 one that says the two cannot be compared; where the thresholds of the two
 sides differ, a row it calls new says nothing and is left out, and so is a
 marker the hunt planted under the config's prefix.

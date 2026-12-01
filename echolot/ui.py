@@ -382,7 +382,9 @@ def _after(visit: Visit, params: dict[str, str]) -> Page:
     """What changed between a scenario's last report and the one before it:
     the page `compare --html` writes, drawn from comparison.json now and not
     read from a `comparison.html` on disk. Of the scenario this page is
-    about, or of the one named."""
+    about, or of the one named. Where the last report is the comparison's
+    newer side read again, by an investigation's agent or anyone, the page
+    says so (`check.Compared`)."""
     rep, mine = visit.st.get("report"), True
     if "scenario" in params:
         name = unquote(params["scenario"])
@@ -390,7 +392,8 @@ def _after(visit: Visit, params: dict[str, str]) -> Page:
         if found is None:
             return _nothing(visit, "No such scenario", "The config names no scenario by that name.")
         rep, mine = found["report"], bool(found.get("focus"))
-    found = _comparison(visit, rep) if rep else None
+    both = check.compared(Path(rep["path"]).parent) if rep and not rep.get("error") else None
+    found = both.comparison if both else None
     fault = check.comparison_fault(Path(rep["path"]).parent) if found is None and rep and not rep.get("error") else None
     if fault:
         return _nothing(visit, "The comparison does not read",
@@ -401,7 +404,13 @@ def _after(visit: Visit, params: dict[str, str]) -> Page:
         return _nothing(visit, "No comparison yet", "It appears here once the app has been checked a second time: "
                         "the new report is then compared with the one before it. A comparison made in a terminal "
                         "shows here when it is of the last report and was written with `echolot compare --html`.")
-    return Page(compare_page.render(found, steps=visit.steps("after" if mine else None), policy=kit.SERVED))
+    # The investigation whose agent read them again: the last one, where
+    # it filed that report.
+    again = ({"at": both.again.get("generated_at"),
+              "hunt": state.filed_by(visit.site.project, visit.last_hunt, both.again)}
+             if both and both.again is not None else None)
+    return Page(compare_page.render(found, steps=visit.steps("after" if mine else None), policy=kit.SERVED,
+                                    again=again))
 
 
 def _again_button(visit: Visit, hunt: dict[str, Any]) -> str:

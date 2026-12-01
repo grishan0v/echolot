@@ -16,6 +16,8 @@ import contextlib
 import io
 import json
 import os
+import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -210,6 +212,160 @@ def test_a_row_of_the_wrong_kind_says_it_does_not_read(project, side, value):
           reply.status == 404 and "The comparison does not read" in text and f"rows[{i}].{side}.values is" in text
           and "echolot compare --html" in text, (reply.status, text[:300]))
     check("the start page still draws", get(site).status == 200)
+
+
+LAUNCHED = ["2026-10-15T15:30:01.000Z", "2026-10-15T15:30:21.000Z", "2026-10-15T15:30:41.000Z"]
+CONFIG = {"path": "/p/echolot.yml", "sha": "c0ffee000001", "local": None, "defaults": False, "set": None}
+
+
+def compared_recordings(project):
+    """`compared`, with the reports saying which recordings they read and
+    with which config, as `analyze` writes them."""
+    before, after = every_movement()
+    before["generated_at"], after["generated_at"] = "2026-10-15T12:23:02+00:00", "2026-10-15T15:41:27+00:00"
+    after["recorded_at"], after["config"] = list(LAUNCHED), dict(CONFIG)
+    after["traces"] = [f"/p/.echolot/traces/coldStart_iter{i:03d}.perfetto-trace" for i in range(3)]
+    project.report(data=after)
+    folder = project.root / ".echolot/out"
+    (folder / "before.json").write_text(json.dumps(before), encoding="utf-8")
+    code, _, err = run("compare", str(folder / "before.json"), str(folder / "report.json"), "-o", str(folder), "--html")
+    check("the comparison was made", code == 0, err)
+    return folder, after
+
+
+def read_again(folder, report, **change):
+    """The latest report written anew, later, from the same recordings, as
+    an investigation's `analyze` writes it: another stamp, the files where
+    the investigation set them aside, the times in its own order."""
+    again = {**report, "generated_at": "2026-10-15T15:47:33+00:00", "recorded_at": list(reversed(LAUNCHED)),
+             "traces": [f".echolot/traces/coldStart-20261015-153000/coldStart_iter{i:03d}.perfetto-trace"
+                        for i in range(3)], **change}
+    (folder / "report.json").write_text(json.dumps(again), encoding="utf-8")
+    late = time.time() + 60
+    os.utime(folder / "report.json", (late, late))
+    return again
+
+
+def test_the_comparison_keeps_when_its_recordings_began(project):
+    folder, _ = compared_recordings(project.ready())
+    found = json.loads((folder / "comparison.json").read_text(encoding="utf-8"))
+    check("its newer side, in order, from the report", found["after"]["recorded_at"] == LAUNCHED, found["after"])
+    check("a side whose recordings do not say keeps none", found["before"]["recorded_at"] is None, found["before"])
+
+
+def test_the_same_recordings_read_again_are_still_what_was_compared(project):
+    folder, after = compared_recordings(project.ready())
+    site = site_of(project)
+    first = read(get(site, "after").body)
+    read_again(folder, after)
+    reply = get(site, "after")
+    page = read(reply.body)
+    check("the comparison is still drawn, the same one", reply.status == 200
+          and page.one("h1").text == first.one("h1").text == "Faster by 0.7 s", reply.status)
+    said = page.one("p", id="cmp-again").text
+    check("and the page says the latest report is its After read again, and that it holds",
+          said.startswith("Read again at 2026-10-15 ") and 'The recordings of "After" were read again with the '
+          "same config, and the latest report comes from that reading." in said and "still holds." in said, said)
+    check("the step still leads there, from every page", leads_after(site))
+    check("a comparison of the report itself says nothing of the kind",
+          not first.all("p", id="cmp-again"))
+
+
+def test_an_investigations_reading_of_the_same_recordings_names_it(project):
+    folder, after = compared_recordings(project.ready())
+    again = read_again(folder, after)
+    later = {**again, "generated_at": "2026-10-15T15:52:10+00:00", "config": {**CONFIG, "defaults": True}}
+    record = {"n": 3, "question": "What makes coldStart take 1,421 ms?", "status": "concluded",
+              "scenario": "coldStart", "opened_at": "2026-10-15T15:45:00+00:00", "reports": 2}
+    project.investigation(record, {1: again, 2: later})
+    said = read(get(site_of(project), "after").body).one("p", id="cmp-again").text
+    check("the agent that read them is named, through a look it filed after that reading",
+          "The agent of investigation #3 read the recordings of \"After\" again with the same config" in said, said)
+
+
+def test_a_reading_again_no_investigation_filed_names_none(project):
+    """The last investigation filed only reports written before it: the
+    recordings were read again by someone else, `analyze` in a terminal."""
+    folder, after = compared_recordings(project.ready())
+    read_again(folder, after)
+    record = {"n": 2, "question": "What makes coldStart take 1,421 ms?", "status": "concluded",
+              "scenario": "coldStart", "opened_at": "2026-10-15T10:00:00+00:00", "reports": 2}
+    project.investigation(record, {1: {**after, "generated_at": "2026-10-15T10:05:00+00:00"},
+                                   2: {**after, "generated_at": "2026-10-15T10:20:00+00:00"}})
+    said = read(get(site_of(project), "after").body).one("p", id="cmp-again").text
+    check("no investigation is named", 'The recordings of "After" were read again' in said
+          and "investigation" not in said, said)
+
+
+@pytest.mark.parametrize("why, change", [
+    ("other recordings", {"recorded_at": [*LAUNCHED[:2], "2026-10-15T15:40:00.000Z"]}),
+    ("one recording more", {"recorded_at": [*LAUNCHED, "2026-10-15T15:40:00.000Z"]}),
+    ("a recording that does not say when it began", {"recorded_at": [*LAUNCHED[:2], None]}),
+    ("another config", {"config": {**CONFIG, "sha": "c0ffee000002"}}),
+    ("the built-in thresholds", {"config": {**CONFIG, "defaults": True}}),
+    ("thresholds set on the command line", {"config": {**CONFIG, "set": {"io_wait": {"min_ms": 5}}}}),
+])
+def test_a_report_written_since_from_other_recordings_or_another_config_is_another(project, why, change):
+    folder, after = compared_recordings(project.ready())
+    read_again(folder, after, **change)
+    site = site_of(project)
+    reply = get(site, "after")
+    check(f"{why}: not what was compared", reply.status == 404 and "No comparison yet" in reply.body, reply.status)
+    check("and no step leads there", not leads_after(site))
+
+
+def test_a_comparison_that_keeps_no_recording_times_goes_by_the_file_s_time(project):
+    """One `compare` wrote before its sides kept when their recordings began."""
+    folder, after = compared_recordings(project.ready())
+    found = json.loads((folder / "comparison.json").read_text(encoding="utf-8"))
+    del found["after"]["recorded_at"]
+    (folder / "comparison.json").write_text(json.dumps(found), encoding="utf-8")
+    site = site_of(project)
+    check("it is there", get(site, "after").status == 200)
+    read_again(folder, after)
+    check("a report written since is not what was compared", get(site, "after").status == 404 and not leads_after(site))
+
+
+def test_an_investigation_reading_the_compared_recordings_again_leaves_the_comparison(project):
+    """Check again, then Dig deeper, as the commands they run: `analyze` and
+    `compare --html` of a set, an investigation opened on it, which sets the
+    recordings aside, and the agent's first step, `analyze --hunt 1` of them
+    where they now are. The comparison that sent it there is still the
+    page's, and says who read them again."""
+    from echolot import fixture
+    from tests.test_compare import FIXTURE_CONFIG
+
+    project.app().config(FIXTURE_CONFIG).agents().doctor()
+    traces = project.root / ".echolot" / "traces"
+    (traces / "earlier").mkdir(parents=True)
+    start = 1_786_945_409_000_000_000
+    for i in range(3):
+        (traces / "earlier" / f"build1_{i:03d}.perfetto-trace").write_bytes(
+            fixture.build(realtime_ns=start + i * 60_000_000_000))
+        (traces / f"fixture_iter{i:03d}.perfetto-trace").write_bytes(
+            fixture.build(realtime_ns=start + (10 + i) * 60_000_000_000, crowded=True))
+
+    def echolot(*argv: str) -> None:
+        done = subprocess.run([sys.executable, "-m", "echolot", *argv], cwd=project.root, capture_output=True,
+                              text=True)
+        check(f"`echolot {argv[0]}` runs", done.returncode == 0, done.stderr[-600:])
+
+    echolot("analyze", *sorted(str(p) for p in (traces / "earlier").iterdir()), "-c", "echolot.yml", "-o", ".echolot/b")
+    shutil.copyfile(project.root / ".echolot/b/report.json", project.root / ".echolot/out-before.json")
+    echolot("analyze", *sorted(str(p) for p in traces.glob("fixture_iter*")), "-c", "echolot.yml", "--html")
+    echolot("compare", ".echolot/out-before.json", "-c", "echolot.yml", "--html")
+    site = site_of(project)
+    check("the check's comparison is the page's", get(site, "after").status == 200)
+    echolot("hunt", "What makes fixture take its time?", "--since", "unknown", "-c", "echolot.yml")
+    aside = [p for p in traces.iterdir() if p.is_dir() and p.name.startswith("fixture-")]
+    check("the investigation set the recordings aside", len(aside) == 1, list(traces.iterdir()))
+    echolot("analyze", "--hunt", "1", "-c", "echolot.yml", *sorted(str(p) for p in aside[0].glob("*.perfetto-trace")))
+    reply = get(site, "after")
+    check("after the agent's reading the comparison is still drawn", reply.status == 200, reply.status)
+    said = read(reply.body).one("p", id="cmp-again").text
+    check("and it says the agent of investigation #1 read them again",
+          'The agent of investigation #1 read the recordings of "After" again with the same config' in said, said)
+    check("the step leads there", leads_after(site))
 
 
 def test_each_scenario_has_its_own(project):

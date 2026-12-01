@@ -40,8 +40,9 @@ import shutil
 import sys
 import time
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, NamedTuple
 
+from . import compare as compare_mod
 from . import files as files_mod
 from . import job, ready, recorder, state, stats, when
 from .config import LAUNCH, NO_ANCHOR, Config, ConfigError
@@ -637,16 +638,28 @@ def compare_says(report_dir: Path, since: float) -> str | None:
     return "; ".join(kept) or None
 
 
-def comparison(report_dir: Path) -> dict[str, Any] | None:
+class Compared(NamedTuple):
+    """A comparison beside a scenario's latest report, and `again`, that
+    report where it is the comparison's newer side read again since: the
+    same recordings with the same config (`compare.side_of`). None where it
+    is that side itself."""
+    comparison: dict[str, Any]
+    again: dict[str, Any] | None
+
+
+def compared(report_dir: Path) -> Compared | None:
     """The comparison `compare` wrote there, when a page can be drawn from it
     and it is of the report beside it. None for no file, for one that does
     not read, for one written without its plain reading (`compare` with no
-    `--html` and no `--plain`), for one older than the report (`analyze`
-    has written a new report since, and the comparison is of the one
-    before), and for one whose newer side is another report: `compare` run on
-    two other files, or on an investigation's rounds, writes here all the same.
-    Which report that side was is told by when it was written, a stamp each
-    report carries and the comparison keeps."""
+    `--html` and no `--plain`), and for one whose newer side is another
+    report: one `analyze` wrote from other recordings since, or `compare`
+    run on two other files, or on an investigation's rounds, which writes
+    here all the same. Which report that side was is told by when it was
+    written, a stamp each report carries and the comparison keeps, and by
+    when each of its recordings began: the latest report read again from
+    them with the same config is still the one compared, an investigation's
+    reading included. A comparison older than the report whose side keeps
+    no such times is of the one before, as the file's time tells."""
     path = report_dir / "comparison.json"
     found = files_mod.read_comparison(path)
     if isinstance(found, files_mod.Refusal) or not compare_page.has_reading(found):
@@ -655,12 +668,22 @@ def comparison(report_dir: Path) -> dict[str, Any] | None:
         made = path.stat().st_mtime
     except OSError:
         return None
-    if made + 1 < _newest([report_dir / "report.json"]):
+    older = made + 1 < _newest([report_dir / "report.json"])
+    if older and not found["after"].get("recorded_at"):
         return None
     beside = files_mod.read_report(report_dir / "report.json")
-    if isinstance(beside, files_mod.Refusal) or found["after"].get("generated_at") != beside.get("generated_at"):
+    if isinstance(beside, files_mod.Refusal):
         return None
-    return found
+    how = compare_mod.side_of(found["after"], beside)
+    if how == compare_mod.AGAIN:
+        return Compared(found, beside)
+    return Compared(found, None) if how == compare_mod.SAME and not older else None
+
+
+def comparison(report_dir: Path) -> dict[str, Any] | None:
+    """The comparison there, as `compared` finds it, or None."""
+    found = compared(report_dir)
+    return found.comparison if found else None
 
 
 def compare_reads(report_dir: Path, since: float) -> tuple[str, str] | None:

@@ -280,14 +280,15 @@ def compared_row(location: str, change: str, after: float | None, *, before: flo
 
 
 def comparison_beside(root: Path, rows: list[dict], *, of: str = STAMP, comparable: bool = True,
-                      warnings: tuple[str, ...] = ()) -> None:
+                      warnings: tuple[str, ...] = (), **after) -> None:
     out = root / ".echolot" / "out"
     out.mkdir(parents=True, exist_ok=True)
     (out / "comparison.json").write_text(json.dumps({
         "schema": dig.files_mod.COMPARISON_SCHEMA, "kind": "comparison", "comparable": comparable,
         "warnings": [{"id": w, "text": w} for w in warnings],
         "before": {"path": str(out / "earlier.json"), "runs": 5},
-        "after": {"path": str(out / "report.json"), "runs": 5, "generated_at": of}, "rows": rows}), encoding="utf-8")
+        "after": {"path": str(out / "report.json"), "runs": 5, "generated_at": of, **after}, "rows": rows}),
+        encoding="utf-8")
 
 
 WORSE_ROWS = [compared_row("inflate", "steady", 40.0, before=40.0, holds=False, low=-5.0),
@@ -333,6 +334,22 @@ def test_a_comparison_that_is_not_this_report_s_adds_nothing(tmp_path, why, kw):
     picks = [c for c in dig.report_page.checks(report) if c["key"] == "main_thread_waits"]
     comparison_beside(tmp_path, WORSE_ROWS, **kw)
     check(why, dig.request_text(tmp_path, report, picks, WHERE) == dig.report_page.request_text(report, picks, WHERE))
+
+
+BEGAN = ["2026-11-24T09:40:00.000Z", "2026-11-24T09:41:00.000Z", "2026-11-24T09:42:00.000Z"]
+
+
+def test_the_same_recordings_read_again_are_still_the_report_compared(tmp_path):
+    """An investigation's `analyze` writes the latest report anew from the
+    recordings the comparison read: the request still carries what got worse."""
+    again = {**known(), "generated_at": "2026-11-24T10:20:00+00:00", "recorded_at": BEGAN[::-1],
+             "config": {"sha": "c0ffee000001", "defaults": False}}
+    comparison_beside(tmp_path, WORSE_ROWS, recorded_at=BEGAN, config_sha="c0ffee000001", defaults=False)
+    check("read again with the same config: what got worse comes with it",
+          GREW in (dig.worse(tmp_path, again, WHERE) or ""))
+    for why, other in (("other recordings", {"recorded_at": [*BEGAN[:2], "2026-11-24T09:50:00.000Z"]}),
+                       ("another config", {"config": {"sha": "c0ffee000002", "defaults": False}})):
+        check(f"{why}: nothing", dig.worse(tmp_path, {**again, **other}, WHERE) is None)
 
 
 def test_what_the_last_comparison_found_worse_and_what_it_leaves_out(tmp_path):

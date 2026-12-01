@@ -17,7 +17,7 @@ import os
 import shlex
 from pathlib import Path, PurePath
 
-from . import codex, files, flags, hosts, layer, plugin, recorder, runner
+from . import codex, files, flags, hosts, layer, plugin, recorder, runner, when
 from . import hunt as hunt_mod
 from .anchors import UNPICKED
 from .config import Config, ConfigError
@@ -239,6 +239,25 @@ def investigation_of(project: Path, hunt: dict) -> dict:
     side only (#991)."""
     return {"hunt": hunt, "home": hunt_mod.home(project, hunt),
             "reports": hunt_mod.archived_reports(project, hunt)}
+
+
+def filed_by(project: Path, hunt: dict | None, report: dict) -> int | None:
+    """The number of `hunt`, where it filed `report` as one of its own: a
+    report it filed was written at the same stamp. Its reports are read
+    newest first, as far back as that stamp: one filed before it is not it,
+    and neither is any before that one."""
+    stamp = when.iso_epoch(report.get("generated_at"))
+    home = hunt_mod.home(project, hunt) if stamp is not None else None
+    if home is None:
+        return None
+    for path in sorted((home / "reports").glob("*.json"), reverse=True):
+        filed = files.read_report(path)
+        at = None if isinstance(filed, files.Refusal) else when.iso_epoch(filed.get("generated_at"))
+        if at == stamp:
+            return (hunt or {}).get("n")
+        if at is not None and at < stamp:
+            return None
+    return None
 
 
 def investigations(project: Path) -> list[dict]:

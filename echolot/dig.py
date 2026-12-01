@@ -59,6 +59,7 @@ from typing import Any, Callable, Sequence
 
 from . import __version__
 from . import check as check_mod
+from . import compare as compare_mod
 from . import files as files_mod
 from . import hunt as hunt_mod
 from . import job, state
@@ -595,17 +596,19 @@ def worse(project: Path, report: dict[str, Any], where: str, prefix: str | None 
     hold, in its own order, at most `COMPARED_ROWS`. None where there is no
     comparison beside the report, where it does not read, where its newer
     side is not this report (`compare` run on other files, or a new report
-    analysed since), where it says the two cannot be compared, or where no
-    row is either. A row new because the hunt planted a marker under
-    `prefix` is no new work, and is left out."""
+    analysed since from other recordings or with another config: the same
+    recordings read again are the same report, `compare.side_of`), where it
+    says the two cannot be compared, or where no row is either. A row new
+    because the hunt planted a marker under `prefix` is no new work, and is
+    left out."""
     base = Path(where)
     base = base if base.is_absolute() else project / base
     path = base.parent / "comparison.json"
     found = files_mod.read_comparison(path)
     if isinstance(found, files_mod.Refusal):
         return None
-    stamp = report.get("generated_at")
-    if not stamp or (found.get("after") or {}).get("generated_at") != stamp or found.get("comparable") is False:
+    if (not report.get("generated_at") or compare_mod.side_of(found.get("after"), report) is None
+            or found.get("comparable") is False):
         return None
     said = {w.get("id") for w in found.get("warnings") or []}
     if "same-traces" in said:
