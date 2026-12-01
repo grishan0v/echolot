@@ -9,6 +9,8 @@
 .launch:only-child { grid-column: 1 / -1; }
 .warn { flex-direction: row; align-items: flex-start; gap: 14px; margin-bottom: 16px; }
 .warn p + p { margin-top: 6px; }
+/* a package's or a file's name is one word, often longer than a phone's line */
+.warn p { overflow-wrap: anywhere; }
 .links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .links-k { font-size: 13px; color: var(--ink-2); }
 
@@ -27,6 +29,9 @@
 .runs-p .med { color: var(--ink); font-weight: 600; }
 .runs-k { font-size: 12.5px; color: var(--ink-2); text-align: right; max-width: 24ch; }
 
+/* The well keeps to its tile: the bar shrinks to it rather than widening it to its labels, and the line beside the
+   heading goes under it where the two do not fit on one. */
+.mt { grid-template-columns: minmax(0, 1fr); }
 .mt-h { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; align-items: baseline; }
 .mt-t { font-weight: 600; }
 .mt-s { font-size: 13.5px; color: var(--ink-2); }
@@ -46,9 +51,10 @@
 .lim-bar { position: relative; height: 12px; border-radius: 99px; background: var(--hair); margin: 6px 0; }
 .lim-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 99px; background: var(--tint); }
 .lim-bar b { position: absolute; top: -6px; bottom: -6px; width: 2px; margin-left: -1px; background: var(--ink); border-radius: 2px; }
+/* the limit's label above the bar, the launch's under it: a line each, so the two never meet */
 .lim-k { position: relative; height: 18px; font-size: 12.5px; color: var(--ink-2); }
-.lim-k span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
-.lim-k span:last-child { transform: translateX(-100%); }
+.lim-k span { position: absolute; top: 0; white-space: nowrap; }
+.lim-k .end { transform: translateX(-100%); }
 
 .dots { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
 .dots a { position: relative; aspect-ratio: 1; border-radius: 8px; background: var(--tint-soft); box-shadow: inset 0 0 0 1.5px var(--tint); }
@@ -114,7 +120,8 @@
   .v-num { font-size: 64px; }
   .runs { justify-items: start; }
   .runs-k { text-align: left; }
-  .seg i { font-size: 12.5px; padding: 0 10px; }
+  /* at a phone's width the states' names are left to the key under the bar, which has each of them whole */
+  .seg i { font-size: 0; padding: 0; }
   .launch .t-head { flex-wrap: wrap; }
   .launch .t-head > div { flex: 1 1 calc(100% - 50px); }
   .launch .t-head .links { margin-left: 50px; }

@@ -188,7 +188,8 @@ report is still the one made with the old limit. The page says so and offers
 **Read the recordings again**: the button's own reading of the recordings
 that are here, without the phone, and with no comparison after it, since the
 recordings are the same. The verdict changes when that report is written;
-the page works none out by itself.
+the page works none out by itself. Until then the report's **Time limit**
+card names the limit now set, with nothing drawn against it.
 
 A report written to disk by `analyze --html` has no field: a file cannot
 change a config.
@@ -303,7 +304,8 @@ reads them without the phone. Type the folder they are in, as a path on this
 computer (`~/Downloads/benchmark-results`, a path from the project's folder,
 or a whole one), and press **Look in this folder**. A browser cannot hand a
 path to a local server through a file field, only the bytes, so the field is
-text.
+text. While a check runs, the field and its button wait, and a line beside
+them says so.
 
 Nothing is read by looking. The next screen says what the folder holds, by
 the names of its files:

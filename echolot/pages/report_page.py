@@ -490,27 +490,45 @@ def _launch(report: dict[str, Any], ctx: Any, link_html: str) -> str:
             + _main_thread(report, took) + "</article>")
 
 
-def _limit_tile(report: dict[str, Any], limit_html: str) -> str:
+def _limit_label(at: float, text: str) -> str:
+    """A label of the limit's bar, on a line of its own: the limit's above the
+    bar, the launch's under it, so that the two never print over each other
+    however close they are. It runs on from its point in the bar's first half
+    and up to it in the second, and so never past either end."""
+    end = ' class="end"' if at > 50 else ""
+    return f'<p class="lim-k"><span{end} style="left:{at:.1f}%">{e(text)}</span></p>'
+
+
+def _limit_tile(report: dict[str, Any], limit: dict[str, Any] | None = None) -> str:
     """The time limit as a tile: the limit as its figure and the launch drawn
     against it, or that none is set; then what sets it, where the page can
-    (`limit_html`, `limit_page.beside`). A page on disk with no limit has no
-    such tile: the verdict's chip says it."""
+    (`limit`, from `limit_page.beside`). Where the config's limit is not the
+    one the report was made with, the figure is the config's, set, with
+    nothing drawn against it: the note under the field says the report holds
+    the launch against it once the recordings are read again. A page on disk
+    with no limit has no such tile: the verdict's chip says it."""
+    limit = limit or {}
+    limit_html = limit.get("html", "")
     v = report.get("verdict") or {}
     budget, window = v.get("budget_ms"), float((report.get("window") or {}).get("duration_ms") or 0)
     has = _is_number(budget) and budget > 0
     if not has and not limit_html:
         return ""
     kind = kit.tone(v.get("level"))
-    if has:
+    now = limit.get("now")
+    if limit.get("behind"):
+        body = kit.figure(plain.hum_limit(now) if _is_number(now) and now > 0 else "None", "set")
+    elif has:
         top = max(budget, window) * 1.08
         text = str(v.get("text") or "")
         found = _LEAD.fullmatch((_FIRST_SENTENCE.fullmatch(text.strip()) or [None, text])[1] or "")
         took = found.group(2) if found else plain.hum(window)
+        at, upto = budget / top * 100, window / top * 100
         body = (kit.figure(plain.hum_limit(budget), "allowed")
                 + f'<div class="lim-draw" role="img" aria-label="The launch, {e(took)}, against the limit, {e(plain.hum_limit(budget))}">'
-                f'<div class="lim-bar"><i style="width:{window / top * 100:.1f}%"></i><b style="left:{budget / top * 100:.1f}%"></b></div>'
-                f'<p class="lim-k"><span style="left:{budget / top * 100:.1f}%">limit {e(plain.hum_limit(budget))}</span>'
-                f'<span style="left:{window / top * 100:.1f}%">launch {e(took)}</span></p></div>')
+                + _limit_label(at, f"limit {plain.hum_limit(budget)}")
+                + f'<div class="lim-bar"><i style="width:{upto:.1f}%"></i><b style="left:{at:.1f}%"></b></div>'
+                + _limit_label(upto, f"launch {took}") + "</div>")
     else:
         body = (kit.figure("None", "set")
                 + '<p class="small sub">With a limit, the report says whether the app opens fast enough.</p>')
@@ -986,7 +1004,7 @@ def render(report: dict[str, Any], where: str | None = None, last: bool = True, 
     main = ("<main>" + (_NO_SCRIPT_SERVED if dig else _NO_SCRIPT) + _warned(report)
             + '<section class="hero" aria-label="The launch">'
             + _launch(report, ctx, _timeline_html([window], timeline, short=True) if window else "")
-            + _limit_tile(report, (limit or {}).get("html", "")) + "</section>"
+            + _limit_tile(report, limit) + "</section>"
             + _checks_html(checks, report, ctx, several, placed, worse)
             + ((dig.get("noscript") or "") if dig else "")
             + f'<div class="tech-wrap">{_technical(report, ctx, several, links)}</div></main>')

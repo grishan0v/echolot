@@ -21,15 +21,22 @@ JS = START_JS
 Link = Callable[..., "str | None"]
 
 
+# Beside the field while a check runs: the field and its press are off until it ends, and the page is drawn anew then.
+WAITS = "Waits for the check to finish."
+
+
 def field(action: str, value: str = "", frozen: bool = False, label: str = "Look in this folder") -> str:
     """The folder as text, and the press that looks in it. Nothing is read
-    by looking: the next screen says what is there."""
+    by looking: the next screen says what is there. `frozen` while a check
+    runs: both are off, and a line beside them says until when."""
+    off = " disabled" if frozen else ""
+    wait = f'<p class="small sub far-wait" id="far-wait">{WAITS}</p>' if frozen else ""
     return (f'<form method="post" action="{e(action)}" class="far-form">'
             '<label class="far-label" for="far-path">The folder the recordings are in</label>'
             f'<div class="rowf far-row"><input type="text" id="far-path" name="folder" value="{e(value)}" '
             'autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url" '
-            f'placeholder="~/Downloads/benchmark-results" aria-describedby="far-h"{" disabled" if frozen else ""}>'
-            f'<button type="submit" class="btn line"{" disabled" if frozen else ""}>{e(label)}</button></div></form>')
+            f'placeholder="~/Downloads/benchmark-results" aria-describedby="far-h{" far-wait" if frozen else ""}"{off}>'
+            f'<button type="submit" class="btn line"{off}>{e(label)}</button>{wait}</div></form>')
 
 
 def on_start(action: str, frozen: bool) -> str:

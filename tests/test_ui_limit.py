@@ -100,6 +100,11 @@ def the_form(page):
     return page.one("form", id=FORM)
 
 
+def figure_of(card) -> tuple[str, str]:
+    """The big figure of the report's limit card, and what it is."""
+    return card.one("span", "n-big").text, card.one("span", "of").text
+
+
 def sent_by(form) -> dict[str, str]:
     """What the form sends as it stands: its hidden fields and its field."""
     return {n.attrs["name"]: n.attrs.get("value", "") for n in form.all("input") if "name" in n.attrs}
@@ -700,6 +705,9 @@ def test_after_a_change_the_report_says_it_is_the_old_one_and_reads_the_recordin
     was = page.one("div", id=f"{limit_page.ID}-was")
     check("the verdict is the report's, as it was: nothing is worked out in the page",
           "No time limit is set" in page.one("p", "lead").text, page.one("p", "lead").text)
+    card = page.one("article", "lim-tile")
+    check("the card names the limit the press set, and draws nothing against it yet",
+          figure_of(card) == ("1.5 s", "set") and not card.all("div", "lim-draw"), figure_of(card))
     said = was.all("p")[0].text
     check("one sentence says why", said == "This report was made with no time limit. echolot reads the limit "
           "when it reads the recordings, so the report changes once they are read again.", said)
@@ -725,6 +733,23 @@ def test_a_report_made_with_the_limit_in_force_says_nothing_more(project):
     check("the field, with the limit, and no callout", the_form(page)
           and the_form(page).one("input", name="limit").attrs["value"] == "0.5"
           and not page.all("div", id=f"{limit_page.ID}-was"))
+    card = page.one("article", "lim-tile")
+    check("the card has the limit, allowed, with the launch drawn against it",
+          figure_of(card) == ("0.5 s", "allowed") and card.all("div", "lim-draw"), figure_of(card))
+
+
+@pytest.mark.parametrize("typed, said", [("2", ("2.0 s", "set")), ("", ("None", "set"))])
+def test_a_limit_changed_since_the_report_is_the_one_the_card_names(project, typed, said):
+    written(project, "0.5")
+    project.traces().report(data=known())       # made against 0.5 s
+    site, _ = served(project)
+    check("changed", set_limit(site, typed).status == 303)
+    page = page_of(site, "report")
+    card = page.one("article", "lim-tile")
+    check("the card names what is set now, not what the report was made with",
+          figure_of(card) == said and not card.all("div", "lim-draw"), figure_of(card))
+    check("and the note under the field says which the report was made with",
+          "This report was made with a limit of 0.5 s." in page.one("div", id=f"{limit_page.ID}-was").text)
 
 
 def test_with_no_recordings_here_the_next_check_holds_the_launch_against_the_limit(project):

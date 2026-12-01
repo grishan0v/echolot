@@ -84,7 +84,9 @@ def beside(found: dict[str, Any] | None, link: Link) -> dict[str, Any] | None:
     """What stands beside the verdict of a report the server shows: the field,
     or why the page changes nothing, in one quiet sentence with the line to
     edit; and whether the report is one made with another limit. None where
-    the page has nothing to say of the limit, and `css` is the part's own."""
+    the page has nothing to say of the limit, and `css` is the part's own.
+    `now` is the config's limit and `behind` whether the report was made
+    with another, for the tile the part stands in."""
     action = link("limit")
     if found is None or not action:
         return None
@@ -97,7 +99,7 @@ def beside(found: dict[str, Any] | None, link: Link) -> dict[str, Any] | None:
         body = (f'<p class="small sub measure" id="{ID}-no">{kit.prose(found["why"])} The limit is {kit.prose(where)}, '
                 'in milliseconds.</p>')
     return {"html": f'<section class="lim" id="{ID}" aria-label="Time limit">{body}{_behind(found, link, "primary")}'
-                    '</section>', "css": CSS, "js": JS}
+                    '</section>', "css": CSS, "js": JS, "now": found.get("now"), "behind": bool(found.get("behind"))}
 
 
 def setting(found: dict[str, Any] | None, link: Link) -> dict[str, Any] | None:

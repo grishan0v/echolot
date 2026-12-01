@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""What a report page fits, at a phone's width and a laptop's, in a headless
+Chrome where one is found (`tests/browser.py`):
+
+  - the page does not scroll sideways: the main thread's well keeps to its
+    tile whatever its bar's labels hold, and a long package name in a note
+    about the recordings left out breaks inside the note;
+  - the two labels of the limit's bar never print over each other, however
+    close the launch is to the limit, and neither runs past the bar's ends.
+
+Field run of 0.20.0 (#1178): at 375 px the report was 473 px wide, and the
+limit card read "launch 4.4slimit 4.5 s".
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from echolot import plain  # noqa: E402
+from echolot.pages import report_page  # noqa: E402
+from tests import browser  # noqa: E402
+from tests.support import check  # noqa: E402
+from tests.test_report_page import make  # noqa: E402
+
+CHROME = browser.find()
+pytestmark = pytest.mark.skipif(CHROME is None, reason="no Chrome here to run the page")
+
+WIDTHS = [(375, 812), (1024, 800)]
+# A name with no place to break, longer than a phone's line.
+LONG = "com.example.app.internal.benchmark.debug"
+
+
+def a_launch(window_ms: float, budget_ms: float | None) -> dict:
+    """A launch as the field run's: the main thread's four states with a name
+    inside each segment of 14% or more, and one recording left out because
+    `project.process` took another build's process."""
+    rep = make([], duration=window_ms, budget=budget_ms, runs=20)
+    rep["window"]["main_thread"] = {"on_cpu": 2131.0, "sleeping": 1132.0, "waiting_for_cpu": 227.0,
+                                    "in_kernel": 999.0, "window_ms": window_ms}
+    rep["no_window"] = [{"trace": "coldStart_iter000.perfetto-trace", "said": (
+        f"no launch of com.example.app in trace coldStart_iter000.perfetto-trace: `project.process` took {LONG} "
+        "in it, which is not the app's own process; the app's, com.example.app, is in the trace too.")}]
+    return plain.annotate(rep)
+
+
+@pytest.fixture(scope="module")
+def chrome():
+    one = browser.Chrome(CHROME)
+    try:
+        yield one
+    finally:
+        one.close()
+
+
+def opened(chrome: browser.Chrome, tmp_path: Path, report: dict, width: int, height: int, dark: bool = False):
+    path = tmp_path / f"report-{width}.html"
+    path.write_text(report_page.render(report), encoding="utf-8")
+    tab = chrome.page(width, height, reduce=True, dark=dark)
+    tab.goto(path.as_uri())
+    return tab
+
+
+# Every box whose right edge passes its tile's, or the page's: what a reader would have to scroll sideways to see.
+PAST = """(() => { const vw = document.documentElement.clientWidth;
+  return [...document.querySelectorAll('main *')].filter(el => !el.closest('details:not([open]), .tbl-wrap, pre'))
+    .map(el => { const r = el.getBoundingClientRect(), tile = el.closest('.tile'), t = tile && tile.getBoundingClientRect();
+      return r.width && (r.right > vw + 0.5 || (t && r.right > t.right + 0.5))
+        ? `${el.tagName.toLowerCase()}.${[...el.classList].join('.')} ${Math.round(r.right)}` : null; })
+    .filter(Boolean); })()"""
+# The right edge of the text of the note about the recordings left out, line by line, against its paragraph's.
+NOTE = """(() => { const p = document.querySelector('#window-notes p'); const range = document.createRange();
+  range.selectNodeContents(p); return [Math.max(...[...range.getClientRects()].map(r => r.right)),
+  p.getBoundingClientRect().right]; })()"""
+
+
+@pytest.mark.parametrize("width, height", WIDTHS)
+def test_the_report_keeps_to_the_width_of_the_screen(chrome, tmp_path, width, height):
+    tab = opened(chrome, tmp_path, a_launch(4529.0, 4500.0), width, height)
+    try:
+        check("the page is as wide as the screen and no wider",
+              tab.eval("document.documentElement.scrollWidth") == width, tab.eval("document.documentElement.scrollWidth"))
+        check("nothing runs past its tile", tab.eval(PAST) == [], tab.eval(PAST))
+        text, box = tab.eval(NOTE)
+        check("the long package name breaks inside the note", text <= box + 0.5, (text, box))
+        well, tile = tab.eval("[document.querySelector('.mt').getBoundingClientRect().right, "
+                              "document.querySelector('.tile.launch').getBoundingClientRect().right]")
+        check("the main thread's well is inside its tile", well < tile, (well, tile))
+    finally:
+        tab.close()
+
+
+def test_at_a_phones_width_the_states_are_named_by_the_key_alone(chrome, tmp_path):
+    tab = opened(chrome, tmp_path, a_launch(4529.0, 4500.0), 375, 812)
+    try:
+        widths = tab.eval("[...document.querySelectorAll('.seg i')].map(i => [i.scrollWidth, i.clientWidth])")
+        check("no name is cut inside the bar", all(inner <= shown for inner, shown in widths), widths)
+        key = tab.eval("[...document.querySelectorAll('.seg-k li')].map(li => li.textContent.replace(/\\s+/g, ' ').trim())")
+        check("the key under it has all four, whole", key == [
+            "working 2.1 s 47%", "asleep or idle 1.1 s 25%", "waiting for a free core 0.2 s 5%",
+            "held up in the system 1.0 s 22%"], key)
+    finally:
+        tab.close()
+
+
+# The two labels of the limit's bar, and the bar: where each starts and ends on the screen.
+LABELS = """[...document.querySelectorAll('.lim-k span')].map(s => { const r = s.getBoundingClientRect();
+  return [s.textContent, r.left, r.right, r.top, r.bottom]; }).concat([(b => [b.left, b.right])(
+  document.querySelector('.lim-bar').getBoundingClientRect())])"""
+
+
+@pytest.mark.parametrize("width, height", WIDTHS)
+@pytest.mark.parametrize("window_ms, budget_ms", [(4425.0, 4500.0), (4529.0, 4500.0), (1200.0, 4500.0),
+                                                  (4500.0, 900.0)])
+def test_the_limits_labels_never_meet_and_stay_by_the_bar(chrome, tmp_path, width, height, window_ms, budget_ms):
+    tab = opened(chrome, tmp_path, a_launch(window_ms, budget_ms), width, height)
+    try:
+        (first, *one), (second, *two), (left, right) = tab.eval(LABELS)
+        check("the limit's label, then the launch's", first.startswith("limit ") and second.startswith("launch "),
+              (first, second))
+        check("on lines of their own: one above the other", one[3] <= two[2], (one, two))
+        check("and neither runs past the bar's ends", all(left - 0.5 <= x <= right + 0.5 for x in one[:2] + two[:2]),
+              (one, two, left, right))
+    finally:
+        tab.close()

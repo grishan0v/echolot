@@ -125,8 +125,16 @@ def test_while_a_check_runs_the_folder_cannot_be_looked_in(project):
     project.ready()
     a_run(project, "collect", done=1)
     page = page_of(site_of(project))
-    check("the field and its button wait", "disabled" in page.one("input", name="folder").attrs
+    field = page.one("input", name="folder")
+    check("the field and its button wait", "disabled" in field.attrs
           and "disabled" in page.one("div", id="elsewhere").one("button").attrs)
+    said = page.one("p", id="far-wait")
+    check("and a line beside them says until when, which the field names as its own",
+          said.text == "Waits for the check to finish." and field.attrs["aria-describedby"] == "far-h far-wait", said.text)
+    project.root.joinpath(".echolot", "log", "check.json").unlink()
+    page = page_of(site_of(project))
+    check("with no check running, the line is not there",
+          not page.all("p", id="far-wait") and "disabled" not in page.one("input", name="folder").attrs)
 
 
 # --- a look ---------------------------------------------------------------------------------------
