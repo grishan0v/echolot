@@ -254,18 +254,16 @@ def _probe(args, tp_binary: str | None, cfg: Config | None = None) -> int:
             # moment once: its top-level slices only. Summed over every depth,
             # a child's time was counted again in each parent, and a main
             # thread with 2029 ms of slices showed 8087 ms of a 8926 ms trace
-            # (#729). A slice still open when the recording stopped counts to
-            # the end of the trace.
+            # (#729). An open slice ends where `_probe_slices` ends it: where
+            # its thread died, or with the trace when the thread lived on.
+            _probe_slices(tp, upid)
             _dump(tp, f"""
                 SELECT t.name AS thread, t.tid,
-                  (SELECT COUNT(*) FROM slice s
-                     JOIN thread_track tt ON s.track_id = tt.id
-                    WHERE tt.utid = t.utid) AS slices,
-                  (SELECT ROUND(COALESCE(SUM(CASE WHEN s.dur >= 0 THEN s.dur
-                            ELSE (SELECT end_ts FROM trace_bounds) - s.ts END),0)/1e6, 1)
-                     FROM slice s
-                     JOIN thread_track tt ON s.track_id = tt.id
-                    WHERE tt.utid = t.utid AND s.depth = 0) AS sliced_ms,
+                  (SELECT COUNT(*) FROM _probe_slice s
+                    WHERE s.utid = t.utid) AS slices,
+                  (SELECT ROUND(COALESCE(SUM(s.dur),0)/1e6, 1)
+                     FROM _probe_slice s
+                    WHERE s.utid = t.utid AND s.depth = 0) AS sliced_ms,
                   (SELECT ROUND(COALESCE(SUM(ts.dur),0)/1e6, 1)
                      FROM thread_state ts
                     WHERE ts.utid = t.utid AND ts.state = 'Running'
@@ -292,6 +290,43 @@ def _probe(args, tp_binary: str | None, cfg: Config | None = None) -> int:
                   "for the scenario's anchors: --process <a name from the table>, or "
                   "-c <echolot.yml> whose project names it.")
     return 0
+
+
+def _probe_slices(tp, upid: int) -> None:
+    """`_probe_slice`: the process's thread slices, each with the end
+    `analyze` reads for it, for the threads table and the longest slices.
+
+    trace_processor gives `dur = -1` to a slice whose end it never saw, and
+    probe ran every such slice to the end of the trace. A slice still open
+    when the recording stopped does run on to it; one whose thread died
+    inside it does not. A main thread that lived 434 ms showed `sliced_ms`
+    11,139, `fixture.killed`'s 14,058 for a process that lived 201 ms, and
+    the longest slices listed each of them at `-0.0` ms, the `-1` itself
+    (#1158). The rule is `analyze`'s, not a second one: `_lost_ends` finds
+    where the thread's record shows each open slice ended — where its
+    thread died, or where the next of its family began — and this takes
+    that end and that depth, as `_slice` in context.sql does. A slice with
+    no such end counts to the end of the trace, as before."""
+    from .analyze import _lost_ends
+    _lost_ends(tp, upid)
+    tp.exec_script(f"""
+        DROP TABLE IF EXISTS _probe_slice;
+        CREATE PERFETTO TABLE _probe_slice AS
+        SELECT s.name AS name, tt.utid AS utid,
+               COALESCE(le.end_ts - s.ts,
+                        CASE WHEN s.dur >= 0 THEN s.dur
+                             ELSE (SELECT end_ts FROM trace_bounds) - s.ts END) AS dur,
+               CASE WHEN s.ts >= (SELECT MIN(end_ts) FROM _lost_end)
+                    THEN s.depth - (SELECT COUNT(*) FROM _lost_end l
+                                    WHERE l.track_id = s.track_id AND l.end_ts <= s.ts
+                                      AND l.depth < s.depth)
+                    ELSE s.depth END AS depth
+        FROM slice s
+        JOIN thread_track tt ON s.track_id = tt.id
+        JOIN thread t        ON tt.utid = t.utid
+        LEFT JOIN _lost_end le ON le.slice_id = s.id
+        WHERE t.upid = {upid};
+    """)
 
 
 def _ended_said(tp, chosen: dict[str, Any]) -> str | None:
@@ -336,6 +371,11 @@ def _anchor_candidates(tp, upid: int) -> None:
     2000 names first, a family of short ones — the frames of a process
     with 4728 names — lost members before it was counted, and `n` came out
     short (#729). Only the rows shown are limited.
+
+    A thread's slice is as long as `_probe_slices`, run before this, reads
+    it: one left open ends where its thread died, rather than at the `-1`
+    trace_processor gives it, which printed as `-0.0` (#1158). An async
+    section left open runs to the end of the trace, as `analyze` reads it.
     """
     from .analyze import ASYNC_THREAD, ASYNC_TRACK
     from .tp import sql_value
@@ -344,12 +384,12 @@ def _anchor_candidates(tp, upid: int) -> None:
         SELECT name, MIN(thread) AS thread, COUNT(*) AS n, MAX(dur) AS dur
         FROM (
             SELECT s.name AS name, t.name AS thread, s.dur AS dur
-            FROM slice s
-            JOIN thread_track tt ON s.track_id = tt.id
-            JOIN thread t ON tt.utid = t.utid
-            WHERE t.upid = {upid}
+            FROM _probe_slice s
+            JOIN thread t ON s.utid = t.utid
             UNION ALL
-            SELECT s.name, '{ASYNC_THREAD}', s.dur
+            SELECT s.name, '{ASYNC_THREAD}',
+                   CASE WHEN s.dur >= 0 THEN s.dur
+                        ELSE (SELECT end_ts FROM trace_bounds) - s.ts END
             FROM slice s
             JOIN process_track pt ON s.track_id = pt.id
             WHERE pt.upid = {upid}

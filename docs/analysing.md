@@ -34,6 +34,13 @@ The thread table is sorted by **CPU time, not slice count**. A thread with zero
 slices and hundreds of milliseconds of Running is exactly the blind spot you
 are looking for; sorted by slice count it would sit at the bottom.
 
+`sliced_ms` and the longest slices read a slice the trace left open as
+`analyze` does: one still open when the recording stopped runs to the end of
+the trace, one its thread died inside ends where the thread died, and one
+whose end was lost ends where the next of its kind began. A process killed in
+the middle of a frame shows the frame cut off at the kill, not a frame as long
+as the rest of the recording.
+
 The process table counts `async` apart from `slices`, and the anchor
 candidates carry `(async)` where a thread name would be. Those are the
 process's own `Trace.beginAsyncSection` spans, on a track of their own and on

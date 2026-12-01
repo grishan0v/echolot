@@ -383,13 +383,14 @@ def _(report):
     the window where that slice first ends (#1012)."""
     import io
     from .analyze import _resolve_process, _setup_context
-    from .main import _anchor_candidates
+    from .main import _anchor_candidates, _probe_slices
     from .tp import TraceSession
     with tempfile.TemporaryDirectory() as tmp:
         trace = Path(tmp) / "bracketed.perfetto-trace"
         trace.write_bytes(fixture.bracketed())
         with TraceSession(trace, _binary) as tp:
             upid = _resolve_process(tp, "com.example.app", str(trace))[0]["upid"]
+            _probe_slices(tp, upid)
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 _anchor_candidates(tp, upid)
@@ -1928,6 +1929,57 @@ def _(report):
     assert ("The process died with 3 slices (`Choreographer#doFrame #`, `DrawFrames 2000`, "
             "`animation`) open, each read where its thread died" in window_view(merged)), \
         window_view(merged)
+
+
+@check("probe: a slice its thread died in ends where the thread died, "
+       "one still open when the recording stopped runs to the end (#1158)")
+def _(report):
+    """`probe` ran every open slice to the end of the trace: `sliced_ms` was
+    14,058 ms for the main thread of `fixture.killed`, a process that lived
+    201 ms, 14,004.5 for its RenderThread, and 891 for `fixture.crashed`'s
+    main thread, dead 490 ms after its `bindApplication` began; on a phone,
+    11,139 for a main thread that lived 434 ms. The longest slices listed
+    each at `-0.0` ms, the `-1` trace_processor gives it. Read as `analyze`
+    reads it (#1071), the slice ends where its thread died; in
+    `fixture.crashed(died=False)`, whose process lived on, the same
+    `bindApplication` still runs to the end of the trace."""
+    import argparse
+    import io
+
+    from .main import _probe
+
+    def probed(scene: bytes) -> tuple[dict, dict]:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "scene.perfetto-trace"
+            path.write_bytes(scene)
+            out = io.StringIO()
+            with recorder.isolated(), contextlib.redirect_stdout(out), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                code = _probe(argparse.Namespace(trace=str(path), process="com.example.app"),
+                              _binary)
+        assert code == 0, out.getvalue()
+        text = out.getvalue()
+        threads, longest = text.split("## Threads of", 1)[1].split("## Longest slices", 1)
+        longest = longest.split("## Start candidates", 1)[0]
+        assert "-0.0" not in longest, longest
+
+        def cells(section: str, key: int, value: int) -> dict:
+            return {r[key]: float(r[value]) for r in
+                    ([c.strip() for c in line.split("|")[1:-1]]
+                     for line in section.splitlines() if line.startswith("| "))
+                    if r[value].lstrip("-").replace(".", "", 1).isdigit()}
+        return cells(threads, 0, 3), cells(longest, 0, 3)
+
+    sliced, longest = probed(fixture.killed())
+    assert sliced["com.example.app"] <= 201 and sliced["RenderThread"] <= 201, sliced
+    assert longest["Choreographer#doFrame *"] == 10.0, longest
+    sliced, longest = probed(fixture.crashed())
+    assert 110 <= sliced["com.example.app"] <= 600, sliced
+    assert longest["bindApplication"] == sliced["com.example.app"], (longest, sliced)
+    # `bindApplication` begins at 110 ms, and the recording stops at 1001.
+    sliced, longest = probed(fixture.crashed(died=False))
+    assert sliced["com.example.app"] == 891.0, sliced
+    assert longest["bindApplication"] == sliced["com.example.app"], (longest, sliced)
 
 
 # A start where the other side of each wait is in every state a thread can

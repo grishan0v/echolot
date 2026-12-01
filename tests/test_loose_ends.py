@@ -145,6 +145,10 @@ def opened(monkeypatch) -> list:
                 return [{"upid": 1, "pid": 4100, "name": "com.example.app", "slices": 0}]
             return []
 
+        def exec_script(self, sql):
+            # The tables probe builds of the process's slices (#1158).
+            return None
+
     monkeypatch.setattr("echolot.tp.TraceSession", Session)
     return seen
 
