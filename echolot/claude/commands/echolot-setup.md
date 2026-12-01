@@ -41,9 +41,17 @@ it came from:
   (`src/<buildType>/AndroidManifest.xml`) carries the tag is profileable
   too, and the line says which. A module's manifest, and a source set's, is
   the file its build script names with `manifest.srcFile`, where it names
-  one, else `src/main/AndroidManifest.xml` (`src/<set>/…`). Where several
-  modules declare a launcher Activity, the app is the one a settings file
-  of the project includes,
+  one, else `src/main/AndroidManifest.xml` (`src/<set>/…`). The app is a
+  module that applies `com.android.application`, itself or through a
+  convention plugin of the build; a library's launcher Activity counts for
+  the applications that depend on it, since the manifest merger puts it in
+  theirs, and the module line says `(from :lib)`. AGP never installs a
+  library: one with a launcher and no application here that depends on it
+  is read for its code, with no package, and the note says so. Where
+  several applications have a launcher, the note lists each with the
+  packages its variants install as, and says which one the draft measures
+  and why. Where several modules declare a launcher Activity, the app is
+  the one a settings file of the project includes,
   never one in a git submodule (`.gitmodules`) or a third-party folder
   (`3party/`, `third_party/`, `vendor/`…); the note lists the others and
   why each was passed over. Where the Gradle build is in a folder of its

@@ -49,7 +49,12 @@ server, so the page shows it under way and moves on to the button by itself.
 Before the press the page says two things.
 
 **Whose app it is**: the name the app installs under and the build that will
-be measured, as `scan` read them. This is what the page asks you to confirm,
+be measured, as `scan` read them. The app is a module that applies
+`com.android.application`: where its launcher Activity is declared by a
+library it depends on, as in a repository of several apps that share one,
+the application is the app and the library is not. Where several
+applications have a launcher, the page names the one taken, why, and the
+packages each of them installs as. This is what the page asks you to confirm,
 because it is what you can recognise, and the press is the answer. Nothing in
 the file is marked as confirmed by a person (`_source: confirmed_by_user`):
 every value keeps `scan`'s own mark and its evidence. You looked at two names,
@@ -90,6 +95,7 @@ own, with `echolot scan`'s words under it, and the step stays the one under
 |---|---|
 | no module and no manifest at all | that no Android app is in this folder |
 | modules, and no manifest of theirs declares a launcher Activity | which module folders it read, and how it reads a manifest: a module's `src/main/AndroidManifest.xml`, or the file its build script names with `manifest.srcFile`; the step stays, and an agent can set the project up |
+| a launcher Activity only in a library that no application module here depends on | that it could not read the app's name from the build files: a library is never installed, and its namespace is no package |
 | an `applicationId`, or a suffix of the build to measure, set in a way `scan` does not read (a constant or an enum entry of `buildSrc` or `build-logic`, or a string in the root build script's `ext`, it does read; an app that sets none installs as its namespace, which `scan` takes) | that it could not read the app's name from the build files |
 
 A macrobenchmark that measures the launch (`StartupTimingMetric`) gives the

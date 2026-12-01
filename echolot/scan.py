@@ -280,31 +280,188 @@ def _module_words(c: dict[str, Any], root: Path) -> str:
     return f"{c['module']} ({c['rel']}" + (f", {why})" if why else ")")
 
 
-def app_module(root: Path, facts: Facts) -> dict[str, Any] | None:
-    """The module whose manifest declares a launcher Activity — `mark`'s rule.
+# --- an application, or a library ----------------------------------------------
 
-    Where several do, the one a settings file of this project includes,
-    not one in a git submodule or a third-party folder; then the shallower,
-    then the one named `app`. Its module path is its Gradle build's, and
-    where that build is in a folder under the root, `gradle_root` says which
-    (#1003)."""
+# A library module of a multi-app repository declared the launcher Activity,
+# and the two applications that depend on it declared none of their own: the
+# manifest merger puts the library's in theirs. `scan` read the library as
+# the app, took its namespace for the package (#1033's default, which is an
+# application's), and the applications were never named (#1100). AGP installs
+# an application; a library's launcher counts for the applications that
+# depend on it.
+_APPLICATION_PLUGINS = frozenset({"com.android.application", "android"})
+_LIBRARY_PLUGINS = frozenset({"com.android.library", "android-library", "com.android.kotlin.multiplatform.library"})
+# `implementation(project(":x"))`, `api project(path: ':x')`,
+# `implementation(projects.appCommon)`: the configuration and the project.
+_PROJECT_DEPENDENCY = re.compile(
+    r"""\b([A-Za-z]\w*)\s*\(?\s*(?:project\s*\(\s*(?:path\s*[:=]\s*)?["'](:?[\w.:-]+)["']"""
+    r"""|projects\.([A-Za-z][\w.]*))""")
+# The configurations whose manifests go into the app's: a flavour's or a
+# build type's too (`debugImplementation`), not a test's.
+_MERGED = re.compile(r"\w*?(?:implementation|Implementation|api|Api|compile|Compile|runtimeOnly|RuntimeOnly)")
+
+
+def module_kind(whole: str, code: BuildCode | None) -> str | None:
+    """`application` or `library`: what a module's script applies, itself or
+    through the build code it runs, a convention plugin of the build (#1034).
+    None where neither or both are read."""
+    catalog = code.catalog if code else {}
+    applied = set(_applied(whole, catalog))
+    if not applied & (_APPLICATION_PLUGINS | _LIBRARY_PLUGINS) and code:
+        for _, body, _ in reached(whole, code):
+            applied.update(_applied(body, catalog))
+    app, lib = bool(applied & _APPLICATION_PLUGINS), bool(applied & _LIBRARY_PLUGINS)
+    return "application" if app and not lib else "library" if lib and not app else None
+
+
+def _accessor(module: str) -> str:
+    """The type-safe accessor Gradle makes for a project: `:app-common` is
+    `appCommon`, `:core:data-impl` `core.dataImpl`."""
+    def camel(seg: str) -> str:
+        head, *rest = re.split(r"[-_]", seg)
+        return head[:1].lower() + head[1:] + "".join(p[:1].upper() + p[1:] for p in rest)
+    return ".".join(camel(s) for s in module.strip(":").split(":"))
+
+
+def project_dependencies(whole: str) -> set[str]:
+    """The projects a module's script depends on whose manifests are merged
+    into its own: by `project(":x")`, or by accessor (`projects.x`, as its
+    accessor is written), in a configuration of the build, not a test's."""
+    out = set()
+    for m in _PROJECT_DEPENDENCY.finditer(whole):
+        conf = m.group(1)
+        if not _MERGED.fullmatch(conf) or conf.startswith("test") or "Test" in conf:
+            continue
+        out.add(":" + m.group(2).lstrip(":") if m.group(2) else "projects." + m.group(3))
+    return out
+
+
+@dataclass
+class _Modules:
+    """The modules of the Gradle builds read for the app, by folder: each
+    one's script, the projects it depends on, and the build code its build
+    runs, each read once."""
+    root: Path
+    codes: dict[Path, BuildCode] = field(default_factory=dict)
+    scripts: dict[Path, str] = field(default_factory=dict)
+
+    def code(self, build: Path) -> BuildCode:
+        if build not in self.codes:
+            self.codes[build] = build_code(self.root, build)
+        return self.codes[build]
+
+    def script(self, mdir: Path) -> str:
+        if mdir not in self.scripts:
+            self.scripts[mdir] = _strip(_build_script(mdir)[1])
+        return self.scripts[mdir]
+
+    def kind(self, mdir: Path) -> str | None:
+        whole = self.script(mdir)
+        return module_kind(whole, self.code(gradle_build_of(self.root, mdir))) if whole else None
+
+    def dependents(self, lib: Path) -> list[Path]:
+        """The modules of the library's Gradle build that depend on it, the
+        way the manifest merger reaches it: directly, or through another
+        module that does."""
+        build = gradle_build_of(self.root, lib)
+        dirs = [s.parent for s in mark.build_scripts(self.root)
+                if s.parent != build and gradle_build_of(self.root, s.parent) == build]
+        by_name: dict[str, Path] = {}
+        for d in dirs:
+            name = mark.module_name(d, build)
+            by_name[name] = by_name["projects." + _accessor(name)] = d
+        settings = settings_file(build)
+        if settings:
+            text = _strip(settings.read_text(encoding="utf-8", errors="replace"))
+            for name, where in _PROJECT_DIR.findall(text):
+                name = ":" + name.lstrip(":")
+                by_name[name] = by_name["projects." + _accessor(name)] = build / where
+        needs = {d: {by_name[n] for n in project_dependencies(self.script(d)) if n in by_name} for d in dirs}
+        reach, todo = {lib}, [lib]
+        while todo:
+            on = todo.pop()
+            for d, deps in needs.items():
+                if on in deps and d not in reach:
+                    reach.add(d)
+                    todo.append(d)
+        return sorted(d for d in reach if d != lib)
+
+
+def _manifest_of(read: list[mark.Manifest], mdir: Path) -> Path | None:
+    return next((m.path for m in read if m.module == mdir), None)
+
+
+def app_candidates(root: Path, facts: Facts, modules: _Modules | None = None) -> list[dict[str, Any]]:
+    """The modules that can be the app, ranked: each whose manifest declares
+    a launcher Activity and that applies no library plugin, and each
+    application that depends on a library whose manifest declares one
+    (`launcher_from`), with the library's manifest and launchers.
+
+    Ranked: the one a settings file of this project includes, not one in a
+    git submodule or a third-party folder; then the shallower, then the one
+    named `app`, then by path. Where none is, the notes say why, and
+    `facts.looked` where no launcher was read at all (#1101)."""
+    modules = modules or _Modules(root)
     # Another repository's, by `.gitmodules` (`domains.submodules`).
     top = root.resolve()
     subs = [p.relative_to(top).as_posix() for p in submodules(root)]
-    found = []
+    launching = []
     read = mark.manifests(root)
     for mf, mdir in read:
         text = mf.read_text(encoding="utf-8", errors="replace")
         launchers = mark.launcher_activities(text)
         if launchers:
-            found.append(_candidate(root, mf, mdir, text, launchers, subs))
-    if not found:
+            launching.append((mf, mdir, text, launchers))
+    if not launching:
         facts.looked = _looked(root, read)
         facts.notes.append(mark.no_launcher(root, read) + " — a library, or the app lives elsewhere (pass --root)")
-        return None
-    found.sort(key=lambda c: c["rank"])
+        return []
+    found: dict[Path, dict[str, Any]] = {}
+    libraries = [c for c in launching if modules.kind(c[1]) == "library"]
+    for mf, mdir, text, launchers in launching:
+        if (mf, mdir, text, launchers) not in libraries:
+            found.setdefault(mdir, _candidate(root, mf, mdir, text, launchers, subs))
+    # A module's own launcher before one a library merges into it.
+    for mf, lib, text, launchers in libraries:
+        for mdir in modules.dependents(lib):
+            if mdir not in found and modules.kind(mdir) == "application":
+                c = _candidate(root, mf, mdir, text, launchers, subs)
+                c["launcher_from"], c["launcher_dir"] = mark.module_name(lib, c["build"]), lib
+                c["own_manifest"] = _manifest_of(read, mdir)
+                found[mdir] = c
+    if not found and libraries:
+        # Read all the same, for its launcher and its code: with `--root` at
+        # the library's folder (#1101), the app that depends on it is outside.
+        # Its package is that app's, and nothing here says it: the namespace
+        # is no default for it (#1033 is an application's).
+        names = ", ".join(f"{mark.module_name(d, gradle_build_of(root, d))} ({mark._rel(d, root)})"
+                          for _, d, _, _ in libraries)
+        facts.notes.append(f"the launcher Activity is declared by {names}, which applies "
+                           "com.android.library, and no application module here depends on it: AGP installs "
+                           "an application, never a library, and the package is the application's. If the app "
+                           "is elsewhere, --root names its folder")
+        for mf, mdir, text, launchers in libraries:
+            found[mdir] = {**_candidate(root, mf, mdir, text, launchers, subs), "library": True}
+    return sorted(found.values(), key=lambda c: c["rank"])
+
+
+# What decides between two candidates, by the place in `rank` they first
+# differ at.
+_RANKED_BY = ("the others are another project's code", "{settings} includes it and not the others",
+              "it is the shallowest", "it is named `app`", "it is the first by its path")
+
+
+def _why_read(chosen: dict[str, Any], other: dict[str, Any], root: Path) -> str:
+    at = next(i for i, (a, b) in enumerate(zip(chosen["rank"], other["rank"], strict=True)) if a != b)
+    settings = mark._rel(chosen["settings"], root) if chosen.get("settings") else "the settings file"
+    return _RANKED_BY[at].format(settings=settings)
+
+
+def _say_chosen(root: Path, facts: Facts, found: list[dict[str, Any]]) -> None:
+    """The notes on which of the candidates is read, where that is not
+    plain: several of them, or one that is another project's code."""
     chosen = found[0]
-    if len(found) > 1:
+    if len(found) > 1 and not any(c.get("launcher_from") for c in found):
         why = (f": {mark._rel(chosen['settings'], root)} includes it" if chosen["included"] else "")
         facts.notes.append(f"several modules declare a launcher Activity, and {_module_words(chosen, root)} "
                            f"is read{why}. The others: "
@@ -312,17 +469,40 @@ def app_module(root: Path, facts: Facts) -> dict[str, Any] | None:
     if chosen["vendored"]:
         facts.notes.append(f"the module read, {chosen['rel']}, is {chosen['vendored']}: no other module "
                            "declares a launcher Activity. If the app is elsewhere, --root names its folder")
+
+
+def app_module(root: Path, facts: Facts, chosen: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """The app module: the first of `app_candidates`, or the candidate
+    given. Its module path is its Gradle build's, and where that build is in
+    a folder under the root, `gradle_root` says which (#1003). Where its
+    launcher is a library's (`launcher_from`), `manifest` is still its own:
+    what is added to the app goes there."""
+    if chosen is None:
+        found = app_candidates(root, facts)
+        if not found:
+            return None
+        _say_chosen(root, facts, found)
+        chosen = found[0]
     mf, text, launchers, mdir = chosen["manifest"], chosen["text"], chosen["launchers"], chosen["dir"]
+    lib = chosen.get("launcher_dir")
+    own = chosen.get("own_manifest") if lib else mf
+    own_text = own.read_text(encoding="utf-8", errors="replace") if own and own != mf else text
     script, stext = _build_script(mdir)
     stripped = android_block(_strip(stext))
     default_config = block(stripped, "defaultConfig")
     namespace = _value(stripped, "namespace")
-    started = launcher_components(text, namespace or mark.module_package(mdir, text))
-    package = mark._MANIFEST_PACKAGE.search(mark._XML_COMMENT.sub("", text))
+    if lib:
+        # Named as the manifest merger names it: from the library's namespace.
+        names_from = _value(android_block(_strip(_build_script(lib)[1])), "namespace") \
+            or mark.module_package(lib, text)
+    else:
+        names_from = namespace or mark.module_package(mdir, text)
+    started = launcher_components(text, names_from)
+    package = mark._MANIFEST_PACKAGE.search(mark._XML_COMMENT.sub("", own_text))
     app = {
         "module": chosen["module"],
         "dir": chosen["rel"],
-        "manifest": mark._rel(mf, root),
+        "manifest": mark._rel(own or mf, root),
         "build_script": mark._rel(script, root) if script else None,
         "launcher": launchers[0],
         # What `runner.activity` names: the first launcher that is enabled
@@ -334,10 +514,16 @@ def app_module(root: Path, facts: Facts) -> dict[str, Any] | None:
         # What AGP installs the app as where neither an applicationId nor a
         # namespace is set, as it did before namespace existed (#1033).
         "manifest_package": package.group(1) if package else None,
-        "process": _application_process(text),
-        "profileable": profileable_tag(text),
-        "application_class": mark.application_class(text),
+        "process": _application_process(own_text) or _application_process(text),
+        # The library's manifest is merged into the app's: its tag counts.
+        "profileable": profileable_tag(own_text) or profileable_tag(text),
+        "application_class": mark.application_class(own_text) or mark.application_class(text),
     }
+    if chosen.get("library"):
+        app["library"] = True
+    if chosen.get("launcher_from"):
+        app["launcher_from"] = chosen["launcher_from"]
+        app["launcher_manifest"] = mark._rel(mf, root)
     if chosen["build"] != root:
         # The build is in a folder of its own: `./gradlew` runs there, and
         # the module paths are that build's. The paths written into the
@@ -1184,6 +1370,14 @@ def resolve(expr: str, code: BuildCode | None, script: str = "",
     local = re.search(rf'\b(?:val|var|def)\s+{simple}\s*(?::\s*String\s*)?=\s*(["\'])([^"\'$]*)\1', script)
     if local and len(parts) == 1:
         return local.group(2), None
+    # `val appIdVal = rootProject.extra["appId"].toString()`: a `val` of the
+    # script set to an expression read here, followed once more (#1100).
+    held = re.search(rf"^[ \t]*(?:val|var|def)\s+{simple}\s*(?::\s*String\??\s*)?=\s*([^\n;]+)$", script,
+                     re.MULTILINE) if len(parts) == 1 and not local else None
+    if held and held.group(1).strip() != e:
+        deeper = resolve(held.group(1), code, script, depth + 1)
+        if deeper:
+            return deeper
     if code is not None and code.consts.get(simple) is not None:
         declared = re.compile(rf"\b(?:const\s+val|static\s+final\s+String|final\s+static\s+String)\s+{simple}\b")
         where = next((rel for rel, text in code.texts.items() if declared.search(text)), None)
@@ -3590,13 +3784,24 @@ def _source_folders(gradle: Path) -> dict[Path, tuple[str, ...]]:
     return dict(sorted(out.items(), key=lambda item: (len(item[0].parts), item[0])))
 
 
-def _app_and_variants(root: Path, facts: Facts) -> BuildCode:
+def _app_and_variants(root: Path, facts: Facts, chosen: dict[str, Any] | None = None,
+                      modules: _Modules | None = None) -> BuildCode:
     """The app module, its flavours and build types, and the variants they
     make, with what of them the project's build code sets (#816), the root
     build script's `ext` (#1004) and the source sets' own manifests (#1006).
     The build code it read, of the app's Gradle build, for the rest of
-    `describe` to read with."""
-    facts.app = app_module(root, facts)
+    `describe` to read with. Of the candidate given, or of the first of
+    `app_candidates`; where the others are applications that merge a
+    library's launcher, a note names them with their packages (#1100)."""
+    modules = modules or _Modules(root)
+    others: list[dict[str, Any]] = []
+    if chosen is None:
+        found = app_candidates(root, facts, modules)
+        if found:
+            _say_chosen(root, facts, found)
+            chosen, others = found[0], found[1:]
+    at = len(facts.notes)
+    facts.app = app_module(root, facts, chosen) if chosen else None
     gradle = gradle_dir(root, facts.app)
     whole = ""
     if facts.app and facts.app.get("build_script"):
@@ -3605,7 +3810,7 @@ def _app_and_variants(root: Path, facts: Facts) -> BuildCode:
     plugin = bool(whole) and applies_baseline_profile(whole, catalog_aliases(gradle))
     if facts.app and plugin:
         facts.app["plugins"] = [BASELINE_PROFILE]
-    code = build_code(root, gradle)
+    code = modules.code(gradle)
     script = (facts.app or {}).get("build_script") or "build.gradle"
     flavors, dims = module_flavors(whole, stext, code, script, facts.notes)
     facts.flavors = flavors
@@ -3650,7 +3855,43 @@ def _app_and_variants(root: Path, facts: Facts) -> BuildCode:
             "what decides the package is set where this does not read it: " + "; ".join(unread)
             + f". The variants that take it install under a name not shown here — on a phone, "
               f"`adb shell pm list packages {base}` lists the installed ones")
+    if chosen and others and any(c.get("launcher_from") for c in [chosen, *others]):
+        facts.notes.insert(at, _several_apps(root, facts, chosen, others, modules))
     return code
+
+
+def _packages(variants: list[dict[str, Any]]) -> list[str]:
+    """What an app's variants install as, each once, in order."""
+    return sorted({v["application_id"] for v in variants if v.get("application_id")})
+
+
+def _several_apps(root: Path, facts: Facts, chosen: dict[str, Any], others: list[dict[str, Any]],
+                  modules: _Modules) -> str:
+    """The application modules that can be the app, each with the packages
+    its variants install as, and which one is read and why: the note, with
+    the others kept in `facts.app["others"]` (#1100)."""
+    rows = []
+    for c in others:
+        sub = Facts(root=str(root))
+        _app_and_variants(root, sub, c, modules)
+        rows.append({"module": c["module"], "dir": c["rel"], "packages": _packages(sub.variants)})
+    assert facts.app is not None
+    facts.app["others"] = rows
+
+    def words(module: str, rel: str, packages: list[str]) -> str:
+        return (f"{module} ({rel}), installing as " + ", ".join(f"`{p}`" for p in packages)
+                if packages else f"{module} ({rel}), whose packages are not read")
+    merged = sorted({c["launcher_from"] for c in [chosen, *others] if c.get("launcher_from")})
+    lead = ""
+    if merged:
+        lead = (f" (the library {merged[0]} declares it" if len(merged) == 1
+                else f" (the libraries {', '.join(merged)} declare one") + ", and the manifest merger puts it in theirs)"
+    return (f"several application modules have a launcher Activity{lead}: "
+            + "; ".join([words(chosen["module"], chosen["rel"], _packages(facts.variants))]
+                        + [words(r["module"], r["dir"], r["packages"]) for r in rows])
+            + f". {chosen['module']} is read: {_why_read(chosen, others[0], root)}. The draft below measures "
+              f"it; to measure another, change project.package to one of its packages, and the draft's "
+              f"{chosen['rel']}/ paths to its folder")
 
 
 def _variants_built(facts: Facts, whole: str, script: str,
@@ -3851,7 +4092,8 @@ def default_application_id(app: dict[str, Any], whole: str, script: str,
     only where nothing sets one: not the script outside its flavours, not
     the build code it runs. Where something does in a way not read, that is
     kept for the note (`application_id_seen`) and nothing is taken."""
-    if app.get("application_id") or app.get("application_id_expr"):
+    if app.get("application_id") or app.get("application_id_expr") or app.get("library"):
+        # A library is never installed: its namespace is no package (#1100).
         return
     flavors = block(whole, "productFlavors")
     own = whole.replace(flavors, "") if flavors else whole
@@ -3888,6 +4130,9 @@ def _id_unread(app: dict[str, Any]) -> str:
         return f"it is set to an expression not read here, {app['application_id_unread']}"
     if app.get("application_id_seen"):
         return f"it is set where this does not read it, {app['application_id_seen']}"
+    if app.get("library"):
+        return (f"{app['module']} is a library, which AGP never installs: the package is that of the "
+                "application that depends on it")
     return (f"neither an applicationId nor a namespace is read from {where}, nor a package from "
             f"{app.get('manifest') or 'the manifest'}")
 
@@ -4169,7 +4414,7 @@ def _window(pick: dict | None, bench: dict | None, facts: Facts, pad: str) -> li
         # the trace's to say, so there is no anchor to pick and no question
         # mark: a person can record this before any trace exists.
         return [f'{pad}window: {{name: launch, _source: derived, _evidence: "the launcher '
-                f'Activity {facts.app["launcher"]} in {facts.app["manifest"]}, started by the '
+                f'Activity {facts.app["launcher"]} in {facts.app.get("launcher_manifest") or facts.app["manifest"]}, started by the '
                 f'runner below; ' + _THE_TRACE_DECIDES + '"}']
     if pick and pick.get("unresolved"):
         return [start,
@@ -4363,7 +4608,7 @@ def skeleton(facts: Facts, *, own_runner: bool = False) -> list[str]:
             out += ["runner:", "  mode: launch", f'  activity: "{app["activity"]}"',
                     "  iterations: 5", "  duration_ms: 20000",
                     f'  _evidence: "{why}force-stop + am start of the '
-                    f'launcher in {app["manifest"]}, by name: a build with a second launcher, a leak '
+                    f'launcher in {app.get("launcher_manifest") or app["manifest"]}, by name: a build with a second launcher, a leak '
                     f"detector's in a debug build, would otherwise start the system's chooser{built}\""]
         else:
             out += ["runner:", "  mode: launch", "  iterations: 5", "  duration_ms: 20000",
@@ -4491,7 +4736,8 @@ def render(facts: Facts) -> str:
                    + (f" ({_ID_BY[app['application_id_by']]})" if app.get("application_id_by") else "")
                    + (f" · namespace `{app['namespace']}`" if app.get("namespace") else "")
                    + (f" · process `{app['process']}`" if app.get("process") else "")
-                   + f" · launcher `{app['launcher']}`")
+                   + f" · launcher `{app['launcher']}`"
+                   + (f" (from `{app['launcher_from']}`)" if app.get("launcher_from") else ""))
         if app["profileable"]:
             line = "yes — `<profileable android:shell=\"true\"/>` in " + app["manifest"]
         elif app.get("profileable_by"):
