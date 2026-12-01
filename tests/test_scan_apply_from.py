@@ -228,9 +228,11 @@ def test_a_url_is_said_and_not_read(tmp_path: Path) -> None:
     root = repo(tmp_path, "apply from: 'https://example.com/flavors.gradle'\n", {})
     facts = scan.describe(root, devices=False)
     check("no flavours", _names(facts) == {"debug", "release"}, _names(facts))
-    note = next((n for n in facts.notes if "example.com" in n), "")
-    check("a note says it is not read", "https://example.com/flavors.gradle" in note and "not read" in note,
-          facts.notes)
+    said = [n for n in facts.notes if n.startswith("app/build.gradle applies scripts")]
+    check("a note says it is not read, and why", said == [
+        "app/build.gradle applies scripts this does not read: `apply from: 'https://example.com/flavors.gradle'` "
+        "in app/build.gradle, a URL. What they set of flavours and build types is not in the variants below"],
+        facts.notes)
     check("nothing kept", not facts.app.get("applied"), facts.app)
 
 
