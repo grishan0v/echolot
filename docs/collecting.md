@@ -146,11 +146,12 @@ builds and installs the app itself, as part of the macrobenchmark's task.
 
 HOME, `force-stop`, a wait for the app's process to be gone, the cooldown when
 `runner.cooldown` asks for one, a last look for the process, start recording,
-`am start -W`, wait, pull. A cold start. With `reset_policy: none` nothing is
-reset between repeats, and that is not a warm start: the app is still in front
-from the repeat before, so `am start -W` has nothing to start and only the
-first repeat can measure one. `collect` says so before it records more than
-one, marks each repeat that started nothing with `[!]`, and ends with a `[!]`
+`am start -W`, wait, pull, and the phone's copy removed: no recording of the
+app stays on the device after a round. A cold start. With `reset_policy: none`
+nothing is reset between repeats, and that is not a warm start: the app is
+still in front from the repeat before, so `am start -W` has nothing to start
+and only the first repeat can measure one. `collect` says so before it records
+more than one, marks each repeat that started nothing with `[!]`, and ends with a `[!]`
 line that names those traces: they hold no launch. Their accounts say so
 (`no_launch`), and `echolot`'s `next` line leaves them out of the `analyze`
 it offers, while a repeat that recorded a launch is there to read:

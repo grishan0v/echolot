@@ -77,7 +77,8 @@ adb shell perfetto -c - --txt -o /data/misc/perfetto-traces/t.pftrace \
     --background-wait < /tmp/trace.cfg || exit 1
 adb shell am start -W -n $ACT
 adb shell 'while pidof perfetto > /dev/null; do sleep 0.5; done'
-adb pull /data/misc/perfetto-traces/t.pftrace ./
+adb pull /data/misc/perfetto-traces/t.pftrace ./ && \
+    adb shell rm -f /data/misc/perfetto-traces/t.pftrace
 ```
 
 `am start -W` prints `TotalTime` — an independent check that the window in the

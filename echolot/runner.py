@@ -2908,6 +2908,7 @@ def keep_or_set_aside(repeat: Repeat, verdict: Verdict, out: Path, first: Path |
         out = _aside_path(out, verdict.state)
     pulled = first / out.name if first is not None else out
     info.update(_pull(p.device, pulled))
+    left = _clear_device_trace(p.device)
     info["repeat"], info["asked"] = repeat.i + 1, p.asked
     if p.target:
         info["target"] = p.target
@@ -2923,6 +2924,8 @@ def keep_or_set_aside(repeat: Repeat, verdict: Verdict, out: Path, first: Path |
         f"{info['size'] / 1e6:.1f} MB{extra}")
     for note in verdict.notes:
         log("      " + note)
+    if left:
+        log("      " + left)
     return info
 
 
@@ -3258,3 +3261,18 @@ def _pull(device: str, out_path: Path) -> dict:
             f"the trace did not arrive or is empty: {out_path}. "
             f"Check that perfetto is permitted on the device.")
     return {"path": out_path, "size": out_path.stat().st_size}
+
+
+def _clear_device_trace(device: str) -> str | None:
+    """The phone's copy of a recording that was pulled, removed (#1134).
+
+    It used to go only when the next recording began, so the last one of a
+    round stayed in /data/misc/perfetto-traces: a recording of the app's
+    work, in a folder nobody looks in. The copy off the phone is what the
+    round keeps, so a removal adb refuses fails nothing: returned is the
+    line that says the copy stayed, or None."""
+    try:
+        _run(["adb", "-s", device, "shell", "rm", "-f", DEVICE_TRACE])
+    except RunnerError as e:
+        return f"the phone kept its copy at {DEVICE_TRACE}: {e.gist}"
+    return None

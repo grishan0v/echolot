@@ -3438,6 +3438,77 @@ def _(report):
     assert not any("not a cold start" in s for s in said), said
 
 
+@logic("collect: a recording copied off the phone is removed from it, and a removal "
+       "adb refuses fails nothing")
+def _(report):
+    """The phone's copy went only when the next recording began, so the last
+    one of every round stayed in /data/misc/perfetto-traces: 15 MB of the
+    app's own work on an A51 after a field run (#1134).
+
+    Driven through `runner._run` by a device of two repeats, once as it
+    answers and once refusing every removal that follows a pull.
+    """
+    from . import runner
+    package, serial = "com.example.app", "emulator-5554"
+    clear = f"rm -f {runner.DEVICE_TRACE}"
+
+    def round_of_two(refuse: bool) -> tuple[list[str], list[dict], list[str]]:
+        asked: list[str] = []
+
+        def adb(args, stdin=None, timeout=120):
+            args = list(args)
+            text = " ".join(args[4:] if args[3:4] == ["shell"]
+                            else args[3:] if args[1:2] == ["-s"] else args)
+            after_pull = bool(asked) and asked[-1].startswith("pull ")
+            asked.append(text)
+            if text == "adb devices":
+                return f"List of devices attached\n{serial}\tdevice\n\n"
+            if text.startswith("pm path"):
+                return f"package:/data/app/{package}/base.apk\n"
+            if text.startswith("dumpsys power"):
+                return ("  mWakefulness=Awake\n  mIsPowered=true\n  mStayOn=true\n"
+                        "    mShowingDream=false mDreamingLockscreen=false\n"
+                        "    isKeyguardShowing=false\n")
+            if text.startswith("am start -W"):
+                return "Status: ok\nLaunchState: COLD\nTotalTime: 523\nComplete\n"
+            if args[3:4] == ["pull"]:
+                Path(args[-1]).write_bytes(b"a trace")
+            if text == clear and after_pull and refuse:
+                raise runner.RunnerError(f"adb -s {serial} shell {clear}\n"
+                                         f"rm: {runner.DEVICE_TRACE}: Read-only file system",
+                                         gist="rm: Read-only file system")
+            return ""
+
+        said: list[str] = []
+        real = runner._run
+        runner._run = adb
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                made = runner.collect(package, Path(tmp) / "traces", 2, name="run",
+                                      section={"activity": f"{package}/.Main"},
+                                      log=said.append)
+        finally:
+            runner._run = real
+        return asked, made, said
+
+    asked, made, said = round_of_two(refuse=False)
+    pulls = [i for i, q in enumerate(asked) if q.startswith(f"pull {runner.DEVICE_TRACE} ")]
+    assert len(pulls) == 2 and len(made) == 2, asked
+    for n, i in enumerate(pulls):
+        assert asked[i + 1:i + 2] == [clear], (
+            f"repeat {n + 1}: the phone's copy removed right after the pull: {asked[i:]}")
+    assert asked[-1] == clear, f"the round ends with the phone's copy gone: {asked[-3:]}"
+    assert not any("kept its copy" in s for s in said), said
+
+    asked, made, said = round_of_two(refuse=True)
+    assert len(made) == 2 and all(r["size"] > 0 for r in made), (
+        f"a refused removal fails nothing: {made}")
+    kept = [s for s in said if "kept its copy" in s]
+    assert len(kept) == 2 and all("Read-only file system" in s for s in kept), said
+    assert said.index(kept[0]) - 1 == next(
+        i for i, s in enumerate(said) if "[1/2]" in s), "under the repeat's own line"
+
+
 def _collect_starting(states: list[str], n: int, where: Path, section: dict | None = None,
                       **kw) -> tuple[list[dict], list[str]]:
     """`runner.collect` of `n` repeats on a fake device whose launches find

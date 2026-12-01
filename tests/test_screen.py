@@ -198,7 +198,7 @@ def test_without_a_force_stop_an_unknown_launch_is_not_read_against_the_screen(
     said: list[str] = []
     runner.collect(PACKAGE, tmp_path / "traces", 1, section={"reset_policy": "none"},
                    name="startup", log=said.append)
-    check("no read after the launch", adb.kinds()[-3:] == ["start", "wait", "pull"],
+    check("no read after the launch", adb.kinds()[-4:] == ["start", "wait", "pull", "rm"],
           adb.kinds())
     check("and the line blames the app in front, not the screen",
           any("measured no start: the app was still in front" in line for line in said)

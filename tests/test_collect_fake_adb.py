@@ -166,7 +166,7 @@ def old_set(out: Path, name: str = "startup", n: int = 3) -> list[str]:
 
 # --- launch mode: the calls, in order -----------------------------------------
 
-def test_launch_mode_asks_once_then_runs_eight_steps_per_iteration(tmp_path, adb):
+def test_launch_mode_asks_once_then_runs_nine_steps_per_iteration(tmp_path, adb):
     said: list[str] = []
     results = runner.collect(PACKAGE, tmp_path / "traces", 3, section={},
                              name="startup", log=said.append)
@@ -175,9 +175,9 @@ def test_launch_mode_asks_once_then_runs_eight_steps_per_iteration(tmp_path, adb
           "settings, once each and first",
           kinds[:5] == ["devices", "installed", "resolve", "screen", "settings"], kinds)
     check("then per iteration: stop, the screen, a last look, clear, record, launch, "
-          "wait, pull",
+          "wait, pull, and the phone's copy removed (#1134)",
           kinds[5:] == ["force-stop", "screen", "look", "rm", "perfetto", "start", "wait",
-                        "pull"] * 3, kinds)
+                        "pull", "rm"] * 3, kinds)
     check("a screen on and unlocked says nothing",
           not any("screen" in line for line in said), said)
     check("every call after `adb devices` names the device it picked",
@@ -414,7 +414,7 @@ def test_an_app_running_again_by_the_recording_is_stopped_again_and_said(tmp_pat
     check("the first repeat: one stop, the look found nothing",
           kinds[:kinds.index("pull")].count("force-stop") == 1, kinds)
     check("the second: stopped, looked, found, stopped again, then recorded",
-          second[:5] == ["force-stop", "screen", "look", "force-stop", "rm"], second)
+          second[:6] == ["rm", "force-stop", "screen", "look", "force-stop", "rm"], second)
     check("the second stop is the whole stop, HOME first",
           sum("KEYCODE_HOME" in " ".join(c) for c in adb.calls) == 3, adb.calls)
     said = [s for s in lines if "was running again" in s]
@@ -766,9 +766,10 @@ def test_the_scenario_command_gets_the_device_as_android_serial(tmp_path, adb):
           seen.read_text(encoding="utf-8").split() == ["emulator-5554"] * 2,
           seen.read_text(encoding="utf-8"))
     kinds = adb.kinds()
-    check("and nothing but the screen, the device's settings, record, wait and pull "
-          "around it",
-          kinds[1:] == ["screen", "settings"] + ["screen", "rm", "perfetto", "wait", "pull"] * 2,
+    check("and nothing but the screen, the device's settings, record, wait, pull "
+          "and the phone's copy removed around it",
+          kinds[1:] == ["screen", "settings"]
+          + ["screen", "rm", "perfetto", "wait", "pull", "rm"] * 2,
           kinds)
 
 
