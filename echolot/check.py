@@ -686,6 +686,19 @@ def comparison(report_dir: Path) -> dict[str, Any] | None:
     return found.comparison if found else None
 
 
+# A report an investigation filed, by where it files them (`hunt.home`).
+_FILED = re.compile(r"[\\/]hunts[\\/](\d+)[\\/]reports[\\/](\d+)\.json$")
+
+
+def worse_since(cmp: dict[str, Any]) -> str:
+    """What a check the comparison found worse is worse than, as the report
+    marks it: the last check, or the round of an investigation that the
+    answer's Check again compared with (`against`)."""
+    filed = _FILED.search(str((cmp.get("before") or {}).get("path") or ""))
+    return (f"Worse than round {int(filed[2])} of investigation #{int(filed[1])}" if filed
+            else "Worse since the last check")
+
+
 def compare_reads(report_dir: Path, since: float) -> tuple[str, str] | None:
     """What the comparison written there since says, and whose words they
     are: `reading` for the verdict of its plain reading, `table` for the two

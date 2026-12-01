@@ -8,7 +8,8 @@ a tile beside the whole window before and after as a chart; then the counts
 of which way the checks moved, beside a tile per check that found something,
 with its findings added up on each side. A check's Details opens it in place:
 what each report said of that check, and its rows as bars, before above
-after.
+after. Served by `echolot ui`, it ends with what to do next: dig deeper into
+what got worse, see the report, check again.
 
 Everything said about a check is the comparison's own plain reading
 (`echolot/moves.py`, the key `plain`): the verdict, the notes, each check's
@@ -113,10 +114,11 @@ def _again(again: dict[str, Any] | None, made: Any) -> str:
             "still holds.</p>")
 
 
-def _verdict(reading: dict[str, Any], again: str = "") -> str:
+def _verdict(reading: dict[str, Any], again: str = "", go: str = "") -> str:
     """The tile at the top: the large pill with the scenario's name beside
     it, the headline, the sentence, a line where the latest report is this
-    comparison's "After" read again, the notes and what a colour means on
+    comparison's "After" read again, Dig deeper where something got worse
+    and a served page can start it, the notes and what a colour means on
     this page; beside them the whole window before and after."""
     v = reading["verdict"]
     scenario = f'<span class="small sub">{e(reading["scenario"])}</span>' if reading.get("scenario") else ""
@@ -125,8 +127,54 @@ def _verdict(reading: dict[str, Any], again: str = "") -> str:
     return (f'<article class="tile cmp-h" aria-labelledby="cmp-h"><div class="cmp-say">'
             f'<div class="rowf">{kit.move_pill(v.get("movement"), large=True)}{scenario}</div>'
             f'<h1 class="h1" id="cmp-h">{e(v.get("headline"))}</h1>'
-            f'<p class="lead">{kit.prose(v.get("text"))}</p>{again}{noted}'
+            f'<p class="lead">{kit.prose(v.get("text"))}</p>{again}{go}{noted}'
             f'<p class="small sub measure">{e(_colours(bool(noted)))}</p></div>{_window(reading)}</article>')
+
+
+# ---------------------------------------------------------------------------
+# what to do next, on a served page
+
+
+DIG_WORSE = "Dig deeper into what got worse"
+
+
+def worse(cmp: Any) -> list[dict[str, Any]]:
+    """The checks the comparison found worse, in its reading's order: the
+    ones that got worse and the ones that are new, which the page counts
+    under "Got worse"."""
+    reading = cmp.get("plain") if isinstance(cmp, dict) else None
+    return [c for c in _checks(reading) if c["group"] == "worse"] if isinstance(reading, dict) else []
+
+
+def _dig(dig: dict[str, Any], ident: str) -> str:
+    """Dig deeper into what got worse: the checks of the report that got
+    worse, ticked, sent to the screen before an agent starts."""
+    return (f'<form method="post" action="{e(dig["action"])}" class="rowf" id="{ident}">{dig["fields"]}'
+            f'<button type="submit" class="btn primary">{e(DIG_WORSE)}</button></form>')
+
+
+def _ahead(ahead: dict[str, Any]) -> str:
+    """What to do once the page is read, each where the server offers it:
+    dig into what got worse, see the report the comparison's "After" is,
+    and check the app again."""
+    parts = []
+    dig = ahead.get("dig")
+    if dig:
+        them = "it" if len(dig["titles"]) == 1 else "them"
+        parts.append(f'<div class="stack gap-2"><p class="measure"><b>What got worse:</b> {e("; ".join(dig["titles"]))}'
+                     f". An agent can take {them} into your code and come back with the exact places and what "
+                     f'to change.</p>{_dig(dig, "next-dig")}</div>')
+    if ahead.get("report"):
+        parts.append('<div class="stack gap-2"><p class="measure"><b>The report.</b> Every check as it stands after, '
+                     "with what it found and why that matters.</p>"
+                     f'<div class="rowf"><a class="btn line" href="{e(ahead["report"])}">See the report</a></div></div>')
+    if ahead.get("check"):
+        parts.append(f'<div class="stack gap-2"><p class="measure"><b>Changed the code?</b> Check the app again.</p>'
+                     f'{ahead["check"]}</div>')
+    if not parts:
+        return ""
+    return ('<section class="tile stack" id="next" aria-labelledby="next-h"><h2 class="h2" id="next-h">What next</h2>'
+            + "".join(parts) + "</section>")
 
 
 def _window_row(name: str, side: dict[str, Any], noun: str, plural: str, quiet: bool) -> tuple[dict[str, Any], list[float]]:
@@ -496,7 +544,8 @@ def _technical(cmp: dict[str, Any]) -> str:
 
 
 def render(cmp: dict[str, Any], *, steps: Sequence[tuple[str, str | None, bool]] = (),
-           policy: str | None = None, again: dict[str, Any] | None = None) -> str:
+           policy: str | None = None, again: dict[str, Any] | None = None,
+           ahead: dict[str, Any] | None = None) -> str:
     """The page for a comparison, as one self-contained HTML document.
 
     `cmp` is a comparison with its plain reading in it (`has_reading`): what
@@ -509,6 +558,14 @@ def render(cmp: dict[str, Any], *, steps: Sequence[tuple[str, str | None, bool]]
     newer side read again since (`check.Compared`): `at`, when that report
     was written, and `hunt`, the investigation that filed it, or None. Only
     a served page knows the report beside it; one on disk has none.
+
+    `ahead` is what a served page offers once it is read, each part where
+    the server takes it: `report`, the address of the report the
+    comparison's "After" is; `dig`, Dig deeper into what got worse, with
+    `action`, where it is sent, `fields`, the press's fields already drawn
+    (`dig_page.hidden`), and `titles`, the checks it ticks; `check`, the
+    Check again button already drawn (`start_page.again`). Dig deeper also
+    stands under the verdict. A page on disk has none of them.
     """
     if not has_reading(cmp):
         raise ValueError("this comparison carries no plain reading: write it with `echolot compare --html`")
@@ -525,7 +582,10 @@ def render(cmp: dict[str, Any], *, steps: Sequence[tuple[str, str | None, bool]]
         if isinstance(row, dict):
             by_check.setdefault(str(row.get("detector") or ""), []).append(row)
     section = _section(checks, by_check, noun, plural, several) if checks else ""
-    main = ('<main><div class="stack cmp">' + _verdict(reading, _again(again, cmp.get("generated_at"))) + section
+    ahead = ahead or {}
+    go = _dig(ahead["dig"], "go-dig") if ahead.get("dig") else ""
+    main = ('<main><div class="stack cmp">' + _verdict(reading, _again(again, cmp.get("generated_at")), go)
+            + section + _ahead(ahead)
             + f'<div class="stack folds">{_every_row(cmp, noun, plural, several)}{_technical(cmp)}</div>'
             + "</div></main>")
     body = f'<div class="page">{kit.topbar([reading.get("process"), reading.get("scenario")], steps)}{main}</div>'

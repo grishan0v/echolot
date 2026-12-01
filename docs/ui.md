@@ -467,7 +467,15 @@ hidden.
   reading in it, which `compare --html` and `compare --plain` write; a
   comparison made in a terminal with neither flag is a table for a terminal,
   and the step stays away. With several scenarios each has its own, behind
-  the link of its own run.
+  the link of its own run. The page ends with what to do next: **Dig deeper
+  into what got worse**, with the checks that got worse ticked (also under
+  the verdict, when something got worse; see
+  [Dig deeper from the page](#dig-deeper-from-the-page)), **See the report**,
+  the report the comparison's "After" is, and **Check again**, the start
+  page's press for the scenario. On that report, a check the comparison
+  found worse carries a mark that says so and leads back to the comparison:
+  "Worse since the last check", or "Worse than round 1 of investigation #3"
+  after the answer's **Check again**.
 
 On the answer's page **Check again** stands beside the line that page gives to
 copy, and runs that line: `collect` with the config's own number of launches,
@@ -535,6 +543,17 @@ recordings or with another config) adds nothing, nor
 one that says the two cannot be compared; where the thresholds of the two
 sides differ, a row it calls new says nothing and is left out, and so is a
 marker the hunt planted under the config's prefix.
+
+**Dig deeper into what got worse**, on the comparison's page, leads to the
+same screen before the start, with the checks that got worse ticked: the
+ones the report can take, since a check that found nothing above its limit
+there cannot be ticked. Its question is about the change: "`coldStart` got
+worse since the report before it, in the checks below, as `echolot compare`
+found them", and the investigation it opens asks "What got worse in
+coldStart since the report before it?". It asks that while the comparison is
+of this report and finds something worse in it; once the app was checked
+again, the question is the report's own. Dig deeper on the report asks the
+report's question, as before.
 
 The dialog has **Copy the request**, for an agent of your own, and, where
 the page can start one, **Start it from here**. echolot has no model of its

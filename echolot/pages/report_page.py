@@ -340,16 +340,30 @@ def _more(c: dict[str, Any], body_html: str) -> str:
     return kit.more(body_html, kit.pill(c["level"]))
 
 
-def _check_tile(c: dict[str, Any], ctx: Any, several: bool, placed: str = "", at: str = "") -> str:
-    """A check that found something: its icon and title, the tick, its figure
-    and its largest rows, its first sentence; under Details the rest of what
-    it found, why that matters, and its measurements. `placed` is the links
-    to its rows' longest occurrences on the timeline, already drawn; `at`,
-    its place in the page's arrival (`kit.arrive`), if it has one."""
+def _since(c: dict[str, Any], worse: dict[str, Any] | None) -> str:
+    """The mark of a check the scenario's last comparison found worse: what
+    it is worse than, in a pill that leads to the comparison where a served
+    page has its address. Nothing for any other check."""
+    if not worse or c["id"] not in worse["ids"]:
+        return ""
+    face = f'{kit.move_icon("worse")}{e(worse["said"])}'
+    return (f'<a class="st plain since" href="{e(worse["href"])}">{face}</a>' if worse.get("href")
+            else f'<span class="st plain since">{face}</span>')
+
+
+def _check_tile(c: dict[str, Any], ctx: Any, several: bool, placed: str = "", at: str = "",
+                since: str = "") -> str:
+    """A check that found something: its icon and title, the tick, the mark
+    of a check the last comparison found worse (`since`, already drawn), its
+    figure and its largest rows, its first sentence; under Details the rest
+    of what it found, why that matters, and its measurements. `placed` is the
+    links to its rows' longest occurrences on the timeline, already drawn;
+    `at`, its place in the page's arrival (`kit.arrive`), if it has one."""
     first, rest = _first(c["said"])
     row = c["rows"][0] if c["rows"] else None
     tick = kit.tick_box(c["key"], c["kind"], c["title"], _request_lines(c), weight=_weight(c)) if c["hot"] else ""
     head = kit.tile_head(c["id"], e(c["title"]), right_html=tick, tag="h3", title_id=f"t-{c['key']}")
+    head += f'<p class="c-since">{since}</p>' if since else ""
     figure = (kit.figure(_figure(c, first), f"<code>{e(row.get('location') or '(no name)')}</code>", _runs_chip(row, ctx))
               if row is not None else "")
     words = ((f'<p class="c-rest">{kit.prose(rest)}</p>' if rest else "")
@@ -361,11 +375,13 @@ def _check_tile(c: dict[str, Any], ctx: Any, several: bool, placed: str = "", at
             + "</article>")
 
 
-def _group(kind: str, items: list[dict[str, Any]], ctx: Any, several: bool, links: Any, at: str = "") -> str:
+def _group(kind: str, items: list[dict[str, Any]], ctx: Any, several: bool, links: Any, at: str = "",
+           worse: dict[str, Any] | None = None) -> str:
     """The checks that found nothing, or that did not run, as one wide tile: a
-    row each, its icon, title and sentence; a reason every one of them gives
-    is said once above them. Each row opens to why the check matters and its
-    technical line."""
+    row each, its icon, title and sentence, and the mark of one the last
+    comparison found worse; a reason every one of them gives is said once
+    above them. Each row opens to why the check matters and its technical
+    line."""
     if not items:
         return ""
     n = len(items)
@@ -382,6 +398,8 @@ def _group(kind: str, items: list[dict[str, Any]], ctx: Any, several: bool, link
     rows = []
     for c in items:
         word = "" if c["level"] in (plain.FINE, plain.NOT_CHECKED) else f'<span class="grp-w">{kit.pill(c["level"])}</span>'
+        since = _since(c, worse)
+        word += f'<span class="grp-w">{since}</span>' if since else ""
         said = "" if shared else f'<span class="grp-s">{kit.prose(c["said"])}</span>'
         why = f'<p class="c-why">{e(c["why"])}</p>' if c["why"] else ""
         rows.append(f'<details class="grp-r" id="check-{e(c["key"])}" data-group="{c["kind"]}"><summary>{kit.icon_tile(c["id"])}'
@@ -572,10 +590,11 @@ def _rule(noun: str) -> str:
 
 
 def _checks_html(checks: list[dict[str, Any]], report: dict[str, Any], ctx: Any, several: bool,
-                 placed: Any) -> str:
+                 placed: Any, worse: dict[str, Any] | None = None) -> str:
     """The section of the checks: its heading and line, the overview and the
     tile that leads to the agent beside the tiles of the checks that found
-    something, then the ones that are fine and the ones that did not run."""
+    something, then the ones that are fine and the ones that did not run.
+    The checks the last comparison found worse carry its mark (`_since`)."""
     total = len(checks)
     said = (f"{total} {'check' if total == 1 else 'checks'}, the ones that need you first. "
             "Each says what it looked at, why that matters to the app, and what it found.")
@@ -593,9 +612,9 @@ def _checks_html(checks: list[dict[str, Any]], report: dict[str, Any], ctx: Any,
     def at(there: bool = True) -> str:
         i = next(places, None) if there else None
         return kit.arrive(i) if i is not None else ""
-    tiles = "".join(_check_tile(c, ctx, several, placed(c), at()) for c in hot)
-    groups = (_group("green", green, ctx, several, placed, at(bool(green)))
-              + _group("grey", grey, ctx, several, placed, at(bool(grey))))
+    tiles = "".join(_check_tile(c, ctx, several, placed(c), at(), _since(c, worse)) for c in hot)
+    groups = (_group("green", green, ctx, several, placed, at(bool(green)), worse)
+              + _group("grey", grey, ctx, several, placed, at(bool(grey)), worse))
     none = f'<p class="tile none"{at()}>No check ran on these recordings.</p>' if not checks else ""
     return (f'<div class="sec-h"{kit.arrive(2)}><h2 class="h2">What echolot checked</h2><p class="sub measure">{e(said)}</p></div>'
             f'<section class="checks" aria-label="What echolot checked"><div class="c-side">{_overview(checks, report, ctx)}{agent}</div>'
@@ -745,12 +764,17 @@ def not_found(report: dict[str, Any], who: str = "it") -> tuple[str, bool] | Non
     return " or ".join(said), some
 
 
-def question(report: dict[str, Any]) -> str:
+def question(report: dict[str, Any], change: bool = False) -> str:
     """The one question an investigation answers, in words: how long the
-    scenario takes, against its limit when one is set, and what to find."""
+    scenario takes, against its limit when one is set, and what to find.
+    With `change`, asked from the comparison's page: what got worse since
+    the report before it, in the checks it names."""
     report = _read(report)
     w = report.get("window") or {}
     name = f"`{report['scenario']}`" if report.get("scenario") else "The window"
+    if change:
+        return (f"{name} got worse since the report before it, in the checks below, as `echolot compare` found "
+                "them. Find what made them worse, and where that is in the code.")
     window = w.get("duration_ms")
     missed = not_found(report, name)
     if missed is not None:
@@ -801,23 +825,26 @@ def warnings(report: dict[str, Any]) -> list[str]:
     return sorted(found, key=lambda said: 0 if " anchor `" in said else 1)
 
 
-def _request(report: dict[str, Any], where: str | None, last: bool) -> tuple[str, list[str], str]:
+def _request(report: dict[str, Any], where: str | None, last: bool,
+             change: bool = False) -> tuple[str, list[str], str]:
     """The request's blocks that do not depend on what is ticked: the
-    question, the report's warnings, and the last line, which names the
-    report and its traces and says after which change. The rows between
-    them are the ticked checks' own."""
+    question (`question`, about the change with `change`), the report's
+    warnings, and the last line, which names the report and its traces and
+    says after which change. The rows between them are the ticked checks'
+    own."""
     n = _runs(report)
     traces = "the one" if n == 1 else f"the {n}"
     which = " (the last report)" if last and where else ""
     tail = f"Traces: {traces} behind {where or 'that report'}{which}. After which change: unknown."
-    return REQUEST_LEAD + question(report), warnings(_read(report)), tail
+    return REQUEST_LEAD + question(report, change), warnings(_read(report)), tail
 
 
 def request_text(report: dict[str, Any], picked: Sequence[dict[str, Any]], where: str | None = None,
-                 last: bool = True) -> str:
+                 last: bool = True, change: bool = False) -> str:
     """The request for the ticked checks, put together as the page's script
-    puts it together: the same blocks in the same order."""
-    lead, warned, tail = _request(report, where, last)
+    puts it together: the same blocks in the same order. With `change`, its
+    question is what got worse since the report before it."""
+    lead, warned, tail = _request(report, where, last, change)
     rows = [line for c in picked for line in _request_lines(c).split("\n")]
     blocks = [lead]
     if warned:
@@ -910,7 +937,7 @@ _NO_SCRIPT_SERVED = ("<noscript><div class=\"tile callout\"><p><b>Script is swit
 def render(report: dict[str, Any], where: str | None = None, last: bool = True, *,
            steps: Sequence[tuple[str, str | None, bool]] = (), crumb: str | None = None,
            policy: str | None = None, limit: dict[str, Any] | None = None,
-           dig: dict[str, Any] | None = None, timeline: Any = None) -> str:
+           dig: dict[str, Any] | None = None, timeline: Any = None, worse: dict[str, Any] | None = None) -> str:
     """The page for a report, as one self-contained HTML document.
 
     `where` is how the request for an agent names the report.json the page
@@ -935,6 +962,11 @@ def render(report: dict[str, Any], where: str | None = None, last: bool = True, 
     `timeline.moments(report)`, or None for one it cannot open. A page
     written to disk has none: its links open Perfetto UI on the moment, and
     say that the trace is opened there.
+
+    `worse` marks the checks the scenario's last comparison found worse,
+    where it is of this report (`check.compared`): `ids`, those checks;
+    `said`, what they are worse than (`check.worse_since`); and `href`, the
+    comparison's page. A page written to disk has none.
     """
     report = _read(report)
     ctx = plain._Ctx(report)
@@ -955,7 +987,7 @@ def render(report: dict[str, Any], where: str | None = None, last: bool = True, 
             + '<section class="hero" aria-label="The launch">'
             + _launch(report, ctx, _timeline_html([window], timeline, short=True) if window else "")
             + _limit_tile(report, (limit or {}).get("html", "")) + "</section>"
-            + _checks_html(checks, report, ctx, several, placed)
+            + _checks_html(checks, report, ctx, several, placed, worse)
             + ((dig.get("noscript") or "") if dig else "")
             + f'<div class="tech-wrap">{_technical(report, ctx, several, links)}</div></main>')
     lead, warned, tail = _request(report, where, last)

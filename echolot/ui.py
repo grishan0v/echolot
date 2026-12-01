@@ -84,6 +84,7 @@ What it will and will not answer:
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import os
 import re
@@ -319,7 +320,19 @@ def _report(visit: Visit, params: dict[str, str]) -> Page:
                 else _timeline_href(visit, data, Path(rep["path"]), "timeline"))
     return Page(report_page.render(data, where=where, last=True, steps=visit.steps("report" if mine else None),
                                    policy=kit.SERVED, limit=limit, dig=_dig_parts(visit, data, params),
-                                   timeline=timeline))
+                                   timeline=timeline, worse=_worse(visit, Path(rep["path"]), name)))
+
+
+def _worse(visit: Visit, report: Path, name: str | None) -> dict[str, Any] | None:
+    """The mark of the checks the scenario's last comparison found worse,
+    where it is of this report: their ids, what they are worse than, and
+    the comparison's page."""
+    found = check.comparison(report.parent)
+    ids = {c["id"] for c in compare_page.worse(found)} if found else set()
+    if not ids:
+        return None
+    href = visit.site.url("after-of", scenario=name) if name is not None else visit.site.url("after")
+    return {"ids": ids, "said": check.worse_since(found), "href": href}
 
 
 def _hunt_report(visit: Visit, params: dict[str, str]) -> Page:
@@ -411,8 +424,53 @@ def _after(visit: Visit, params: dict[str, str]) -> Page:
     again = ({"at": both.again.get("generated_at"),
               "hunt": state.filed_by(visit.site.project, visit.last_hunt, both.again)}
              if both and both.again is not None else None)
+    named = unquote(params["scenario"]) if "scenario" in params else None
     return Page(compare_page.render(found, steps=visit.steps("after" if mine else None), policy=kit.SERVED,
-                                    again=again))
+                                    again=again, ahead=_ahead(visit, found, rep, named)))
+
+
+def _ahead(visit: Visit, cmp: dict[str, Any], rep: dict[str, Any], named: str | None) -> dict[str, Any]:
+    """What the comparison's page offers once it is read: the report its
+    "After" is, Dig deeper with the checks that got worse ticked, where the
+    report on disk can take them, and Check again. Each where the server
+    takes that press; `named` is the scenario the address names."""
+    site = visit.site
+    out: dict[str, Any] = {"report": site.url("report-of", scenario=named) if named else site.url("report")}
+    action = _dig_url(site, "dig-ask", None, named)
+    ids = {c["id"] for c in compare_page.worse(cmp)}
+    data = None
+    if action and ids:
+        with contextlib.suppress(ConfigError):
+            data = cli._load_report(rep["path"])
+    ticked = [c for c in report_page.checks(data) if c["hot"] and c["id"] in ids] if data else []
+    if ticked:
+        out["dig"] = {"action": action, "fields": dig_page.hidden([c["key"] for c in ticked], dig.CHANGE),
+                      "titles": [c["title"] for c in ticked]}
+    # Dig deeper is the next step where it is there: Check again is not a
+    # second primary button beside it.
+    out["check"] = _check_again(visit, named, primary=not ticked)
+    return out
+
+
+def _check_again(visit: Visit, named: str | None, primary: bool = True) -> str:
+    """Check again on the comparison's page: the start page's press for the
+    scenario, which records the app once more and compares the new report
+    with the last one. Nothing where the server takes no press, or for a
+    scenario the config does not name."""
+    site = visit.site
+    if not site.url("check"):
+        return ""
+    lines = ready.lines(site.project, site.config, site.src, visit.st)
+    found = check.view(site.project, visit.st, lines)
+    choice = check.chosen(found["offer"], named)
+    if choice is None:
+        return ""
+    run = found["job"]
+    running = check.running_words(run, visit.st.get("collect")) if run and run["status"] == job.RUNNING else None
+    why = found["offer"].get("why") or choice.get("no_record")
+    said = check.hint(check.RECORD, choice["mode"], choice.get("launches"), choice.get("section") or {},
+                      each_s=check.read_s(site.project, choice.get("name")))
+    return start_page.again(choice, why, said, site.url, None, running, primary)
 
 
 def _again_button(visit: Visit, hunt: dict[str, Any]) -> str:
@@ -805,11 +863,14 @@ def _dig_ask(visit: Visit, params: dict[str, str]) -> Page:
     for the checks ticked on the report, with the client the address names
     or, where it names none, the first the page offers (`dig.offer`), a way
     to each other one that can start, and why each other one on this
-    computer cannot (`dig.aside`). Nothing is started here."""
+    computer cannot (`dig.aside`). Nothing is started here. A press from
+    the comparison's page asks what got worse, while the comparison is of
+    this report and finds it worse (`dig.changed`)."""
     site = visit.site
     try:
         data, where, named = _dig_report(visit, params)
         picks = dig.picked(data, dig.asked(visit.form))
+        change = dig.about(visit.form) == dig.CHANGE and dig.changed(site.project, data, where)
     except check.Refusal as e:
         return _nothing(visit, e.title, e.text, e.status)
     lines = ready.lines(site.project, site.config, site.src, visit.st)
@@ -840,7 +901,7 @@ def _dig_ask(visit: Visit, params: dict[str, str]) -> Page:
     except (ConfigError, KeyError, OSError):
         rounds, several = 3, False
     scenario = data.get("scenario")
-    opening = shlex.join(["echolot", "hunt", dig.hunt_question(data), "--since", "unknown",
+    opening = shlex.join(["echolot", "hunt", dig.hunt_question(data, change), "--since", "unknown",
                           *(["--scenario", str(scenario)] if several and scenario else [])])
     back = site.url("report-of", scenario=named) if named else site.url("report")
     # Start names its client in the address, unless it is Claude Code: a
@@ -849,13 +910,14 @@ def _dig_ask(visit: Visit, params: dict[str, str]) -> Page:
     others = [(dig.adapter(c.key).name, _dig_url(site, "dig-ask", c.key, named))
               for c, w in offered if w is None and c.key != client.key]
     return Page(dig_page.consent({
-        "question": report_page.question(data), "picks": picks, "client": client, "why": why, "paths": paths,
-        "phone": _phone(lines), "rounds": rounds, "changed": dig.changed_files(site.project),
+        "question": report_page.question(data, change), "picks": picks, "client": client, "why": why,
+        "paths": paths, "phone": _phone(lines), "rounds": rounds, "changed": dig.changed_files(site.project),
         **agent.terms(site.project), "commands": dig.COMMANDS,
         "verdict": dig.VERDICT, "opening": opening,
         "running": agent.shown(paths, site.project) if paths is not None else "",
-        "copy": dig.request_text(site.project, data, picks, where, prefix), "action": action, "back": back or "",
-        "keys": [c["key"] for c in picks], "many": len(picks) > report_page.FOCUS,
+        "copy": dig.request_text(site.project, data, picks, where, prefix, change), "action": action,
+        "back": back or "", "keys": [c["key"] for c in picks], "about": dig.CHANGE if change else None,
+        "many": len(picks) > report_page.FOCUS,
         "others": [(name, url) for name, url in others if url], "aside": dig.aside(offered, client.key),
     }, site.url, visit.steps(None)))
 
@@ -864,7 +926,8 @@ def _dig_start(visit: Visit, params: dict[str, str]) -> Page:
     """Start the agent: open the investigation, then Claude Code in it as a
     process of its own. Held against the project as it is now. Refused, it
     answers with a page that says why; started, it sends the browser to the
-    investigation's page, where the agent's work shows."""
+    investigation's page, where the agent's work shows. A press about the
+    change asks what got worse, as the screen before it did."""
     site = visit.site
     if project_setup.busy(site.project):
         return _nothing(visit, "Setting up is still under way", "echolot is checking this computer, which takes "
@@ -872,6 +935,7 @@ def _dig_start(visit: Visit, params: dict[str, str]) -> Page:
     try:
         data, where, _ = _dig_report(visit, params)
         picks = dig.picked(data, dig.asked(visit.form))
+        change = dig.about(visit.form) == dig.CHANGE and dig.changed(site.project, data, where)
         lines = ready.lines(site.project, site.config, site.src, visit.st)
         # The client the address names, Claude Code where it names none: the
         # screen before the start drew its Start that way.
@@ -880,7 +944,7 @@ def _dig_start(visit: Visit, params: dict[str, str]) -> Page:
         if client is None:
             raise check.Refusal("No such agent", "The page starts Claude Code or Codex, and this address names "
                                 "neither.", 404)
-        started = dig.start(site.project, visit.st, lines, data, picks, where, client,
+        started = dig.start(site.project, visit.st, lines, data, picks, where, client, change=change,
                             run=site.run, spawn=site.spawn)
     except check.Refusal as e:
         return _nothing(visit, e.title, e.text, e.status)

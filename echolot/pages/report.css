@@ -119,3 +119,8 @@
   .launch .t-head > div { flex: 1 1 calc(100% - 50px); }
   .launch .t-head .links { margin-left: 50px; }
 }
+
+/* a check the last comparison found worse: what it is worse than, leading to the comparison */
+.c-since { margin: -4px 0 0; }
+.since { text-decoration: none; }
+a.since:hover { background: var(--hover); }

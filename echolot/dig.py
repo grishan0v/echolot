@@ -68,7 +68,7 @@ from . import when as when_mod
 from .check import Refusal, _stops_recording
 from .config import DEFAULT_PREFIX, Config, ConfigError
 from .mark import allowed_entry
-from .pages import report_page
+from .pages import compare_page, report_page
 
 JOB = "dig"
 STEP = "agent"
@@ -356,6 +356,36 @@ def picked(report: dict[str, Any], keys: Sequence[str]) -> list[dict[str, Any]]:
     return [c for c in checks if c["key"] in wanted]
 
 
+# What a press says its question is about besides the report: the change
+# the scenario's last comparison found, where it came from that
+# comparison's page (Dig deeper into what got worse).
+ABOUT, CHANGE = "about", "change"
+
+
+def about(form: dict[str, str]) -> str | None:
+    """What a press says its question is about: `CHANGE`, or None for the
+    report alone. Any other value is no press."""
+    said = form.get(ABOUT)
+    if not said:
+        return None
+    if said != CHANGE:
+        raise Refusal("This press cannot be read", "The page sent something echolot does not know. "
+                      "Go back to the report and tick the checks there.", 400)
+    return CHANGE
+
+
+def changed(project: Path, report: dict[str, Any], where: str) -> bool:
+    """Whether a question about the change holds for this report: the
+    scenario's last comparison is of it (`check.compared`) and found checks
+    worse. A press from that comparison's page asks it; a report checked
+    again since leaves the question to the report alone."""
+    base = Path(where)
+    base = base if base.is_absolute() else project / base
+    found = check_mod.compared(base.parent)
+    return (found is not None and compare_mod.side_of(found.comparison["after"], report) is not None
+            and bool(compare_page.worse(found.comparison)))
+
+
 # ---------------------------------------------------------------------------
 # the grant and the command line, built here and nowhere else
 
@@ -428,12 +458,16 @@ def shown(grant: Sequence[str]) -> str:
 # the question and the request
 
 
-def hunt_question(report: dict[str, Any]) -> str:
+def hunt_question(report: dict[str, Any], change: bool = False) -> str:
     """The investigation's question as its record keeps it, and as its page
-    says it in its headline: the request's question, asked in one line."""
+    says it in its headline: the request's question, asked in one line.
+    With `change`, a press from the comparison's page: what got worse since
+    the report before it (`changed`)."""
     data = report_page._read(report)
     window = (data.get("window") or {}).get("duration_ms")
     name = data.get("scenario") or "the window"
+    if change:
+        return f"What got worse in {name} since the report before it?"
     budget = (data.get("verdict") or {}).get("budget_ms")
     missed = report_page.not_found(data, name)
     if missed is not None:
@@ -628,12 +662,13 @@ def worse(project: Path, report: dict[str, Any], where: str, prefix: str | None 
 
 
 def request_text(project: Path, report: dict[str, Any], picks: Sequence[dict[str, Any]], where: str,
-                 prefix: str | None = None) -> str:
+                 prefix: str | None = None, change: bool = False) -> str:
     """The request a person copies from the screen before the start, and the
     first part of the one the agent is handed: the report's
-    (`report_page.request_text`), with what the last comparison found worse
-    (`worse`) after the question and the report's warnings, before its rows."""
-    text = report_page.request_text(report, picks, where, last=True)
+    (`report_page.request_text`, its question about the change with
+    `change`), with what the last comparison found worse (`worse`) after the
+    question and the report's warnings, before its rows."""
+    text = report_page.request_text(report, picks, where, last=True, change=change)
     block = worse(project, report, where, prefix)
     if not block:
         return text
@@ -778,11 +813,12 @@ def _last_line(text: str) -> str:
 
 
 def start(project: Path, st: dict[str, Any], lines: list[dict[str, Any]], report: dict[str, Any],
-          picks: Sequence[dict[str, Any]], where: str, client: Client, *,
+          picks: Sequence[dict[str, Any]], where: str, client: Client, *, change: bool = False,
           run: Callable[..., Any] = subprocess.run,
           spawn: Callable[[Path, str, dict[str, Any]], Any] = job._spawn) -> dict[str, Any]:
     """Open the investigation and start the agent in it, or raise `Refusal`
-    with the reason. Held against the project as it is now.
+    with the reason. Held against the project as it is now. With `change`,
+    its question is what got worse since the report before it (`changed`).
 
     `run` runs a command of echolot's and waits for it, `spawn` starts the
     job's process: both are a test's to replace.
@@ -799,7 +835,7 @@ def start(project: Path, st: dict[str, Any], lines: list[dict[str, Any]], report
     paths = allowed(cfg)
     name = report.get("scenario") or cfg.scenario_name
     several = len(cfg.scenarios) > 1
-    question = hunt_question(report)
+    question = hunt_question(report, change)
     echolot = [sys.executable, "-m", "echolot"]
     opening = [*echolot, "hunt", question, "--since", "unknown", "-c", str(known["path"]),
                *(["--scenario", name] if several else [])]
@@ -815,7 +851,8 @@ def start(project: Path, st: dict[str, Any], lines: list[dict[str, Any]], report
         raise Refusal("The investigation could not be opened", f"`echolot hunt` said: {said}", 500)
     n = int(opened["n"])
     aside = _aside(project, name, began)
-    text = request_text(project, report, picks, where, cfg.temp_prefix) + "\n\n" + agent.unattended(n, aside, paths)
+    text = (request_text(project, report, picks, where, cfg.temp_prefix, change) + "\n\n"
+            + agent.unattended(n, aside, paths))
     # The page's own folder first in its PATH: the `echolot` it runs is the
     # page's, as far as its shell keeps that order (`runs_own`).
     step = {"id": STEP, "argv": agent.argv(str(client.program), text, paths, project),

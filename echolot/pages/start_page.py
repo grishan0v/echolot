@@ -454,11 +454,14 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
 
 
 def again(choice: dict[str, Any] | None, why: str | None, hint: str, link: Link, hunt: Any,
-          running: str | None = None) -> str:
+          running: str | None = None, primary: bool = True) -> str:
     """The button for the answer's page, in the place that page keeps for it:
     Check again, which records the app once more and sets the new report
-    against the investigation's first. `why` is why it cannot run now, and
-    `running` what to say while a check runs already."""
+    against the investigation's first; with `hunt` None, the comparison's
+    page, where it sets it against the report before it, as the start
+    page's button does. `why` is why it cannot run now, and `running` what
+    to say while a check runs already. Not `primary` where another button
+    on the page is the next step."""
     action, home = link("check"), link("start")
     if not action or choice is None:
         return ""
@@ -466,10 +469,11 @@ def again(choice: dict[str, Any] | None, why: str | None, hint: str, link: Link,
         where = f'<a class="btn line" href="{e(home)}">See how far it is</a>' if home else ""
         return f'<p class="small sub" role="status">{kit.prose(running)}</p>{where}'
     said = why or hint
+    against = f'<input type="hidden" name="hunt" value="{e(hunt)}">' if hunt is not None else ""
     return (f'<form method="post" action="{e(action)}" class="rowf go">'
-            f'<input type="hidden" name="what" value="{e("record:" + choice["name"])}">'
-            f'<input type="hidden" name="hunt" value="{e(hunt)}">'
-            f'<button type="submit" class="btn primary"{" disabled" if why else ""}>Check again</button>'
+            f'<input type="hidden" name="what" value="{e("record:" + choice["name"])}">{against}'
+            f'<button type="submit" class="btn {"primary" if primary else "line"}"{" disabled" if why else ""}>'
+            "Check again</button>"
             f'<p class="small sub go-hint">{kit.prose(said)}</p></form>')
 
 

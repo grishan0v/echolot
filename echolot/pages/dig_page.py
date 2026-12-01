@@ -40,8 +40,11 @@ REFRESH_S = 5
 HEAD = f'<noscript><meta http-equiv="refresh" content="{REFRESH_S}"></noscript>\n'
 
 
-def _hidden(keys: Sequence[str]) -> str:
-    return "".join(f'<input type="hidden" name="pick.{e(key)}" value="1">' for key in keys)
+def hidden(keys: Sequence[str], about: str | None = None) -> str:
+    """A press's fields: the checks ticked, by key, and what the question is
+    about where it is not the report alone (`dig.ABOUT`)."""
+    return ("".join(f'<input type="hidden" name="pick.{e(key)}" value="1">' for key in keys)
+            + (f'<input type="hidden" name="about" value="{e(about)}">' if about else ""))
 
 
 def _why(why: str | Sequence[str] | None) -> str:
@@ -127,7 +130,8 @@ def consent(c: dict[str, Any], link: Link, steps: Sequence[tuple[str, str | None
     they could not be read), `phone`, `rounds`, `changed`, `opening` and
     `running` (the two commands, as typed), `copy` (the request to copy),
     `action` (where Start is sent), `back` (the report), `keys` (what was
-    ticked), `many` (more were ticked than one question takes), `others`
+    ticked), `about` (what the question is about where it is not the report
+    alone, sent on with Start), `many` (more were ticked than one question takes), `others`
     (each other client that can start, by name, with the address of its own
     screen), `aside` (why each other client on this computer cannot), and
     what the client's adapter says of itself (`terms`): for
@@ -139,7 +143,9 @@ def consent(c: dict[str, Any], link: Link, steps: Sequence[tuple[str, str | None
     name = "Codex" if client.key == "codex" else "Claude Code"
     head = ('<div class="stack gap-3"><h1 class="h1">Before the agent starts</h1>'
             f'<p class="lead">The question it gets: {kit.prose(c["question"])}</p></div>')
-    parts = [head, '<div class="stack gap-2"><p class="small sub">From the checks you ticked:</p>'
+    ticked = ("From the checks that got worse since the report before it:" if c.get("about") else
+              "From the checks you ticked:")
+    parts = [head, f'<div class="stack gap-2"><p class="small sub">{ticked}</p>'
                    f'{_picked(picks)}</div>']
     if c["many"]:
         parts.append(f'<div class="callout">{kit.icon("yellow")}<p class="small">'
@@ -152,7 +158,7 @@ def consent(c: dict[str, Any], link: Link, steps: Sequence[tuple[str, str | None
     for other, action in c.get("others") or ():
         # Another client can do it too: its own screen, for its own terms; the
         # one next step where the client on this screen cannot start.
-        parts.append(f'<form method="post" action="{e(action)}" class="rowf dig-other">{_hidden(c["keys"])}'
+        parts.append(f'<form method="post" action="{e(action)}" class="rowf dig-other">{hidden(c["keys"], c.get("about"))}'
                      f'<p class="small sub">{e(other)} is on this computer too, and can do it instead. What it may '
                      f'do differs: its own screen says how.</p><button type="submit" class="btn '
                      f'{"line" if starts else "primary"}">Use {e(other)} instead</button></form>')
@@ -168,7 +174,7 @@ def consent(c: dict[str, Any], link: Link, steps: Sequence[tuple[str, str | None
         parts.append('<div class="stack gap-5 dig-terms">' + "".join(terms(c, where)) + "</div>")
     buttons = []
     if starts:
-        buttons.append(f'<form method="post" action="{e(c["action"])}" id="dig-start-form">{_hidden(c["keys"])}'
+        buttons.append(f'<form method="post" action="{e(c["action"])}" id="dig-start-form">{hidden(c["keys"], c.get("about"))}'
                        '<button type="submit" class="btn primary press" id="dig-start">Start</button></form>')
     copy_first = not starts and not c.get("others")
     buttons.append(f'<button type="button" class="btn {"primary" if copy_first else "line"} needs-js" id="dig-copy" '
