@@ -491,8 +491,9 @@ stamp of the files, and reads the repository again on the next page after:
 
 - a build script, a `settings.gradle(.kts)`, a version catalog, a manifest or
   `.gitmodules` changed, came or went;
-- a file of the build code changed (`buildSrc`, and the builds the settings
-  include);
+- a file of the build code changed (`buildSrc`, the builds the settings
+  include, and a script the app's or a benchmark's script applies with
+  `apply from:`);
 - a source of a benchmark module changed;
 - a source file came or went anywhere.
 

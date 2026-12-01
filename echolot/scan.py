@@ -774,7 +774,7 @@ def coded_build_types(runs: list[tuple[str, str, str | None]],
     coded: list[tuple[str, str, str, str]] = []
     unread: list[str] = []
     for rel, body, via in runs:
-        how = f"the plugin `{via}` {script} applies" if via else f"a call in {script}"
+        how = _how(via, script)
         named, wide = build_type_blocks(body)
         for name, inner, pos in named:
             if not any(_OTHER_MODULE.search(h) for h in _heads(body, pos)):
@@ -1292,24 +1292,31 @@ def _classes(code: BuildCode) -> dict[str, tuple[str, str]]:
     return {n: v for n, v in out.items() if v is not None}
 
 
-def reached(script: str, code: BuildCode) -> list[tuple[str, str, str | None]]:
+def reached(script: str, code: BuildCode,
+            applied: list[tuple[str, str]] | tuple[()] = ()) -> list[tuple[str, str, str | None]]:
     """The build code a module's script runs, as (file, text, plugin): the
-    convention plugins it applies, by id or by catalog alias, or by its class
-    (`plugins.apply(AppPlugin::class)`), the plugins those apply, the
+    scripts it applies with `apply from:` (`applied`, from `applied_scripts`),
+    the convention plugins it applies, by id or by catalog alias, or by its
+    class (`plugins.apply(AppPlugin::class)`), the plugins those apply, the
     functions of the build code any of them calls, and the classes of the
     build code they make (`AppConfigurer()`), each with its file. `plugin` is
-    the one the script applied to get there, None for a call of its own
+    the one the script applied to get there, `APPLY_FROM` for a script it
+    applies and what that runs, None for a call of its own
     (`configureFlavors(this)` in the script).
 
     A plugin applied by its class that hands the app's configuration to a
     class of its own was not followed: what it set of the app's `release`
     was never read (#1034)."""
-    if not code.texts:
+    if not code.texts and not applied:
         return []
     plugins, functions, classes = _plugins(code), _functions(code), _classes(code)
     out: list[tuple[str, str, str | None]] = []
     seen: set[tuple[str, str]] = set()
     todo: list[tuple[str, str | None, int]] = [(script, None, 0)]
+    for rel, text in applied:
+        seen.add((rel, text))
+        out.append((rel, text, APPLY_FROM))
+        todo.append((text, APPLY_FROM, 1))
     while todo:
         text, via, depth = todo.pop(0)
         if depth > 4:
@@ -1328,6 +1335,141 @@ def reached(script: str, code: BuildCode) -> list[tuple[str, str, str | None]]:
             out.append((rel, body, via or pid))
             todo.append((body, via or pid, depth + 1))
     return out
+
+
+def _how(via: str | None, script: str) -> str:
+    """How a module's script reaches the build code it runs (`reached`), in
+    words: `the plugin x app/build.gradle applies`."""
+    if via == APPLY_FROM:
+        return f"`apply from:` in {script}"
+    return f"the plugin `{via}` {script} applies" if via else f"a call in {script}"
+
+
+# --- the scripts a build script applies with `apply from:` -----------------------
+
+# The older way to share build configuration between modules, and still a
+# common one in Groovy projects: `apply from: "../flavors.gradle"` runs that
+# script against the module, as if it were written there. A field run's app
+# declared its product flavours so; read off the module's script alone, its
+# variants were `debug` and `release`, the drafted mapping named a folder R8
+# never writes, and the install task one the app does not have (#1103).
+#
+# Gradle resolves a relative path from the directory of the project the
+# script is applied to, in a script that script applies too: not from the
+# script's own folder. Only a file of the repository is read; a URL, a file
+# outside it and a path built some other way are said, not fetched.
+
+APPLY_FROM = "apply from"  # the `via` of an applied script, and of what it runs
+_APPLIED_MAX = 32          # scripts followed from one module, nested ones too
+_APPLY_FROM = re.compile(
+    r"(?<![\w.])(?:project\s*\.\s*)?apply\s*(?:\(\s*from\s*[:=]|[ \t]+from\s*:|\{\s*from\b\s*\(?)\s*")
+_ROOT_DIR = r"(?:project\s*\.\s*)?(?:rootDir|rootProject\s*\.\s*(?:rootDir|projectDir))"
+_MODULE_DIR = r"(?:project\s*\.\s*)?projectDir"
+_QUOTED = r"""("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')"""
+# Each with the folder its path is from, and the literal that names it.
+_APPLIED_FORMS = (
+    (re.compile(rf"(?:project\s*\.\s*)?rootProject\s*\.\s*file\s*\(\s*{_QUOTED}\s*\)"), "root"),
+    (re.compile(rf"(?:project\s*\.\s*)?file\s*\(\s*{_QUOTED}\s*\)"), "module"),
+    (re.compile(rf"(?:new\s+)?(?:java\.io\.)?File\s*\(\s*({_ROOT_DIR}|{_MODULE_DIR})\s*,\s*{_QUOTED}\s*\)"),
+     None),
+    (re.compile(rf"({_ROOT_DIR}|{_MODULE_DIR})\s*\.\s*resolve\s*\(\s*{_QUOTED}\s*\)"), None),
+    (re.compile(_QUOTED), "module"),
+)
+_IN_STRING = re.compile(rf"\$(?:\{{\s*({_ROOT_DIR}|{_MODULE_DIR})\s*\}}|({_ROOT_DIR}|{_MODULE_DIR})(?![\w.]))/?")
+_URL = re.compile(r"[A-Za-z][\w+.-]*:(?://|[^\\/])")
+
+
+def _apply_froms(text: str) -> list[tuple[str, str]]:
+    """Each `apply from:` of a script, `apply(from = …)` and `apply { from(…) }`
+    of the Kotlin DSL: (the statement as written, the expression it names)."""
+    out = []
+    for m in _APPLY_FROM.finditer(text):
+        depth, k = 0, m.end()
+        while k < len(text):
+            ch = text[k]
+            if ch in "\"'":
+                s = _STRING.match(text, k)
+                if s:
+                    k = s.end()
+                    continue
+            if ch in "([{":
+                depth += 1
+            elif depth and ch in ")]}":
+                depth -= 1
+            elif not depth and ch in ")]},;\n":
+                break
+            k += 1
+        expr = text[m.end():k].strip()
+        if expr:
+            written = text[m.start():k].strip()
+            out.append((written + (")" if written.count("(") > written.count(")") else ""), expr))
+    return out
+
+
+def _applied_path(expr: str, mdir: Path, gradle: Path) -> Path | str:
+    """The file an `apply from:` names, or why it is not read: a URL, or a
+    path built in a way not read here. Relative to the module, `mdir`, or to
+    the root of its Gradle build, `gradle`, as the expression says."""
+    for form, base in _APPLIED_FORMS:
+        m = form.fullmatch(expr)
+        if not m:
+            continue
+        if base is None:
+            base = "module" if re.fullmatch(_MODULE_DIR, m.group(1)) else "root"
+        path = m.group(m.lastindex)[1:-1]
+        interpolated = _IN_STRING.match(path)
+        if interpolated:
+            named = interpolated.group(1) or interpolated.group(2)
+            base = "module" if re.fullmatch(_MODULE_DIR, named) else "root"
+            path = path[interpolated.end():]
+        if _URL.match(path):
+            return "a URL"
+        if "$" in path:
+            break
+        return (mdir if base == "module" else gradle) / path
+    return "a path built in a way not read here"
+
+
+def applied_scripts(root: Path, gradle: Path, script: Path | None,
+                    text: str) -> tuple[list[tuple[str, str]], list[str]]:
+    """The scripts a module's build script, `script` with `text`, applies with
+    `apply from:`, and those they apply, in the order Gradle runs them: (file
+    from the root, text with its comments out). Each once, never the module's
+    own script, and only a file of the repository. Each `apply from:` that is
+    not read, in words, with why."""
+    if script is None:
+        return [], []
+    top, mdir = root.resolve(), script.parent
+    seen = {script.resolve()}
+    out: list[tuple[str, str]] = []
+    unread: list[str] = []
+
+    def follow(body: str, where: str, depth: int) -> None:
+        for written, expr in _apply_froms(body):
+            if depth > 8 or len(out) >= _APPLIED_MAX:
+                return
+            found = _applied_path(expr, mdir, gradle)
+            if isinstance(found, str):
+                unread.append(f"`{written}` in {where}, {found}")
+                continue
+            path = found.resolve()
+            if path in seen:
+                continue
+            seen.add(path)
+            if path != top and top not in path.parents:
+                unread.append(f"`{written}` in {where}, a file not in the repository")
+                continue
+            try:
+                applied = _strip(path.read_text(encoding="utf-8", errors="replace"))
+            except OSError:
+                unread.append(f"`{written}` in {where}, a file that is not there")
+                continue
+            rel = path.relative_to(top).as_posix()
+            out.append((rel, applied))
+            follow(applied, rel, depth + 1)
+
+    follow(text, mark._rel(script, root), 0)
+    return out, list(dict.fromkeys(unread))
 
 
 def _enum_names(text: str, code: BuildCode | None) -> list[str] | None:
@@ -3021,7 +3163,10 @@ def benchmarks_of(root: Path, build: BuildCode | None = None,
         entry["runner_args"] = dict(_RUNNER_ARG.findall(s))
         if build is None:
             build = build_code(root, gradle)
-        flavors, dims = module_flavors(whole, s, build, entry["dir"], [])
+        applied, _ = applied_scripts(root, gradle, spath, whole)
+        if applied:
+            entry["applied"] = [rel for rel, _ in applied]
+        flavors, dims = module_flavors(whole, s, build, entry["dir"], [], applied)
         combos = flavor_combinations(flavors, dims) or []
         entry["flavors"] = [_flavor_word([f["name"] for f in c]) for c in combos if c]
         entry["flavor_sets"] = [[f["name"] for f in c] for c in combos if c]
@@ -3050,7 +3195,7 @@ def benchmarks_of(root: Path, build: BuildCode | None = None,
         entry["target"] = _value(s, "targetProjectPath")
         entry["missing_dimensions"] = dict(_MISSING_DIMENSION.findall(s))
         if variants is not None and spath:
-            _module_filters(entry, whole, mark._rel(spath, root), reached(whole, build), variants, build)
+            _module_filters(entry, whole, mark._rel(spath, root), reached(whole, build, applied), variants, build)
         out.append(entry)
     return out
 
@@ -3163,7 +3308,7 @@ def _module_filters(bench: dict, whole: str, script: str,
     found_in = [(whole, script, f, f"{f['kind']} in {script}") for f in variant_filters(whole)
                 if _touched(f["stmts"]) & set(keys)]
     for rel, body, via in runs:
-        how = f"the plugin `{via}` {script} applies" if via else f"a call in {script}"
+        how = _how(via, script)
         text = _strip(body)
         found_in += [(text, rel, f, f"{f['kind']} in {rel}, which {how} runs") for f in variant_filters(text)
                      if _touched(f["stmts"]) & set(keys)]
@@ -3607,9 +3752,16 @@ def _app_and_variants(root: Path, facts: Facts) -> BuildCode:
         facts.app["plugins"] = [BASELINE_PROFILE]
     code = build_code(root, gradle)
     script = (facts.app or {}).get("build_script") or "build.gradle"
-    flavors, dims = module_flavors(whole, stext, code, script, facts.notes)
+    applied, unread_applied = applied_scripts(root, gradle, root / script if whole else None, whole)
+    if applied and facts.app:
+        # For the page to read the repository again when one changes.
+        facts.app["applied"] = [rel for rel, _ in applied]
+    if unread_applied:
+        facts.notes.append(f"{script} applies scripts this does not read: " + "; ".join(unread_applied)
+                           + ". What they set of flavours and build types is not in the variants below")
+    flavors, dims = module_flavors(whole, stext, code, script, facts.notes, applied)
     facts.flavors = flavors
-    runs = reached(whole, code) if whole else []
+    runs = reached(whole, code, applied) if whole else []
     coded, unread_types = coded_build_types(runs, script)
     facts.build_types = build_types_of(stext, plugin, coded)
     if facts.app:
@@ -3690,18 +3842,20 @@ def _coded_filters(runs: list[tuple[str, str, str | None]], script: str,
         kinds = [f["kind"] for f in variant_filters(_strip(body))
                  if _touched(f["stmts"]) & set(keys) and (rel, f["at"]) not in left]
         if kinds:
-            how = f"the plugin `{via}` {script} applies" if via else f"a call in {script}"
+            how = _how(via, script)
             out.append(" and ".join(dict.fromkeys(kinds)) + f" in {rel}, which {how} runs")
     return list(dict.fromkeys(out))
 
 
-def module_flavors(whole: str, stext: str, code: BuildCode, script: str,
-                   notes: list[str]) -> tuple[list[dict[str, Any]], list[str]]:
+def module_flavors(whole: str, stext: str, code: BuildCode, script: str, notes: list[str],
+                   applied: list[tuple[str, str]] | tuple[()] = ()) -> tuple[list[dict[str, Any]], list[str]]:
     """A module's flavours and their dimensions: those its script declares,
-    else those the build code it runs registers for it.
+    else those the build code it runs registers for it, a script it applies
+    with `apply from:` among it (`applied`, #1103).
 
     A flavour from the build code says where (`from`) and how the script
-    reaches it (`via`, the plugin it applies, None for a call of its own).
+    reaches it (`via`, the plugin it applies, `APPLY_FROM` for an applied
+    script, None for a call of its own).
     Flavours registered in a way not read are said in `notes`, and the
     variants have none: a guess would be a variant no build has.
     """
@@ -3713,11 +3867,11 @@ def module_flavors(whole: str, stext: str, code: BuildCode, script: str,
         return [], dims
     if flavors or block(stext, "productFlavors") is not None:
         return flavors, dims
-    for rel, body, via in reached(whole, code):
+    for rel, body, via in reached(whole, code, applied):
         if block(body, "productFlavors") is None:
             continue
         found = flavors_of(body, code)
-        how = f"the plugin `{via}` {script} applies" if via else f"a call in {script}"
+        how = _how(via, script)
         if not found:
             notes.append(f"productFlavors in {rel}, which {how} runs, is not read here, so the "
                          f"variants below may lack flavours: `./gradlew :app:tasks --all` lists them")

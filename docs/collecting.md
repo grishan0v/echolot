@@ -1439,7 +1439,15 @@ that configures `buildTypes { getByName("release") { … } }`, itself or in a
 class it makes. `scan` reads that block, leaves out one under a library's
 extension, and the `_evidence` names its file. Build types the build code
 configures all at once (`buildTypes.configureEach { … }`), and a flag set to
-an expression, are not read; the notes and the draft say which. The
+an expression, are not read; the notes and the draft say which. A script
+the app's script applies with `apply from:` is read the same way, with the
+product flavours it declares: `apply from: "../flavors.gradle"` gives the
+variants `freeRelease`, `playRelease` and the rest, and the mapping path names
+the one measured, `app/build/outputs/mapping/freeRelease/mapping.txt`. The
+path is taken from the module's folder, as Gradle takes it, or from the root
+of the build where it starts with `$rootDir` or is `rootProject.file(…)`. Only
+a file of the repository is read: a URL, a file outside it, and a path built
+from another variable are named in a note. The
 `benchmarkRelease` that the `androidx.baselineprofile` plugin
 adds, which no build script names, is minified as `release` is, and `scan`
 takes it as the variant to measure: it is profileable whatever the manifest

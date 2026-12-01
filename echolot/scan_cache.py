@@ -113,11 +113,15 @@ def watched(root: Path, facts: scan_mod.Facts | None) -> Callable[[str], bool]:
                        if b.get("dir") and str(b["dir"]).strip("/") not in ("", "."))
     extended = frozenset(i["file"] for b in (facts.benchmarks if facts else ()) for c in b["classes"]
                          for i in c.get("inherits") or ())
+    # The scripts the app's and the benchmarks' scripts apply with `apply
+    # from:`, wherever they are in the tree (#1103).
+    applied = frozenset([*((facts.app or {}).get("applied") or () if facts else ()),
+                         *(rel for b in (facts.benchmarks if facts else ()) for rel in b.get("applied") or ())])
 
     def counts(rel: str) -> bool:
         name = rel.rsplit("/", 1)[-1]
         return (name in NAMED or name.endswith(CATALOG) or _under(rel, code) or _under(rel, benchmarks)
-                or rel in extended)
+                or rel in extended or rel in applied)
     return counts
 
 
