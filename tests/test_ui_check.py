@@ -75,6 +75,13 @@ def project(tmp_path, monkeypatch, adb) -> Project:
 
 # --- the commands a press starts, as doubles ---------------------------------------------------
 
+# Where the doubles' pids start: past every pid a process can have, 2**22 on
+# Linux and under 100000 on macOS. A double is no process, and the page asks
+# whether `collect.json`'s pid is alive (`state.collect_state`): under 5001,
+# as it was, a real process that happened to hold it made a stopped run's
+# recording read as still running, and its Record again went missing (#1116).
+NO_PROCESS = 2 ** 22
+
 class Ran:
     """A command that did its work the moment it was started."""
 
@@ -119,7 +126,7 @@ class Echolot:
         check("in the project's folder", Path(kw["cwd"]) == self.root, kw["cwd"])
         command, args = argv[3], [str(a) for a in argv[4:]]
         self.ran.append([command, *args])
-        pid = 5000 + len(self.ran)
+        pid = NO_PROCESS + 5000 + len(self.ran)
         return getattr(self, command)(args, kw["stdout"], pid)
 
     @staticmethod
@@ -241,7 +248,7 @@ def a_run(project: Project, at: str = "collect", *, done: int = 0, launches: int
             status = {"failed": "failed", "stopped": "stopped", "done": "done"}.get(end or "", "running")
         step = {"id": name, "argv": ["echolot", name], "shown": f"echolot {name} -c echolot.yml", "status": status}
         if status != "waiting":
-            step.update(started=now - ago, log=f".echolot/log/check.{name}.log", pid=7000 + len(steps))
+            step.update(started=now - ago, log=f".echolot/log/check.{name}.log", pid=NO_PROCESS + 7000 + len(steps))
         if status in ("done", "failed", "stopped"):
             step.update(finished=now - 1, exit=0 if status == "done" else 2)
         steps.append(step)
@@ -256,7 +263,7 @@ def a_run(project: Project, at: str = "collect", *, done: int = 0, launches: int
     log.mkdir(parents=True, exist_ok=True)
     (log / "check.json").write_text(json.dumps(run), encoding="utf-8")
     if do == "record" and own:
-        said = {"scenario": scenario, "mode": mode, "started": now - ago + 1, "pid": 7000,
+        said = {"scenario": scenario, "mode": mode, "started": now - ago + 1, "pid": NO_PROCESS + 7000,
                 "iterations": None if mode == "gradle" else launches, "done": done}
         if cooling:
             said["cooling"] = cooling

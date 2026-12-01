@@ -101,25 +101,41 @@ def test_help_is_the_parsers():
 def test_a_call_outside_the_hunt_pays_milliseconds(project):
     """Every Edit, Write and Bash call of every session waits on the hook. The
     wired line leaves in sh, before Python starts, for the main
-    conversation's calls (about 5 ms here, against about 110 for the
-    interpreter); a hunter's call still answers well under a second."""
+    conversation's calls (about 13 ms here, against about 50 for a bare
+    interpreter); a hunter's call costs little more than echolot's own start
+    (about 0.34 s here, against 0.25).
+
+    Each is held to a start measured beside it, in turns, so that both are
+    paid at the same load. Fixed bars of 50 ms and a second failed on a
+    machine running several suites at once, where echolot's start alone took
+    two to four seconds and a bare interpreter's ten times its 50 ms (#1116).
+    """
     command = hook.COMMAND.format(event="PreToolUse")
     env = {**os.environ, "PATH": f"{Path(sys.executable).parent}{os.pathsep}"
                                  f"{os.environ.get('PATH', '')}"}
-
-    def best(event: dict) -> float:
-        took = []
-        for _ in range(5):
+    main_call = json.dumps(fixture.hook_call(project, "Bash", agent_type=None, command="ls"))
+    hunter_call = json.dumps(fixture.hook_call(project, "Bash", command="ls"))
+    runs = {
+        "the wired line, a main conversation's call": (["sh", "-c", command], main_call),
+        "a bare interpreter": ([sys.executable, "-c", "pass"], ""),
+        "the wired line, a hunter's call": (["sh", "-c", command], hunter_call),
+        # echolot's start and the hook's, with an event that asks nothing.
+        "echolot hook with nothing to answer": (["echolot", "hook", "PreToolUse"], "null"),
+    }
+    took: dict[str, list[float]] = {name: [] for name in runs}
+    for _ in range(5):
+        for name, (argv, stdin) in runs.items():
             started = time.perf_counter()
-            subprocess.run(["sh", "-c", command], input=json.dumps(event), capture_output=True,
-                           text=True, cwd=project, env=env, timeout=60)
-            took.append(time.perf_counter() - started)
-        return min(took)
-
-    main_thread = best(fixture.hook_call(project, "Bash", agent_type=None, command="ls"))
-    check("the main conversation's call: under 50 ms", main_thread < 0.05, main_thread)
-    hunter = best(fixture.hook_call(project, "Bash", command="ls"))
-    check("a hunter's call: under a second", hunter < 1.0, hunter)
+            subprocess.run(argv, input=stdin, capture_output=True, text=True, cwd=project, env=env, timeout=120)
+            took[name].append(time.perf_counter() - started)
+    best = {name: min(times) for name, times in took.items()}
+    check("the main conversation's call: done before a bare interpreter has started",
+          best["the wired line, a main conversation's call"] < best["a bare interpreter"], best)
+    # Its own work, reading the event and the project's files, at most twice
+    # what starting echolot costs: a hook that answered in a second at rest
+    # would fail this.
+    check("a hunter's call: at most three starts of echolot",
+          best["the wired line, a hunter's call"] < 3 * best["echolot hook with nothing to answer"], best)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the wired command is run by sh here")

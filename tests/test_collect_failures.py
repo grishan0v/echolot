@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import signal
 import subprocess
 import sys
@@ -73,20 +74,59 @@ def test_the_system_chooser_is_not_the_launcher(monkeypatch) -> None:
 @pytest.mark.parametrize("how", ["SIGINT to the group", "SIGTERM to echolot"])
 def test_an_interrupted_collect_takes_its_command_with_it(tmp_path: Path, how: str) -> None:
     """Ctrl-C reaches the foreground group, which holds echolot alone; an
-    agent's harness sends SIGTERM. The command used to run on either way."""
-    marker = tmp_path / "survived.txt"
-    code = ("import sys; sys.path.insert(0, %r)\n"
+    agent's harness sends SIGTERM. The command used to run on either way.
+
+    Nothing here waits a fixed time (#1116). The signal goes once the command
+    says it runs and echolot says it waits on it: a second's sleep for that
+    sent it, on a busy machine, to an echolot still importing, which proved
+    nothing. And the verdict is read once the command's process group is
+    empty: whatever of it survived would have written the marker by then,
+    where a sleep of three seconds stood for "it would have by now".
+
+    Echolot says it waits from inside `run_command`'s `try`, where the
+    cleanup is. A signal that comes sooner, while `Popen` is still returning
+    the command it has started, is not covered: the command runs on.
+    """
+    marker, started, ready = tmp_path / "survived.txt", tmp_path / "started", tmp_path / "started.tmp"
+    waiting = tmp_path / "waiting"
+    # The shell's pid (`$$` in a subshell too), which is its group's: the
+    # command runs in a session of its own. The marker is written by a
+    # subshell, which outlives a kill of the shell alone, and which says the
+    # command runs: it is in the group before the signal is sent, rather than
+    # forked while the group is being killed.
+    command = (f"(echo $$ > {shlex.quote(str(ready))} && mv {shlex.quote(str(ready))} {shlex.quote(str(started))}; "
+               f"sleep 30; echo survived > {shlex.quote(str(marker))})")
+    # Ctrl-C as a terminal delivers it: a suite started in the background of
+    # a shell (`pytest &`) passes SIGINT on ignored, and Python then never
+    # raises KeyboardInterrupt.
+    code = ("import signal, subprocess, sys; sys.path.insert(0, %r)\n"
+            "signal.signal(signal.SIGINT, signal.default_int_handler)\n"
             "from echolot import runner\n"
-            "runner.run_command('sleep 3; echo survived > %s', timeout=60)\n"
-            % (str(ROOT), marker))
+            "real = subprocess.Popen.communicate\n"
+            "def waits(self, *args, **kw):\n"
+            "    open(%r, 'w').close()\n"
+            "    return real(self, *args, **kw)\n"
+            "subprocess.Popen.communicate = waits\n"
+            "runner.run_command(%r, timeout=600)\n"
+            % (str(ROOT), str(waiting), command))
     proc = subprocess.Popen([sys.executable, "-c", code], start_new_session=True)
-    time.sleep(1.0)
+    until = time.monotonic() + 120
+    while not (started.exists() and waiting.exists()) and proc.poll() is None and time.monotonic() < until:
+        time.sleep(0.05)
+    check("the command started, and echolot waits on it", started.exists() and waiting.exists(), proc.poll())
+    group = int(started.read_text(encoding="utf-8"))
     if how.startswith("SIGINT"):
         os.killpg(proc.pid, signal.SIGINT)
     else:
         proc.send_signal(signal.SIGTERM)
-    proc.wait(timeout=10)
-    time.sleep(3.0)
+    proc.wait(timeout=120)
+    until = time.monotonic() + 120
+    while time.monotonic() < until:
+        try:
+            os.killpg(group, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.05)
     check("the command did not finish after echolot did", not marker.exists())
 
 

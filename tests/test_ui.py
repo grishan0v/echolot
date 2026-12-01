@@ -39,6 +39,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 import webbrowser
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -996,6 +997,12 @@ def test_the_page_says_what_echolot_says(project, monkeypatch, build, press):
         project.traces().report()
     if build == "open":
         project.hunt(1, "why is it slow", "open", current=True, touched_at="2026-11-11T09:30:00+00:00")
+    # The page and the CLI are asked one after the other, and an age is read
+    # off the clock to the second ("newest 0s ago"): on a busy machine a
+    # second passed between them and the two lines differed by it (#1116).
+    # Both read the one moment, as a page and a terminal opened together do.
+    now = time.time()
+    monkeypatch.setattr(when_mod, "time", types.SimpleNamespace(time=lambda: now))
     page = start(project)
     status = said_by(["status"] if (project.root / "echolot.yml").is_file() else [])
     scan = said_by(["scan"]).replace("**", "")
