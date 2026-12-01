@@ -175,7 +175,9 @@ def phone(cfg: Config | None, facts: scan_mod.Facts | None, said: dict[str, list
     what = (listed or {}).get("model") or serial
     if (listed or {}).get("emulator"):
         what += ", an emulator"
-    return _line(GREEN, "The phone", f"is connected: {what}.", behind)
+    # The serial, for whoever asks the phone more: the line beside the
+    # button, about the app a macrobenchmark replaces (`check.offer`).
+    return {**_line(GREEN, "The phone", f"is connected: {what}.", behind), "serial": serial}
 
 
 def app_name(cfg: Config | None, facts: scan_mod.Facts | None) -> str | None:

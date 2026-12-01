@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from echolot import project_setup, scan, selftest  # noqa: E402
 from echolot.config import Config  # noqa: E402
 from tests.support import check  # noqa: E402
+from tests.test_scan_startup_benchmark import KEEP  # noqa: E402
 
 KIWIX_LIKE = """package com.example.benchmark
 
@@ -124,14 +125,14 @@ def test_a_scenario_for_each_test_a_cold_start_first(tmp_path: Path) -> None:
           cfg.scenarios == ["startupCold", "startupColdNoCompilation", "startupWarm", "startupHot"], cfg.raw)
     check("the first is the launch", cfg.scenario_name == "startupCold" and cfg.scenario_window == "launch",
           cfg.raw)
-    check("its filter that test", cfg.runner["gradle_args"] == [FILTER + "#startupCold"], cfg.runner)
+    check("its filter that test", cfg.runner["gradle_args"] == [FILTER + "#startupCold", KEEP], cfg.runner)
 
 
 def test_each_name_and_its_filter_say_the_same(tmp_path: Path) -> None:
     root = _repo(tmp_path)
     for name in ("startupColdNoCompilation", "startupWarm", "startupHot"):
         cfg = _load(root, name)
-        check(name, cfg.runner["gradle_args"] == [f"{FILTER}#{name}"], cfg.runner)
+        check(name, cfg.runner["gradle_args"] == [f"{FILTER}#{name}", KEEP], cfg.runner)
 
 
 def test_the_hot_one_says_what_it_may_lack(tmp_path: Path) -> None:
@@ -157,14 +158,14 @@ def test_one_way_of_starting_stays_one_scenario_named_after_the_class(tmp_path: 
                                                                        "CompilationMode.Partial()"))
     cfg = _load(root)
     check("one scenario", cfg.scenarios == ["StartupBenchmark"], cfg.raw)
-    check("the class's filter", cfg.runner["gradle_args"] == [FILTER], cfg.runner)
+    check("the class's filter", cfg.runner["gradle_args"] == [FILTER, KEEP], cfg.runner)
 
 
 def test_one_test_keeps_its_name(tmp_path: Path) -> None:
     root = _repo(tmp_path, KIWIX_LIKE.split("  @Test\n  fun startupCold()")[0] + "}\n")
     cfg = _load(root)
     check("the test's name", cfg.scenarios == ["startupColdNoCompilation"], cfg.raw)
-    check("the class's filter", cfg.runner["gradle_args"] == [FILTER], cfg.runner)
+    check("the class's filter", cfg.runner["gradle_args"] == [FILTER, KEEP], cfg.runner)
 
 
 def test_which_build_of_the_app_the_module_installs() -> None:

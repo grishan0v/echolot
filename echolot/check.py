@@ -44,8 +44,8 @@ from typing import Any, Callable, NamedTuple
 
 from . import compare as compare_mod
 from . import files as files_mod
-from . import job, ready, recorder, state, stats, when
-from .config import LAUNCH, NO_ANCHOR, Config, ConfigError
+from . import job, ready, recorder, runner, state, stats, when
+from .config import LAUNCH, NO_ANCHOR, PACKAGE, Config, ConfigError
 from .runner import DURATION_MS, GRADLE_LOG, ITERATIONS, MODE
 from .stabilize import COOLDOWN
 from .pages import compare_page, report_page
@@ -159,19 +159,42 @@ def read_s(project: Path, scenario: str | None = None) -> float:
     return READ_S if found is None else found
 
 
+def phone_words(package: str | None, installed: bool | None, keeps: bool) -> str:
+    """What a macrobenchmark's round does to the app on the phone, said
+    before the press. Its connected test task installs its own build of the
+    app, taking the one that is there off the phone, the app's data with it,
+    and removes its own when it ends unless the round's gradle_args keep it
+    (`runner.keeps_installed`). `installed` is whether the phone has the app
+    now, None where that was not asked."""
+    app = f"`{package}`" if package else "the app"
+    after = "which stays installed after it" if keeps else "and removes that build too when it ends"
+    if installed:
+        return f"It takes {app} off this phone, and the app's data with it, to put its own build there, {after}."
+    if installed is False:
+        return (f"It puts its own build of {app} on the phone"
+                + (", which stays installed after it." if keeps else " and removes it when it ends."))
+    return (f"It puts its own build of {app} on the phone in place of any that is there, and the app's data "
+            f"there goes with it; " + ("its own build stays installed after it." if keeps else
+                                       "it removes its own build too when it ends."))
+
+
 def hint(do: str, mode: str, n: int | None, section: dict[str, Any], *, unread: int = 0,
-         before: int | None = None, each_s: float = READ_S) -> str:
+         before: int | None = None, each_s: float = READ_S, package: str | None = None,
+         installed: bool | None = None) -> str:
     """The line beside the button: how many launches, about how long, and that
     the code is not touched. `before` is how many launches the report before
     it was made from, when a comparison follows. `each_s` is what reading one
-    recording takes (`read_s`)."""
+    recording takes (`read_s`). A macrobenchmark's says what its round does
+    to `package` on the phone (`phone_words`); `installed` is whether the
+    phone has it now."""
     then = ", then a comparison with the report before it" if before else ""
     if do == READ:
         return (f"{_counted(unread, 'recording is', 'recordings are')} already here. Reading "
                 f"{'it' if unread == 1 else 'them'} takes {about(unread * each_s)}{then}. The phone is not needed.")
     if mode == "gradle":
         return ("This runs the project's macrobenchmark, which decides how many launches it takes: often a few "
-                f"minutes{then}. Nothing in your code changes.")
+                f"minutes{then}. {phone_words(package, installed, runner.keeps_installed(section))} "
+                "Nothing in your code changes.")
     one, many = _noun(mode)
     if not n:
         # No number to count with: the config's own does not read as one,
@@ -299,11 +322,28 @@ def _stops_recording(lines: list[dict[str, Any]]) -> str | None:
     return None
 
 
+def _on_phone(lines: list[dict[str, Any]], package: str | None) -> bool | None:
+    """Whether the app is installed on the phone the ready line names, by
+    `pm path`, a read and nothing more; None where there is no phone to ask,
+    no package, or adb did not answer."""
+    serial = next((line.get("serial") for line in lines if line.get("serial")), None)
+    if not serial or not package:
+        return None
+    try:
+        return runner.installed(serial, package)
+    except runner.RunnerError:
+        return None
+
+
 def offer(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
           run: dict[str, Any] | None = None) -> dict[str, Any]:
     """What the button is now: one choice per scenario of the config, each
     with what a press does (`do`), its label, the line beside it for every
-    number of launches, and why it cannot run, when it cannot."""
+    number of launches, and why it cannot run, when it cannot.
+
+    For a macrobenchmark, whose round replaces the app on the phone, the
+    phone is asked whether the app is there now: once, and only while
+    nothing stops a press. A recording under way is never asked into."""
     out: dict[str, Any] = {"why": _stops_all(st, run), "choices": [], "launches": LAUNCHES, "most": MOST}
     known = st.get("config")
     if not known or known.get("error"):
@@ -312,15 +352,22 @@ def offer(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
     each = ([(sc["name"], sc["files"], sc["report"], bool(sc["focus"])) for sc in st["scenarios"]] if st.get("scenarios")
             else [(known["scenario"], (st.get("traces") or {}).get("files"), st.get("report"), True)])
     no_phone = _stops_recording(lines)
+    asked: dict[str, bool | None] = {}
+    # A check of this page's own that runs is not asked into either, though
+    # nothing above stops a press for it: its button is not drawn meanwhile.
+    quiet = not (out["why"] or no_phone or (run is not None and run.get("status") == job.RUNNING))
     for name, files, report, focus in each:
         try:
             cfg = Config.load(known["path"], scenario=name)
             section = dict(cfg.runner)
             mode = str(MODE.read(section))
+            package = str(cfg.value(PACKAGE) or "") or None
         except ConfigError:
             # The config loaded a moment ago, every scenario with it: it was
             # changed since, and the next reading says how it stands.
             continue
+        if mode == "gradle" and package and package not in asked:
+            asked[package] = _on_phone(lines, package) if quiet else None
         unread = _unread(project, files, report)
         do = READ if unread else RECORD
         before = int(report.get("runs") or 1) if _reads(report) else None
@@ -342,7 +389,8 @@ def offer(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
             "text": f"{_measures(cfg)} {_stands(unread, report)}",
             "hints": hints,
             "hint": hints.get(str(n)) or hint(do, mode, None, section, unread=unread, before=before,
-                                                     each_s=each_s),
+                                                     each_s=each_s, package=package,
+                                                     installed=asked.get(package or "")),
             # What keeps this choice from being pressed, and what keeps it
             # from being recorded anew where a press reads.
             "why": no_phone if do == RECORD else None, "no_record": no_phone,

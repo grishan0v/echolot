@@ -870,10 +870,12 @@ def _gradle_look(phone: str | None, package: str):
 
 
 def _uninstalled(phone: str | None, package: str, had: bool | None,
-                 log: Callable[[str], None]) -> None:
+                 log: Callable[[str], None], keeps: bool = False) -> None:
     """After a gradle round: an app that was on the phone before it and is
     not now, said (#524). Nothing is said when it was not there before: the
-    round left the phone as it found it."""
+    round left the phone as it found it. `keeps` is a round whose
+    gradle_args ask to keep its build installed (`keeps_installed`): the
+    switch did not keep it, and that is said in place of adding it."""
     if not phone or not had:
         return
     try:
@@ -881,19 +883,30 @@ def _uninstalled(phone: str | None, package: str, had: bool | None,
             return
     except RunnerError:
         return
+    advice = (f"-P{KEEP_INSTALLED}=true in runner.gradle_args did not keep it: the plugin keeps "
+              f"a build that installed, from Android Gradle plugin 8.2 on." if keeps else
+              f"-P{KEEP_INSTALLED}=true in runner.gradle_args keeps it installed "
+              f"(Android Gradle plugin 8.2 and later).")
     log(f"  [!] {package} is no longer installed on {phone}: the connected test "
         f"task uninstalls the app it tested when it ends, passed or failed, and "
         f"the install that was there went with it, its data too. Install the app "
-        f"again before a launch or command round; "
-        f"-P{KEEP_INSTALLED}=true in runner.gradle_args keeps it installed "
-        f"(Android Gradle plugin 8.2 and later).")
+        f"again before a launch or command round; {advice}")
 
 
 # The Android Gradle plugin's switch, from 8.2, for leaving the app and its
-# test APK on the device after a connected test task. Not passed by default:
-# what is on the phone after a round stays what the plugin documents, and the
-# line above says what it did.
+# test APK on the device after a connected test task. `collect` does not pass
+# it: what is on the phone after a round is what the config's gradle_args
+# say. `echolot scan` writes it into every list of gradle_args it drafts, in
+# sight and taken out by deleting the line (#1170): a round that took the
+# app away left the next launch, the agent and a look by hand nothing to open.
 KEEP_INSTALLED = "android.injected.androidTest.leaveApksInstalledAfterRun"
+
+
+def keeps_installed(section: dict) -> bool:
+    """Whether a runner section's gradle_args keep the measured build on the
+    phone after the round."""
+    return any(arg.strip().lower() == f"-p{KEEP_INSTALLED}=true".lower()
+               for arg in _listed(section, GRADLE_ARGS))
 
 
 # --- the build on the phone against the markers in the code (#393) -------------
@@ -2170,7 +2183,7 @@ def _gradle_round(package: str, out_dir: Path, section: dict, device: str | None
         if not results:
             raise _with_log(nothing_written(root, ran), gradle_log, since)
     except RunnerError:
-        _uninstalled(phone, package, had, log)
+        _uninstalled(phone, package, had, log, keeps_installed(section))
         raise
     for r in results:
         # The macrobenchmark drove these, and how it reset the app
@@ -2182,7 +2195,7 @@ def _gradle_round(package: str, out_dir: Path, section: dict, device: str | None
     log(f"  traces collected: {len(results)} in {spent:.0f}s")
     for r in results:
         log(f"    {r['path'].name}  {r['size'] / 1e6:.1f} MB")
-    _uninstalled(phone, package, had, log)
+    _uninstalled(phone, package, had, log, keeps_installed(section))
     return results
 
 

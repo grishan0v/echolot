@@ -642,6 +642,17 @@ def test_reading_the_recordings_and_comparing(project):
         ("done", "Reading the recordings", "done"), ("now", "Comparing with the report before it", "comparing…")])
 
 
+def test_a_macrobenchmark_under_way_is_never_asked_into(project, adb):
+    """Whether the app is on the phone is asked for the line beside the
+    button, which is not drawn while a round runs: a `pm path` on the phone
+    then would run beside the launches it measures."""
+    a_run(project.app().config(BENCHMARK).agents().doctor(), "collect", mode="gradle", launches=None, scenario="startup")
+    adb.apps.add(APP)
+    page_of(site_of(project))
+    check("the phone is asked for its list alone", adb.asked and all(args[:2] == ["adb", "devices"] for args in adb.asked),
+          adb.asked)
+
+
 def test_a_macrobenchmark_is_one_row(project):
     a_run(project.app().config(BENCHMARK).agents().doctor(), "collect", mode="gradle", launches=None, scenario="startup")
     page = page_of(site_of(project))

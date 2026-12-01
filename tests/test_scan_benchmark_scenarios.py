@@ -40,7 +40,7 @@ from tests.test_scan_benchmark_kinds import (  # noqa: E402
     SCROLL,
     project,
 )
-from tests.test_scan_startup_benchmark import HEAD, LAUNCH_WINDOW, PLAIN_APP, TAIL  # noqa: E402
+from tests.test_scan_startup_benchmark import HEAD, KEEP, KEPT, LAUNCH_WINDOW, PLAIN_APP, TAIL  # noqa: E402
 
 
 def draft(root: Path, **classes: str) -> str:
@@ -62,15 +62,17 @@ TWO = (HEAD.replace("scenario:\n", "scenarios:\n")
        + LAUNCH_WINDOW.replace("  window:", "    window:")
        + "    runner:\n      gradle_args:\n"
        + f'        - "{ARG}StartupBenchmark"\n'
+       + f'        - "{KEEP}"\n'
        + "  ListScrollBenchmark:\n"
        + SCROLL_WINDOW
        + "    runner:\n      gradle_args:\n"
        + f'        - "{ARG}ListScrollBenchmark"\n'
+       + f'        - "{KEEP}"\n'
        + "\nrunner:\n"
        + "  mode: gradle\n"
        + '  gradle_task: ":benchmark:connectedBetaBenchmarkAndroidTest"\n'
        + '  _evidence: "MacrobenchmarkRule in 2 classes of :benchmark: each scenario above '
-         'runs its own; the module declares its own variants"\n'
+         f'runs its own; the module declares its own variants{KEPT}"\n'
        + TAIL)
 
 
@@ -100,7 +102,7 @@ def test_the_drafted_scenarios_load_and_each_runs_its_own_class(tmp_path: Path) 
               (one.scenario_window, one.runner["mode"], one.runner["gradle_task"],
                one.runner["gradle_args"])
               == (window, "gradle", ":benchmark:connectedBetaBenchmarkAndroidTest",
-                  [ARG + name]), one.runner)
+                  [ARG + name, KEEP]), one.runner)
 
 
 def test_one_scroll_class_is_one_scenario_with_the_whole_trace(tmp_path: Path) -> None:

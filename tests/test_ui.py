@@ -138,20 +138,26 @@ def quiet(monkeypatch):
 
 
 class Adb:
-    """adb, at the one place echolot runs it. It answers `adb devices` and
-    nothing else: a page that asked the phone for more fails its test."""
+    """adb, at the one place echolot runs it. It answers `adb devices`, and
+    `pm path` of a package, which the line beside a macrobenchmark's button
+    asks, from `apps`; nothing else: a page that asked the phone for more
+    fails its test."""
 
     def __init__(self, monkeypatch):
         self.listing: str | None = ONE
+        self.apps: set[str] = set()
         self.asked: list[list[str]] = []
         monkeypatch.setattr(runner, "_run", self.run)
 
     def run(self, args, stdin=None, timeout=120):
         self.asked.append(list(args))
-        assert args[:2] == ["adb", "devices"], f"the page asked adb for {args}"
         if self.listing is None:
             raise runner.AdbNotFound("adb not found. It ships in the Android SDK platform-tools; "
                                      "make sure that directory is on PATH.")
+        if args[:2] == ["adb", "-s"] and args[3:4] == ["shell"] and args[4].startswith("pm path "):
+            package = args[4].split()[2]
+            return f"package:/data/app/~~x==/{package}-y==/base.apk\n" if package in self.apps else ""
+        assert args[:2] == ["adb", "devices"], f"the page asked adb for {args}"
         return "List of devices attached\n" + self.listing
 
 
@@ -1104,7 +1110,7 @@ def test_all_settings_of_anchors_a_command_and_tuned_thresholds(project):
     check("status's line is behind it", "thresholds from the config" in thresholds.text)
 
 
-def test_a_project_that_runs_a_macrobenchmark(project):
+def test_a_project_that_runs_a_macrobenchmark(project, adb):
     bench = project.root / "benchmark" / "src" / "main" / "java" / "com" / "example" / "benchmark"
     bench.mkdir(parents=True)
     (bench / "StartupBenchmark.kt").write_text(
@@ -1112,10 +1118,29 @@ def test_a_project_that_runs_a_macrobenchmark(project):
         "class StartupBenchmark {\n    @get:Rule val rule = MacrobenchmarkRule()\n    @Test\n    fun startup() = Unit\n}\n",
         encoding="utf-8")
     page = start(project.app().config(BENCHMARK).agents().doctor())
-    check("the button runs the benchmark, and says who decides how long", page.one("button", id="check-go").text == "Check the app"
-          and page.one("p", id="check-hint").text == (
+    check("the button runs the benchmark, says who decides how long and what it does to the app on the phone",
+          page.one("button", id="check-go").text == "Check the app" and page.one("p", id="check-hint").text == (
               "This runs the project's macrobenchmark, which decides how many launches it takes: often a few minutes. "
+              f"It puts its own build of {APP} on the phone and removes it when it ends. "
               "Nothing in your code changes."), page.one("p", id="check-hint").text)
+    check("the phone was asked whether the app is on it, by pm path and nothing more",
+          ["adb", "-s", "EXAMPLE0001", "shell", f"pm path {APP} || true"] in adb.asked, adb.asked)
+    adb.apps.add(APP)
+    check("an app that is on the phone is said to go, with its data", start(project).one("p", id="check-hint").text == (
+        "This runs the project's macrobenchmark, which decides how many launches it takes: often a few minutes. "
+        f"It takes {APP} off this phone, and the app's data with it, to put its own build there, and removes that "
+        "build too when it ends. Nothing in your code changes."), start(project).one("p", id="check-hint").text)
+    project.config(BENCHMARK + '  gradle_args:\n    - "-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true"\n')
+    check("a config that keeps the measured build says so", start(project).one("p", id="check-hint").text.endswith(
+        f"It takes {APP} off this phone, and the app's data with it, to put its own build there, which stays "
+        "installed after it. Nothing in your code changes."), start(project).one("p", id="check-hint").text)
+    adb.listing, adb.asked = "", []
+    page = start(project)
+    check("with no phone the button waits for one, and the phone is asked for its list alone",
+          "disabled" in page.one("button", id="check-go").attrs
+          and all(args[:2] == ["adb", "devices"] for args in adb.asked), adb.asked)
+    adb.listing = ONE
+    project.config(BENCHMARK)
     check("with no number of launches to set, and none sent", not page.all("input", name="launches")
           and "echolot collect -c echolot.yml" in [pre.text for pre in setting(page, "What a press runs").all("pre")])
     check("how it runs is the gradle task", "./gradlew :benchmark:connectedBenchmarkAndroidTest"

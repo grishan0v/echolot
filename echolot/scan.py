@@ -25,6 +25,7 @@ from typing import Any, Callable
 
 from . import mark
 from .config import DEFAULT_PREFIX
+from .runner import KEEP_INSTALLED
 from .sets import CLASS_ARG
 from .domains import SKIP_DIRS, constants, gradle_module, source_files, submodules
 
@@ -4121,6 +4122,12 @@ def _window(pick: dict | None, bench: dict | None, facts: Facts, pad: str) -> li
 
 
 _CLASS_ARG = CLASS_ARG
+# The connected test task removes the app it tested when it ends, passed or
+# failed, its data with it, and the next launch, the agent and a look by hand
+# found nothing to open (#524). Every list of gradle_args the draft writes
+# keeps the build the round measured on the phone instead (#1170); deleting
+# the line gives the plugin's default back.
+_KEEP = f'"-P{KEEP_INSTALLED}=true"'
 
 
 def skeleton(facts: Facts) -> list[str]:
@@ -4207,7 +4214,7 @@ def skeleton(facts: Facts) -> list[str]:
             out.append(f"  {name}:")
             out += _window(cls, bench, facts, "    ")
             out += ["    runner:", "      gradle_args:", *(f"        - {f}" for f in flag),
-                    f'        - "{_CLASS_ARG}{_unit_filter(cls)}"']
+                    f'        - "{_CLASS_ARG}{_unit_filter(cls)}"', f"        - {_KEEP}"]
     else:
         # The name says what the filter below runs: its one test, else the
         # class, whose tests all run.
@@ -4233,6 +4240,7 @@ def skeleton(facts: Facts) -> list[str]:
             out.append("  gradle_args:")
             out += [f"    - {f}" for f in flag]
             out.append(f'    - "{_CLASS_ARG}{_unit_filter(pick)}"')
+            out.append(f"    - {_KEEP}")
         # No `iterations`: the benchmark's measureRepeated sets the count, and
         # collect warns that the key does not reach it.
         if bench.get("baseline_profile"):
@@ -4258,6 +4266,9 @@ def skeleton(facts: Facts) -> list[str]:
                       f"the module's variants off ({needs['if']})").replace('"', "'")
         if app.get("gradle_root"):
             whose += f"; the Gradle build is in {app['gradle_root']}/, where gradle mode runs"
+        whose += (f"; -P{KEEP_INSTALLED}=true in gradle_args keeps the build the round measured on the phone "
+                  "after it (Android Gradle plugin 8.2 and later): without it the connected test task removes "
+                  "the app it tested when it ends, and the app's data with it")
         files = list(dict.fromkeys(c["file"] for c in classes))
         if len(classes) > 1 and len(files) == 1:
             rule = (f"MacrobenchmarkRule in {_rule_in(classes[0])}: its tests start the app in different ways, and "

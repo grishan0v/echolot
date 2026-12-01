@@ -7768,7 +7768,7 @@ def _(report):
     assert scroll.scenario_window == "whole" and scroll.scenario_end == NO_ANCHOR, text
     assert scroll.runner["gradle_args"] == [
         "-Pandroid.testInstrumentationRunnerArguments.class=com.example.benchmark."
-        "ListScrollBenchmark"], scroll.runner
+        "ListScrollBenchmark", "-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true"], scroll.runner
     assert "`PHASE_FLING`, which the test writes itself, is a slice of the benchmark's own " \
            "process" in text, text
     assert "drives `com.example.app.beta`, a cold start and frame timing" in described, described
@@ -8352,7 +8352,8 @@ def _(report):
     assert modes == {"hot": ("HOT", None), "coldNone": ("COLD", "None()"), "cold": ("COLD", "Partial()")}, modes
     assert cfg.scenarios == ["cold", "coldNone", "hot"] and cfg.scenario_window == "launch", cfg.raw
     assert cfg.runner["gradle_args"] == [
-        "-Pandroid.testInstrumentationRunnerArguments.class=com.example.benchmark.StartupBenchmark#cold"], cfg.runner
+        "-Pandroid.testInstrumentationRunnerArguments.class=com.example.benchmark.StartupBenchmark#cold",
+        "-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true"], cfg.runner
     assert hot.runner["gradle_args"][0].endswith("StartupBenchmark#hot"), hot.runner
     assert "the platform may record no launch for it" in draft, draft
     assert "drives `com.example.app.beta`, cold and hot starts" in text, text

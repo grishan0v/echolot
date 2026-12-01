@@ -119,7 +119,13 @@ it came from:
   benchmark's own process, which no window is read from. A module with
   several classes is a scenario for each under `scenarios:`, named after
   the class, its class filter in its own `runner.gradle_args`; the cold
-  start is first, the one taken without `--scenario`. A class whose tests
+  start is first, the one taken without `--scenario`. Every list of
+  `gradle_args` the draft writes ends with
+  `-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true`, which
+  keeps the build the round measured on the phone: the connected test task
+  takes the app that was there off the phone, its data too, and without it
+  removes its own build as well when it ends. A list you write yourself for a
+  scenario replaces the shared one, so keep that line in it. A class whose tests
   start the app in different ways (`StartupMode.COLD` beside `WARM` or
   `HOT`, or two `CompilationMode`s) is a scenario for each test, named
   after it, its filter `<Class>#<test>`: a filter by the class runs them

@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from echolot import project_setup, scan, scan_cache, selftest  # noqa: E402
 from echolot.config import Config  # noqa: E402
 from tests.support import check  # noqa: E402
+from tests.test_scan_startup_benchmark import KEEP  # noqa: E402
 
 BASE = "benchmarks/src/main/kotlin/com/example/benchmarks/BaseStartupBenchmarks.kt"
 ONE = "app-one/benchmarks/src/main/kotlin/com/example/one/benchmarks/StartupBenchmarks.kt"
@@ -79,7 +80,7 @@ def test_the_draft_filters_on_the_class_that_runs_with_its_module_s_task(tmp_pat
           cfg.runner["gradle_task"] == ":app-one:benchmarks:connectedReleaseAndroidTest", cfg.runner)
     check("its filter names the class that runs, and the property its variants need goes first",
           cfg.runner["gradle_args"] == ["-Pbenchmark=true",
-                                        CLASS_ARG + "com.example.one.benchmarks.StartupBenchmarks"], cfg.runner)
+                                        CLASS_ARG + "com.example.one.benchmarks.StartupBenchmarks", KEEP], cfg.runner)
     check("the window is the launch", cfg.scenario_window == "launch", cfg.raw)
     check("the window's evidence names the class that measures and the one that extends it",
           f"StartupTimingMetric in {BASE} (BaseStartupBenchmarks, which StartupBenchmarks extends): " in draft,
@@ -315,8 +316,11 @@ runner:
   gradle_task: ":benchmark:connectedBenchmarkAndroidTest"
   gradle_args:
     - "-Pandroid.testInstrumentationRunnerArguments.class=com.example.benchmark.StartupBenchmark"
+    - "-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true"
   _evidence: "MacrobenchmarkRule in benchmark/src/main/java/com/example/benchmark/StartupBenchmark.kt; the module \
-declares its own variants"
+declares its own variants; -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true in gradle_args keeps the \
+build the round measured on the phone after it (Android Gradle plugin 8.2 and later): without it the connected test \
+task removes the app it tested when it ends, and the app's data with it"
 
 instrumentation:
   allowed:

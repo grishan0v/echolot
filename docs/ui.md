@@ -204,7 +204,15 @@ many launches, about how long, and that nothing in your code changes. The
 length comes from the config: the launches times `runner.duration_ms`, a few
 seconds around each launch, and the reading. With a macrobenchmark
 (`runner.mode: gradle`) the benchmark decides how many launches it takes, and
-the line says so.
+the line says so. It also says what the round does to the app on the phone:
+the benchmark's task takes the app off it, the app's data with it, to install
+its own build, and removes that build when it ends unless `runner.gradle_args`
+keep it, as `scan`'s draft does
+([`gradle` mode](collecting.md#gradle--the-macrobenchmark-writes-its-own)).
+Where the phone has the app now, the line names it: "It takes
+`com.example.app` off this phone, and the app's data with it, to put its own
+build there, which stays installed after it." For that line the page asks the
+phone whether the app is there (`pm path`), and only while nothing runs.
 
 **When it cannot run** the button is disabled and the line says why:
 
@@ -388,7 +396,9 @@ says follows from it. The stamp is one walk of the tree with a `stat` of the
 files that count; a constant a benchmark names from another module's file is
 not in it, and **Refresh** reads the repository anew as well. Under **All
 settings** the page says when it was last read. The phone is asked at every
-page, as before: it comes and goes without a file changing.
+page, as before: it comes and goes without a file changing. For a
+macrobenchmark's config it is also asked whether the app is installed, for the
+line beside the button, unless something is running.
 
 **What to do next** is there when the next step is neither the button's nor
 [a setup the page does itself](#setting-a-project-up): `echolot doctor` after

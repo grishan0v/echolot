@@ -593,6 +593,10 @@ def test_a_startup_macrobenchmark_is_set_up_as_the_launch_it_measures(project):
     cfg = Config.load(project.root / "echolot.yml")
     check("the launch window, run by the macrobenchmark", cfg.scenario_window == LAUNCH_WINDOW
           and cfg.runner.get("mode") == "gradle" and cfg.scenario_budget_ms == 1500, cfg.runner)
+    check("which keeps the build it measured on the phone", runner.keeps_installed(cfg.runner)
+          and cfg.runner["gradle_args"][-1] == f"-P{runner.KEEP_INSTALLED}=true", cfg.runner)
+    check("and the evidence says why", "without it the connected test task removes the app it tested when it ends, "
+          "and the app's data with it" in str(cfg.get("runner._evidence")), cfg.get("runner._evidence"))
     check("one file and no init", changed(before, project.root) == {"echolot.yml"} and not init.ran)
 
 

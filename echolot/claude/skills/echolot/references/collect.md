@@ -251,9 +251,12 @@ with the line. Neither used to: `am start` exits 0 either way, and the traces
 held the device and no app. A gradle-mode round is the usual way an app goes
 missing: the connected test task uninstalls the app it tested when it ends,
 and the round says so, `[!] <package> is no longer installed on <serial>`.
-Install the build again before a launch or command round, or keep it with
-`-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true` in
-`runner.gradle_args` (AGP 8.2 and later).
+Install the build again before a launch or command round. `echolot scan`'s
+draft keeps the measured build installed with
+`-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true` in every list
+of `runner.gradle_args` (AGP 8.2 and later); add it to a config that lacks it.
+The task still takes the app that was there off the phone first, its data with
+it: on a person's own phone, say so before a gradle round.
 
 **A phone that is not charging is said, and stopped under the floor.** Before
 the set `collect` reads the phone's power with its screen. Not charging and

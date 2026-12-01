@@ -76,6 +76,14 @@ QUESTION = """\
 """
 
 
+# The last of every list of gradle_args a draft writes, and why, at the end of
+# the runner's evidence (#1170).
+KEEP = "-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true"
+KEPT = (f"; {KEEP} in gradle_args keeps the build the round measured on the phone after it (Android Gradle "
+        "plugin 8.2 and later): without it the connected test task removes the app it tested when it ends, "
+        "and the app's data with it")
+
+
 def _gradle(cls: str) -> str:
     """The runner block of a benchmark's draft, the same for every kind."""
     return ("\nrunner:\n"
@@ -83,8 +91,9 @@ def _gradle(cls: str) -> str:
             '  gradle_task: ":benchmark:connectedBetaBenchmarkAndroidTest"\n'
             "  gradle_args:\n"
             f'    - "-Pandroid.testInstrumentationRunnerArguments.class=com.example.benchmark.{cls}"\n'
+            f'    - "{KEEP}"\n'
             f'  _evidence: "MacrobenchmarkRule in {BENCH_DIR}/{cls}.kt; '
-            'the module declares its own variants"\n')
+            f'the module declares its own variants{KEPT}"\n')
 
 
 LAUNCH_WINDOW = (
@@ -119,10 +128,10 @@ def test_the_drafted_config_loads(tmp_path: Path) -> None:
           (cfg.scenario_name, cfg.scenario_window, cfg.runner["mode"], cfg.runner["gradle_task"])
           == ("startup", "launch", "gradle", ":benchmark:connectedBetaBenchmarkAndroidTest"),
           cfg.raw)
-    check("with the class the window was read from as the filter",
+    check("with the class the window was read from as the filter, and the build kept on the phone",
           cfg.runner["gradle_args"]
           == ["-Pandroid.testInstrumentationRunnerArguments.class="
-              "com.example.benchmark.StartupBenchmark"], cfg.runner)
+              "com.example.benchmark.StartupBenchmark", KEEP], cfg.runner)
 
 
 # What each of these was before #458, byte for byte: the scenario and runner

@@ -443,14 +443,19 @@ says when the round took it away:
 ```
 
 Install the app again before a `launch` or `command` round. To have the
-round leave it installed, add
-`-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true` to
-`runner.gradle_args` (Android Gradle plugin 8.2 and later). `collect` does
-not pass it on its own: what is on the phone after a round stays what the
-plugin documents. An app that was not there before the round gets no line,
-and neither does a round whose phone `collect` cannot tell: several
-attached and none named, or no adb on `PATH`, which gradle mode does not
-need.
+round leave the build it measured installed, a list of `runner.gradle_args`
+holds `-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true`
+(Android Gradle plugin 8.2 and later). `echolot scan` writes it into every
+list of `gradle_args` it drafts, and the runner's `_evidence` says why; take
+the line out for the plugin's own default. `collect` does not pass it on its
+own: what is on the phone after a round is what the config's `gradle_args`
+say. The task still takes the app that was there off the phone before it
+installs its own build, its data with it. Where the switch is in the list and
+the app is gone after the round all the same (its build did not install, or
+the plugin is older than 8.2), the line says the switch did not keep it. An
+app that was not there before the round gets no line, and neither does a
+round whose phone `collect` cannot tell: several attached and none named, or
+no adb on `PATH`, which gradle mode does not need.
 
 A startup macrobenchmark needs no end anchor. Every trace it writes holds
 the launch it drove, so its scenario can be `scenario.window: launch`, as in
@@ -485,11 +490,13 @@ scenarios:
     runner:
       gradle_args:
         - "-Pandroid.testInstrumentationRunnerArguments.class=com.example.benchmark.StartupBenchmark"
+        - "-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true"
   ListScrollBenchmark:
     window: {name: whole, _source: derived, _evidence: "FrameTimingMetric in …"}
     runner:
       gradle_args:
         - "-Pandroid.testInstrumentationRunnerArguments.class=com.example.benchmark.ListScrollBenchmark"
+        - "-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true"
 
 runner:
   mode: gradle
