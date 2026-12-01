@@ -43,6 +43,10 @@ are read in about nine seconds.
 pipx install echolot
 ```
 
+New to performance work? Run `echolot ui` in your project: [a page in the
+browser](https://grishan0v.github.io/echolot/ui/) sets it up, checks the app
+on your phone and says in plain words what is slow.
+
 Then the plugin, for the agent you use:
 
 ```bash

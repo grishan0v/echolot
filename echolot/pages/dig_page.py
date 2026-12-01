@@ -121,6 +121,25 @@ def _code_list(items: Sequence[str]) -> str:
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
+# The folders it may edit, named in its sentences where they are a few. More
+# are a count there, and the list is said once, in a fold under what it may
+# do: a project of eighty-five modules spelt every one of them out twice.
+FOLDERS_NAMED = 3
+
+
+def _where(paths: Sequence[str] | None) -> tuple[str, str]:
+    """The folders it may edit as its sentences name them, and the fold that
+    lists them where they are too many to name there (`FOLDERS_NAMED`)."""
+    if paths == [""]:
+        return "any file of the project", ""
+    listed = [p or "." for p in paths or []]
+    if len(listed) > FOLDERS_NAMED:
+        items = "".join(f"<li><code>{e(p)}</code></li>" for p in listed)
+        return (f"files under the app's {len(listed)} source folders",
+                kit.fold(f"The {len(listed)} folders", f'<ul class="dig-folders">{items}</ul>'))
+    return ("files under " + _code_list(listed), "") if listed else ("", "")
+
+
 def consent(c: dict[str, Any], link: Link, steps: Sequence[tuple[str, str | None, bool]] = ()) -> str:
     """The screen between a press of Dig deeper and the agent: everything a
     person agrees to by pressing Start, in plain words, and the way out.
@@ -166,12 +185,10 @@ def consent(c: dict[str, Any], link: Link, steps: Sequence[tuple[str, str | None
         # Another client is on this computer and cannot do it: what it lacks,
         # with no button that leads to a screen that would refuse it (#819).
         parts.append(f'<div class="stack gap-2">{_aside(c["aside"])}</div>')
-    paths = c.get("paths")
-    where = ("any file of the project" if paths == [""] else
-             "files under " + _code_list([p or "." for p in paths]) if paths else "")
+    where, folders = _where(c.get("paths"))
     if client.program and not c["why"]:
         terms = _codex_terms if client.key == "codex" else _claude_terms
-        parts.append('<div class="stack gap-5 dig-terms">' + "".join(terms(c, where)) + "</div>")
+        parts.append('<div class="stack gap-5 dig-terms">' + "".join(terms(c, where, folders)) + "</div>")
     buttons = []
     if starts:
         buttons.append(f'<form method="post" action="{e(c["action"])}" id="dig-start-form">{hidden(c["keys"], c.get("about"))}'
@@ -220,8 +237,10 @@ _STAY = ("Keep <code>echolot ui</code> running, and the phone connected and unlo
          "<code>echolot ui</code> stops the agent too.")
 
 
-def _claude_terms(c: dict[str, Any], where: str) -> list[str]:
-    """What Claude Code does, may do and changes, block by block."""
+def _claude_terms(c: dict[str, Any], where: str, folders: str = "") -> list[str]:
+    """What Claude Code does, may do and changes, block by block. `folders`
+    is the fold that lists the folders it may edit, where `where` counts
+    them."""
     client = c["client"]
     who = "Claude Code" + (f" {e(client.version)}" if client.version else "")
     account = f", signed in as <b>{e(client.account)}</b>" if client.account else ""
@@ -244,6 +263,7 @@ def _claude_terms(c: dict[str, Any], where: str) -> list[str]:
                + f"<li>edit {where}, and write <code>{e(c['verdict'])}</code>, its answer</li>"
                "<li>read the project's files, and run commands that only read, such as <code>ls</code> or "
                "<code>grep</code></li></ul>",
+               folders,
                "Everything else is refused without asking anyone: git, downloads, any other program, any other "
                "file. A question it wants to ask you is refused the same way, and it goes on with what it has.",
                allow_more),
@@ -257,10 +277,11 @@ def _claude_terms(c: dict[str, Any], where: str) -> list[str]:
     ]
 
 
-def _codex_terms(c: dict[str, Any], where: str) -> list[str]:
+def _codex_terms(c: dict[str, Any], where: str, folders: str = "") -> list[str]:
     """What Codex does, may do and changes, block by block, where it differs
     from Claude Code: the trust it writes into the person's own settings,
-    edits it cannot be kept from, no spending cap, and the watchdog."""
+    edits it cannot be kept from, no spending cap, and the watchdog.
+    `folders` as for Claude Code."""
     client = c["client"]
     who = "Codex" + (f" {e(client.version)}" if client.version else "")
     how = f", signed in <b>{e(client.how)}</b>" if client.how else ""
@@ -294,6 +315,7 @@ def _codex_terms(c: dict[str, Any], where: str) -> list[str]:
                "folders, so the page lists afterwards every file it changed outside them</li>"
                "<li>run other commands in Codex's sandbox, which has no network and writes nothing outside the "
                "project</li></ul>",
+               folders,
                f"The first three run outside the sandbox, by the rules in {rules}, which <code>echolot init</code> "
                "wrote: Codex runs them without asking in every session in this project. Nothing else is asked "
                "either: what the sandbox does not allow, such as a download, a write outside the project or a "

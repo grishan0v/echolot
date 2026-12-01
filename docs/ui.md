@@ -631,7 +631,9 @@ to, in plain words:
 - **What it does**: temporary markers into the folders `instrumentation.allowed`
   names, a rebuild, the app put on the phone and recorded again, for up to
   `loop.max_rounds` rounds; at the end the markers taken out and the answer
-  written down.
+  written down. Up to three folders are named in the screen's sentences; more
+  are a count there ("the app's 85 source folders"), listed once, in a fold
+  under what it may do.
 - **What it may do without asking**, exactly: `echolot` (any command),
   `./gradlew` (any task), `adb` (any command on the phone), editing files
   under the allowed folders, and writing `.echolot/verdict.json`. It reads the

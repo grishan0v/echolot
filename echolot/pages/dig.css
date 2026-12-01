@@ -26,6 +26,9 @@ a.lnk { color: var(--accent-ink); font-weight: 600; text-decoration: underline; 
 .dig-block p, .dig-block li { overflow-wrap: anywhere; }
 .dig-may { display: grid; gap: 4px; padding-left: 18px; list-style: disc; }
 .dig-may li::marker { color: var(--ink-3); }
+/* the folders it may edit, where they are too many to name in a sentence: one list, in a fold */
+.dig-folders { display: grid; gap: 2px; padding-left: 18px; list-style: disc; font-size: var(--t-sm); }
+.dig-folders li::marker { color: var(--ink-3); }
 .dig-go { gap: var(--s3); }
 .dig-go .btn.primary { min-height: 52px; padding: 14px 28px; font-size: var(--t-md); }
 .dig-cmd { margin: 0; padding: 10px 14px; border-radius: 14px; background: var(--well); font: 400 var(--t-xs)/1.6 var(--mono);

@@ -207,6 +207,42 @@ def test_the_report_s_form_where_script_is_off(project):
 
 # --- the screen before it starts ---------------------------------------------------------------------
 
+# A project of many modules: `scan` names each one's source folder in `instrumentation.allowed`.
+MODULES = ["app/src/main", "feature/feed/src/main", "feature/search/src/main", "core/data/src/main",
+           "core/ui/src/main"]
+
+
+def many_modules(project: Project) -> Project:
+    return project.config(CONFIG.replace('allowed: ["app/src/main"]',
+                                         "allowed: [" + ", ".join(f'"{m}"' for m in MODULES) + "]"))
+
+
+def test_many_folders_it_may_edit_are_a_count_in_its_sentences_and_a_list_once(project):
+    """A project of eighty-five modules spelt every folder out in "What it
+    does" and again in "What it may do without asking", two walls of text
+    before Start. Past three, the sentences count them and one fold lists
+    them; three or fewer are named where they are."""
+    site, _, _ = serving(many_modules(project))
+    consent = page(press(site, "dig/ask", ticked("main_thread_waits")))
+    blocks = {b.one("h2").text: b for b in consent.all("section", "dig-block")}
+    check("what it does counts them", "temporary markers into files under the app's 5 source folders, rebuilds the "
+          "app" in blocks["What it does"].text, blocks["What it does"].text)
+    may = [li.text for li in consent.one("ul", "dig-may").all("li")]
+    check("and so does what it may edit", "edit files under the app's 5 source folders, and write "
+          ".echolot/verdict.json, its answer" in may, may)
+    fold = blocks["What it may do without asking"].one("details")
+    check("one fold lists them, closed, under what it may do", fold.one("summary").text == "The 5 folders"
+          and "open" not in fold.attrs and [li.text for li in fold.all("li")] == MODULES,
+          [li.text for li in fold.all("li")])
+    terms = consent.one("div", "dig-terms").text
+    check("each folder is in what it agrees to once (the exact command, in its own fold, names them as it runs)",
+          all(terms.count(m) == 1 for m in MODULES), {m: terms.count(m) for m in MODULES})
+    project.config(CONFIG.replace('allowed: ["app/src/main"]', 'allowed: ["app/src/main", "core/src/main", "ui/src/main"]'))
+    consent = page(press(site, "dig/ask", ticked("main_thread_waits")))
+    check("three are named in the sentences, with no fold", "temporary markers into files under app/src/main, "
+          "core/src/main and ui/src/main" in consent.text and not consent.one("div", "dig-terms").all("details"),
+          consent.one("div", "dig-terms").text[:300])
+
 def test_the_screen_before_it_starts_says_what_a_person_agrees_to(project, monkeypatch):
     monkeypatch.setattr(dig, "changed_files", lambda root: 2)
     site, _, _ = serving(project)

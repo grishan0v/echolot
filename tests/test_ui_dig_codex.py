@@ -141,6 +141,21 @@ def test_a_report_leads_to_codex_where_it_alone_can_start(project):
           "says what it will do, and nothing starts before you press Start there." in report.one("dialog", "ask").text)
 
 
+def test_many_folders_are_a_count_and_a_list_once_for_codex_too(project):
+    from tests.test_ui_dig import MODULES, many_modules
+    site, _, _ = serving(many_modules(project))
+    consent = page(press(site, "dig/ask", ticked("main_thread_waits")))
+    said = blocks(consent)
+    may = [li.text for li in consent.one("ul", "dig-may").all("li")]
+    check("what it may change counts them", "change any file of the project, not only the app's 5 source folders: "
+          "Codex's edits cannot be kept to those folders, so the page lists afterwards every file it changed outside "
+          "them" in may, may)
+    check("and what changes", "afterwards lists the ones changed outside the app's 5 source folders"
+          in said["What changes"], said["What changes"])
+    check("the list once, in a fold", [li.text for li in consent.one("ul", "dig-folders").all("li")] == MODULES
+          and all(consent.text.count(m) == 1 for m in MODULES))
+
+
 def test_the_screen_before_codex_starts_says_what_differs(project, monkeypatch):
     monkeypatch.setattr(dig, "changed_files", lambda root: 2)
     site, _, _ = serving(project)
