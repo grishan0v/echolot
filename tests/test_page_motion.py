@@ -320,3 +320,40 @@ def test_the_scripts_parse_where_node_is_here():
         done = subprocess.run(["node", "--check", str(PAGES / name)], capture_output=True, text=True)
         check(f"{name} is JavaScript", done.returncode == 0, done.stderr)
     check("and the head script too", json.dumps(kit.HEAD_SCRIPT) and "<script>" in kit.HEAD_SCRIPT)
+
+
+# What the head script touches, with the transition a page comes in under given up: its `ready` rejected
+# the way Chrome rejects it when the page was not drawn in time. Node ends a run on a rejection nothing holds.
+_GIVEN_UP = r"""
+const heard = {};
+const givenUp = () => ({ updateCallbackDone: Promise.resolve(), finished: Promise.resolve(),
+  ready: Promise.reject(new Error('Transition was aborted because of invalid state. Page already revealed')) });
+globalThis.window = globalThis;
+globalThis.addEventListener = (type, fn) => { heard[type] = fn; };
+globalThis.sessionStorage = { getItem: () => null };
+globalThis.document = { documentElement: { className: 'no-js', dataset: {}, classList: { add() {} } },
+                        activeViewTransition: givenUp(), visibilityState: 'visible' };
+eval(SCRIPT);
+const reveal = heard.pagereveal || (() => {});
+reveal({ viewTransition: givenUp() });
+reveal({ viewTransition: null });
+setTimeout(() => console.log(Object.keys(heard).join(' ') + ' held: ' + document.documentElement.className), 20);
+"""
+
+
+def test_a_page_that_came_in_under_a_transition_given_up_says_nothing_in_the_console():
+    """A link or a form's answer brings the next page in under the View Transition `base.css` asks for
+    (`@view-transition`). In a window that draws nothing, Chrome gives it up and rejects its `ready`,
+    which logged "Uncaught (in promise) InvalidStateError" after every press. The head script holds it:
+    the one the page is under while its head is read, and the one `pagereveal` hands over."""
+    import shutil
+    import subprocess
+    if shutil.which("node") is None:
+        pytest.skip("node is not here to run the head script")
+    check("the pages ask for the transition", "@view-transition { navigation: auto; }" in kit.asset("base.css"))
+    script = kit.HEAD_SCRIPT.removeprefix("<script>").strip().removesuffix("</script>")
+    done = subprocess.run(["node", "-e", f"const SCRIPT = {json.dumps(script)};\n{_GIVEN_UP}"],
+                          capture_output=True, text=True, timeout=60)
+    check("both given-up transitions are held, and the script goes on", done.returncode == 0
+          and done.stdout.strip() == "pagereveal held: js" and done.stderr == "",
+          (done.returncode, done.stdout, done.stderr))

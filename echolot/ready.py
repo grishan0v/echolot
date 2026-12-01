@@ -35,6 +35,7 @@ from . import analyze
 from . import hunt as hunt_mod
 from . import layer, plain, runner, state, when
 from . import main as cli
+from . import project as project_mod
 from . import scan as scan_mod
 from . import scan_cache
 from .config import LAUNCH, NO_ANCHOR, Config, ConfigError
@@ -83,10 +84,17 @@ def status_says(config: str, tp_binary: str | None = None) -> tuple[str, dict[st
     Read off the command itself and not rebuilt from the state, so the words
     are `status`'s by construction. The recap it adds after a blank line, for
     an agent to ask "carry on, or start new?", is not a line of the table.
+
+    The project is the config's folder, as `echolot` run there finds it. A
+    config that is not there yet is a project before its setup, and `echolot`
+    says so on its lines: handed over as a `-c`, it would stop on "config not
+    found", on the terminal that runs `echolot ui`, at every page.
     """
+    path = Path(config).resolve()
+    where = project_mod.Project(path.parent, path, "folder", Path.cwd().resolve())
     out = io.StringIO()
     with _PRINTING, contextlib.redirect_stdout(out):
-        cli.cmd_status(argparse.Namespace(config=config, next=False, tp_binary=tp_binary))
+        cli.cmd_status(argparse.Namespace(config=config, next=False, tp_binary=tp_binary, where=where))
     lines = out.getvalue().splitlines()
     rows: dict[str, list[str]] = {}
     for text in lines[1:]:

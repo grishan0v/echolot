@@ -1783,3 +1783,27 @@ def test_a_config_named_and_not_there_stops_as_analyze_stops(command, tmp_path, 
           code == 2 and not served and out.getvalue() == "", (code, served, out.getvalue()))
     check("the error is analyze's", err.getvalue().strip()
           == f"error: config not found: {(tmp_path / 'nope' / 'echolot.yml').resolve()}", err.getvalue())
+
+
+def test_a_first_visit_leaves_the_terminal_that_runs_the_page_quiet(project, monkeypatch, capsys):
+    """`echolot ui` hands its pages the config by its full path, there or not. Before setup there is
+    none, and every start page printed "error: config not found" on the terminal beside it, while the
+    page rightly offered Set it up. The page reads what `echolot` says of a project not set up yet."""
+    project.app()
+    pages = []
+
+    def forever(self, poll_interval=0.5):
+        pages.extend(get(self.site) for _ in range(2))
+        raise KeyboardInterrupt
+    monkeypatch.setattr(ui.Server, "serve_forever", forever)
+    with recorder.isolated():
+        code = main_mod.main(["ui", "--no-open"])
+    out, err = capsys.readouterr()
+    check("two start pages, of a project with no config", code == 0 and [p.status for p in pages] == [200, 200]
+          and not (project.root / "echolot.yml").exists(), (code, [p.status for p in pages]))
+    check("the terminal says where the page is and how to stop it, and nothing else",
+          [line for line in err.splitlines() if line.strip()]
+          == [f"echolot ui shows {project.root.resolve()}. Ctrl-C stops it.", "echolot ui stopped."], err)
+    page = read(pages[-1].body)
+    check("the page has `echolot`'s own line on the config", "config: none — no echolot.yml here" in page.text,
+          page.text[:400])

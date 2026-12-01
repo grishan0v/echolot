@@ -104,10 +104,21 @@ def fonts() -> str:
 # for two seconds (a window that draws nothing), it goes all the same, so the
 # page is never held at its first step. No clock and no chance: the same page
 # plays the same way every time.
+#
+# A page reached from another (a link, a form's answer) comes in under the
+# View Transition `@view-transition` asks for, which is the page's already
+# while its head is read. Where its first frame is not drawn in time, as in a
+# window out of sight, the browser gives the transition up and rejects its
+# `ready`, a promise nothing else holds: held here, before anything is drawn,
+# and on `pagereveal` where a browser hands it over only then, so that a press
+# leaves nothing in the console. The page comes in all the same, at once.
 HEAD_SCRIPT = """<script>
 (function (r) {
   r.className = 'js';
   try { var t = sessionStorage.getItem('echolot-theme'); if (t === 'dark' || t === 'light') r.dataset.theme = t; } catch (err) { /* no storage */ }
+  var hold = function (vt) { if (vt) [vt.updateCallbackDone, vt.ready, vt.finished].forEach(function (p) { if (p) p.then(null, function () { /* given up */ }); }); };
+  hold(document.activeViewTransition);
+  window.addEventListener('pagereveal', function (ev) { hold(ev.viewTransition); });
   if (document.fonts) { document.fonts.load('semi-expanded 600 76px "Mona Sans"', '0123456789.s'); document.fonts.load('400 16px "Mona Sans"'); }
   if (!window.matchMedia || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   r.classList.add('mo');
