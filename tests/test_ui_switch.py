@@ -318,6 +318,13 @@ def _linked(root: Path) -> None:
     (root / "echolot.yml").symlink_to(root / "real.yml")
 
 
+def _broken(root: Path) -> None:
+    """`echolot.yml` with a key no config has: it does not load."""
+    path = root / "echolot.yml"
+    path.write_text(path.read_text(encoding="utf-8").replace("runner:\n", "runner:\n  iteratons: 3\n", 1),
+                    encoding="utf-8")
+
+
 LEFT = {
     "already echolot's own launches": (lambda p: p.config(own_lines(p, None)), "already has echolot open the app"),
     "local.yml says how to measure": (lambda p: (p.root / "local.yml").write_text(
@@ -329,6 +336,7 @@ LEFT = {
         "  package: com.example.app\n", "  package: com.other.app\n")), "measures com.other.app, and none of the builds"),
     "a link": (lambda p: _linked(p.root), "is a link to another file"),
     "no config": (lambda p: (p.root / "echolot.yml").unlink(), "This project has no echolot.yml"),
+    "a config that does not load": (lambda p: _broken(p.root), "does not load, so the page changes nothing in it"),
 }
 
 
@@ -346,6 +354,79 @@ def test_where_the_page_leaves_the_file_alone(project, name):
     reply = switch(site, "0" * 64)
     check("a press that reaches the server is refused, and changes nothing", reply.status == 409
           and "Nothing was changed" in reply.body and files(project.root) == before, (reply.status, reply.body[:300]))
+
+
+def test_a_config_under_another_name_is_left_alone(project):
+    benchmark(project)
+    site = site_of(project)
+    (project.root / "other.yml").write_text((project.root / "echolot.yml").read_text(encoding="utf-8"), encoding="utf-8")
+    site.config = "other.yml"
+    box = screen(site).one("div", id="switch-cannot")
+    check("the page changes no file but echolot.yml", "This page reads other.yml, and it changes no file but "
+          "echolot.yml." in box.text, box.text)
+
+
+def test_a_repository_scan_cannot_read_is_left_alone(project):
+    from echolot import ready
+
+    def unreadable(root):
+        raise OSError("permission denied")
+    benchmark(project)
+    site = site_of(project, ready.Sources(scan=unreadable, pick_device=lambda serial: "EXAMPLE0001"))
+    box = screen(site).one("div", id="switch-cannot")
+    check("there is no draft to put in, and the page says why", "echolot could not read this folder" in box.text, box.text)
+
+
+def test_an_open_investigation_holds_the_press(project):
+    benchmark(project)
+    site = failed(project)
+    fingerprint = seen(screen(site))
+    project.hunt(1, "why is it slow", "open", current=True)
+    page = screen(site)
+    check("held, and said why", "disabled" in page.one("button", id="switch-go").attrs
+          and "an investigation is open" in page.one("form", id="switch-form").text)
+    before = files(project.root)
+    check("a press is refused and changes nothing", switch(site, fingerprint).status == 409
+          and files(project.root) == before)
+
+
+def test_a_file_that_changes_in_the_instant_of_the_press_is_left_alone(project, monkeypatch):
+    """Between the last look and the move: the file is replaced while it holds
+    what the screen showed, or not at all."""
+    benchmark(project)
+    site = failed(project)
+    fingerprint = seen(screen(site))
+    real = own_launch._write_new
+    path = project.root / "echolot.yml"
+
+    def meanwhile(target, text, mode_of=None):
+        if target == path:
+            path.write_text(path.read_text(encoding="utf-8") + "# somebody's line\n", encoding="utf-8")
+        return real(target, text, mode_of)
+    monkeypatch.setattr(own_launch, "_write_new", meanwhile)
+    reply = switch(site, fingerprint)
+    check("refused in words", reply.status == 409 and "changed in the instant of the press" in reply.body, reply.status)
+    check("the other line stands, and nothing was kept or left beside it",
+          path.read_text(encoding="utf-8").endswith("# somebody's line\n") and not (project.root / own_launch.BACKUP).exists()
+          and not list(project.root.glob(".echolot.yml.*.tmp")))
+
+
+def test_a_file_the_system_will_not_write_is_left_as_it_was(project, monkeypatch):
+    text = benchmark(project)
+    site = failed(project)
+    fingerprint = seen(screen(site))
+    real = os.replace
+
+    def denied(src, dst):
+        if Path(dst).name == "echolot.yml":
+            raise PermissionError(13, "Permission denied")
+        return real(src, dst)
+    monkeypatch.setattr(own_launch.os, "replace", denied)
+    reply = switch(site, fingerprint)
+    check("said, with the system's reason", reply.status == 500 and "echolot.yml could not be written" in reply.body
+          and "Permission denied" in reply.body, (reply.status, reply.body[:300]))
+    check("the file is as it was, and no new file is left beside it", (project.root / "echolot.yml").read_text(
+        encoding="utf-8") == text and not list(project.root.glob(".echolot.yml.*.tmp")))
 
 
 def test_sections_the_page_cannot_tell_apart_are_no_rewrite():
