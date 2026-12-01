@@ -658,6 +658,10 @@ class Collect(TypedDict, total=False):
     cooling: str
     error: str
     iterations: Any
+    # A gradle round's: its build, or its task on the phone (`runner.ON_PHONE`),
+    # and there the traces the macrobenchmark has written so far.
+    phase: str
+    written: int
 
 
 # Every echolot that writes this file, 0.8.0 on, writes these: the times from
@@ -677,8 +681,8 @@ COLLECT: Spec[Collect] = Spec(
     shape=Obj({
         "started": need(Finite()), "finished": may(Finite()),
         "pid": may(Whole(1, PID_MAX)),
-        **{k: may(Kind((int,), "a whole number")) for k in ("done", "exit", "hunt")},
-        **{k: may(TEXT) for k in ("scenario", "cooling", "error")},
+        **{k: may(Kind((int,), "a whole number")) for k in ("done", "exit", "hunt", "written")},
+        **{k: may(TEXT) for k in ("scenario", "cooling", "error", "phase")},
     }))
 
 

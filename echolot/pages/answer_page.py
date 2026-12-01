@@ -47,6 +47,7 @@ from ..words import as_dict as _dict
 from ..words import as_list as _list
 from ..words import counted as _count
 from ..words import is_ms as _ms
+from ..words import lasted as _lasted
 
 CSS = ("base.css", "tiles.css", "answer.css")
 JS = ("base.js", "answer.js")
@@ -135,18 +136,6 @@ def _between(start: Any, end: Any) -> float | None:
     if a is None or b is None or b < a:
         return None
     return (b - a).total_seconds()
-
-
-def _lasted(seconds: float) -> str:
-    """18 min 35 s · 2 h 5 min · 3 days."""
-    s = int(round(seconds))
-    if s < 60:
-        return f"{s} s"
-    if s < 3600:
-        return f"{s // 60} min" + (f" {s % 60} s" if s % 60 else "")
-    if s < 172800:
-        return f"{s // 3600} h" + (f" {s % 3600 // 60} min" if s % 3600 // 60 else "")
-    return f"{s / 86400:.0f} days"
 
 
 def _ctx(report: dict[str, Any]) -> Any:

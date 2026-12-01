@@ -209,7 +209,10 @@ many launches, about how long, and that nothing in your code changes. The
 length comes from the config: the launches times `runner.duration_ms`, a few
 seconds around each launch, and the reading. With a macrobenchmark
 (`runner.mode: gradle`) the benchmark decides how many launches it takes, and
-the line says so. It also says what the round does to the app on the phone:
+the line says so. Once a round of it has been recorded, the line also says how
+many recordings that round left and about how long a press takes: the last
+round's time from the run log, and the reading after it, "20 the last time,
+about 9 minutes". It also says what the round does to the app on the phone:
 the benchmark's task takes the app off it, the app's data with it, to install
 its own build, and removes that build when it ends unless `runner.gradle_args`
 keep it, as `scan`'s draft does
@@ -238,15 +241,28 @@ it stands at that moment, and refused with the same sentence.
 it is, and a list with a row per launch, one for reading the recordings and,
 when a comparison follows, one for that. Every row is there from the start, so
 what is left can be seen. A row is waiting, in progress or done, by its icon
-and by its words; the one in progress has a dot that breathes. The bar is the
-share of the rows done, and moves on only when one is: it never runs ahead of
-the run. While it runs, the mark in the top bar pings slowly. You can watch
-the phone meanwhile: the app opens and closes by itself.
+and by its words; the one in progress has a dot that breathes. A row that
+stands for a whole step, as reading the recordings does, says how long that
+step has run, to the second; the first step's is the time since the press.
+The bar is the share of the rows done, and moves on only when one is: it never
+runs ahead of the run. While it runs, the mark in the top bar pings slowly.
+You can watch the phone meanwhile: the app opens and closes by itself.
+
+A macrobenchmark's round is one row, and it says where the round is:
+**building the app** until the connected test task begins, then **on the
+phone, getting the app ready** while the task installs its builds and the
+benchmark prepares the app, then **on the phone, launch 7 of 20** as the
+benchmark writes a trace for each launch on the phone. The count is of the
+launches recorded so far, against the recordings the round before left;
+without a round before, it reads **7 launches recorded**. A round that hangs
+in its build stops there while its time goes on, and one that runs well moves
+on a launch at a time ([how `collect` knows](collecting.md#while-it-runs-and-when-it-fails)).
 
 The page learns how far a run is from two files, and from nothing kept in the
 server: the run's own (`.echolot/log/check.json`) and the one `collect` writes
-after every launch (`.echolot/log/collect.json`, the file `echolot` reads its
-`collect` line from). A page loaded again, a second tab and an `echolot ui`
+after every launch, and as a macrobenchmark's round goes
+(`.echolot/log/collect.json`, the file `echolot` reads its `collect` line
+from). A page loaded again, a second tab and an `echolot ui`
 started again all show the same run.
 
 **Stop** ends the recording, keeps the recordings already finished and

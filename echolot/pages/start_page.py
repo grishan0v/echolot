@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 from typing import Any, Callable, Sequence
 
+from ..words import lasted
 from . import kit
 from .kit import e
 
@@ -80,15 +81,20 @@ def _plain(text: Any) -> str:
     return str(text or "").replace("`", "")
 
 
-def run_rows(rows: Sequence[dict[str, str]]) -> str:
+def run_rows(rows: Sequence[dict[str, Any]]) -> str:
     """The rows of a run, every one there from the start: an icon that says
-    the same as the words after the name."""
+    the same as the words after the name, and for a step under way, how long
+    it has run. `start.js` moves that time on in place, so the step's mark
+    keeps breathing."""
     out = []
     for row in rows:
         how = row["state"]
         mark = _NOW if how == "now" else kit.icon(_ROW_ICON[how]) if how in _ROW_ICON else _RING
+        elapsed = row.get("elapsed")
+        since = (f' <time class="run-for" datetime="PT{elapsed}S">{e(lasted(elapsed))}</time>'
+                 if isinstance(elapsed, int) and not isinstance(elapsed, bool) else "")
         out.append(f'<li class="{e(how)}"><span class="run-i">{mark}</span><span class="run-t"><b>{e(row["name"])}</b> '
-                   f'<span>{e(row["note"])}</span></span></li>')
+                   f'<span>{e(row["note"])}</span>{since}</span></li>')
     return "".join(out)
 
 

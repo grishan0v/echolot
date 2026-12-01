@@ -19,6 +19,7 @@ import re
 import shutil
 import signal
 import subprocess
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
@@ -663,6 +664,127 @@ PROGRESS_FILE = Path(".echolot") / "log" / "collect.json"
 # failure's own lines are what the error quotes, and the rest of a reason is
 # here. `collect` names it under the error, and the page beside its own log.
 GRADLE_LOG = Path(".echolot") / "log" / "gradle.log"
+# Where a gradle round stands, in the progress file's `phase`: its build, and
+# from the first line of the connected test task on, the phone, where
+# `written` counts the traces the macrobenchmark has written there so far, one
+# a launch (`GradleWatch`). Without them a round was one line on the start
+# page for anything from fifty seconds to eight and a half minutes, and a
+# build that hangs read the same as twenty launches going well. `written` is
+# not `done`: a round stopped halfway leaves those traces on the phone, and
+# none of them is kept.
+BUILDING, ON_PHONE = "build", "phone"
+# Where the connected test task has the macrobenchmark write its traces on the
+# phone, for the plugin to pull when the tests have ended: the
+# instrumentation's additional test output, in a package's own media folder.
+# The plugin pulls them only then, so the build's folder has none until the
+# end. The phone's is listed at most every `PHONE_EVERY_S`, less than once a
+# launch (sixteen seconds each in the field): a shell and an `ls`, beside the
+# shell commands the macrobenchmark runs itself around every launch.
+PHONE_TRACES = "/sdcard/Android/media/*/additional_test_output"
+PHONE_EVERY_S = 10.0
+# How often a command that is watched while it runs is asked how far it is.
+TICK_S = 1.0
+
+
+def round_words(progress: dict, expect: int | None = None) -> str | None:
+    """Where a gradle round is, from its progress file, in words: its build,
+    or the phone, with the launches recorded there so far. While fewer than
+    `expect` are, the launch under way is named: a launch is counted when its
+    trace is written, not when it begins. None for a file that says neither,
+    as an older collect's does."""
+    phase = progress.get("phase")
+    if phase == BUILDING:
+        return "building the app"
+    if phase != ON_PHONE:
+        return None
+    written = progress.get("written")
+    written = written if isinstance(written, int) and not isinstance(written, bool) and written > 0 else 0
+    if not written:
+        return "on the phone, getting the app ready"
+    if expect and written < expect:
+        return f"on the phone, launch {written + 1} of {expect}"
+    return f"on the phone, {written} {'launch' if written == 1 else 'launches'} recorded"
+
+
+def traces_on_phone(phone: str, run: Callable[..., str] | None = None) -> set[str] | None:
+    """The traces in the macrobenchmark's folders on the phone, by name: a
+    read, and nothing more. None where adb did not answer. A folder that is
+    not there lists nothing, and `true` keeps that from reading as adb
+    failing."""
+    try:
+        out = (run or _run)(["adb", "-s", phone, "shell", f"ls {PHONE_TRACES} 2>/dev/null; true"], timeout=15)
+    except RunnerError:
+        return None
+    return {name for name in (line.strip() for line in out.splitlines())
+            if name.endswith((".perfetto-trace", ".pftrace"))}
+
+
+# The lines that say a gradle round's task is on the device: the header of
+# the connected test task in Gradle's plain output, `> Task
+# :benchmark:connectedBenchmarkAndroidTest`, or of the task the config names,
+# and the test engine's first line there, "Starting 1 tests on Pixel 6 - 14"
+# from older plugins and "Running tests on devices: SM-A515F - 13" from newer.
+_TASK_HEAD = re.compile(r"^> Task (\S+)")
+_CONNECTED = re.compile(r"connected\w*AndroidTest")
+_TESTS_BEGIN = re.compile(r"^(?:Running tests on devices: |Starting \d+ tests? on )")
+
+
+class GradleWatch:
+    """A gradle round's task while it runs, told to `tell`, the progress
+    file: `phase` turns from the build to the phone at the first line that
+    says the task is on the device, and from then on `written` counts the
+    traces the macrobenchmark wrote on `phone` after the first look there.
+    That look comes within a second of the line, before the app is even
+    installed, so it holds what an earlier round left and none of this one.
+
+    `heard` is handed each line the task prints, by the thread that reads
+    them. `tick` is called about once a second by the one that waits for the
+    task, and it alone writes the file and asks the phone. A phone that is
+    not known, or that does not answer, leaves `written` where it was.
+    """
+
+    def __init__(self, task: str, phone: str | None, tell: Callable[..., None], *,
+                 look: Callable[[str], set[str] | None] | None = None,
+                 clock: Callable[[], float] | None = None, every: float | None = None):
+        import time
+        self.own = str(task).rsplit(":", 1)[-1]
+        self.phone, self.tell = phone, tell
+        self.look = look or traces_on_phone
+        self.every = PHONE_EVERY_S if every is None else every
+        self.clock = clock or time.monotonic
+        self.on_phone = False
+        self.told = False
+        self.looked: float | None = None
+        self.before: set[str] | None = None
+        self.written = 0
+
+    def heard(self, line: str) -> None:
+        if self.on_phone:
+            return
+        head = _TASK_HEAD.match(line)
+        name = head.group(1).rsplit(":", 1)[-1] if head else None
+        if (name is not None and (name == self.own or _CONNECTED.fullmatch(name))) or _TESTS_BEGIN.match(line):
+            self.on_phone = True
+
+    def tick(self) -> None:
+        if not self.on_phone:
+            return
+        if not self.told:
+            self.told = True
+            self.tell(phase=ON_PHONE)
+        now = self.clock()
+        if not self.phone or (self.looked is not None and now - self.looked < self.every):
+            return
+        self.looked = now
+        names = self.look(self.phone)
+        if names is None:
+            return
+        if self.before is None:
+            self.before = names
+        written = len(names - self.before)
+        if written != self.written:
+            self.written = written
+            self.tell(written=written)
 
 
 class Progress:
@@ -1345,10 +1467,63 @@ def keep_printed(path: Path | None, command: str, cwd: Path | None, out: str, er
         pass
 
 
+class _Printed:
+    """A command's two streams read as they come, each in a thread of its
+    own: every line of stdout is handed to `heard` the moment it is printed,
+    and both are whole once the command has ended. A pipe nobody reads fills
+    up and stops the command, so both are read to their end whatever
+    `heard` does with a line."""
+
+    def __init__(self, proc: subprocess.Popen, heard: Callable[[str], None]):
+        self.out: list[str] = []
+        self.err: list[str] = []
+        self._threads = [threading.Thread(target=self._read, args=(proc.stdout, self.out, heard), daemon=True),
+                         threading.Thread(target=self._read, args=(proc.stderr, self.err, None), daemon=True)]
+        for thread in self._threads:
+            thread.start()
+
+    @staticmethod
+    def _read(stream, into: list[str], heard: Callable[[str], None] | None) -> None:
+        with contextlib.suppress(OSError, ValueError):
+            for line in stream:
+                into.append(line)
+                if heard is not None:
+                    with contextlib.suppress(Exception):
+                        heard(line.rstrip("\r\n"))
+
+    def whole(self, within: float = 10.0) -> tuple[str, str]:
+        """Both streams, once the command has ended: each thread is waited
+        for until its pipe closes, a while at most, since a process the
+        command left behind may hold it open."""
+        for thread in self._threads:
+            thread.join(within)
+        return "".join(self.out), "".join(self.err)
+
+
+def _wait(proc: subprocess.Popen, timeout: float, tick: Callable[[], None]) -> None:
+    """Until `proc` ends, `tick` about every `TICK_S` on the way.
+    `subprocess.TimeoutExpired` past `timeout`, as `communicate` raises it. A
+    tick that fails is a word of progress missed, and the command goes on."""
+    import time
+    every = TICK_S
+    deadline = time.monotonic() + timeout
+    while True:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise subprocess.TimeoutExpired(proc.args, timeout)
+        try:
+            proc.wait(timeout=min(every, left))
+            return
+        except subprocess.TimeoutExpired:
+            with contextlib.suppress(Exception):
+                tick()
+
+
 def run_command(command: str, timeout: float, knob: str = "runner.timeout_s",
                 cwd: Path | None = None,
                 env: dict[str, str] | None = None,
-                keep: Path | None = None) -> Ran:
+                keep: Path | None = None,
+                watch: GradleWatch | None = None) -> Ran:
     """Lets something else drive the scenario while we record the trace.
 
     The command comes from the project's own config — the same level of trust
@@ -1383,6 +1558,10 @@ def run_command(command: str, timeout: float, knob: str = "runner.timeout_s",
     `keep` is a file for everything the command printed, however it ended
     (`keep_printed`): the error keeps the lines that matter, and a build's
     other thousands of lines are where the rest of a reason is.
+
+    `watch` is told what the command prints while it runs, a line at a time,
+    and is ticked about once a second until it ends (`GradleWatch`). Without
+    it the output is read in one piece when the command ends.
     """
     import time
     started = time.monotonic()
@@ -1393,7 +1572,10 @@ def run_command(command: str, timeout: float, knob: str = "runner.timeout_s",
             f"to it.")
     proc = subprocess.Popen(
         command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        text=True, cwd=str(cwd) if cwd is not None else None,
+        # Read a line at a time, where a byte that is not text must not stop
+        # the reading halfway through a round.
+        text=True, errors="replace" if watch is not None else None,
+        cwd=str(cwd) if cwd is not None else None,
         env={**os.environ, **env} if env else None,
         # POSIX only, and the reason the kill below can reach the whole tree.
         start_new_session=(os.name == "posix"))
@@ -1403,11 +1585,24 @@ def run_command(command: str, timeout: float, knob: str = "runner.timeout_s",
     # run kept driving the device under the next `collect`. Both now reach
     # the same cleanup as a timeout.
     previous = _terminate_as_exit()
+    printed = _Printed(proc, watch.heard) if watch is not None else None
+
+    def rest() -> tuple[str, str]:
+        """What it printed, once it was killed."""
+        if printed is None:
+            return proc.communicate()
+        proc.wait()
+        return printed.whole()
+
     try:
-        out, err = proc.communicate(timeout=timeout)
+        if printed is None:
+            out, err = proc.communicate(timeout=timeout)
+        else:
+            _wait(proc, timeout, watch.tick)
+            out, err = printed.whole()
     except subprocess.TimeoutExpired:
         _kill_tree(proc)
-        out, err = proc.communicate()
+        out, err = rest()
         keep_printed(keep, command, cwd, out, err, f"stopped after {timeout:g} s, still running")
         raise RunnerError(
             f"the scenario command was still running after {timeout:g}s and "
@@ -1418,7 +1613,7 @@ def run_command(command: str, timeout: float, knob: str = "runner.timeout_s",
         ) from None
     except BaseException:
         _kill_tree(proc)
-        out, err = proc.communicate()
+        out, err = rest()
         keep_printed(keep, command, cwd, out, err, "stopped before it ended")
         raise
     finally:
@@ -1796,8 +1991,9 @@ def collect(package: str, out_dir: Path, iterations: int,
     named here reaches it as ANDROID_SERIAL too.
 
     `progress` is told where the run stands — `done` out of `iterations`
-    once per iteration where we drive them, and only that it started where
-    the macrobenchmark does. See `Progress`.
+    once per iteration where we drive them; where the macrobenchmark does,
+    whether its task is building or on the phone, and there how many traces
+    it has written so far (`GradleWatch`). See `Progress`.
 
     `planted` is the temporary markers in the code, when it has any. Launch
     and command modes record the build on the phone, and a set from one
@@ -2159,6 +2355,8 @@ def _gradle_round(package: str, out_dir: Path, section: dict, device: str | None
     since = time.time()
     # What collect keeps beside each trace of this round.
     account = {"runner": "gradle", "scenario": name, **(power.facts(began) if began else {})}
+    # How far the task is, for the page and `status` while it runs.
+    watch = GradleWatch(str(task), phone, tell)
     try:
         try:
             if settle:
@@ -2168,11 +2366,13 @@ def _gradle_round(package: str, out_dir: Path, section: dict, device: str | None
                         log("  cooldown: before the task only; the macrobenchmark "
                             "runs its repeats back to back")
                     settled.cool()
+                    tell(phase=BUILDING)
                     ran = run_command(command, timeout=timeout, knob="runner.timeout_s",
-                                      cwd=root, env=env, keep=gradle_log)
+                                      cwd=root, env=env, keep=gradle_log, watch=watch)
             else:
+                tell(phase=BUILDING)
                 ran = run_command(command, timeout=timeout, knob="runner.timeout_s",
-                                  cwd=root, env=env, keep=gradle_log)
+                                  cwd=root, env=env, keep=gradle_log, watch=watch)
         except RunnerError as e:
             raise _with_log(gradle_failed(e, root, since, out_dir, name, account), gradle_log,
                             since) from None

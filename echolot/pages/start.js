@@ -86,13 +86,24 @@
   var last = null;
   function later() { setTimeout(ask, 1000); }
   // A row is put in place only when it changed, so a step in progress keeps
-  // breathing; a step that ends lands its mark, and the bar moves on.
+  // breathing; a step that ends lands its mark, and the bar moves on. How
+  // long a step has run moves on in place, every time the page asks.
+  function words(li) {
+    var t = li.querySelector('time');
+    return t ? li.textContent.slice(0, li.textContent.length - t.textContent.length) : li.textContent;
+  }
+  function since(was, li) {
+    var a = was.querySelector('time'), b = li.querySelector('time');
+    if (!a || !b) return a === b;
+    if (a.textContent !== b.textContent) { a.textContent = b.textContent; a.setAttribute('datetime', b.getAttribute('datetime')); }
+    return true;
+  }
   function redraw(list) {
     var old = [].slice.call(rows.children), fresh = [].slice.call(document.importNode(list, true).children), done = 0;
     fresh.forEach(function (li, i) {
       var was = old[i];
       if (li.className === 'done') done++;
-      if (was && was.className === li.className && was.textContent === li.textContent) return;
+      if (was && was.className === li.className && words(was) === words(li) && since(was, li)) return;
       if (was) rows.replaceChild(li, was); else rows.appendChild(li);
       var mark = li.querySelector('.run-i > *');
       if (was && was.className !== li.className && li.className !== 'wait' && mark && M && M.on()) {

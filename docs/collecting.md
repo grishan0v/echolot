@@ -989,15 +989,30 @@ repeats back to back, so `cooldown` waits once, before the task.
 
 ## While it runs, and when it fails
 
-A macrobenchmark round is minutes of silence. `collect` writes where it stands
-to `.echolot/log/collect.json` — when it starts, after every iteration it
-drives, and when it ends — and `echolot` turns that into a `collect` line:
-`running: coldStart, 7/15 iterations, started 3m ago`, or `the macrobenchmark
-drives the iterations` in gradle mode. A run whose process is gone without
-finishing reads `interrupted`. One that failed reads `failed 2m ago:` followed
-by the line of the output that names the cause, such as the exception the
-benchmark threw, and the fix when the failure is a known one. That line stays
-until a newer set of traces exists.
+A macrobenchmark round is minutes of one command. `collect` writes where it
+stands to `.echolot/log/collect.json` — when it starts, after every iteration
+it drives, and when it ends — and `echolot` turns that into a `collect` line:
+`running: coldStart, 7/15 iterations, started 3m ago`.
+
+In gradle mode it reads the task's lines as Gradle prints them. The round is
+building the app until the first line of the connected test task, and on the
+phone from then on. There the macrobenchmark writes a trace for each launch
+into the instrumentation's folder, `/sdcard/Android/media/<package>/additional_test_output/`,
+and the plugin pulls them only once the tests have ended, so the build's
+output folder has none until then. `collect` lists that folder on the phone at
+most every ten seconds, which is a shell and an `ls` beside the shell commands
+the benchmark runs itself around every launch, and counts the traces that
+were not there at its first look:
+`running: coldStart, the macrobenchmark, on the phone, 7 launches recorded,
+started 3m ago`, or `the macrobenchmark, building the app` before that. A
+phone adb cannot name, or one that does not answer, leaves the count out. In
+the progress file these are `phase` and `written`; `done` stays the
+recordings kept, since a round stopped halfway leaves its traces on the phone.
+
+A run whose process is gone without finishing reads `interrupted`. One that
+failed reads `failed 2m ago:` followed by the line of the output that names
+the cause, such as the exception the benchmark threw, and the fix when the
+failure is a known one. That line stays until a newer set of traces exists.
 
 A gradle round whose tests failed reads them from the result file the task
 wrote, `build/outputs/androidTest-results/connected/…/TEST-<device>.xml`,

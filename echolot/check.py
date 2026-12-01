@@ -50,6 +50,7 @@ from .runner import DURATION_MS, GRADLE_LOG, ITERATIONS, MODE
 from .stabilize import COOLDOWN
 from .pages import compare_page, report_page
 from .words import counted as _counted
+from .words import is_ms as _ms
 
 JOB = "check"
 RECORD, READ = "record", "read"
@@ -159,6 +160,24 @@ def read_s(project: Path, scenario: str | None = None) -> float:
     return READ_S if found is None else found
 
 
+def round_s(project: Path, scenario: str | None = None) -> float | None:
+    """What the last recording of this scenario that ended well took here,
+    in seconds: the last such `collect` of the run log, of this scenario or of
+    one that names none. None when the log has none. A macrobenchmark's round
+    is a build, an install and its own launches, and the project's last one
+    says more of the next than any number written here."""
+    took = None
+    for run in recorder.read(project / recorder.LOG_FILE):
+        if not isinstance(run, dict) or run.get("cmd") != "collect" or run.get("exit") != 0:
+            continue
+        facts, ms = run.get("facts"), run.get("ms")
+        named = facts.get("scenario") if isinstance(facts, dict) else None
+        if not _ms(ms) or ms <= 0 or (scenario and named and named != scenario):
+            continue
+        took = ms / 1000.0
+    return took
+
+
 def phone_words(package: str | None, installed: bool | None, keeps: bool) -> str:
     """What a macrobenchmark's round does to the app on the phone, said
     before the press. Its connected test task installs its own build of the
@@ -180,21 +199,28 @@ def phone_words(package: str | None, installed: bool | None, keeps: bool) -> str
 
 def hint(do: str, mode: str, n: int | None, section: dict[str, Any], *, unread: int = 0,
          before: int | None = None, each_s: float = READ_S, package: str | None = None,
-         installed: bool | None = None) -> str:
+         installed: bool | None = None, took: float | None = None, gathered: int = 0) -> str:
     """The line beside the button: how many launches, about how long, and that
     the code is not touched. `before` is how many launches the report before
     it was made from, when a comparison follows. `each_s` is what reading one
     recording takes (`read_s`). A macrobenchmark's says what its round does
     to `package` on the phone (`phone_words`); `installed` is whether the
-    phone has it now."""
+    phone has it now. How long it takes is the last round's time (`took`,
+    `round_s`) with the reading of the `gathered` recordings it left, where
+    the project has one."""
     then = ", then a comparison with the report before it" if before else ""
     if do == READ:
         return (f"{_counted(unread, 'recording is', 'recordings are')} already here. Reading "
                 f"{'it' if unread == 1 else 'them'} takes {about(unread * each_s)}{then}. The phone is not needed.")
     if mode == "gradle":
-        return ("This runs the project's macrobenchmark, which decides how many launches it takes: often a few "
-                f"minutes{then}. {phone_words(package, installed, runner.keeps_installed(section))} "
-                "Nothing in your code changes.")
+        if took and gathered:
+            long = f"{gathered} the last time, {about(took + gathered * each_s)}"
+        elif took:
+            long = f"{about(took)} the last time"
+        else:
+            long = "often a few minutes"
+        return (f"This runs the project's macrobenchmark, which decides how many launches it takes: {long}{then}. "
+                f"{phone_words(package, installed, runner.keeps_installed(section))} Nothing in your code changes.")
     one, many = _noun(mode)
     if not n:
         # No number to count with: the config's own does not read as one,
@@ -398,7 +424,10 @@ def offer(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
             "hints": hints,
             "hint": hints.get(str(n)) or hint(do, mode, None, section, unread=unread, before=before,
                                                      each_s=each_s, package=package,
-                                                     installed=asked.get(package or "")),
+                                                     installed=asked.get(package or ""),
+                                                     took=round_s(project, name) if mode == "gradle" and do == RECORD
+                                                     else None,
+                                                     gathered=len(files or ())),
             # What keeps this choice from being pressed, and what keeps it
             # from being recorded anew where a press reads.
             "why": no_phone if do == RECORD else None, "no_record": no_phone,
@@ -578,6 +607,10 @@ def start(project: Path, config: str, found: dict[str, Any], run: dict[str, Any]
     what = {"do": do, "scenario": choice["name"], "mode": choice["mode"],
             "launches": (launches or choice.get("iterations")) if do == RECORD else None,
             "report": str(choice["report_dir"] / "report.json"), "before": str(before) if before else None}
+    if do == RECORD and choice["mode"] == "gradle" and choice.get("there"):
+        # The launches a macrobenchmark's round is counted against while it
+        # runs: as many as the recordings the round before it left.
+        what["expect"] = choice["there"]
     if round_of:
         what["against"] = round_of
     try:
@@ -652,20 +685,47 @@ def against(run: dict[str, Any]) -> str:
     return "the report before it"
 
 
-def rows(run: dict[str, Any], collect: dict[str, Any] | None) -> list[dict[str, str]]:
+def _macrobenchmark(own: dict[str, Any], expect: int | None) -> str:
+    """Where a macrobenchmark's round is, from what its `collect` wrote: the
+    phone cooling down before it, else its build or the phone
+    (`runner.round_words`), the launch under way counted against `expect`, the
+    recordings the round before left. A `collect` that wrote none of it, as
+    one older than this, is running."""
+    if own.get("cooling"):
+        return "waiting for the phone to cool down…"
+    return (runner.round_words(own, expect) or "running") + "…"
+
+
+def _row(how: str, name: str, note: str, step: dict[str, Any], now: float) -> dict[str, Any]:
+    """A row that stands for a whole step. While it runs it says for how long,
+    in whole seconds (`elapsed`), from the moment the step began: the first
+    step's is the time since the press."""
+    row: dict[str, Any] = {"state": how, "name": name, "note": note}
+    started = step.get("started")
+    if how == "now" and _ms(started):
+        row["elapsed"] = int(max(0.0, now - started))
+    return row
+
+
+def rows(run: dict[str, Any], collect: dict[str, Any] | None, now: float | None = None) -> list[dict[str, Any]]:
     """The run as a list, every row there from the start: one per launch, one
-    for reading the recordings, one for the comparison when there is one."""
+    for reading the recordings, one for the comparison when there is one.
+    `now` is the moment it is read at, the clock's by default."""
     what = run.get("what") or {}
-    out: list[dict[str, str]] = []
+    now = time.time() if now is None else now
+    out: list[dict[str, Any]] = []
     step = _step(run, "collect")
     if step:
         how = _state(run, step)
         done, total = _recorded(run, collect)
         if total is None:
-            got = _own(run, collect).get("traces")
-            note = {"now": "running…", "done": f"{_counted(got, 'recording', 'recordings')} gathered" if got else "done"}
-            name = "The macrobenchmark" if what.get("mode") == "gradle" else "The recording"
-            out.append({"state": how, "name": name, "note": note.get(how) or _ENDED.get(how, "")})
+            own = _own(run, collect)
+            got = own.get("traces")
+            gradle = what.get("mode") == "gradle"
+            note = {"now": _macrobenchmark(own, _whole(what.get("expect"))) if gradle else "running…",
+                    "done": f"{_counted(got, 'recording', 'recordings')} gathered" if got else "done"}
+            name = "The macrobenchmark" if gradle else "The recording"
+            out.append(_row(how, name, note.get(how) or _ENDED.get(how, ""), step, now))
         else:
             one = _noun(str(what.get("mode") or "launch"))[0].capitalize()
             cooling = _own(run, collect).get("cooling")
@@ -683,8 +743,8 @@ def rows(run: dict[str, Any], collect: dict[str, Any] | None) -> list[dict[str, 
         step = _step(run, ident)
         if step:
             how = _state(run, step)
-            out.append({"state": how, "name": name,
-                        "note": {"now": going, "done": "done", "wait": ""}.get(how) or _ENDED.get(how, "")})
+            out.append(_row(how, name, {"now": going, "done": "done", "wait": ""}.get(how) or _ENDED.get(how, ""),
+                            step, now))
     return out
 
 

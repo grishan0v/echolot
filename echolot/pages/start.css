@@ -116,6 +116,9 @@
 .run li { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: start; gap: 0 10px; min-height: 34px; padding: 4px 0; }
 .run-t b { margin-right: 6px; }
 .run-t > span { color: var(--ink-2); font-size: var(--t-sm); white-space: nowrap; }
+/* how long a step under way has run, moved on in place (`start.js`) */
+.run-for { color: var(--ink-3); font-size: var(--t-sm); white-space: nowrap; }
+.run-for::before { content: "·"; margin: 0 6px 0 2px; }
 .run .wait { color: var(--ink-2); }
 .run .wait b { font-weight: 400; }
 .run-i { display: grid; place-items: center; height: 26px; }

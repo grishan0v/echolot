@@ -560,7 +560,11 @@ def collect_line(st: dict) -> str | None:
         if p.get("iterations"):
             where = f"{p.get('done', 0)}/{p['iterations']} iterations"
         else:
-            where = "the macrobenchmark drives the iterations"
+            # A macrobenchmark's round: its build, or the phone and the
+            # launches recorded there so far, where its collect says which.
+            from .runner import round_words
+            going = round_words(p)
+            where = f"the macrobenchmark, {going}" if going else "the macrobenchmark drives the iterations"
         # Between two repeats, waiting for `runner.cooldown`: minutes in
         # which nothing else moves, and which read as a hang without it.
         cooling = f", cooling: {p['cooling']}" if p.get("cooling") else ""

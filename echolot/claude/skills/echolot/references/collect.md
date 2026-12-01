@@ -228,10 +228,14 @@ loses them on the task's next run.
 
 ## While it runs, and when it fails
 
-A macrobenchmark round is minutes of silence — a gradle build, then the
+A macrobenchmark round is minutes of one command — a gradle build, then the
 iterations. `echolot` (status) has a `collect` line while one is in flight:
-`running: coldStart, 7/15 iterations, started 3m ago`, or `the macrobenchmark
-drives the iterations` where gradle does. Between two repeats that
+`running: coldStart, 7/15 iterations, started 3m ago`, or, where gradle
+drives them, where the round is: `the macrobenchmark, building the app`, then
+`the macrobenchmark, on the phone, 7 launches recorded`, counted from the
+traces the benchmark has written on the phone so far (`collect` lists its
+folder there at most every ten seconds; the plugin pulls them only at the
+end). Between two repeats that
 `runner.cooldown` holds back, it adds what the wait is for: `cooling: cpu
 40.4 °C, waiting for 34`, a minute or two in which nothing else moves and
 nothing is stuck. A run whose process is gone and

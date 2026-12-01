@@ -40,6 +40,19 @@ def counted_in_words(n: int, one: str, many: str) -> str:
     return f"one {one}" if n == 1 else f"{n} {many}"
 
 
+def lasted(seconds: float) -> str:
+    """How long something took or has run, to the second under an hour:
+    `35 s`, `18 min 35 s`, `2 h 5 min`, `3 days`."""
+    s = int(round(seconds))
+    if s < 60:
+        return f"{s} s"
+    if s < 3600:
+        return f"{s // 60} min" + (f" {s % 60} s" if s % 60 else "")
+    if s < 172800:
+        return f"{s // 3600} h" + (f" {s % 3600 // 60} min" if s % 3600 // 60 else "")
+    return f"{s / 86400:.0f} days"
+
+
 def as_list(value: Any) -> list[Any]:
     """The list, or an empty one for a value of another kind."""
     return value if isinstance(value, list) else []
