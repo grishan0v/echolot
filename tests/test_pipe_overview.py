@@ -126,7 +126,7 @@ def _sitting(project: Path) -> None:
     log = project / recorder.LOG_FILE
     log.parent.mkdir(parents=True, exist_ok=True)
     rows = [{"ts": f"2026-08-19T10:0{i}:00+00:00", "cmd": cmd, "argv": [cmd, "a"],
-             "cwd": "/p", "exit": 0, "ms": 1000, "version": "0.4.0"}
+             "cwd": str(project), "exit": 0, "ms": 1000, "version": "0.4.0"}
             for i, cmd in enumerate(("doctor", "analyze"))]
     log.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
 

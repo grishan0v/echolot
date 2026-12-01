@@ -169,6 +169,47 @@ def no_phone_here(monkeypatch, tmp_path_factory):
     monkeypatch.setattr(runner, "_run", guarded)
 
 
+@pytest.fixture(scope="session", autouse=True)
+def reflect_reads_only_the_tests_own(tmp_path_factory):
+    """`reflect` reads the run log of the project and of every directory a
+    session's commands named, and may read the config they ran with (#543,
+    #544). In a test every one of them is inside the test run's temporary
+    directory, on any machine and whether anything is there or not; one
+    outside fails the test that named it. A transcript with `-c
+    /tmp/frames.yml` had `reflect` read /tmp/.echolot/log/runs.jsonl, which
+    one machine had and CI did not, and count its lines as another
+    session's (#1189). Session-scoped: the fixtures that run `reflect` once
+    for a whole file are module-scoped, set up before any function's."""
+    from echolot.reflect import facts
+    root = tmp_path_factory.getbasetemp().resolve()
+
+    def inside(path, what):
+        where = Path(path).resolve()
+        if not where.is_relative_to(root):
+            pytest.fail(f"reflect would read {what} {where}, outside {root}, the "
+                        f"temporary directory of this test run: a test names "
+                        f"folders under its own tmp_path (#1189)")
+
+    real_dirs, real_configs = facts.log_dirs, facts.session_configs
+
+    def log_dirs(session, project=None):
+        found = real_dirs(session, project)
+        for d in ([] if project is None else [project]) + found:
+            inside(d, "the run log of")
+        return found
+
+    def session_configs(session, runs, base=None):
+        found = real_configs(session, runs, base)
+        for c in found:
+            inside(c["path"], "the config")
+        return found
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(facts, "log_dirs", log_dirs)
+        mp.setattr(facts, "session_configs", session_configs)
+        yield
+
+
 @pytest.fixture(autouse=True)
 def no_self_check(request, monkeypatch):
     """`doctor` runs the self-check, and `init` ends in it: a minute of

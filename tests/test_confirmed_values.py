@@ -163,7 +163,7 @@ def test_hunt_names_the_value_where_it_said_the_file_changed(project):
 # --- reflect, from the log alone ----------------------------------------------
 
 def _line(ts: str, cmd: str, argv: list[str], **extra) -> dict:
-    return {"ts": ts, "cmd": cmd, "argv": argv, "cwd": "/p", "exit": 0,
+    return {"ts": ts, "cmd": cmd, "argv": argv, "exit": 0,
             "ms": 1000, "version": "0.9.0", **extra}
 
 
@@ -181,7 +181,8 @@ def test_reflect_raises_it_without_a_transcript(tmp_path):
     ]
     log = tmp_path / recorder.LOG_FILE
     log.parent.mkdir(parents=True)
-    log.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    log.write_text("".join(json.dumps({"cwd": str(tmp_path), **r}) + "\n" for r in rows),
+                   encoding="utf-8")
 
     done = subprocess.run(
         [sys.executable, "-m", "echolot.main", "reflect", "--last", "--from-log",

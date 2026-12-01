@@ -62,7 +62,7 @@ def _ts(hours_ago: float) -> str:
 
 
 def _good(cmd: str, hours_ago: float, **facts) -> bytes:
-    run = {"ts": _ts(hours_ago), "cmd": cmd, "argv": [cmd], "cwd": "/p", "exit": 0,
+    run = {"ts": _ts(hours_ago), "cmd": cmd, "argv": [cmd], "exit": 0,
            "ms": 1000, "version": "0.17.0"}
     if facts:
         run["facts"] = facts

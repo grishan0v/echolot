@@ -103,8 +103,22 @@ def edit(rows, t, cwd, uid, path, old, new):
     rows.append(tool_result(t + 0.5, cwd, uid, "ok"))
 
 
+def scratch(project: Path) -> Path:
+    """Where the transcript's agent keeps files of its own, as it would in
+    /tmp: outside the project, inside the test's temporary directory. A
+    config there is read with its directory's run log, and /tmp would be the
+    machine's (#1189)."""
+    return project.parent / "tmp"
+
+
+def shown(path: Path) -> str:
+    """A path as a signal's row shows it: its end, where the name is."""
+    return str(path)[-80:]
+
+
 def build(root: Path, project: Path) -> Path:
     cwd = str(project)
+    tmp = scratch(project)
     slug = cwd.replace("/", "-")
     pdir = root / slug
     (pdir / SESSION / "subagents").mkdir(parents=True)
@@ -223,9 +237,9 @@ def build(root: Path, project: Path) -> Path:
     # spot: the first glob matches nothing (zsh skips that line, the tool
     # still exits 0 because `echo done` ran), the second runs
     bash(m, 960, cwd, "tu_an_pair",
-         "sed 's/^detectors:/off:/' echolot.yml > /tmp/frames.yml\n"
-         "echolot analyze out/before/*.perfetto-trace -c /tmp/frames.yml && cp .echolot/out/report.json /tmp/before.json\n"
-         "echolot analyze out/after/*.perfetto-trace -c /tmp/frames.yml && cp .echolot/out/report.json /tmp/after.json\n"
+         f"sed 's/^detectors:/off:/' echolot.yml > {tmp}/frames.yml\n"
+         f"echolot analyze out/before/*.perfetto-trace -c {tmp}/frames.yml && cp .echolot/out/report.json {tmp}/before.json\n"
+         f"echolot analyze out/after/*.perfetto-trace -c {tmp}/frames.yml && cp .echolot/out/report.json {tmp}/after.json\n"
          "echo done",
          "(eval):2: no matches found: out/before/*.perfetto-trace\ndone", dt=27.0)
     # a re-record through an MCP shell tool: the metrics json is copied, the
@@ -233,9 +247,9 @@ def build(root: Path, project: Path) -> Path:
     # nothing copies the traces themselves → the baseline is lost
     mcp_shell(m, 970, cwd, "tu_mv_rec",
               'OUT="build/out"\n'
-              'mkdir -p /tmp/base && cp "$OUT/metrics.json" /tmp/base/\n'
+              f'mkdir -p {tmp}/base && cp "$OUT/metrics.json" {tmp}/base/\n'
               'mv "$OUT" "${OUT}_before_fix"\n'
-              "./gradlew :benchmark:connectedBenchmarkAndroidTest > /tmp/run.log 2>&1",
+              f"./gradlew :benchmark:connectedBenchmarkAndroidTest > {tmp}/run.log 2>&1",
               "BUILD SUCCESSFUL", dt=600.0)
     bash(m, 1580, cwd, "tu_an_after", "echolot analyze build/out/*.perfetto-trace -c echolot.yml",
          "# Marker Report", dt=25.0)
@@ -272,8 +286,8 @@ def build(root: Path, project: Path) -> Path:
          "{'fired': 1}")
     bash(s, 215, cwd, "su_help", "echolot names --help", "usage: echolot names …")
     # a config of its own, then analyze against it
-    bash(s, 220, cwd, "su_yml", "cat > /tmp/hunt.yml <<'EOF'\nproject:\n  process: app\nEOF", "")
-    bash(s, 225, cwd, "su_an2", "echolot analyze out/*.perfetto-trace -c /tmp/hunt.yml",
+    bash(s, 220, cwd, "su_yml", f"cat > {tmp}/hunt.yml <<'EOF'\nproject:\n  process: app\nEOF", "")
+    bash(s, 225, cwd, "su_an2", f"echolot analyze out/*.perfetto-trace -c {tmp}/hunt.yml",
          "# Marker Report", dt=25.0)
     # the agent reads a source file whole before instrumenting: what feeds
     # the window, by activity, must show it
@@ -425,7 +439,7 @@ def reflected(tmp_path_factory):
 
 def test_the_reader_found_every_planted_event(reflected):
     """Transcript in, normalised session out, with nothing lost on the way."""
-    report, _ = reflected
+    report, project = reflected
     src = report["source"]
     expect(src["model"] == "claude-fable-5", "model read from assistant rows")
     expect(src["agent_version"] == "2.1.0", "agent version read")
@@ -447,7 +461,7 @@ def test_the_reader_found_every_planted_event(reflected):
     expect(doc["argv"] == "", f"redirect stripped from argv: {doc['argv']!r}")
     # one Bash line, two invocations: the skipped one has no exit and no
     # duration, the one that ran keeps the line's numbers and says it shares
-    pair = [c for c in calls if c["config"] == "/tmp/frames.yml"]
+    pair = [c for c in calls if c["config"] == f"{scratch(project)}/frames.yml"]
     expect(len(pair) == 2 and all(c["shared"] == 2 for c in pair), f"pair of analyze calls: {pair}")
     skipped = [c for c in pair if not c["ran"]]
     ran = [c for c in pair if c["ran"]]
@@ -488,9 +502,10 @@ def test_the_reader_found_every_planted_event(reflected):
 
 def test_every_planted_signal_fired(reflected):
     """Each signal must fire exactly where the transcript plants its cause."""
-    report, _ = reflected
+    report, project = reflected
     sig = {x["id"]: x for x in report["signals"]}
     h = report["hunts"][0]
+    frames, hunt = shown(scratch(project) / "frames.yml"), shown(scratch(project) / "hunt.yml")
 
     expect(sig.get("doctor_first", {}).get("severity") == "ok", "doctor_first ok")
     expect(sig.get("trace_opened_directly", {}).get("severity") == "ok",
@@ -529,15 +544,15 @@ def test_every_planted_signal_fired(reflected):
     expect(x and x["severity"] == "warn" and x["rows"][0]["file"].endswith("Bar.kt"),
            f"unprefixed tracing call: {x}")
     x = sig.get("config_bypassed")
-    expect(x and x["severity"] == "warn" and any(r["config"] == "/tmp/hunt.yml" for r in x["rows"]),
+    expect(x and x["severity"] == "warn" and any(r["config"] == hunt for r in x["rows"]),
            f"config bypassed: {x}")
     rows = x["rows"] if x else []
     # the heredoc and the sed redirect are reported by the yaml path, not by
     # the first hundred characters of the command
     expect(sorted(r["config"] for r in rows if r["sub"] == "Bash redirect")
-           == ["/tmp/frames.yml", "/tmp/hunt.yml"], f"configs written from Bash: {rows}")
+           == sorted([frames, hunt]), f"configs written from Bash: {rows}")
     # the analyze that zsh skipped did not run on anything: one row, not two
-    expect(sum(1 for r in rows if r["sub"] == "analyze" and r["config"] == "/tmp/frames.yml") == 1,
+    expect(sum(1 for r in rows if r["sub"] == "analyze" and r["config"] == frames) == 1,
            f"skipped analyze not counted as a bypass: {rows}")
     x = sig.get("report_sliced_by_hand")
     expect(x and len(x["rows"]) == 3, f"report sliced by hand three times: {x}")
@@ -609,7 +624,7 @@ def test_every_planted_signal_fired(reflected):
            f"shell-written thresholds after calibrate: {x}")
     expect(any(m["label"] == "shell wrote echolot.yml" for m in report["timeline"]),
            "config write from the shell is a milestone")
-    # the /tmp/hunt.yml analyze came after echolot.yml was written: a bypass,
+    # the hunt.yml analyze came after echolot.yml was written: a bypass,
     # not a setup draft
     x = sig.get("config_bypassed")
     expect(x and all(r.get("phase") == "after setup" for r in x["rows"]),

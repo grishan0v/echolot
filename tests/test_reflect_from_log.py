@@ -39,14 +39,17 @@ scenario:
 
 def line(ts: str, cmd: str, argv: list[str], exit_code: int = 0,
          ms: int = 1000, **extra) -> dict:
-    return {"ts": ts, "cmd": cmd, "argv": argv, "cwd": "/p", "exit": exit_code,
+    return {"ts": ts, "cmd": cmd, "argv": argv, "exit": exit_code,
             "ms": ms, "version": "0.4.0", **extra}
 
 
 def write_log(project: Path, rows: list[dict]) -> None:
+    """The project's run log, each line run in the project, as the recorder
+    writes it: `reflect` reads the logs of the directories a line names."""
     log = project / recorder.LOG_FILE
     log.parent.mkdir(parents=True, exist_ok=True)
-    log.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    log.write_text("".join(json.dumps({"cwd": str(project), **r}) + "\n" for r in rows),
+                   encoding="utf-8")
 
 
 # --- sittings ---------------------------------------------------------------

@@ -631,21 +631,13 @@ def runs_by_session(runs: list[dict[str, Any]], inside: list[dict[str, Any]],
                                   if r.get("session") not in (None, *ids))}
 
 
-def run_logs(session: Session, project: Path | None = None) -> list[Path]:
-    """The run logs besides the project's that this session's commands wrote.
-
-    A line goes to the project its command was about: the directory a
-    `cd` took it into, or the one a `-c <dir>/echolot.yml` named. A session
-    that worked on a copy of the config in a directory of its own logged its
-    calls there, in nothing `reflect` read (#543). Only logs that exist;
-    every line in them is still matched by session and time like the
-    project's own.
+def log_dirs(session: Session, project: Path | None = None) -> list[Path]:
+    """The directories this session's echolot commands were about, each
+    once, in the order they came, whether a run log is there or not: where
+    the session worked, the one a `cd` took a command into, and the one its
+    `-c` named. Read off the commands alone; `run_logs` is what looks.
     """
     base = Path(session.cwd or project or ".")
-    seen: set[Path] = set()
-    if project is not None:
-        with contextlib.suppress(OSError):
-            seen.add((project / LOG_FILE).resolve())
     out: list[Path] = []
     for c in echolot_calls(session):
         if not c.ran or c.is_help:
@@ -658,14 +650,35 @@ def run_logs(session: Session, project: Path | None = None) -> list[Path]:
             cfg = Path(c.config.strip("\"'")).expanduser()
             dirs += [(cfg if cfg.is_absolute() else d / cfg).parent for d in dirs]
         for d in dirs:
-            try:
-                log = (d / LOG_FILE).resolve()
-                if log in seen or not log.is_file():
-                    continue
-            except OSError:
+            if d not in out:
+                out.append(d)
+    return out
+
+
+def run_logs(session: Session, project: Path | None = None) -> list[Path]:
+    """The run logs besides the project's that this session's commands wrote.
+
+    A line goes to the project its command was about: the directory a
+    `cd` took it into, or the one a `-c <dir>/echolot.yml` named
+    (`log_dirs`). A session that worked on a copy of the config in a
+    directory of its own logged its calls there, in nothing `reflect` read
+    (#543). Only logs that exist; every line in them is still matched by
+    session and time like the project's own.
+    """
+    seen: set[Path] = set()
+    if project is not None:
+        with contextlib.suppress(OSError):
+            seen.add((project / LOG_FILE).resolve())
+    out: list[Path] = []
+    for d in log_dirs(session, project):
+        try:
+            log = (d / LOG_FILE).resolve()
+            if log in seen or not log.is_file():
                 continue
-            seen.add(log)
-            out.append(log)
+        except OSError:
+            continue
+        seen.add(log)
+        out.append(log)
     return out
 
 
