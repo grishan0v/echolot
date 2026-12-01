@@ -143,7 +143,11 @@ task `mark --apply` names first, [by the same
 rule](mark.md#what-comes-next-the-build); where
 `scan` reads that build as unsigned, that task alone, with the four arguments
 that sign it with this computer's debug key, since Android Studio runs no
-build that is not signed. A recording that ended with none made leaves the
+build that is not signed. The command is the one `mark --apply`, `collect`
+and the report give first, word for word. Where the build the config
+measures is not one to install, a debuggable one for instance, the page
+names the first build `mark --apply` names, signed the same way where `scan`
+reads it as unsigned. A recording that ended with none made leaves the
 note where it was. And the phone has to be connected, which its line under
 **Ready** says. A macrobenchmark builds and installs the
 app itself; where `scan` reads `signingConfig = null` in the build it installs

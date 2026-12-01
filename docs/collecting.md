@@ -132,7 +132,9 @@ Launch and command modes build nothing: they record the app that is
 installed on the phone. After a change to its code — `echolot mark --apply`,
 a marker added by hand, `mark --remove` — build and install the variant the
 config measures before the next `collect`, or the round measures the old
-build. `mark --apply` ends with the gradle task that does it. When the code
+build. `mark --apply` ends with the gradle task that does it, and with the
+four arguments that sign the build where `scan` reads it as unsigned
+([mark](mark.md#what-comes-next-the-build)). When the code
 has temporary markers, `collect` reads the build on the phone for them and
 stops before a round that could not hold them
 ([The build on the phone](#the-build-on-the-phone)). `analyze` says it
@@ -869,8 +871,8 @@ build on the phone for them before the set:
   the marker in.
 - A build that lacks any of the code's markers stops `collect` before
   anything is recorded. The sentence names them, the files they are in, and
-  the step that puts them on the phone, with the gradle task `mark --apply`
-  names:
+  the step that puts them on the phone, in the words `mark --apply` ends
+  with, the arguments that sign an unsigned build included:
 
   ```text
   collection error: the build of com.example.app on R58M123ABC lacks 1 of the

@@ -42,11 +42,14 @@ warns under the markers table. Analyze the rounds apart.
 `unbuilt` appears when the code has temporary markers — the prefixed names
 on lines tagged `// echolot:mark` — and none of them is in `in_trace`: the
 app recorded was built before them. It carries their `names`, the `files`,
-the `mode`, and `install`, the gradle tasks that build and install the
-variant the config measures; the markdown says it at the top. Read nothing
-about the markers off that round. Build and install the app and record
-again; in gradle mode `collect` builds it, so recording again is the whole
-step. A fresh round that still holds none of them means the scenario does
+the `mode`, and `install`, what follows `./gradlew` to build and install the
+variant the config measures: the gradle task, and where `scan` reads the
+build as unsigned, the four `-Pandroid.injected.signing.*` arguments that
+sign it with this computer's debug key; the markdown says it at the top.
+Read nothing about the markers off that round. Build and install the app
+with that command and record again; in gradle mode `collect` builds it, so
+recording again is the whole step. A fresh round that still holds none of
+them means the scenario does
 not run the code they wrap. A name the code puts together at run time
 (`"AGENTTMP_load_$id"`) counts as there when a trace name starts with its
 fixed part. `in_build: true` says `collect` read the build on the phone

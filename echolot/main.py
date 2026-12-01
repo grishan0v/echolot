@@ -1571,7 +1571,7 @@ def _markers_against_code(rep: dict[str, Any], cfg: Config) -> None:
         mode = str(cfg.value(MODE))
     except ConfigError:
         mode = "launch"
-    install = [] if mode == "gradle" else _install_tasks(root, cfg)
+    install = [] if mode == "gradle" else _install_lines(root, cfg)
     if unbuilt:
         markers["unbuilt"] = {
             "names": sorted(unbuilt),
@@ -3626,26 +3626,28 @@ def _record_modes(cfg: Config) -> set[str]:
         cfg.scenario_key = chosen
 
 
-def _install_tasks(root: Path, cfg: Config | None) -> list[str]:
-    """The gradle tasks that install the variant the config measures: its
-    own first, the task the setup page names, then each other one where
-    several variants install as `project.package`, since which of them is on
-    the phone is not written anywhere `scan` reads. None where the build
+def _install_lines(root: Path, cfg: Config | None) -> list[str]:
+    """What follows `./gradlew` to install the variant the config measures:
+    its own first, the build the setup page names, then each other one
+    where several variants install as `project.package`, since which of
+    them is on the phone is not written anywhere `scan` reads. A build
+    `scan` reads as unsigned on this computer comes with the four arguments
+    that sign it, in the page's words (`scan.Install`). None where the build
     scripts do not say, or cannot be read."""
     from . import scan as scan_mod
 
     package = str(cfg.value(PACKAGE) or "") if cfg is not None else ""
     try:
-        return scan_mod.install_tasks(root, package)
+        return [found.line for found in scan_mod.installs(root, package)]
     except OSError:
         return []
 
 
 def _install_step(cfg: Config | None, root: Path) -> str:
     """How to build and install the variant the config measures, by task where known."""
-    tasks = _install_tasks(root, cfg)
-    if tasks:
-        return f"build and install the app with {render_mod.install_command(tasks)}"
+    lines = _install_lines(root, cfg)
+    if lines:
+        return f"build and install the app with {render_mod.install_command(lines)}"
     package = str(cfg.value(PACKAGE) or "") if cfg is not None else ""
     return "build and install " + (f"the variant that installs as {package}" if package
                                    else "the variant the config measures")

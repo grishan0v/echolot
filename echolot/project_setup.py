@@ -553,23 +553,24 @@ def first_check(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
     return text
 
 
-def _install_task(project: Path, cfg: Config, package: str, facts: scan_mod.Facts | None) -> tuple[str, dict | None] | None:
-    """The gradle task that installs the build to measure, and that build:
-    the variant the config measures as `scan` read the whole project
-    (`ready.measured`), whose name, flavour and mapping the config's own
-    evidence names. `scan.install_tasks` ranks the variants on the same
-    reading, so its first task, which `mark --apply`, `collect` and the
-    report name, is this one wherever it names any. Where that variant is
-    not one to install (`scan.to_install`), the first task
-    `scan.install_tasks` names, and no build."""
+def _install_task(project: Path, cfg: Config, package: str, facts: scan_mod.Facts | None) -> scan_mod.Install | None:
+    """The build to measure, with the gradle task that installs it and how
+    it signs (`scan.Install`): the variant the config measures as `scan`
+    read the whole project (`ready.measured`), whose name, flavour and
+    mapping the config's own evidence names. `scan.installs` ranks the
+    variants on the same reading, so its first, which `mark --apply`,
+    `collect` and the report name, is this one wherever it names any. Where
+    that variant is not one to install (`scan.to_install`), or the page has
+    no reading of the project, the first `scan.installs` names, read as it
+    signs all the same."""
     variant = ready.measured(cfg, facts) if facts is not None and facts.app else None
     if variant is not None and scan_mod.to_install(variant, package):
-        return scan_mod.install_task(facts.app, variant), variant
+        return scan_mod.install_of(facts, variant)
     try:
-        tasks = scan_mod.install_tasks(project, package, facts)
+        found = scan_mod.installs(project, package, facts)
     except OSError:
         return None
-    return (tasks[0], None) if tasks else None
+    return found[0] if found else None
 
 
 def _install_words(project: Path, cfg: Config, package: str, facts: scan_mod.Facts | None, once: bool = True) -> str:
@@ -578,16 +579,19 @@ def _install_words(project: Path, cfg: Config, package: str, facts: scan_mod.Fac
     (`_install_task`). A build `scan` reads as unsigned on this computer is
     installed by that task alone, with the four arguments that sign it with
     this computer's debug key: Android Studio refuses to run a build that is
-    not signed, and a phone installs none."""
+    not signed, and a phone installs none. The command is the one
+    `mark --apply`, `collect` and the report give first, from the same
+    place (`scan.Install.line`, `render.gradlew`)."""
+    from . import render as render_mod
+
     run = "Run that build from Android Studio once" if once else "Run it from Android Studio"
     found = _install_task(project, cfg, package, facts)
     if found is None:
         return f"{run}."
-    task, variant = found
-    unsigned = scan_mod.unsigned_said(variant, facts) if variant is not None and facts is not None else None
-    if unsigned is None:
-        return f"{run}, or install it with `./gradlew {task}` in a terminal."
-    return (f"{unsigned} So install it with `./gradlew {task} {' '.join(runner.signing_args())}` in a terminal: "
+    command = render_mod.gradlew(found.line)
+    if found.unsigned is None:
+        return f"{run}, or install it with {command} in a terminal."
+    return (f"{found.unsigned} So install it with {command} in a terminal: "
             "the four `-P` arguments sign it with this computer's debug key.")
 
 

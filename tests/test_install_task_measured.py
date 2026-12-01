@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from echolot import project_setup, ready, recorder, scan  # noqa: E402
 from echolot import report as report_mod  # noqa: E402
 from echolot.config import Config  # noqa: E402
-from echolot.main import _install_tasks, _markers_against_code, _planted, main  # noqa: E402
+from echolot.main import _install_lines, _markers_against_code, _planted, main  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_mark_edits import LAUNCHER, manifest, write  # noqa: E402
 from tests.test_scan_variant_filters import repo as filtered_repo  # noqa: E402
@@ -133,7 +133,7 @@ def _page_task(root: Path, cfg: Config) -> str | None:
     """The task the setup page names before the first check, from the
     reading the page has of the project."""
     found = project_setup._install_task(root, cfg, PACKAGE, scan.describe(root, devices=False))
-    return found[0] if found else None
+    return found.task if found else None
 
 
 # --- the order -------------------------------------------------------------------------
@@ -153,7 +153,7 @@ def test_the_page_and_the_lines_name_the_same_task(tmp_path: Path) -> None:
     cfg = _config(root)
     page = _page_task(root, cfg)
     check("the page names play's", page == ":app:installPlayBenchmark", page)
-    check("and the CLI's lines name it first", _install_tasks(root, cfg)[0] == page, _install_tasks(root, cfg))
+    check("and the CLI's lines name it first", _install_lines(root, cfg)[0] == page, _install_lines(root, cfg))
 
 
 def test_without_a_benchmark_that_says_which_the_order_is_as_it_was(tmp_path: Path) -> None:

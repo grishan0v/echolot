@@ -221,7 +221,16 @@ starts from another with `initWith` installs and is debuggable as that one
 is, since AGP copies both along with the rest. Where the app module applies
 `androidx.baselineprofile`, the plugin's `benchmarkRelease` comes first, and
 its `nonMinifiedRelease`, built without R8 to generate profiles, is never
-named. In gradle mode the
+named. A build `scan` reads as unsigned on this computer, whose build type
+sets `signingConfig = null`, outright or in one branch of an `if`, is named
+with the four `-Pandroid.injected.signing.*` arguments that sign it with
+this computer's debug key, and the line says what they are for. AGP makes
+no install task for a build that is not signed, so where it comes out
+unsigned the task alone is one `./gradlew` does not have, and a phone
+installs no APK that is not signed. A build that signs gets no arguments:
+they would sign it with another key. The command is the one the setup page
+gives, word for word, and `collect` and the report give it the same way.
+In gradle mode the
 macrobenchmark builds and installs the app, and the line says to record.
 `--json` carries the same line as `next`.
 

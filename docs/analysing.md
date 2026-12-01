@@ -502,8 +502,9 @@ are held against every prefixed name anywhere in the traces, the window or
 not. When none of them is there, the app that was recorded was built before
 them. In launch and command modes `collect` records the build on the phone,
 and the warning names the gradle task that builds and installs the variant
-the config measures, by the rule `mark --apply` names it with
-([mark](mark.md#what-comes-next-the-build)); in gradle mode the
+the config measures, by the rule `mark --apply` names it with and in the
+same words, the arguments that sign a build `scan` reads as unsigned
+included ([mark](mark.md#what-comes-next-the-build)); in gradle mode the
 macrobenchmark builds the app, so the traces are older than the markers. A
 marker missing beside others that are there gets no warning here: from the
 traces alone it reads as code the scenario does not run. `collect` reads the
@@ -512,7 +513,10 @@ build itself before the round, and stops at a build that lacks any of them
 together at run time, `"AGENTTMP_load_$id"`, counts as there when a name in
 the traces starts with its fixed part. `report.json` carries the names as
 `markers.unbuilt`, and every prefixed name the traces hold as
-`markers.in_trace`.
+`markers.in_trace`. Its `install` is what follows `./gradlew` for each build
+the warning names, the one the config measures first: the task, and the four
+signing arguments where the build has them. A report written by an older
+echolot holds the tasks alone, and reads as it did.
 
 The other way round gets a warning too: prefixed names the traces hold that
 no string in the code makes any more. `mark --remove` took them out, or a

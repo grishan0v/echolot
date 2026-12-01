@@ -19,13 +19,14 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
 from . import benchmodes, mark
 from .config import DEFAULT_PREFIX
-from .runner import KEEP_INSTALLED
+from .runner import KEEP_INSTALLED, signing_args
 from .sets import CLASS_ARG
 from .domains import SKIP_DIRS, constants, gradle_module, source_files, submodules
 
@@ -3754,22 +3755,56 @@ def install_task(app: dict, variant: dict) -> str:
     return f"{'' if module == ':' else module}:install{_cap(variant['name'])}"
 
 
+@dataclass(frozen=True)
+class Install:
+    """A build to put on the phone for a recording, and the words that do it.
+
+    `task` installs it (`install_task`). `unsigned` is what `scan` says of
+    the build where it may come out unsigned on this computer
+    (`unsigned_said`), None where it is signed. A phone installs no APK that
+    is not signed, and AGP makes no install task for such a build: the bare
+    task is one `./gradlew` does not have. So `line`, what follows
+    `./gradlew`, is the task alone for a signed build, and for one that may
+    be unsigned the task with the four arguments that sign it with this
+    computer's debug key (`runner.signing_args`), quoted as a shell reads
+    them. The setup page, the last line of `mark --apply`, the stop of
+    `collect` and the report all give it from here, so a person copies the
+    same words from each (#1214)."""
+
+    task: str
+    unsigned: str | None = None
+
+    @property
+    def line(self) -> str:
+        return shlex.join([self.task, *signing_args()]) if self.unsigned else self.task
+
+
+def install_of(facts: Facts, variant: dict) -> Install:
+    """How `variant` of the app `facts` read is put on the phone."""
+    return Install(install_task(facts.app, variant), unsigned_said(variant, facts))
+
+
 def install_tasks(root: Path, package: str | None, facts: Facts | None = None) -> list[str]:
-    """The gradle tasks that install the builds `to_install` for `package`,
-    the one the config measures first. In launch and command modes `collect`
-    records the build on the phone, and a change to the code reaches a
-    recording only through one of these; which of them is on the phone is
-    not written anywhere this can read. They are ranked as `preferred` ranks
-    the variants, on the reading `describe` starts from, benchmark modules
-    included (`_app_and_benchmarks`): the builds of the flavour a benchmark
-    module runs against come before the others, and the first task is that
-    of the variant `ready.measured` names, which the setup page names too.
-    `facts` is `describe`'s reading where the caller has it. Where more than
-    INSTALL_TASKS_SHOWN install as the package, only those of the best build
-    type, as `_rank` orders them, and of those, where still more, the ones a
-    benchmark module runs against. None where still more do, where nothing
-    installs as the package, or where the app module or its applicationId
-    cannot be read: the caller says it in words."""
+    """The gradle tasks of the builds `installs` names, in its order."""
+    return [found.task for found in installs(root, package, facts)]
+
+
+def installs(root: Path, package: str | None, facts: Facts | None = None) -> list[Install]:
+    """The builds `to_install` for `package`, the one the config measures
+    first, each with how it is put on the phone (`Install`). In launch and
+    command modes `collect` records the build on the phone, and a change to
+    the code reaches a recording only through one of these; which of them
+    is on the phone is not written anywhere this can read. They are ranked
+    as `preferred` ranks the variants, on the reading `describe` starts
+    from, benchmark modules included (`_app_and_benchmarks`): the builds of
+    the flavour a benchmark module runs against come before the others, and
+    the first is the variant `ready.measured` names, which the setup page
+    names too. `facts` is `describe`'s reading where the caller has it.
+    Where more than INSTALL_TASKS_SHOWN install as the package, only those
+    of the best build type, as `_rank` orders them, and of those, where
+    still more, the ones a benchmark module runs against. None where still
+    more do, where nothing installs as the package, or where the app module
+    or its applicationId cannot be read: the caller says it in words."""
     if not package:
         return []
     if facts is None:
@@ -3788,7 +3823,7 @@ def install_tasks(root: Path, package: str | None, facts: Facts | None = None) -
             found = [v for v in found if narrow(v) == best]
     if len(found) > INSTALL_TASKS_SHOWN:
         return []
-    return [install_task(facts.app, v) for v in sorted(found, key=_rank)]
+    return [install_of(facts, v) for v in sorted(found, key=_rank)]
 
 
 # Where a script or the build code sets the applicationId, in any form: a
