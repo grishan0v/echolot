@@ -8,9 +8,10 @@ commands named, by `cd` or by a `-c` config there, and may read that config
 /tmp, `reflect` read /tmp/.echolot/log/runs.jsonl and counted its three lines
 as another session's: the test failed there and passed on CI, whose /tmp
 starts empty. `reflect_reads_only_the_tests_own` in tests/conftest.py holds
-every such folder inside the test run's temporary directory. The claim is
-checked both ways: a log in a folder of the test's own that a session names is
-read, and a folder outside fails the test, whether anything is there or not.
+every such folder inside a temporary directory the test run made: pytest's,
+or one a self-check made with `tempfile`. The claim is checked both ways: a
+log in a folder of the test's own that a session names is read, and a folder
+outside fails the test, whether anything is there or not.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ import contextlib
 import io
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -54,6 +56,18 @@ def test_a_log_in_a_folder_of_the_test_s_own_is_read(tmp_path):
     s = _session(project, f"echolot analyze t.perfetto-trace -c {own}/frames.yml")
     got = facts.run_logs(s, project)
     check("the log of the folder -c named is read", got == [log.resolve()], got)
+
+
+def test_a_folder_a_self_check_made_with_tempfile_is_its_own():
+    """`doctor` runs its checks of `reflect` on a machine with no pytest, in a
+    folder `tempfile` makes, outside pytest's temporary directory."""
+    with tempfile.TemporaryDirectory() as made:
+        log = Path(made) / "app" / recorder.LOG_FILE
+        log.parent.mkdir(parents=True)
+        log.write_text("{}\n", encoding="utf-8")
+        s = _session(Path(made) / "work", f"cd {Path(made) / 'app'} && echolot doctor")
+        got = facts.run_logs(s, Path(made) / "work")
+        check("its run log is read", got == [log.resolve()], got)
 
 
 @pytest.mark.parametrize("command", ["echolot analyze t.perfetto-trace -c /tmp/frames.yml",

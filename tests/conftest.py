@@ -173,22 +173,31 @@ def no_phone_here(monkeypatch, tmp_path_factory):
 def reflect_reads_only_the_tests_own(tmp_path_factory):
     """`reflect` reads the run log of the project and of every directory a
     session's commands named, and may read the config they ran with (#543,
-    #544). In a test every one of them is inside the test run's temporary
-    directory, on any machine and whether anything is there or not; one
-    outside fails the test that named it. A transcript with `-c
-    /tmp/frames.yml` had `reflect` read /tmp/.echolot/log/runs.jsonl, which
-    one machine had and CI did not, and count its lines as another
-    session's (#1189). Session-scoped: the fixtures that run `reflect` once
-    for a whole file are module-scoped, set up before any function's."""
+    #544). In a test every one of them is inside a temporary directory the
+    test run made, pytest's or one a self-check made with `tempfile`, on any
+    machine and whether anything is there or not; one outside fails the test
+    that named it. A transcript with `-c /tmp/frames.yml` had `reflect` read
+    /tmp/.echolot/log/runs.jsonl, which one machine had and CI did not, and
+    count its lines as another session's (#1189). Session-scoped: the
+    fixtures that run `reflect` once for a whole file are module-scoped, set
+    up before any function's."""
+    import tempfile
+
     from echolot.reflect import facts
-    root = tmp_path_factory.getbasetemp().resolve()
+    made = [tmp_path_factory.getbasetemp().resolve()]
+    real_mkdtemp = tempfile.mkdtemp
+
+    def mkdtemp(*args, **kwargs):
+        path = real_mkdtemp(*args, **kwargs)
+        made.append(Path(os.fsdecode(path)).resolve())
+        return path
 
     def inside(path, what):
         where = Path(path).resolve()
-        if not where.is_relative_to(root):
-            pytest.fail(f"reflect would read {what} {where}, outside {root}, the "
-                        f"temporary directory of this test run: a test names "
-                        f"folders under its own tmp_path (#1189)")
+        if not any(where.is_relative_to(own) for own in made):
+            pytest.fail(f"reflect would read {what} {where}, outside every temporary "
+                        f"directory this test run made, {made[0]} among them: a test "
+                        f"names folders under its own tmp_path (#1189)")
 
     real_dirs, real_configs = facts.log_dirs, facts.session_configs
 
@@ -205,6 +214,7 @@ def reflect_reads_only_the_tests_own(tmp_path_factory):
         return found
 
     with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(tempfile, "mkdtemp", mkdtemp)
         mp.setattr(facts, "log_dirs", log_dirs)
         mp.setattr(facts, "session_configs", session_configs)
         yield
