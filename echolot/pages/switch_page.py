@@ -67,9 +67,12 @@ def render(found: dict[str, Any], link: start_page.Link, steps: Sequence[tuple[s
                  f'{BUTTON}</button>{way}'
                  + (f'<p class="small sub go-hint" role="status">{kit.prose(busy)}</p>' if busy else "")
                  + "</form>" if action else f'<div class="rowf">{way}</div>')
+        # The lines that leave are all the benchmark's scenarios, often a
+        # screenful: behind a fold, under the sentence that names them.
+        leaving = kit.fold("The lines that leave it",
+                           f'<pre class="yaml" id="switch-gone" tabindex="0">{e(found["gone"])}</pre>')
         body = (f'<section class="stack gap-3" aria-labelledby="switch-h"><h2 class="h2" id="switch-h">What changes in '
-                f'echolot.yml</h2><p class="measure">{kit.prose(gone)}</p>'
-                f'<pre class="yaml" id="switch-gone" tabindex="0">{e(found["gone"])}</pre>'
+                f'echolot.yml</h2><p class="measure">{kit.prose(gone)}</p>{leaving}'
                 '<p class="measure">These take their place: one scenario, the launch, which echolot opens itself.</p>'
                 f'<pre class="yaml" id="switch-comes" tabindex="0">{e(found["comes"])}</pre>'
                 f'<p class="small sub measure">{kit.prose(stays)} {kit.prose(_limit(found))}</p>'
