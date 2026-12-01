@@ -167,6 +167,19 @@ def _run(run: dict[str, Any], link: Link) -> str:
     return f'<div class="stack gap-3" id="run" data-state="{e(run["status"])}">{"".join(parts)}</div>'
 
 
+def _switch(href: str) -> str:
+    """After a macrobenchmark's round that wrote no trace, the other way,
+    which builds nothing (#1173): a sentence, and the screen that shows what
+    it changes in `echolot.yml` before anything is changed."""
+    return (f'<div class="callout" id="run-switch">{kit.icon("grey")}<div class="stack gap-2">'
+            '<p class="small measure"><b>Or measure the build that is on the phone.</b> echolot can open the app '
+            'installed there itself, as it does in a project with no macrobenchmark: nothing is built, signed or '
+            'installed on this computer. The next screen shows what that changes in <code>echolot.yml</code> before '
+            'anything does.</p>'
+            f'<div class="rowf"><a class="btn line" href="{e(href)}" id="run-switch-go">Measure the build on the phone '
+            'instead</a></div></div></div>')
+
+
 def _card(c: dict[str, Any], frozen: bool) -> str:
     """One scenario's card: its name, or what it measures in words with the
     name under that; the mark of the one to start with; and the sentence
@@ -242,6 +255,9 @@ def _check(found: dict[str, Any], step: dict[str, Any], link: Link, far_html: st
         parts.append(f'<div class="callout">{kit.icon("yellow")}<p class="small">{kit.prose(step["note"])}</p></div>')
     if run:
         parts.append(_run(run, link))
+        swap = link("switch") if run.get("switch") else None
+        if swap:
+            parts.append(_switch(swap))
     if not going:
         scenario = (run or {}).get("scenario")
         several = len(offer["choices"]) > 1

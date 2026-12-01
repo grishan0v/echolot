@@ -873,7 +873,7 @@ def reading(project: Path, st: dict[str, Any], run: dict[str, Any] | None,
     view: dict[str, Any] = {"status": status, "scenario": what.get("scenario"), "do": what.get("do"),
                             "rows": rows(run, collect), "words": "", "title": "", "text": "", "said": None,
                             "todo": "", "counts": None, "report": False, "compare": None, "stopping": False,
-                            "note": ""}
+                            "note": "", "switch": False}
     if status == job.RUNNING:
         view["words"] = running_words(run, collect)
         with contextlib.suppress(OSError):
@@ -933,6 +933,12 @@ def reading(project: Path, st: dict[str, Any], run: dict[str, Any] | None,
         view["text"] = (f"{_counted(done, 'recording was', 'recordings were')} finished before that and "
                         f"{'is' if done == 1 else 'are'} kept. " if done else "") + "Nothing was analysed."
         view["todo"] = "What the command says above is the reason. Put that right, then press the button again."
+        # A macrobenchmark's round that ended before it wrote one trace:
+        # its build, its signing or its install stopped it on this
+        # computer. echolot's own launches build nothing, and the page
+        # offers them in its place (`own_launch`, #1173).
+        view["switch"] = (what.get("mode") == "gradle" and not done
+                          and not wrote_any(project, what.get("scenario"), (ended or {}).get("started") or 0))
     elif where == "analyze":
         view["title"] = "Reading the recordings did not finish."
         view["text"] = "The recordings are kept, and no report was written from them."
@@ -949,6 +955,19 @@ def reading(project: Path, st: dict[str, Any], run: dict[str, Any] | None,
     return view
 
 
+def wrote_any(project: Path, scenario: Any, since: float) -> bool:
+    """Whether a macrobenchmark's round that failed wrote traces: it keeps
+    them beside the set, in a folder of their own under the traces
+    (`runner.keep_failed`), made after `since`."""
+    if not isinstance(scenario, str) or not scenario:
+        return False
+    for folder in (project / ".echolot" / "traces").glob(f"{glob_mod.escape(scenario)}-failed-*"):
+        with contextlib.suppress(OSError):
+            if folder.is_dir() and folder.stat().st_mtime + 1 >= since:
+                return True
+    return False
+
+
 def _gradle_log(project: Path, run: dict[str, Any], step: dict[str, Any]) -> str | None:
     """Where everything a macrobenchmark's task printed is (`GRADLE_LOG`),
     when this run's recording wrote it: its own log holds `collect`'s words,
@@ -963,12 +982,30 @@ def _gradle_log(project: Path, run: dict[str, Any], step: dict[str, Any]) -> str
     return GRADLE_LOG.as_posix()
 
 
+def _measured_otherwise(shown: dict[str, Any], run: dict[str, Any], found: dict[str, Any]) -> bool:
+    """Whether a run that ended is of a scenario the config no longer measures
+    the way the run did: the scenario is gone from it, or it records in
+    another mode now, as after the switch from a macrobenchmark to echolot's
+    own launches (`own_launch`). What such a run says is history: its words
+    were about a runner that is not there. Not said where the config gives
+    no scenario to hold it against, as when it does not load."""
+    what = run.get("what") or {}
+    if (shown["status"] == job.RUNNING or what.get("do") == ELSEWHERE or not found["choices"]
+            or not what.get("scenario") or not what.get("mode")):
+        return False
+    return not any(c["name"] == what.get("scenario") and c["mode"] == what.get("mode") for c in found["choices"])
+
+
 def view(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
          run: dict[str, Any] | None = None) -> dict[str, Any]:
     """Everything the start page shows of the button: what it offers now, and
     the last run. `run` is the job's state when the caller has just read it."""
     run = run if run is not None else job.read(project, JOB)
-    return {"offer": offer(project, st, lines, run), "run": reading(project, st, run), "job": run}
+    found = offer(project, st, lines, run)
+    shown = reading(project, st, run)
+    if shown is not None and run is not None and _measured_otherwise(shown, run, found):
+        shown = None
+    return {"offer": found, "run": shown, "job": run}
 
 
 def progress(project: Path) -> dict[str, Any] | None:

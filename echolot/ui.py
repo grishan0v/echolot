@@ -21,7 +21,11 @@ proposes, never over a file that is there, and where echolot was never set up
 it runs `echolot init` the same way, as a process of its own. A fourth sets
 or changes the time limit afterwards (`echolot/time_limit.py`): it rewrites
 the one line of `echolot.yml` that holds the limit, or adds that one line,
-whoever wrote the file, and nothing else in it. The
+whoever wrote the file, and nothing else in it. A fifth switches a config
+whose macrobenchmark cannot run on this computer to echolot's own launches
+(`echolot/own_launch.py`), after a screen that shows the change: it keeps the
+file as it was under `.echolot/`, then rewrites the scenario and the runner of
+`echolot.yml` and nothing else. The
 next ones read recordings made elsewhere (`echolot/elsewhere.py`): one
 looks in a folder a person names and says what it holds, the other runs
 `analyze` over the recordings chosen into a report of their own. The
@@ -107,6 +111,7 @@ from urllib.parse import parse_qs, quote, unquote
 from . import check, elsewhere, job, ready, recorder, state
 from . import timeline as timeline_mod
 from . import project_setup
+from . import own_launch
 from . import time_limit
 from . import hunt as hunt_mod
 from . import main as cli
@@ -114,6 +119,7 @@ from .config import Config, ConfigError
 from .config import MAX_ROUNDS
 from .pages import answer_page, compare_page, kit, report_page, start_page
 from .pages import setup_page
+from .pages import switch_page
 from .pages import limit_page
 from . import dig
 from .pages import dig_page
@@ -250,6 +256,11 @@ def _start(visit: Visit, params: dict[str, str]) -> Page:
     site = visit.site
     view = ready.read(site.project, site.config, site.src, site.tp_binary, st=visit.st)
     found = check.view(site.project, visit.st, view["ready"]) if site.url("check") else None
+    if found and found["run"] and found["run"].get("switch"):
+        # The way that builds nothing, after a macrobenchmark's round that
+        # wrote no trace, where the file lets the page make the change.
+        found["run"]["switch"] = bool(site.url("switch-press")) and own_launch.offered(
+            site.project, site.config, view["facts"])
     # Setting the project up, where the server takes that press: the question
     # in place of a button that has nothing to press yet.
     setup = setup_page.parts(project_setup.view(site.project, site.config, visit.st, view["facts"], view["next"],
@@ -544,6 +555,36 @@ def _set_up(visit: Visit, params: dict[str, str]) -> Page:
     except check.Refusal as e:
         return _nothing(visit, e.title, e.text, e.status)
     return Page("", 303, site.url("start"))
+
+
+def _switch_screen(visit: Visit, params: dict[str, str]) -> Page:
+    """The screen before `echolot.yml` is switched to echolot's own launches
+    (`echolot/own_launch.py`): what a press changes in the file, or why the
+    page does not change it. A read: it writes nothing."""
+    site = visit.site
+    view = ready.read(site.project, site.config, site.src, site.tp_binary, st=visit.st)
+    found = own_launch.view(site.project, site.config, visit.st, view["facts"])
+    return Page(switch_page.render(found, site.url, visit.steps(None)))
+
+
+def _switch(visit: Visit, params: dict[str, str]) -> Page:
+    """Switch `echolot.yml` to echolot's own launches as the screen showed it:
+    the file as it was kept, the scenario and the runner given way to the
+    ones Set it up writes for them. Refused, it answers with a page that says
+    why and that nothing was changed; taken, or the same press again, it
+    sends the browser to the start page."""
+    site = visit.site
+    try:
+        press = own_launch.asked(visit.form)
+        view = ready.read(site.project, site.config, site.src, site.tp_binary, st=visit.st)
+        own_launch.write(site.project, site.config, visit.st, view["facts"], press)
+    except check.Refusal as e:
+        return _nothing(visit, e.title, e.text, e.status)
+    return Page("", 303, site.url("start"))
+
+
+def _switch_home(visit: Visit, params: dict[str, str]) -> str | None:
+    return visit.site.url("switch")
 
 
 def _setup_progress(visit: Visit, params: dict[str, str]) -> Page:
@@ -1051,6 +1092,10 @@ ROUTES: list[Route] = [
     Route("check-state", "check/state", _progress),
     Route("setup", "setup", _set_up, method="POST"),
     Route("setup-state", "setup/state", _setup_progress),
+    # Measure the build on the phone in place of a macrobenchmark (#1173):
+    # the screen that shows the change, and the press that makes it.
+    Route("switch", "switch", _switch_screen),
+    Route("switch-press", "switch/press", _switch, method="POST", home=_switch_home),
     Route("limit", "limit", _set_limit, method="POST"),
     Route("look", "elsewhere/look", _look, method="POST"),
     Route("far", "elsewhere/read", _read_far, method="POST"),

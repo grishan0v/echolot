@@ -4133,14 +4133,22 @@ _CLASS_ARG = CLASS_ARG
 _KEEP = f'"-P{KEEP_INSTALLED}=true"'
 
 
-def skeleton(facts: Facts) -> list[str]:
-    """An echolot.yml to start from, every value with where it came from."""
+def skeleton(facts: Facts, *, own_runner: bool = False) -> list[str]:
+    """An echolot.yml to start from, every value with where it came from.
+
+    With `own_runner`, echolot's own launch runner opens the app even where
+    the project has a macrobenchmark: the build on the phone is measured,
+    and nothing is built. The runner's evidence names the benchmark it
+    stands in for: "no MacrobenchmarkRule in the tree" was written beside
+    one. Everything else is drafted as for the benchmark: the same
+    variant, package and mapping."""
     app = facts.app or {}
     chosen = preferred(facts.variants)
     read_id = _read_id(facts)
     where = app.get("build_script") or "build.gradle"
     others = [v["name"] for v in facts.variants if chosen and v["name"] != chosen["name"]]
-    bench = facts.benchmarks[0] if facts.benchmarks else None
+    bench = facts.benchmarks[0] if facts.benchmarks and not own_runner else None
+    aside = facts.benchmarks[0] if facts.benchmarks and own_runner else None
     # One class for each scenario: its test, its filter and its window from
     # one file. The pieces used to come from different classes of one
     # module. One class is `scenario:`, as it always was; several are one
@@ -4282,19 +4290,27 @@ def skeleton(facts: Facts) -> list[str]:
         else:
             rule = f'MacrobenchmarkRule in {_rule_in(pick) if pick else bench["module"]}'
         out += [f'  _evidence: "{rule}' + whose + '"']
-    elif app.get("activity"):
-        # The launcher by name, not left for the device to resolve: a debug
-        # build with a leak detector has its launcher too, and the device
-        # then answers with its chooser (#930). A class name, so that the
-        # line holds for every variant's package.
-        out += ["runner:", "  mode: launch", f'  activity: "{app["activity"]}"',
-                "  iterations: 5", "  duration_ms: 20000",
-                '  _evidence: "no MacrobenchmarkRule in the tree; force-stop + am start of the '
-                f'launcher in {app["manifest"]}, by name: a build with a second launcher, a leak '
-                "detector's in a debug build, would otherwise start the system's chooser\""]
     else:
-        out += ["runner:", "  mode: launch", "  iterations: 5", "  duration_ms: 20000",
-                '  _evidence: "no MacrobenchmarkRule in the tree; force-stop + am start"']
+        if aside:
+            first = (_units(aside) or [None])[0]
+            why = (f"echolot's own runner, in place of the MacrobenchmarkRule in "
+                   f"{_rule_in(first) if first else aside['module']}: ")
+            built = "; it opens the build installed on the phone, and builds and installs nothing"
+        else:
+            why, built = "no MacrobenchmarkRule in the tree; ", ""
+        if app.get("activity"):
+            # The launcher by name, not left for the device to resolve: a
+            # debug build with a leak detector has its launcher too, and the
+            # device then answers with its chooser (#930). A class name, so
+            # that the line holds for every variant's package.
+            out += ["runner:", "  mode: launch", f'  activity: "{app["activity"]}"',
+                    "  iterations: 5", "  duration_ms: 20000",
+                    f'  _evidence: "{why}force-stop + am start of the '
+                    f'launcher in {app["manifest"]}, by name: a build with a second launcher, a leak '
+                    f"detector's in a debug build, would otherwise start the system's chooser{built}\""]
+        else:
+            out += ["runner:", "  mode: launch", "  iterations: 5", "  duration_ms: 20000",
+                    f'  _evidence: "{why}force-stop + am start{built}"']
     out += ["", "instrumentation:", "  allowed:"]
     # Every one: cut to twelve, the rest dropped out of the list a person
     # confirms, and `mark` refused every site in them.

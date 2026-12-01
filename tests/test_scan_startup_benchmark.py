@@ -326,3 +326,25 @@ def test_a_drafted_startup_benchmark_records_and_analyses(tmp_path: Path, capsys
            window["end_anchor"]) == ("launch+reportFullyDrawn", "app", None, None), window)
     check("and no detector failed on it",
           [d["id"] for d in report["detectors"] if d.get("error")] == [])
+
+
+def test_echolot_s_own_launches_beside_the_benchmark_name_the_rule_they_stand_in_for(tmp_path: Path) -> None:
+    """The draft a person takes on the page where the benchmark's build cannot
+    be made on this computer (#1173): the launch, opened by echolot itself,
+    of the variant and the package the benchmark's draft measures. Its
+    runner's evidence used to say "no MacrobenchmarkRule in the tree" beside
+    one, and that sentence is the one line that differs."""
+    facts = scan.describe(project(tmp_path, StartupBenchmark=LAUNCH), devices=False)
+    own = "\n".join(scan.skeleton(facts, own_runner=True))
+    check("the benchmark's own draft is as it was", "\n".join(scan.skeleton(facts)) == draft(tmp_path / "again",
+                                                                                         StartupBenchmark=LAUNCH))
+    said = ("echolot's own runner, in place of the MacrobenchmarkRule in "
+            f"{BENCH_DIR}/StartupBenchmark.kt: force-stop + am start of the launcher in ")
+    check("the project's draft with no benchmark, the runner's evidence aside",
+          own == HEAD + NO_BENCHMARK_DRAFT.replace("no MacrobenchmarkRule in the tree; force-stop + am start of the "
+                                                   "launcher in ", said).replace(
+              "start the system's chooser\"", "start the system's chooser; it opens the build installed on the phone, "
+                                              "and builds and installs nothing\"") + TAIL, own)
+    written = tmp_path / "echolot.yml"
+    written.write_text(own + "\n", encoding="utf-8")
+    check("and it loads, as a config of echolot's own launches", Config.load(written).runner["mode"] == "launch")

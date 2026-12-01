@@ -18,3 +18,9 @@
 
 /* the other way, the agent's: under the button, behind a hairline */
 #setup .other { padding-top: var(--s4); border-top: 1px solid var(--hair); max-width: var(--col); }
+
+/* the text of each answer, where there are two: the chosen one's shows, and
+   where the browser can tell which is chosen, without the line naming it */
+#setup-form:has(input[name="what"][value="launch"]:checked) .for[data-for="benchmark"],
+#setup-form:has(input[name="what"][value="benchmark"]:checked) .for[data-for="launch"] { display: none; }
+#setup-form:has(input[name="what"]:checked) .for-h { display: none; }

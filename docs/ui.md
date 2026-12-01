@@ -27,8 +27,9 @@ command line.
 ## Setting a project up
 
 On a project with no `echolot.yml` the start page asks **What do you want to
-check?** and has one answer: **How the app opens**, from the tap on its icon
-until the first screen is there. It is the one scenario nobody has to
+check?** and answers it with **How the app opens**, from the tap on its icon
+until the first screen is there; a macrobenchmark of the launch gives two ways
+to it, below. It is the one scenario nobody has to
 describe: its window is the launch as the phone records it
 ([`scenario.window: launch`](analysing.md#a-window-that-is-the-launch)), and
 `echolot scan` drafts the whole config for it from the build files. An app
@@ -91,21 +92,32 @@ own, with `echolot scan`'s words under it, and the step stays the one under
 | modules, and no manifest of theirs declares a launcher Activity | which module folders it read, and how it reads a manifest: a module's `src/main/AndroidManifest.xml`, or the file its build script names with `manifest.srcFile`; the step stays, and an agent can set the project up |
 | an `applicationId`, or a suffix of the build to measure, set in a way `scan` does not read (a constant or an enum entry of `buildSrc` or `build-logic`, or a string in the root build script's `ext`, it does read; an app that sets none installs as its namespace, which `scan` takes) | that it could not read the app's name from the build files |
 
-A macrobenchmark that measures the launch (`StartupTimingMetric`) is set up
-like an app with none: the same window, run by the benchmark. Where `scan`
-drafts several scenarios, one for each test of a class that starts or compiles
-the app in different ways or one for each class, the file holds them all and the
-time limit goes under the first, the one a check takes. A class's tests go in
-the order of how close each comes to what users run: a cold start before a
-warm and a hot one, and of those, the test that compiles the app with its
-baseline profile, as an install from the Play Store has it, before one that
-leaves the profile out, one that compiles all of the app, and one that
-compiles none of it. A macrobenchmark that
+A macrobenchmark that measures the launch (`StartupTimingMetric`) gives the
+question two answers, each with what it needs. **How the app opens, by the
+project's macrobenchmark**: the same window, run by the benchmark, which
+builds the app, signs it and installs it on the phone before it measures, so
+its build has to work on this computer, and a check takes minutes. **How the
+app opens, on the build on your phone**: echolot opens the app as it is
+installed (`runner.mode: launch`) and builds nothing; you install the build
+you want measured. The benchmark's answer is chosen when the page opens,
+unless `scan` reads `signingConfig = null` in the build the benchmark
+measures: a phone installs no APK that is not signed, so the page chooses the
+build on the phone, and the benchmark's card says why in `scan`'s words. Each
+answer writes its own text, and the fold shows the one chosen. The runner of
+the build on the phone says in its evidence which benchmark it stands in for.
+Where `scan` drafts several scenarios for the benchmark, one for each test of
+a class that starts or compiles the app in different ways or one for each
+class, the file holds them all and the time limit goes under the first, the
+one a check takes. A class's tests go in the order of how close each comes to
+what users run: a cold start before a warm and a hot one, and of those, the
+test that compiles the app with its baseline profile, as an install from the
+Play Store has it, before one that leaves the profile out, one that compiles
+all of the app, and one that compiles none of it. A macrobenchmark that
 measures a section of its own, or names no metric `scan` reads, needs where
-its window begins and ends picked from a trial recording, so the page sets up
-how the app opens instead, as for an app with no benchmark: echolot opens the
-app itself (`runner.mode: launch`). A line beside the app's name names the
-benchmark and says an agent can set it up afterwards.
+its window begins and ends picked from a trial recording, so the page offers
+how the app opens on the build on your phone alone, as for an app with no
+benchmark. A line beside the app's name names the benchmark and says an agent
+can set it up afterwards.
 
 Some steps come first, as before: files written by a newer echolot, a
 self-check that did not pass, and `echolot init` in a project that has an
@@ -120,11 +132,18 @@ shows the lines that make the launch its scenario, to copy and add by hand.
 It writes into no file that is yours.
 
 **After setup** the page is the button's. Until the scenario has been
-recorded once it also says what stands between the two: the build you want
-measured has to be on the phone, because in `launch` mode echolot opens what
-is installed there and installs nothing. It names the gradle task that
-installs it where the build files say one. And the phone has to be connected,
-which its line under **Ready** says. A macrobenchmark builds and installs the
+recorded once it also says what stands between the two. In `launch` mode
+echolot opens what is installed on the phone and installs nothing, so the
+page asks the phone whether the app is there (`pm path`, a read): where it
+is, the note says a check measures that build as it is, and that a change to
+the code reaches a check once the new build is installed; where it is not,
+that the build has to be put there first. It names the gradle task that
+installs the build the config measures, where the build files say one; where
+`scan` reads that build as unsigned, that task alone, with the four arguments
+that sign it with this computer's debug key, since Android Studio runs no
+build that is not signed. A recording that ended with none made leaves the
+note where it was. And the phone has to be connected, which its line under
+**Ready** says. A macrobenchmark builds and installs the
 app itself; where `scan` reads `signingConfig = null` in the build it installs
 and `runner.gradle_args` names no key to sign with, the page says that the
 build is, or may be, unsigned and would not install, and gives the four
@@ -272,6 +291,9 @@ Ctrl-C in the terminal of `echolot ui` ends a check that is running, the way
 A run's last word stays on the start page while it is the latest thing that
 happened, for a day at most. Once a recording is made or a report written
 some other way, or the day is over, the page shows the project as it stands.
+So it does once the config no longer measures the run's scenario the way the
+run did: the scenario is gone from it, or is recorded another way, as after
+[the switch to the build on the phone](#measure-the-build-on-the-phone-instead).
 
 **Check again** is the button once a report exists. It does the same and then
 compares the new report with the one before it:
@@ -294,6 +316,46 @@ scenario has recordings newer than its report, or recordings and no report,
 the button is **Read the recordings**, and it runs `analyze` alone. **Record
 again** beside it leaves them and records anew. Recordings in a folder
 elsewhere are read from the page too: see [below](#recordings-made-elsewhere).
+
+### Measure the build on the phone instead
+
+A macrobenchmark's check that ends before its round wrote a single trace
+stopped at what the benchmark does on this computer before it measures
+anything: its build, the JDK the build wants, the key that signs it, the
+phone's taking of the APK. Under what the command said, the page offers the
+way that needs none of that, **Measure the build on the phone instead**:
+echolot opens the app as it is installed on the phone, the way it does in a
+project with no macrobenchmark, and builds nothing. A round that wrote traces
+before it failed, which are kept beside the set, gets no such offer: the
+benchmark runs here.
+
+The link leads to a screen, and the screen changes nothing. It shows what a
+press takes out of `echolot.yml`, the scenario or the scenarios and the
+runner, line for line as they are in the file, and what it puts in their
+place: the scenario and the runner **Set it up** writes for the build on the
+phone, one scenario, the launch, as `echolot scan` drafts it. Every other
+section stays to the byte, comments included, and the screen names them. The
+time limit of the scenario the check was about comes along, in the line the
+page changes it in.
+
+A press keeps the file as it was first, as
+`.echolot/echolot.macrobenchmark.yml`, where git does not see it: to measure
+with the macrobenchmark again once its build can be made here, copy it back
+over `echolot.yml`. The new file is read back before it takes the old one's
+place: it has to say what the old one did with those sections in place of the
+old ones, and load as a config of echolot's own launches. The start page then
+has **Check the app** for the build on the phone, and the note before the
+first check says how that build gets there.
+
+The page leaves the file alone, and says why, where `echolot.yml` is a link,
+does not load, already has echolot open the app itself, or is not written as
+sections that each start a line; where `local.yml` beside it says what to
+measure or how, which would win over the new lines; and where the config
+measures a package that none of the app's builds installs as. The press
+carries the fingerprint of the file as the screen showed it: a file changed
+since is left as it is, and the same press sent twice is answered as the
+first was. While a check or a recording runs, or an investigation is open,
+the press waits.
 
 ### Recordings made elsewhere
 
@@ -818,8 +880,8 @@ the page it opened and by nothing else:
   pages: the browser says where a request comes from, and one from anywhere
   else is refused. Such requests are each a form of the start page, the
   report's page or the answer's page: the press of the button, Stop,
-  **Set it up**, **Set the limit**, **Look in this folder** and **Read
-  them**, and those of **Dig deeper**: the screen
+  **Set it up**, **Set the limit**, **Measure the build on the phone**,
+  **Look in this folder** and **Read them**, and those of **Dig deeper**: the screen
   before it starts, for either client, Start, its Stop, **Take the markers
   out** and **Close the investigation**.
 - Such a request may carry a form of at most 4096 bytes. One that carries
@@ -835,7 +897,9 @@ the page it opened and by nothing else:
   file **Set the limit** changes is that same file, one line of it, and the
   scenario it names is one the config has. What the
   page saw of it travels as two fingerprints, which are compared and never
-  opened. A client named in an address is one the page starts, Claude Code
+  opened. The switch to the build on the phone rewrites that same file too,
+  its scenario and its runner, and keeps it as it was under `.echolot/`
+  first; what its screen showed travels as one fingerprint. A client named in an address is one the page starts, Claude Code
   or Codex. An agent's command line is built from the config and the report
   alone.
 - It serves the pages it draws and one kind of file: a recording a report
@@ -860,7 +924,8 @@ the page it opened and by nothing else:
   the browser where that press is made: the screen before an agent starts
   goes back to its report, where **Dig deeper** is pressed again; **Stop**,
   **Take the markers out** and **Close the investigation** to the agent's
-  answer; the rest to the start page.
+  answer; **Measure the build on the phone** to its screen; the rest to the
+  start page.
 - A page fetches nothing from anywhere else: no font, no script, no image.
   The browser is told to hold it to that. A page the server serves may do two
   things a report written to disk may not: send a form to the server it came
@@ -907,13 +972,18 @@ file before the press:
 
 | file | what it is |
 |---|---|
-| `echolot.yml` | the config `echolot scan` drafts, created and never written over |
+| `echolot.yml` | the config `echolot scan` drafts for the answer chosen, created and never written over |
 | what `echolot init` writes | the files for an agent, lines in `.gitignore`, `.echolot/hosts.json`: only where echolot was never set up here |
 | `.echolot/log/setup.json`, `setup.init.log` | that run of `init`: its state, and what it printed |
 
 **Set the limit** writes one file, `echolot.yml`, and one line of it: the
 scenario's `budget_ms` line, or that line added where there was none. Nothing
 else is written, not even a file beside it that stays.
+
+**Measure the build on the phone** writes two files: `echolot.yml`, its
+scenario and its runner given way to the ones **Set it up** writes for the
+build on the phone, and `.echolot/echolot.macrobenchmark.yml`, the file as it
+was.
 
 The commands themselves write what they always write: the recordings, the
 report, the comparison, their own lines in `.echolot/log/runs.jsonl`. The

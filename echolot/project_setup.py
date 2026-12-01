@@ -66,9 +66,13 @@ JOB = "setup"
 STEP = "init"
 CONFIG = "echolot.yml"
 
-# The one answer the page offers to "What do you want to check?", by the name
-# its form sends. Anything else is the agent's setup.
+# The answers the page offers to "What do you want to check?", by the names
+# its form sends: how the app opens, opened by echolot itself on the build
+# that is on the phone, and, where the project has a macrobenchmark that
+# measures the launch, opened by that benchmark on a build it makes. Anything
+# else is the agent's setup.
 LAUNCH = "launch"
+BENCHMARK = "benchmark"
 
 # A time limit, in seconds, as the field takes it. A launch that takes longer
 # than a minute is past any limit worth setting, and the draft records 20 s.
@@ -123,10 +127,12 @@ def _said(facts: scan_mod.Facts, *about: str) -> list[tuple[str, str]]:
     return [("echolot scan", line) for key in about for line in says.get(key, [])]
 
 
-def draft(facts: scan_mod.Facts | None) -> dict[str, Any]:
+def draft(facts: scan_mod.Facts | None, own: bool = False) -> dict[str, Any]:
     """The config `scan` drafts for this repository, and whether a press may
     write it: `text` and `raw` when it may, else `plain`, a sentence of the
-    page's, over `says`, the words of `scan` it stands on."""
+    page's, over `says`, the words of `scan` it stands on. With `own`, the
+    draft of echolot's own launch runner where the project has a
+    macrobenchmark too (`scan.skeleton`'s `own_runner`)."""
     if facts is None:
         return {"can": False, "plain": "echolot could not read this folder, so it cannot tell which app is here.",
                 "says": []}
@@ -141,7 +147,7 @@ def draft(facts: scan_mod.Facts | None) -> dict[str, Any]:
         return {"can": False, "no_app": True, "says": [("echolot scan", note) for note in facts.notes[:1]],
                 "plain": "echolot found no Android app in this folder: no module here has a screen that the "
                          "launcher opens. Start `echolot ui` in the folder of the app's project."}
-    lines = scan_mod.skeleton(_fresh(facts))
+    lines = scan_mod.skeleton(_fresh(facts), own_runner=own)
     text = "\n".join(lines) + "\n"
     raw = _reads(text)
     if raw is None:
@@ -162,7 +168,7 @@ def draft(facts: scan_mod.Facts | None) -> dict[str, Any]:
         # still there to set up: the draft `scan` writes for the same app
         # with no benchmark, the first-run flow of every other project (#817).
         # The benchmark stays the agent's, and the page says so.
-        launch = draft(dataclasses.replace(facts, benchmarks=[])) if facts.benchmarks else {"can": False}
+        launch = draft(facts, own=True) if facts.benchmarks and not own else {"can": False}
         if launch["can"]:
             bench = facts.benchmarks[0]
             names = [c["name"].rsplit(".", 1)[-1] for c in bench.get("classes") or []]
@@ -394,12 +400,65 @@ def _other(st: dict[str, Any], step: dict[str, Any]) -> dict[str, Any]:
             "command": "echolot guide setup" if ask == "echolot guide" else ask, "how": how}
 
 
+def drafts(facts: scan_mod.Facts | None) -> dict[str, dict[str, Any]]:
+    """The drafts a press may write, by the name of the answer that writes
+    each, in the order the page offers them. One where the project has no
+    macrobenchmark that measures the launch: echolot opens the app itself.
+    Two where it has one: that benchmark, and echolot's own launch runner
+    beside it, on the build that is on the phone (#1173). Its build had to
+    build, sign and install on this computer, and nothing else was offered
+    when it did not. The one draft that cannot be written stands alone, with
+    its reason."""
+    drafted = draft(facts)
+    if not drafted["can"] or drafted["mode"] != "gradle":
+        return {LAUNCH: drafted}
+    own = draft(facts, own=True)
+    return {BENCHMARK: drafted, LAUNCH: own} if own["can"] else {BENCHMARK: drafted}
+
+
+def _unsigned_said(drafted: dict[str, Any], facts: scan_mod.Facts | None) -> str | None:
+    """What `scan` says of the build a macrobenchmark's draft measures where
+    it may come out unsigned on this computer: a phone installs no APK that
+    is not signed. None where it is signed, or where that is not said."""
+    if facts is None or not facts.app:
+        return None
+    chosen = next((v for v in facts.variants if v["name"] == drafted.get("variant")), None)
+    return scan_mod.unsigned_said(chosen, facts)
+
+
+def _answers(found: dict[str, dict[str, Any]], facts: scan_mod.Facts | None) -> list[dict[str, Any]]:
+    """The cards of "What do you want to check?", each with what it needs
+    and the text a press of it writes, the one the page chooses first
+    marked `checked`: the benchmark, unless `scan` reads its build as
+    unsigned here. Then echolot's own launch runner, and the benchmark's
+    card says why."""
+    if BENCHMARK not in found:
+        return [{"name": LAUNCH, "title": "How the app opens", "checked": True, "config": config_text(found[LAUNCH]),
+                 "text": "From the tap on its icon until the first screen is there. echolot can set this up by itself."}]
+    bench = found[BENCHMARK]
+    build = f"the `{bench['variant']}` build" if bench.get("variant") else "the build it measures"
+    unsigned = _unsigned_said(bench, facts) if LAUNCH in found else None
+    out = [{"name": BENCHMARK, "title": "How the app opens, by the project's macrobenchmark",
+            "checked": unsigned is None, "config": config_text(bench),
+            "text": (f"The macrobenchmark builds the app, puts it on the phone and opens it, and echolot reads what it "
+                     f"records. It needs {build} to build and sign on this computer, and a check takes minutes."
+                     + (f" {unsigned}" if unsigned else ""))}]
+    if LAUNCH in found:
+        own = found[LAUNCH]
+        out.append({"name": LAUNCH, "title": "How the app opens, on the build on your phone",
+                    "checked": unsigned is not None, "config": config_text(own),
+                    "text": (f"echolot opens `{own['package']}` as it is installed on the phone, from the tap on its "
+                             "icon until the first screen is there. You install the build you want measured: "
+                             "nothing is built.")})
+    return out
+
+
 def offer(project: Path, config: str, st: dict[str, Any], facts: scan_mod.Facts | None,
           step: dict[str, Any]) -> dict[str, Any] | None:
     """What the page offers where the project has no config: the question with
-    its one answer and what a press writes, or why it cannot be set up from
-    here. None where another step comes first (a newer echolot's files, a
-    self-check that did not pass, an `init` that brings older files up to
+    its answers and what a press of each writes, or why it cannot be set up
+    from here. None where another step comes first (a newer echolot's files,
+    a self-check that did not pass, an `init` that brings older files up to
     date) or where the config is not `echolot.yml`: the page is then as it
     was, and that step is said under "What to do next"."""
     if st.get("config") is not None or not _only_config(config, project) or (project / CONFIG).exists():
@@ -408,24 +467,18 @@ def offer(project: Path, config: str, st: dict[str, Any], facts: scan_mod.Facts 
     runs_init = kind == "init" and untouched(project, st)
     if kind != "setup" and not runs_init:
         return None
-    drafted = draft(facts)
+    found = drafts(facts)
+    drafted = next(iter(found.values()))
     if not drafted["can"]:
         return {"state": "cannot", "plain": drafted["plain"], "says": drafted["says"],
                 "no_app": bool(drafted.get("no_app"))}
-    gradle = drafted["mode"] == "gradle"
     writes = [{"title": "What to measure, and how. Its text is below.", "files": [(CONFIG, "")]}]
     if runs_init:
         writes += init_writes(project)
     return {
         "state": "offer", "init": runs_init, "package": drafted["package"], "variant": drafted["variant"],
         "script": drafted["script"], "noted": drafted["noted"], "benchmark": drafted.get("benchmark"), "writes": writes,
-        "config": config_text(drafted), "limit": (LIMIT_MIN_S, LIMIT_MAX_S), "other": _other(st, step),
-        "choices": [{
-            "name": LAUNCH, "title": "How the app opens",
-            "text": ("The project's own macrobenchmark opens the app, and echolot reads what it records."
-                     if gradle else
-                     "From the tap on its icon until the first screen is there. echolot can set this up by itself."),
-        }],
+        "limit": (LIMIT_MIN_S, LIMIT_MAX_S), "other": _other(st, step), "choices": _answers(found, facts),
         "hint": ("Writes `echolot.yml` and echolot's own files into this project, then checks this computer: "
                  "about a minute. Nothing in your code changes." if runs_init else
                  "Writes `echolot.yml` into this project. Nothing in your code changes."),
@@ -461,38 +514,82 @@ def first_check(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
     """What stands between a config and the first press of **Check the app**,
     where the page can tell. In `launch` mode the build that is measured has
     to be on the phone: echolot records the build that is there and installs
-    none, and it does not ask the phone which one that is. In `gradle` mode
-    the macrobenchmark builds and installs it, and a build `scan` reads as
+    none. The phone is asked whether the app is installed (`pm path`, a read)
+    and the page says so; which of the builds that install under its name it
+    is, the phone does not say. A build `scan` reads as unsigned installs
+    only signed, so the command that installs it signs it with this
+    computer's debug key (`_install_words`). In `gradle` mode the
+    macrobenchmark builds and installs it, and a build `scan` reads as
     unsigned does not install (`_unsigned_first`). Said until the scenario has
     been recorded once."""
     cfg = _loaded(st)
     if cfg is None or state.next_kind(st) not in ("hunt", "init-force", "fix-settings"):
         return None
     traces = st.get("traces") or {}
-    if st.get("report") or st.get("collect") or traces.get("count") or st.get("hunt"):
+    if st.get("report") or traces.get("count") or st.get("hunt"):
         return None
+    collect = st.get("collect") or {}
     try:
         mode = str(cfg.value(MODE))
         if mode == "gradle":
-            return _unsigned_first(cfg, facts)
-        if mode != "launch":
+            return None if collect else _unsigned_first(cfg, facts)
+        # A recording that ended with none made leaves the build still to
+        # put on the phone: a macrobenchmark's that stopped at its build,
+        # before the config was switched to echolot's own launches, too.
+        if mode != "launch" or collect.get("status") == "running" or collect.get("done"):
             return None
     except ConfigError:
         return None
     package = str(cfg.value(PACKAGE) or "")
-    try:
-        tasks = scan_mod.install_tasks(project, package)
-    except OSError:
-        tasks = []
     what = f"`{package}`" if package else "the app"
-    # The first task is the build to measure on first, as `scan` ranks them.
-    how = (f"Run that build from Android Studio once, or install it with `./gradlew {tasks[0]}` in a terminal."
-           if tasks else "Run that build from Android Studio once.")
+    if check._on_phone(lines, package or None):
+        return (f"{what} is on the phone, and a check measures the build installed there as it is: echolot opens "
+                "what is installed, and installs nothing. To measure a change to the code, install the new build "
+                f"first. {_install_words(project, cfg, package, facts, once=False)}")
     text = (f"Before the first check, {what} has to be on the phone as the build you want measured: echolot opens "
-            f"what is installed there, and installs nothing. {how}")
+            f"what is installed there, and installs nothing. {_install_words(project, cfg, package, facts)}")
     if any(line["tone"] == "red" for line in lines[1:2]):
         text += " And the phone has to be connected: the line marked red says how."
     return text
+
+
+def _install_task(project: Path, cfg: Config, package: str, facts: scan_mod.Facts | None) -> tuple[str, dict | None] | None:
+    """The gradle task that installs the build to measure, and that build:
+    the variant the config measures as `scan` read the whole project
+    (`ready.measured`), whose name, flavour and mapping the config's own
+    evidence names. Where it is not one to install (a debug build, one made
+    to generate profiles, one part of whose package is not read), the first
+    task `scan.install_tasks` gives, which ranks the variants without the
+    project's macrobenchmark: beside one, it may name another flavour's."""
+    variant = ready.measured(cfg, facts) if facts is not None and facts.app else None
+    if (variant is not None and variant.get("application_id") == package and variant.get("debuggable") is not True
+            and not scan_mod.for_profiles(variant) and not variant.get("unread")):
+        module = facts.app["module"]
+        return f"{'' if module == ':' else module}:install{scan_mod._cap(variant['name'])}", variant
+    try:
+        tasks = scan_mod.install_tasks(project, package)
+    except OSError:
+        return None
+    return (tasks[0], None) if tasks else None
+
+
+def _install_words(project: Path, cfg: Config, package: str, facts: scan_mod.Facts | None, once: bool = True) -> str:
+    """How the build to measure gets on the phone, in a sentence: from
+    Android Studio, or by the gradle task that installs it
+    (`_install_task`). A build `scan` reads as unsigned on this computer is
+    installed by that task alone, with the four arguments that sign it with
+    this computer's debug key: Android Studio refuses to run a build that is
+    not signed, and a phone installs none."""
+    run = "Run that build from Android Studio once" if once else "Run it from Android Studio"
+    found = _install_task(project, cfg, package, facts)
+    if found is None:
+        return f"{run}."
+    task, variant = found
+    unsigned = scan_mod.unsigned_said(variant, facts) if variant is not None and facts is not None else None
+    if unsigned is None:
+        return f"{run}, or install it with `./gradlew {task}` in a terminal."
+    return (f"{unsigned} So install it with `./gradlew {task} {' '.join(runner.signing_args())}` in a terminal: "
+            "the four `-P` arguments sign it with this computer's debug key.")
 
 
 def _unsigned_first(cfg: Config, facts: scan_mod.Facts | None) -> str | None:
@@ -518,14 +615,17 @@ def _unsigned_first(cfg: Config, facts: scan_mod.Facts | None) -> str | None:
 
 def asked(form: dict[str, str]) -> dict[str, Any]:
     """What a press asks for, from the form it sent: `what` is one of the
-    names the page offered, `limit` a number of seconds or nothing. Neither
+    names the page offers, `limit` a number of seconds or nothing. Neither
     is used as a path, a command or a piece of the file: the name picks the
-    draft, and the number is written as a whole number of milliseconds."""
-    if form.get("what") != LAUNCH:
+    draft, and the number is written as a whole number of milliseconds.
+    Whether this project is offered that name is the press's to hold
+    against the project (`start`)."""
+    what = form.get("what")
+    if what not in (LAUNCH, BENCHMARK):
         raise Refusal("This press cannot be read", "The page sent a choice echolot does not offer. Go back to the "
                       "start page and choose there.", 400)
     try:
-        return {"what": LAUNCH, "limit_ms": limit_ms(form.get("limit") or "")}
+        return {"what": what, "limit_ms": limit_ms(form.get("limit") or "")}
     except ValueError:
         raise Refusal("That is not a time limit", f"The limit is a number of seconds from {LIMIT_MIN_S:g} to "
                       f"{LIMIT_MAX_S:g}, like 2 or 2.5. Leave the field empty to set none. Go back, put it right "
@@ -549,7 +649,7 @@ def start(project: Path, config: str, st: dict[str, Any], facts: scan_mod.Facts 
         raise Refusal("Setting up is already under way", "This press started nothing. The start page shows how "
                       "far it is.")
     if (project / CONFIG).exists() or st.get("config") is not None:
-        drafted = draft(facts)
+        drafted = drafts(facts).get(press["what"]) or {"can": False}
         with contextlib.suppress(OSError, UnicodeDecodeError, ValueError):
             if drafted["can"] and (project / CONFIG).read_text(encoding="utf-8") == config_text(drafted, press["limit_ms"]):
                 # The same press, sent twice: the file it asks for is there, to the letter.
@@ -563,7 +663,11 @@ def start(project: Path, config: str, st: dict[str, Any], facts: scan_mod.Facts 
                       "drawn, and another step comes first. Nothing was written. The start page says which.")
     if found["state"] != "offer":
         raise Refusal("This project cannot be set up from here", f"{found['plain']} Nothing was written.")
-    text = config_text(draft(facts), press["limit_ms"])
+    drafted = drafts(facts).get(press["what"])
+    if drafted is None or not drafted["can"]:
+        raise Refusal("This press cannot be read", "The page sent a choice this project is not offered. Go back to "
+                      "the start page and choose there. Nothing was written.", 400)
+    text = config_text(drafted, press["limit_ms"])
     path = project / CONFIG
     try:
         # Created, or nothing: a file that appeared this instant stays as it is.

@@ -52,6 +52,23 @@ def _says(pairs: Sequence[tuple[str, str]]) -> str:
                    for who, said in pairs if said)
 
 
+# Over the text of each answer, where there are two: which it is. Where the
+# browser hides the other's (`setup.css`), it hides these too.
+FOR = {"benchmark": "With the macrobenchmark:", "launch": "With the build on your phone:"}
+
+
+def _texts(choices: Sequence[dict[str, Any]]) -> str:
+    """The text of `echolot.yml` a press writes: one, or one for each answer,
+    the one of the answer that is chosen shown and, where the browser can
+    tell, the other hidden. With styles off both stand, each under its name."""
+    if len(choices) == 1:
+        return f'<pre class="yaml" tabindex="0" aria-labelledby="setup-yaml-h">{e(choices[0]["config"])}</pre>'
+    return "".join(
+        f'<div class="for stack gap-2" data-for="{e(c["name"])}"><p class="small sub for-h">{e(FOR.get(c["name"], c["title"]))}'
+        f'</p><pre class="yaml" tabindex="0" aria-labelledby="setup-yaml-h">{e(c["config"])}</pre></div>'
+        for c in choices)
+
+
 def _writes(found: dict[str, Any]) -> str:
     """The fold: every file a press writes, by what it is for, and the text
     of the config."""
@@ -64,24 +81,25 @@ def _writes(found: dict[str, Any]) -> str:
             "proposes, saved as <code>echolot.yml</code>." if found["init"] else
             "The same as in a terminal: the config <code>echolot scan</code> proposes, saved as "
             "<code>echolot.yml</code>.")
+    which = (" It follows the answer chosen above." if len(found["choices"]) > 1 else "")
     body = ('<p class="small measure">Every file is new unless it says otherwise, and no file of yours is replaced. '
             'An <code>echolot.yml</code> that is already there stops the press.</p>'
             f'<ol class="writes small">{"".join(groups)}</ol>'
             '<p class="small measure" id="setup-yaml-h">The text of <code>echolot.yml</code>. With a limit, its '
-            '<code>budget_ms</code> line holds the limit in milliseconds.</p>'
-            f'<pre class="yaml" tabindex="0" aria-labelledby="setup-yaml-h">{e(found["config"])}</pre>'
+            f'<code>budget_ms</code> line holds the limit in milliseconds.{which}</p>'
+            f'{_texts(found["choices"])}'
             f'<p class="small sub measure">{same}</p>')
     return (f'<details class="tg" id="setup-writes"><summary>{kit.TW}<span>What Set it up writes</span></summary>'
             f'<div class="tg-b">{body}</div></details>')
 
 
 def _offer(found: dict[str, Any], action: str) -> str:
-    """The question with its answer, who the app is, the limit, the fold and
+    """The question with its answers, who the app is, the limit, the fold and
     the button: one form."""
     cards = "".join(
-        f'<label class="opt"><input type="radio" name="what" value="{e(c["name"])}"{" checked" if i == 0 else ""}>'
+        f'<label class="opt"><input type="radio" name="what" value="{e(c["name"])}"{" checked" if c["checked"] else ""}>'
         f'<span class="rd"></span><span class="opt-t">{e(c["title"])}</span>'
-        f'<span class="opt-d">{kit.prose(c["text"])}</span></label>' for i, c in enumerate(found["choices"]))
+        f'<span class="opt-d">{kit.prose(c["text"])}</span></label>' for c in found["choices"])
     build = (f", and will measure its <code>{e(found['variant'])}</code> build" if found.get("variant") else
              ". Which build to measure could not be read: the one on your phone is the one measured")
     where = f" in <code>{e(found['script'])}</code>" if found.get("script") else ""

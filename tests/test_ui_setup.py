@@ -4,8 +4,9 @@
 What is pinned here:
 
   - the start page of a project with no config: "What do you want to check?"
-    with its one answer, whose app it is, the time limit, what a press
-    writes, and **Set it up**;
+    with its answers (two beside a macrobenchmark of the launch, the build
+    on the phone chosen where the benchmark's may come out unsigned), whose
+    app it is, the time limit, what a press writes, and **Set it up**;
   - what a press writes: `echolot.yml` as `scan` drafts it, with the limit
     when one was given, and what `echolot init` writes where echolot was
     never here; the list on the page is held to the files that appear;
@@ -521,8 +522,8 @@ def test_a_line_of_scan_about_a_class_does_not_read_as_a_command(project, monkey
 
 def _no_launch(real):
     """`draft` as it is for a project whose launch cannot be drafted either."""
-    def drafted(facts):
-        if facts is not None and not facts.benchmarks:
+    def drafted(facts, own=False):
+        if facts is not None and (own or not facts.benchmarks):
             return {"can": False, "plain": "", "says": []}
         return real(facts)
     return drafted
@@ -578,18 +579,28 @@ def test_a_name_from_the_build_files_cannot_become_markup(project):
           and Config.load(project.root / "echolot.yml").get("project.package") == "com.example.<i>app</i><script>alert(1)</script>")
 
 
+def cards(page) -> list[tuple[str, bool, str, str]]:
+    """The answers to "What do you want to check?": the name each sends,
+    whether it is chosen, its title and what it says."""
+    return [(c.one("input").attrs["value"], "checked" in c.one("input").attrs, c.one("span", "opt-t").text,
+             c.one("span", "opt-d").text) for c in page.one("form", id="setup-form").all("label", "opt")]
+
+
 def test_a_startup_macrobenchmark_is_set_up_as_the_launch_it_measures(project):
     benchmark_project(project.root, StartupBenchmark=STARTUP_CLASS)
     site, init = serving(project.agents().doctor())
     page = page_of(site)
-    card = page.one("label", "opt")
-    check("the same answer, and who opens the app", card.one("span", "opt-t").text == "How the app opens" and card.one(
-        "span", "opt-d").text == "The project's own macrobenchmark opens the app, and echolot reads what it records.")
+    (bench, chosen, title, text), _ = cards(page)
+    check("the benchmark's answer comes first, and is chosen: its build signs here", bench == "benchmark" and chosen
+          and title == "How the app opens, by the project's macrobenchmark", (bench, chosen, title))
+    check("with what it needs", text == "The macrobenchmark builds the app, puts it on the phone and opens it, and "
+          "echolot reads what it records. It needs the betaBenchmark build to build and sign on this computer, and a "
+          "check takes minutes.", text)
     check("only the config is written here: echolot's files are in already",
           listed(page) == ["echolot.yml"] and page.one("p", id="setup-hint").text == (
               "Writes echolot.yml into this project. Nothing in your code changes."))
     before = files(project.root)
-    check("taken", set_up(site, limit="1.5").status == 303)
+    check("taken", set_up(site, what="benchmark", limit="1.5").status == 303)
     cfg = Config.load(project.root / "echolot.yml")
     check("the launch window, run by the macrobenchmark", cfg.scenario_window == LAUNCH_WINDOW
           and cfg.runner.get("mode") == "gradle" and cfg.scenario_budget_ms == 1500, cfg.runner)
@@ -598,6 +609,81 @@ def test_a_startup_macrobenchmark_is_set_up_as_the_launch_it_measures(project):
     check("and the evidence says why", "without it the connected test task removes the app it tested when it ends, "
           "and the app's data with it" in str(cfg.get("runner._evidence")), cfg.get("runner._evidence"))
     check("one file and no init", changed(before, project.root) == {"echolot.yml"} and not init.ran)
+
+
+def test_beside_a_startup_macrobenchmark_echolot_opens_the_build_on_the_phone(project):
+    """The benchmark's build had to build, sign and install on this computer,
+    and nothing else was offered when it did not: 23 minutes and four trips
+    out of the page before a first report (#1173)."""
+    benchmark_project(project.root, StartupBenchmark=STARTUP_CLASS)
+    site, _ = serving(project.agents().doctor())
+    _, (own, chosen, title, text) = cards(page_of(site))
+    check("echolot's own launches are the second answer", own == "launch" and not chosen
+          and title == "How the app opens, on the build on your phone", (own, chosen, title))
+    check("with what it needs, and what it does not", text == (
+        "echolot opens com.example.app.beta as it is installed on the phone, from the tap on its icon until the first "
+        "screen is "
+        "there. You install the build you want measured: nothing is built."), text)
+    check("taken", set_up(site, what="launch", limit="2").status == 303)
+    cfg = Config.load(project.root / "echolot.yml")
+    check("the launch, opened by echolot itself, of the same app", cfg.scenario_window == LAUNCH_WINDOW
+          and cfg.runner.get("mode") == "launch" and cfg.scenario_name == "coldStart" and cfg.scenario_budget_ms == 2000
+          and cfg.get("project.package") == "com.example.app.beta" and "gradle_task" not in cfg.runner, cfg.runner)
+    said = str(cfg.get("runner._evidence"))
+    check("its evidence names the benchmark it stands in for, never 'no MacrobenchmarkRule in the tree'",
+          said.startswith("echolot's own runner, in place of the MacrobenchmarkRule in benchmark/")
+          and said.endswith("it opens the build installed on the phone, and builds and installs nothing")
+          and "no MacrobenchmarkRule" not in said, said)
+
+
+def test_a_macrobenchmark_whose_build_may_come_out_unsigned_has_the_build_on_the_phone_chosen(project):
+    """The field run's project: the release build type signs only where its
+    keys are, and the benchmark runs against it."""
+    unsigned_repo(project.root)
+    site, _ = serving(project.agents().doctor())
+    (bench, bench_on, _, said), (own, own_on, _, _) = cards(page_of(site))
+    check("echolot's own launches are chosen", (bench, bench_on, own, own_on) == ("benchmark", False, "launch", True))
+    check("and the benchmark's card says why, in scan's words", said.endswith(
+        "It needs the internalRelease build to build and sign on this computer, and a check takes minutes. It may be "
+        "built unsigned: buildTypes.release of app/build.gradle sets signingConfig = null in one branch of an if, and "
+        "where that branch is taken internalRelease is unsigned and does not install."), said)
+    check("which scan prints", said[said.index("It may be built"):] in re.sub(r"\s+", " ", said_by(["scan"]).replace(
+        "`", "")), said)
+    check("the press the page makes as it stands writes echolot's own launches", set_up(site).status == 303
+          and Config.load(project.root / "echolot.yml").runner.get("mode") == "launch")
+
+
+def test_the_fold_shows_the_text_each_answer_writes(project):
+    unsigned_repo(project.root)
+    site, _ = serving(project.agents().doctor())
+    page = page_of(site)
+    fold = page.one("details", id="setup-writes")
+    shown = {div.attrs["data-for"]: (div.one("p", "for-h").text, div.one("pre", "yaml").raw())
+             for div in fold.all("div", "for")}
+    check("one text for each answer, each under its name", {k: v[0] for k, v in shown.items()} == {
+        "benchmark": "With the macrobenchmark:", "launch": "With the build on your phone:"}, list(shown))
+    check("the page says the text follows the answer", "It follows the answer chosen above." in fold.text)
+    css = kit.asset("setup.css")
+    check("the browser shows the chosen one's alone", '#setup-form:has(input[name="what"][value="launch"]:checked) '
+          '.for[data-for="benchmark"]' in css and '[value="benchmark"]:checked) .for[data-for="launch"]' in css)
+    check("one runs the benchmark, the other opens the app", "  mode: gradle\n" in shown["benchmark"][1]
+          and "  mode: launch\n" in shown["launch"][1] and "gradle_task" not in shown["launch"][1])
+    for what in ("benchmark", "launch"):
+        (project.root / "echolot.yml").unlink(missing_ok=True)
+        check(f"a press of {what} writes its text, to the letter", set_up(site, what=what).status == 303
+              and (project.root / "echolot.yml").read_text(encoding="utf-8") == shown[what][1])
+
+
+def test_an_app_with_no_macrobenchmark_has_no_benchmark_to_choose(project):
+    site, init = serving(project.app())
+    check("one answer, and one text", [c[0] for c in cards(page_of(site))] == ["launch"]
+          and not page_of(site).all("div", "for"))
+    before = files(project.root)
+    reply = set_up(site, what="benchmark")
+    check("a press of the benchmark's answer is refused", reply.status == 400
+          and read(reply.body).one("h1").text == "This press cannot be read"
+          and "Nothing was written" in read(reply.body).one("p", "lead").text, reply.body[:300])
+    check("and writes nothing", files(project.root) == before and not init.ran)
 
 
 def test_several_apps_in_one_repository_are_said_beside_the_name(project):
@@ -714,8 +800,47 @@ def test_what_comes_before_the_first_check(project, adb):
     check("with no phone, that too, from the line that knows", note.endswith(
         "And the phone has to be connected: the line marked red says how."), note)
     adb.listing = "EXAMPLE0001          device product:shiba model:Pixel_8 device:shiba transport_id:1\n"
+    adb.apps.add(APP)
+    note = page_of(site).one("aside", id="setup-first").text
+    check("with the app on the phone, that it is, and that a check measures it as it is", note == (
+        f"{APP} is on the phone, and a check measures the build installed there as it is: echolot opens what is "
+        "installed, and installs nothing. To measure a change to the code, install the new build first. Run it from "
+        "Android Studio, or install it with ./gradlew :app:installBenchmark in a terminal."), note)
+    check("asked of the phone by pm path, a read", any(a[4:5] == [f"pm path {APP} || true"] for a in adb.asked), adb.asked)
+    adb.apps.clear()
     project.traces()
     check("once it was recorded the note is gone", not page_of(site).all("aside", id="setup-first"))
+
+
+def test_a_recording_that_made_none_leaves_the_build_to_put_on_the_phone(project):
+    """A macrobenchmark's round that stopped at its build, before the switch
+    to echolot's own launches, left a collect file behind, and the note went
+    with it (#1173)."""
+    site = site_of(project.ready())
+    log = project.root / ".echolot" / "log"
+    log.mkdir(parents=True, exist_ok=True)
+    said = {"scenario": "coldStart", "started": time.time() - 60, "finished": time.time() - 30, "exit": 2, "done": 0,
+            "error": "the scenario command returned 1"}
+    (log / "collect.json").write_text(json.dumps(said), encoding="utf-8")
+    check("the note is there", page_of(site).one("aside", id="setup-first").text.startswith(
+        f"Before the first check, {APP} has to be on the phone"))
+    (log / "collect.json").write_text(json.dumps({**said, "finished": None, "pid": os.getpid()}), encoding="utf-8")
+    check("not while a recording runs", not page_of(site).all("aside", id="setup-first"))
+
+
+def test_a_build_that_may_come_out_unsigned_is_installed_signed(project, tmp_path, monkeypatch):
+    """Android Studio does not run a build that is not signed, and a phone
+    installs none: the command signs it with this computer's debug key."""
+    monkeypatch.setenv("ANDROID_USER_HOME", str(tmp_path / "android-home"))
+    unsigned_repo(project.root)
+    facts = scan_mod.describe(project.root, devices=False)
+    project.config(setup_mod.config_text(setup_mod.draft(facts, own=True))).agents().doctor()
+    note = page_of(site_of(project)).one("aside", id="setup-first").text
+    check("the build the config measures, not another flavour's benchmark build",
+          "./gradlew :app:installInternalRelease -P" in note and "Benchmark" not in note, note)
+    check("why, in scan's words, and every argument that signs it", "It may be built unsigned: buildTypes.release of "
+          "app/build.gradle sets signingConfig = null in one branch of an if" in note
+          and all(arg in note for arg in runner.signing_args()) and "Android Studio" not in note, note)
 
 
 def test_a_macrobenchmark_installs_its_own_build(project):
