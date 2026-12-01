@@ -1228,8 +1228,11 @@ set the link names the repeat whose longest occurrence it is, which is where
 
 [`echolot ui`](ui.md#the-other-pages) does it in one click: on its report
 page the same moments are links to a page of its own that opens Perfetto UI
-with the trace already in it. A `report.html` written to disk names no
-address outside itself, so there the moments are words.
+with the trace already in it. It hands over a recording as it is on disk: a
+Perfetto trace, one gzip'd, or a ZIP with one inside, as a macrobenchmark
+writes its recordings; Perfetto UI opens each of them, as `analyze` reads
+them. A file that is none of these gets no link. A `report.html` written to
+disk names no address outside itself, so there the moments are words.
 
 The numbers are in `report.json`: `at` on a row (`ts` and `dur` in the
 trace's nanoseconds, `tid` and `thread`, and `run`, the repeat's place in

@@ -95,6 +95,8 @@ import subprocess
 import sys
 import threading
 import webbrowser
+import zipfile
+import zlib
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -556,9 +558,38 @@ def _far_report(visit: Visit, params: dict[str, str]) -> Page:
 
 
 # What a Perfetto trace begins with: a packet of the trace (field 1, bytes),
-# or gzip's magic for one compressed. A file that begins otherwise is no
-# recording, and is not sent whatever a report says.
+# or gzip's magic for one compressed. A ZIP is a recording when a file in it
+# begins so: a macrobenchmark writes each of its recordings as a ZIP with
+# `Trace_output.pb` inside, and trace_processor and Perfetto UI read it as it
+# is. A file that is none of these is no recording, and is not sent whatever
+# a report says.
 _TRACE_HEADS = (b"\x0a", b"\x1f\x8b")
+_ZIP_HEAD = b"PK\x03\x04"
+# How many files of a ZIP are looked into for a trace: a macrobenchmark's
+# holds one.
+_ZIP_LOOKS = 8
+
+
+def _is_trace(path: Path) -> bool:
+    """Whether a file is a Perfetto trace: as it is, gzip'd, or in a ZIP
+    whose first files hold one. A file that cannot be opened raises."""
+    with path.open("rb") as f:
+        head = f.read(len(_ZIP_HEAD))
+    if head.startswith(_TRACE_HEADS):
+        return True
+    if head != _ZIP_HEAD:
+        return False
+    try:
+        with zipfile.ZipFile(path) as z:
+            for item in [i for i in z.infolist() if not i.is_dir()][:_ZIP_LOOKS]:
+                with z.open(item) as inside:
+                    if inside.read(2).startswith(_TRACE_HEADS):
+                        return True
+    except (zipfile.BadZipFile, RuntimeError, NotImplementedError, EOFError, ValueError, zlib.error):
+        # No ZIP after all, or a file in it that is encrypted or packed in a
+        # way Python does not read: what is not read is not sent.
+        return False
+    return False
 
 
 def _report_at(visit: Visit, params: dict[str, str], far: bool = False) -> tuple[dict[str, Any], Path] | None:
@@ -598,10 +629,8 @@ def _trace_file(visit: Visit, report: dict[str, Any], path: Path, run: int) -> P
     named = Path(traces[run])
     for where in ([named] if named.is_absolute() else [visit.site.project / named, path.parent / named]):
         try:
-            if where.is_file():
-                with where.open("rb") as f:
-                    if f.read(2).startswith(_TRACE_HEADS):
-                        return where
+            if where.is_file() and _is_trace(where):
+                return where
         except OSError:
             continue
     return None

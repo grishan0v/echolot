@@ -18,9 +18,11 @@ Pinned here, beside the checks `doctor` runs (`timeline:` in selftest.py):
 from __future__ import annotations
 
 import copy
+import gzip
 import http.client
 import json
 import sys
+import zipfile
 from dataclasses import replace
 from pathlib import Path
 from urllib.parse import unquote
@@ -267,3 +269,71 @@ def test_a_moment_that_is_not_there_or_a_file_that_is_no_trace_is_a_page_that_sa
     page = read(get(site, "report").body)
     check("and the report's page has no link to it",
           not [a for a in page.all("a") if "/timeline/" in a.attrs.get("href", "")])
+
+
+# --- a macrobenchmark's recordings, each a ZIP with the trace inside ---------------
+
+def _zip(path: Path, files: dict[str, bytes], *, encrypted: bool = False) -> bytes:
+    """A ZIP as a macrobenchmark writes a recording: `Trace_output.pb` in it,
+    deflated, and the file named as the recording. `encrypted` marks its
+    files so, in their headers, which is what Python reads before it asks
+    for a password."""
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+    data = bytearray(path.read_bytes())
+    if encrypted:
+        # The general purpose flags: 6 bytes into a file's own header, 8 into
+        # its entry in the central directory. Bit 0 is "encrypted".
+        for signature, at in ((b"PK\x03\x04", 6), (b"PK\x01\x02", 8)):
+            i = data.find(signature)
+            while i != -1:
+                data[i + at] |= 0x1
+                i = data.find(signature, i + 4)
+        path.write_bytes(bytes(data))
+    return bytes(data)
+
+
+def _links(site) -> list[str]:
+    page = read(get(site, "report").body)
+    return sorted({a.attrs["href"] for a in page.all("a") if "/timeline/" in a.attrs.get("href", "")})
+
+
+@pytest.mark.parametrize("inside", ["plain", "gzip"])
+def test_a_recording_that_is_a_zip_with_the_trace_in_it_opens_as_it_is(placed, marker_report, inside) -> None:
+    trace = fixture.build()
+    sent = _zip(placed.root / TRACE, {"Trace_output.pb": gzip.compress(trace) if inside == "gzip" else trace})
+    site = site_of(placed)
+    count = len(timeline.moments(marker_report))
+    check("every moment is a link, the window at the head of the launch's tile the first",
+          _links(site) == sorted(f"/{site.token}/timeline/{i}" for i in range(count)), _links(site))
+    check("the page that opens it is there", get(site, "timeline/0").status == 200)
+    reply = get(site, "timeline/0/trace")
+    check("the ZIP sent as it is: trace_processor and Perfetto UI read it so",
+          reply.status == 200 and reply.file == placed.root / TRACE and reply.file.read_bytes() == sent,
+          (reply.status, reply.file))
+
+
+def test_a_zip_whose_trace_is_after_a_folder_and_another_file(placed) -> None:
+    _zip(placed.root / TRACE, {"out/": b"", "out/notes.txt": b"what ran", "out/Trace_output.pb": fixture.build()})
+    check("found", get(site_of(placed), "timeline/1/trace").status == 200)
+
+
+@pytest.mark.parametrize("files, encrypted", [
+    ({"notes.txt": b"echolot.yml is no trace"}, False),
+    ({}, False),
+    ({"Trace_output.pb": fixture.build()}, True),
+], ids=["no trace in it", "empty", "encrypted"])
+def test_a_zip_with_no_trace_to_read_is_not_sent(placed, files, encrypted) -> None:
+    _zip(placed.root / TRACE, files, encrypted=encrypted)
+    site = site_of(placed)
+    reply = get(site, "timeline/1/trace")
+    check("not sent, said", reply.status == 404 and reply.file is None and "The recording is not here" in reply.body,
+          (reply.status, reply.body[:200]))
+    check("and no link to it", not _links(site), _links(site))
+
+
+def test_a_file_that_begins_as_a_zip_and_is_none_is_not_sent(placed) -> None:
+    (placed.root / TRACE).write_bytes(b"PK\x03\x04" + b"\x00" * 64)
+    reply = get(site_of(placed), "timeline/1/trace")
+    check("not sent", reply.status == 404 and reply.file is None, (reply.status, reply.body[:200]))
