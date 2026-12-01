@@ -1045,6 +1045,9 @@ set, and the set before stays where it was. They are copied beside it, into
 gave them, which name their tests; the error lists how many each test wrote
 and whether it passed, and the `analyze` that reads one test's. Left in the
 module's output directory, they would be gone with the task's next run.
+`collect.json` names the folder (`kept`), and the start page of
+[`echolot ui`](ui.md#recordings-made-elsewhere) says where they are and opens
+**Analyse trace files** with that folder filled in.
 
 A `collect.json` that does not parse, or one that
 holds what `collect` never writes there, such as text where it writes a time,
@@ -1083,7 +1086,7 @@ The run log, `.echolot/log/runs.jsonl`, keeps the same cause and fix at the
 head of the run's `error`, followed by as much of the full message as fits in
 the 800 characters it keeps.
 
-Five gradle failures come with the one thing that fixes them:
+Six gradle failures come with the one thing that fixes them:
 
 | the output says | what it is | the fix |
 |---|---|---|
@@ -1092,6 +1095,7 @@ Five gradle failures come with the one thing that fixes them:
 | `No online devices found` / `no devices/emulators found` / `device offline` | gradle found no device it could use | `adb devices` should list one as `device`; a serial named with `--device` or `runner.device` reaches gradle as `ANDROID_SERIAL` and has to be one of those listed |
 | `INSTALL_PARSE_FAILED_NO_CERTIFICATES` | the APK is not signed, and a phone installs no APK that is not | sign it: four `-Pandroid.injected.signing.*` arguments in `runner.gradle_args` sign it with this computer's debug key ([`gradle` mode](#gradle--the-macrobenchmark-writes-its-own) lists them); or give gradle the keys the build script signs with |
 | `INSTALL_FAILED` / `signatures do not match` | the APK did not install | uninstall the app from the device first — a build signed differently cannot go over the one that is there |
+| `must not be running prior to cold start` | the app was still running when the benchmark wanted a cold start: something started it again, or the launch before had not ended | often a one-off: record again; if it repeats, look for a service or a broadcast that starts the app |
 
 ### Anchors the code no longer writes
 

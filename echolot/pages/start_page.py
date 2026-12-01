@@ -137,6 +137,19 @@ def _said(said: dict[str, Any] | None) -> str:
             f'<pre class="printed" tabindex="0">{e(chr(10).join(lines))}</pre>{where}</div>')
 
 
+def _kept(kept: dict[str, Any], far: bool) -> str:
+    """Where a macrobenchmark round that failed kept the recordings it made,
+    and, where the page has Analyse trace files, that it reads them: its
+    field holds the folder already (`check.kept_round`)."""
+    n = kept["n"]
+    said = (f'The {"recording" if n == 1 else f"{n} recordings"} the round made before it failed '
+            f'{"is" if n == 1 else "are"} kept in <code>{e(kept["folder"])}</code>.')
+    if far:
+        said += (f' <a class="lnk" href="#elsewhere">Analyse trace files</a>, below, reads '
+                 f'{"it" if n == 1 else "them"}: the folder is filled in.')
+    return f'<p class="small sub measure" id="run-kept">{said}</p>'
+
+
 def _run(run: dict[str, Any], link: Link) -> str:
     """The last run: while it goes, Stop and the list that ticks itself; once
     it ended, the list as it stood and what the page says of the end."""
@@ -170,6 +183,8 @@ def _run(run: dict[str, Any], link: Link) -> str:
     parts.append(_said(run["said"]))
     if run["todo"]:
         parts.append(f'<p class="small sub measure">{kit.prose(run["todo"])}</p>')
+    if run.get("kept"):
+        parts.append(_kept(run["kept"], bool(link("look"))))
     return f'<div class="stack gap-3" id="run" data-state="{e(run["status"])}">{"".join(parts)}</div>'
 
 

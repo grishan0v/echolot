@@ -933,7 +933,7 @@ def reading(project: Path, st: dict[str, Any], run: dict[str, Any] | None,
     view: dict[str, Any] = {"status": status, "scenario": what.get("scenario"), "do": what.get("do"),
                             "rows": rows(run, collect), "words": "", "title": "", "text": "", "said": None,
                             "todo": "", "counts": None, "report": False, "compare": None, "stopping": False,
-                            "note": "", "switch": False}
+                            "note": "", "switch": False, "kept": None}
     if status == job.RUNNING:
         view["words"] = running_words(run, collect)
         with contextlib.suppress(OSError):
@@ -993,12 +993,12 @@ def reading(project: Path, st: dict[str, Any], run: dict[str, Any] | None,
         view["text"] = (f"{_counted(done, 'recording was', 'recordings were')} finished before that and "
                         f"{'is' if done == 1 else 'are'} kept. " if done else "") + "Nothing was analysed."
         view["todo"] = "What the command says above is the reason. Put that right, then press the button again."
+        view["kept"] = kept_round(project, run, collect, what.get("scenario"), (ended or {}).get("started") or 0)
         # A macrobenchmark's round that ended before it wrote one trace:
         # its build, its signing or its install stopped it on this
         # computer. echolot's own launches build nothing, and the page
         # offers them in its place (`own_launch`, #1173).
-        view["switch"] = (what.get("mode") == "gradle" and not done
-                          and not wrote_any(project, what.get("scenario"), (ended or {}).get("started") or 0))
+        view["switch"] = what.get("mode") == "gradle" and not done and view["kept"] is None
     elif where == "analyze":
         view["title"] = "Reading the recordings did not finish."
         view["text"] = "The recordings are kept, and no report was written from them."
@@ -1012,20 +1012,48 @@ def reading(project: Path, st: dict[str, Any], run: dict[str, Any] | None,
         view["said"] = {"who": ended.get("shown") or where or "",
                         "lines": job.said(project, JOB, str(where), lines=SAID_LINES),
                         "log": ended.get("log") or "", "gradle": _gradle_log(project, run, ended)}
+        if view["todo"] and any(line.lstrip().startswith("→") for line in view["said"]["lines"]):
+            # A failure echolot knows comes with what to do about it, and that
+            # is not always to put something right: a cold start that found
+            # the app running is most often a one-off.
+            view["todo"] = ("What the command says above is the reason, and its line that starts with → says "
+                            "what to do about it. Then press the button again.")
     return view
 
 
-def wrote_any(project: Path, scenario: Any, since: float) -> bool:
-    """Whether a macrobenchmark's round that failed wrote traces: it keeps
-    them beside the set, in a folder of their own under the traces
-    (`runner.keep_failed`), made after `since`."""
-    if not isinstance(scenario, str) or not scenario:
-        return False
-    for folder in (project / ".echolot" / "traces").glob(f"{glob_mod.escape(scenario)}-failed-*"):
-        with contextlib.suppress(OSError):
-            if folder.is_dir() and folder.stat().st_mtime + 1 >= since:
-                return True
-    return False
+def kept_round(project: Path, run: dict[str, Any], collect: dict[str, Any] | None, scenario: Any,
+               since: float) -> dict[str, Any] | None:
+    """Where a macrobenchmark's round of this run kept the traces it wrote
+    before it failed (`runner.keep_failed`), and how many are in it: a path
+    from the project's folder where it is inside it, as Analyse trace files
+    takes one. None where the round kept none: then its build, its signing
+    or its install stopped it before the benchmark wrote a trace.
+
+    The folder collect.json names (`kept`), where it is this run's; else the
+    newest folder of the scenario's failed rounds made since the recording
+    began, `since`, as a collect.json that names none leaves it: one an
+    echolot wrote before it named the folder."""
+    folder = None
+    if (collect and collect.get("status") == "failed" and isinstance(collect.get("kept"), str)
+            and (collect.get("started") or 0) + 1 >= (run.get("started") or 0)):
+        folder = Path(collect["kept"])
+    elif isinstance(scenario, str) and scenario:
+        made = []
+        for found in (project / ".echolot" / "traces").glob(f"{glob_mod.escape(scenario)}-failed-*"):
+            with contextlib.suppress(OSError):
+                if found.is_dir() and found.stat().st_mtime + 1 >= since:
+                    made.append((found.stat().st_mtime, found))
+        folder = max(made)[1] if made else None
+    if folder is None:
+        return None
+    try:
+        n = sum(1 for f in folder.iterdir() if f.name.endswith(runner.TRACE_SUFFIXES))
+        shown = folder.resolve().relative_to(project.resolve()).as_posix()
+    except ValueError:
+        shown = folder.as_posix()
+    except OSError:
+        return None
+    return {"folder": shown, "n": n} if n else None
 
 
 def _gradle_log(project: Path, run: dict[str, Any], step: dict[str, Any]) -> str | None:

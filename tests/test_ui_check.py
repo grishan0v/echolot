@@ -859,6 +859,54 @@ def test_a_macrobenchmark_whose_build_failed_shows_the_reason_and_where_all_of_i
         "div", id="run").text)
 
 
+def test_a_macrobenchmark_round_that_failed_offers_what_it_recorded_to_analyse_trace_files(project):
+    """A round that failed keeps the traces it wrote beside the set, and
+    `collect` said how to read them as a command to type. The page says
+    where they are, and fills the folder into Analyse trace files."""
+    from echolot import runner
+
+    a_run(project.app().config(BENCHMARK).agents().doctor(), "collect", mode="gradle", launches=None,
+          scenario="startup", end="failed")
+    log = project.root / ".echolot" / "log"
+    kept = project.root / ".echolot" / "traces" / "startup-failed-20261130-234219"
+    kept.mkdir(parents=True)
+    for i in range(2):
+        (kept / f"StartupBenchmark_startup_iter{i:03d}.perfetto-trace").write_bytes(b"x")
+        (kept / f"StartupBenchmark_startup_iter{i:03d}.perfetto-trace.recording.json").write_text("{}")
+    thrown = "java.lang.IllegalStateException: Package com.example.app must not be running prior to cold start!"
+    (log / "check.collect.log").write_text(
+        f"collection error: the scenario command returned 1:\n  StartupBenchmark.startup failed: {thrown}\n"
+        f"→ {runner.hints(thrown)[0]}\nnot collected: the 2 traces the round wrote are kept beside the set\n",
+        encoding="utf-8")
+    now = time.time()
+    collect = {"scenario": "startup", "mode": "gradle", "started": now - 29, "pid": 7000, "iterations": None,
+               "done": 0, "finished": now - 2, "exit": 2, "error": thrown, "kept": str(kept)}
+    (log / "collect.json").write_text(json.dumps(collect), encoding="utf-8")
+    page = page_of(site_of(project))
+    check("what to do points at collect's own line for it", "and its line that starts with → says what to do "
+          "about it. Then press the button again." in page.one("div", id="run").text, page.one("div", id="run").text)
+    said = page.one("p", id="run-kept")
+    check("where the recordings are, and that Analyse trace files reads them", said.text
+          == "The 2 recordings the round made before it failed are kept in "
+          ".echolot/traces/startup-failed-20261130-234219. Analyse trace files, below, reads them: the folder is "
+          "filled in.", said.text)
+    check("the link leads to it", said.one("a").attrs["href"] == "#elsewhere")
+    fold, field = page.one("div", id="elsewhere").one("details"), page.one("input", name="folder")
+    check("which is open, with the folder in its field, to press", "open" in fold.attrs
+          and field.attrs["value"] == ".echolot/traces/startup-failed-20261130-234219" and "disabled" not in field.attrs,
+          field.attrs)
+    (log / "collect.json").write_text(json.dumps({**collect, "started": now - 3600}), encoding="utf-8")
+    os.utime(kept, (now - 3600, now - 3600))
+    page = page_of(site_of(project))
+    check("a folder an older round kept is not offered", not page.all("p", id="run-kept")
+          and "open" not in page.one("div", id="elsewhere").one("details").attrs
+          and page.one("input", name="folder").attrs["value"] == "")
+    os.utime(kept, (now, now))
+    (log / "collect.json").write_text(json.dumps({k: v for k, v in collect.items() if k != "kept"}), encoding="utf-8")
+    check("a collect.json that names no folder, as one written before it did: the round's own folder, by its time",
+          page_of(site_of(project)).one("p", id="run-kept").text.startswith("The 2 recordings the round made"))
+
+
 def test_a_recording_of_the_launch_names_no_gradle_log(project):
     a_run(project.ready(), "collect", end="failed")
     (project.root / ".echolot" / "log" / "check.collect.log").write_text("collection error: no phone\n",

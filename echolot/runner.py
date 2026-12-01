@@ -317,6 +317,9 @@ class RunnerError(Exception):
     # What a scenario command that failed printed, stdout and stderr; None
     # for every other failure.
     printed: tuple[str, str] | None = None
+    # Where a gradle round that failed kept the traces it wrote
+    # (`keep_failed`); None where it kept none.
+    kept: Path | None = None
 
     def __init__(self, message: str = "", gist: str | None = None):
         super().__init__(message)
@@ -450,6 +453,14 @@ KNOWN_FAILURES: list[tuple[re.Pattern, str | Callable[[str], str]]] = [
      "gradle found no device it could use: `adb devices` should list one as "
      "`device`, and a serial named with --device or runner.device — which "
      "reaches gradle as ANDROID_SERIAL — has to be one of those listed"),
+    # The macrobenchmark stops a cold start that finds the app's process
+    # there. Nothing in the config causes it, and a round after it most
+    # often records every launch.
+    (re.compile(r"must not be running prior to cold start", re.IGNORECASE),
+     "the app was still running when the benchmark wanted a cold start: "
+     "something started it again, or the launch before had not ended. Often "
+     "a one-off: record again, and if it repeats, look for a service or a "
+     "broadcast that starts the app"),
     # A release build whose signingConfig is null where its keys are not:
     # the phone refuses the APK with this code, and the connected test task
     # may still end well (#1169). Uninstalling, the hint below, does nothing
@@ -1688,6 +1699,11 @@ def harvest(search_root: Path, since: float, out_dir: Path,
     return results
 
 
+# What a macrobenchmark's trace is named: the endings `_written_since` looks
+# for, and the ones a folder `keep_failed` filled holds.
+TRACE_SUFFIXES = (".perfetto-trace", ".pftrace")
+
+
 def _written_since(search_root: Path, since: float) -> list[tuple[float, Path]]:
     """The traces under `search_root` written at `since` or after, oldest
     first, each with its modification time.
@@ -1699,8 +1715,8 @@ def _written_since(search_root: Path, since: float) -> list[tuple[float, Path]]:
     RunnerError` that exists to turn a device problem into a sentence.
     """
     found = []
-    for pattern in ("*.perfetto-trace", "*.pftrace"):
-        for path in search_root.rglob(pattern):
+    for suffix in TRACE_SUFFIXES:
+        for path in search_root.rglob(f"*{suffix}"):
             try:
                 when = path.stat().st_mtime
             except OSError:
@@ -2238,6 +2254,7 @@ def gradle_failed(error: RunnerError, root: Path, since: float, out_dir: Path, n
                     f"{folder}/{example}_iter*.perfetto-trace")
     failed = RunnerError(message, gist=gist)
     failed.printed = error.printed
+    failed.kept = folder
     return failed
 
 
@@ -2283,6 +2300,7 @@ def _with_log(error: RunnerError, gradle_log: Path | None, since: float) -> Runn
         shown = str(gradle_log)
     said = RunnerError(f"{error}\neverything gradle printed is in {shown}", gist=error.gist)
     said.printed = getattr(error, "printed", None)
+    said.kept = getattr(error, "kept", None)
     return said
 
 

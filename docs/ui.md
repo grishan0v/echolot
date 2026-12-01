@@ -399,6 +399,8 @@ the names of its files:
 
 A recording is a file whose name ends in `.perfetto-trace`, `.pftrace` or
 `.trace`, in the folder itself; a single recording can be named by itself.
+After a macrobenchmark round that failed, the start page says where the
+recordings it made are kept, and the fold opens with that folder filled in.
 
 **Read them** runs `analyze` over the recordings chosen, as the button does,
 so the report is the one the terminal gives:

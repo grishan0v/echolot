@@ -354,10 +354,11 @@ def figure(value: str, of_html: str = "", chip_html: str = "") -> str:
 # a fold, a list
 
 
-def fold(summary: str, body_html: str, cls: str = "") -> str:
-    """<details>: a triangle and a name, no box. `big` is a large fold."""
-    return (f'<details class="tg{" " + cls if cls else ""}"><summary>{TW}<span>{e(summary)}</span></summary>'
-            f'<div class="tg-b">{body_html}</div></details>')
+def fold(summary: str, body_html: str, cls: str = "", opened: bool = False) -> str:
+    """<details>: a triangle and a name, no box. `big` is a large fold;
+    `opened`, one drawn open."""
+    return (f'<details class="tg{" " + cls if cls else ""}"{" open" if opened else ""}><summary>{TW}'
+            f'<span>{e(summary)}</span></summary><div class="tg-b">{body_html}</div></details>')
 
 
 def more(body_html: str, chip_html: str = "") -> str:

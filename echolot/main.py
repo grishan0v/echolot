@@ -3801,7 +3801,11 @@ def cmd_collect(args) -> int:
         said = str(e).strip()
         recorder.failed(f"collection error: {e.gist}"
                         + ("" if said == e.gist else f"\n{said}"))
-        progress.update(finished=time.time(), exit=2, error=e.gist)
+        # Where a macrobenchmark round that failed kept the traces it wrote,
+        # for the start page of `echolot ui` to offer them to Analyse trace
+        # files.
+        kept = {"kept": str(e.kept)} if e.kept is not None else {}
+        progress.update(finished=time.time(), exit=2, error=e.gist, **kept)
         return 2
     # The recordings that were stopped for a cold start and did not start
     # cold (#523): set aside under names of their own, and out of the set,

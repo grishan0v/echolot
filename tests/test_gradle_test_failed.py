@@ -110,6 +110,9 @@ def test_the_traces_of_a_failed_round_are_kept_beside_the_set(tmp_path, monkeypa
           and "StartupBenchmark_startupHot: 2, its test passed" in err
           and f"echolot analyze {folders[0]}/StartupBenchmark_startupCold_iter*.perfetto-trace"
           in err, err)
+    said = state.collect_state(project)
+    check("collect.json names the folder, for the start page to offer it to Analyse trace files",
+          said["status"] == "failed" and said.get("kept") == str(folders[0]), said)
 
 
 def test_a_build_that_failed_before_any_test_names_no_task_that_did_not_fail() -> None:
@@ -146,6 +149,33 @@ def test_a_known_failure_inside_a_test_gets_its_fix(tmp_path) -> None:
           and "perfettoSdkTracing.enable=false" in said.gist, said.gist)
     check("the fix in the message too", "→ the Perfetto SDK half" in str(said), str(said))
     check("no traces, no folder", not (tmp_path / "traces").exists())
+
+
+def test_a_cold_start_that_found_the_app_running_gets_a_hint_and_no_wrong_fix(tmp_path) -> None:
+    """The benchmark stops a cold start that finds the app's process there.
+    Nothing in the config causes it, and the round after it recorded every
+    launch: the hint says it is most often a one-off, and what to look for
+    when it repeats."""
+    root = tmp_path / "project"
+    since = time.time()
+    results = root / fixture.CONNECTED_RESULTS
+    results.mkdir(parents=True)
+    (results / "TEST-Pixel 6 - 14.xml").write_text(
+        '<testsuites><testsuite><testcase name="startup" '
+        'classname="com.example.benchmark.StartupBenchmark">'
+        '<failure>java.lang.IllegalStateException: Package com.example.app must not be running '
+        'prior to cold start!\n\tat x</failure></testcase></testsuite></testsuites>', encoding="utf-8")
+    error = runner.RunnerError("the scenario command returned 1:\n  ./gradlew x\n"
+                               "  > Task :benchmark:connectedBenchmarkAndroidTest FAILED")
+    error.printed = ("> Task :benchmark:connectedBenchmarkAndroidTest FAILED\n", "")
+    said = runner.gradle_failed(error, root, since, tmp_path / "traces", "startup", {})
+    hint = ("the app was still running when the benchmark wanted a cold start: something started it again, or "
+            "the launch before had not ended. Often a one-off: record again, and if it repeats, look for a "
+            "service or a broadcast that starts the app")
+    check("the test, then the hint", said.gist == "StartupBenchmark.startup failed: java.lang.IllegalStateException: "
+          f"Package com.example.app must not be running prior to cold start! → {hint}", said.gist)
+    check("in the message too, and no other fix", f"→ {hint}" in str(said) and str(said).count("→") == 1, str(said))
+    check("no traces, no folder kept", said.kept is None and not (tmp_path / "traces").exists())
 
 
 def test_only_the_result_files_of_this_round_are_read(tmp_path) -> None:

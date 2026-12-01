@@ -277,7 +277,9 @@ def _start(visit: Visit, params: dict[str, str]) -> Page:
     # Recordings made elsewhere (#479): the folder to look in, under the
     # button and while it is there, and the report they made.
     look = site.url("look")
-    far = (elsewhere_page.on_start(look, frozen=bool(found["run"]) and found["run"]["status"] == job.RUNNING)
+    kept = ((found or {}).get("run") or {}).get("kept") or {}
+    far = (elsewhere_page.on_start(look, frozen=bool(found["run"]) and found["run"]["status"] == job.RUNNING,
+                                   folder=kept.get("folder") or "")
            if look and found is not None and found["offer"]["choices"] else "")
     return Page(start_page.render(view, site.url, visit.steps("start"), check=found, setup=setup, limit=limit,
                                   dig_html=digging, far_html=far,

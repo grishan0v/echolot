@@ -39,14 +39,16 @@ def field(action: str, value: str = "", frozen: bool = False, label: str = "Look
             f'<button type="submit" class="btn line"{off}>{e(label)}</button>{wait}</div></form>')
 
 
-def on_start(action: str, frozen: bool) -> str:
-    """The fold on the start page, under the button."""
+def on_start(action: str, frozen: bool, folder: str = "") -> str:
+    """The fold on the start page, under the button: open, with the folder in
+    its field, where the last check's round kept recordings there."""
     said = ('<p class="small sub measure" id="far-h">A CI artefact, a macrobenchmark\'s output folder, a recording '
             'a colleague sent: type the folder they are in, as a path on this computer. echolot says what it '
             'finds there before anything is read, and reads them into a report of their own, the way the '
             'button reads recordings.</p>')
     return ('<div class="far" id="elsewhere">'
-            + kit.fold("Analyse trace files", said + field(action, frozen=frozen)) + "</div>")
+            + kit.fold("Analyse trace files", said + field(action, value=folder, frozen=frozen), opened=bool(folder))
+            + "</div>")
 
 
 def _groups(view: dict[str, Any]) -> str:
