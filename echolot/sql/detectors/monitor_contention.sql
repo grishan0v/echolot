@@ -165,6 +165,8 @@ CROSS JOIN pairs p
 WHERE t.tid = p.owner_tid AND t.dur > 0
   AND t.ts < p.until AND t.ts + t.dur > p.since;
 
+-- non-overlap-proof: inside a pair, one thread waits for one lock at a time,
+-- and the owner's states do not overlap, a reused tid's included.
 DROP TABLE IF EXISTS _det_monitor_contention_held;
 CREATE VIRTUAL TABLE _det_monitor_contention_held
 USING SPAN_JOIN(_det_monitor_contention_wait PARTITIONED pair,

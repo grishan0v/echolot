@@ -347,9 +347,10 @@ CROSS JOIN thread_state t
 WHERE t.utid = r.utid AND t.dur > 0
   AND t.ts < r.ts + r.dur AND t.ts + t.dur > r.ts;
 
--- The two together, partitioned by transaction: neither overlaps itself
--- inside one. A thread answering two of the app's calls at once, one nested
--- in the other, has each reply read on its own.
+-- The two together, partitioned by transaction.
+-- non-overlap-proof: neither overlaps itself inside one. A thread answering
+-- two of the app's calls at once, one nested in the other, has each reply
+-- read on its own.
 DROP TABLE IF EXISTS _det_binder_txn_answer;
 CREATE VIRTUAL TABLE _det_binder_txn_answer
 USING SPAN_JOIN(_det_binder_txn_state PARTITIONED txn,

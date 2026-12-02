@@ -885,6 +885,17 @@ def _(report):
         assert Detector.from_file(path).tables == ("_det_own", "_det_own_by")
 
 
+@logic("every SPAN_JOIN the package ships is dropped first, partitioned alike, "
+       "and says why its inputs do not overlap")
+def _(report):
+    # The window's and the environment's scripts as well as the detectors':
+    # `Detector.from_file` reads only a detector's. Advisories are the test's
+    # to report, not this claim's.
+    from . import sqllint
+    errors = [str(f) for f in sqllint.lint_tree() if f.error]
+    assert not errors, "\n".join(errors)
+
+
 @check("slices outside the window stayed out of the report")
 def _(report):
     no_slice_named(report, "Bootstrap_OUTSIDE")   # 50 ms before the window

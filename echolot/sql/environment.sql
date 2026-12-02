@@ -54,6 +54,8 @@ SELECT cpu, ts, dur
 FROM _tstate_win
 WHERE state = 'Running' AND cpu IS NOT NULL AND dur > 0;
 
+-- non-overlap-proof: on one CPU, `_on_cpu` holds one Running interval at a
+-- time, and `_cpu_freq` one frequency, each lasting until the next sample.
 DROP TABLE IF EXISTS _freq_on_cpu;
 CREATE VIRTUAL TABLE _freq_on_cpu
 USING SPAN_JOIN(_on_cpu PARTITIONED cpu, _cpu_freq PARTITIONED cpu);
@@ -177,6 +179,9 @@ CREATE VIEW _sample_span AS
 SELECT utid, ts, 1 AS dur, callsite_id
 FROM _samples_win;
 
+-- non-overlap-proof: on one thread, no two samples share a nanosecond, and
+-- `_cpu_by_slice` splits the thread's Running time, which does not overlap
+-- itself, into stretches that do not either.
 DROP TABLE IF EXISTS _samples_by_slice;
 CREATE VIRTUAL TABLE _samples_by_slice
 USING SPAN_JOIN(_sample_span PARTITIONED utid, _cpu_by_slice PARTITIONED utid);

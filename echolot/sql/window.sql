@@ -241,6 +241,8 @@ SELECT utid, ts_win AS ts, dur_win AS dur, 1 AS instrumented
 FROM _slice_win
 WHERE depth = 0 AND dur_win > 0;
 
+-- non-overlap-proof: within one utid, neither Running intervals nor depth = 0
+-- slices overlap.
 DROP TABLE IF EXISTS _cpu_in_slice;
 CREATE VIRTUAL TABLE _cpu_in_slice
 USING SPAN_JOIN(_running_span PARTITIONED utid, _top_slice_span PARTITIONED utid);
@@ -249,6 +251,7 @@ USING SPAN_JOIN(_running_span PARTITIONED utid, _top_slice_span PARTITIONED utid
 -- `instrumented` NULL where no top-level slice was open over it. That part is
 -- what `uninstrumented_cpu` calls a blind spot, and its @intervals reads the
 -- stretches from here. Computed only when something asks for it.
+-- non-overlap-proof: the same two inputs as `_cpu_in_slice` above.
 DROP TABLE IF EXISTS _cpu_by_slice;
 CREATE VIRTUAL TABLE _cpu_by_slice
 USING SPAN_LEFT_JOIN(_running_span PARTITIONED utid, _top_slice_span PARTITIONED utid);
@@ -296,8 +299,9 @@ WHERE s.dur != 0
   AND s.ts < {{ts_end}}
   AND CASE WHEN s.dur < 0 THEN {{ts_end}} ELSE s.ts + s.dur END > {{ts_start}};
 
--- The two side by side, per CPU. Neither overlaps itself inside a partition:
--- one thread waits once at a time, and one core runs one thing at a time.
+-- The two side by side, per CPU.
+-- non-overlap-proof: neither overlaps itself inside a partition: one thread
+-- waits once at a time, and one core runs one thing at a time.
 DROP TABLE IF EXISTS _main_runnable_held;
 CREATE VIRTUAL TABLE _main_runnable_held
 USING SPAN_JOIN(_main_runnable PARTITIONED cpu, _sched_win PARTITIONED cpu);
@@ -312,6 +316,9 @@ DROP VIEW IF EXISTS _idle_win;
 CREATE VIEW _idle_win AS
 SELECT cpu, ts, dur FROM _sched_win WHERE holder = 'idle';
 
+-- non-overlap-proof: `_main_runnable_any` is one thread's waits, which do not
+-- overlap one another, and on one CPU `_idle_win` is one idle stretch at a
+-- time.
 DROP TABLE IF EXISTS _main_runnable_idle;
 CREATE VIRTUAL TABLE _main_runnable_idle
 USING SPAN_JOIN(_main_runnable_any, _idle_win PARTITIONED cpu);
