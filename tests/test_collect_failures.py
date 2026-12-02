@@ -86,7 +86,7 @@ def test_an_interrupted_collect_takes_its_command_with_it(tmp_path: Path, how: s
 
     Echolot says it waits from inside `run_command`'s `try`, where the
     cleanup is. A signal that comes sooner, while `Popen` is still returning
-    the command it has started, is not covered: the command runs on.
+    the command it has started, is the next test's.
     """
     marker, started, ready = tmp_path / "survived.txt", tmp_path / "started", tmp_path / "started.tmp"
     waiting = tmp_path / "waiting"
@@ -119,6 +119,60 @@ def test_an_interrupted_collect_takes_its_command_with_it(tmp_path: Path, how: s
     else:
         proc.send_signal(signal.SIGTERM)
     proc.wait(timeout=120)
+    until = time.monotonic() + 120
+    while time.monotonic() < until:
+        try:
+            os.killpg(group, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.05)
+    check("the command did not finish after echolot did", not marker.exists())
+
+
+@pytest.mark.skipif(os.name != "posix", reason="process groups are POSIX")
+@pytest.mark.parametrize(("signum", "thread"), [(signal.SIGINT, False), (signal.SIGTERM, False), (signal.SIGINT, True)],
+                         ids=["SIGINT", "SIGTERM", "SIGINT with another thread running"])
+def test_a_signal_while_the_command_starts_takes_it_with_it(tmp_path: Path, signum: int, thread: bool) -> None:
+    """The window between the command's fork and `Popen` returning it (#1229).
+    A signal there used to leave `run_command` with no process to kill: SIGINT
+    raised inside `Popen`, and SIGTERM, whose handler was set only after it,
+    ended echolot where it stood. The command ran on either way.
+
+    The signal is sent from inside the window, not timed to it: the forked
+    command sends it to echolot before its `exec`, and `Popen` returns only
+    once the `exec` has happened. The forked command writes its pid first,
+    which is its group's (a session of its own). The verdict is read once
+    that group is empty: whatever of it survived would have written the
+    marker by then.
+    """
+    marker, child = tmp_path / "survived.txt", tmp_path / "child"
+    # A thread that does nothing: the kernel may hand the signal to it rather
+    # than to the main thread, which is where a signal mask, held by one
+    # thread only, would not have kept it out of `Popen`.
+    other = "threading.Thread(target=time.sleep, args=(600,), daemon=True).start()\n" if thread else ""
+    code = (("import os, signal, subprocess, sys, threading, time; sys.path.insert(0, %r)\n"
+             + support.CTRL_C + "\n" + other +
+             "from echolot import runner\n"
+             "parent, real = os.getpid(), subprocess.Popen.__init__\n"
+             "def before_exec():\n"
+             "    with open(%r, 'w') as f:\n"
+             "        f.write(str(os.getpid()))\n"
+             "    os.kill(parent, %d)\n"
+             "def init(self, *args, **kw):\n"
+             "    real(self, *args, preexec_fn=before_exec, **kw)\n"
+             "subprocess.Popen.__init__ = init\n"
+             "runner.run_command(%r, timeout=600)\n")
+            % (str(ROOT), str(child), signum, f"(sleep 10; echo survived > {shlex.quote(str(marker))})"))
+    proc = subprocess.Popen([sys.executable, "-c", code], start_new_session=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    _out, err = proc.communicate(timeout=120)
+    check("the command was forked, and echolot signalled before its exec", child.exists(), err)
+    if signum == signal.SIGINT:
+        check("echolot ended on the Ctrl-C", "KeyboardInterrupt" in err, (proc.returncode, err))
+    else:
+        check("echolot ended on the SIGTERM, through its cleanup", proc.returncode == 128 + signum,
+              (proc.returncode, err))
+    group = int(child.read_text(encoding="utf-8"))
     until = time.monotonic() + 120
     while time.monotonic() < until:
         try:
