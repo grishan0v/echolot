@@ -104,7 +104,9 @@ def _window(report: dict[str, Any], traces: list[str]) -> Moment | None:
         return None
     # The merged window is the first repeat's, as its `pid` is.
     name = w.get("main_thread_name")
-    return Moment(what="the scenario window", detector=None, location=None, run=0,
+    # A range given with `analyze --range` is no scenario's window (#1256).
+    what = "the range" if w.get("defined_by") == "range" else "the scenario window"
+    return Moment(what=what, detector=None, location=None, run=0,
                   trace=traces[0], ts=start, dur=end - start, tid=_whole(w.get("pid")),
                   thread=name if isinstance(name, str) and name else None)
 

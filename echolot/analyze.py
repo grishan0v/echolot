@@ -893,7 +893,9 @@ def _setup_context(tp, cfg: Config, upid: int,
     launch is not there, and the config's package what the process should
     have been when it is not the app's (#466). One with `window: whole`, and
     any under `--whole-trace`, takes the trace's own first and last moments
-    (#519).
+    (#519). Under `--range` the two numbers are the range's, in place of
+    whatever the scenario names, and a range not all inside the trace is
+    refused here, before any detector runs (#1256).
     """
     _lost_ends(tp, upid)
     tp.exec_script(render_sql(
@@ -909,7 +911,9 @@ def _setup_context(tp, cfg: Config, upid: int,
             "the process has no thread slices, so there is nothing to build a "
             "window from. Check project.process and that the app's atrace was "
             "recorded: echolot probe <trace>")
-    if cfg.scenario_window == LAUNCH:
+    if cfg.range is not None:
+        bounds = launch_mod.ranged(tp, cfg.range)
+    elif cfg.scenario_window == LAUNCH:
         bounds = launch_mod.find(tp, upid, trace, app=str(cfg.value(PACKAGE) or "") or None)
     elif cfg.scenario_window == WHOLE:
         bounds = launch_mod.whole(tp)

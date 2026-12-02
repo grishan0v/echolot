@@ -573,8 +573,9 @@ Without a path it reads `.echolot/out/report.json` next to the config, or
 under the working directory when there is none. A config with several
 scenarios keeps each one's latest report in `.echolot/out/<scenario>/`, and
 `--scenario` says whose to read, the first one's without it. The latest report
-is one made on the config's thresholds: an `analyze` with `--defaults` or
-`--set` is a look, and without `-o` it goes to `look/` under that directory,
+is one made on the config's thresholds and window: an `analyze` with
+`--defaults`, `--set` or `--range` is a look, and without `-o` it goes to
+`look/` under that directory,
 `.echolot/out/look/report.json`, so that it never becomes the start page's
 report or the next check's "before". Its overview names that path. A detector's view cuts the
 location at 60 characters and the evidence at 100; `--wide` keeps both
@@ -1789,6 +1790,45 @@ the app's process, `app_init` says it did not look (see
 refuses a whole-trace report against one of a scenario's window, and says how
 to make the two alike: both with `--whole-trace`, or both without (see
 [compare](compare.md#two-windows)).
+
+## A stretch of one trace as the window
+
+A stretch spotted in Perfetto — a spike, a run of late frames, an idle gap —
+is measured with `--range`, without writing anchors into the config:
+
+```bash
+echolot analyze scroll.perfetto-trace --range 184239100000000..184239900000000
+echolot analyze scroll.perfetto-trace --range 500ms..900ms
+```
+
+The bounds are either raw trace timestamps in nanoseconds, as Perfetto shows
+them, or offsets in milliseconds from the trace's first moment, written with
+`ms`, which is where Perfetto's timeline starts at zero. The syntax says
+which, and both bounds are written the same way. The window is exactly that
+stretch; no anchor is looked for. The scenario's process and thresholds are
+the ones it is read with (`--scenario` picks another's), and its `budget_ms`
+is not set against it: a range is as long as whoever typed it made it. The
+header prints the range both ways:
+
+```
+Window: **400.0 ms**
+The window is the range given with `--range 500ms..900ms`: 10500000000 to 10900000000 ns in the trace's clock, 500.0 to 900.0 ms from the trace's start, read with the scenario's process and thresholds.
+```
+
+`report.json` says `window.defined_by: "range"`, with `window.range` holding
+the bounds both ways (`start_ns`, `end_ns`, `start_ms`, `end_ms`) and as they
+were typed (`asked`). The critical path is walked back from the range's end,
+from the main thread. A range is a look: without `-o` the report goes to
+`look/` beside the scenario's latest report, never over it, and inside an
+investigation it is filed as a look, not a round. The range is part of what
+the cache keys a trace's reading by.
+
+Refused before the trace is opened: a range whose end is not after its
+start, bounds of two forms, `--range` beside `--whole-trace`, and more than
+one trace, since a raw timestamp of one recording is no moment of another. A
+range not all inside the trace is refused as soon as the trace's bounds are
+read, before any detector runs, with where the trace runs. `compare` refuses
+a range against any other window (see [compare](compare.md#two-windows)).
 
 ## What the device was set to do
 

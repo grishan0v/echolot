@@ -89,7 +89,11 @@ has no anchors: `start_anchor` and `end_anchor` are `null`. A window cut by
 anchors carries neither key. `whole` is the whole trace (`analyze
 --whole-trace`, `window: whole`), with no `report_fully_drawn`: the one
 window a report calls the whole trace, about everything the app did while the
-recording ran, and refused by `compare` against any other.
+recording ran, and refused by `compare` against any other. `range` is a
+stretch given with `analyze --range`, with `window.range` holding its bounds
+as raw ns (`start_ns`, `end_ns`), as ms from the trace's start (`start_ms`,
+`end_ms`) and as typed (`asked`): a look, no anchors, refused by `compare`
+against any other window.
 
 **`window.after`** — a launch closed at its end (`launch`, `launch+handover`):
 what the app drew after the window, to where its main thread sat idle 200 ms

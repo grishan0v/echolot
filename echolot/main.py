@@ -57,7 +57,16 @@ from typing import TYPE_CHECKING, Any
 # the layer anyway, and the config with sandbox.
 from . import codex, files, flags, layer, plugin, recorder, sandbox, table, when
 from . import project as project_mod
-from .config import DEFAULT_PREFIX, PACKAGE, PROCESS, WHOLE_TRACE, Config, ConfigError, NoWindow
+from .config import (
+    DEFAULT_PREFIX,
+    PACKAGE,
+    PROCESS,
+    WHOLE_TRACE,
+    Config,
+    ConfigError,
+    NoWindow,
+    parse_range,
+)
 from .sandbox import SandboxError
 
 if TYPE_CHECKING:
@@ -623,7 +632,7 @@ LOOK_DIR = "look"
 
 
 def _not_the_latest(*, defaults: bool = False, overrides: bool = False,
-                    both_named: bool = False) -> str | None:
+                    both_named: bool = False, ranged: bool = False) -> str | None:
     """Why a run may not write its scenario's latest files; None when it may.
 
     The scenario's report directory holds what the project stands on:
@@ -634,13 +643,16 @@ def _not_the_latest(*, defaults: bool = False, overrides: bool = False,
     look, on thresholds the config does not have: as the latest, the agent's
     look became the next check's "before" (#922). A `compare` of two reports
     named by hand is about those two: written there, it stood as the page's
-    comparison of a pair the page never made (#923). `-o` puts either one
-    anywhere, and the default directory too.
+    comparison of a pair the page never made (#923). An `analyze --range` is
+    a look at a stretch of one recording, not the scenario's window (#1256).
+    `-o` puts any of them anywhere, and the default directory too.
     """
     if defaults:
         return "made with --defaults"
     if overrides:
         return "made with --set"
+    if ranged:
+        return "made with --range"
     if both_named:
         return "both reports named"
     return None
@@ -788,6 +800,28 @@ def _whole_trace(cfg: Config, asked: str | None) -> None:
     recorder.note(scenario=WHOLE_TRACE)
 
 
+def _ranged(args, cfg: Config) -> None:
+    """`analyze --range`: the window is a stretch of one trace (#1256).
+
+    Read, and refused when it cannot be meant, before any trace is opened:
+    its syntax, and its order. Whether it lies inside the trace is asked as
+    soon as the trace's bounds are read, before a detector runs
+    (`launch.ranged`).
+
+    `--whole-trace` is refused beside it, as `--scenario` is beside that:
+    two answers to where the window is. `--scenario` is not: it picks whose
+    process and thresholds the stretch is read with.
+    """
+    asked = getattr(args, "range", None)
+    if asked is None:
+        return
+    if getattr(args, "whole_trace", False):
+        raise ConfigError(
+            f"--range {asked} and --whole-trace are two answers to where the "
+            f"window is: keep one")
+    cfg.range = parse_range(asked)
+
+
 def _working_in(project: Path, asked: int | None) -> dict[str, Any] | None:
     """The investigation this `collect` or `analyze` runs inside, by `--hunt N`;
     None for a run outside any, which says so when one is open.
@@ -888,10 +922,16 @@ def cmd_analyze(args) -> int:
     try:
         _noise_asked(args)
         cfg = Config.load(args.config, args.local, scenario=args.scenario)
+        _ranged(args, cfg)
         inside = _working_in(_where(args).folder, args.hunt)
         # A directory is one set, of one scenario or one test, one sitting:
         # a glob over it merged two of them by median without a word.
         args.traces, read_from = _traces_named(args, cfg, inside)
+        if cfg.range is not None and len(args.traces) != 1:
+            raise ConfigError(
+                f"--range {cfg.range.text} reads one trace, and this names "
+                f"{len(args.traces)}: a raw timestamp of one recording is no moment "
+                f"of another. Name the one trace the stretch is in")
         if read_from:
             _noise_asked(args)
         if args.root:
@@ -908,7 +948,8 @@ def cmd_analyze(args) -> int:
         # at the end, after the whole analysis, with a traceback. Without -o,
         # the scenario's own directory when the config names several, and a
         # look beside its latest report rather than over it.
-        look = _not_the_latest(defaults=args.defaults, overrides=bool(cli_overrides))
+        look = _not_the_latest(defaults=args.defaults, overrides=bool(cli_overrides),
+                               ranged=cfg.range is not None)
         if args.out is None and look is not None:
             args.out = f"{cfg.report_dir}/{LOOK_DIR}"
             print(f"[i] {look}: the report goes to {args.out}/, and the latest report "
@@ -6669,7 +6710,7 @@ def build_parser() -> argparse.ArgumentParser:
                          "is taken from the config's directory (default: "
                          ".echolot/out next to the config, and "
                          ".echolot/out/<scenario> for a config with scenarios:; "
-                         "with --defaults or --set, look/ under it, beside the "
+                         "with --defaults, --set or --range, look/ under it, beside the "
                          "latest report)")
     an.add_argument("--set", action="append", default=[],
                     metavar="DETECTOR.PARAM=VALUE",
@@ -6680,6 +6721,13 @@ def build_parser() -> argparse.ArgumentParser:
                          "outside the config's scenarios: no anchor is looked for, "
                          "the report's scenario is `whole-trace`, and it goes to "
                          ".echolot/out/whole-trace")
+    an.add_argument("--range", metavar="START..END",
+                    help="take this stretch of one trace as the window: two raw "
+                         "trace timestamps in nanoseconds, as Perfetto shows them "
+                         "(184239100000000..184239900000000), or two offsets from "
+                         "the trace's start in milliseconds (500ms..900ms). The "
+                         "scenario's process and thresholds apply; the report is a "
+                         "look, and goes to look/ beside the latest report")
     an.add_argument("--defaults", action="store_true",
                     help="ignore the config's detectors section: every detector, "
                          "built-in thresholds. To see what the shipped numbers "

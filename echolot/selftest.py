@@ -7994,6 +7994,56 @@ def _(report):
     assert "defined_by" not in report["window"], report["window"]
 
 
+# --- a range of one trace (#1256) -------------------------------------------
+#
+# `analyze --range <start>..<end>`: a stretch someone spotted in Perfetto,
+# given as raw trace nanoseconds or as milliseconds from the trace's start.
+# The window is exactly that stretch, says so both ways, and looks for no
+# anchor; the scenario's process and thresholds are the ones it is read with.
+
+@check("range: the window is exactly the stretch asked for, in either form, with no anchor")
+def _(report):
+    from . import report as report_mod
+    from .config import parse_range
+    from .tp import TraceSession
+    with tempfile.TemporaryDirectory() as tmp:
+        trace = Path(tmp) / "range.perfetto-trace"
+        trace.write_bytes(fixture.build())
+        with TraceSession(trace, _binary) as tp:
+            first = tp.query("SELECT start_ts FROM trace_bounds")[0]["start_ts"]
+        cfg = Config(FIXTURE_CONFIG)
+        cfg.range = parse_range("100ms..600ms")
+        got = _analyze(trace, cfg)
+        start, end = first + 100_000_000, first + 600_000_000
+        cfg.range = parse_range(f"{start}..{end}")
+        raw = _analyze(trace, cfg)
+        cfg.range = parse_range("100ms..99999ms")
+        try:
+            _analyze(trace, cfg)
+            outside = None
+        except ConfigError as e:
+            outside = str(e)
+    w = got["window"]
+    assert (w["ts_start"], w["ts_end"], w["duration_ms"]) == (start, end, 500.0), w
+    assert w["defined_by"] == "range" and w["range"] == {
+        "asked": "100ms..600ms", "start_ns": start, "end_ns": end,
+        "start_ms": 100.0, "end_ms": 600.0}, w
+    # Perfetto's own timestamps are the same stretch.
+    assert (raw["window"]["ts_start"], raw["window"]["ts_end"]) == (start, end), raw["window"]
+    assert raw["window"]["range"]["start_ms"] == 100.0, raw["window"]["range"]
+    # The scenario's anchors are not looked for, and the end is walked back from.
+    assert w["start_anchor"] is None and w["end_anchor"] is None, w
+    assert (w["critical_path"] or {}).get("root", {}).get("by") == "main_thread", w
+    assert got["scenario"] == "fixture" and got["window"]["process"] == "com.example.app", got
+    head = report_mod.to_markdown(got).split("\n## ", 1)[0]
+    assert f"{start} to {end} ns" in head and "100.0 to 600.0 ms" in head, head
+    assert "Scenario window" not in head and "anchor" not in head.lower(), head
+    # Not all inside the trace: refused, with where the trace runs.
+    assert outside and "not all inside it" in outside and f"from {first} to" in outside, outside
+    # And the anchored report says none of it.
+    assert "defined_by" not in report["window"], report["window"]
+
+
 @check("whole trace: app_init with no start of the process in the window is not checked, not silent")
 def _(report):
     from . import report as report_mod
@@ -11110,6 +11160,7 @@ def _(report):
 
     from . import trace_cache
     from .analyze import plan_detectors
+    from .config import parse_range
 
     def scenario(**kw):
         return {**FIXTURE_CONFIG, "scenario": {**FIXTURE_CONFIG["scenario"], **kw}}
@@ -11124,6 +11175,8 @@ def _(report):
 
         def key_of(raw=FIXTURE_CONFIG, path=trace, at=root, **kw) -> str:
             cfg = Config(copy.deepcopy(raw), at / "echolot.yml")
+            if kw.get("range"):
+                cfg.range = parse_range(kw["range"])
             plan = plan_detectors(cfg, cli_overrides=kw.get("cli"),
                                   use_defaults=kw.get("defaults", False))
             return trace_cache.key(path, cfg, plan, kw.get("binary"), kw.get("source"))
@@ -11139,10 +11192,13 @@ def _(report):
             "temp_prefix": {**FIXTURE_CONFIG, "instrumentation": {"temp_prefix": "MINE_"}},
             "value:PACKAGE": project(package="com.example.other"),
             "get:domains": {**FIXTURE_CONFIG, "domains": [{"slice": "Feed*", "module": "feed"}]},
+            # The config as it is: `analyze --range` is the flag's (#1256).
+            "range": FIXTURE_CONFIG,
         }
+        flags = {"range": "100ms..600ms"}
         assert set(moved) == set(trace_cache.KEYED), (
             f"each read the key takes by value is moved here: {sorted(set(trace_cache.KEYED) ^ set(moved))}")
-        keys = {name: key_of(raw) for name, raw in moved.items()}
+        keys = {name: key_of(raw, range=flags.get(name)) for name, raw in moved.items()}
         other = root / "b.perfetto-trace"
         other.write_bytes(b"another recording")
         keys["the trace's bytes"] = key_of(path=other)

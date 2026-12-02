@@ -97,6 +97,10 @@ KEYED: dict[str, Callable[[Any], Any]] = {
     "scenario_end": lambda c: c.scenario_end,
     "scenario_window": lambda c: c.scenario_window,
     "scenario_budget_ms": lambda c: c.scenario_budget_ms,
+    # `analyze --range` (#1256): the bounds, and as they were typed, which
+    # the report's header repeats.
+    "range": lambda c: None if c.range is None else [c.range.start, c.range.end,
+                                                     c.range.unit, c.range.text],
     "temp_prefix": lambda c: c.temp_prefix,
     "value:PACKAGE": lambda c: c.value(PACKAGE),
     "get:domains": lambda c: c.get("domains"),

@@ -60,6 +60,11 @@ or `analyze --whole-trace` for a recording made outside any scenario. Its
 `defined_by` is `whole`, and it is the one window a report may call the
 whole trace. One cut by anchors that matched nothing runs over the process's
 own first and last slices instead, and says so (#614).
+
+The third is a range (#1256): `analyze --range <start>..<end>`, a stretch of
+one trace someone spotted in Perfetto. Its `defined_by` is `range`, and
+`window.range` keeps the bounds both ways, as raw trace nanoseconds and as
+milliseconds from the trace's start.
 """
 
 from __future__ import annotations
@@ -68,7 +73,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .config import ConfigError, NoWindow
+from .config import RANGE, ConfigError, NoWindow, Range
 from .tp import sql_value
 
 # `window.defined_by`: what closed a launch window. A window cut by the
@@ -684,16 +689,53 @@ def whole(tp) -> dict[str, Any]:
     return {**rows[0], "defined_by": WHOLE}
 
 
+def ranged(tp, asked: Range) -> dict[str, Any]:
+    """The bounds of `analyze --range`, as a window with nothing to cut it.
+
+    Offsets in milliseconds are taken from `trace_bounds`' start, the
+    recording's first moment, which is where Perfetto's timeline starts at
+    zero. A stretch that is not all inside the trace is refused: as the
+    window it would run over moments nothing was recorded in, and its
+    numbers would read as a quiet stretch of the app.
+    """
+    rows = tp.query("SELECT start_ts, end_ts FROM trace_bounds")
+    first, last = int(rows[0]["start_ts"]), int(rows[0]["end_ts"])
+    if asked.unit == "ms":
+        start = first + round(asked.start * 1e6)
+        end = first + round(asked.end * 1e6)
+    else:
+        start, end = int(asked.start), int(asked.end)
+    if start < first or end > last:
+        raise ConfigError(
+            f"--range {asked.text}: the trace runs from {first} to {last} ns, "
+            f"0 to {_ms(last - first)} ms from its start, and the range is not "
+            f"all inside it ({start} to {end} ns, {_ms(start - first)} to "
+            f"{_ms(end - first)} ms). Take both bounds from the trace's own "
+            f"timeline")
+    return {"ts_start": start, "ts_end": end, "defined_by": RANGE,
+            "range": {"asked": asked.text, "start_ns": start, "end_ns": end,
+                      "start_ms": _ms(start - first), "end_ms": _ms(end - first)}}
+
+
+def _ms(ns: int) -> float:
+    return round(ns / 1e6, 3)
+
+
 def is_launch(window: dict[str, Any]) -> bool:
     """Whether the window is a launch: closed by the trace's launch, in one
     way or, over repeats that disagreed, in two."""
     by = window.get("defined_by")
-    return bool(by) and by != WHOLE
+    return bool(by) and by not in (WHOLE, RANGE)
 
 
 def is_whole(window: dict[str, Any]) -> bool:
     """Whether the window is the whole trace (`window: whole`, `--whole-trace`)."""
     return window.get("defined_by") == WHOLE
+
+
+def is_range(window: dict[str, Any]) -> bool:
+    """Whether the window is a range given with `analyze --range`."""
+    return window.get("defined_by") == RANGE
 
 
 def facts(tp, window: dict[str, Any], found: dict[str, Any]) -> dict[str, Any]:
@@ -718,6 +760,8 @@ def facts(tp, window: dict[str, Any], found: dict[str, Any]) -> dict[str, Any]:
     """
     if found.get("defined_by") == WHOLE:
         return {"defined_by": WHOLE}
+    if found.get("defined_by") == RANGE:
+        return {"defined_by": RANGE, "range": dict(found["range"])}
     budget = window.get("main_thread")
     if budget and not budget.get("asleep_before_ms"):
         first = tp.query(
@@ -922,7 +966,7 @@ def merged(windows: list[dict[str, Any]], total: int) -> dict[str, Any]:
     out: dict[str, Any] = {"defined_by": " and ".join(kinds)}
     if len(kinds) > 1:
         out["defined_by_runs"] = {k: f"{defined.count(k)}/{total}" for k in kinds}
-    if kinds == [WHOLE]:
+    if kinds in ([WHOLE], [RANGE]):
         return out
     early = sum(1 for w in windows if w.get("before_first_frame"))
     if early:
@@ -1086,6 +1130,17 @@ def _old_race(window: dict[str, Any]) -> dict[str, str] | None:
     return runs if runs and FULLY_DRAWN in runs and _called_in_every(window) else None
 
 
+def range_lines(rng: dict[str, Any]) -> list[str]:
+    """What bounds a window given with `--range`: both ways of naming it,
+    the trace's clock that Perfetto shows and the offset from its start."""
+    if not rng:
+        return ["The window is a range given with `--range`, not the scenario's."]
+    return [f"The window is the range given with `--range {rng.get('asked')}`: "
+            f"{rng.get('start_ns')} to {rng.get('end_ns')} ns in the trace's clock, "
+            f"{rng.get('start_ms')} to {rng.get('end_ms')} ms from the trace's start, "
+            f"read with the scenario's process and thresholds."]
+
+
 def mixed_lines(window: dict[str, Any]) -> list[str]:
     """The warning about a set whose repeats are two windows: the app called
     `reportFullyDrawn` in some and not in others, or went on to another
@@ -1128,8 +1183,8 @@ def mixed_lines(window: dict[str, Any]) -> list[str]:
 
 
 def lines(window: dict[str, Any], every: bool = False) -> list[str]:
-    """What bounds a window that is the launch or the whole trace, where an
-    anchored one names its anchors. `every` says what the app drew after
+    """What bounds a window that is the launch, the whole trace or a range,
+    where an anchored one names its anchors. `every` says what the app drew after
     the window even where that is too little to matter."""
     by = window.get("defined_by")
     if not by:
@@ -1138,6 +1193,8 @@ def lines(window: dict[str, Any], every: bool = False) -> list[str]:
         return ["The window is the whole trace, from its first moment to its "
                 "last: no scenario cut it, so every number below is about "
                 "everything the app did while the recording ran."]
+    if by == RANGE:
+        return range_lines(window.get("range") or {})
     mixed = mixed_lines(window)
     if mixed:
         return mixed
@@ -1209,6 +1266,7 @@ _IN_WORDS = {
     FULLY_DRAWN: "as the launch, run on to the app's `reportFullyDrawn` call",
     HANDOVER: "as the launch, run on through the launches the app handed over to",
     WHOLE: "as the whole trace (`--whole-trace` or `window: whole`)",
+    RANGE: "as a range given with `analyze --range`",
 }
 
 

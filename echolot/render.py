@@ -1365,8 +1365,10 @@ def to_markdown(report: dict[str, Any]) -> str:
             f"narrow `project.process`."
         )
     if w.get("duration_ms") is not None:
-        # The whole trace is no scenario's window, and is not called one.
-        line = (f"{'Window' if launch_mod.is_whole(w) else 'Scenario window'}: "
+        # The whole trace is no scenario's window, and is not called one;
+        # nor is a range given on the command line.
+        named = launch_mod.is_whole(w) or launch_mod.is_range(w)
+        line = (f"{'Window' if named else 'Scenario window'}: "
                 f"**{w['duration_ms']} ms**")
         low, high = w.get("duration_ms_min"), w.get("duration_ms_max")
         if low is not None:

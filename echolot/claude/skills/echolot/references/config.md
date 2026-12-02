@@ -271,6 +271,15 @@ as somebody let it run. For a single trace there is no need to write it:
 Use that, not an edit of the scenario's anchors, for a trace of another
 journey. `compare` refuses a whole-trace report against any other window.
 
+`analyze <trace> --range <start>..<end>` takes a stretch of one trace as the
+window (#1256): raw trace timestamps in ns as Perfetto shows them, or
+`500ms..900ms` from the trace's start. The scenario's process and thresholds
+apply, its anchors and `budget_ms` do not; `window.defined_by` is `range`. It
+is a look: into `look/` beside the latest report, filed as a look under
+`--hunt`. Refused with a set of traces, beside `--whole-trace`, in the wrong
+order, or outside the trace. Use it, not temporary anchors, for a spike or
+an idle gap seen in Perfetto.
+
 ### `scenario.budget_ms`
 
 What the scenario may take, in milliseconds. `analyze` writes it into

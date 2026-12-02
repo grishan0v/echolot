@@ -653,14 +653,21 @@ def _look(rep: dict[str, Any], ids: frozenset[str] | None,
           rounds_before: list[Filed]) -> str | None:
     """Why a report is a look and not the next round, or None for a round.
 
-    Other thresholds than the config's make a look, whatever it read. So do
-    recordings a round before it read: all of them, or some among new ones.
-    `ids` is what it read by their bytes; None for a report filed without
-    them, which is held to each round by its first recording's window.
+    Other thresholds than the config's make a look, whatever it read. So
+    does a window given with `analyze --range` (#1256): a stretch somebody
+    picked out of one recording, not the scenario's window, which every
+    round measures. So do recordings a round before it read: all of them, or
+    some among new ones. `ids` is what it read by their bytes; None for a
+    report filed without them, which is held to each round by its first
+    recording's window.
     """
     said = _thresholds(rep)
     if said:
         return said
+    measured = rep.get("window") if isinstance(rep.get("window"), dict) else {}
+    if measured.get("defined_by") == "range":
+        asked = (measured.get("range") or {}).get("asked")
+        return f"it ran with --range {asked}" if asked else "it ran with --range"
     window = _first_window(rep)
     for r in reversed(rounds_before):
         name = f"round {r.round} ({r.path.name})"

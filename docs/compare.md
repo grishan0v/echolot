@@ -24,7 +24,7 @@ one, and an `analyze` without the flag runs outside the investigation and
 files nothing. A round is a set of recordings the investigation reads for the
 first time, with the config's thresholds. Anything else filed there is a look
 and is left out: the same recordings again, part of them, some of them among
-new ones, or any `analyze` with `--set` or `--defaults`. A single-run look at
+new ones, or any `analyze` with `--set`, `--defaults` or `--range`. A single-run look at
 one trace of round 2 would otherwise be the after side, with no spread to judge
 a move by.
 
@@ -773,6 +773,11 @@ error: these two reports cannot be compared: the windows were defined differentl
 ```
 
 Two whole-trace reports are compared as any two reports are.
+
+A report of a range (`analyze --range`; `window.defined_by: "range"`) is a
+stretch somebody picked out of one recording, and is refused against any
+other window the same way: the refusal names its window as a range given
+with `analyze --range`.
 
 The one to read first is `environment`, because it is the only one that can
 make the whole table say the opposite of what it looks like. A duration is the

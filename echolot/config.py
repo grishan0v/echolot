@@ -430,6 +430,58 @@ _WINDOWS = (LAUNCH, WHOLE)
 # directory its report goes to: the name of no scenario in the config, so
 # that it never takes the place of one's latest report.
 WHOLE_TRACE = "whole-trace"
+# `analyze --range`: the window is a stretch of one trace given on the
+# command line (#1256). No config names it, so it is no `_WINDOWS` word: it
+# is what `scenario_window` reads while `Config.range` is set.
+RANGE = "range"
+
+
+@dataclass(frozen=True)
+class Range:
+    """`analyze --range <start>..<end>`, as it was typed and as it was read.
+
+    The bounds are raw trace nanoseconds, as Perfetto shows a timestamp
+    (`unit` `ns`), or milliseconds from the trace's first moment, written
+    with `ms` (`unit` `ms`). Which one is in the syntax, so that a number is
+    never guessed at by its size. Both bounds are in one form: a raw
+    timestamp and an offset cannot be ordered before the trace is open, and
+    the order is refused here, before it is.
+    """
+    start: float
+    end: float
+    unit: str
+    text: str
+
+
+# A bound: a whole number of nanoseconds, or a number of milliseconds.
+_BOUND = re.compile(r"(?P<n>\d+(?:\.\d+)?)(?P<ms>ms)?")
+
+
+def parse_range(text: str) -> Range:
+    """`--range <start>..<end>`, or a ConfigError that says what it takes."""
+    takes = ("--range takes <start>..<end>: two raw trace timestamps in "
+             "nanoseconds, as Perfetto shows them (184239100000000..184239900000000), "
+             "or two offsets from the trace's start in milliseconds (500ms..900ms)")
+    raw = str(text).strip()
+    first, sep, second = raw.partition("..")
+    parts = [_BOUND.fullmatch(b.strip()) for b in (first, second)]
+    if not sep or not all(parts):
+        raise ConfigError(f"--range {raw}: {takes}")
+    a, b = parts
+    if bool(a["ms"]) != bool(b["ms"]):
+        raise ConfigError(
+            f"--range {raw}: one bound is in milliseconds from the trace's start "
+            f"and the other a raw timestamp. Write both one way: {takes}")
+    unit = "ms" if a["ms"] else "ns"
+    if unit == "ns" and ("." in a["n"] or "." in b["n"]):
+        raise ConfigError(f"--range {raw}: a raw timestamp is a whole number of "
+                          f"nanoseconds. {takes}")
+    start, end = (float(m["n"]) if unit == "ms" else int(m["n"]) for m in (a, b))
+    if end <= start:
+        raise ConfigError(
+            f"--range {raw}: the end is not after the start. The first bound is "
+            f"where the stretch starts, the second where it ends")
+    return Range(start, end, unit, raw)
 
 
 def _detectors_section(node: Any, where: str) -> dict[str, Any]:
@@ -575,6 +627,9 @@ class Config:
         # `analyze --whole-trace`: the window is the whole trace, whatever
         # scenario the config names (see `_scenario`).
         self.whole_trace = False
+        # `analyze --range`: the window is this stretch of the trace, in
+        # place of the scenario's own; its thresholds and process stay.
+        self.range: Range | None = None
 
     @classmethod
     def load(cls, path: str | Path, local: str | Path | None = None,
@@ -870,10 +925,15 @@ class Config:
 
     @property
     def scenario_start(self) -> str:
+        """The start anchor; none under `--range`, whose window no anchor cuts."""
+        if self.range is not None:
+            return NO_ANCHOR
         return self._anchor("start")
 
     @property
     def scenario_end(self) -> str:
+        if self.range is not None:
+            return NO_ANCHOR
         return self._anchor("end")
 
     @property
@@ -886,10 +946,13 @@ class Config:
         A value that is no positive number is refused in a sentence rather
         than read as "no budget": `budget_ms: 2.5s` would otherwise leave a
         verdict that says no limit was set, over a limit somebody wrote down.
+
+        None under `--range`: the budget is what the scenario's window may
+        take, and a range is as long as whoever typed it made it.
         """
         where, block = self._scenario()
         value = block.get("budget_ms")
-        if value is None:
+        if value is None or self.range is not None:
             return None
         if (isinstance(value, bool) or not isinstance(value, (int, float))
                 or not math.isfinite(value) or value <= 0):
@@ -904,10 +967,12 @@ class Config:
         `whole`, or None for a scenario that says where it starts and ends.
 
         Written as the anchors are: the word itself, or a block with `name`
-        beside its `_source` and `_evidence`.
+        beside its `_source` and `_evidence`. `range` under `analyze
+        --range`, whatever the scenario names: the range replaces it.
         """
         where, block = self._scenario()
-        return _window_named(where, block)
+        named = _window_named(where, block)
+        return RANGE if self.range is not None else named
 
     @property
     def scenarios(self) -> list[str]:

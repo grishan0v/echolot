@@ -292,8 +292,10 @@ with empty `rows`. Silence means that ground was checked and is clean — do not
 go there. Unless the detector says `checked: false`: the trace, or its window,
 did not hold what it reads, `reason` says what, and its empty `rows` say
 nothing about the app. report.md names those apart from `Silent`. A trace of
-another journey is `analyze <trace> --whole-trace`, not an edit of the
-config's anchors.
+another journey is `analyze <trace> --whole-trace`, and a stretch of one
+trace spotted in Perfetto is `analyze <trace> --range <start>..<end>` (raw
+trace ns, or `500ms..900ms` from the trace's start): neither is an edit of
+the config's anchors.
 
 **`self_ms` versus `total_ms`.** Self time, with children subtracted, is where
 the time actually went. `traversal` with `total_ms: 354` and `self_ms: 79` does

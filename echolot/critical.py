@@ -162,10 +162,11 @@ def facts(tp, window: dict[str, Any], end_glob: str | None) -> dict[str, Any] | 
 
 
 def _has_end(window: dict[str, Any], end_glob: str | None) -> bool:
-    """A launch, or a window its end anchor closed."""
+    """A launch, a range someone ended where they meant to (`--range`), or a
+    window its end anchor closed."""
     if launch_mod.is_whole(window):
         return False
-    if launch_mod.is_launch(window):
+    if launch_mod.is_launch(window) or launch_mod.is_range(window):
         return True
     anchor = window.get("end_anchor")
     return bool(end_glob and end_glob != NO_ANCHOR and isinstance(anchor, dict)
