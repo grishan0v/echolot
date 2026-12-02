@@ -287,3 +287,79 @@ def test_a_marker_is_listed_by_its_calls_only_where_they_hold():
     check("moved, does not hold", calls["moved"] is True and calls["holds"] is False, calls)
     check("not listed", loose["summary"]["markers_moved"] == 0
           and "## Markers" not in compare_mod.to_markdown(loose), loose["summary"])
+
+
+# --- calls counted with a run that lacked the row as 0 ----------------------------
+#
+# N is each side's median over the runs that found the row; the calls, where
+# the two sides found it in different shares of runs, count a run without it
+# as 0, as Δ counts its time. Such a Calls cell says how it was counted, as
+# that Δ does, so that it is not read against N as a sum that does not add up.
+
+def found(location, times, counts, of=5):
+    """A merged row found in len(times) of `of` runs, with these times and
+    these calls in the runs that found it."""
+    times = [float(t) for t in times]
+    mid = sorted(times)[len(times) // 2]
+    return {"location": location, "runs": f"{len(times)}/{of}", "count": sorted(counts)[len(counts) // 2],
+            "self_ms": mid, "spread": {"self_ms": {"min": min(times), "max": max(times), "values": times},
+                                       "count": {"min": min(counts), "max": max(counts),
+                                                 "values": list(counts)}}}
+
+
+def five(entries):
+    rep = side(entries)
+    rep["runs"], rep["traces"] = 5, [f"run{i}.perfetto-trace" for i in range(5)]
+    return rep
+
+
+# Found in 3 of 5 runs with 1, 2 and 2 calls: N 2, and 1 by the five runs with
+# two zeros. Then in all 5 runs with 3 calls: N 3, and 3.
+SOME = [100.0, 102.0, 98.0], [1, 2, 2]
+EVERY = [200.0, 204.0, 196.0, 202.0, 198.0], [3] * 5
+
+
+def test_calls_counted_with_missing_runs_as_0_say_so_beside_n():
+    before = five({"main_thread_block": [found("inflate", *SOME)]})
+    after = five({"main_thread_block": [found("inflate", *EVERY)]})
+    cmp = build(before, after)
+    r = the(cmp, "inflate")
+    check("N is the median of the runs that found it", (r["before"]["count"], r["after"]["count"]) == (2, 3), r)
+    calls = r["calls"]
+    check("the calls count a run without it as 0, and hold", calls["before"] == 1 and calls["after"] == 3
+          and calls["holds"] is True, calls)
+    check("and say how they were counted", calls.get("shares") == {"before": "3/5", "after": "5/5"}, calls)
+    md = compare_mod.to_markdown(cmp)
+    line = next(ln for ln in md.splitlines() if ln.startswith("| inflate"))
+    check("N beside a Calls cell that says it counted missing runs as 0",
+          "| 2 → 3 |" in line and line.endswith("| 1 → 3, yes, +1 … +3 *(missing runs as 0)* |"), line)
+    check("and the legend says what that means",
+          "A Calls cell marked (missing runs as 0) counts a run without the row as 0 calls" in md, md)
+    check("the page's note says it too", "1 → 3 calls a run, a run without it counted as 0" in _page(before, after))
+
+
+def test_a_markers_calls_counted_with_missing_runs_as_0_say_so():
+    def markers(row):
+        rep = five({"main_thread_block": [found("inflate", *EVERY)]})
+        rep["markers"] = {"prefix": "AGENTTMP_", "globs": ["loadCollection"], "rows": [row], "absent": []}
+        return rep
+    cmp = build(markers({**found("loadCollection", *SOME), "total_ms": 100.0}),
+                markers({**found("loadCollection", *EVERY), "total_ms": 200.0}))
+    r = cmp["markers"][0]
+    check("1 → 3, and that holds", (r["calls"]["before"], r["calls"]["after"], r["calls"]["holds"]) == (1, 3, True)
+          and r["calls"].get("shares"), r["calls"])
+    md = compare_mod.to_markdown(cmp)
+    line = next(ln for ln in md.splitlines() if ln.startswith("| loadCollection"))
+    check("the markers table marks the cell", "| 2 → 3 |" in line
+          and line.endswith("| 1 → 3, yes, +1 … +3 *(missing runs as 0)* |"), line)
+    check("and its legend says why", "A Calls cell marked (missing runs as 0)" in md.split("## Markers")[1], md)
+
+
+def test_calls_of_rows_found_in_the_same_share_of_runs_are_not_marked():
+    before = five({"main_thread_block": [found("inflate", SLOW[0], [1] * 4)]})
+    after = five({"main_thread_block": [found("inflate", SLOW[1], [2] * 4)]})
+    cmp = build(before, after)
+    check("nothing counted as 0", "shares" not in the(cmp, "inflate")["calls"], the(cmp, "inflate"))
+    md = compare_mod.to_markdown(cmp)
+    check("and nothing marked", "| 1 → 2, yes, +1 … +1 |" in md and "missing runs as 0" not in md, md)
+    check("nor on the page", "counted as 0" not in _page(before, after))

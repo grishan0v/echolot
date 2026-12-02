@@ -368,14 +368,18 @@ def _calls_note(calls: Any, noun: str) -> str:
     """A row's calls a launch or a run, where the comparison says them
     (`compare.calls_said`): moved and held, or moved with the frame count,
     which the note says. A move the runs do not back is said by no note, as
-    the Calls column of the technical comparison leaves it out (#1287)."""
+    the Calls column of the technical comparison leaves it out (#1287).
+    Calls counted with a run that lacked the row as 0 (`shares`) say so, as
+    that column's cell does."""
     if not compare_mod.calls_said(calls):
         return ""
     if not (_is_number(calls.get("before")) and _is_number(calls.get("after"))):
         return ""
     text = f"{calls['before']:g} → {calls['after']:g} calls a {noun}"
     if calls.get("with_frames"):
-        return f"{text}, as the frame count moved"
+        text += ", as the frame count moved"
+    if calls.get("shares"):
+        text += f", a {noun} without it counted as 0"
     return text
 
 

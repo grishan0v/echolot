@@ -72,10 +72,11 @@ def test_the_system_chooser_is_not_the_launcher(monkeypatch) -> None:
 
 
 @pytest.mark.skipif(os.name != "posix", reason="process groups are POSIX")
-@pytest.mark.parametrize("how", ["SIGINT to the group", "SIGTERM to echolot"])
+@pytest.mark.parametrize("how", ["SIGINT to the group", "SIGTERM to echolot", "SIGHUP to echolot"])
 def test_an_interrupted_collect_takes_its_command_with_it(tmp_path: Path, how: str) -> None:
     """Ctrl-C reaches the foreground group, which holds echolot alone; an
-    agent's harness sends SIGTERM. The command used to run on either way.
+    agent's harness sends SIGTERM, and a terminal that is closed sends
+    SIGHUP. The command used to run on each way.
 
     Nothing here waits a fixed time (#1116). The signal goes once the command
     says it runs and echolot says it waits on it: a second's sleep for that
@@ -117,8 +118,11 @@ def test_an_interrupted_collect_takes_its_command_with_it(tmp_path: Path, how: s
     if how.startswith("SIGINT"):
         os.killpg(proc.pid, signal.SIGINT)
     else:
-        proc.send_signal(signal.SIGTERM)
-    proc.wait(timeout=120)
+        proc.send_signal(getattr(signal, how.split()[0]))
+    code = proc.wait(timeout=120)
+    if not how.startswith("SIGINT"):
+        check("echolot ended through its cleanup, on the signal's code",
+              code == 128 + getattr(signal, how.split()[0]), code)
     until = time.monotonic() + 120
     while time.monotonic() < until:
         try:
@@ -130,13 +134,15 @@ def test_an_interrupted_collect_takes_its_command_with_it(tmp_path: Path, how: s
 
 
 @pytest.mark.skipif(os.name != "posix", reason="process groups are POSIX")
-@pytest.mark.parametrize(("signum", "thread"), [(signal.SIGINT, False), (signal.SIGTERM, False), (signal.SIGINT, True)],
-                         ids=["SIGINT", "SIGTERM", "SIGINT with another thread running"])
+@pytest.mark.parametrize(("signum", "thread"), [(signal.SIGINT, False), (signal.SIGTERM, False), (signal.SIGINT, True),
+                                               (signal.SIGHUP, False)],
+                         ids=["SIGINT", "SIGTERM", "SIGINT with another thread running", "SIGHUP"])
 def test_a_signal_while_the_command_starts_takes_it_with_it(tmp_path: Path, signum: int, thread: bool) -> None:
     """The window between the command's fork and `Popen` returning it (#1229).
     A signal there used to leave `run_command` with no process to kill: SIGINT
     raised inside `Popen`, and SIGTERM, whose handler was set only after it,
-    ended echolot where it stood. The command ran on either way.
+    ended echolot where it stood, as SIGHUP, which had no handler at all, did
+    there and after it. The command ran on each way.
 
     The signal is sent from inside the window, not timed to it: the forked
     command sends it to echolot before its `exec`, and `Popen` returns only
@@ -170,7 +176,7 @@ def test_a_signal_while_the_command_starts_takes_it_with_it(tmp_path: Path, sign
     if signum == signal.SIGINT:
         check("echolot ended on the Ctrl-C", "KeyboardInterrupt" in err, (proc.returncode, err))
     else:
-        check("echolot ended on the SIGTERM, through its cleanup", proc.returncode == 128 + signum,
+        check("echolot ended on the signal, through its cleanup", proc.returncode == 128 + signum,
               (proc.returncode, err))
     group = int(child.read_text(encoding="utf-8"))
     until = time.monotonic() + 120
@@ -181,6 +187,24 @@ def test_a_signal_while_the_command_starts_takes_it_with_it(tmp_path: Path, sign
             break
         time.sleep(0.05)
     check("the command did not finish after echolot did", not marker.exists())
+
+
+@pytest.mark.skipif(os.name != "posix", reason="SIGHUP is POSIX")
+def test_under_nohup_a_hangup_ends_neither_echolot_nor_its_command() -> None:
+    """An ignored SIGHUP stays ignored while the command runs, for echolot
+    and for the command, which inherits it: the hangup a run started with
+    `nohup` was meant to outlive. The command sends one to echolot, then to
+    itself, and says it is still there."""
+    code = (("import signal, sys; sys.path.insert(0, %r)\n"
+             "signal.signal(signal.SIGHUP, signal.SIG_IGN)\n"
+             "from echolot import runner\n"
+             "print(runner.run_command('kill -HUP $PPID; kill -HUP $$; echo alive', timeout=60).out, end='')\n"
+             "print('ended', signal.getsignal(signal.SIGHUP) == signal.SIG_IGN)\n")
+            % str(ROOT))
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120,
+                          start_new_session=True)
+    check("both outlived the hangup, and it is still ignored after",
+          proc.returncode == 0 and proc.stdout == "alive\nended True\n", (proc.returncode, proc.stdout, proc.stderr))
 
 
 @pytest.mark.usefixtures("no_adb")

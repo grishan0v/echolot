@@ -29,7 +29,9 @@ Three things are decided here and nowhere else:
 Nothing is written to `echolot.yml`, or to `local.yml`: the scenario and the
 number of launches go to the commands as arguments. The field of that number
 starts where the page's last check of the same scenario left it, read back
-from the job's own file (`last_launches`), else at `runner.iterations`.
+from the job's own file (`last_launches`), else at `runner.iterations`; a
+press that sends none, the answer's and the comparison's Check again, records
+that same number.
 """
 
 from __future__ import annotations
@@ -66,9 +68,9 @@ RECORD, READ = "record", "read"
 ELSEWHERE = "elsewhere"
 
 # How many launches one press records where the config's `runner.iterations`
-# is not a whole number to start from. The field starts at that number, the
-# one `echolot collect` takes in a terminal and the answer's Check again
-# records: a field that started at three said "four a side" beside it (#825).
+# is not a whole number to start from. Otherwise the field starts at that
+# number, the one `echolot collect` takes in a terminal: a field that started
+# at three said "four a side" beside it (#825).
 LAUNCHES = 3
 MOST = 20
 
@@ -583,20 +585,16 @@ def chosen(found: dict[str, Any], name: str | None = None) -> dict[str, Any] | N
 def asked(form: dict[str, str]) -> dict[str, Any]:
     """What a press asks for, from the form it sent: `what` is `record:<scenario>`
     or `read:<scenario>`, `anew` asks to record where the page offered to
-    read, `launches` is a whole number, `hunt` the investigation whose first
-    report the new one is set against. Each may be left out."""
+    read, `launches` the number of launches as it was typed, `hunt` the
+    investigation whose first report the new one is set against. Each may be
+    left out. The number is not read here: only `start` knows whether the
+    press records launches echolot counts, and so whether it takes one
+    (`typed_launches`)."""
     do, _, scenario = (form.get("what") or "").partition(":")
     if do not in ("", RECORD, READ):
         raise Refusal("This press cannot be read", "The page sent something echolot does not know. "
                       "Go back to the start page and press the button there.", 400)
-    launches = None
-    text = (form.get("launches") or "").strip()
-    if text:
-        if not re.fullmatch(r"[0-9]{1,3}", text) or not 1 <= int(text) <= MOST:
-            raise Refusal("That is not a number of launches",
-                          f"The number of launches has to be a whole number from 1 to {MOST}. "
-                          "Go back, put it right in the field beside the button and press the button again.", 400)
-        launches = int(text)
+    launches = (form.get("launches") or "").strip() or None
     hunt = (form.get("hunt") or "").strip()
     if hunt and not re.fullmatch(r"[0-9]{1,9}", hunt):
         raise Refusal("This press cannot be read", "The page named an investigation echolot cannot find. "
@@ -608,6 +606,21 @@ def asked(form: dict[str, str]) -> dict[str, Any]:
     again = do == READ and form.get("again") == "1"
     return {"do": do or None, "scenario": scenario or None, "launches": launches, "hunt": hunt or None,
             "again": again}
+
+
+def typed_launches(text: str | None) -> int | None:
+    """The number of launches a press typed: a whole number from 1 to `MOST`,
+    or None where it sent none. Anything else is refused. Read only for a
+    press that records launches echolot counts: one that reads recordings,
+    or runs a macrobenchmark whose test decides its launches, takes no
+    number, so whatever its form held stops nothing."""
+    if text is None:
+        return None
+    if not re.fullmatch(r"[0-9]{1,3}", text) or not 1 <= int(text) <= MOST:
+        raise Refusal("That is not a number of launches",
+                      f"The number of launches has to be a whole number from 1 to {MOST}. "
+                      "Go back, put it right in the field beside the button and press the button again.", 400)
+    return int(text)
 
 
 def _shown(project: Path, path: Path) -> str:
@@ -671,11 +684,11 @@ def start(project: Path, config: str, found: dict[str, Any], run: dict[str, Any]
     if do == RECORD and (choice.get("why") or choice.get("no_record")):
         raise Refusal("The check cannot start", choice.get("why") or choice["no_record"])
     several = len(found["choices"]) > 1
-    # From the answer's page the press is the line that page gives to copy,
-    # `collect` with the config's own number; from the start page it names one.
+    # A press that sends no number, the answer's and the comparison's Check
+    # again, records the one the start page's field starts at.
     launches = None
-    if do == RECORD and choice["mode"] != "gradle" and not press["hunt"]:
-        launches = press["launches"] or choice.get("launches") or LAUNCHES
+    if do == RECORD and choice["mode"] != "gradle":
+        launches = typed_launches(press["launches"]) or choice.get("launches") or LAUNCHES
 
     before: Path | None = None
     round_of: dict[str, int] | None = None

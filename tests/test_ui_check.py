@@ -42,14 +42,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from echolot import check as check_mod  # noqa: E402
 from echolot import job, recorder, selftest, state, ui  # noqa: E402
 from echolot import main as main_mod  # noqa: E402
-from echolot.pages import kit  # noqa: E402
+from echolot.pages import kit, start_page  # noqa: E402
 from tests import answer_fixture as fx  # noqa: E402
 from tests import support  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_report_page import known, read  # noqa: E402
 from tests.test_ui import (  # noqa: E402
-    ANCHORS, APP, BENCHMARK, DEBUG_ONLY, EMULATOR, LAUNCH, LOCKED, ONE, SEVERAL, Adb, Project, get, lines, running,
-    setting, site_of,
+    ANCHORS, APP, BENCHMARK, DEBUG_ONLY, EMULATOR, HEAD, LAUNCH, LOCKED, ONE, SEVERAL, Adb, Project, get, lines,
+    running, setting, site_of,
 )
 
 SLOW = LAUNCH + "\nrunner:\n  mode: launch\n  iterations: 5\n  duration_ms: 20000\n"
@@ -466,6 +466,46 @@ def test_a_macrobenchmark_has_no_field_for_the_number(project):
     check("and All settings does not offer one", "Launches in one check" not in page.one("details", id="settings").text)
 
 
+# A scenario of echolot's own launches beside a macrobenchmark's test.
+MIXED = HEAD + """scenarios:
+  coldStart:
+    window: launch
+    budget_ms: 500
+  startup:
+    start: {name: bindApplication}
+    end: {name: first_screen}
+    runner:
+      mode: gradle
+      gradle_task: ":benchmark:connectedBenchmarkAndroidTest"
+"""
+
+
+def test_beside_a_macrobenchmark_its_card_says_the_number_is_not_its_own(project):
+    """With script off the field stays beside the button whichever card is
+    chosen: the macrobenchmark's card says its test decides the count, and a
+    press of it takes no number, whatever the field held."""
+    site, echolot = serving(project.app().config(MIXED).agents().doctor(), mode="gradle")
+    page = page_of(site)
+    check("the field is there for the other card", page.one("form", id="check-form").all("input", id="launches"))
+    cards = {c.one("span", "opt-t").text: c.one("span", "opt-d").text for c in page.one("div", "opts").all("label", "opt")}
+    check("the macrobenchmark's card says its test decides how many launches it takes",
+          cards["startup"].endswith(" " + start_page.OWN_COUNT), cards)
+    check("the other card does not", start_page.OWN_COUNT not in cards["coldStart"], cards)
+    offers = json.loads(page.one("form", id="check-form").attrs["data-offers"])
+    check("with script, the field is hidden for it", {k: v["asks"] for k, v in offers.items()}
+          == {"record:coldStart": True, "record:startup": False}, offers)
+    reply = press(site, fields={"what": "record:startup", "launches": "7"})
+    check("a press of it is taken", reply.status == 303, reply.body[:300])
+    check("and its collect is given no number", echolot.ran[0][0] == "collect" and "-n" not in echolot.ran[0],
+          echolot.ran[0])
+
+
+def test_scenarios_with_no_macrobenchmark_say_nothing_of_one(project):
+    site, _ = serving(several(project))
+    cards = page_of(site).one("div", "opts").all("label", "opt")
+    check("no card says the number is not its own", not any(start_page.OWN_COUNT in c.text for c in cards))
+
+
 def test_with_several_scenarios_each_says_its_own_number(project):
     several(project)
     with open(project.root / "echolot.yml", "a", encoding="utf-8") as f:
@@ -502,6 +542,23 @@ def test_a_number_of_launches_that_is_none_starts_nothing(project, launches):
     check("and where to put it right", "put it right in the field beside the button" in reply.body, reply.body[:400])
     check("with the way back", read(reply.body).one("a", "btn").attrs["href"] == f"/{site.token}/")
     check("and no run was left behind", job.read(project.root, "check") is None)
+
+
+@pytest.mark.parametrize("what", ["read:coldStart", "", "record:startup"])
+def test_a_press_that_records_no_launches_of_echolots_is_not_held_to_a_number(project, adb, what):
+    """Only a press that records launches echolot counts takes the number:
+    one that reads the recordings there, named or left to the page, and a
+    macrobenchmark's, whose test decides its launches, start whatever the
+    form held beside them."""
+    if what == "record:startup":
+        site, echolot = serving(project.app().config(BENCHMARK).agents().doctor(), mode="gradle")
+    else:
+        adb.listing = ""        # no phone: the page reads
+        site, echolot = serving(project.ready().traces(n=4))
+    reply = press(site, fields={"what": what, "launches": "0"} if what else {"launches": "three"})
+    check("the press is taken", reply.status == 303, (reply.status, reply.body[:300]))
+    check("and runs what it does without a number", echolot.ran and all("-n" not in argv for argv in echolot.ran)
+          and echolot.ran[0][0] == ("collect" if what == "record:startup" else "analyze"), echolot.ran)
 
 
 # --- the reasons it is disabled -----------------------------------------------------------------
@@ -1519,10 +1576,45 @@ def test_the_answers_page_has_the_button_in_its_place(project, demo_report):
     check("pressed", press(site, fields={"what": "record:coldStart", "hunt": str(fx.N)}).status == 303)
     first = project.root / ".echolot" / "hunts" / str(fx.N) / "reports" / "001.json"
     config = str(project.root / "echolot.yml")
-    check("the line the page gives to copy, started from the page: collect as the config has it", echolot.ran[0] == [
-        "collect", "-c", config], echolot.ran[0])
+    check("the line the page gives to copy, started from the page: collect with the number the start page's field "
+          "starts at", echolot.ran[0] == ["collect", "-c", config, "-n", "5"], echolot.ran[0])
     check("and compare against the first report the investigation filed", echolot.ran[2] == ["compare", str(first), "-c", config, "--html"])
     check("no copy of a report was needed", not (project.root / ".echolot" / "out" / "before.json").exists())
+
+
+def test_check_again_from_the_answer_records_the_number_the_start_page_starts_at(project, demo_report):
+    """After a check of ten from the start page, the answer's Check again
+    records ten too, and says so beside it: the two pages offer one number
+    for one scenario, and the comparison sets ten against ten."""
+    site, echolot = serving(answered(project, demo_report))
+    check("ten launches pressed on the start page",
+          press(site, fields={"what": "record:coldStart", "launches": "10"}).status == 303)
+    form = read(get(site, "answer").body).one("div", id="check-again-action").one("form")
+    check("the answer's line beside Check again counts ten", form.one("p").text.startswith("10 launches,"),
+          form.one("p").text)
+    echolot.ran.clear()
+    check("pressed", press(site, fields={"what": "record:coldStart", "hunt": str(fx.N)}).status == 303)
+    check("its collect records ten", echolot.ran[0][-2:] == ["-n", "10"], echolot.ran[0])
+    check("the job's file says ten", job.read(project.root, "check")["what"]["launches"] == 10)
+    page = page_of(site)
+    check("and the start page still starts at ten", page.one("input", id="launches").attrs["value"] == "10")
+    reply = press(site, fields={"what": "record:coldStart", "hunt": str(fx.N), "launches": "0"})
+    check("a number that is none is refused there too, since it records", reply.status == 400
+          and "whole number from 1 to 20" in reply.body, reply.body[:300])
+
+
+def test_check_again_from_a_comparison_records_the_same_number(project):
+    """The comparison's Check again sends no number either: it records the
+    one the start page's field starts at."""
+    site, echolot = serving(project.ready().report())
+    check("ten launches pressed on the start page",
+          press(site, fields={"what": "record:coldStart", "launches": "10"}).status == 303)
+    form = read(get(site, "after").body).one("form", action=f"/{site.token}/check")
+    check("the comparison's Check again sends no number", not form.all("input", name="launches"))
+    check("and its line counts ten", form.one("p").text.startswith("10 launches,"), form.one("p").text)
+    echolot.ran.clear()
+    check("pressed", press(site, fields={"what": "record:coldStart"}).status == 303)
+    check("its collect records ten", echolot.ran[0][-2:] == ["-n", "10"], echolot.ran[0])
 
 
 def test_check_again_from_the_answer_says_it_compared_with_that_investigation_s_first_round(project, demo_report):
@@ -1836,8 +1928,9 @@ def test_the_answers_page_without_a_button(project, demo_report, monkeypatch):
 
 def test_a_number_of_launches_in_the_config_that_is_no_number(project, demo_report):
     """`runner.iterations: five` loads. The start page's button names its own
-    number; the answer's button runs `collect` with the config's, and `collect`
-    writes "five" into its progress file before it stops and says so."""
+    number, and so does the answer's; a `collect` run with the config's
+    number, as a terminal runs it, writes "five" into its progress file
+    before it stops and says so."""
     hunt, reports = fx.states(demo_report)["many"]
     project.app().config(LAUNCH + "\nrunner:\n  iterations: five\n").agents().doctor().traces().report()
     project.investigation(hunt, reports)
@@ -1845,8 +1938,8 @@ def test_a_number_of_launches_in_the_config_that_is_no_number(project, demo_repo
     check("the start page counts with its own three", hint(page_of(site)).startswith("3 launches, about a minute"))
     reply = get(site, "answer")
     place = read(reply.body).one("div", id="check-again-action")
-    check("the answer's page is drawn, and its button's line claims no number", reply.status == 200 and place.one("p").text
-          == "As many launches as runner.iterations in the config says. Nothing in your code changes.", reply.body[:200])
+    check("the answer's page is drawn, and its button's line counts the same three", reply.status == 200
+          and place.one("p").text.startswith("3 launches, about a minute"), reply.body[:200])
     run = a_run(project, "collect", launches=None, end="failed")
     log = project.root / ".echolot" / "log"
     (log / "collect.json").write_text(json.dumps({

@@ -22,7 +22,7 @@ import subprocess
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Callable
 
 from . import files, orphans, recording, sandbox
 from . import when as when_mod
@@ -1677,10 +1677,15 @@ def run_command(command: str, timeout: float, knob: str = "runner.timeout_s",
             f"runner.project_root: {cwd} is not a directory. That is where the "
             f"gradle task would have run, and the wrapper is found relative "
             f"to it.")
-    # A signal that comes while the command is being started is held until
-    # `proc` is ours to kill (#1229): raised inside `Popen`, after the fork
-    # and before it returned, it left nothing to kill, and the command ran on.
-    signals = _Signals()
+    # In a group of its own, the command is out of reach of the Ctrl-C a
+    # terminal sends to the foreground group, of the SIGHUP it sends when it
+    # is closed, and of the SIGTERM an agent's harness sends echolot. Each
+    # way it ran on: a gradle run kept driving the device under the next
+    # `collect`. All three reach the same cleanup as a timeout: SIGINT as the
+    # KeyboardInterrupt Python raises, SIGTERM and SIGHUP as `SystemExit`.
+    # One that comes while the command is being started is held until `proc`
+    # is ours to kill.
+    signals = orphans.Starting()
     try:
         proc = subprocess.Popen(
             command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -1693,7 +1698,7 @@ def run_command(command: str, timeout: float, knob: str = "runner.timeout_s",
             start_new_session=(os.name == "posix"))
     except BaseException:
         try:
-            signals.arm()
+            signals.started(exits=True)
         finally:
             signals.restore()
         raise
@@ -1707,7 +1712,7 @@ def run_command(command: str, timeout: float, knob: str = "runner.timeout_s",
         return printed.whole()
 
     try:
-        signals.arm()
+        signals.started(exits=True)
         if watch is not None:
             printed = _Printed(proc, watch.heard)
         if printed is None:
@@ -1741,72 +1746,6 @@ def run_command(command: str, timeout: float, knob: str = "runner.timeout_s",
         failed.printed = (out or "", err or "")
         raise failed
     return Ran(time.monotonic() - started, out or "", err or "")
-
-
-class _Signals:
-    """SIGINT and SIGTERM around the scenario's command.
-
-    In a group of its own, the command is out of reach of the Ctrl-C a
-    terminal sends to the foreground group, and of nothing at all when an
-    agent's harness sends echolot SIGTERM. Either way it ran on: a gradle run
-    kept driving the device under the next `collect`. Both reach the same
-    cleanup as a timeout: SIGINT as the KeyboardInterrupt Python raises, and
-    SIGTERM raised as `SystemExit` (`arm`).
-
-    Until the command is ours to kill, both are held (#1229): one that comes
-    is noted, and handled at `arm`. Raised inside `Popen` — after the
-    fork, before it returned — one left nothing to kill, and SIGTERM, whose
-    handler was set only after it, ended echolot where it stood.
-
-    Held by a handler of Python's, not by the thread's signal mask, which is
-    what the issue proposed. A mask is the calling thread's own: with another
-    thread running, the kernel hands the signal to that one, Python then runs
-    the handler in the main thread anyway, inside `Popen`. And the command
-    would inherit the mask through `exec`, so a `preexec_fn` would have to
-    clear it, which Python warns is not safe with threads either. A handler
-    runs only in the main thread whatever thread was signalled, and `exec`
-    puts a caught signal back to its default: the command starts as before.
-
-    Off the main thread no handler can be set, and nothing changes: neither
-    signal is held, and SIGTERM keeps the handler it had.
-    """
-
-    def __init__(self) -> None:
-        self.came: list[int] = []
-        self.before: dict[int, Any] = {}
-        for signum in (signal.SIGINT, signal.SIGTERM):
-            try:
-                handler = signal.getsignal(signum)
-                # One set outside Python cannot be put back. An ignored
-                # Ctrl-C (a job started in the background) stays ignored,
-                # as the command inherits it.
-                if handler is None or (signum == signal.SIGINT and handler == signal.SIG_IGN):
-                    continue
-                signal.signal(signum, self._hold)
-            except (ValueError, OSError):   # not the main thread, or no such signal here
-                continue
-            self.before[signum] = handler
-
-    def _hold(self, signum: int, _frame) -> None:
-        self.came.append(signum)
-
-    def arm(self) -> None:
-        """SIGINT as it was, SIGTERM as `SystemExit`, and a signal held
-        meanwhile handled now: raised here, where the caller can still kill
-        what it started."""
-        for signum, handler in self.before.items():
-            signal.signal(signum, orphans._as_exit if signum == signal.SIGTERM else handler)
-        came, self.came = self.came, []
-        for signum in came:
-            signal.raise_signal(signum)
-
-    def restore(self) -> None:
-        """SIGTERM as it was before the command."""
-        if signal.SIGTERM in self.before:
-            try:
-                signal.signal(signal.SIGTERM, self.before[signal.SIGTERM])
-            except (ValueError, OSError):
-                pass
 
 
 def _kill_tree(proc: subprocess.Popen) -> None:

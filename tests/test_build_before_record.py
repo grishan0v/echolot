@@ -40,7 +40,8 @@ ACTIVITY = ("class MainActivity : ComponentActivity() {\n"
             "        super.onCreate(savedInstanceState)\n"
             "    }\n"
             "}\n")
-BENCHMARK = '  buildTypes { benchmark { initWith release; applicationIdSuffix ".benchmark" } }\n'
+BENCHMARK = ('  buildTypes { release { signingConfig signingConfigs.debug }\n'
+             '    benchmark { initWith release; applicationIdSuffix ".benchmark" } }\n')
 PAIR = ('    android.os.Trace.beginSection("{}") // echolot:mark\n'
         "    android.os.Trace.endSection() // echolot:mark\n")
 

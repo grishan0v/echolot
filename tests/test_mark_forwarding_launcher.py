@@ -434,3 +434,50 @@ def test_places_named_by_class_and_by_string_keep_the_order_written(tmp_path: Pa
     pl = _plan_of(tmp_path, body, "MainActivity", "SignInActivity")
     check("in the order written", any("forwards to SignInActivity or MainActivity:" in n for n in pl.notes),
           pl.notes)
+
+
+# Under the cap: a launcher that forwards to four Activities, and a Room
+# database in the same module. The places are written in an order that is
+# not the order of their paths.
+FOUR_PLACES = ("        if (first) startActivity(Intent(this, ZActivity::class.java))\n"
+               "        else if (second) startActivity(Intent().setClassName(this, if (tv) TV_MAIN else MAIN))\n"
+               "        else startActivity(Intent(this, BActivity::class.java))\n")
+
+DATABASES_KT = """package com.example.app
+
+object Databases {
+    fun open(c: Context) = Room.databaseBuilder(c, AppDb::class.java, "app.db").build()
+    fun cache(c: Context) = Room.databaseBuilder(c, CacheDb::class.java, "cache.db").build()
+}
+"""
+
+
+def _four(root: Path) -> Path:
+    launcher = _launcher(FOUR_PLACES).replace("\n}\n", "\n    companion object {\n"
+                                              '        const val MAIN = "com.example.app.MainActivity"\n'
+                                              '        const val TV_MAIN = "com.example.app.TvActivity"\n    }\n}\n')
+    files = {"StartActivity.kt": launcher, "Databases.kt": DATABASES_KT} | {
+        f"{n}.kt": _activity(n) for n in ("ZActivity", "TvActivity", "MainActivity", "BActivity")}
+    return repo(root, "StartActivity", files)
+
+
+def test_forwarded_rows_to_mark_by_hand_do_not_crowd_out_the_database(tmp_path: Path) -> None:
+    pl = mark.plan(_four(tmp_path))
+    rows = [(p.kind, Path(p.file).name) for p in pl.proposals]
+    check("the onCreates --apply can mark, then both Room rows",
+          [k for k, _ in rows] == ["activity_oncreate"] * 5 + ["room_open"] * 2, rows)
+    check("the forwarded setContentView rows are the ones past the cap", pl.hidden == 4, pl.hidden)
+
+
+def test_forwarded_rows_keep_the_order_the_launcher_forwards_in(tmp_path: Path,
+                                                                monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mark, "CAP", 99)
+    pl = mark.plan(_four(tmp_path))
+    rows = [(p.kind, Path(p.file).stem) for p in pl.proposals]
+    forwarded = ["ZActivity", "TvActivity", "MainActivity", "BActivity"]
+    check("the launcher's onCreate, then the forwarded ones in the order written, not by path",
+          [n for k, n in rows if k == "activity_oncreate"] == ["StartActivity", *forwarded], rows)
+    check("their setContentView rows in the same order",
+          [n for k, n in rows if k == "set_content_view"] == forwarded, rows)
+    check("the forwarded rows to mark by hand come last",
+          rows[-4:] == [("set_content_view", n) for n in forwarded], rows)
