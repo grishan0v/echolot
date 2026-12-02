@@ -663,18 +663,15 @@ def worse(project: Path, report: dict[str, Any], where: str, prefix: str | None 
 
 def request_text(project: Path, report: dict[str, Any], picks: Sequence[dict[str, Any]], where: str,
                  prefix: str | None = None, change: bool = False) -> str:
-    """The request a person copies from the screen before the start, and the
-    first part of the one the agent is handed: the report's
-    (`report_page.request_text`, its question about the change with
-    `change`), with what the last comparison found worse (`worse`) after the
-    question and the report's warnings, before its rows."""
-    text = report_page.request_text(report, picks, where, last=True, change=change)
-    block = worse(project, report, where, prefix)
-    if not block:
-        return text
-    head = "\n\n" + report_page.ROWS_HEAD
-    at = text.find(head)
-    return text[:at] + "\n\n" + block + text[at:] if at >= 0 else text + "\n\n" + block
+    """The request a person copies, from the report's dialog or from the
+    screen before the start, and the first part of the one the agent is
+    handed: the report's (`report_page.request_text`, its question about
+    the change with `change`), with what the last comparison found worse
+    (`worse`) after the question and the report's warnings, before its
+    rows. The served report's dialog holds the same blocks (`compared`), so
+    its copy is this (#1124)."""
+    return report_page.request_text(report, picks, where, last=True, change=change,
+                                    compared=worse(project, report, where, prefix))
 
 
 def request(report: dict[str, Any], picks: Sequence[dict[str, Any]], where: str, n: int,

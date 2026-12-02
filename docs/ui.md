@@ -668,9 +668,9 @@ attention it ticks the three that found the largest thing.
 
 Where `echolot compare` left a comparison of this very report beside it
 (`comparison.json`, whose newer side is this report, or the same recordings
-read with the same config), the request the screen
-before the start gives to copy, and the one the agent is handed, carry what
-it found worse: the rows new in every run of this report, and the rows that
+read with the same config), the request the report's
+dialog and the screen before the start give to copy, and the one the agent
+is handed, carry what it found worse: the rows new in every run of this report, and the rows that
 grew and hold ([Holds](compare.md#the-holds-column)), in the comparison's
 order, at most eight, each marked `new in 5 of 5 runs` or `grew for sure`. They come after the
 report's warnings and before its rows. A comparison of another report (two
@@ -678,7 +678,9 @@ files named by hand, or one made before the last `analyze` of other
 recordings or with another config) adds nothing, nor
 one that says the two cannot be compared; where the thresholds of the two
 sides differ, a row it calls new says nothing and is left out, and so is a
-marker the hunt planted under the config's prefix.
+marker the hunt planted under the config's prefix. The request a person
+copies is the one the agent is handed, up to what a run with nobody there
+has to know, which only the agent gets.
 
 **Dig deeper into what got worse**, on the comparison's page, leads to the
 same screen before the start, with the checks that got worse ticked: the

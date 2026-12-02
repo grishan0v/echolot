@@ -52,7 +52,7 @@ from echolot import main as main_mod  # noqa: E402
 from echolot.pages import dig_page  # noqa: E402
 from tests import fake_claude  # noqa: E402
 from tests.support import check  # noqa: E402
-from tests.test_report_page import known, read  # noqa: E402
+from tests.test_report_page import copied_in_node, known, put_together, read  # noqa: E402
 from tests.test_ui import LAUNCH, SEVERAL, Adb, Project, get, site_of  # noqa: E402
 from tests.test_ui_check import a_run  # noqa: E402
 
@@ -385,26 +385,64 @@ def test_an_agent_whose_shell_runs_another_echolot_is_not_started(project, monke
           and job.read(project.root, dig.JOB) is None)
 
 
-def test_the_request_carries_what_the_last_comparison_found_worse(project):
-    """#933: a comparison of this very report beside it puts its new and grown
-    rows into the request to copy and into the one the agent is handed."""
-    stamp = "2026-11-24T10:00:00+00:00"
-    project.report(data={**known(), "generated_at": stamp})
+STAMP = "2026-11-24T10:00:00+00:00"
+NEW_LINE = "- new in 5 of 5 runs: Thread.sleep in an initializer · main_thread_waits · 558 ms"
+
+
+def comparison_beside(project: Project, of: str = STAMP) -> None:
+    """A comparison of the report written at `of` against one before it, with
+    a row new in every run."""
     out = project.root / ".echolot" / "out"
     (out / "comparison.json").write_text(json.dumps({
         "schema": 2, "kind": "comparison", "comparable": True, "warnings": [],
         "before": {"path": str(out / "earlier.json"), "runs": 5},
-        "after": {"path": str(out / "report.json"), "runs": 5, "generated_at": stamp},
+        "after": {"path": str(out / "report.json"), "runs": 5, "generated_at": of},
         "rows": [{"location": "Thread.sleep in an initializer", "detector": "main_thread_waits", "metric": "self_ms",
                   "change": "appeared", "before": None, "after": {"self_ms": 558.0, "runs": "5/5"},
                   "delta_ms": 558.0, "holds": None, "shift": None}]}), encoding="utf-8")
-    line = "- new in 5 of 5 runs: Thread.sleep in an initializer · main_thread_waits · 558 ms"
+
+
+def copied_from_the_report(site: ui.Site, *keys: str) -> str:
+    """What Copy the request copies on the served report, with `keys` ticked:
+    put together by the page's own script where node is here to run it."""
+    report = page(get(site, "report"))
+    ticks = [report.one("input", id=f"pick-{key}") for key in keys]
+    ask = report.one("dialog", "ask").attrs
+    return copied_in_node(ask, ticks) if shutil.which("node") else put_together(ask, ticks)
+
+
+@pytest.mark.parametrize("beside", ["this report's", "another report's", "none"])
+def test_the_request_to_copy_is_the_one_the_agent_is_handed_without_what_nobody_there_means(project, beside):
+    """#933, #1124: a comparison of this very report beside it puts its new and
+    grown rows, before the report's rows, into the request the report's
+    dialog copies, the one the screen before the start copies, and the one
+    the agent is handed. Those are one request: the agent's is the copied
+    one and then what a run with nobody there has to know (`dig.unattended`)."""
+    project.report(data={**known(), "generated_at": STAMP})
+    if beside != "none":
+        comparison_beside(project, STAMP if beside == "this report's" else "2026-11-23T09:00:00+00:00")
     site, claude, _ = serving(project, {"do": "verdict"})
-    copied = page(press(site, "dig/ask", ticked("main_thread_waits"))).one("pre", id="dig-request").text
-    check("the request to copy carries it, before the report's rows", line in copied
-          and copied.index(line) < copied.index("The rows of the report it stands on:"), copied)
+    copied = copied_from_the_report(site, "main_thread_waits")
+    consent = page(press(site, "dig/ask", ticked("main_thread_waits"))).one("pre", id="dig-request").text
+    check("the report's dialog copies what the screen before the start copies", " ".join(copied.split()) == consent,
+          (copied, consent))
+    rows = copied.index("The rows of the report it stands on:")
+    if beside == "this report's":
+        check("which carries what got worse, before the report's rows", NEW_LINE in copied
+              and copied.index(NEW_LINE) < rows, copied)
+    else:
+        check("which carries nothing of a comparison that is not of this report", "echolot compare" not in copied,
+              copied)
     press(site, "dig/start", ticked("main_thread_waits"))
-    check("and so does the one the agent is handed", line in claude.argv[2], claude.argv[2])
+    handed = claude.argv[2]
+    check("the agent is handed the same, and then what nobody there means and nothing else",
+          handed.startswith(copied + "\n\n") and handed[len(copied) + 2:].startswith(
+              "This run was started from echolot ui, and nobody is at the keyboard."), handed)
+    folder = next(d for d in (project.root / ".echolot" / "traces").iterdir() if d.is_dir())
+    aside = (folder.relative_to(project.root).as_posix(),
+             sum(1 for f in folder.iterdir() if f.suffix in (".perfetto-trace", ".pftrace")))
+    check("that part is all it adds", handed == copied + "\n\n" + dig.unattended(1, aside, ["app/src/main"]),
+          handed)
 
 
 def test_with_several_scenarios_the_investigation_is_about_the_report_s(project):

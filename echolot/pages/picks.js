@@ -163,14 +163,14 @@
   clear.addEventListener('click', clearAll);
   if (pill) $('pill-clear').addEventListener('click', clearAll);
 
-  // The request, block by block, as report_page.request_text puts it together.
+  // The request, as report_page.request_text puts it together: every block
+  // before the rows as the page holds them, then the rows of what is ticked,
+  // then the last line. The blocks before are the page's to put together, so
+  // that the copy is what a served page hands its own agent (#1124).
   function request() {
-    var rows = [], d = ask.dataset, blocks = [d.question];
+    var rows = [], d = ask.dataset;
     ticked().forEach(function (c) { rows = rows.concat(c.dataset.req.split('\n')); });
-    if (d.warn) blocks.push(d.warnHead + '\n' + d.warn);
-    blocks.push([d.rowsHead].concat(rows).join('\n'));
-    blocks.push(d.tail);
-    return blocks.join('\n\n');
+    return [d.head, [d.rowsHead].concat(rows).join('\n'), d.tail].join('\n\n');
   }
   E.request = request;
   E.ticked = ticked;

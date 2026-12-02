@@ -34,6 +34,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -825,24 +826,77 @@ def test_a_report_from_before_checked_says_not_checked_and_why():
 
 def put_together(ask: dict, ticks: list) -> str:
     """The request as `picks.js` puts it together from what the page holds:
-    the question, the report's warnings, the rows of what is ticked, the
-    last line, a blank line between each."""
+    every block before the rows, the rows of what is ticked, the last line,
+    a blank line between each."""
     rows = [line for tick in ticks for line in tick.attrs["data-req"].split("\n")]
-    blocks = [ask["data-question"]]
-    if ask["data-warn"]:
-        blocks.append(ask["data-warn-head"] + "\n" + ask["data-warn"])
-    blocks.append("\n".join([ask["data-rows-head"], *rows]))
-    blocks.append(ask["data-tail"])
-    return "\n\n".join(blocks)
+    return "\n\n".join([ask["data-head"], "\n".join([ask["data-rows-head"], *rows]), ask["data-tail"]])
+
+
+def question_of(ask: dict) -> str:
+    """The request's question: the first of the blocks before the rows."""
+    return ask["data-head"].split("\n\n")[0]
+
+
+def warned_of(ask: dict) -> list[str]:
+    """The report's warnings as the request lists them, under their heading."""
+    block = next((b for b in ask["data-head"].split("\n\n") if b.startswith(report_page.WARN_HEAD + "\n")), "")
+    return block.split("\n")[1:]
+
+
+# `picks.js`, run in node over the dialog and the ticks of a page as it holds
+# them: what Copy the request copies, as the page's own script puts it together.
+COPY_RUN = r"""
+const fs = require('fs'), vm = require('vm');
+const [script, given] = process.argv.slice(2);
+const {dialog, ticks} = JSON.parse(given);
+function el(props) {
+  return Object.assign({
+    dataset: {}, hidden: false, textContent: '', disabled: false, checked: false, open: false, className: '',
+    firstElementChild: null, lastElementChild: null,
+    classList: {contains: () => false, add() {}, remove() {}, toggle() {}},
+    style: {setProperty() {}, removeProperty() {}},
+    addEventListener() {}, focus() {}, setAttribute() {}, appendChild() {},
+    closest() { return null; }, querySelector() { return null; },
+  }, props);
+}
+const camel = name => name.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+const dataset = attrs => Object.fromEntries(Object.entries(attrs).filter(([k]) => k.startsWith('data-'))
+  .map(([k, v]) => [camel(k), v]));
+const ids = {};
+['agent', 'agent-n', 'agent-list', 'agent-go', 'agent-why', 'agent-clear', 'agent-start', 'ask-list', 'ask-text',
+ 'ask-said', 'ask-close', 'ask-many'].forEach(id => { ids[id] = el(); });
+ids['ask-copy'] = el({lastElementChild: el()});
+ids['ask'] = el({dataset: dataset(dialog)});
+const boxes = ticks.map(attrs => el({dataset: dataset(attrs), checked: true, classList: {contains: c => c === 'pick'}}));
+const document = el({createElement: () => el(), createDocumentFragment: () => el(), createTextNode: () => el()});
+const motion = {on: () => false, near: () => false, glide: (box, update) => update(), count() {}, wake() {},
+  fly: () => false, show() {}, hide() {}};
+const window = {echolot: {$: id => ids[id] || null, all: sel => sel === '.pick' ? boxes.slice() : [], onPick: [], motion}};
+vm.runInNewContext(fs.readFileSync(script, 'utf8'), {window, document});
+process.stdout.write(JSON.stringify(window.echolot.request()));
+"""
+
+
+def copied_in_node(ask: dict, ticks: list) -> str:
+    """What Copy the request copies, as `picks.js` puts it together in node
+    from the dialog's attributes and the ticked checks'."""
+    with tempfile.TemporaryDirectory() as there:
+        runner = Path(there) / "copy.js"
+        runner.write_text(COPY_RUN, encoding="utf-8")
+        done = subprocess.run(["node", str(runner), str(PAGES / "picks.js"),
+                               json.dumps({"dialog": dict(ask), "ticks": [dict(t.attrs) for t in ticks]})],
+                              capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
 
 
 def test_the_request_is_one_question_with_the_rows_as_its_evidence():
     page = page_of(known(), where=".echolot/out/report.json")
     ask = page.one("dialog", "ask").attrs
     check("it leads with one question, from the verdict and the limit",
-          ask["data-question"] == "/echolot-hunt `coldStart` takes 1,920 ms, the median of 3 launches, against a time "
-                                  "limit of 500 ms. Find what makes it slower than the limit, and where that is in the "
-                                  "code.", ask["data-question"])
+          question_of(ask) == "/echolot-hunt `coldStart` takes 1,920 ms, the median of 3 launches, against a time "
+                              "limit of 500 ms. Find what makes it slower than the limit, and where that is in the "
+                              "code.", ask["data-head"])
     check("the rows come under it as what it stands on", ask["data-rows-head"] == "The rows of the report it stands on:")
     check("which traces, and after which change",
           ask["data-tail"] == "Traces: the 3 behind .echolot/out/report.json (the last report). After which change: unknown.")
@@ -855,9 +909,11 @@ def test_the_request_is_one_question_with_the_rows_as_its_evidence():
                                                        if "data-icon" in s.attrs) == ["green", "grey", "red", "yellow"])
     ticks = [rows_of(page)[k].one("input") for k in ("main_thread_waits", "binder_txn")]
     picked = [c for c in report_page.checks(known()) if c["key"] in ("main_thread_waits", "binder_txn")]
-    check("the page's blocks make the request a served page puts together",
-          put_together(ask, ticks) == report_page.request_text(known(), picked, ".echolot/out/report.json"),
+    served = report_page.request_text(known(), picked, ".echolot/out/report.json")
+    check("the page's blocks make the request a served page puts together", put_together(ask, ticks) == served,
           put_together(ask, ticks))
+    if shutil.which("node"):
+        check("and so does the page's own script", copied_in_node(ask, ticks) == served)
 
 
 def test_the_request_carries_the_reports_warnings_a_missed_anchor_first():
@@ -865,8 +921,8 @@ def test_the_request_carries_the_reports_warnings_a_missed_anchor_first():
     rep["window"]["end_anchor"] = {"glob": "first_frame*", "matches": 0, "missed": "3/3"}
     page = page_of(rep, where=".echolot/out/report.json")
     ask = page.one("dialog", "ask").attrs
-    warned = ask["data-warn"].split("\n")
-    check("under a heading of its own", ask["data-warn-head"] == "The report warns, and these come first:")
+    warned = warned_of(ask)
+    check("under a heading of its own", "\n\nThe report warns, and these come first:\n- " in ask["data-head"])
     check("the missed anchor first, in the report's own words",
           warned[0].startswith("- End anchor `first_frame*` was not found in the trace"), warned)
     check("then the others the report has at its top", len(warned) == 3
@@ -874,26 +930,27 @@ def test_the_request_carries_the_reports_warnings_a_missed_anchor_first():
     written = report_mod.to_markdown(plain.annotate(copy.deepcopy(rep)))
     check("every one is a line report.md marks", all(w[2:] in written for w in warned))
     check("a report with none has no such block", page_of(plain.annotate(make(
-        [entry("main_thread_waits", [row("worker", 700.0)])], startup=False))).one("dialog", "ask").attrs["data-warn"] == "")
+        [entry("main_thread_waits", [row("worker", 700.0)])], startup=False))).one("dialog", "ask").attrs["data-head"]
+        .count("\n\n") == 0)
 
 
 def test_the_request_of_a_report_named_by_hand_and_of_one_with_no_budget():
     rep = plain.annotate(make([entry("main_thread_waits", [row("worker", 700.0, runs=None)])], runs=None))
     ask = page_of(rep, where="/tmp/before.json", last=False).one("dialog", "ask").attrs
     check("no limit, one trace, not called the last report",
-          ask["data-question"] == "/echolot-hunt `coldStart` takes 2,000 ms and has no time limit set. Find what is "
-                                  "behind the rows below, and where that is in the code."
+          question_of(ask) == "/echolot-hunt `coldStart` takes 2,000 ms and has no time limit set. Find what is "
+                              "behind the rows below, and where that is in the code."
           and ask["data-tail"] == "Traces: the one behind /tmp/before.json. After which change: unknown.", ask)
     rep["scenario"] = None
     check("a report with no scenario names the window",
-          page_of(rep).one("dialog", "ask").attrs["data-question"].startswith("/echolot-hunt The window takes 2,000 ms"))
+          question_of(page_of(rep).one("dialog", "ask").attrs).startswith("/echolot-hunt The window takes 2,000 ms"))
     within = plain.annotate(make([entry("main_thread_waits", [row("worker", 700.0)])], budget=3000))
     check("one within its limit is asked what is behind the rows",
           "and stays within its time limit of 3,000 ms. Find what is behind the rows below"
-          in page_of(within).one("dialog", "ask").attrs["data-question"])
+          in question_of(page_of(within).one("dialog", "ask").attrs))
     none = plain.annotate(make([entry("main_thread_waits", [row("worker", 700.0)])], duration=0))
     check("and one with no window says so",
-          page_of(none).one("dialog", "ask").attrs["data-question"]
+          question_of(page_of(none).one("dialog", "ask").attrs)
           == "/echolot-hunt `coldStart` has no measured window. Find what is behind the rows below, and where that is "
              "in the code.")
 

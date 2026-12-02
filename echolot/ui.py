@@ -332,9 +332,23 @@ def _report(visit: Visit, params: dict[str, str]) -> Page:
                               visit.site.url)
     timeline = (_timeline_href(visit, data, Path(rep["path"]), "timeline-of", scenario=name) if name is not None
                 else _timeline_href(visit, data, Path(rep["path"]), "timeline"))
+    # What the last comparison found worse goes into the dialog's request as
+    # it goes into the one the page hands its own agent (#1124).
+    compared = dig.worse(visit.site.project, data, where, _temp_prefix(visit))
     return Page(report_page.render(data, where=where, last=True, steps=visit.steps("report" if mine else None),
                                    policy=kit.SERVED, limit=limit, dig=_dig_parts(visit, data, params),
-                                   timeline=timeline, worse=_worse(visit, Path(rep["path"]), name)))
+                                   timeline=timeline, worse=_worse(visit, Path(rep["path"]), name),
+                                   compared=compared))
+
+
+def _temp_prefix(visit: Visit) -> str | None:
+    """The config's prefix of planted markers, as the screen before the
+    start reads it; None where the config does not load."""
+    known = visit.st.get("config") or {}
+    try:
+        return Config.load(known["path"], scenario=known.get("scenario")).temp_prefix
+    except (ConfigError, KeyError, OSError):
+        return None
 
 
 def _worse(visit: Visit, report: Path, name: str | None) -> dict[str, Any] | None:

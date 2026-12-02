@@ -589,9 +589,12 @@ def follow() -> str:
 
 
 # The request for an agent, block by block: the question, what the report
-# warns, the rows it stands on, the report and the traces. The page's script
-# puts the blocks together from what the page holds (`picks.js`), and
-# `report_page.request_text` does it the same way for a page that is served.
+# warns, what the last comparison found worse where a served page has it, the
+# rows it stands on, the report and the traces. Every block but the rows is
+# put together once, by `report_page.request_text`'s own parts, and the dialog
+# holds them so; the page's script adds the rows of what is ticked
+# (`picks.js`), and nothing else, so what a person copies cannot drift from
+# what a served page hands an agent (#1124).
 WARN_HEAD = "The report warns, and these come first:"
 ROWS_HEAD = "The rows of the report it stands on:"
 # The most checks one question holds. More than this ticked, and the dialog
@@ -606,21 +609,19 @@ MANY_NOTE = ("One investigation looks at one question. With {n} checks ticked, t
              f"most {FOCUS}: the ones that matter most.")
 
 
-def ask(question: str, warnings: Sequence[str], tail: str, *, start_html: str = "", starts: bool = False) -> str:
+def ask(head: str, tail: str, *, start_html: str = "", starts: bool = False) -> str:
     """The request for an agent, to copy. The text is put together in the
-    page from the rows of what is ticked, in blocks: the question, the
-    report's warnings, the rows, and the last line (`tail`), as
+    page from the rows of what is ticked: every block before them (`head`),
+    the rows under their heading, and the last line (`tail`), as
     `report_page.request_text` does it.
 
     `start_html` is what a served page adds in place of the line on where
     to paste: the way to have the agent started from the page, which
     `starts` says it holds (Copy the request is then the second choice), or
     why the page cannot start one."""
-    warned = "\n".join(f"- {said}" for said in warnings)
     copy_look = "line" if starts else "primary"
     return (
-        f'<dialog class="ask" id="ask" aria-labelledby="ask-h" data-question="{e(question)}" '
-        f'data-warn-head="{e(WARN_HEAD)}" data-warn="{e(warned)}" data-rows-head="{e(ROWS_HEAD)}" '
+        f'<dialog class="ask" id="ask" aria-labelledby="ask-h" data-head="{e(head)}" data-rows-head="{e(ROWS_HEAD)}" '
         f'data-tail="{e(tail)}" data-focus="{FOCUS}" data-many-note="{e(MANY_NOTE)}"><div class="ask-in">'
         f'<div class="ask-h lv-act">{icon_tile("agent")}<h2 class="h2" id="ask-h">Dig deeper with an agent</h2>'
         f'<button type="button" class="x" id="ask-close" aria-label="Close">{drawn("close")}</button></div>'
