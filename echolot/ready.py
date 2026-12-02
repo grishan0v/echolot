@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import analyze
+from . import config as config_mod
 from . import hunt as hunt_mod
 from . import layer, plain, runner, state, when
 from . import main as cli
@@ -167,17 +168,30 @@ def computer(st: dict, says: dict[str, list[str]]) -> dict[str, Any]:
 
 
 def phone(cfg: Config | None, facts: scan_mod.Facts | None, said: dict[str, list[str]],
-          src: Sources) -> dict[str, Any]:
+          src: Sources, local: Path | None = None, shown: str = "local.yml") -> dict[str, Any]:
     """The phone `collect` would record on: `runner.device` when the config
     names one, else the one adb lists. When there is none to pick, the
-    sentence is the one `collect` stops with."""
+    sentence is the one `collect` stops with, but for several devices.
+
+    `local` is the `local.yml` beside where `echolot.yml` is or goes, read
+    alone while there is no config to lay it over: before the first **Set it
+    up**, `runner.device` written there went unread, and the page went on
+    asking for it (#1282). `shown` is how the page names that file. Several
+    devices and none named is said in the page's own words: `collect`'s
+    sentence names `--device`, a flag the page has not."""
     behind = [("echolot scan", f"devices: {s}") for s in said.get("devices", [])]
     wanted = None
     if cfg is not None:
         with contextlib.suppress(ConfigError):
             wanted = cfg.value(runner.DEVICE)
+    elif local is not None:
+        with contextlib.suppress(ConfigError):
+            wanted = config_mod.local_value(local, runner.DEVICE)
     try:
         serial = src.pick_device(str(wanted) if wanted else None)
+    except runner.SeveralDevices as e:
+        return _line(RED, "The phone", f"is not ready: several devices connected: {', '.join(e.serials)}. "
+                     f"Name the one to record on as `runner.device` in `{shown}`, then press Refresh.", behind)
     except runner.RunnerError as e:
         return _line(RED, "The phone", f"is not ready: {_sentence(e.gist)}", behind)
     listed = next((d for d in ((facts.devices if facts else None) or []) if d.get("serial") == serial), None)
@@ -799,7 +813,11 @@ def read(project: Path, config: str, src: Sources, tp_binary: str | None = None,
     except (OSError, runner.RunnerError, ValueError):
         facts = None
     said = scan_says(facts)
-    ready = [computer(st, says), phone(cfg, facts, said, src), app(cfg, facts, said)]
+    local = (project / config).parent / "local.yml"
+    shown = local.as_posix()
+    with contextlib.suppress(ValueError):
+        shown = local.relative_to(project).as_posix()
+    ready = [computer(st, says), phone(cfg, facts, said, src, local, shown), app(cfg, facts, said)]
     step = next_step(st, says, cfg)
     if step["kind"] in ("init", "setup") and not (facts is not None and (facts.app or facts.looked)) \
             and not app_name(cfg, facts):

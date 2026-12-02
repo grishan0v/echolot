@@ -342,6 +342,21 @@ class AdbNotFound(RunnerError):
     """
 
 
+class SeveralDevices(RunnerError):
+    """Several devices are ready and none was named: `pick_device` cannot pick.
+
+    A class of its own because what to do differs by where it is read. The
+    message is `collect`'s, which has `--device`; the start page has no such
+    flag, and says what to do there in its own words, from `serials` (#1282).
+    """
+
+    def __init__(self, serials: list[str]):
+        super().__init__(
+            f"several devices connected: {', '.join(serials)}. "
+            f"Pick one with --device <serial>, or runner.device in local.yml.")
+        self.serials = list(serials)
+
+
 # --- what a failed scenario command said, and what to do about it -------------
 #
 # Gradle writes the useful half of a failure to stdout — the instrumentation's
@@ -933,9 +948,7 @@ def pick_device(serial: str | None = None) -> str:
         # The most common case with a real phone — and the fix is not ours.
         raise RunnerError("; ".join(_state_hint(d["serial"], d["state"], d["detail"])
                                     for d in found))
-    raise RunnerError(
-        f"several devices connected: {', '.join(ready)}. "
-        f"Pick one with --device <serial>, or runner.device in local.yml.")
+    raise SeveralDevices(ready)
 
 
 def _state_hint(serial: str, state: str, detail: str = "") -> str:
