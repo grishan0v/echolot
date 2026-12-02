@@ -34,6 +34,16 @@ a.lnk { color: var(--accent-ink); font-weight: 600; text-decoration: underline; 
 .dig-cmd { margin: 0; padding: 10px 14px; border-radius: 14px; background: var(--well); font: 400 var(--t-xs)/1.6 var(--mono);
   white-space: pre-wrap; overflow-wrap: anywhere; max-width: var(--col); }
 
+/* a reason with its ways past it: a way a line, with a bullet where there is more than one, and its command
+   on a line of its own with Copy beside it (`kit.command`) */
+.dig-why-t { min-width: 0; }
+.dig-why-t p { overflow-wrap: anywhere; }
+.dig-ways { display: grid; gap: var(--s3); padding-left: 18px; list-style: disc; }
+.dig-ways.one { padding-left: 0; list-style: none; }
+.dig-ways li { min-width: 0; }
+.dig-ways li > * + * { margin-top: var(--s2); }
+.dig-ways li::marker { color: var(--ink-3); }
+
 /* the agent at work, on its investigation's page as wide as the tiles around it: what it does now, with a dot that
    breathes, and Stop; its lines keep a reading length */
 .dig { position: relative; padding: 20px 24px; border-radius: var(--r-tile); background: var(--tile); box-shadow: var(--lift); }

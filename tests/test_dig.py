@@ -27,6 +27,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import pickle
 import shlex
 import subprocess
 import sys
@@ -548,7 +549,9 @@ def test_what_the_page_says_where_the_shell_answers_otherwise(tmp_path, monkeypa
     monkeypatch.setattr(dig, "_shell", shell_says(""))
     check("no echolot in the shell", (dig.runs_own(claude, tmp_path) or "").startswith(
         "Not yet: Claude Code runs commands in your login shell, and that shell has no `echolot` command "
-        "(`") and f"Put `{dig._whole(own)}` first in your shell's PATH" in (dig.runs_own(claude, tmp_path) or ""))
+        "(`") and (dig.runs_own(claude, tmp_path) or "").endswith(
+        f"Add `export PATH=\"{own}:$PATH\"` at the end of `~/.zprofile`, which Claude Code's shell reads. Then come "
+        "back."))
     monkeypatch.setattr(dig, "_shell", shell_says("alias echolot='python -m echolot'"))
     check("an alias", "an alias or a function of your shell" in (dig.runs_own(claude, tmp_path) or ""))
     monkeypatch.setattr(dig, "_shell", lambda argv, cwd, env: None)
@@ -559,6 +562,65 @@ def test_what_the_page_says_where_the_shell_answers_otherwise(tmp_path, monkeypa
     monkeypatch.setattr(dig, "_shell", lambda argv, cwd, env: subprocess.CompletedProcess(argv, 1, "", "zsh: oops"))
     check("one that says nothing the page reads", "said nothing the page could read" in (
         dig.runs_own(claude, tmp_path) or ""))
+
+
+def test_no_echolot_in_the_shell_is_told_which_file_of_home_to_add_the_line_to(tmp_path, monkeypatch, own):
+    """#1272: where the agent's login shell has no `echolot` at all, the
+    refusal names the line and the file it goes at the end of, as #1121
+    did where another echolot is first, and says which files that shell
+    reads; a shell whose files the page does not know is told the folder."""
+    home = dig.Path.home()
+    (home / ".zshenv").write_text("export LANG=en_US.UTF-8\n", encoding="utf-8")
+    (home / ".zprofile").write_text("eval \"$(/opt/homebrew/bin/brew shellenv)\"\n", encoding="utf-8")
+    monkeypatch.setattr(dig, "_shell", shell_says(""))
+    codex = dig.Client(program="/x", key="codex")
+    why = dig.runs_own(codex, tmp_path)
+    line = f'export PATH="{own}:$PATH"'
+    check("the line, the file, and the files that shell reads", why == (
+        "Not yet: Codex runs commands in your login shell, and that shell has no `echolot` command "
+        "(`zsh -lc 'command -v echolot'` finds none), so the agent could not run it. "
+        f"Add `{line}` at the end of `~/.zprofile`: Codex's shell reads `~/.zshenv` and `~/.zprofile`, in that "
+        "order. Then come back."), why)
+    check("and the same as one way, the line on its own to copy", isinstance(why, dig.Ways) and why.ways == (
+        dig.Way("Add this line at the end of `~/.zprofile`", line,
+                "Codex's shell reads `~/.zshenv` and `~/.zprofile`, in that order."),)
+          and why.lead.endswith("so the agent could not run it.") and why.tail == "Then come back.",
+          getattr(why, "ways", None))
+    monkeypatch.setattr(dig, "login_shell", lambda: "/usr/local/bin/fish")
+    why = dig.runs_own(codex, tmp_path) or ""
+    check("a shell whose profiles the page does not know is told the folder alone",
+          why.endswith(f"Put `{dig._whole(own)}` first in your shell's PATH. Then come back."), why)
+
+
+def test_the_refusal_s_ways_are_its_sentence_laid_out(tmp_path, monkeypatch, own):
+    """#1272: the refusal is the sentence it was where it is read as text,
+    and its ways, a line each, where the screen lays it out: upgrading,
+    removing, keeping it, each with its command alone."""
+    home = dig.Path.home()
+    found = other_echolot(home, ".local", "pipx", "venvs", "echolot", "bin", "echolot",
+                          link=home / ".local" / "bin" / "echolot")
+    (home / ".zshenv").write_text('export PATH="$HOME/.local/bin:$PATH"\n', encoding="utf-8")
+    monkeypatch.setattr(dig, "__version__", "0.21.0")
+    monkeypatch.setattr(dig, "_shell", shell_says(str(found), "0.14.1"))
+    why = dig.runs_own(dig.Client(program="/x", key="claude"), tmp_path)
+    check("a sentence still", isinstance(why, str) and why.endswith("Then come back.") and str(why) == why, why)
+    check("with the ways laid out", isinstance(why, dig.Ways) and [(w.say, w.command) for w in why.ways] == [
+        ("Upgrade it to this page's version", "pipx install --force echolot==0.21.0"),
+        ("Remove it", "pipx uninstall echolot"),
+        ("Keep it, and add this line at the end of `~/.zshenv`", f'export PATH="{own}:$PATH"')]
+        and why.ways[2].note == ("Claude Code's shell reads `~/.zshenv`, and line 1 of `~/.zshenv` puts "
+                                 "`~/.local/bin` in PATH, so the new line has to come after it.")
+        and why.lead.endswith("The investigation would run on another echolot than the page that reads it.")
+        and str(why).startswith(why.lead), getattr(why, "ways", None))
+    check("which a copy keeps", pickle.loads(pickle.dumps(why)).ways == why.ways
+          and dig.reasons([(dig.Client(program="/x"), why)]) == [why]
+          and dig.reasons([(dig.Client(program="/x"), why)])[0].ways == why.ways)
+    monkeypatch.setattr(dig, "_shell", shell_says("/opt/elsewhere/bin/echolot", "0.14.1"))
+    why = dig.runs_own(dig.Client(program="/x", key="claude"), tmp_path)
+    check("an echolot the page cannot tell how was installed: remove it, or keep it",
+          [(w.say, w.command) for w in getattr(why, "ways", ())] == [
+              ("Remove the other echolot", None),
+              ("Keep it, and add this line at the end of `~/.zshenv`", f'export PATH="{own}:$PATH"')], why)
 
 
 def test_claude_code_s_shell_is_its_snapshot_s(tmp_path, monkeypatch):

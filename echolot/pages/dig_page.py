@@ -59,6 +59,44 @@ def _why(why: str | Sequence[str] | None) -> str:
     return "".join(f'<span class="dig-why1">{kit.prose(w)}</span> <br>' for w in why)
 
 
+def _laid_out(why: Any) -> bool:
+    """Whether a reason comes with its ways past it (`dig.Ways`)."""
+    return bool(getattr(why, "ways", None))
+
+
+def _ways(why: Any, n: int) -> str:
+    """A reason with its ways past it: what stands in the way, then the ways,
+    a line each, every command on a line of its own with Copy beside it,
+    then what comes after. Its `n` keeps the commands' ids apart where
+    more than one reason is laid out (#1272)."""
+    items = []
+    for i, way in enumerate(why.ways):
+        cid = f"dig-way-{n}-{i}"
+        items.append("<li>" + f'<p>{kit.prose(way.say)}{":" if way.command else "."}</p>'
+                     + (kit.command(cid, way.command, cid + "-said") if way.command else "")
+                     + (f'<p class="small sub">{kit.prose(way.note)}</p>' if way.note else "") + "</li>")
+    one = " one" if len(items) == 1 else ""
+    return (f'<p>{kit.prose(why.lead)}</p><ul class="dig-ways{one}">{"".join(items)}</ul>'
+            f'<p>{kit.prose(why.tail)}</p>')
+
+
+def _why_callout(why: str | Sequence[str]) -> str:
+    """The callout of a screen that cannot start, and the way out: the
+    request to copy. A reason with ways past it is laid out (`_ways`); the
+    others are sentences, as `_why` says them."""
+    after = "The request is below: copy it into an agent of your own."
+    reasons = [why] if isinstance(why, str) else list(why)
+    if not any(_laid_out(w) for w in reasons):
+        return f'<div class="callout" id="dig-why">{kit.icon("yellow")}<p>{_why(why)} {after}</p></div>'
+    if len(reasons) == 1:
+        body = _ways(reasons[0], 0)
+    else:
+        body = "".join(f'<div class="dig-why1 stack gap-2">{_ways(w, n) if _laid_out(w) else f"<p>{kit.prose(w)}</p>"}'
+                       "</div>" for n, w in enumerate(reasons))
+    return (f'<div class="callout" id="dig-why">{kit.icon("yellow")}<div class="stack gap-3 dig-why-t">{body}'
+            f'<p>{after}</p></div></div>')
+
+
 # ---------------------------------------------------------------------------
 # on the report
 
@@ -171,8 +209,7 @@ def consent(c: dict[str, Any], link: Link, steps: Sequence[tuple[str, str | None
                      f'{e(kit.MANY_NOTE.replace("{n}", str(len(picks))))} '
                      f'<a class="lnk" href="{e(c["back"])}">Back to the report</a></p></div>')
     if c["why"]:
-        parts.append(f'<div class="callout" id="dig-why">{kit.icon("yellow")}<p>{_why(c["why"])} The request is '
-                     'below: copy it into an agent of your own.</p></div>')
+        parts.append(_why_callout(c["why"]))
     starts = bool(c.get("action") and not c["why"])
     for other, action in c.get("others") or ():
         # Another client can do it too: its own screen, for its own terms; the

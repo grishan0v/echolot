@@ -64,6 +64,18 @@ def prose(text: Any) -> str:
     return "".join(f"<code>{e(p)}</code>" if i % 2 else e(p) for i, p in enumerate(parts))
 
 
+def command(cid: str, text: str, said: str) -> str:
+    """A command to copy, on a line of its own, with Copy beside it and a
+    line `said` that tells a screen reader it was copied (`base.css`). A
+    word of the command stays whole where it fits: a line never ends inside
+    `--scenario`, or `--force`. The text itself is the command, to the
+    letter."""
+    words = " ".join(f'<span class="w">{e(word)}</span>' for word in text.split(" "))
+    return (f'<div class="command"><code id="{e(cid)}" tabindex="0">{words}</code>'
+            f'<button type="button" class="btn line needs-js" data-copy="{e(cid)}">Copy</button>'
+            f'<span class="vh" role="status" id="{e(said)}"></span></div>')
+
+
 # ---------------------------------------------------------------------------
 # the document
 

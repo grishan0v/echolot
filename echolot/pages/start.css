@@ -32,12 +32,6 @@
 .ready .ico { margin-top: 3px; }
 .ready span { overflow-wrap: anywhere; }
 
-/* the command to copy */
-.command { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s2) var(--s3); max-width: var(--col); }
-.command code { flex: 1 1 16rem; min-width: 0; padding: 10px 14px; border-radius: 14px; font-size: var(--t-sm); line-height: 22px;
-  white-space: pre-wrap; overflow-wrap: anywhere; }
-.command .w { display: inline-block; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
-
 /* the last reports, and the investigations with what each filed: rows of a tile */
 .reps, .invs { display: grid; }
 .rep { display: grid; gap: var(--s2); padding: var(--s4) 0; border-top: 1px solid var(--hair); }

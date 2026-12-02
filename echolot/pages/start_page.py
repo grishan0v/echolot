@@ -61,12 +61,7 @@ def _next(step: dict[str, Any], red: bool = True) -> str:
     note = (f'<div class="callout">{kit.icon("yellow")}<p class="small">{kit.prose(said)}</p></div>' if said else "")
     command = ""
     if step.get("command"):
-        # A word of the command stays whole where it fits: a line never ends
-        # inside `--scenario`. The text itself is the command, to the letter.
-        words = " ".join(f'<span class="w">{e(word)}</span>' for word in step["command"].split(" "))
-        command = ('<div class="command"><code id="next-cmd" tabindex="0">' + words + "</code>"
-                   '<button type="button" class="btn line needs-js" data-copy="next-cmd">Copy</button>'
-                   '<span class="vh" role="status" id="next-said"></span></div>')
+        command = kit.command("next-cmd", step["command"], "next-said")
     how = f'<p class="small sub measure">{kit.prose(step["how"])}</p>' if step.get("how") and command else ""
     return (f'<section class="stack gap-3" aria-labelledby="next-h"><h2 class="h2" id="next-h">What to do next</h2>'
             f'{note}<p class="measure">{kit.prose(step["text"])}</p>{command}{how}</section>')

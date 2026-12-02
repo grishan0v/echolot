@@ -38,6 +38,29 @@
     });
   }
 
+  // A screen that cannot start: each command of the ways past it, copied
+  // with the Copy beside it, as the start page's command is.
+  E.all('#dig-why [data-copy]').forEach(function (btn) {
+    var src = E.$(btn.getAttribute('data-copy')), said = E.$(btn.getAttribute('data-copy') + '-said');
+    var word = btn.textContent, back = null;
+    function say(words) {
+      btn.textContent = words === 'Copied' ? 'Copied' : 'Selected'; if (said) said.textContent = words;
+      clearTimeout(back); back = setTimeout(function () { btn.textContent = word; }, 2000);
+    }
+    function byHand() {
+      var range = document.createRange(); range.selectNodeContents(src);
+      var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+      say(ok ? 'Copied' : 'Selected: copy it now');
+    }
+    btn.addEventListener('click', function () {
+      if (!src) return;
+      try { navigator.clipboard.writeText(src.textContent).then(function () { say('Copied'); }, byHand); }
+      catch (err) { byHand(); }
+    });
+  });
+
   // One press is one press: a second click while the first is on its way
   // would be answered "already digging" in place of the page of the run.
   E.all('#dig-start-form, #ask-start-form').forEach(function (form) {

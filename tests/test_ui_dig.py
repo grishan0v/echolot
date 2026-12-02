@@ -356,6 +356,30 @@ def test_a_press_opens_the_investigation_then_starts_the_client_in_it(project, m
           == str(dig.own_bin()) and state["steps"][0]["path"] == [str(dig.own_bin())], claude.env["PATH"])
 
 
+def test_a_refusal_with_ways_past_it_is_laid_out_and_the_others_are_sentences():
+    """#1272: one way is a line with no bullet; beside a reason of another
+    client, each reason is a block of its own and each command's id its
+    own; reasons with no ways are the sentences they were."""
+    one = dig.Ways("Not yet: x. Add `a b` at the end of `~/.zprofile`. Then come back.", "Not yet: x.",
+                   [dig.Way("Add this line at the end of `~/.zprofile`", "a b", "Its shell reads that file.")],
+                   "Then come back.")
+    callout = read(dig_page._why_callout(one)).one("div", id="dig-why")
+    check("a way alone is no list of one", callout.one("ul").attrs["class"] == "dig-ways one"
+          and callout.one("code", id="dig-way-0-0").text == "a b"
+          and [x.text for x in callout.all("p")] == [
+              "Not yet: x.", "Add this line at the end of ~/.zprofile:", "Its shell reads that file.",
+              "Then come back.", "The request is below: copy it into an agent of your own."], callout.raw())
+    both = read(dig_page._why_callout([one, "Not yet for Codex: `y`.", one])).one("div", id="dig-why")
+    check("beside another reason, a block each, and ids apart",
+          [d.all("p")[0].text for d in both.all("div", "dig-why1")] == ["Not yet: x.", "Not yet for Codex: y.",
+                                                                       "Not yet: x."]
+          and [c.attrs["id"] for c in both.all("code") if c.attrs.get("id")] == ["dig-way-0-0", "dig-way-2-0"],
+          both.raw())
+    plain = read(dig_page._why_callout(["Not yet: `a`.", "Not yet: b."])).one("div", id="dig-why")
+    check("reasons with no ways, the sentences they were", [s.text for s in plain.all("span", "dig-why1")]
+          == ["Not yet: a.", "Not yet: b."] and not plain.all("ul"), plain.raw())
+
+
 def test_an_agent_whose_shell_runs_another_echolot_is_not_started(project, monkeypatch):
     """#704: the screen before the start asks the agent's shell which
     `echolot` it runs, says so where it is another, and offers no Start; a
@@ -386,9 +410,21 @@ def test_an_agent_whose_shell_runs_another_echolot_is_not_started(project, monke
     check("the screen before the start names both echolots", "Not with this echolot: Claude Code runs commands in "
           "your login shell, and there echolot is ~/.local/bin/echolot, echolot 0.14.1, installed with pipx, while "
           f"this page is echolot {dig.__version__}" in why, why)
-    check("and the step that fixes it first, as a command to run by hand",
-          f"Upgrade it to this page's version: pipx install --force echolot=={dig.__version__}. Or remove it: "
-          "pipx uninstall echolot. Or keep it and add export PATH=" in why, why)
+    # #1272: the ways past it a line each, the step that fixes it first, each
+    # command on a line of its own with Copy beside it, as on the start page.
+    ways = consent.one("div", id="dig-why").one("ul", "dig-ways").all("li")
+    commands = [li.one("div", "command").one("code").text for li in ways]
+    upgrade = f"pipx install --force echolot=={dig.__version__}"
+    check("and the ways past it, a line each, the step that fixes it first", [
+        li.all("p")[0].text for li in ways] == ["Upgrade it to this page's version:", "Remove it:",
+                                             "Keep it, and add this line at the end of ~/.zprofile:"]
+        if dig._RELEASE.fullmatch(dig.__version__) else len(ways) == 2, [li.text for li in ways])
+    check("each command alone, to copy", commands[-2:] == ["pipx uninstall echolot",
+                                                         f'export PATH="{dig._at_home(dig.own_bin())}:$PATH"']
+          and (commands[0] == upgrade if len(commands) == 3 else True)
+          and all(li.one("button").attrs["data-copy"] == li.one("div", "command").one("code").attrs["id"] for li in ways), commands)
+    check("a command's words each kept whole where they fit",
+          [w.text for w in ways[0].all("span", "w")] == commands[0].split(" "), ways[0].raw())
     check("and offers no Start, the request to copy", not consent.all("button", id="dig-start")
           and consent.one("button", id="dig-copy").attrs["class"] == "btn primary needs-js")
     reply = press(site, "dig/start", ticked("main_thread_waits"))

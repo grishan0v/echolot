@@ -386,25 +386,67 @@ def _puts_in_path(files: Sequence[Path], folder: Path) -> tuple[Path, int] | Non
     return found
 
 
-def _first_in_path(name: str, argv: Sequence[str], other: Path) -> str:
+@dataclass(frozen=True)
+class Way:
+    """One way past a refusal, as a line of its own: what to do (`say`, a
+    clause that starts small, so that it can follow "Keep it, and"), the
+    command or the line that does it, to copy, and what to know about it
+    (`note`, a sentence)."""
+
+    say: str
+    command: str | None = None
+    note: str = ""
+
+
+class Ways(str):
+    """A refusal that offers ways past it (#1272). It is the sentence every
+    place that reads it as text reads: the 409 page, `reasons`, a test. The
+    screen before the start lays out its parts: `lead`, then the ways, a
+    line each with its command to copy, then `tail`. At a phone's width a
+    command inside a sentence breaks anywhere; on a line of its own it is
+    one to copy."""
+
+    lead: str
+    ways: tuple[Way, ...]
+    tail: str
+
+    def __new__(cls, said: str, lead: str, ways: Sequence[Way], tail: str) -> Ways:
+        out = super().__new__(cls, said)
+        out.lead, out.ways, out.tail = lead, tuple(ways), tail
+        return out
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return Ways, (str(self), self.lead, self.ways, self.tail)
+
+
+def _first_in_path(name: str, argv: Sequence[str], other: Path | None = None) -> tuple[str, Way]:
     """How to put the page's own folder first where the agent's shell
     looks: the line, the file it goes at the end of, the files that shell
     reads, and the line of them that puts the other echolot's folder in
-    PATH, which the new one has to come after (#1121)."""
+    PATH, which the new one has to come after (#1121). Where there is no
+    other echolot (`other` None), the same, less that line (#1272). As a
+    clause of a sentence, and as a way, with the line to copy."""
     known = profiles(argv)
     if known is None:
-        return f"put `{_whole(own_bin())}` first in your shell's PATH"
+        said = f"put `{_whole(own_bin())}` first in your shell's PATH"
+        return said, Way(said)
     there, target = known
-    said = f'add `export PATH="{_at_home(own_bin())}:$PATH"` at the end of `{_whole(target)}`'
+    line = f'export PATH="{_at_home(own_bin())}:$PATH"'
+    end = f"at the end of `{_whole(target)}`"
     if not there:
-        return said + f", which {name}'s shell reads"
-    said += f": {name}'s shell reads {_listed([_whole(p) for p in there])}" + (", in that order" if len(there) > 1
-                                                                                else "")
-    hit = _puts_in_path(there, other)
-    if hit:
-        said += (f", and line {hit[1]} of `{_whole(hit[0])}` puts `{_whole(other)}` in PATH, so the new line has to "
-                 "come after it")
-    return said
+        return f"add `{line}` {end}, which {name}'s shell reads", Way(f"add this line {end}", line,
+                                                                         f"{name}'s shell reads that file.")
+    reads = f"{name}'s shell reads {_listed([_whole(p) for p in there])}" + (", in that order" if len(there) > 1
+                                                                             else "")
+    hit = _puts_in_path(there, other) if other is not None else None
+    if hit and other is not None:
+        reads += (f", and line {hit[1]} of `{_whole(hit[0])}` puts `{_whole(other)}` in PATH, so the new line has "
+                  "to come after it")
+    return f"add `{line}` {end}: {reads}", Way(f"add this line {end}", line, reads + ".")
+
+
+def _up(said: str) -> str:
+    return said[:1].upper() + said[1:]
 
 
 def runs_own(client: Client, project: Path) -> str | None:
@@ -430,8 +472,13 @@ def runs_own(client: Client, project: Path) -> str | None:
                 f"in {how}. Check that {asked} answers in a terminal, by itself, then come back.")
     found = marked[-1]
     if not found:
-        return (f"Not yet: {agent.name} runs commands in your login shell, and that shell has no `echolot` command "
-                f"({asked} finds none), so the agent could not run it. {first}, then come back.")
+        # The same advice as where another echolot is first: which file of
+        # your home to add the line to (#1272).
+        lead = (f"Not yet: {agent.name} runs commands in your login shell, and that shell has no `echolot` command "
+                f"({asked} finds none), so the agent could not run it.")
+        said, way = _first_in_path(agent.name, argv)
+        return Ways(f"{lead} {_up(said)}. Then come back.", lead, [Way(_up(way.say), way.command, way.note)],
+                    "Then come back.")
     if found.startswith("/") and _same_file(found, own):
         return None
     ours = _version(__version__)
@@ -455,9 +502,11 @@ def runs_own(client: Client, project: Path) -> str | None:
     # words, first: upgrading it changes nothing else (#1121). The page runs
     # none of them; the person does, in a terminal.
     how = installed(Path(found))
-    keep = _first_in_path(agent.name, argv, Path(found).parent)
+    keep, way = _first_in_path(agent.name, argv, Path(found).parent)
+    kept = Way(f"Keep it, and {way.say}", way.command, way.note)
     if how is None:
         fix = f"Remove the other echolot, or keep it and {keep}."
+        ways = [Way("Remove the other echolot"), kept]
     else:
         what += ", " + how["how"]
         older = theirs is not None and ours is not None and theirs < ours
@@ -466,8 +515,10 @@ def runs_own(client: Client, project: Path) -> str | None:
                 else "Put this page's version in its place")
         fix = (f"{verb}: `{upgrade}`. Or remove it: `{how['remove']}`." if upgrade
                else f"Remove it: `{how['remove']}`.") + f" Or keep it and {keep}."
-    return (f"Not with this echolot: {agent.name} runs commands in your login shell, and there `echolot` is {what}, "
-            f"{lead} {fix} Then come back.")
+        ways = [*([Way(verb, upgrade)] if upgrade else []), Way("Remove it", how["remove"]), kept]
+    lead = (f"Not with this echolot: {agent.name} runs commands in your login shell, and there `echolot` is {what}, "
+            f"{lead}")
+    return Ways(f"{lead} {fix} Then come back.", lead, ways, "Then come back.")
 
 
 # ---------------------------------------------------------------------------

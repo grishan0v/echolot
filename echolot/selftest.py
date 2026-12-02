@@ -14961,6 +14961,43 @@ def _(report):
         dig._shell, dig.own_bin = saved_shell, saved_bin
 
 
+@logic("ui: Dig deeper's refusal where the agent's shell has no echolot names the file to add the line to, and "
+       "the screen lays out each refusal's ways a line each, every command on a line of its own to copy")
+def _(report):
+    """Where the agent's login shell has no `echolot` at all, the refusal
+    said only to put the page's folder first in PATH, while the one where
+    another echolot is first named the line and which file of your home it
+    goes at the end of (#1121). Both now say it the same way. And the
+    screen before the start laid that refusal out as one paragraph, three
+    ways and their commands in it, which at a phone's width broke inside a
+    command (`pipx install --` / `force`): it is now a list, a way a line,
+    each command alone with Copy beside it; the sentence is still the text
+    where a place reads it as text (#1272).
+    """
+    import subprocess
+
+    from . import dig
+    from .pages import dig_page
+    if os.name != "posix":
+        return
+    saved_shell, saved_bin = dig._shell, dig.own_bin
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            own = Path(tmp) / "venv" / "bin"
+            dig.own_bin = lambda: own
+            dig._shell = lambda argv, cwd, env: subprocess.CompletedProcess(argv, 0, f"{dig._AT}\n", "")
+            codex = dig.Client(program="/bin/codex", key="codex")
+            why = dig.runs_own(codex, Path(tmp))
+            said, way = dig._first_in_path("Codex", dig.adapter("codex").shell(dig.LOOK))
+            assert isinstance(why, dig.Ways) and why.endswith(f" {dig._up(said)}. Then come back.") \
+                and why.ways == (dig.Way(dig._up(way.say), way.command, way.note),), why
+            callout = dig_page._why_callout(why)
+            assert ('<ul class="dig-ways one">' in callout) == bool(why.ways) and (
+                way.command is None or 'data-copy="dig-way-0-0"' in callout), callout
+    finally:
+        dig._shell, dig.own_bin = saved_shell, saved_bin
+
+
 @logic("ui: what scan read of the repository is kept between pages, and read again when a file it "
        "reads changes or a source comes or goes, not when a source is edited")
 def _(report):

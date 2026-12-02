@@ -761,6 +761,10 @@ the last of the profiles the client's shell reads that you have (for zsh
 after `~/.zshenv`; where one of them has a line that puts the other
 echolot's folder in `PATH`, the screen names it, and the new line comes
 after it. The page runs none of these: you do, in a terminal. Another install of the same version runs as the page's.
+Where the client's shell finds no `echolot` at all, the screen gives the
+same line and the same file to put it in. The ways are a list, one a line,
+each command on a line of its own with **Copy** beside it, as on the start
+page, so that at a phone's width a command breaks only between its words.
 The report's dialog does not ask, as it does not ask the phone.
 
 Every client needs a folder to put its markers in: with none in
