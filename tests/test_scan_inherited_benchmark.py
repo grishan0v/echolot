@@ -271,7 +271,7 @@ SINGLE = {
     "app/build.gradle": (
         "plugins { id 'com.android.application' }\n"
         "android {\n  namespace 'com.example.app'\n  defaultConfig { applicationId 'com.example.app' }\n"
-        "  buildTypes { release { minifyEnabled true } }\n}\n"),
+        "  buildTypes { release { minifyEnabled true; signingConfig signingConfigs.debug } }\n}\n"),
     "app/src/main/AndroidManifest.xml": (
         '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application>'
         '<profileable android:shell="true" /><activity android:name=".MainActivity"><intent-filter>'

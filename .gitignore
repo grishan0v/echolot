@@ -31,6 +31,7 @@ REGRESSION.md
 # traces are not committed — they run to gigabytes.
 # The self-check fixture belongs here too: it is rebuilt deterministically
 # from echolot/fixture.py on every `echolot doctor`.
+# tests/test_no_trace_committed.py fails on a trace tracked under any name.
 *.perfetto-trace
 *.pftrace
 

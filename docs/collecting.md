@@ -480,9 +480,12 @@ collection error: gradle finished, but `app-release-unsigned.apk` did not instal
 ```
 
 A release build whose build type sets `signingConfig = null` where its keys
-are not, on CI only say, comes out unsigned on every other computer. Four
-arguments sign it with the computer's debug key, the one every debug build is
-signed with (in `~/.android`, or where `ANDROID_USER_HOME` says):
+are not, on CI only say, comes out unsigned on every other computer. So does
+one that nothing gives a signingConfig: AGP gives the debug build type the
+debug key and no other, and makes no install task for a build it does not
+sign. Four arguments sign it with the computer's debug key, the one every
+debug build is signed with (in `~/.android`, or where `ANDROID_USER_HOME`
+says):
 
 ```yaml
 runner:
@@ -512,9 +515,18 @@ the common forms: a string, `$rootDir/…`, a Gradle property with a default
 and from `ORG_GRADLE_PROJECT_…`. A keystore that is there, ignored by git or
 not, changes nothing. One that is not is said in the output, the draft and
 the setup page, and the install line carries the four arguments. A form not
-read is said as such, and nothing is guessed. The build types
-`androidx.baselineprofile` adds sign with the keystore of the build type they
-start from.
+read is said as such, and nothing is guessed. The store password, the key
+alias and the key password the config names are read the same way, since
+signing stops without them as well: one named by a variable that is not set
+here, or by a key a `.properties` file here does not have, is said with the
+same four arguments, after a keystore that is not here. A Gradle property
+with no default that no `gradle.properties` here and no
+`ORG_GRADLE_PROJECT_…` sets may come on Gradle's command line, as a CI
+computer passes `-PreleaseStoreFile=…`: the keystore, or the password, it
+names is said as not known, and the install line is left as it is. A property
+with a default that is not set here is its default, as in the build echolot
+runs. The build types `androidx.baselineprofile` adds sign with the keystore
+of the build type they start from.
 
 The connected test task uninstalls the app it tested when it ends, passed or
 failed, and an install that was on the phone before the round goes with it,
@@ -649,12 +661,19 @@ for is not in its text. A filter in a script the module's script applies with
 `apply from:` is the module's own, read as one in its script is, with the
 file named. The app's own
 filter leaves its variants out of the table the same way. Where the build to
-start from sets `signingConfig = null`, outright or in one branch of an `if`,
-the output and the draft say it is, or may be, built unsigned: an unsigned APK
-does not install. A build type androidx.baselineprofile adds is never
-unsigned: the plugin gives it the signingConfig of the build type it starts
-from, and the debug build's where that one has none. So `benchmarkRelease` of
-a `release` that sets `signingConfig = null` is signed with the debug key, its
+start from sets `signingConfig = null`, outright or in one branch of an `if`
+(with braces or without), the output and the draft say it is, or may be,
+built unsigned: an unsigned APK does not install. They say it is where
+nothing gives the build a signingConfig either: not its build type, not the
+one it starts from with `initWith`, which is not debug, and not
+`defaultConfig`, in the script, the scripts it applies and the build code it
+runs. A `defaultConfig { signingConfig … }` signs it with that config, whose
+keystore is then read. Where a flavour, `buildTypes.all { }`, the variant API
+or a script not read may set one, nothing is said. A build type
+androidx.baselineprofile adds is never unsigned: the plugin gives it the
+signingConfig of the build type it starts from, and the debug build's where
+that one has none. So `benchmarkRelease` of a `release` that sets
+`signingConfig = null`, or none at all, is signed with the debug key, its
 install line is the task alone, and the output says why.
 
 A filter that sits in an `if` on a Gradle property is read with that
