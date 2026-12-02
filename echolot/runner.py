@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
 from . import files, recording, sandbox
+from . import when as when_mod
 from .config import FLAG, INTEGER, NUMBER, SHAPES, TEXT, TEXTS, Key, key
 
 if TYPE_CHECKING:
@@ -1705,8 +1706,8 @@ TRACE_SUFFIXES = (".perfetto-trace", ".pftrace")
 
 
 def _written_since(search_root: Path, since: float) -> list[tuple[float, Path]]:
-    """The traces under `search_root` written at `since` or after, oldest
-    first, each with its modification time.
+    """The traces under `search_root` written at `since` or after
+    (`when.written_since`), oldest first, each with its modification time.
 
     The time is read once and carried, rather than read again in a sort
     key. Gradle is still tidying up while this walks its output directory,
@@ -1721,7 +1722,7 @@ def _written_since(search_root: Path, since: float) -> list[tuple[float, Path]]:
                 when = path.stat().st_mtime
             except OSError:
                 continue
-            if when >= since:
+            if when_mod.written_since(when, since):
                 found.append((when, path))
     found.sort()
     return found
@@ -2301,7 +2302,7 @@ def _with_log(error: RunnerError, gradle_log: Path | None, since: float) -> Runn
     wrote the file, since `since`: a task that never started leaves the last
     round's."""
     try:
-        if gradle_log is None or gradle_log.stat().st_mtime < since - 1:
+        if gradle_log is None or not when_mod.written_since(gradle_log.stat().st_mtime, since):
             return error
     except OSError:
         return error

@@ -4820,6 +4820,41 @@ def _(report):
     assert "StartupBenchmark_startupCold: 2, its test passed" in text, text
 
 
+@logic("collect: a trace or a result file whose time trails the round's start by a clock tick "
+       "is the round's, and one a round before wrote is not")
+def _(report):
+    """A round reads `since` off `time.time()`; the kernel stamps a file from
+    a clock that on Linux can trail it by a few milliseconds, so a file
+    written right after `since` can carry a time just before it. Compared
+    with `>=`, the trace was not kept and the result file was not read: the
+    gist fell back to the scenario command's exit code (#1115). Every
+    "written since" comparison asks `when.written_since` now."""
+    from . import runner, testresults
+    from .when import WRITTEN_SLACK_S
+    since = time.time()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        traces = root / fixture.CONNECTED_TRACES / fixture.CONNECTED_DEVICE
+        results = root / fixture.CONNECTED_RESULTS
+        traces.mkdir(parents=True)
+        results.mkdir(parents=True)
+        trace = traces / "StartupBenchmark_startup_iter000.perfetto-trace"
+        trace.write_bytes(b"trace")
+        xml = results / f"TEST-{fixture.CONNECTED_DEVICE}.xml"
+        xml.write_text('<testsuite><testcase name="startup" '
+                       'classname="com.example.benchmark.StartupBenchmark"/></testsuite>',
+                       encoding="utf-8")
+        for path in (trace, xml):
+            os.utime(path, (since - 0.005, since - 0.005))
+        assert [p for _, p in runner._written_since(root, since)] == [trace], \
+            runner._written_since(root, since)
+        assert testresults.read(root, since).files == [xml], testresults.read(root, since)
+        for path in (trace, xml):
+            os.utime(path, (since - WRITTEN_SLACK_S - 5, since - WRITTEN_SLACK_S - 5))
+        assert runner._written_since(root, since) == [], "a round before's trace"
+        assert testresults.read(root, since).files == [], "a round before's results"
+
+
 @logic("collect: composable names in a set that stops nothing are switched on in the "
        "running app, and the app is not stopped for them")
 def _(report):

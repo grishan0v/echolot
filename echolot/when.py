@@ -14,6 +14,10 @@ available: `state` imports `hunt` to ask what is open, so `hunt` importing
 which module is imported first, which is worse than one that does not. So
 the shared thing goes below both, the way `table` sits below everything that
 prints one.
+
+Whether a file was written since a moment is here for the same reason: it
+was asked in four files, with three answers (none, one second, two), and the
+one that allowed nothing dropped files a round had just written (#1115).
 """
 
 from __future__ import annotations
@@ -41,6 +45,27 @@ def ago(epoch: float | None) -> str:
     if delta < 172800:
         return f"{delta / 3600:.0f}h ago"
     return f"{delta / 86400:.0f}d ago"
+
+
+# How far before `since` a file's time may sit and the file still count as
+# written at `since` or after it. `since` is read off `time.time()`; a file's
+# time is stamped by the kernel, and on Linux from a coarse clock that can
+# trail `time.time()` by a tick, a few milliseconds: a file written right
+# after `since` can carry a time just before it (#1115). A file system that
+# keeps whole seconds cuts its times down by up to one more. A second takes
+# in both, and nothing old: every `since` is read when a round starts, and
+# what an older round wrote was written seconds before that at the least,
+# before its build, its install and its tests, into a folder its task
+# empties before it writes again.
+WRITTEN_SLACK_S = 1.0
+
+
+def written_since(stamp: float, since: float) -> bool:
+    """Whether a file (or a record) stamped at `stamp` was written at
+    `since` or after, give or take `WRITTEN_SLACK_S`. Every "written since"
+    comparison in echolot asks it here, so they agree on the tolerance and
+    on why it is there."""
+    return stamp + WRITTEN_SLACK_S >= since
 
 
 def iso_epoch(ts: object) -> float | None:

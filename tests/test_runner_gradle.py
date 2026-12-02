@@ -70,6 +70,7 @@ def test_harvest_takes_what_appeared_and_leaves_what_was_there(tmp_path):
     them; gathering by "newer than the moment we started" is what keeps a
     second run about the second run.
     """
+    import os
     import time
 
     root = tmp_path / "project"
@@ -77,9 +78,11 @@ def test_harvest_takes_what_appeared_and_leaves_what_was_there(tmp_path):
     old_dir.mkdir(parents=True)
     stale = old_dir / "Startup_iter000_2026-08-28.perfetto-trace"
     stale.write_bytes(b"from a previous sitting")
+    # A sitting before this one ended an hour ago, not a moment ago: a file
+    # a second or less before `since` is this round's (`when.written_since`).
+    os.utime(stale, (time.time() - 3600, time.time() - 3600))
 
     since = time.time()
-    time.sleep(0.01)
     fresh = old_dir / "Startup_iter000_2026-09-09.perfetto-trace"
     fresh.write_bytes(b"from this one")
 

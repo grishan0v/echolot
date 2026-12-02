@@ -640,7 +640,7 @@ def _own(run: dict[str, Any], collect: dict[str, Any] | None) -> dict[str, Any]:
     if not step or not collect or not step.get("started"):
         return {}
     began = collect.get("started") or 0
-    if began + 1 < step["started"] or (step.get("finished") and began > step["finished"] + 1):
+    if not when.written_since(began, step["started"]) or (step.get("finished") and began > step["finished"] + 1):
         return {}
     return collect
 
@@ -776,7 +776,7 @@ def compare_says(report_dir: Path, since: float) -> str | None:
     line that counts what moved. None when no comparison was written since."""
     path = report_dir / "comparison.md"
     try:
-        if path.stat().st_mtime + 1 < since:
+        if not when.written_since(path.stat().st_mtime, since):
             return None
         text = path.read_text(encoding="utf-8")
     except OSError:
@@ -816,7 +816,7 @@ def compared(report_dir: Path) -> Compared | None:
         made = path.stat().st_mtime
     except OSError:
         return None
-    older = made + 1 < _newest([report_dir / "report.json"])
+    older = not when.written_since(made, _newest([report_dir / "report.json"]))
     if older and not found["after"].get("recorded_at"):
         return None
     beside = files_mod.read_report(report_dir / "report.json")
@@ -853,7 +853,7 @@ def compare_reads(report_dir: Path, since: float) -> tuple[str, str] | None:
     lines of `compare`'s own where the comparison carries no reading. None
     when no comparison was written since."""
     try:
-        fresh = (report_dir / "comparison.json").stat().st_mtime + 1 >= since
+        fresh = when.written_since((report_dir / "comparison.json").stat().st_mtime, since)
     except OSError:
         fresh = False
     found = comparison(report_dir) if fresh else None
@@ -1035,13 +1035,13 @@ def kept_round(project: Path, run: dict[str, Any], collect: dict[str, Any] | Non
     echolot wrote before it named the folder."""
     folder = None
     if (collect and collect.get("status") == "failed" and isinstance(collect.get("kept"), str)
-            and (collect.get("started") or 0) + 1 >= (run.get("started") or 0)):
+            and when.written_since(collect.get("started") or 0, run.get("started") or 0)):
         folder = Path(collect["kept"])
     elif isinstance(scenario, str) and scenario:
         made = []
         for found in (project / ".echolot" / "traces").glob(f"{glob_mod.escape(scenario)}-failed-*"):
             with contextlib.suppress(OSError):
-                if found.is_dir() and found.stat().st_mtime + 1 >= since:
+                if found.is_dir() and when.written_since(found.stat().st_mtime, since):
                     made.append((found.stat().st_mtime, found))
         folder = max(made)[1] if made else None
     if folder is None:
@@ -1063,7 +1063,7 @@ def _gradle_log(project: Path, run: dict[str, Any], step: dict[str, Any]) -> str
     if (run.get("what") or {}).get("mode") != "gradle" or step.get("id") != "collect":
         return None
     try:
-        if (project / GRADLE_LOG).stat().st_mtime + 1 < (step.get("started") or 0):
+        if not when.written_since((project / GRADLE_LOG).stat().st_mtime, step.get("started") or 0):
             return None
     except OSError:
         return None
