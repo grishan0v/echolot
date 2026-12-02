@@ -716,9 +716,19 @@ first in the agent's `PATH`, and the screen before the start asks the
 client's shell, the way the client runs a command and with that same
 environment, which `echolot` it finds. Where that is another echolot of
 another version, or one that does not say its version, the screen names it
-and the page's own, says to put the page's folder first in your shell's
-`PATH` or to remove the other one, and offers no **Start**; a press is
-refused the same. Another install of the same version runs as the page's.
+and the page's own, and offers no **Start**; a press is refused the same.
+It says how the other one was installed where its path says so (a link
+into pipx's or `uv tool`'s folder, Homebrew's `Cellar`, or a virtual
+environment), and offers, in this order: the command that puts the page's
+version there (`pipx install --force echolot==0.20.0`, say), the one that
+removes it (`pipx uninstall echolot`), and the line that puts the page's
+folder first in `PATH`, with the file it goes at the end of. That file is
+the last of the profiles the client's shell reads that you have (for zsh
+`~/.zshenv`, `~/.zprofile` and `~/.zlogin`, and for Claude Code
+`~/.zshrc` after them), since on a Mac `/etc/zprofile` reorders `PATH`
+after `~/.zshenv`; where one of them has a line that puts the other
+echolot's folder in `PATH`, the screen names it, and the new line comes
+after it. The page runs none of these: you do, in a terminal. Another install of the same version runs as the page's.
 The report's dialog does not ask, as it does not ask the phone.
 
 Every client needs a folder to put its markers in: with none in

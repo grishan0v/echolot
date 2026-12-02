@@ -362,10 +362,20 @@ def test_an_agent_whose_shell_runs_another_echolot_is_not_started(project, monke
     press is refused the same, before any investigation is opened."""
     site, claude, echolot = serving(project, {"do": "verdict"})
     asked = []
+    # The other one an old pipx install, behind its link in ~/.local/bin, in
+    # a home of the test's own (#1121).
+    home = project.root / "home"
+    other = home / ".local" / "pipx" / "venvs" / "echolot" / "bin" / "echolot"
+    other.parent.mkdir(parents=True)
+    other.write_text("#!/bin/sh\n", encoding="utf-8")
+    (home / ".local" / "bin").mkdir()
+    (home / ".local" / "bin" / "echolot").symlink_to(other)
+    monkeypatch.setattr(dig.Path, "home", classmethod(lambda cls: home))
+    monkeypatch.setenv("SHELL", "/bin/zsh")
 
     def shell(argv, cwd, env):
         asked.append(list(argv))
-        said = "echolot 0.14.1\n" if argv[1:] == ["--version"] else f"{dig._AT}/opt/elsewhere/bin/echolot\n"
+        said = "echolot 0.14.1\n" if argv[1:] == ["--version"] else f"{dig._AT}{home}/.local/bin/echolot\n"
         return subprocess.CompletedProcess(argv, 0, stdout=said, stderr="")
     monkeypatch.setattr(dig, "_shell", shell)
     report = page(get(site, "report"))
@@ -374,8 +384,11 @@ def test_an_agent_whose_shell_runs_another_echolot_is_not_started(project, monke
     consent = page(press(site, "dig/ask", ticked("main_thread_waits")))
     why = consent.one("div", id="dig-why").text
     check("the screen before the start names both echolots", "Not with this echolot: Claude Code runs commands in "
-          "your login shell, and there echolot is /opt/elsewhere/bin/echolot, echolot 0.14.1, while this page is "
-          f"echolot {dig.__version__}" in why, why)
+          "your login shell, and there echolot is ~/.local/bin/echolot, echolot 0.14.1, installed with pipx, while "
+          f"this page is echolot {dig.__version__}" in why, why)
+    check("and the step that fixes it first, as a command to run by hand",
+          f"Upgrade it to this page's version: pipx install --force echolot=={dig.__version__}. Or remove it: "
+          "pipx uninstall echolot. Or keep it and add export PATH=" in why, why)
     check("and offers no Start, the request to copy", not consent.all("button", id="dig-start")
           and consent.one("button", id="dig-copy").attrs["class"] == "btn primary needs-js")
     reply = press(site, "dig/start", ticked("main_thread_waits"))

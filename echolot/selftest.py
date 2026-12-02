@@ -14317,6 +14317,9 @@ def _(report):
     and another version or none it says) is a reason that client cannot
     start, with both named and what to do; one of this same version is this
     one; the page's own is no reason. The report's dialog asks no shell.
+    Where the other one's path says how it was installed (pipx, say), that
+    is said, with the command that puts the page's version there first
+    (#1121).
     """
     import subprocess
 
@@ -14353,11 +14356,23 @@ def _(report):
                                               "and there `echolot` is `/opt/elsewhere/bin/echolot`, echolot 0.14.1, "
                                               f"while this page is echolot {__version__} "
                                               f"(`{dig._whole(own / 'echolot')}`).") \
-                    and f"Put `{dig._whole(own)}` first in your shell's PATH, or remove the other echolot" in why, why
+                    and "Remove the other echolot, or keep it and " in why and why.endswith(" Then come back."), why
                 argv, path = asked[0]
                 assert path.split(os.pathsep)[0] == os.fspath(own), path
                 assert argv[-1].endswith(dig.LOOK) and argv[1:3] == (["-c", "-l"] if name == "Claude Code"
                                                                     else ["-lc", dig.LOOK]), argv
+            # Where its path says how it was installed, the step that fixes it
+            # in that installer's words comes first, before removing it (#1121).
+            piped = root / "pipx" / "venvs" / "echolot" / "bin" / "echolot"
+            piped.parent.mkdir(parents=True)
+            piped.write_text("#!/bin/sh\n", encoding="utf-8")
+            dig._shell = shell_says(str(piped), "0.14.1")
+            why = dig.runs_own(claude, root) or ""
+            assert "echolot 0.14.1, installed with pipx, while this page" in why, why
+            upgrade = (f"Upgrade it to this page's version: `pipx install --force echolot=={__version__}`. "
+                       if dig._RELEASE.fullmatch(__version__) else "")
+            assert f"{upgrade}Or remove it: `pipx uninstall echolot`." in why if upgrade else \
+                "Remove it: `pipx uninstall echolot`." in why, why
             dig._shell = shell_says("/opt/elsewhere/bin/echolot", __version__)
             assert dig.runs_own(claude, root) is None
             dig._shell = shell_says("/opt/elsewhere/bin/echolot")

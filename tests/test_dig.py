@@ -395,11 +395,17 @@ def shell_says(found: str, version: str | None = None, asked: list | None = None
 
 @pytest.fixture
 def own(tmp_path, monkeypatch) -> Path:
-    """The page's own echolot, as a test has it: a file in a folder of its own."""
+    """The page's own echolot, as a test has it: a file in a folder of its own.
+    The home is the test's, with no profile in it, and the login shell zsh:
+    no test reads the profiles of the computer it runs on."""
     home = tmp_path / "venv" / "bin"
     home.mkdir(parents=True)
     (home / "echolot").write_text("#!/bin/sh\n", encoding="utf-8")
     monkeypatch.setattr(dig, "own_bin", lambda: home)
+    (tmp_path / "home").mkdir()
+    monkeypatch.setattr(dig.Path, "home", classmethod(lambda cls: tmp_path / "home"))
+    monkeypatch.setenv("SHELL", "/bin/zsh")
+    monkeypatch.setattr(dig, "login_shell", lambda: "/bin/zsh")
     return home
 
 
@@ -412,8 +418,8 @@ def test_an_agent_whose_shell_runs_another_echolot_does_not_start(tmp_path, monk
         f"Not with this echolot: {name} runs commands in your login shell, and there `echolot` is "
         f"`/opt/elsewhere/bin/echolot`, echolot 0.14.1, while this page is echolot {dig.__version__} "
         f"(`{dig._whole(own / 'echolot')}`). The investigation would run on another echolot than the page that "
-        f"reads it. Put `{dig._whole(own)}` first in your shell's PATH, or remove the other echolot, then come back."),
-        why)
+        f"reads it. Remove the other echolot, or keep it and add `export PATH=\"{own}:$PATH\"` at the end of "
+        f"`~/.zprofile`, which {name}'s shell reads. Then come back."), why)
     argv, path, cwd = asked[0]
     check("asked in the project's folder, with the page's own folder first in PATH",
           cwd == tmp_path and path.split(os.pathsep)[0] == str(own), (cwd, path))
@@ -423,6 +429,101 @@ def test_an_agent_whose_shell_runs_another_echolot_does_not_start(tmp_path, monk
     else:
         check("as Codex runs it: the login shell", argv[1:] == ["-lc", dig.LOOK], argv)
     check("and the other one asked its version", asked[1][0] == ["/opt/elsewhere/bin/echolot", "--version"])
+
+
+def other_echolot(root: Path, *parts: str, link: Path | None = None) -> Path:
+    """Another echolot, installed at `root/parts`, and `link` to it where the
+    installer leaves one in a folder of PATH."""
+    real = root.joinpath(*parts)
+    real.parent.mkdir(parents=True, exist_ok=True)
+    real.write_text("#!/bin/sh\n", encoding="utf-8")
+    if link is None:
+        return real
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(real)
+    return link
+
+
+V = dig.__version__
+
+
+@pytest.mark.parametrize("how, parts, upgrade, remove", [
+    ("pipx", (".local", "pipx", "venvs", "echolot", "bin", "echolot"),
+     f"pipx install --force echolot=={V}", "pipx uninstall echolot"),
+    ("uv tool", (".local", "share", "uv", "tools", "echolot", "bin", "echolot"),
+     f"uv tool install --force echolot=={V}", "uv tool uninstall echolot"),
+])
+def test_another_echolot_a_tool_installed_is_named_with_the_commands_that_fix_it(tmp_path, monkeypatch, own, how,
+                                                                                 parts, upgrade, remove):
+    """#1121: the link in `~/.local/bin` leads into the installer's folder,
+    which names it, and with it the command that puts this page's version
+    there, the one that removes it, and then the line that puts this page's
+    folder first, after the line of the profile that puts the other's
+    folder in PATH. Nothing is run but the two questions to the shell."""
+    home = dig.Path.home()
+    found = other_echolot(home, *parts, link=home / ".local" / "bin" / "echolot")
+    (home / ".zshenv").write_text('# mine\nexport PATH="$HOME/.local/bin:$PATH"\n', encoding="utf-8")
+    (home / ".zshrc").write_text("setopt autocd\n", encoding="utf-8")
+    asked: list = []
+    monkeypatch.setattr(dig, "_shell", shell_says(str(found), "0.14.1", asked))
+    why = dig.runs_own(dig.Client(program="/x", key="claude"), tmp_path) or ""
+    check("which echolot, how it was installed, and the page's", why.startswith(
+        "Not with this echolot: Claude Code runs commands in your login shell, and there `echolot` is "
+        f"`~/.local/bin/echolot`, echolot 0.14.1, installed with {how}, while this page is echolot {V}"), why)
+    check("upgrading it first, then removing it, then this page's folder first after the line that puts the "
+          "other's first", why.endswith(
+              f"Upgrade it to this page's version: `{upgrade}`. Or remove it: `{remove}`. Or keep it and add "
+              f"`export PATH=\"{own}:$PATH\"` at the end of `~/.zshrc`: Claude Code's shell reads `~/.zshenv` and "
+              "`~/.zshrc`, in that order, and line 2 of `~/.zshenv` puts `~/.local/bin` in PATH, so the new line "
+              "has to come after it. Then come back."), why)
+    check("and nothing ran but the two questions", len(asked) == 2, asked)
+    monkeypatch.setattr(dig, "_shell", shell_says(str(found), "99.0.0"))
+    newer = dig.runs_own(dig.Client(program="/x", key="claude"), tmp_path) or ""
+    check("a newer one is not upgraded: this page's version goes in its place",
+          f"Put this page's version in its place: `{upgrade}`. Or remove it" in newer, newer)
+    monkeypatch.setattr(dig, "__version__", "0.21.0.dev3")
+    monkeypatch.setattr(dig, "_shell", shell_says(str(found), "0.14.1"))
+    dev = dig.runs_own(dig.Client(program="/x", key="claude"), tmp_path) or ""
+    check("a page that is no release has no version to install: removing it comes first",
+          f"installed with {how}, while this page is echolot 0.21.0.dev3" in dev
+          and f"Remove it: `{remove}`. Or keep it and add" in dev and "--force" not in dev, dev)
+
+
+def test_another_echolot_in_a_virtual_environment_or_from_homebrew(tmp_path, monkeypatch, own):
+    """#1121: a `pyvenv.cfg` above its `bin` is a virtual environment, upgraded
+    with its own pip; a link into Homebrew's Cellar is Homebrew's. Codex's
+    login shell reads no rc file, and where it reads no profile that is
+    there, the line goes into the one a login shell of its kind reads."""
+    codex = dig.Client(program="/x", key="codex")
+    found = other_echolot(tmp_path, "old env", "bin", "echolot")
+    (tmp_path / "old env" / "pyvenv.cfg").write_text("home = /usr/bin\n", encoding="utf-8")
+    (dig.Path.home() / ".zprofile").write_text("export PATH=/opt/tools:$PATH\n", encoding="utf-8")
+    (dig.Path.home() / ".zshrc").write_text("export PATH=\"$HOME/x:$PATH\"\n", encoding="utf-8")
+    monkeypatch.setattr(dig, "_shell", shell_says(str(found), "0.14.1"))
+    python = shlex.quote(str(tmp_path / "old env" / "bin" / "python"))
+    why = dig.runs_own(codex, tmp_path) or ""
+    check("a virtual environment, named, with its own pip", (
+        f"installed in a virtual environment (`{tmp_path / 'old env'}`), while this page" in why
+        and f"Upgrade it to this page's version: `{python} -m pip install echolot=={V}`. Or remove it: "
+        f"`{python} -m pip uninstall echolot`. Or keep it and add `export PATH=\"{own}:$PATH\"` at the end of "
+        "`~/.zprofile`: Codex's shell reads `~/.zprofile`. Then come back." in why), why)
+    brew = tmp_path / "brew"
+    found = other_echolot(brew, "Cellar", "echolot", "0.14.1", "bin", "echolot", link=brew / "bin" / "echolot")
+    monkeypatch.setattr(dig, "login_shell", lambda: "/bin/bash")
+    monkeypatch.setattr(dig, "_shell", shell_says(str(found), "0.14.1"))
+    why = dig.runs_own(codex, tmp_path) or ""
+    check("Homebrew's, upgraded by Homebrew, and a bash that reads no profile there", (
+        "echolot 0.14.1, installed with Homebrew, while" in why
+        and "Upgrade it: `brew upgrade echolot`. Or remove it: `brew uninstall echolot`. Or keep it and add "
+        f"`export PATH=\"{own}:$PATH\"` at the end of `~/.bash_profile`, which Codex's shell reads. Then come "
+        "back." in why), why)
+    monkeypatch.setattr(dig, "_shell", shell_says(str(found), "99.0.0"))
+    check("a newer one from Homebrew is not upgraded", "Remove it: `brew uninstall echolot`." in (
+        dig.runs_own(codex, tmp_path) or ""))
+    monkeypatch.setattr(dig, "login_shell", lambda: "/usr/local/bin/fish")
+    check("a shell whose profiles the page does not know is told the folder alone",
+          f"Or keep it and put `{own}` first in your shell's PATH. Then come back." in (
+              dig.runs_own(codex, tmp_path) or ""))
 
 
 def test_the_page_s_own_echolot_or_one_of_its_version_is_no_reason(tmp_path, monkeypatch, own):

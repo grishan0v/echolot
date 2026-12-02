@@ -272,6 +272,141 @@ def _same_file(a: str, b: Path) -> bool:
         return False
 
 
+def _word(path: Path) -> str:
+    """A path as a command takes it: from home where it is under it and
+    needs no quotes, else whole and quoted where it needs them."""
+    short = _whole(path)
+    return short if re.fullmatch(r"[\w@%+=:,./~-]+", short) else shlex.quote(os.fspath(path))
+
+
+def _at_home(path: Path) -> str:
+    """A folder as a line of a profile names it: under `$HOME`, or whole."""
+    try:
+        return "$HOME/" + path.relative_to(Path.home()).as_posix()
+    except ValueError:
+        return os.fspath(path)
+
+
+# How an `echolot` was installed, from the folders its file resolves into
+# (#1121): the installer, the command that puts this page's version there
+# (`{v}`, or none where it takes no version), and the one that removes it.
+# pipx and `uv tool` leave a link in `~/.local/bin`; Homebrew in its `bin`.
+_INSTALLERS = (
+    (("pipx", "venvs", "echolot"), "pipx", "pipx install --force echolot=={v}", "pipx uninstall echolot"),
+    (("uv", "tools", "echolot"), "uv tool", "uv tool install --force echolot=={v}", "uv tool uninstall echolot"),
+    (("Cellar", "echolot"), "Homebrew", "brew upgrade echolot", "brew uninstall echolot"),
+)
+# A version a person can install by its number: no `.dev`, no local part.
+_RELEASE = re.compile(r"\d+(\.\d+)*")
+
+
+def _in_row(parts: Sequence[str], row: Sequence[str]) -> bool:
+    return any(tuple(parts[i:i + len(row)]) == tuple(row) for i in range(len(parts) - len(row) + 1))
+
+
+def installed(found: Path) -> dict[str, Any] | None:
+    """How the `echolot` at `found` was installed, where its path says it:
+    `how`, in words; `upgrade`, the command that puts this page's version
+    there, None where this page is no release one could install;
+    `pinned`, whether that command names the version; and `remove`. None
+    where the path says nothing the page knows."""
+    try:
+        real = found.resolve()
+    except (OSError, RuntimeError):
+        real = found
+    release = __version__ if _RELEASE.fullmatch(__version__) else None
+    for row, how, upgrade, remove in _INSTALLERS:
+        if _in_row(real.parts, row):
+            pinned = "{v}" in upgrade
+            return {"how": f"installed with {how}", "pinned": pinned, "remove": remove,
+                    "upgrade": upgrade.format(v=release) if release or not pinned else None}
+    for place in dict.fromkeys((found, real)):
+        if place.parent.name == "bin" and (place.parent.parent / "pyvenv.cfg").is_file():
+            python = _word(place.parent / "python")
+            return {"how": f"installed in a virtual environment (`{_whole(place.parent.parent)}`)", "pinned": True,
+                    "upgrade": f"{python} -m pip install echolot=={release}" if release else None,
+                    "remove": f"{python} -m pip uninstall echolot"}
+    return None
+
+
+def _sourced(script: str) -> Path | None:
+    """The rc file a command line sources before its command, as Claude
+    Code's does (`claude_shell`)."""
+    first = script.split(";", 1)[0].strip()
+    if not first.startswith("source "):
+        return None
+    with contextlib.suppress(ValueError):
+        words = shlex.split(first)
+        if len(words) >= 2:
+            return Path(words[1])
+    return None
+
+
+def profiles(argv: Sequence[str]) -> tuple[list[Path], Path] | None:
+    """The files of your home the agent's shell reads, in the order it reads
+    them, those of them that are there; and the one a line that is to have
+    the last word goes at the end of: the last of them, or where none is
+    there, the one a login shell of that kind reads. A login zsh reads
+    `~/.zshenv`, `~/.zprofile` and `~/.zlogin`, and on a Mac
+    `/etc/zprofile` reorders PATH between the first two, so a line in
+    `~/.zshenv` can lose; the last file has the last word. Claude Code's
+    shell sources the rc file after them all. None for a shell whose files
+    the page does not know (fish, say)."""
+    name, home = Path(argv[0]).name, Path.home()
+    if "zsh" in name:
+        read, fresh = [home / ".zshenv", home / ".zprofile", home / ".zlogin"], home / ".zprofile"
+    elif "bash" in name:
+        # A login bash reads the first of these that is there, and no other.
+        login = [home / ".bash_profile", home / ".bash_login", home / ".profile"]
+        read, fresh = [next((p for p in login if p.is_file()), login[0])], login[0]
+    elif name in ("sh", "dash", "ksh"):
+        read, fresh = [home / ".profile"], home / ".profile"
+    else:
+        return None
+    rc = _sourced(argv[-1]) if len(argv) > 1 else None
+    there = [p for p in dict.fromkeys([*read, *([rc] if rc else [])]) if p.is_file()]
+    return there, (there[-1] if there else fresh)
+
+
+def _puts_in_path(files: Sequence[Path], folder: Path) -> tuple[Path, int] | None:
+    """The last line of `files` that puts `folder` in PATH, where a plain
+    search finds it: a line, not a comment, that names PATH and the folder,
+    whole, from `~` or from `$HOME`. Its file and its number."""
+    forms = {os.fspath(folder), _whole(folder)}
+    with contextlib.suppress(ValueError):
+        rel = folder.relative_to(Path.home()).as_posix()
+        forms |= {f"$HOME/{rel}", f"${{HOME}}/{rel}"}
+    found = None
+    for path in files:
+        with contextlib.suppress(OSError, UnicodeDecodeError):
+            for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                text = line.strip()
+                if not text.startswith("#") and "PATH" in text and any(f in text for f in forms):
+                    found = (path, n)
+    return found
+
+
+def _first_in_path(name: str, argv: Sequence[str], other: Path) -> str:
+    """How to put the page's own folder first where the agent's shell
+    looks: the line, the file it goes at the end of, the files that shell
+    reads, and the line of them that puts the other echolot's folder in
+    PATH, which the new one has to come after (#1121)."""
+    known = profiles(argv)
+    if known is None:
+        return f"put `{_whole(own_bin())}` first in your shell's PATH"
+    there, target = known
+    said = f'add `export PATH="{_at_home(own_bin())}:$PATH"` at the end of `{_whole(target)}`'
+    if not there:
+        return said + f", which {name}'s shell reads"
+    said += f": {name}'s shell reads {_listed([_whole(p) for p in there])}" + (", in that order" if len(there) > 1
+                                                                                else "")
+    hit = _puts_in_path(there, other)
+    if hit:
+        said += (f", and line {hit[1]} of `{_whole(hit[0])}` puts `{_whole(other)}` in PATH, so the new line has to "
+                 "come after it")
+    return said
+
+
 def runs_own(client: Client, project: Path) -> str | None:
     """Why the agent would run another `echolot` than the page's own, in a
     sentence; None when it runs this one. Asked of its shell the way the
@@ -306,15 +441,33 @@ def runs_own(client: Client, project: Path) -> str | None:
         theirs = _version(told.stdout if told else "")
         if theirs is not None and theirs == ours:
             return None
+    lead = (f"while this page is echolot {__version__} (`{_whole(own)}`). The investigation would run on another "
+            "echolot than the page that reads it.")
     if not found.startswith("/"):
-        what = f"`{found}`, an alias or a function of your shell"
-    elif theirs is None:
+        return (f"Not with this echolot: {agent.name} runs commands in your login shell, and there `echolot` is "
+                f"`{found}`, an alias or a function of your shell, {lead} {first}, or remove the other echolot, "
+                "then come back.")
+    if theirs is None:
         what = f"`{_whole(Path(found))}`, an echolot that does not say its version (`echolot --version`)"
     else:
         what = f"`{_whole(Path(found))}`, echolot {'.'.join(str(part) for part in theirs)}"
+    # How it was installed, and the step that fixes it in that installer's
+    # words, first: upgrading it changes nothing else (#1121). The page runs
+    # none of them; the person does, in a terminal.
+    how = installed(Path(found))
+    keep = _first_in_path(agent.name, argv, Path(found).parent)
+    if how is None:
+        fix = f"Remove the other echolot, or keep it and {keep}."
+    else:
+        what += ", " + how["how"]
+        older = theirs is not None and ours is not None and theirs < ours
+        upgrade = how["upgrade"] if how["pinned"] or older else None
+        verb = ("Upgrade it to this page's version" if how["pinned"] and older else "Upgrade it" if older
+                else "Put this page's version in its place")
+        fix = (f"{verb}: `{upgrade}`. Or remove it: `{how['remove']}`." if upgrade
+               else f"Remove it: `{how['remove']}`.") + f" Or keep it and {keep}."
     return (f"Not with this echolot: {agent.name} runs commands in your login shell, and there `echolot` is {what}, "
-            f"while this page is echolot {__version__} (`{_whole(own)}`). The investigation would run on "
-            f"another echolot than the page that reads it. {first}, or remove the other echolot, then come back.")
+            f"{lead} {fix} Then come back.")
 
 
 # ---------------------------------------------------------------------------
