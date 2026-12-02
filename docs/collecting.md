@@ -1598,7 +1598,13 @@ applies or in a function it calls, and a script the app's script applies
 with `apply from:`. A benchmark module that gets the plugin
 either way has the same two build types, so its task is
 `connected<Flavor>BenchmarkReleaseAndroidTest`, and the output says where
-the plugin is applied. Its `.consumer` part alone adds no build type. The path is where AGP writes the mapping when the variant is
+the plugin is applied. Its `.consumer` part alone adds no build type.
+Without a benchmark build type, a build type that starts from debug with
+`initWith` and turns debuggable off, a `nightly` say, comes before `release`:
+the project made it to be measured on, it signs with the debug key as debug
+does, and with debug's `applicationIdSuffix` it installs beside the store's
+app. Any other build type that is not debuggable is said as `release` is,
+profileable only if the manifest says so, and comes after it. The path is where AGP writes the mapping when the variant is
 built, so it may name a file that is not there yet. `gradle` mode builds the
 variant with the first collect; in `launch` mode it is there once you build
 the variant. Until then `analyze` says so, on stderr and at the top of the

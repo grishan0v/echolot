@@ -1957,6 +1957,7 @@ def variants_of(app: dict[str, Any] | None, flavors: list[dict], build_types: li
         setter = _suffix_setter(bt, build_types)
         suffix = (setter or {}).get("application_id_suffix")
         debuggable = inherited(bt, build_types, "debuggable")
+        made_from = made_to_measure(bt, build_types)
         for combo in combos or []:
             owner = next((f for f in combo if f.get("application_id") or f.get("application_id_unread")),
                          None)
@@ -1989,7 +1990,9 @@ def variants_of(app: dict[str, Any] | None, flavors: list[dict], build_types: li
                        "default_flavors": [f["name"] for f in combo if f.get("default")],
                        "measure": _measures({**bt, "debuggable": debuggable,
                                              "profileable_manifest": manifest,
-                                             "profileable_main": None if made else main}),
+                                             "profileable_main": None if made else main,
+                                             "made_from": made_from}),
+                       "made_to_measure": bool(made_from),
                        "minified": minify, "minified_by": minified_by,
                        "minified_in": minified_in,
                        "minified_via": (said.get("set_by") or {}).get(minified_in or ""),
@@ -2083,15 +2086,34 @@ def _measures(bt: dict) -> str:
     if bt.get("profileable_main") and bt.get("debuggable") is False:
         # The tag in `src/main`, merged into every variant (#1034).
         return f"yes — release-like, and profileable by {bt['profileable_main']}"
-    if bt.get("name") == "release":
-        return "release — profileable only if the manifest says so"
+    if bt.get("debuggable") is False or bt.get("name") == "release":
+        # AGP builds any build type that is not debuggable as it builds
+        # release: said "unknown", a `nightly` made to be measured on was
+        # neither named nor preferred (#1285).
+        words = "release — profileable only if the manifest says so"
+        made = bt.get("made_from")
+        if made:
+            words += (f"; it turns off the debuggable of {made}, which it starts from with initWith, so it was "
+                      "made to be measured on")
+        return words
     return "unknown"
+
+
+def made_to_measure(bt: dict, build_types: list[dict]) -> str | None:
+    """The debuggable build type `bt` starts from with `initWith`, where its
+    own block turns debuggable off: all of that one but the flag that skews
+    a measurement, which no build type is made for but to be measured on
+    (#1285). None for any other."""
+    if bt.get("debuggable") is not False or not bt.get("init_with") or bt.get("added_by"):
+        return None
+    base = next((b for b in build_types if b["name"] == bt["init_with"]), None)
+    return bt["init_with"] if base and inherited(base, build_types, "debuggable") is True else None
 
 
 def _rank(variant: dict) -> tuple:
     """Benchmark over the plugin's benchmark build types over any other
-    profileable one that is not debuggable over release over the rest,
-    debuggable last; then the flavour a benchmark module runs against
+    profileable one that is not debuggable over one made to be measured on
+    (`made_to_measure`) over release over the rest, debuggable last; then the flavour a benchmark module runs against
     (`_benchmark_targets`), then the flavours `isDefault` marks, then by
     name.
 
@@ -2101,6 +2123,14 @@ def _rank(variant: dict) -> tuple:
     main manifest's tag makes every variant profileable and none of them
     made to measure on: among those, release first, as without the tag
     (#1034).
+
+    A build type that starts from debug and turns debuggable off comes
+    before release (#1285). The project made it to be measured on; it signs
+    with the debug key, as debug does, where release often signs with keys
+    only its maintainers have; and with debug's applicationIdSuffix it
+    installs beside the store's app rather than over it. A build type that
+    is not debuggable for any other reason is no such sign, and comes after
+    release as before.
 
     A variant no task of the benchmark module runs against, where its
     script turns the others off (`benchmark_off`), comes after all of
@@ -2114,12 +2144,14 @@ def _rank(variant: dict) -> tuple:
     elif variant.get("profileable") and not variant.get("profileable_main") \
             and variant.get("debuggable") is not True and not for_profiles(variant):
         order = 2
-    elif bt == "release":
+    elif variant.get("made_to_measure"):
         order = 3
-    else:
+    elif bt == "release":
         order = 4
+    else:
+        order = 5
     if variant.get("benchmark_off"):
-        order += 5
+        order += 6
     return (order, variant.get("debuggable") is True, not variant.get("benchmarked"),
             -len(variant.get("default_flavors") or []), variant["name"])
 
@@ -2127,7 +2159,8 @@ def _rank(variant: dict) -> tuple:
 def preferred(variants: list[dict]) -> dict | None:
     """The variant to start from, as `_rank` orders them: a `benchmark` build
     type, then the one androidx.baselineprofile adds, then another
-    profileable one, then release; of the flavours, the default one."""
+    profileable one, then one made to be measured on, then release; of the
+    flavours, the default one."""
     ranked = sorted(variants, key=_rank)
     return ranked[0] if ranked else None
 
