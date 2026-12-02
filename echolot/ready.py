@@ -224,14 +224,20 @@ def app_name(cfg: Config | None, facts: scan_mod.Facts | None) -> str | None:
     return None
 
 
-def on_phone(cfg: Config | None, line: dict[str, Any], src: Sources) -> installed_mod.Build | None:
-    """The build of the config's package on the phone the phone line names;
-    None where there is no phone, no package, or the phone did not answer."""
+def on_phone(cfg: Config | None, line: dict[str, Any], src: Sources,
+             facts: scan_mod.Facts | None = None) -> installed_mod.Build | None:
+    """The build of the app on the phone the phone line names; None where
+    there is no phone, no package, or the phone did not answer.
+
+    The app is `app_name`'s, the one the page's lines name: the config's
+    package, else, before **Set it up**, the one the build script installs.
+    Asking the phone only once a config named a package left the page
+    reading the sources before setup and the phone after it, so one build
+    read green and then red (#1306)."""
     serial = line.get("serial") if line.get("tone") == GREEN else None
     package = None
-    if cfg is not None:
-        with contextlib.suppress(ConfigError):
-            package = cfg.value(PACKAGE)
+    with contextlib.suppress(ConfigError):
+        package = app_name(cfg, facts)
     if not serial or not package:
         return None
     try:
@@ -287,6 +293,13 @@ def app(cfg: Config | None, facts: scan_mod.Facts | None, said: dict[str, list[s
         return _line(RED, "The app", "was not found: no Android project with a launcher Activity is in "
                      "this folder. Start `echolot ui` in the folder of the app's project.", behind)
     lead = name or "The app"
+    if traced is False and found.get("profileable"):
+        # The edit is made and the build on the phone is older than it: the
+        # step left is the build and the install, not the tag (#1306).
+        return _line(RED, lead, "cannot be measured yet: the build of it installed on the phone is neither "
+                     "profileable nor debuggable, and a recording of it shows nothing of the app. "
+                     f"`{found['manifest']}` already has `<profileable android:shell=\"true\" />`, and the "
+                     "build on the phone was made before it: build the app and install it again.", behind)
     if traced is False:
         return _line(RED, lead, "cannot be measured yet: the build of it installed on the phone is neither "
                      "profileable nor debuggable, and a recording of it shows nothing of the app. Add "
@@ -874,7 +887,7 @@ def read(project: Path, config: str, src: Sources, tp_binary: str | None = None,
     with contextlib.suppress(ValueError):
         shown = local.relative_to(project).as_posix()
     on = phone(cfg, facts, said, src, local, shown)
-    build = None if recording(st) else on_phone(cfg, on, src)
+    build = None if recording(st) else on_phone(cfg, on, src, facts)
     ready = [computer(st, says), on, app(cfg, facts, said, build)]
     step = next_step(st, says, cfg)
     if step["kind"] in ("init", "setup") and not (facts is not None and (facts.app or facts.looked)) \
