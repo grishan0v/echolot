@@ -951,6 +951,18 @@ def _technical(report: dict[str, Any], ctx: Any, several: bool,
                           "notes": [f"{late / window * 100:.0f}% of the window"],
                           "tip": [_BEFORE_PROCESS, f"{kit.exact(late)} ms",
                                   f"{late / window * 100:.1f}% of {kit.exact(window)} ms"]})
+        # A main thread asleep since before the recording has no state until
+        # its first wake (analyze.py, #1310): the same quiet bar, in the
+        # words of the line under the chart, and not a hole either.
+        asleep = float(budget.get("asleep_before_ms") or 0)
+        if asleep / window * 100 >= 1:
+            said = render_mod.ASLEEP_BEFORE
+            marks.append({"name": said, "mono": False, "value": asleep, "quiet": True,
+                          "subs": ["no state of the main thread: asleep until its first wake"],
+                          "figure": f"{kit.ms(asleep)} ms",
+                          "notes": [f"{asleep / window * 100:.0f}% of the window"],
+                          "tip": [said, f"{kit.exact(asleep)} ms",
+                                  f"{asleep / window * 100:.1f}% of {kit.exact(window)} ms"]})
         if marks:
             parts.append('<div class="lv-time">' + kit.chart(marks, kit.nice_top(max(m["value"] for m in marks)), unit=unit,
                                                              title="Where the main thread was during the window") + "</div>")

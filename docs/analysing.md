@@ -1337,6 +1337,22 @@ change moved. And the slices are its only evidence: a sleep inside a
 `Runnable` no slice names reads as idle, which `uninstrumented_cpu` and
 `mark` are for.
 
+An app idle from before the recording has no state at all until its first
+wake: the kernel writes one when a thread is switched or woken, and nothing
+before. A scroll whose script starts a moment after the recording, or a
+whole trace of an app left open, opens on that stretch:
+
+```
+Main thread: 14% on a CPU · 11% asleep inside a message · 48% idle at the message queue · 25% asleep from before the recording
+```
+
+`window.main_thread.asleep_before_ms`, from the window's start to that first
+wake. It is named only when the trace says so — the thread's first state in
+the whole trace is that wake, inside the window, and the trace saw neither
+the thread nor its process created — and it is no hole: the warning about a
+window only partly accounted for counts it as seen. A process that started
+inside the window gets that warning as before.
+
 ## What the window's end waited for
 
 The budget says where the main thread's time went, and each detector looks

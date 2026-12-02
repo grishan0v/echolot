@@ -708,17 +708,18 @@ def facts(tp, window: dict[str, Any], found: dict[str, Any]) -> dict[str, Any]:
     reports of 38. That share is the launch itself and no hole in the
     recording, so it is measured and named: from the window's start to the
     main thread's first state in it. Nothing for a process that was already
-    there, as on a warm or hot start.
+    there, as on a warm or hot start: a main thread asleep there since
+    before the recording has that stretch measured by the budget itself, as
+    `asleep_before_ms` (analyze.py, #1310), and it is not counted twice.
 
-    The whole trace says only what it is. Its start is no intent, and a main
-    thread with no state there may have been asleep since before the
-    recording began: that stretch is not named, and the budget's warning
-    about a window partly accounted for says the process started inside it.
+    The whole trace says only what it is. Its start is no intent; a main
+    thread with no state there was asleep since before the recording began
+    (`asleep_before_ms`), or its process started inside it.
     """
     if found.get("defined_by") == WHOLE:
         return {"defined_by": WHOLE}
     budget = window.get("main_thread")
-    if budget:
+    if budget and not budget.get("asleep_before_ms"):
         first = tp.query(
             "SELECT MIN(t.ts) AS ts FROM _tstate_win t CROSS JOIN _proc p "
             "WHERE t.tid = p.pid AND t.dur > 0")

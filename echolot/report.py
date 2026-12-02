@@ -150,6 +150,12 @@ def _merge_budget(reports: list[dict[str, Any]]) -> dict[str, Any] | None:
             if b.get("before_process_ms") is not None]
     if late:
         out["before_process_ms"] = round(median(late), 2)
+    # A main thread's sleep from before the recording to its first wake
+    # (analyze.py, #1310). A run without the key had none: zero in the
+    # median, as its share in `accounted_pct` is of a window it all saw.
+    if any(b.get("asleep_before_ms") for b in budgets):
+        out["asleep_before_ms"] = round(
+            median([b.get("asleep_before_ms") or 0.0 for b in budgets]), 2)
     covered = [b for b in budgets if b.get("in_rows_pct") is not None]
     if covered:
         out["in_rows_ms"] = round(median([b["in_rows_ms"] for b in covered]), 2)

@@ -7756,6 +7756,71 @@ def _(report):
     assert again["comparable"] is True, again["warnings"]
 
 
+@functools.cache
+def _asleep_report(started: bool) -> dict:
+    """`fixture.asleep_before` under `window: whole`, once for each reading."""
+    got, _ = _whole(functools.partial(fixture.asleep_before, started=started),
+                    scenario={"name": "scroll", "window": "whole"})
+    return got
+
+
+@check("whole trace: a main thread asleep from before the recording is named so, "
+       "not a process that did not exist (#1310)")
+def _(report):
+    """The kernel writes no state for a sleeping thread until it is woken.
+    A main thread idle since before the recording has none until its first
+    wake, 600 ms into the fixture's 1000: on AntennaPod's episode list the
+    first 2.8 s of 11.1, and the report said the thread did not exist then
+    and put it down to a process started inside the window or a hole in the
+    recording. Neither: the process was there all along. The stretch is
+    measured, named in the line and on the page, and counted as seen."""
+    from . import report as report_mod
+    from .pages import report_page
+    from . import render as render_mod
+    got = _asleep_report(False)
+    b = got["window"]["main_thread"]
+    assert b["asleep_before_ms"] == float(fixture.ASLEEP_WOKEN_MS), b
+    assert round(b["accounted_ms"] + b["asleep_before_ms"], 2) == b["window_ms"] == 1000.0, b
+    text = report_mod.to_markdown(got)
+    line = next(ln for ln in text.splitlines() if ln.startswith("Main thread: "))
+    assert line.endswith("· 60% asleep from before the recording"), line
+    assert "did not exist" not in text and "accounted for" not in text, text[:1500]
+    page = report_page.render(got)
+    assert "asleep from before the recording" in page \
+        and "no state of the main thread: asleep until its first wake" in page, page[-3000:]
+    # `--window` says it beside the sums it is not in.
+    said = render_mod.window_view(got)
+    assert "Of the rest, asleep from before the recording: 600.0 ms" in said, said
+    # Of several recordings, the median, as of every part of the budget.
+    merged = report_mod.aggregate([got, got])["window"]["main_thread"]
+    assert merged["asleep_before_ms"] == 600.0, merged
+    # A thread asleep from before the recording that still has a stretch
+    # with no state later: that is a hole, and the warning says only that.
+    lines = render_mod._budget_lines({**b, "on_cpu": 0.0, "accounted_ms": 320.0,
+                                      "accounted_pct": 32.0})
+    assert lines[-1].startswith("> ⚠️ Only 92% of the window is accounted for on the main "
+                                "thread, the 600 ms it slept from before the recording "
+                                "included.") and "the recording has a hole there" in lines[-1] \
+        and "did not exist" not in lines[-1], lines
+
+
+@check("whole trace: a main thread whose process started inside the window did not exist "
+       "before it, and the report says so as before (#1310)")
+def _(report):
+    """The same gap, read the other way: zygote forks the app 590 ms in, and
+    the trace saw it. Its main thread did not exist before then, nothing is
+    named asleep, and the warning is the one it always was."""
+    from . import report as report_mod
+    got = _asleep_report(True)
+    b = got["window"]["main_thread"]
+    assert "asleep_before_ms" not in b and b["accounted_pct"] == 41.0, b
+    text = report_mod.to_markdown(got)
+    assert "asleep from before the recording" not in text, text[:1500]
+    assert "> ⚠️ Only 41% of the window is accounted for on the main thread. It did not " \
+           "exist for the rest of it — the process started inside the window, or the " \
+           "recording has a hole there" in text, text[:1500]
+
+
 # --- anr, anr_risk ---------------------------------------------------------
 
 def _lowered_bar():

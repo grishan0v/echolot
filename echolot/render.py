@@ -401,6 +401,9 @@ BUDGET_LABELS = (
 # idle at its message queue (`window.idle`, #1030).
 ASLEEP_IN_MESSAGE = "asleep inside a message"
 IDLE_AT_QUEUE = "idle at the message queue"
+# A sleep the main thread was in when the recording began, to its first wake
+# (`asleep_before_ms`, #1310).
+ASLEEP_BEFORE = "asleep from before the recording"
 
 
 def _budget_lines(budget: dict[str, Any] | None,
@@ -452,6 +455,12 @@ def _budget_lines(budget: dict[str, Any] | None,
     late_share = late / window * 100
     if late_share >= 1:
         parts.append(f"{late_share:.0f}% before the process started")
+    # A main thread asleep since before the recording has no state until its
+    # first wake (analyze.py, #1310). It was there, asleep: no hole either.
+    asleep = budget.get("asleep_before_ms") or 0
+    asleep_share = asleep / window * 100
+    if asleep_share >= 1:
+        parts.append(f"{asleep_share:.0f}% {ASLEEP_BEFORE}")
     if not parts:
         return []
 
@@ -462,15 +471,16 @@ def _budget_lines(budget: dict[str, Any] | None,
     # Anything much short of the whole window means the thread had no state
     # for part of it; a state still open when the recording stopped is counted
     # to the window's end. Silence would read as "the rest was nothing".
-    if accounted is None or accounted + late_share >= 95:
+    if accounted is None or accounted + late_share + asleep_share >= 95:
         return out
-    if late:
+    if late or asleep:
+        named = (f"the {late:.0f} ms before its process started" if late
+                 else f"the {asleep:.0f} ms it slept from before the recording")
         out.append(
-            f"> ⚠️ Only {accounted + late_share:.0f}% of the window is accounted "
-            f"for on the main thread, the {late:.0f} ms before its process "
-            f"started included. It had no state for the rest of it — the "
-            f"recording has a hole there — so the shares above are of what "
-            f"was seen, not of the scenario."
+            f"> ⚠️ Only {accounted + late_share + asleep_share:.0f}% of the window "
+            f"is accounted for on the main thread, {named} included. It had no "
+            f"state for the rest of it — the recording has a hole there — so "
+            f"the shares above are of what was seen, not of the scenario."
         )
     else:
         out.append(
@@ -2153,6 +2163,9 @@ def window_view(report: dict[str, Any]) -> str:
             if mt.get(key)]
         out.append("Main thread: " + " · ".join(parts)
                    + f", {mt.get('accounted_ms')} of {mt['window_ms']} ms accounted for")
+        if mt.get("asleep_before_ms"):
+            # The stretch with no state the trace still reads (#1310).
+            out.append(f"Of the rest, {ASLEEP_BEFORE}: {mt['asleep_before_ms']} ms")
         idle = w.get("idle")
         if isinstance(idle, dict) and idle.get("ms") is not None:
             # Every stretch the report kept, not only the page's few (#1030).

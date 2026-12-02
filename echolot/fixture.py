@@ -2042,6 +2042,65 @@ def idle_looper() -> bytes:
     return builder.serialize()
 
 
+# --- a main thread asleep from before the recording ------------------------------
+#
+# `asleep_before()` only, a scene of its own (#1310), read over the whole
+# trace. `com.example.app` sits idle at its message queue as the recording
+# begins, and the kernel writes no state for a sleeping thread until it is
+# woken: the main thread's first state is the wake at 600 ms, by a binder
+# thread of the app, and it runs to 640 and to 860 after a second wake at
+# 820. Another app runs from the recording's first moment to its last, so the
+# trace is a second long and the main thread has no state for its first 600
+# ms. The process was there all along: the trace saw no creation of it.
+#
+# `started=True` is the other reading of the same gap: zygote forks the app
+# at 590 ms and the same wakes follow. Its process started inside the window,
+# and the 600 ms are the ones it did not exist for.
+ASLEEP_WOKEN_MS = 600
+ASLEEP_FORKED_MS = 590
+ASLEEP_BINDER = 4341
+ASLEEP_THREADS = {TID_MAIN: APP_NAME[-15:], ASLEEP_BINDER: f"binder:{APP_PID}_1"}
+# The main thread's runs, each after a wake by the binder thread: (from, to).
+ASLEEP_RUNS = [(ASLEEP_WOKEN_MS, 640), (820, 860)]
+ASLEEP_TRACE_MS = 1000
+
+
+def asleep_before(started: bool = False) -> bytes:
+    """The scene above: the main thread's first state its first wake, 600 ms
+    into a trace of 1000, with its process there from before the recording
+    or, with `started`, forked 10 ms before that wake."""
+    builder = TraceProtoBuilder()
+    app = (APP_PID, ZYGOTE_PID, [APP_NAME], ASLEEP_THREADS)
+    _listed(builder, 0, [(ZYGOTE_PID, 1, ["zygote64"], {ZYGOTE_PID: "main"}),
+                         (OTHER_PID, ZYGOTE_PID, [OTHER_NAME], OTHER_THREADS),
+                         *([] if started else [app])])
+    seq = iter(range(10**6))
+    main, binder = ASLEEP_THREADS[TID_MAIN], ASLEEP_THREADS[ASLEEP_BINDER]
+    by_cpu: dict[int, list] = {0: [], 1: [], 2: []}
+    if started:
+        # Listed as the process list reads it once the fork is done.
+        _listed(builder, ASLEEP_FORKED_MS + 1, [app])
+        by_cpu[1].append((ms(ASLEEP_FORKED_MS), next(seq), "newtask", ZYGOTE_PID, APP_PID, "main"))
+    for start, end in ASLEEP_RUNS:
+        by_cpu[1] += [
+            (ms(start - 2), next(seq), "sched", "swapper/1", 0, R, binder, ASLEEP_BINDER),
+            (ms(start) - 1, next(seq), "waking", ASLEEP_BINDER, TID_MAIN, main, 0),
+            (ms(start), next(seq), "sched", binder, ASLEEP_BINDER, S, "swapper/1", 0)]
+        by_cpu[0] += [
+            (ms(start), next(seq), "sched", "swapper/0", 0, R, main, TID_MAIN),
+            (ms(end), next(seq), "sched", main, TID_MAIN, S, "swapper/0", 0)]
+        by_cpu[0] += [(ms(start + 1), next(seq), "print", TID_MAIN,
+                       f"B|{APP_PID}|Choreographer#doFrame {start}\n"),
+                      (ms(end - 1), next(seq), "print", TID_MAIN, f"E|{APP_PID}\n")]
+    for cpu in by_cpu:
+        by_cpu[cpu].sort(key=lambda e: (e[0], e[1]))
+    other = OTHER_THREADS[OTHER_PID]
+    by_cpu[2] += [(ms(0), next(seq), "sched", "swapper/2", 0, R, other, OTHER_PID),
+                  (ms(ASLEEP_TRACE_MS), next(seq), "sched", other, OTHER_PID, S, "swapper/2", 0)]
+    ftrace(builder, by_cpu)
+    return builder.serialize()
+
+
 # --- what the window's end waited for ------------------------------------------
 #
 # `critical_chain()` only, a scene of its own (#1031): a start whose end waits

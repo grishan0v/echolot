@@ -85,8 +85,9 @@ states say whether that thread was the cost (on a CPU) or was held up itself
 (waiting for a CPU, blocked in the kernel). One recording's path says what
 the end waited on, not what a change would move: that is `compare`.
 
-`accounted_pct` short of 100 means the main thread was not there for the whole
-window — the process started inside it, or the recording has a hole. The
+`accounted_pct` short of 100 means the main thread had no state for part of
+the window — the process started inside it, the thread slept from before the
+recording (below), or the recording has a hole. The
 shares are then of what was seen rather than of the scenario. The report
 warns below 95%; a smaller shortfall passes without a word.
 
@@ -98,6 +99,21 @@ It is the launch's own time and no hole, so the warning counts it as
 accounted for and fires only on what is still missing. It equals the
 startup's `launch_delay`. Zero when the process was already running, as on a
 warm or hot start.
+
+A main thread asleep since before the recording began has no state either:
+the kernel writes one when a thread is switched or woken, and an app idle
+at its message queue as the recording starts — a scroll whose script starts
+a moment later, a whole trace of an app left open — has none until its first
+wake. That stretch is measured as `asleep_before_ms`, from the window's start
+to that wake, and named in the header as `25% asleep from before the
+recording`; it too counts as accounted for in the warning. It is set only
+when the trace says so: the thread's first state anywhere in the trace is
+that wake, inside the window, and the trace saw neither the thread nor its
+process created. A process that started inside the window keeps the warning
+that it did not exist before then. Part of the stretch can fall before the
+scheduler's records begin at all — perfetto turns ftrace on a moment after
+the recording starts, as much as 2 s on a slow phone — and the thread was
+asleep when they began.
 
 **`in_rows_pct`** — how much of the main thread's window the findings cover,
 each moment counted once however many rows describe it; `in_rows_ms` is the
