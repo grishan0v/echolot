@@ -3944,6 +3944,166 @@ def _(report):
     assert runner.WARMUP.name in runner.RECORDING_KNOBS, "gradle mode says it does not apply"
 
 
+# --- the app as a command round that stops nothing finds it (#1133) -------------
+
+# What the read before a repeat prints: the app's pid, or none, and the
+# resumed activities `dumpsys activity activities` names, as Android 14 and
+# Android 10 print them.
+_NOT_RUNNING = ("pid:\n  topResumedActivity=ActivityRecord{9f1e2d u0 "
+                "com.example.launcher/.Home t1}\n")
+_IN_FRONT = ("pid:4242\n  topResumedActivity=ActivityRecord{1a2b3c u0 "
+             "com.example.app/.MainActivity t42}\n    ResumedActivity: ActivityRecord{"
+             "1a2b3c u0 com.example.app/.MainActivity t42}\n")
+_IN_FRONT_10 = ("pid:4242\n    mResumedActivity: ActivityRecord{1a2b3c u0 "
+                "com.example.app/com.example.app.ui.SplashActivity t42}\n")
+_BEHIND = ("pid:4242\n  topResumedActivity=ActivityRecord{9f1e2d u0 "
+           "com.example.launcher/.Home t1}\n")
+
+
+def _collect_command(n: int, where: Path, found: list[str], reset: str = "none",
+                     ) -> tuple[list[dict], list[str], list[str]]:
+    """`runner.collect` of `n` repeats of a command scenario on a fake device
+    whose read of the app before each repeat answers `found`, one by one,
+    the last for every read after: the recordings, what was said, and every
+    adb shell command asked."""
+    from . import runner
+    package, serial = "com.example.app", "emulator-5554"
+    found = list(found)
+    asked: list[str] = []
+
+    def adb(args, stdin=None, timeout=120):
+        args = list(args)
+        text = " ".join(args[4:]) if args[3:4] == ["shell"] else " ".join(args)
+        asked.append(text)
+        if text == "adb devices":
+            return f"List of devices attached\n{serial}\tdevice\n\n"
+        if text.startswith("dumpsys power"):
+            return ("  mWakefulness=Awake\n  mIsPowered=true\n  mStayOn=true\n"
+                    "    mShowingDream=false mDreamingLockscreen=false\n"
+                    "    isKeyguardShowing=false\n")
+        if "ResumedActivity" in text:
+            return found.pop(0) if len(found) > 1 else found[0]
+        if "am force-stop" in text:
+            return "was:stopped\n"
+        if args[3:4] == ["pull"]:
+            Path(args[-1]).write_bytes(b"a trace")
+        return ""
+
+    said: list[str] = []
+    real = runner._run
+    runner._run = adb
+    try:
+        made = runner.collect(package, where, n, name="journey",
+                              section={"mode": "command", "command": "true",
+                                       "reset_policy": reset},
+                              log=said.append)
+    finally:
+        runner._run = real
+    return made, said, asked
+
+
+@logic("collect: a command round with reset_policy: none says before its first repeat "
+       "whether the app is running and which of its activities is in front, and keeps "
+       "it with each repeat; with reset_policy: force-stop nothing is read or said")
+def _(report):
+    """A journey whose first step is `am start` on the running app, with
+    `reset_policy: none`, measures the app as the run before left it. After an
+    install the app is not running, the first run is a cold start that
+    delivers no new intent, and its window has no start. In a field run the
+    app was opened by hand before every check of such a journey, and nothing
+    `collect` said before recording told that it mattered (#1133)."""
+    from . import recording, runner
+    with tempfile.TemporaryDirectory() as tmp:
+        made, said, asked = _collect_command(3, Path(tmp), [_NOT_RUNNING, _IN_FRONT])
+        line = "  the app is not running: the first run starts it cold"
+        assert said.count(line) == 1, said
+        assert said.index(line) < next(i for i, s in enumerate(said) if "[1/3]" in s), (
+            "said before the first repeat")
+        reads = [i for i, q in enumerate(asked) if "ResumedActivity" in q]
+        perfetto = [i for i, q in enumerate(asked) if q.startswith("perfetto")]
+        assert len(reads) == 3 and all(r < p for r, p in zip(reads, perfetto, strict=True)), (
+            "read before each recording, never inside one", asked)
+        states = [recording.read(r["path"]).get("app_at_start") for r in made]
+        assert states == ["stopped", "resumed", "resumed"], states
+        records = [runner.launch_record(r["path"]) for r in made]
+        assert "resumed_at_start" not in records[0], records[0]
+        assert [k["resumed_at_start"] for k in records[1:]] == [
+            "com.example.app/com.example.app.MainActivity"] * 2, records
+    with tempfile.TemporaryDirectory() as tmp:
+        _, said, _ = _collect_command(1, Path(tmp), [_IN_FRONT])
+        assert "  the app is running, on `MainActivity`" in said, said
+    with tempfile.TemporaryDirectory() as tmp:
+        made, said, _ = _collect_command(1, Path(tmp), [_IN_FRONT_10])
+        assert "  the app is running, on `SplashActivity`" in said, said
+        assert runner.launch_record(made[0]["path"])["resumed_at_start"] == (
+            "com.example.app/com.example.app.ui.SplashActivity")
+    with tempfile.TemporaryDirectory() as tmp:
+        made, said, _ = _collect_command(1, Path(tmp), [_BEHIND])
+        assert "  the app is running, with none of its activities in front" in said, said
+        assert recording.read(made[0]["path"])["app_at_start"] == "running"
+    with tempfile.TemporaryDirectory() as tmp:
+        made, said, _ = _collect_command(1, Path(tmp), [""])
+        assert not any("the app is" in s for s in said), (
+            f"a device that does not answer says nothing: {said}")
+        assert "app_at_start" not in recording.read(made[0]["path"]), made
+    with tempfile.TemporaryDirectory() as tmp:
+        made, said, asked = _collect_command(2, Path(tmp), [_NOT_RUNNING],
+                                             reset="force-stop")
+        assert not any("ResumedActivity" in q for q in asked), asked
+        assert not any("the app is" in s for s in said), said
+        assert all("app_at_start" not in recording.read(r["path"]) for r in made), made
+
+
+@logic("analyze: a repeat of a command round with reset_policy: none that found the app "
+       "in another state than the rest before its recording is named, with its window")
+def _(report):
+    """The issue's other half (#1133): kept with each repeat, the state a
+    repeat started from lets `analyze` say that one started apart. In the
+    field run the first repeat of every journey set, the first after a check
+    of another scenario, held a trace half the size of the rest."""
+    from . import main as main_mod
+    from . import recording, render, runner
+    with tempfile.TemporaryDirectory() as tmp:
+        made, _, _ = _collect_command(4, Path(tmp), [_NOT_RUNNING, _IN_FRONT])
+        reports = [{"trace": str(r["path"]), "window": {"duration_ms": ms}}
+                   for r, ms in zip(made, (812, 1190, 1203, 1216), strict=True)]
+        apart = main_mod.started_apart(reports)
+        assert apart == {
+            "most": {"state": "resumed",
+                     "activity": "com.example.app/com.example.app.MainActivity",
+                     "repeats": 3},
+            "apart": [{"trace": reports[0]["trace"], "repeat": 1, "state": "stopped",
+                       "activity": None, "window_ms": 812}]}, apart
+        rep = {"traces": [r["trace"] for r in reports],
+               "window": {"duration_ms": 1203}, "app_at_start": apart}
+        lines = render.left_out_lines(rep)
+        assert lines == [
+            "> ⚠️ `journey_iter000.perfetto-trace` (repeat 1) with the app not running "
+            "started from another state than the other 3 repeats, which found the app "
+            "running, on `MainActivity`: its window 812 ms against the set's median of "
+            "1203 ms. With `reset_policy: none` each run finds the app as the run before "
+            "left it. It is in the medians: to leave it out, analyze the other traces "
+            "by name."], lines
+        assert main_mod.started_apart(reports[1:]) is None, "all found the same"
+        assert main_mod.started_apart(reports[:1]) is None, "one repeat is no set"
+        # The same state, another activity in front, is another start too.
+        made2, _, _ = _collect_command(2, Path(tmp) / "b", [_IN_FRONT_10, _IN_FRONT])
+        two = main_mod.started_apart([{"trace": str(r["path"])} for r in made2])
+        assert two is not None and two["apart"][0]["activity"].endswith(".MainActivity"), two
+        # A round that kept nothing of it, a launch round, says nothing.
+        for r in made:
+            recording.write(r["path"], {"runner": "launch", "reset_policy": "force-stop"})
+        assert main_mod.started_apart(reports) is None
+        assert render.left_out_lines({"traces": rep["traces"]}) == []
+    assert recording.moved(
+        {"recording": {"app_at_start": "resumed"}},
+        {"recording": {"app_at_start": "stopped"}}, needs={})[0]["text"].startswith(
+        "The two sides were not recorded the same way: before, the app was running, "
+        "with an activity in front before the recording in every repeat; after, the "
+        "app was not running"), "compare says two sides that started apart"
+    assert runner.short_activity("com.example.app/.MainActivity") == "MainActivity"
+
+
 @logic("compare: two sides whose runner.warmup differ were not recorded the same way")
 def _(report):
     """`runner.warmup` changes what a round records: with it, the launch the

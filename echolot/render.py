@@ -308,7 +308,51 @@ def left_out_lines(report: dict[str, Any]) -> list[str]:
     first = report.get("first_since_install")
     if isinstance(first, list) and first:
         out.append(f"> {first_since_said(first, report)}")
+    apart = report.get("app_at_start")
+    if isinstance(apart, dict) and apart.get("apart"):
+        out.append(f"> ⚠️ {started_apart_said(apart, report)}")
     return out
+
+
+def _found(state: Any, activity: Any) -> str:
+    """How the app a repeat found before its recording is said (#1133)."""
+    from .runner import short_activity
+    if state == "stopped":
+        return "the app not running"
+    if state == "resumed":
+        return (f"the app running, on `{short_activity(activity)}`" if activity
+                else "the app running, with an activity in front")
+    return "the app running, with none of its activities in front"
+
+
+def started_apart_said(apart: dict[str, Any], report: dict[str, Any]) -> str:
+    """The sentence for the repeats of a command round with `reset_policy:
+    none` that found the app in another state than the rest before their
+    recording (#1133): such a round records the app as the run before left
+    it, and a scenario that starts with `am start` on the running app
+    measures a cold start in a repeat that found it stopped. Named, with
+    their windows against the set's median; they stay in the medians, and
+    the sentence says how to have them out."""
+    entries = [e for e in apart.get("apart") or [] if isinstance(e, dict)]
+    most = apart.get("most") or {}
+    one = len(entries) == 1
+    named = "; ".join(
+        f"`{name}`" + (f" (repeat {e['repeat']})" if e.get("repeat") else "")
+        + f" with {_found(e.get('state'), e.get('activity'))}"
+        for name, e in zip(left_names(entries), entries, strict=True))
+    n = most.get("repeats")
+    rest = (f"the other {n} repeats" if isinstance(n, int) and n > 1 else "the other repeat")
+    said = (f"{named} started from another state than {rest}, which found "
+            f"{_found(most.get('state'), most.get('activity'))}")
+    median = (report.get("window") or {}).get("duration_ms")
+    windows = [e.get("window_ms") for e in entries]
+    if median and all(isinstance(ms, (int, float)) for ms in windows):
+        said += (f": {'its window' if one else 'their windows'} "
+                 + " and ".join(f"{ms:.0f}" for ms in windows)
+                 + f" ms against the set's median of {median:.0f} ms")
+    return (f"{said}. With `reset_policy: none` each run finds the app as the run "
+            f"before left it. {'It is' if one else 'They are'} in the medians: to "
+            f"leave {'it' if one else 'them'} out, analyze the other traces by name.")
 
 
 def first_since_said(first: list[dict[str, Any]], report: dict[str, Any]) -> str:

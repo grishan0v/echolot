@@ -974,6 +974,9 @@ def cmd_analyze(args) -> int:
         first = first_since_install(reports)
         if first:
             rep["first_since_install"] = first
+        apart = started_apart(reports)
+        if apart:
+            rep["app_at_start"] = apart
     except (ConfigError, hunt_mod.NotOpen) as e:
         print(f"error: {e}", file=sys.stderr)
         recorder.failed(str(e))
@@ -3989,6 +3992,45 @@ def first_since_install(reports: list[dict[str, Any]]) -> list[dict[str, Any]]:
                         "installed_at": rec["first_since_install"],
                         "window_ms": (r.get("window") or {}).get("duration_ms")})
     return out
+
+
+def started_apart(reports: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The repeats of a set that found the app in another state than most
+    of the set before their recording (#1133): `report.json`'s
+    `app_at_start`, which the report names. `most` is the state most
+    repeats found, with the activity in front where one was and how many
+    repeats; `apart` each other repeat, with its trace, its repeat, what it
+    found and its window. None where fewer than two repeats say, or all
+    found the same.
+
+    Only a command round with `reset_policy: none` keeps it: such a round
+    records the app as the run before left it, and its first repeat, after
+    an install or after another scenario, can find it stopped where the
+    rest find it in front. Read from the account beside each trace, and so
+    for a trace taken from the cache too."""
+    from collections import Counter
+
+    from . import recording, runner
+    seen = []
+    for r in reports:
+        state = recording.read(Path(r["trace"])).get("app_at_start")
+        if state is None:
+            continue
+        rec = runner.launch_record(Path(r["trace"])) or {}
+        activity = rec.get("resumed_at_start")
+        seen.append((r, rec, (state, activity if isinstance(activity, str) else None)))
+    counts = Counter(key for _, _, key in seen)
+    if len(seen) < 2 or len(counts) < 2:
+        return None
+    # Ties go to the state met first: the earliest repeat's.
+    top = max(dict.fromkeys(key for _, _, key in seen), key=lambda k: counts[k])
+    return {
+        "most": {"state": top[0], "activity": top[1], "repeats": counts[top]},
+        "apart": [{"trace": r["trace"], "repeat": rec.get("repeat"),
+                   "state": key[0], "activity": key[1],
+                   "window_ms": (r.get("window") or {}).get("duration_ms")}
+                  for r, rec, key in seen if key != top],
+    }
 
 
 def _spread_note(results: list[dict], spread: float, warmup: Any) -> list[str]:
