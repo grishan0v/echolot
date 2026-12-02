@@ -19,7 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from echolot import recorder, runner, state  # noqa: E402
-from tests.support import check  # noqa: E402
+from tests.support import NO_PROCESS, check  # noqa: E402
 
 SDK_OUT = """\
 > Task :benchmark:connectedBetaBenchmarkAndroidTest
@@ -138,7 +138,7 @@ def test_a_run_in_flight_says_how_far_it_got(tmp_path):
 
 def test_a_run_whose_process_is_gone_reads_as_interrupted(tmp_path):
     write_progress(tmp_path, scenario="s", mode="launch", started=time.time() - 3600,
-                   pid=2 ** 22 - 1, iterations=5, done=2)
+                   pid=NO_PROCESS, iterations=5, done=2)
     st = {"collect": state.collect_state(tmp_path), "traces": {"newest": None}}
     check("interrupted", st["collect"]["status"] == "interrupted", st)
     check("at the iteration it reached", "interrupted at 2/5" in state.collect_line(st), state.collect_line(st))

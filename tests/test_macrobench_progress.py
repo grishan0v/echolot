@@ -28,9 +28,11 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
+import types
 from pathlib import Path
 
 import pytest
@@ -70,12 +72,19 @@ def launch(i: int) -> str:
     return f"StartupBenchmark_startup_iter{i:03d}_2026-12-01-10-{i // 60:02d}-{i % 60:02d}.perfetto-trace"
 
 
-def until(ok, what: str, timeout: float = 15.0) -> None:
-    """Wait for `ok()`, a little at a time; fail with `what` once it is late."""
-    end = time.monotonic() + timeout
+def until(ok, what: str, alive) -> None:
+    """Wait for `ok()`, a little at a time, for as long as what it waits on
+    runs (`alive()`); fail with `what` once that ended without it.
+
+    No number of seconds: it was 15, and a gradle wrapper written a moment
+    before took seconds to start on a busy machine before it did anything
+    (#1249). What is waited on ends by itself, on the limit the code under
+    test sets: `run_command`'s timeout, the round's `runner.timeout_s`."""
     while not ok():
-        if time.monotonic() > end:
-            raise AssertionError(f"still waiting: {what}")
+        if not alive():
+            if ok():
+                return
+            raise AssertionError(f"ended while waiting: {what}")
         time.sleep(0.01)
 
 
@@ -123,10 +132,10 @@ def test_a_watched_command_is_heard_a_line_at_a_time_while_it_runs(tmp_path, qui
     watch = Heard()
     command = "echo '> Task :app:compileReleaseKotlin'; while [ ! -f go ]; do sleep 0.01; done; echo done; echo said >&2"
     thread, got = in_thread(lambda: runner.run_command(command, timeout=30, cwd=tmp_path, watch=watch))
-    until(lambda: watch.lines, "the first line, before the command ends")
+    until(lambda: watch.lines, "the first line, before the command ends", thread.is_alive)
     check("heard while the command still runs", thread.is_alive()
           and watch.lines == ["> Task :app:compileReleaseKotlin"], watch.lines)
-    until(lambda: watch.ticks >= 2, "ticked while it waits")
+    until(lambda: watch.ticks >= 2, "ticked while it waits", thread.is_alive)
     (tmp_path / "go").write_text("", encoding="utf-8")
     thread.join(15)
     ran = got.get("value")
@@ -146,6 +155,11 @@ def test_a_watched_command_that_fails_says_why_from_both_streams(tmp_path, quick
                       "echo 'FAILURE: Build failed with an exception.' >&2\n"
                       "exit 1\n", encoding="utf-8")
     script.chmod(0o755)
+    # Started once before, with no limit: the first start of a file written a
+    # moment before is the system looking at it, 3 to 4 s on a busy Mac where
+    # a second start is 10 ms, and the limit below is about the command
+    # (#1249).
+    subprocess.run([str(script)], cwd=tmp_path, capture_output=True)
     keep = tmp_path / "gradle.log"
     with pytest.raises(runner.RunnerError) as failed:
         runner.run_command(str(script), timeout=30, cwd=tmp_path, keep=keep, watch=Heard())
@@ -412,9 +426,10 @@ echo 'BUILD SUCCESSFUL in 7m 23s'
     script.chmod(0o755)
 
 
-def a_check(project: Path, since_s: float) -> None:
+def a_check(project: Path, since_s: float) -> float:
     """The job of a press `since_s` ago whose recording is the collect this
-    test runs: the page reads it from these files, whoever wrote them."""
+    test runs: the page reads it from these files, whoever wrote them. The
+    moment it is written at is returned, for the page to read its clock at."""
     now = time.time()
     log = project / ".echolot" / "log"
     log.mkdir(parents=True, exist_ok=True)
@@ -426,6 +441,7 @@ def a_check(project: Path, since_s: float) -> None:
                       "pid": os.getpid()},
                      {"id": "analyze", "argv": ["echolot", "analyze"], "shown": "echolot analyze", "status": "waiting"}]}
     (log / "check.json").write_text(json.dumps(run), encoding="utf-8")
+    return now
 
 
 def progress_of(project: Path) -> dict:
@@ -457,7 +473,12 @@ def test_the_start_page_follows_a_macrobenchmark_round_as_it_goes(tmp_path, monk
     monkeypatch.setattr(runner, "_run", adb)
     monkeypatch.delenv("ANDROID_SERIAL", raising=False)
     monkeypatch.chdir(tmp_path)
-    a_check(root, since_s=250)
+    # The page says the time since the press off the clock, and a busy
+    # machine took more than ten seconds from here to the first look: "4 min
+    # 21 s" for a press 4 min 10 s ago (#1249). The page reads the moment
+    # the press was written at, as #1116 holds the start page and `status`.
+    now = a_check(root, since_s=250)
+    monkeypatch.setattr(check_mod, "time", types.SimpleNamespace(time=lambda: now))
     site = site_of(Project(root))
 
     def collect():
@@ -465,35 +486,35 @@ def test_the_start_page_follows_a_macrobenchmark_round_as_it_goes(tmp_path, monk
             return main(["collect", "-c", str(root / "echolot.yml")])
     thread, got = in_thread(collect)
     try:
-        until(lambda: (go / "began").exists() and progress_of(root).get("phase") == "build", "the build")
+        until(lambda: (go / "began").exists() and progress_of(root).get("phase") == "build", "the build", thread.is_alive)
         row = the_row(site)
         check("building the app, from the press 4 min 10 s ago", row[:3] == ("now", "The macrobenchmark",
                                                                                "building the app…")
-              and (row[3] or "").startswith("4 min 1"), row)
+              and row[3] == "4 min 10 s", row)
         page = read(get(site).body)
         when = page.one("ol", "run").all("time")
         check("the start page draws the same, the time as a duration", len(when) == 1
-              and when[0].attrs["datetime"].startswith("PT25") and when[0].attrs["class"] == "run-for", when)
+              and when[0].attrs["datetime"] == "PT250S" and when[0].attrs["class"] == "run-for", when)
 
         (go / "phone").write_text("", encoding="utf-8")
-        until(lambda: progress_of(root).get("phase") == "phone" and adb.looks >= 1, "the phone, and the first look")
+        until(lambda: progress_of(root).get("phase") == "phone" and adb.looks >= 1, "the phone, and the first look", thread.is_alive)
         check("on the phone, before a launch is recorded", the_row(site)[2] == "on the phone, getting the app ready…",
               the_row(site))
         check("what an earlier round left there is no launch", progress_of(root).get("written") in (None, 0),
               progress_of(root))
 
         (phone / launch(0)).write_bytes(b"launch 1")
-        until(lambda: progress_of(root).get("written") == 1, "the first launch recorded")
+        until(lambda: progress_of(root).get("written") == 1, "the first launch recorded", thread.is_alive)
         row = the_row(site)
         check("launch 2 of 20, as many as the round before gathered", row[2] == "on the phone, launch 2 of 20…"
-              and (row[3] or "").startswith("4 min 1"), row)
+              and row[3] == "4 min 10 s", row)
         check("said to a screen reader without the time",
               read(get(site, "check/state").body).one("div", id="run-now").attrs["data-said"]
               == "A check of startup is running: the macrobenchmark, on the phone, launch 2 of 20.")
 
         (phone / launch(1)).write_bytes(b"launch 2")
         (phone / launch(2)).write_bytes(b"launch 3")
-        until(lambda: progress_of(root).get("written") == 3, "three launches recorded")
+        until(lambda: progress_of(root).get("written") == 3, "three launches recorded", thread.is_alive)
         check("launch 4 of 20", the_row(site)[2] == "on the phone, launch 4 of 20…", the_row(site))
         check("and `echolot` says where the round is, for an agent that waits on it",
               "running: startup, the macrobenchmark, on the phone, 3 launches recorded, started"
@@ -609,7 +630,11 @@ def test_a_step_under_way_says_how_long_it_has_run_and_a_step_that_waits_does_no
         "state": "now", "name": "The macrobenchmark", "note": "on the phone, launch 7 of 20…", "elapsed": 250}, rows)
     check("reading waits, with no time", rows[1] == {"state": "wait", "name": "Reading the recordings", "note": ""},
           rows)
-    reading = check_mod.rows(_run("gradle", "analyze", 300), {"started": 1.0, "finished": 2.0, "exit": 0, "traces": 20})
+    # Read at the moment the run was written: a second passed between the two
+    # on a busy machine, and 12 s read as 13 (#1249).
+    analysing = _run("gradle", "analyze", 300)
+    reading = check_mod.rows(analysing, {"started": 1.0, "finished": 2.0, "exit": 0, "traces": 20},
+                             now=analysing["started"] + 300)
     check("reading under way has its own time, from when it began", reading[1]["elapsed"] == 12
           and "elapsed" not in reading[0], reading)
 

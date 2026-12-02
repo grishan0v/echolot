@@ -151,14 +151,25 @@ needs_chrome = pytest.mark.skipif(CHROME is None, reason="no Chrome here to run 
 
 # Waits until nothing of a moment is left: the arrival's classes, a View
 # Transition, an animation that runs, a token, a copy that fades. True if it
-# got there. What a page shows only where script is off (<noscript>) is not
-# looked at.
+# got there, and else what was still busy: the root's classes, each animation
+# that runs or waits to (its name, what it moves, where it is and where it
+# ends), the pieces of a moment. A page once failed to come to rest on a busy
+# machine with no word of why, and could not be made to again: at load 570
+# the longest wait was 18 of the 160 looks (#1249). What a page shows only
+# where script is off (<noscript>) is not looked at.
 REST = """new Promise(done => { let n = 0; (function wait() {
-  const busy = /\\b(arrive|vt-[a-z]+)\\b/.test(document.documentElement.className)
-    || document.getAnimations().some(a => a.playState === 'running' || a.playState === 'pending')
-    || document.querySelector('.m-fly, .m-ghost, .m-skirt, .m-ring');
+  const root = document.documentElement.className;
+  const anims = document.getAnimations().filter(a => a.playState === 'running' || a.playState === 'pending');
+  const marks = [...document.querySelectorAll('.m-fly, .m-ghost, .m-skirt, .m-ring')];
+  const busy = /\\b(arrive|vt-[a-z]+)\\b/.test(root) || anims.length || marks.length;
   if (busy && n++ < 160) return setTimeout(wait, 50);
-  done(!busy); })(); })"""
+  done(!busy || {looks: n, root, marks: marks.map(m => m.className).slice(0, 5),
+    animations: anims.slice(0, 8).map(a => {
+      const t = a.effect && a.effect.target;
+      return [a.playState, a.animationName || a.transitionProperty || a.constructor.name,
+              t ? t.tagName + (t.id ? '#' + t.id : '') + (t.className && t.className.baseVal === undefined
+                  ? '.' + t.className.split(' ').join('.') : '') : null,
+              a.currentTime, a.effect && a.effect.getComputedTiming().endTime]; })}); })(); })"""
 # What the eye gets of each element: how opaque, how moved, how cut, whether shown.
 LOOK = """(within => [...document.querySelectorAll(within)].filter(el => el.id !== 'tip' && !el.closest('#tip, noscript')
   && !(%s && el.closest('.needs-js'))).map(el => { const cs = getComputedStyle(el);
@@ -199,7 +210,8 @@ def test_at_rest_a_page_that_moved_is_the_page_that_did_not(chrome, report_file,
     moved = opened(chrome, report_file, width, height)
     try:
         check("the page moved", "mo" in moved.eval("document.documentElement.className").split())
-        check("and came to rest", moved.eval(REST) is True)
+        rest = moved.eval(REST)
+        check("and came to rest", rest is True, rest)
         check("the arrival leaves no class behind", moved.eval("document.documentElement.className") == "js mo")
         after = moved.eval(LOOK % ("false", "'body *'"))
     finally:
@@ -225,7 +237,8 @@ def test_with_script_off_nothing_but_what_needs_script_is_hidden_or_moved(chrome
         off.close()
     still = opened(chrome, report_file, 1440, 900, reduce=True)
     try:
-        check("the page with script came to rest", still.eval(REST) is True)
+        rest = still.eval(REST)
+        check("the page with script came to rest", rest is True, rest)
         with_script = still.eval(LOOK % ("true", "'main *'"))
     finally:
         still.close()
@@ -259,12 +272,14 @@ def test_a_tick_moves_no_tile_and_changes_no_tiles_size(chrome, report_file, wid
     its motion to end."""
     tab = opened(chrome, report_file, width, height, reduce=reduce)
     try:
-        check("the page came to rest", tab.eval(REST) is True)
+        rest = tab.eval(REST)
+        check("the page came to rest", rest is True, rest)
         before = tab.eval(TILES)
         check("there are tiles to watch", len(before) > 8, before)
         for said, action in ACTIONS:
             tab.eval(action)
-            check(f"{said}: its motion ends", tab.eval(REST) is True)
+            rest = tab.eval(REST)
+            check(f"{said}: its motion ends", rest is True, rest)
             now = tab.eval(TILES)
             moved = [(a, b) for a, b in zip(before, now, strict=False) if a != b]
             check(f"{said}: no tile moved or changed its size", len(now) == len(before) and not moved, moved)
@@ -282,7 +297,8 @@ def test_more_ticked_than_the_tile_has_rows_for_is_said_in_its_third_row(chrome,
         tab.eval(REST)
         for k in range(5):
             tab.eval(f"document.querySelectorAll('.chk .pick')[{k}].click()")
-        check("the motion ends", tab.eval(REST) is True)
+        rest = tab.eval(REST)
+        check("the motion ends", rest is True, rest)
         shown = tab.eval("""[...document.querySelectorAll('#agent-list > li')].filter(li => li.getClientRects().length)
           .map(li => li.textContent)""")
         check("two rows, then how many more", len(shown) == 3 and shown[2] == "and 3 more", shown)

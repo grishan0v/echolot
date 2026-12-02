@@ -12622,6 +12622,12 @@ def _(report):
         stub = bin_dir / "echolot"
         stub.write_text(f"#!/bin/sh\ncat > '{seen}'\nexit 2\n", encoding="utf-8")
         stub.chmod(0o755)
+        # Started once before the lines below, with no limit: the first
+        # start of a file written a moment before is the system looking at
+        # it, 3 to 4 s on a busy Mac where a second start is 10 ms, and their
+        # limit is about the line (#1249).
+        with contextlib.suppress(OSError):
+            subprocess.run([str(stub)], input="", capture_output=True, text=True)
 
         def reaches(where, event, project_dir=None):
             seen.unlink(missing_ok=True)
