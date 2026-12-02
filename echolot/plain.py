@@ -926,6 +926,32 @@ def unjudged_said(report: dict[str, Any]) -> str | None:
             f"moved smoothly.")
 
 
+# What `frame_jank` says of a window with none of the app's frames, in place
+# of its clean sentence, and what the report says beside it (#1212).
+NONE_DRAWN = "The app drew no frames in the window, so there was nothing to judge."
+
+
+def none_drawn(report: dict[str, Any]) -> bool:
+    """Did the app draw nothing in the window that `frame_jank` could judge
+    or miss: none of the frames the timeline holds (`window.frames.count`,
+    the median over the repeats) and none on a surface it does not hold?
+
+    A recording that holds a frame timeline is a check that looked, whether
+    the app drew or not, and a silent `frame_jank` read "Hardly any frame came
+    late." of frames that do not exist: a background worker's window, or one
+    that closed before the first frame (#1212). A surface the timeline does
+    not hold is said by `unjudged_said`. False without a frame count, which
+    is a recording with no timeline, where `frame_jank` could not look, or a
+    report written before the count was kept; and False when `frame_jank`
+    has rows, which a median of none over repeats that drew can leave."""
+    frames = (report.get("window") or {}).get("frames")
+    if not isinstance(frames, dict) or not isinstance(frames.get("count"), (int, float)):
+        return False
+    jank = next((d for d in report.get("detectors") or [] if d.get("id") == "frame_jank"), None)
+    return (frames["count"] == 0 and not said_surfaces(frames)
+            and jank is not None and not jank.get("rows"))
+
+
 def _verdict(row: dict[str, Any]) -> str:
     """The platform's word on whose a `frame_jank` row's frames were, its
     evidence's first part: `Self Jank`, `Other Jank`."""
@@ -1206,6 +1232,8 @@ def annotate(report: dict[str, Any]) -> dict[str, Any]:
             print(f"[!] plain reading of {det.get('id')}: {e}", file=sys.stderr)
             rows = sorted(det.get("rows") or [], key=lambda r: -_value(r))
             text = _f_generic(rows, ctx) if rows else None
+        if det.get("id") == "frame_jank" and none_drawn(report):
+            clean = NONE_DRAWN
         det["attention"] = level
         det["plain"] = {"title": title, "why": why, "clean": clean,
                         "found": text, "reason": reason}
@@ -1262,11 +1290,14 @@ def render(report: dict[str, Any], width: int | None = None) -> str:
         lines += wrap(" ".join(t for t in (d["plain"]["found"], d["plain"].get("also")) if t),
                       "    ", "    ")
     # A fine check that did not see everything says what it did not see,
-    # rather than being only counted among the fine (#1011).
+    # rather than being only counted among the fine (#1011); and so does one
+    # that had nothing to look at (#1212).
     for d in dets:
-        if d["attention"] == FINE and d["plain"].get("also"):
-            lines += ["", f" ok {d['plain']['title']}"]
-            lines += wrap(f"{d['plain']['clean']} {d['plain']['also']}", "    ", "    ")
+        words = d["plain"]
+        if d["attention"] == FINE and (words.get("also") or words.get("clean") == NONE_DRAWN):
+            lines += ["", f" ok {words['title']}"]
+            lines += wrap(" ".join(t for t in (words.get("clean"), words.get("also")) if t),
+                          "    ", "    ")
     fine = sum(1 for d in dets if d["attention"] == FINE)
     blind = [d for d in dets if d["attention"] == NOT_CHECKED]
     parts = []

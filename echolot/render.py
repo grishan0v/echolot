@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from . import critical as critical_mod
+from . import plain as plain_mod
 from . import launch as launch_mod
 from . import needs as needs_mod
 from . import recording as recording_mod
@@ -193,6 +194,16 @@ def _unjudged_lines(w: dict[str, Any]) -> list[str]:
             f"trace; the app sets their pace itself, so a long gap between two may be a "
             f"pause rather than a late frame."]
 
+
+
+def _none_drawn_lines(report: dict[str, Any]) -> list[str]:
+    """What a silent `frame_jank` says of a window in which the app drew none
+    of the frames it judges, and none on a surface it does not hold: the
+    plain reading's sentence, so that silent is not read as smooth (#1212)."""
+    if not plain_mod.none_drawn(report):
+        return []
+    return [f"> ⚠️ `frame_jank`: {plain_mod.NONE_DRAWN} Its silence says nothing "
+            f"about how smoothly the app draws."]
 
 
 def to_json(report: dict[str, Any]) -> str:
@@ -1274,6 +1285,7 @@ def to_markdown(report: dict[str, Any]) -> str:
     out.extend(_window_warning_lines(w))
     out.extend(_drift_lines(report))
     out.extend(_unjudged_lines(w))
+    out.extend(_none_drawn_lines(report))
 
     out.extend(_environment_lines(report.get("environment") or {}, _unbuilt(report)))
     out.extend(recording_mod.header_lines(report.get("recording")))
@@ -1877,6 +1889,7 @@ def _header_lines(report: dict[str, Any]) -> list[str]:
     out.extend(_outside_lines(w.get("crowding")))
     out.extend(_startup_lines(w.get("startup"), launch_mod.is_launch(w)))
     out.extend(_unjudged_lines(w))
+    out.extend(_none_drawn_lines(report))
     out.extend(_environment_lines(report.get("environment") or {}, _unbuilt(report)))
     out.extend(recording_mod.header_lines(report.get("recording")))
     out.extend(_no_sources_lines(report.get("no_sources")))
@@ -1952,6 +1965,7 @@ def detector_view(report: dict[str, Any], det_id: str, top: int = 5,
         out.append(f"⚠️ not checked: {d['reason']}")
     if det_id == "frame_jank":
         out.extend(_unjudged_lines(report.get("window") or {}))
+        out.extend(_none_drawn_lines(report))
     out.append("")
     rows = d.get("rows") or []
     if not rows:
@@ -2113,6 +2127,7 @@ def window_view(report: dict[str, Any]) -> str:
             line += " (repeats " + ", ".join(str(v) for v in frames["values"]) + ")"
         out.append(line)
         out.extend(_unjudged_lines(w))
+        out.extend(_none_drawn_lines(report))
     crowd = w.get("crowding")
     if isinstance(crowd, dict) and crowd.get("cores"):
         out.append(f"Threads ready at once: at most {crowd.get('peak')} on {crowd['cores']} cores, "

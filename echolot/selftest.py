@@ -5433,6 +5433,44 @@ def _(report):
         "checked the 24 frames" in lines.replace("\n    ", " "), lines
 
 
+@check("frame_jank: a window with none of the app's frames in the frame timeline says "
+       "the app drew none, and one with frames says hardly any came late")
+def _(report):
+    """A recording with a frame timeline is a check that looked, whether the
+    app drew in the window or not. With none of its frames there and no
+    surface the timeline does not hold, `frame_jank` is silent, and its plain
+    reading said "Hardly any frame came late." of frames that do not exist
+    (#1212). Here the timeline holds the other process's frames and none of
+    the app's: the plain reading, the page, `report --plain` and every view
+    of the report say that the app drew no frames in the window. The fixture
+    with its frames keeps the sentence it had.
+    """
+    import copy
+
+    from . import plain
+    from . import render as render_mod
+    from . import report as report_mod
+    from .pages import report_page
+    got = _recorded(own_frames=False)
+    assert got["window"]["frames"] == {"count": 0, "late": 0}, got["window"]["frames"]
+    det = next(d for d in plain.annotate(got)["detectors"] if d["id"] == "frame_jank")
+    assert det["attention"] == plain.FINE and not det["rows"], det
+    assert det["plain"]["clean"] == plain.NONE_DRAWN, det["plain"]
+    shown = next(c for c in report_page._checks(got) if c["id"] == "frame_jank")["said"]
+    assert shown == plain.NONE_DRAWN, shown
+    assert plain.NONE_DRAWN in plain.render(got, width=100).replace("\n    ", " ")
+    said = f"`frame_jank`: {plain.NONE_DRAWN}"
+    for view in (report_mod.to_markdown(got), render_mod.overview(got),
+                 render_mod.window_view(got), render_mod.detector_view(got, "frame_jank")):
+        assert said in view, view[:1500]
+    drew = copy.deepcopy(report)
+    for d in drew["detectors"]:
+        d.pop("plain", None)
+    det = next(d for d in plain.annotate(drew)["detectors"] if d["id"] == "frame_jank")
+    assert det["plain"]["clean"] == "Hardly any frame came late.", det["plain"]
+    assert said not in report_mod.to_markdown(drew)
+
+
 def _drag(variant: dict) -> dict:
     """The fixture recorded three times the way `variant` says, with no end
     anchor: a drag recorded for a fixed time, whose window runs to the end

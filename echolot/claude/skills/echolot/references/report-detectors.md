@@ -268,11 +268,15 @@ way has, as the
 row's total, how late the replacements came — on a WebView article the first
 row of the report: read it the same way.
 
-*Silence has two causes here.* No bad frames, or no frame timeline in the
-trace at all — Android 11 and below, or a capture that did not ask for the
-`android.surfaceflinger.frametimeline` data source. Those look identical in the
-report. Before calling a scenario smooth, check that some other frame row
-exists or that the trace came from `echolot collect`.
+*Silence has three causes here.* No bad frames; no frames of the app at all
+in the window; or no frame timeline in the trace — Android 11 and below, or a
+capture that did not ask for the `android.surfaceflinger.frametimeline` data
+source. The second is said beside the detector and in its plain reading:
+`frame_jank: The app drew no frames in the window, so there was nothing to
+judge.`, with `window.frames.count` 0 — a background worker's window, or one
+that closed before the first frame. The third marks the detector not checked,
+with the reason. Only a silent `frame_jank` with neither of those and frames
+in `window.frames.count` says the frames came on time.
 
 *It sees the app's windows and nothing else.* The timeline keeps the frames
 that carry a Choreographer vsync id, the ones the RenderThread draws for the

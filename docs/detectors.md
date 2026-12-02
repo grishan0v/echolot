@@ -196,7 +196,13 @@ of the app presents on a `SurfaceView` with Vulkan or GL carry no vsync id and
 never reach it. `analyze` counts those beside the detector, from the slice the
 BLAST queue leaves on the presenting thread for every buffer
 (`onFrameAvailable - <surface>#<id>(f:…,a:…)`), and the report says them
-(`window.frames.unjudged`, #1011).
+(`window.frames.unjudged`, #1011). A window with a frame timeline and none of
+the app's frames in it, nor any such surface, is silent too, and that silence
+is not a smooth screen: the plain reading says "The app drew no frames in the
+window, so there was nothing to judge." in place of `frame_jank`'s clean
+sentence, and the report says the same beside it (`window.frames.count` of 0,
+the median over the repeats, #1212). A recording with no frame timeline at all
+is the other case: `frame_jank` could not look, and is not checked.
 
 ### Two duration columns are not a duplicate
 

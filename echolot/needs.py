@@ -135,7 +135,8 @@ def _frame_timeline(p: Probe) -> bool:
     # SurfaceFlinger's frames, the app's and its own display frames alike:
     # any row says the data source ran. The app's own frames are not asked
     # for. An app that drew nothing while the recording ran is a quiet
-    # detector that looked, and that is a different answer.
+    # detector that looked, and that is a different answer, which the plain
+    # reading and the report say (`plain.none_drawn`, #1212).
     return p.any("SELECT 1 FROM actual_frame_timeline_slice LIMIT 1")
 
 

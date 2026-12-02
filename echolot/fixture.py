@@ -3007,7 +3007,8 @@ def build(frames: bool = True, environment: bool = True,
           drawing: bool = False, realtime_ns: int | None = None,
           unfinished: bool = False, surface: str | None = None,
           window: str | None = None, cut: bool = False, topology: bool = True,
-          worker: tuple[str, ...] | None = None, main: tuple[str, ...] = ()) -> bytes:
+          worker: tuple[str, ...] | None = None, main: tuple[str, ...] = (),
+          own_frames: bool = True) -> bytes:
     """The fixture trace. `frames=False` leaves out the frame timeline.
 
     Android 11 and below, and any trace recorded without the
@@ -3084,6 +3085,11 @@ def build(frames: bool = True, environment: bool = True,
     a map or a game has it, `"judged"` with 40 of them there. None by
     default.
 
+    `own_frames=False` keeps the frame timeline, with the other process's
+    frames and SurfaceFlinger's, and leaves the app's out of it: a window in
+    which the app drew nothing the timeline holds, a background worker's or
+    one that closed before the first frame (#1212).
+
     `window` names the queue of the app's window its RenderThread presents
     those frames of the window to, `WINDOW_QUEUE` by default:
     `WINDOW_QUEUE_HASH_FIRST` as a Samsung phone names it (#1107). Given
@@ -3135,8 +3141,8 @@ def build(frames: bool = True, environment: bool = True,
                            (KS_PID, KS_NAME, KS_THREADS)])
 
     if frames:
-        _frames(builder, STUFFED_FRAMES if stuffed else SMOOTH_FRAMES if smooth
-                else DROPPED_FRAMES if dropped else APP_FRAMES,
+        _frames(builder, () if not own_frames else STUFFED_FRAMES if stuffed
+                else SMOOTH_FRAMES if smooth else DROPPED_FRAMES if dropped else APP_FRAMES,
                 SURFACE_FRAMES if surface == "judged" else ())
     if sampling:
         _samples(builder, arrived=sampling in ("arrived", "minified", "benchmark"),
