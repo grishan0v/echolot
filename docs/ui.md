@@ -496,12 +496,26 @@ as you change them.
 | line | green | red | grey |
 |---|---|---|---|
 | This computer | the last self-check passed | the last self-check did not pass: run `echolot doctor` | no self-check has run here yet |
-| The phone | the one `collect` would record on, by its model | none, several, or one that has not allowed debugging, in the sentence `collect` stops with | |
+| The phone | the one `collect` would record on, by its model | none, several, or one that has not allowed debugging, in the sentence `collect` stops with; for several, what works from the page instead of `collect`'s `--device` | |
 | The app | a recording will show it, and which build to measure | it has no `<profileable android:shell="true" />`, or only debuggable builds | the config names it and its code is not in this folder |
 
 Red is something in the way, and the sentence says what to do. Grey is
 something echolot cannot tell from here; it stops nothing. **Refresh**
 reads everything anew.
+
+**With several devices connected** the phone's line names them and asks for
+the one to record on as `runner.device` in `local.yml`, the file beside
+`echolot.yml` that a serial belongs in:
+
+```yaml
+runner:
+  device: EXAMPLE0001
+```
+
+The page reads it at **Refresh**, before the first **Set it up** too, when
+there is no `echolot.yml` yet: the line turns green and names that device.
+`collect` asks for `--device` as well; the page has no such flag, so it does
+not.
 
 **The repository is read once, not at every page.** What the page says of the
 app, its builds and its benchmark comes from `echolot scan`, and on a

@@ -109,6 +109,26 @@ def merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def local_value(path: Path, declared_key: Key) -> Any:
+    """What `local.yml` at `path` alone says of a declared key, None when the
+    file is not there or does not say it: for a reader that has no
+    `echolot.yml` to lay it over yet. The start page asks it for
+    `runner.device` before the first **Set it up** (#1282); after, `load`
+    reads the two together. Read as `load` reads it: a file it would refuse
+    is a ConfigError here too."""
+    if not path.exists():
+        return None
+    if not path.is_file():
+        raise ConfigError(f"{path}: is not a file")
+    raw = _load_yaml(path)
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{path}: expected a mapping")
+    _known_sections(raw, path)
+    _keys_of_sections(raw, path)
+    section = raw.get(declared_key.section)
+    return declared_key.read(section if isinstance(section, dict) else None)
+
+
 # A scenario's name goes into the names of its traces,
 # `feed_scroll_iter000.perfetto-trace`, so it is held to what a file name
 # carries everywhere.
