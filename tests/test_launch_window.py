@@ -83,8 +83,9 @@ def test_a_call_before_the_first_frame_closes_nothing(tmp_path: Path) -> None:
     rep = _fixture(tmp_path, fully_drawn="early")
     w = rep["window"]
     check("the launch's end is the later of the two", _ms(rep) == (40.0, 1105.0), _ms(rep))
-    check("and the report says the call was there",
-          (w["defined_by"], w["report_fully_drawn"]) == ("launch", "app"), w)
+    check("and it is the window of an app that calls it, the call said to be early (#1279)",
+          (w["defined_by"], w["report_fully_drawn"], w.get("before_first_frame"))
+          == ("launch+reportFullyDrawn", "app", True), w)
 
 
 def test_an_anchored_report_carries_none_of_it(tmp_path: Path) -> None:

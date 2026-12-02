@@ -254,7 +254,8 @@ splash that draws a frame and then goes on to the main activity by itself
 does not end it: the window runs on to the end of the launch the app handed
 its start over to. After the dry run below, read `window.defined_by` in the
 report and tell the human in one sentence what closed the window: `launch`
-is the first frame, `launch+reportFullyDrawn` the app's own call,
+is the first frame, `launch+reportFullyDrawn` the app's own call, or the
+first frame where the call came before it (`window.before_first_frame`),
 `launch+handover` the first frame of the activity the app went on to, with
 `window.handover` saying which and where the splash's own frame was.
 

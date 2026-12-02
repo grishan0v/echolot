@@ -17,9 +17,16 @@ The rule, decided on 158 real traces of launches (#446):
   same call stands in for it. Where neither exists, the launch's end closes
   the window.
 
-Nobody chooses between the two ends, and the report says which one the trace
-gave: `window.defined_by` is `launch` or `launch+reportFullyDrawn`. The two
-cover different stretches, so `compare` refuses one against the other.
+Nobody chooses between the two ends, and the report says which rule the
+trace was cut by: `window.defined_by` is `launch+reportFullyDrawn` for an app
+that called it, and `launch` for one that did not. Which of the two moments
+came later is not the rule but part of what is measured (#1279): an app that
+calls `reportFullyDrawn` once its content has loaded races its own first
+frame, and a change that delays that frame turns calls made after it into
+calls made before it. So a call before the first frame is the same window,
+and the report counts such repeats (`window.before_first_frame`, or
+`before_first_frame_runs` over a set). An app that calls it and one that
+does not are two windows, and `compare` refuses one against the other.
 
 A start the app hands over is one launch for the user and two for the
 platform (#1008). A splash that draws a frame, then starts the app's main
@@ -538,15 +545,20 @@ def find(tp, upid: int, trace: str | None = None,
             source = SYSTEM_SERVER
     # The later of the two. A call made before the first frame is the app's
     # claim, and the launch is not over: its end still closes the window.
+    # The window is still the one an app that calls it has (#1279): which
+    # moment came later is a race the app runs every time, and the report
+    # counts it rather than calling it another window.
     drawn = call[0]["ts_end"] if call else None
     closed_on_call = drawn is not None and drawn > end
     found: dict[str, Any] = {
         "ts_start": start,
         "ts_end": drawn if closed_on_call else end,
-        "defined_by": FULLY_DRAWN if closed_on_call else HANDOVER if chain else LAUNCH,
+        "defined_by": FULLY_DRAWN if call else HANDOVER if chain else LAUNCH,
         "report_fully_drawn": source,
         "startup_id": chosen["startup_id"],
     }
+    if call and not closed_on_call:
+        found["before_first_frame"] = True
     if chain:
         found["handover"] = {
             "from": chain[0]["from"], "to": chain[-1]["activity"],
@@ -715,13 +727,16 @@ def facts(tp, window: dict[str, Any], found: dict[str, Any]) -> dict[str, Any]:
                 max(0, first[0]["ts"] - window["ts_start"]) / 1e6, 2)
     out = {"defined_by": found["defined_by"],
            "report_fully_drawn": found["report_fully_drawn"]}
+    if found.get("before_first_frame"):
+        out["before_first_frame"] = True
     drawn = ended_on(tp, window)
     if drawn:
         out["activity"] = drawn
     for key in ("handover", "alias"):
         if found.get(key):
             out[key] = dict(found[key])
-    if found["defined_by"] in (LAUNCH, HANDOVER):
+    # What the app drew after a window the launch's end closed.
+    if found["defined_by"] != FULLY_DRAWN or found.get("before_first_frame"):
         went_on = after(tp, window)
         if went_on:
             out["after"] = went_on
@@ -896,7 +911,8 @@ def merged(windows: list[dict[str, Any]], total: int) -> dict[str, Any]:
     names both, joined, and `defined_by_runs` counts each, which is what the
     report warns about and `compare` refuses. Where the call was read from
     is the least any repeat had: none, then system_server's record, then the
-    app's own slice.
+    app's own slice. Repeats whose call came before the first frame are one
+    window with the rest (#1279), and counted: `before_first_frame_runs`.
     """
     defined = [w["defined_by"] for w in windows if w.get("defined_by")]
     if not defined:
@@ -907,6 +923,9 @@ def merged(windows: list[dict[str, Any]], total: int) -> dict[str, Any]:
         out["defined_by_runs"] = {k: f"{defined.count(k)}/{total}" for k in kinds}
     if kinds == [WHOLE]:
         return out
+    early = sum(1 for w in windows if w.get("before_first_frame"))
+    if early:
+        out["before_first_frame_runs"] = f"{early}/{total}"
     sources = [w.get("report_fully_drawn") for w in windows if w.get("defined_by")]
     out["report_fully_drawn"] = min(sources, key=(None, SYSTEM_SERVER, APP).index)
     handed = [w["handover"] for w in windows if w.get("handover")]
@@ -1040,6 +1059,17 @@ def after_said(window: dict[str, Any], every: bool = False) -> str | None:
             "content is there, closes the window on that call; or " + end + ".")
 
 
+def _before_first_frame(window: dict[str, Any]) -> tuple[int, int]:
+    """In how many repeats of how many the app's `reportFullyDrawn` came
+    before the first frame: `before_first_frame_runs` over a set, the one
+    trace's `before_first_frame` otherwise."""
+    runs = window.get("before_first_frame_runs")
+    if runs:
+        early, total = (int(n) for n in str(runs).split("/"))
+        return early, total
+    return (1 if window.get("before_first_frame") else 0), 1
+
+
 def lines(window: dict[str, Any], every: bool = False) -> list[str]:
     """What bounds a window that is the launch or the whole trace, where an
     anchored one names its anchors. `every` says what the app drew after
@@ -1052,8 +1082,22 @@ def lines(window: dict[str, Any], every: bool = False) -> list[str]:
                 "last: no scenario cut it, so every number below is about "
                 "everything the app did while the recording ran."]
     mixed = window.get("defined_by_runs")
+    if mixed and FULLY_DRAWN in mixed:
+        # The app called it in some repeats and not in others (#1279): a
+        # window run on to the call and one closed without it.
+        called, total = (int(n) for n in mixed[FULLY_DRAWN].split("/"))
+        rest = sum(int(runs.split("/")[0]) for kind, runs in mixed.items()
+                   if kind != FULLY_DRAWN)
+        return [
+            f"> ⚠️ The app called `reportFullyDrawn` in {called} of {total} "
+            f"repeats and not in {rest}. Those are two windows, one run on to "
+            f"the call and one closed without it, the medians below mix them, "
+            f"and `compare` refuses this report. Look for the repeat where the "
+            f"app did not call it: a path through its start that skips the "
+            f"call, or a recording that stopped before it."
+        ]
     if mixed:
-        closed = {FULLY_DRAWN: "on `reportFullyDrawn`", LAUNCH: "at the launch's end",
+        closed = {LAUNCH: "at the launch's end",
                   HANDOVER: "at the end of the launch the app handed over to"}
         counted = " and ".join(
             f"{closed.get(kind, f'`{kind}`')} in {runs.split('/')[0]}"
@@ -1063,17 +1107,31 @@ def lines(window: dict[str, Any], every: bool = False) -> list[str]:
             f"> ⚠️ The launch window did not close the same way in every repeat: "
             f"{counted} of {total}. Those are two windows, the medians below "
             f"mix them, and `compare` refuses this report. "
-            + ("The app went on to another activity by itself after its first "
-               "frame in some repeats and not in others: a screen it shows only "
-               "now and then, or a recording that stopped before it."
-               if HANDOVER in mixed else
-               "Look for the repeat where the app did not call `reportFullyDrawn`, "
-               "or called it before its first frame.")
+            "The app went on to another activity by itself after its first "
+            "frame in some repeats and not in others: a screen it shows only "
+            "now and then, or a recording that stopped before it."
         ]
     head = "Window: the launch as the platform records it, from the intent to "
     source = window.get("report_fully_drawn")
     alias = window.get("alias")
-    if by == FULLY_DRAWN and source == SYSTEM_SERVER:
+    # The call's end, or the launch's where that came later (#1279).
+    early, repeats = _before_first_frame(window)
+    first_frame = ("the end of the launch the app handed its start over to, "
+                   "that launch's first frame" if by == HANDOVER or window.get("handover")
+                   else "the launch's end, its first frame")
+    seen = (" The call is read from system_server's record of it: the app's "
+            "own slice is not in the trace." if source == SYSTEM_SERVER else "")
+    if by == FULLY_DRAWN and early and early < repeats:
+        line = head + (f"the end of the app's `reportFullyDrawn` call, or "
+                       f"{first_frame} where that came later: the call came "
+                       f"before the first frame in {early} of {repeats} "
+                       f"repeats. Which came first is the app's own race, "
+                       f"and one window either way.") + seen
+    elif by == FULLY_DRAWN and early:
+        line = head + (f"{first_frame}. `reportFullyDrawn` was called before "
+                       f"that frame" + (" in every repeat" if repeats > 1 else "")
+                       + ", and the later of the two closes the window.") + seen
+    elif by == FULLY_DRAWN and source == SYSTEM_SERVER:
         line = head + ("`reportFullyDrawn` as system_server records it. The "
                        "app's own slice of that call is not in the trace.")
     elif by == FULLY_DRAWN:
@@ -1086,6 +1144,8 @@ def lines(window: dict[str, Any], every: bool = False) -> list[str]:
             if source else
             "The trace holds no `reportFullyDrawn` call after the launch began.")
     elif source:
+        # A report written before #1279, where a call before the first
+        # frame was the launch's own window.
         line = head + ("the launch's end, its first frame. `reportFullyDrawn` "
                        "was called before that frame, so it closes nothing.")
     else:
@@ -1112,16 +1172,42 @@ ANCHORS = "anchors"
 # How each definition is said in a sentence.
 _IN_WORDS = {
     ANCHORS: "by the config's start and end anchors",
-    LAUNCH: "as the launch, closed at its end",
-    FULLY_DRAWN: "as the launch, closed on `reportFullyDrawn`",
+    LAUNCH: "as the launch of an app with no `reportFullyDrawn` call, closed at its end",
+    FULLY_DRAWN: "as the launch, run on to the app's `reportFullyDrawn` call",
     HANDOVER: "as the launch, run on through the launches the app handed over to",
     WHOLE: "as the whole trace (`--whole-trace` or `window: whole`)",
 }
 
 
+def _called_in_every(window: dict[str, Any]) -> bool:
+    """Whether a launch window says the app called `reportFullyDrawn` in every
+    repeat: its `report_fully_drawn` is where the call was read, and the
+    least any repeat had, so none where one repeat had no call."""
+    by = window.get("defined_by")
+    return bool(by) and by != WHOLE and bool(window.get("report_fully_drawn"))
+
+
 def definition(report: dict[str, Any]) -> str:
-    """How a report's window was defined: `anchors`, or its `window.defined_by`."""
-    return (report.get("window") or {}).get("defined_by") or ANCHORS
+    """How a report's window was defined: `anchors`, or its `window.defined_by`.
+
+    A report written before #1279 named a repeat whose call came before the
+    first frame `launch`, and a set with both kinds of repeat two windows.
+    Its bounds were the rule's all the same, so where the app called
+    `reportFullyDrawn` in every repeat it reads as the one window it was."""
+    window = report.get("window") or {}
+    if _called_in_every(window):
+        return FULLY_DRAWN
+    return window.get("defined_by") or ANCHORS
+
+
+def mixed(report: dict[str, Any]) -> dict[str, str] | None:
+    """The repeats of each definition, for a set whose repeats did not agree
+    on one: `window.defined_by_runs`, unless the app called
+    `reportFullyDrawn` in every one of them (`definition`)."""
+    window = report.get("window") or {}
+    if _called_in_every(window):
+        return None
+    return window.get("defined_by_runs") or None
 
 
 def differ(before: dict[str, Any], after: dict[str, Any]) -> str | None:
@@ -1141,14 +1227,21 @@ def differ(before: dict[str, Any], after: dict[str, Any]) -> str | None:
     it run (#519).
 
     A set whose repeats did not agree among themselves is no single
-    definition, and is refused against anything.
+    definition, and is refused against anything: one where the app called
+    `reportFullyDrawn` in some repeats and not in others. Where it called it
+    in every repeat, before its first frame in some and after it in others,
+    the set is one window (#1279), and so is a pair where one side's calls
+    came before the first frame and the other's after: a change that delays
+    the first frame moves the race, and that is what is measured.
     """
-    sides = [(side, definition(r), (r.get("window") or {}).get("defined_by_runs"))
+    sides = [(side, definition(r), mixed(r))
              for side, r in (("before", before), ("after", after))]
-    mixed = [side for side, _, runs in sides if runs]
-    if mixed:
-        return (f"the {' and the '.join(mixed)} report's repeats did not close "
-                f"their launch windows the same way ("
+    apart = [side for side, _, runs in sides if runs]
+    if apart:
+        called = any(FULLY_DRAWN in runs for _, _, runs in sides if runs)
+        how = ("did not all call `reportFullyDrawn`" if called else
+               "did not close their launch windows the same way")
+        return (f"the {' and the '.join(apart)} report's repeats {how} ("
                 + "; ".join(", ".join(f"`{k}` in {v}" for k, v in runs.items())
                             for _, _, runs in sides if runs)
                 + "), so its medians mix two windows")

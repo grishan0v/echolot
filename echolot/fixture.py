@@ -1424,6 +1424,19 @@ FULLY_DRAWN_MS = 0.4
 FULLY_DRAWN_SEEN_AT_MS = 1162.5
 FULLY_DRAWN_SEEN_MS = 0.3
 
+# Sets of repeats, one `build(fully_drawn=...)` kind each (#1279). An app
+# that calls `reportFullyDrawn()` once its content has loaded races its own
+# first frame: on a real phone one repeat in five made the call 1.3 ms before
+# that frame, and a build that delayed the frame by 300 ms made it before in
+# four of five. `RACED` is such a set, every repeat calls it and one does
+# before the first frame; `LATE` the same app with every call after it;
+# `SOMETIMES` an app that skips the call in one repeat, a path through its
+# start that never reaches it; `NEVER` an app that does not call it at all.
+FULLY_DRAWN_RACED = ("app", "early", "app")
+FULLY_DRAWN_LATE = ("app", "app", "app")
+FULLY_DRAWN_SOMETIMES = ("app", None, "app")
+FULLY_DRAWN_NEVER = (None, None, None)
+
 # --- which activity the launch ended on, and a boot receiver ----------------------
 #
 # `build(activities=...)` and `build(boot=True)` only. An activity's creation

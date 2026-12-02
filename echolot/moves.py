@@ -474,8 +474,8 @@ def _startup_side(report: dict[str, Any]) -> dict[str, Any]:
 def _first_frame(before: dict[str, Any], after: dict[str, Any],
                  cmp: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]] | None:
     """The startup's two sides and `compare`'s test of its move, for two
-    launches that both run past their first frame to the app's
-    `reportFullyDrawn`; None for any other pair. Both need a startup of one
+    launches that both run on to the app's `reportFullyDrawn`, past their
+    first frame in some repeats or all (#1279); None for any other pair. Both need a startup of one
     kind, cold against cold, kept launch by launch where a side has more
     than one: without them its move has no range (`compare`'s `untested`)
     and its fastest and slowest launch are not known."""
@@ -485,7 +485,7 @@ def _first_frame(before: dict[str, Any], after: dict[str, Any],
     kinds = tested.get("type") or {}
     if kinds.get("before") != kinds.get("after"):
         return None
-    if any((rep.get("window") or {}).get("defined_by") != launch_mod.FULLY_DRAWN for rep in (before, after)):
+    if any(launch_mod.definition(rep) != launch_mod.FULLY_DRAWN for rep in (before, after)):
         return None
     b, a = _startup_side(before), _startup_side(after)
     if not b["ms"] or not a["ms"]:

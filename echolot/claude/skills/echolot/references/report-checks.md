@@ -65,10 +65,14 @@ as running to the end of the window, the frame DuckDuckGo's Fire button
 kills the app inside was a 14 s `anr_risk` row, and the window twice as long
 as the process lived.
 
-**`window.defined_by`** — only for a scenario with `window: launch`: what
-closed the window. `launch` is the launch's end, the first frame.
-`launch+reportFullyDrawn` is the end of the app's `reportFullyDrawn()` call,
-which came after that frame. `launch+handover` is the end of the launch the
+**`window.defined_by`** — only for a scenario with `window: launch`: the rule
+that closed the window. `launch` is the launch's end, the first frame, for an
+app that did not call `reportFullyDrawn()`. `launch+reportFullyDrawn` is an
+app that did: the end of its call, or the first frame where that came later.
+`window.before_first_frame: true` says the call came before the first frame,
+and a merged report counts those repeats in `before_first_frame_runs`
+(`"1/5"`): which came first is the app's own race, which a change that delays
+the first frame moves, and one window either way (#1279). `launch+handover` is the end of the launch the
 app handed its start over to by itself after its first frame, a splash's
 hand-over to the main activity: `window.handover` says `from` and `to`, the
 first frame from the window's start (`first_frame_ms`), the time from it to
@@ -78,8 +82,9 @@ launch alone. `window.alias` names the activity a launcher alias stands for
 (`{"name": …, "of": …}`). `window.report_fully_drawn` says where the call
 was read: `app` for the app's own slice on its main thread, `system_server`
 for ActivityManager's record of it when the app's slice is missing, `null`
-when the trace holds no call after the launch began. `launch` beside `app`
-means the call came before the first frame and closed nothing. Such a window
+when the trace holds no call after the launch began. `launch` beside `app` is
+a report written before #1279, from a call before the first frame; `compare`
+reads it as `launch+reportFullyDrawn`. Such a window
 has no anchors: `start_anchor` and `end_anchor` are `null`. A window cut by
 anchors carries neither key. `whole` is the whole trace (`analyze
 --whole-trace`, `window: whole`), with no `report_fully_drawn`: the one
@@ -108,8 +113,10 @@ refuses one against the other, and either against a window cut by anchors.
 In a merged report, repeats that did not close the same way are named:
 `defined_by` joins the two, `defined_by_runs` counts each
 (`{"launch": "1/5", "launch+reportFullyDrawn": "4/5"}`), and the header
-warns. Find the repeat without the call and leave it out, or look at why the
-app did not make it. A set where `launch+handover` is one of the two handed
+warns. That is an app that called `reportFullyDrawn()` in some repeats and
+never in others, not one whose call came before the first frame in some:
+find the repeat without the call and leave it out, or look at why the app
+did not make it. A set where `launch+handover` is one of the two handed
 over in some repeats and not in others: a screen the app shows only now and
 then, or a recording that stopped before the second launch ended.
 

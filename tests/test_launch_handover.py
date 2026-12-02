@@ -152,9 +152,9 @@ def test_compare_refuses_a_handed_over_window_against_one_closed_at_the_first_fr
     said = launch_mod.differ({"window": {"defined_by": launch_mod.LAUNCH}},
                              {"window": {"defined_by": launch_mod.HANDOVER}})
     check("two stretches of the start",
-          said == "the windows were defined differently: as the launch, closed at its end "
-                  "before, as the launch, run on through the launches the app handed over "
-                  "to after", said)
+          said == "the windows were defined differently: as the launch of an app with no "
+                  "`reportFullyDrawn` call, closed at its end before, as the launch, run on "
+                  "through the launches the app handed over to after", said)
     check("and one against its own kind is fine", launch_mod.differ(
         {"window": {"defined_by": launch_mod.HANDOVER}},
         {"window": {"defined_by": launch_mod.HANDOVER}}) is None)

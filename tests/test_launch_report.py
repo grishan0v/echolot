@@ -83,8 +83,9 @@ def test_the_report_says_what_bounds_a_launch_window(tmp_path: Path) -> None:
     check("closed on system_server's record of it", head + "`reportFullyDrawn` as system_server "
           "records it. The app's own slice of that call is not in the trace."
           in said["system_server"], said["system_server"][:600])
-    check("a call before the first frame", "was called before that frame, so it closes nothing."
-          in said["early"], said["early"][:600])
+    check("a call before the first frame", head + "the launch's end, its first frame. "
+          "`reportFullyDrawn` was called before that frame, and the later of the two closes "
+          "the window." in said["early"], said["early"][:600])
     check("and the startup line sets the launch against the window it built",
           "the startup began with the window, and ended 55 ms before it closed."
           in said["app"], said["app"][:900])
@@ -153,8 +154,8 @@ def test_repeats_that_closed_differently_are_named_and_warned_about() -> None:
           w["report_fully_drawn"] is None, w)
     text = report_mod.to_markdown(merged)
     check("the report warns, counting each",
-          "> ⚠️ The launch window did not close the same way in every repeat: on "
-          "`reportFullyDrawn` in 4 and at the launch's end in 1 of 5." in text, text)
+          "> ⚠️ The app called `reportFullyDrawn` in 4 of 5 repeats and not in 1. Those are "
+          "two windows" in text, text)
     mixed_source = report_mod.aggregate([_report("launch+reportFullyDrawn", "app"),
                                          _report("launch+reportFullyDrawn", "system_server")])
     check("a call read from system_server in one repeat is what the set says",

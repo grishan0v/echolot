@@ -196,7 +196,12 @@ instead (`ActivityManager:ReportingFullyDrawn <package>`). An app that never
 makes the call gets a window that closes at the launch's end.
 
 Nobody chooses between the two ends. The trace decides, and the report says
-which it was: `window.defined_by` is `launch` or `launch+reportFullyDrawn`.
+by which rule: `window.defined_by` is `launch+reportFullyDrawn` for an app
+that called it, `launch` for one that did not. A call that came before the
+first frame is the same window, closed at the launch's end, and counted
+(`window.before_first_frame`, `before_first_frame_runs`): an app that calls
+it once its content has loaded races its first frame, and a change that
+delays that frame moves the race (#1279).
 
 A start the app hands over after its first frame runs on (#1008): a splash
 that draws a frame, then starts the main activity by itself and finishes, is

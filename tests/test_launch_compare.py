@@ -22,6 +22,7 @@ from tests.test_launch_report import _cli, _report  # noqa: E402
 from tests.test_launch_window import LAUNCH  # noqa: E402
 
 from echolot import compare as compare_mod  # noqa: E402
+from echolot import launch as launch_mod  # noqa: E402
 from echolot import fixture, selftest  # noqa: E402
 from echolot import report as report_mod  # noqa: E402
 
@@ -34,11 +35,13 @@ def _compared(before: dict, after: dict) -> dict:
 
 @pytest.mark.parametrize("before, after, said", [
     (_report("launch"), _report("launch+reportFullyDrawn", "app"),
-     "as the launch, closed at its end before, as the launch, closed on `reportFullyDrawn` after"),
+     "as the launch of an app with no `reportFullyDrawn` call, closed at its end before, "
+     "as the launch, run on to the app's `reportFullyDrawn` call after"),
     (_report(None), _report("launch"),
-     "by the config's start and end anchors before, as the launch, closed at its end after"),
+     "by the config's start and end anchors before, as the launch of an app with no "
+     "`reportFullyDrawn` call, closed at its end after"),
     (_report("launch+reportFullyDrawn", "app"), _report(None),
-     "as the launch, closed on `reportFullyDrawn` before, by the config's start and end "
+     "as the launch, run on to the app's `reportFullyDrawn` call before, by the config's start and end "
      "anchors after"),
 ])
 def test_two_definitions_are_not_one_window(before: dict, after: dict, said: str) -> None:
@@ -71,6 +74,42 @@ def test_a_set_that_closed_two_ways_is_compared_with_nothing() -> None:
               in warning and "mix two windows" in warning, warning)
 
 
+def test_a_set_that_called_in_every_repeat_is_one_window_whichever_came_first() -> None:
+    # #1279: the app called it in every repeat, before its first frame in one.
+    early = _report("launch+reportFullyDrawn", "app")
+    early["window"]["before_first_frame"] = True
+    raced = report_mod.aggregate([_report("launch+reportFullyDrawn", "app"), early,
+                                  _report("launch+reportFullyDrawn", "app")])
+    check("one definition, the early call counted",
+          raced["window"]["defined_by"] == "launch+reportFullyDrawn"
+          and "defined_by_runs" not in raced["window"]
+          and raced["window"]["before_first_frame_runs"] == "1/3", raced["window"])
+    late = report_mod.aggregate([_report("launch+reportFullyDrawn", "app")] * 3)
+    cmp = _compared(late, raced)
+    check("compared with a set whose every call came after the first frame",
+          cmp["comparable"] is True, cmp["warnings"])
+
+
+def test_a_report_written_before_1279_reads_as_the_window_it_was() -> None:
+    # Such a report named a call before the first frame `launch`, and a set
+    # with both kinds two windows; the call was there in every repeat.
+    old_early = _report("launch", "app")
+    old_mixed = report_mod.aggregate([_report("launch+reportFullyDrawn", "app")] * 2
+                                     + [_report("launch", "app")])
+    check("the old set did say two windows", "defined_by_runs" in old_mixed["window"],
+          old_mixed["window"])
+    for old in (old_early, old_mixed):
+        check("read as a launch run on to the call",
+              launch_mod.definition(old) == launch_mod.FULLY_DRAWN
+              and launch_mod.mixed(old) is None, old["window"])
+        cmp = _compared(old, _report("launch+reportFullyDrawn", "app"))
+        check("and compared with a new report of the app's call", cmp["comparable"] is True,
+              cmp["warnings"])
+    never = _report("launch")
+    check("a launch with no call stays what it was",
+          launch_mod.definition(never) == launch_mod.LAUNCH, never["window"])
+
+
 def test_the_command_refuses_the_pair_as_it_refuses_two_scenarios(tmp_path: Path,
                                                                  monkeypatch) -> None:
     monkeypatch.chdir(tmp_path)
@@ -89,7 +128,7 @@ def test_the_command_refuses_the_pair_as_it_refuses_two_scenarios(tmp_path: Path
     code, out, err = _cli("compare", "launch/report.json", "drawn/report.json")
     check("a launch against a launch that ran on to reportFullyDrawn: exit 2, in a sentence",
           code == 2 and "cannot be compared: the windows were defined differently" in err
-          and "closed at its end before" in err and "closed on `reportFullyDrawn` after" in err
+          and "closed at its end before" in err and "run on to the app's `reportFullyDrawn` call after" in err
           and "Traceback" not in err, err[-700:])
     check("and no table", "| " not in out, out[:300])
     code, _, err = _cli("compare", "anchors/report.json", "launch/report.json")

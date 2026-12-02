@@ -1449,6 +1449,22 @@ launch's end, its first frame`, and `report.json` says `window.defined_by:
 slice of the call is not in the trace, system_server's record of the same
 call closes the window, and the line says so.
 
+`defined_by` names the rule the window was cut by, not which of its two
+moments came later. An app that calls `reportFullyDrawn()` once its content
+has loaded races its own first frame: on one app the call came 1.3 ms before
+that frame in one repeat of five, and a build that delayed the first frame by
+300 ms made the call before it in four of five. Such a repeat is still
+`launch+reportFullyDrawn`: its window closes at the launch's end, the later
+of the two, and `window.before_first_frame` is `true`. A set counts those
+repeats in `window.before_first_frame_runs` (`"1/5"`), and its line says so:
+
+```
+Window: the launch as the platform records it, from the intent to the end of the app's `reportFullyDrawn` call, or the launch's end, its first frame where that came later: the call came before the first frame in 1 of 5 repeats. Which came first is the app's own race, and one window either way.
+```
+
+A set where the app called it in some repeats and never in others measured
+two windows, and is warned about (see [Two windows](compare.md#two-windows)).
+
 The line this `analyze` leaves in the run log, `.echolot/log/runs.jsonl`,
 keeps the same value among its facts, as `window_defined_by`. The report is
 overwritten by the next `analyze` and the log is not, so a launch run can

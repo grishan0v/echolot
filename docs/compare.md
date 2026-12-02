@@ -692,9 +692,10 @@ top, the way the Marker Report already states an anchor that never matched.
 ### Two windows
 
 A report says how its window was defined when the scenario's window is the
-launch (`scenario.window: launch`): `window.defined_by` is `launch` for a
-window that closed at the launch's end, `launch+reportFullyDrawn` for one
-that ran on to the app's `reportFullyDrawn()` call, and `launch+handover` for
+launch (`scenario.window: launch`): `window.defined_by` is `launch` for the
+launch of an app that did not call `reportFullyDrawn()`, closed at its end,
+`launch+reportFullyDrawn` for one that did, run on to that call wherever it
+came after the first frame, and `launch+handover` for
 one that ran on through the launches the app went on to by itself after its
 first frame, a splash's hand-over to the main activity (see
 [A start the app hands over](analysing.md#a-start-the-app-hands-over)). A
@@ -712,11 +713,26 @@ So `echolot compare` refuses the pair, the way it refuses two scenarios, with
 exit code 2 and no table:
 
 ```
-error: these two reports cannot be compared: the windows were defined differently: as the launch, closed at its end before, as the launch, closed on `reportFullyDrawn` after (…)
+error: these two reports cannot be compared: the windows were defined differently: as the launch of an app with no `reportFullyDrawn` call, closed at its end before, as the launch, run on to the app's `reportFullyDrawn` call after (…)
 ```
 
 It refuses a merged report whose own repeats did not close the same way
-against anything, itself included: its medians mix two windows.
+against anything, itself included: its medians mix two windows. That is a
+set where the app called `reportFullyDrawn()` in some repeats and not in
+others, or handed its start over in some and not in others.
+
+Which of the two moments came later is not a second window (#1279). An app
+that calls `reportFullyDrawn()` once its content has loaded races its own
+first frame, and a change that delays the first frame turns calls made after
+it into calls made before it: on one app a planted 300 ms sleep in
+`Application.onCreate` took the calls before the first frame from one repeat
+of five to four. A set where the app called it in every repeat, before the
+first frame in some and after it in others, is one window, and compares with
+a set where every call came after it; the report counts the early ones in
+`window.before_first_frame_runs`. A report written before this named such a
+repeat `launch`, and a set with both kinds two windows; where the app called
+`reportFullyDrawn()` in every repeat, `compare` reads it as the one window it
+was, since its bounds were cut by the same rule.
 
 To compare the two sides, analyze both sets of traces with one config. When
 the change under test adds or removes the `reportFullyDrawn()` call, or the

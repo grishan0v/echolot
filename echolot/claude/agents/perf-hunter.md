@@ -293,9 +293,10 @@ three ways:
    an anchor not found, 0 matches       → anchor missed, window is not the scenario
      (window.start_anchor, window.end_anchor; found only before the start
      anchor, `before_start`: the anchors are swapped)
-   the launch window did not close the  → two windows in one set, and `compare`
-     same way in every repeat             refuses it. Find the repeat without
-     (window.defined_by_runs)             `reportFullyDrawn`
+   the app called reportFullyDrawn in   → two windows in one set, and `compare`
+     some repeats and not in others       refuses it. Find the repeat without
+     (window.defined_by_runs)             `reportFullyDrawn`; a call before the
+                                          first frame is not one (#1279)
    the app drew on after the launch     → the content came after the window, and
      window closed (`After the window:`,  no row holds its cost. Say so, quote
      window.after.material)               the line; the end is the human's choice

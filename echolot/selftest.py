@@ -6680,11 +6680,17 @@ def _(report):
 def _(report):
     # Called at 1099, six milliseconds before the launch ended. The window
     # ends at the later of the two, so a claim made early cannot cut the
-    # launch short.
+    # launch short. It is still the window of an app that calls it (#1279):
+    # which came first is said, as a fact about the repeat.
     got = _launched(fully_drawn="early")
+    w = got["window"]
     assert _window_ms(got) == (fixture.LAUNCH_AT_MS, fixture.LAUNCH_DRAWN_MS), _window_ms(got)
-    assert (got["window"]["defined_by"], got["window"]["report_fully_drawn"]) \
-        == ("launch", "app"), got["window"]
+    assert (w["defined_by"], w["report_fully_drawn"], w.get("before_first_frame")) \
+        == ("launch+reportFullyDrawn", "app", True), w
+    from . import report as report_mod
+    text = report_mod.to_markdown(got)
+    assert "`reportFullyDrawn` was called before that frame, and the later of the two " \
+        "closes the window." in text, text[:1500]
 
 
 @check("compare refuses two reports whose windows were defined differently")
@@ -6701,13 +6707,88 @@ def _(report):
     comparable, said = compared(plain, drawn)
     assert comparable is False and said, said
     assert "closed at its end before" in said[0] \
-        and "closed on `reportFullyDrawn` after" in said[0], said
+        and "run on to the app's `reportFullyDrawn` call after" in said[0], said
     # The anchored report against the launch window of the same trace.
     comparable, said = compared(report, plain)
     assert comparable is False and "by the config's start and end anchors before" in said[0], said
     # One definition on both sides is compared as ever.
     for same in (plain, drawn, report):
         assert compared(same, same) == (True, []), compared(same, same)
+
+
+# --- an app that calls reportFullyDrawn every time, racing its first frame (#1279) --
+#
+# One rule closes the window: the later of the launch's end and the app's
+# call. Which came later is a race the app runs in every launch, and a change
+# that delays the first frame moves it. Repeats that called it before the
+# first frame and repeats that called it after are one window; repeats that
+# never called it are another.
+
+def _fully_drawn_sets(*sets: tuple) -> list[dict]:
+    """Each set of `fixture.FULLY_DRAWN_*` kinds, analysed and merged: one
+    analysis per kind, copied into every repeat of that kind."""
+    import copy
+
+    from . import report as report_mod
+    kinds = {k for kinds in sets for k in kinds}
+    one = {k: _launched(fully_drawn=k) for k in kinds}
+    return [report_mod.aggregate([copy.deepcopy(one[k]) for k in kinds]) for kinds in sets]
+
+
+@check("launch window: a set that calls reportFullyDrawn in every repeat is one window, "
+       "before the first frame or after")
+def _(report):
+    from . import compare as cmp_mod
+    from . import moves
+    from . import report as report_mod
+    raced, late = _fully_drawn_sets(fixture.FULLY_DRAWN_RACED, fixture.FULLY_DRAWN_LATE)
+    w = raced["window"]
+    assert w["defined_by"] == "launch+reportFullyDrawn" and "defined_by_runs" not in w, w
+    assert w["before_first_frame_runs"] == "1/3" and w["report_fully_drawn"] == "app", w
+    text = report_mod.to_markdown(raced)
+    assert "⚠️ The app called" not in text and "two windows" not in text, text[:1500]
+    assert "the call came before the first frame in 1 of 3 repeats" in text, text[:1500]
+    assert "before_first_frame_runs" not in late["window"], late["window"]
+    # Against the same app with every call after its first frame, the pair is
+    # compared, both ways round, and the reading gives a verdict.
+    for before, after in ((late, raced), (raced, late)):
+        cmp = cmp_mod.build(before, after, before_path="b.json", after_path="a.json")
+        assert cmp["comparable"] is True, cmp["warnings"]
+        assert "window" not in {x["id"] for x in cmp["warnings"]}, cmp["warnings"]
+        verdict = moves.read(before, after, cmp)["verdict"]
+        assert verdict.get("headline") and verdict.get("movement"), verdict
+
+
+@check("launch window: a set where some repeats never call reportFullyDrawn is two windows, "
+       "warned about and refused")
+def _(report):
+    from . import compare as cmp_mod
+    from . import report as report_mod
+    sometimes, late = _fully_drawn_sets(fixture.FULLY_DRAWN_SOMETIMES, fixture.FULLY_DRAWN_LATE)
+    w = sometimes["window"]
+    assert w["defined_by_runs"] == {"launch": "1/3", "launch+reportFullyDrawn": "2/3"}, w
+    assert w["report_fully_drawn"] is None, w
+    text = report_mod.to_markdown(sometimes)
+    assert "> ⚠️ The app called `reportFullyDrawn` in 2 of 3 repeats and not in 1. Those " \
+        "are two windows" in text, text[:1500]
+    for other in (late, sometimes):
+        cmp = cmp_mod.build(other, sometimes, before_path="b.json", after_path="a.json")
+        said = [x["text"] for x in cmp["warnings"] if x["id"] == "window"]
+        assert cmp["comparable"] is False and said, cmp["warnings"]
+        assert "did not all call `reportFullyDrawn`" in said[0], said
+
+
+@check("launch window: one side that calls reportFullyDrawn against one that never does "
+       "is refused")
+def _(report):
+    from . import compare as cmp_mod
+    raced, never = _fully_drawn_sets(fixture.FULLY_DRAWN_RACED, fixture.FULLY_DRAWN_NEVER)
+    assert never["window"]["defined_by"] == "launch" and "defined_by_runs" not in never["window"]
+    for before, after in ((never, raced), (raced, never)):
+        cmp = cmp_mod.build(before, after, before_path="b.json", after_path="a.json")
+        said = [x["text"] for x in cmp["warnings"] if x["id"] == "window"]
+        assert cmp["comparable"] is False and said, cmp["warnings"]
+        assert "the windows were defined differently" in said[0], said
 
 
 # --- a set with a trace that gives no window (#466) ------------------------------

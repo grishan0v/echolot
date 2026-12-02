@@ -1799,14 +1799,26 @@ def _same_window(before: dict, after: dict, before_path: Path, after_path: Path)
             f"against {after_path}). To compare them, analyze both sets the "
             f"same way: both with `--whole-trace`, or both with the "
             f"scenario's window")
+    if apart and (launch_mod.mixed(before) or launch_mod.mixed(after)):
+        # Repeats of one set that did not agree (#1279): one config cut them
+        # all, and it is the app that did not call the same way every time.
+        raise ConfigError(
+            f"these two reports cannot be compared: {apart} ({before_path} "
+            f"against {after_path}). A launch window runs on to "
+            f"`reportFullyDrawn` where the app calls it, so a set where it "
+            f"called it in some repeats and not in others measured two "
+            f"windows. To compare them, find the repeat with no call (its "
+            f"report's window line says so) and record the set again, or "
+            f"name `start` and `end` in the scenario to cut both sides the "
+            f"same way")
     if apart:
         raise ConfigError(
             f"these two reports cannot be compared: {apart} ({before_path} "
             f"against {after_path}). To compare them, analyze both sets of "
-            f"traces with one config. A launch window closes on "
-            f"`reportFullyDrawn` only where the app calls it after its first "
-            f"frame: if a change added or removed that call, name `start` "
-            f"and `end` in the scenario to cut both sides the same way")
+            f"traces with one config. A launch window runs on to "
+            f"`reportFullyDrawn` where the app calls it: if a change added "
+            f"or removed that call, name `start` and `end` in the scenario "
+            f"to cut both sides the same way")
 
 
 def _scenario_of(path: Path) -> str | None:

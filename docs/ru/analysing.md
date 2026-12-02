@@ -1468,6 +1468,23 @@ intent to the launch's end, its first frame`, а `report.json` пишет
 нет, окно закрывает запись system_server о том же вызове, и строка говорит об
 этом.
 
+`defined_by` называет правило, по которому вырезано окно, а не то, какое из
+двух событий случилось позже. Приложение, которое вызывает
+`reportFullyDrawn()`, когда загрузило содержимое, соревнуется со своим первым
+кадром: на одном приложении вызов пришёл за 1,3 мс до этого кадра в одном
+повторе из пяти, а сборка, задержавшая первый кадр на 300 мс, делала вызов до
+него в четырёх из пяти. Такой повтор — всё равно `launch+reportFullyDrawn`:
+его окно закрывает конец запуска, более позднее из двух событий, а
+`window.before_first_frame` равно `true`. Набор считает такие повторы в
+`window.before_first_frame_runs` (`"1/5"`), и его строка говорит об этом:
+
+```
+Window: the launch as the platform records it, from the intent to the end of the app's `reportFullyDrawn` call, or the launch's end, its first frame where that came later: the call came before the first frame in 1 of 5 repeats. Which came first is the app's own race, and one window either way.
+```
+
+Набор, где приложение вызвало его в одних повторах и ни разу в других, измерил
+два окна, и отчёт предупреждает об этом (см. [Два окна](compare.md#два-окна)).
+
 Строка, которую этот `analyze` оставляет в журнале запусков,
 `.echolot/log/runs.jsonl`, хранит то же значение среди своих фактов, как
 `window_defined_by`. Отчёт перезаписывается следующим `analyze`, а журнал —
