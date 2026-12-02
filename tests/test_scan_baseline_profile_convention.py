@@ -399,6 +399,9 @@ def test_the_install_lines_are_those_of_the_plugin_in_the_script(tmp_path: Path)
                 script.write_text(script.read_text(encoding="utf-8").replace(
                     "isMinifyEnabled = true }", f"isMinifyEnabled = true; {unsigned} }}"), encoding="utf-8")
             facts = scan.describe(root, devices=False)
+            release = next(b for b in facts.build_types if b["name"] == "release")
+            check(f"{name}, {how}: the one-line `if` is a branch",
+                  release.get("signing") == (None if how == "signed" else "null in a branch"), release)
             lines[how] = ([i.line for i in scan.installs(root, "com.example.app", facts)],
                           scan.install_of(facts, scan.preferred(facts.variants)).line)
         if name == "direct":

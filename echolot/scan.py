@@ -883,8 +883,10 @@ _SIGNING = re.compile(r"(?<![.\w])signingConfig\s*(?:=(?!=)\s*|\s+)([^\n;]+)")
 def _signing(body: str) -> str | None:
     """How a build type's block sets its signingConfig: `set`, `null` where
     it sets none, `null in a branch` where one branch of an `if` sets none
-    and another may set one. None where the block does not say. An
-    unsigned APK does not install, and the gradle runner fails on it."""
+    and another may set one: inside the `if`'s braces, or as the one
+    statement of an `if` or an `else` written without them. None where the
+    block does not say. An unsigned APK does not install, and the gradle
+    runner fails on it."""
     found = [(m.start(), m.group(1).strip()) for m in _SIGNING.finditer(body)]
     if not found:
         return None
@@ -893,8 +895,25 @@ def _signing(body: str) -> str | None:
         return "set"
     pos, value = nulls[0]
     # `signingConfig = if (keys) … else null`, or `= null` inside an `if`.
-    nested = body[:pos].count("{") > body[:pos].count("}") or value != "null"
+    nested = (body[:pos].count("{") > body[:pos].count("}") or value != "null"
+              or _under_if(body[:pos]))
     return "null in a branch" if nested or len(found) > len(nulls) else "null"
+
+
+def _under_if(before: str) -> bool:
+    """Whether the statement that follows `before` is the one statement of
+    an `if (…)` or an `else` written without braces, on its line or the next."""
+    before = before.rstrip()
+    if re.search(r"\belse$", before):
+        return True
+    if not before.endswith(")"):
+        return False
+    depth = 0
+    for i in range(len(before) - 1, -1, -1):
+        depth += {")": 1, "(": -1}.get(before[i], 0)
+        if depth == 0:
+            return bool(re.search(r"\bif\s*$", before[:i]))
+    return False
 
 
 # `signingConfigs.release`, `signingConfigs.getByName("release")`,

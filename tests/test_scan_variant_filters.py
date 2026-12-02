@@ -214,6 +214,15 @@ def test_how_a_build_type_signs(tmp_path: Path) -> None:
     check("set", scan._signing("signingConfig signingConfigs.release") == "set")
     check("set to null", scan._signing("minifyEnabled true\nsigningConfig = null") == "null")
     check("null in an if", scan._signing("if (x) {\n signingConfig = null\n}") == "null in a branch")
+    check("null in a one-line if", scan._signing('if (System.getenv("CI") == null) signingConfig = null')
+          == "null in a branch")
+    check("null on the line under an if",
+          scan._signing("if (!file('keys').exists())\n    signingConfig null") == "null in a branch")
+    check("null after an else", scan._signing("if (keys) { }\nelse signingConfig = null") == "null in a branch")
+    check("null after a call is outright",
+          scan._signing('proguardFiles(getDefaultProguardFile("x"))\nsigningConfig = null') == "null")
+    check("null after a statement on the line is outright",
+          scan._signing("isMinifyEnabled = true; signingConfig = null") == "null")
     check("Kotlin's if-expression",
           scan._signing("signingConfig = if (keys) signingConfigs.getByName(\"r\") else null")
           == "null in a branch")
