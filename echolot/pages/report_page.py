@@ -453,6 +453,19 @@ def _runs_bars(report: dict[str, Any], ctx: Any) -> str:
 # The main thread's states as a reader says them, the report's own words in the tooltip.
 _STATES = (("on_cpu", "working", "s-on"), ("sleeping", "asleep or idle", "s-sleep"),
            ("waiting_for_cpu", "waiting for a free core", "s-wait"), ("in_kernel", "held up in the system", "s-kernel"))
+# The narrowest the bar is while it shows names inside it: under 700 px the page leaves them to the key (`report.css`),
+# and at 700 px the bar is what is left of 700 after the page's gutters (2 x 24), the tile's padding (2 x 24), the well's
+# (2 x 18) and a scrollbar: some 550 px, less the gaps between its segments. A name is written inside a segment only where
+# it fits there whole at that width: the bar's face (Mona Sans, 13.5 px, semibold) runs about 5.3 px a character in
+# Chrome, counted here as 7 to leave room for a fallback face, plus the segment's own padding (2 x 12). The key under
+# the bar has every state whole all the same (#1167).
+_BAR_PX, _BAR_CHAR_PX, _BAR_PAD_PX = 540, 7.0, 24
+
+
+def _fits_inside(label: str, share: float) -> bool:
+    """Whether a state's label fits whole inside its segment, a share in
+    percent of the bar, at the narrowest width that shows labels."""
+    return share / 100 * _BAR_PX >= len(label) * _BAR_CHAR_PX + _BAR_PAD_PX
 
 
 def _main_thread(report: dict[str, Any], took: str) -> str:
@@ -469,7 +482,8 @@ def _main_thread(report: dict[str, Any], took: str) -> str:
         if ms <= 0:
             continue
         share = ms / window * 100
-        inside = f"{e(said)} · {plain.hum(ms)}" if share >= 14 else ""
+        label = f"{said} · {plain.hum(ms)}"
+        inside = e(label) if _fits_inside(label, share) else ""
         tip = f"{e(labels.get(k, k))}&#10;{e(kit.exact(ms))} ms, {share:.1f}% of {e(kit.exact(window))} ms"
         seg.append(f'<i class="{cls}{"" if inside else " s-small"}" style="flex:{ms:.2f} 1 0" tabindex="0" data-tip="{tip}">{inside}</i>')
         key.append(f'<li><i class="sw {cls}"></i>{e(said)} <b>{plain.hum(ms)}</b> {share:.0f}%</li>')
@@ -558,13 +572,15 @@ def _warned(report: dict[str, Any]) -> str:
     v = report.get("verdict") or {}
     out = []
     if v.get("warning"):
-        out.append(f'<div class="tile warn lv-red" id="window-warning" role="note">{kit.icon_tile("info")}'
+        out.append(f'<div class="tile warn lv-red" id="window-warning" role="note">{kit.icon_tile("warn")}'
                    f'<p>{kit.prose(v["warning"])}</p></div>')
-    notes = window_notes(report)
-    if notes:
-        said = "".join(f"<p>{kit.prose(n)}</p>" for n in notes)
-        out.append(f'<div class="tile warn lv-yellow" id="window-notes" role="note">{kit.icon_tile("info")}'
-                   f'<div class="stack gap-2">{said}</div></div>')
+    # What only says what was read beside what warns, each with its own icon, as the start page draws them (#1167).
+    notes = [kit.marked(n) for n in window_notes(report)]
+    for warns, ident, tint, face in ((False, "window-said", "lv-grey", "info"), (True, "window-notes", "lv-yellow", "warn")):
+        said = "".join(f"<p>{kit.prose(n)}</p>" for w, n in notes if w is warns)
+        if said:
+            out.append(f'<div class="tile warn {tint}" id="{ident}" role="note">{kit.icon_tile(face)}'
+                       f'<div class="stack gap-2">{said}</div></div>')
     return "".join(out)
 
 
@@ -690,14 +706,17 @@ def window_notes(report: dict[str, Any]) -> list[str]:
     a scenario with no start or end anchor, whose window runs to the edge of
     what the process did. The lines `report.md` writes, from the functions
     that write them; the page had none of them (#927), and said "measured on
-    14 recordings" of a set of fifteen with one left out (#466)."""
+    14 recordings" of a set of fifteen with one left out (#466).
+    A line that warns keeps the CLI's ⚠️ before it (`kit.marked`), so that
+    each page draws it with the warning icon and "Read from …" with the
+    info icon (#1167)."""
     w = report.get("window") or {}
     try:
         lines = (render_mod.left_out_lines(report) + render_mod._diverged_lines(w)
                  + render_mod._window_warning_lines(w))
     except (KeyError, TypeError, ValueError, ZeroDivisionError):
         return []
-    return [re.sub(r"^>\s*(?:⚠️\s*)?", "", line).replace("**", "") for line in lines]
+    return [re.sub(r"^>\s*", "", line).replace("**", "") for line in lines]
 
 
 def _measured(report: dict[str, Any], ctx: Any) -> str:

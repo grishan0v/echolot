@@ -711,7 +711,7 @@ def test_a_page_that_stands_there_is_written_again_and_none_is_written_unasked(p
     code, out, err = run("compare", "after.json", "before.json", "-o", "out")
     again = (pair / "out" / "comparison.html").read_text(encoding="utf-8")
     check("a page of the comparison before would read as this one's: it is written again", code == 0 and again != first
-          and "<h1 class=\"h1\" id=\"cmp-h\">Slower by 0.7 s</h1>" in again, again[:200])
+          and "<h1 class=\"h1\" id=\"cmp-h\">Slower by 0.7&nbsp;s</h1>" in again, again[:200])
     check("and it says so", "it stood there from an earlier comparison: written again from this one" in err, err)
     check("with the reading beside it, as the page is of it",
           compare_page.render(json.loads((pair / "out" / "comparison.json").read_text(encoding="utf-8"))) == again)

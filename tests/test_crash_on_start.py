@@ -202,7 +202,7 @@ def test_a_set_leaves_out_the_repeat_the_app_crashed_in(
     check("said on stderr", f"[!] {line}" in err, err[-800:])
     md = (out / "report.md").read_text(encoding="utf-8")
     check("under the report's Traces line", f"> ⚠️ {line}" in md, md[:2500])
-    check("on the page, beside the window's length", line in report_page.window_notes(rep),
+    check("on the page, beside the window's length", f"⚠️ {line}" in report_page.window_notes(rep),
           report_page.window_notes(rep))
     check("and on the page itself", "The app crashed while it started in it" in (
         out / "report.html").read_text(encoding="utf-8"))

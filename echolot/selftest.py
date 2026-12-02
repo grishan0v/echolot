@@ -6717,7 +6717,7 @@ def _(report):
     assert "no_window" not in alone and "Left out" not in alone_md, alone_md[:900]
     # The page says it beside the window's length, and `compare` beside the comparison.
     notes = report_page.window_notes(rep)
-    assert any(n.startswith("Left out: `startup_iter002-cut.perfetto-trace`") for n in notes), notes
+    assert any(n.startswith("⚠️ Left out: `startup_iter002-cut.perfetto-trace`") for n in notes), notes
     assert not any("Left out" in n for n in report_page.window_notes(alone)), alone
     warnings = {w["id"]: w["text"] for w in cmp_mod.build(
         alone, rep, before_path="b.json", after_path="a.json")["warnings"]}
@@ -13748,6 +13748,96 @@ def _(report):
     assert "Tick the 3 that need attention and press" in report_page.render(three)
 
 
+def _narrow_launch() -> dict:
+    """A launch of the four main-thread states, read from a directory, with
+    one recording left out for giving no window: what the three checks of
+    #1167 draw."""
+    from . import files, plain
+    return plain.annotate({
+        "schema": files.REPORT_SCHEMA, "scenario": "coldStart", "runs": 3, "trace": "coldStart.perfetto-trace",
+        "window": {"process": "com.example.app", "duration_ms": 4529.0,
+                   "main_thread": {"on_cpu": 2131.0, "sleeping": 1132.0, "waiting_for_cpu": 227.0,
+                                   "in_kernel": 999.0, "window_ms": 4529.0}},
+        "detectors": [], "directories": [{"path": "connected", "read": 3, "scenario": "coldStart"}],
+        "no_window": [{"trace": "coldStart_iter000.perfetto-trace", "said": "no launch of com.example.app in it"}]})
+
+
+@logic("report page: a state's name is written inside the main thread's bar only where it fits whole")
+def _(report):
+    """The bar wrote a state's name and time inside any segment of 14% or
+    more, and the segment clipped what did not fit: "asleep or i" at a 25%
+    segment (#1167). A name is written inside now only where it fits whole
+    at the narrowest bar that shows names, 700 px; under that the page
+    leaves them all to the key, which has every state whole."""
+    from .pages import report_page
+    page = report_page.render(_narrow_launch())
+    bar = re.search(r'<div class="seg" [^>]*>(.*?)</div>', page).group(1)
+    inside = [(float(ms), said) for ms, said in re.findall(r'flex:([\d.]+) 1 0"[^>]*>([^<]*)</i>', bar) if said]
+    assert [said for _, said in inside] == ["working · 2.1&nbsp;s"], bar
+    assert all(report_page._fits_inside(said.replace("&nbsp;", " "), ms / 4529.0 * 100) for ms, said in inside)
+    assert bar.count(' s-small"') == 3, bar
+    assert not report_page._fits_inside("asleep or idle · 1.1 s", 25.0)
+    key = re.search(r'<ul class="seg-k">(.*?)</ul>', page).group(1)
+    words = [re.sub(r"<[^>]*>", "", li).replace("&nbsp;", " ") for li in re.findall(r"<li>(.*?)</li>", key)]
+    assert words == ["working 2.1 s 47%", "asleep or idle 1.1 s 25%", "waiting for a free core 0.2 s 5%",
+                     "held up in the system 1.0 s 22%"], words
+
+
+@logic("pages: \"Read from …\" carries the info icon and a line the CLI warns with the warning icon, "
+       "on the start page and the report page alike")
+def _(report):
+    """Both pages draw the CLI's notes on the window, and drew them each
+    with one icon: the start page every note with the warning triangle,
+    the report page all of them in one tile with the info icon. "Read from
+    `connected`: the 3 traces of …" only says what was read; "Left out: …"
+    warns, and the CLI marks it with ⚠️ (#1167). `window_notes` keeps the
+    mark now, and each page draws a line by it."""
+    from .pages import kit, report_page, start_page
+    rep = _narrow_launch()
+    notes = report_page.window_notes(rep)
+    said = "Read from `connected`: the 3 traces of `coldStart`."
+    assert notes[0] == said and notes[1].startswith(f"{kit.WARN_MARK} Left out: "), notes
+    assert kit.marked(notes[0]) == (False, said) and kit.marked(notes[1])[0], notes
+    page = report_page.render(rep)
+    grey = re.search(r'<div class="tile warn lv-grey" id="window-said" role="note">(.*?)</div></div>', page).group(1)
+    yellow = re.search(r'<div class="tile warn lv-yellow" id="window-notes" role="note">(.*?)</div></div>', page).group(1)
+    assert grey.startswith(kit.icon_tile("info")) and "Read from <code>connected</code>" in grey, grey
+    assert "Left out" not in grey and kit.WARN_MARK not in page, grey
+    assert yellow.startswith(kit.icon_tile("warn")) and "<p>Left out: " in yellow, yellow
+    view = {"latest": [{"key": "coldStart", "scenario": "coldStart", "path": "out/report.json",
+                        "verdict": rep["verdict"], "plain": "Measured on 3 launches.", "notes": notes}],
+            "investigations": []}
+    cards = start_page._reports(view, lambda *a, **k: "/report")
+    callouts = re.findall(r'<div class="callout">(<svg.*?</svg>)<p class="small">(.*?)</p></div>', cards)
+    assert [(icon, text[:9]) for icon, text in callouts] == [
+        (kit.note_icon(False), "Read from"), (kit.icon("yellow"), "Left out:")], callouts
+    assert kit.note_icon(False) != kit.icon("yellow") and kit.note_icon(True) == kit.icon("yellow")
+
+
+@logic("pages: a number and its unit are joined by a no-break space on a page, and the CLI's words keep "
+       "the plain space")
+def _(report):
+    """`plain.hum` joins a number and its unit with a plain space, right
+    for a terminal; on a page at a phone's width the line broke between
+    them, "1.2" at a line's end and "s" at the next one's start (#1167).
+    `kit.document` joins them in the page's text, and leaves the tags, the
+    attributes, scripts, styles and code as they are."""
+    from . import plain
+    from .pages import kit, report_page
+    rep = _narrow_launch()
+    page = report_page.render(rep)
+    body = page.split("<body>", 1)[1].rsplit("<script>", 1)[0]
+    text = re.sub(r"<(script|style|pre|code)\b.*?</\1>|<[^>]*>", " ", body, flags=re.S)
+    assert not re.findall(r"\d (?:ms|s|min|MB)\b", text), re.findall(r".{20}\d (?:ms|s|min|MB)\b", text)[:5]
+    assert "<b>2.1&nbsp;s</b>" in page and 'aria-label="How the main thread spent the 4.5 s"' in page
+    assert not re.findall(r'="[^"]*&nbsp;[^"]*"', page)
+    assert plain.hum(1132.0) == "1.1 s" and "4.5 s" in rep["verdict"]["text"], rep["verdict"]
+    said = kit.keep_units('<p data-tip="2 s">took 2 s and 30 ms, <code>sleep 5 s</code></p><script>x = "1 s"</script>')
+    assert said == ('<p data-tip="2 s">took 2&nbsp;s and 30&nbsp;ms, <code>sleep 5 s</code></p>'
+                    '<script>x = "1 s"</script>'), said
+    assert kit.keep_units("<p>the 5 traces, 3 sittings</p>") == "<p>the 5 traces, 3 sittings</p>"
+
+
 # --- echolot ui ------------------------------------------------------------
 
 
@@ -13872,12 +13962,12 @@ def _(report):
             "collects": 0, "analyzes": 1, "reports": 1,
             "conclusion": "The store is read on the main thread. It waits for the disk."}
     page = answer_page.render(hunt, {1: report})
-    assert '<span class="small sub">no new recording · 4 min</span>' in page, page[:2000]
+    assert '<span class="small sub">no new recording · 4&nbsp;min</span>' in page, page[:2000]
     assert "Nothing was recorded in this investigation: its round read recordings made before it opened, " \
            "or outside it." in page
     assert '<span class="small sub">1 round' not in page
     page = answer_page.render({**hunt, "collects": 1}, {1: report})
-    assert '<span class="small sub">1 round · 4 min</span>' in page, page[:2000]
+    assert '<span class="small sub">1 round · 4&nbsp;min</span>' in page, page[:2000]
     assert "Nothing was recorded in this investigation" not in page
 
 

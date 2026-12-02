@@ -134,6 +134,28 @@ HEAD_SCRIPT = """<script>
 """
 
 
+# A number and the unit after it, in a page's text: "1.2 s", "280 ms", "1,919 ms", "64 MB". The CLI's words join them
+# with a plain space (`plain.hum`), which is right for a terminal; on a page the line may break between them and leave
+# "1.2" at a line's end and "s" at the next one's start (#1167).
+_UNIT = re.compile(r"(?<=\d) (?=(?:ns|µs|ms|s|min|h|KB|kB|KiB|MB|MiB|GB|GiB|Hz|fps)(?![\w]))")
+# A tag, a comment, or what an element holds that is not a reader's text: a script's, a style's, or code a reader may
+# copy, where a no-break space would go along into a terminal.
+_RAW = re.compile(r"<(script|style|textarea|pre|code)\b[^>]*>.*?</\1\s*>|<!--.*?-->|<[^>]*>", re.S | re.I)
+
+
+def keep_units(html: str) -> str:
+    """The page's text with each number and its unit joined by a no-break
+    space, so that a line never breaks between them; tags, attributes,
+    scripts, styles and code are left as they are."""
+    out, at = [], 0
+    for m in _RAW.finditer(html):
+        out.append(_UNIT.sub("&nbsp;", html[at:m.start()]))
+        out.append(m.group(0))
+        at = m.end()
+    out.append(_UNIT.sub("&nbsp;", html[at:]))
+    return "".join(out)
+
+
 def document(title: str, body_html: str, *, css: Iterable[str], js: Iterable[str],
              policy: str | None = None, head_html: str = "") -> str:
     """One self-contained file: the page's face, then the named stylesheets
@@ -157,7 +179,7 @@ def document(title: str, body_html: str, *, css: Iterable[str], js: Iterable[str
         f'<meta http-equiv="Content-Security-Policy" content="{policy or _POLICY}">\n'
         '<meta name="color-scheme" content="light dark">\n'
         f"<title>{e(title)}</title>\n{head_html}"
-        f"<style>\n{style}\n</style>\n{HEAD_SCRIPT}</head>\n<body>\n{body_html}\n"
+        f"<style>\n{style}\n</style>\n{HEAD_SCRIPT}</head>\n<body>\n{keep_units(body_html)}\n"
         f"<script>\n{script}\n</script>\n</body>\n</html>\n")
 
 
@@ -244,6 +266,28 @@ def icon(kind: str) -> str:
     return f'<svg class="ico" viewBox="0 0 16 16" aria-hidden="true">{_SHAPE[kind]}</svg>'
 
 
+# What only says, as an icon of a level's size: a ring with an "i", in the grey of what asks for nothing.
+_INFO = ('<circle cx="8" cy="8" r="6.2" fill="none" stroke="var(--grey)" stroke-width="1.6"/>'
+         '<path d="M8 7.3v4" stroke="var(--grey)" stroke-width="1.6" stroke-linecap="round"/>'
+         '<circle cx="8" cy="4.9" r=".95" fill="var(--grey)"/>')
+# The mark the CLI's text puts before a line that warns (`render.left_out_lines`), and leaves off one that only says
+# what was read ("Read from `…`: the 5 traces of …").
+WARN_MARK = "⚠️"
+
+
+def marked(line: str) -> tuple[bool, str]:
+    """A note in the CLI's words as (whether it warns, its words without the
+    mark): a page draws the one with the warning icon and the other with
+    the info icon (#1167)."""
+    warns = line.startswith(WARN_MARK)
+    return warns, line[len(WARN_MARK):].lstrip() if warns else line
+
+
+def note_icon(warns: bool) -> str:
+    """The icon a note opens with: the warning triangle, or the info ring."""
+    return icon("yellow") if warns else f'<svg class="ico" viewBox="0 0 16 16" aria-hidden="true">{_INFO}</svg>'
+
+
 def pill(level: Any, large: bool = False) -> str:
     """A level as it is always shown: the icon, the word and the tint together."""
     kind = tone(level)
@@ -276,6 +320,7 @@ _PATHS = {
     "agent": "M8.6 14.2a5.6 5.6 0 1 0 0-11.2 5.6 5.6 0 0 0 0 11.2ZM12.7 12.7 17 17M7.2 7l-1.5 1.6 1.5 1.6M10 7l1.5 1.6L10 10.2",
     "doc": "M5 2.6h7l3 3v11.8H5zM12 2.6v3h3M7.6 9h4.8M7.6 12h4.8M7.6 15h2.8",
     "info": "M10 17.2a7.2 7.2 0 1 0 0-14.4 7.2 7.2 0 0 0 0 14.4ZM10 9.2v4.6M10 6.6v.1",
+    "warn": "M10 2.8 17.8 16.6H2.2L10 2.8ZM10 8v3.8M10 14.1v.1",
     "fine": "M5 10.2l3.2 3.2L15 6.6",
     "not_checked": "M10 17.2a7.2 7.2 0 1 0 0-14.4 7.2 7.2 0 0 0 0 14.4ZM6.8 10h6.4",
     "chev": "M5 7.6l5 5 5-5",

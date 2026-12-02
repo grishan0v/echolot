@@ -661,6 +661,10 @@ the page, and `directories` in `report.json`:
 > Read from `.echolot/traces`: the 5 traces of `coldStart`. Left out: the traces of `scroll` (5); the directories under it, `coldStart-20260930-1412/`: name one to read it.
 ```
 
+The start page and the report page draw this line with the info icon: it says
+what was read. A line the CLI marks with ⚠️, a recording left out of the set
+for one of the reasons below, they draw with the warning icon.
+
 Trace files named one by one, or by a glob, are read as they are.
 
 ### One recording, one repeat
@@ -1117,7 +1121,9 @@ trace. From the top:
   and how many recordings that was measured on; the fastest, median and
   slowest launch as bars; and how the main thread spent the window, as one bar
   of its states' shares (working, asleep or idle, waiting for a free core,
-  held up in the system).
+  held up in the system). A state's name and time are written inside its
+  share only where they fit whole, and under 700 px in none; the key under the
+  bar has every state with its time and share.
 - **The time limit**: the limit, with the launch drawn against it, or that
   none is set. A page written to disk with no limit has no such tile: the
   verdict's chip says it.

@@ -445,11 +445,14 @@ def test_a_page_load_with_no_end_anchor_whose_repeats_diverged_says_what_the_cli
     main_ = page_of(rep).one("main")
     check("a run, not a launch", main_.one("h1").text == "The run takes 1.3 s"
           and "Measured on 5 runs" in main_.one("p", "lead").text, (main_.one("h1").text, main_.one("p", "lead").text))
-    notes = [p.text for p in main_.one("div", id="window-notes").all("p")]
-    check("and the two lines report.md writes, near the headline", len(notes) == 2
-          and notes[0].startswith("Repeat windows diverged 3.9x. These are not repeats of one scenario")
-          and notes[1].startswith("No end anchor in the scenario: the window runs to where the process's last "
-                                  "slice ends"), notes)
+    warned = [p.text for p in main_.one("div", id="window-notes").all("p")]
+    said = [p.text for p in main_.one("div", id="window-said").all("p")]
+    notes = warned + said
+    check("and the two lines report.md writes, near the headline: the one it marks with ⚠️ as a warning, "
+          "the other as what it says (#1167)", len(notes) == 2
+          and warned[0].startswith("Repeat windows diverged 3.9x. These are not repeats of one scenario")
+          and said[0].startswith("No end anchor in the scenario: the window runs to where the process's last "
+                                 "slice ends"), (warned, said))
     written = report_mod.to_markdown(rep)
     check("in its words", all(n.split(":")[0] in written for n in notes))
     check("a report with neither has no such note", not page_of(known()).all("div", id="window-notes"))

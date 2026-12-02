@@ -345,8 +345,9 @@ def _reports(view: dict[str, Any], link: Link, far_card: str = "") -> str:
         warned = (f'<div class="callout">{kit.icon("red")}<p class="small">{kit.prose(warning)}</p></div>'
                   if warning else "")
         # And what the CLI says of the window beside its length (#927).
-        warned += "".join(f'<div class="callout">{kit.icon("yellow")}<p class="small">{kit.prose(note)}</p></div>'
-                          for note in rep.get("notes") or [])
+        # The info line with the info icon, a warning with the warning one, as the report page draws them (#1167).
+        warned += "".join(f'<div class="callout">{kit.note_icon(warns)}<p class="small">{kit.prose(note)}</p></div>'
+                          for warns, note in map(kit.marked, rep.get("notes") or []))
         cards.append(
             f'<li class="rep"><div class="rowf">{kit.verdict_pill(verdict.get("level"))}{name}</div>{warned}'
             f'<p class="measure">{e(verdict.get("text") or "")}</p>'

@@ -36,8 +36,8 @@ LONG = "com.example.app.internal.benchmark.debug"
 
 
 def a_launch(window_ms: float, budget_ms: float | None) -> dict:
-    """A launch as the field run's: the main thread's four states with a name
-    inside each segment of 14% or more, and one recording left out because
+    """A launch as the field run's: the main thread's four states, a name
+    inside each segment it fits whole, and one recording left out because
     `project.process` took another build's process."""
     rep = make([], duration=window_ms, budget=budget_ms, runs=20)
     rep["window"]["main_thread"] = {"on_cpu": 2131.0, "sleeping": 1132.0, "waiting_for_cpu": 227.0,
@@ -103,6 +103,24 @@ def test_at_a_phones_width_the_states_are_named_by_the_key_alone(chrome, tmp_pat
         check("the key under it has all four, whole", key == [
             "working 2.1 s 47%", "asleep or idle 1.1 s 25%", "waiting for a free core 0.2 s 5%",
             "held up in the system 1.0 s 22%"], key)
+    finally:
+        tab.close()
+
+
+@pytest.mark.parametrize("width", [700, 1024, 1440])
+def test_where_the_bar_names_its_states_no_name_is_cut(chrome, tmp_path, width):
+    """#1167: a name went inside any segment of 14% or more, and "asleep or
+    idle · 1.1 s" was cut to "asleep or i" where the segment was narrower
+    than it. From 700 px, the narrowest width that shows names inside the
+    bar, each name written there is whole."""
+    rep = a_launch(4529.0, 4500.0)
+    rep["window"]["main_thread"] |= {"on_cpu": 1400.0, "sleeping": 1500.0, "in_kernel": 1402.0}
+    tab = opened(chrome, tmp_path, rep, width, 900)
+    try:
+        widths = tab.eval("[...document.querySelectorAll('.seg i')].filter(i => i.textContent)"
+                          ".map(i => [i.textContent, i.scrollWidth, i.clientWidth])")
+        check("a name is inside the bar", widths, widths)
+        check("and none is cut", all(inner <= shown for _, inner, shown in widths), widths)
     finally:
         tab.close()
 
