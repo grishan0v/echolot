@@ -204,7 +204,8 @@ def test_the_hunt_line_promises_only_what_hunt_does(project, config, promised):
     if config is not None:
         (project / "echolot.yml").write_text(config, encoding="utf-8")
     code, out, _ = run()
-    assert code == 0, out
+    # A config that does not load ends `echolot` with exit 2 (#1248).
+    assert code == (2 if config is BROKEN else 0), out
     line = next(ln for ln in out.splitlines() if ln.startswith("hunt"))
     check("no investigation is open", "none open" in line, line)
     says_it_opens = "the next hunt opens one" in line

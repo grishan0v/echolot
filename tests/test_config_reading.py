@@ -512,3 +512,162 @@ def test_status_and_the_page_say_it_where_the_config_goes(tmp_path: Path, monkey
     check("status, once", said.count(GONE) == 1 and "Traceback" not in said, said[-800:])
     st = state.project_state(tmp_path)
     check("the page's state", GONE in st["config"].get("error", ""), st["config"])
+
+
+# Two ways a config fails to load: a key a release took out, and a file that
+# is not YAML. Each reads as the line `status` and `next` name (#1248).
+REFUSED = {
+    "gone": ("project:\n  package: com.example.app\n  source_root: src\n"
+             "scenario:\n  name: fixture\n", GONE),
+    "yaml": ("project:\n  package: com.example.app\n   bad: [\n",
+             "does not parse (line 3, column 7)"),
+}
+
+
+def _refused_project(tmp_path: Path, kind: str) -> str:
+    (tmp_path / ".git").mkdir(exist_ok=True)
+    text, said = REFUSED[kind]
+    (tmp_path / "echolot.yml").write_text(text, encoding="utf-8")
+    return said
+
+
+def _loading_project(tmp_path: Path) -> None:
+    (tmp_path / "echolot.yml").write_text(yaml.safe_dump(BASE), encoding="utf-8")
+
+
+def _printed(*argv: str) -> tuple[int, str]:
+    """The exit code and what went to stdout alone, where the run ends: the
+    `[!]` line goes to stderr, and `_run` puts stderr after it."""
+    out = io.StringIO()
+    with recorder.isolated(), contextlib.redirect_stdout(out), \
+            contextlib.redirect_stderr(io.StringIO()):
+        code = main(list(argv))
+    return code, out.getvalue()
+
+
+def _last_lines(said: str, n: int) -> str:
+    return "\n".join(said.strip().splitlines()[-n:])
+
+
+@pytest.mark.parametrize("kind", sorted(REFUSED))
+def test_status_ends_on_a_config_that_does_not_load(tmp_path: Path, monkeypatch,
+                                                    kind: str) -> None:
+    """`status` printed the reason on its config line and exited 0, so a
+    script that goes on after `echolot` stopped only on the next command
+    that read the file (#1248). It exits 2, as those commands do; `--next`
+    gives its word with 0, the word being the answer."""
+    reason = _refused_project(tmp_path, kind)
+    monkeypatch.chdir(tmp_path)
+    code, said = _run("status")
+    check("exit 2, the reason said, no traceback",
+          code == 2 and reason in said and "Traceback" not in said, f"{code}\n{said[-800:]}")
+    code, said = _run("status", "--next")
+    check("--next: the word, exit 0", code == 0 and said.strip() in ("init", "fix-config"),
+          f"{code} {said!r}")
+    _loading_project(tmp_path)
+    code, said = _run("status")
+    check("a config that loads: exit 0", code == 0 and "does not load" not in said,
+          f"{code}\n{said[-800:]}")
+
+
+@pytest.mark.parametrize("quiet", [False, True], ids=["full", "quiet"])
+@pytest.mark.parametrize("kind", sorted(REFUSED))
+def test_doctor_ends_on_a_config_that_does_not_load(tmp_path: Path, monkeypatch,
+                                                    kind: str, quiet: bool) -> None:
+    """`doctor` said a config that does not load in one `[!]` line at the top
+    and ended "All 214 checks passed" (#1248). The checks are about this
+    computer and pass, and the exit code is still theirs: the GitHub Action
+    reads 1 and 2 as a runner that cannot be trusted and a trace_processor
+    that never came. The run ends on the reason, and is not called
+    all-passed."""
+    reason = _refused_project(tmp_path, kind)
+    monkeypatch.chdir(tmp_path)
+    argv = ["doctor", "-q"] if quiet else ["doctor"]
+    code, said = _printed(*argv)
+    last = _last_lines(said, 1)
+    check("exit 0, the last line is the reason",
+          code == 0 and reason in last and "does not load" in last, f"{code}\n{said[-800:]}")
+    check("not called all-passed", "All " not in said and "checks passed" not in last, said[-800:])
+    check("the checks are still said to pass",
+          ("1 of 1 passed" if quiet else "1 of 1 checks passed") in said, said[-800:])
+    _loading_project(tmp_path)
+    code, said = _printed(*argv)
+    check("a config that loads: as before",
+          code == 0 and "does not load" not in said
+          and _last_lines(said, 1) == ("self-check: 1 of 1 passed" if quiet else
+                                       "All 1 checks passed — the pipeline computes correctly."),
+          f"{code}\n{said[-800:]}")
+
+
+def test_doctor_that_fails_still_ends_on_the_config(tmp_path: Path, monkeypatch) -> None:
+    from echolot import selftest
+    reason = _refused_project(tmp_path, "gone")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(selftest, "run", lambda tp_binary=None: [("a check", "it failed")])
+    for argv in (["doctor"], ["doctor", "-q"]):
+        code, said = _printed(*argv)
+        check(f"{' '.join(argv)}: exit 1, the mismatch and the reason after it",
+              code == 1 and reason in _last_lines(said, 1)
+              and said.index("it failed") < said.rindex(reason), f"{code}\n{said[-800:]}")
+
+
+@pytest.mark.parametrize("kind", sorted(REFUSED))
+def test_init_ends_on_a_config_that_does_not_load(tmp_path: Path, monkeypatch,
+                                                  kind: str) -> None:
+    """`init` installed the layer and exited 0 with "Layer installed.", and
+    only its `next` line named the config (#1248). The layer goes in, the
+    run ends on the reason, with exit 2."""
+    reason = _refused_project(tmp_path, kind)
+    monkeypatch.chdir(tmp_path)
+    code, said = _printed("init", "--no-input")
+    check("exit 2, the layer in, the last line the reason",
+          code == 2 and (tmp_path / ".claude").is_dir()
+          and reason in _last_lines(said, 1) and _last_lines(said, 1).startswith("next  fix echolot.yml"),
+          f"{code}\n{said[-800:]}")
+    code, said = _printed("init", "--no-input", "--no-doctor")
+    check("--no-doctor: the same", code == 2 and reason in _last_lines(said, 1),
+          f"{code}\n{said[-800:]}")
+    _loading_project(tmp_path)
+    code, said = _printed("init", "--no-input")
+    check("a config that loads: exit 0", code == 0 and "does not load" not in said,
+          f"{code}\n{said[-800:]}")
+
+
+def test_init_whose_self_check_fails_names_the_config_under_it(tmp_path: Path,
+                                                                monkeypatch) -> None:
+    """Where `next` is another step, the config is the line under it, and
+    the self-check's exit code wins."""
+    from echolot import selftest
+    reason = _refused_project(tmp_path, "gone")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(selftest, "run", lambda tp_binary=None: [("a check", "it failed")])
+    code, said = _printed("init", "--no-input")
+    next_line, then_line = _last_lines(said, 2).splitlines()
+    check("exit 1, next the doctor, then the config",
+          code == 1 and next_line.startswith("next  echolot doctor")
+          and then_line.startswith("then  fix echolot.yml") and reason in then_line,
+          f"{code}\n{said[-800:]}")
+
+
+@pytest.mark.parametrize("kind", sorted(REFUSED))
+def test_the_page_reads_a_config_that_does_not_load(tmp_path: Path, monkeypatch,
+                                                    kind: str) -> None:
+    """The page reads `state.project_state` and `status`'s lines: the reason
+    is there, and the exit 2 `status` now ends on breaks neither. Its next
+    step says the reason itself: it pointed at "the line below", and the
+    page draws none there (#1248)."""
+    from echolot import ready, state
+    reason = _refused_project(tmp_path, kind)
+    monkeypatch.chdir(tmp_path)
+    _printed("init", "--no-input", "--no-doctor")
+    st = state.project_state(tmp_path)
+    check("the state: the reason, and the step that fixes it",
+          reason in st["config"]["error"] and state.next_kind(st) == "fix-config", st["config"])
+    _, rows = ready.status_says(str(tmp_path / "echolot.yml"))
+    check("status's lines, read as the page reads them",
+          any(reason in line for line in rows.get("config", [])), rows)
+    step = ready.next_step(st, rows, None)
+    check("the step says the reason, the file as named in the project",
+          reason in step["text"] and "line below" not in step["text"]
+          and "Refresh: echolot.yml" in step["text"] and str(tmp_path) not in step["text"],
+          step["text"])

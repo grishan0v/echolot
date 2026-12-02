@@ -741,7 +741,7 @@ def next_step(st: dict) -> str:
         return (f"{_door(st)} setup` — echolot.yml from the repository "
                 f"and a probe trace")
     if kind == "fix-config":
-        return f"fix {_config_name(st)} — it does not load: {st['config']['error']}"
+        return fix_config_step(st)
     if kind == "resume-or-new":
         # The question itself is on the hunt line and heads the recap below:
         # said a third time here, it was the longest thing on screen (#501).
@@ -758,6 +758,12 @@ def next_step(st: dict) -> str:
                 "permission to a file that does not parse (the layer line "
                 "says what to merge in). Then: " + _hunt_step(st))
     return _hunt_step(st)
+
+
+def fix_config_step(st: dict) -> str:
+    """The step for a config that does not load, in the words `next` says it
+    in: `init` says it under another step too (#1248)."""
+    return f"fix {_config_name(st)} — it does not load: {st['config']['error']}"
 
 
 def _config_name(st: dict) -> str:

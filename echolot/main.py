@@ -143,16 +143,17 @@ def cmd_probe(args) -> int:
     detectors match on (see `cmd_doctor`).
     """
     try:
-        cfg = _binary_config(args, "probe uses", strict=True)
+        cfg, _ = _binary_config(args, "probe uses", strict=True)
         return _probe(args, _tp_binary(args, cfg), cfg)
     except ConfigError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
 
 
-def _binary_config(args, then: str, strict: bool = False) -> Config | None:
+def _binary_config(args, then: str, strict: bool = False) -> tuple[Config | None, str | None]:
     """The config `analyze` would read — the project's (#830) — for the
-    trace_processor it names.
+    trace_processor it names, and why it does not load when it is there and
+    does not: `doctor` ends on that too (#1248).
 
     doctor used to read none. With `toolchain.tp_binary` in a local.yml,
     `analyze` ran on that binary while doctor self-checked the pinned one:
@@ -169,18 +170,18 @@ def _binary_config(args, then: str, strict: bool = False) -> Config | None:
     if not found.set_up:
         if strict and found.named:
             raise ConfigError(f"-c {args.config}: no such file")
-        return None
+        return None, None
     # As typed when it is here, so its local.yml is named as a person sees it.
     path = (args.config if found.named else
             "echolot.yml" if found.found == "here" else found.config)
     try:
-        return Config.load(path, getattr(args, "local", None))
+        return Config.load(path, getattr(args, "local", None)), None
     except ConfigError as e:
         instead = ("the one --tp-binary names" if getattr(args, "tp_binary", None)
                    else "the pinned one")
         print(f"[!] the config does not load, so a trace_processor it names "
               f"cannot be followed — {then} {instead}: {e}", file=sys.stderr)
-        return None
+        return None, str(e)
 
 
 def _probe(args, tp_binary: str | None, cfg: Config | None = None) -> int:
@@ -3074,6 +3075,14 @@ def cmd_status(args) -> int:
     That fork used to live in the README as prose; now the tool prints the
     branch that applies. Two commands are all a person needs to know —
     `echolot init` and `echolot` — and the agent knows the rest.
+
+    A config that is there and does not load ends it with exit 2, as it ends
+    `analyze`, `mark` and the rest of the commands that read it: the table is
+    printed in full, and a script that goes on after `echolot` stops here
+    rather than on the first command that reads the file (#1248). `--next`
+    exits 0 whatever the word: `fix-config` is its answer, and an agent or a
+    `$(echolot status --next)` under `set -e` that took the exit for a failure
+    would never read it.
     """
     from .tp import toolchain_info
     if _named_config_missing(args):
@@ -3085,6 +3094,7 @@ def cmd_status(args) -> int:
         # One word for the skill to switch on; the prose is for people.
         print(state.next_kind(st))
         return 0
+    refused = bool((st["config"] or {}).get("error"))
     # The binary `analyze` would run here, chosen the way `doctor` chooses
     # it: the pin alone named a version the reports were not built with when
     # local.yml set `toolchain.tp_binary`.
@@ -3200,6 +3210,9 @@ def cmd_status(args) -> int:
         # The question is on the hunt line above: once is enough (#501).
         for line in hunt_mod.recap(st.get("hunt"), st, root=project, quoted=False):
             print(line)
+    if refused:
+        recorder.failed(f"{Path(cfg['path']).name} does not load: {cfg['error']}")
+        return 2
     return 0
 
 
@@ -4710,7 +4723,7 @@ def _init_finish(args, target: Path, chosen: list, rule: str | None) -> int:
     # project somewhere else.
     if not getattr(args, "no_doctor", False):
         print()
-        cfg = _binary_config(argparse.Namespace(
+        cfg, _ = _binary_config(argparse.Namespace(
             config=str(target / "echolot.yml"), local=None,
             tp_binary=getattr(args, "tp_binary", None)), "doctor checks")
         tp_binary, source = _tp_binary_source(args, cfg)
@@ -4718,12 +4731,21 @@ def _init_finish(args, target: Path, chosen: list, rule: str | None) -> int:
                                   project=target, origin=_binary_origin(source, cfg))
     else:
         code, ran = 0, False
+    # A config that does not load ends the run, whatever comes first: the
+    # layer is in, and nothing that reads the file can work here yet. It
+    # used to be said only where it was the next step, after "Layer
+    # installed." and an exit 0 that read as a project ready to work on
+    # (#1248). Exit 2, as `echolot` and the commands that read it end on
+    # it; a self-check that failed, or a rule not written, keeps its 1.
+    st = state.project_state(target)
+    refused = (st["config"] or {}).get("error")
     if rule == "not-written":
         # Inside Codex's sandbox `.codex/` is read-only. The run said success,
         # `status --next` moved on to setup, and the `codex` line said NO RULE.
         again = codex.init_command([h.key for h in chosen])
         print(f"\nnext  `{again}` outside Codex's sandbox — the rule that lets "
               f"echolot out of it was not written (see above)")
+        _then_fix_config(st)
         recorder.failed(f"{codex.RULE_SHOWN} not written")
         return 1
     if code:
@@ -4735,17 +4757,29 @@ def _init_finish(args, target: Path, chosen: list, rule: str | None) -> int:
         what = "failed" if ran else "did not run"
         print(f"\nnext  echolot doctor — the self-check {what} (see above); until "
               f"it passes, no report from this environment can be trusted")
-    else:
-        st = state.project_state(target)
-        if ran:
-            # The check just run is the last one, though its line reaches the
-            # log only after `init` returns: read off the log alone, a doctor
-            # that did not run before it kept `next` pointing at `doctor`.
-            st["last_doctor"] = {"cmd": "init", "facts": recorder.facts(),
-                                 "ts": datetime.now(timezone.utc).isoformat(
-                                     timespec="seconds")}
-        print(f"\nnext  {state.next_step(st)}")
-    return code
+        _then_fix_config(st)
+        return code
+    if ran:
+        # The check just run is the last one, though its line reaches the
+        # log only after `init` returns: read off the log alone, a doctor
+        # that did not run before it kept `next` pointing at `doctor`.
+        st["last_doctor"] = {"cmd": "init", "facts": recorder.facts(),
+                             "ts": datetime.now(timezone.utc).isoformat(
+                                 timespec="seconds")}
+    print(f"\nnext  {state.next_step(st)}")
+    if state.next_kind(st) != "fix-config":
+        _then_fix_config(st)
+    if refused:
+        recorder.failed(f"the config does not load: {refused}")
+        return 2
+    return 0
+
+
+def _then_fix_config(st: dict) -> None:
+    """The line under `next` where the step it names is another one and the
+    config does not load either: in the words of the step that fixes it."""
+    if (st["config"] or {}).get("error"):
+        print(f"then  {state.fix_config_step(st)}")
 
 
 def _jobs_settled(traces, asked: int | None, tp_binary: str | None) -> int:
@@ -5328,13 +5362,13 @@ def cmd_doctor(args) -> int:
     if _refused_without_asserts():
         return 1
 
-    cfg = _binary_config(args, "doctor checks")
+    cfg, refused = _binary_config(args, "doctor checks")
     tp_binary, source = _tp_binary_source(args, cfg)
     info = toolchain_info(tp_binary, source)
     origin = _binary_origin(source, cfg)
 
     if getattr(args, "quiet", False):
-        code, _ = _doctor_quiet(args, info, origin=origin)
+        code, _ = _doctor_quiet(args, info, origin=origin, refused=refused)
         return code
 
     print("## Environment\n")
@@ -5426,14 +5460,34 @@ def cmd_doctor(args) -> int:
     if failed:
         print(f"Mismatches: {len(failed)} of {len(results)}. "
               f"Reports from this environment cannot be trusted.")
+        _say_refused(refused)
         return 1
+    # With the project's config refused the checks still passed, and the
+    # exit code still says so — it is the self-check's verdict, and the
+    # GitHub Action reads 1 and 2 as a runner that cannot be trusted and a
+    # trace_processor that never came. The run is not called all-passed:
+    # the last line said "All 214 checks passed" under one `[!]` line at the
+    # top, and a person who read the last line missed it (#1248).
     if skips:
-        print(f"All {len(results) - len(skips)} checks that ran passed — the pipeline "
-              f"computes correctly. {len(skips)} could not run here: "
-              f"{'; '.join(sorted({why for _, why in skips}))}.")
-        return 0
-    print(f"All {len(results)} checks passed — the pipeline computes correctly.")
+        print(f"{'All ' if refused is None else ''}{len(results) - len(skips)} checks "
+              f"that ran passed — the pipeline computes correctly. {len(skips)} could "
+              f"not run here: {'; '.join(sorted({why for _, why in skips}))}.")
+    elif refused is None:
+        print(f"All {len(results)} checks passed — the pipeline computes correctly.")
+    else:
+        print(f"{len(results)} of {len(results)} checks passed — the pipeline computes "
+              f"correctly.")
+    _say_refused(refused)
     return 0
+
+
+def _say_refused(refused: str | None) -> None:
+    """The last word of a `doctor` run in a project whose config does not
+    load: the self-check is about this computer, and this is about the
+    project, which nothing that reads the file can work on yet."""
+    if refused is not None:
+        print(f"This project's config does not load, so nothing here can be "
+              f"analysed until it is fixed: {refused}")
 
 
 def _skips(results) -> list[tuple[str, str]]:
@@ -5449,9 +5503,10 @@ def _skips(results) -> list[tuple[str, str]]:
 
 
 def _doctor_quiet(args, info: dict, project: Path | None = None,
-                  origin: str | None = None) -> tuple[int, bool]:
+                  origin: str | None = None, refused: str | None = None) -> tuple[int, bool]:
     """`doctor -q`: three lines (four where Codex is used), and every failure.
-    Same exit code.
+    Same exit code. `refused` is why the project's config does not load, the
+    line it ends on (#1248); `init` ends on it itself, on its `next` line.
 
     For a subagent, a CI step, a `| head`: the full report is ten kilobytes
     of "ok" that a second reader in the same session pays for again. Here
@@ -5511,13 +5566,15 @@ def _doctor_quiet(args, info: dict, project: Path | None = None,
               f"this environment cannot be trusted")
         for name, why in failed:
             print(f"  FAILS {name}\n          {why}")
-        return 1, True
-    if skips:
+    elif skips:
         print(f"self-check: {len(results) - len(skips)} of {len(results)} passed, "
               f"{len(skips)} skipped — {'; '.join(sorted({why for _, why in skips}))}")
-        return 0, True
-    print(f"self-check: {len(results)} of {len(results)} passed")
-    return 0, True
+    else:
+        print(f"self-check: {len(results)} of {len(results)} passed")
+    if refused is not None:
+        print(f"config: does not load, so nothing here can be analysed until it is "
+              f"fixed — {refused}")
+    return (1 if failed else 0), True
 
 
 def _pkg_version(name: str) -> str:
