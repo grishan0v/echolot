@@ -17,6 +17,7 @@ from typing import Any, Callable
 
 from .. import plain
 from . import kit
+from .i18n import Html, markup, t
 from .kit import e
 
 CSS = ("limit.css",)
@@ -30,9 +31,8 @@ def _does(found: dict[str, Any]) -> str:
     """What a press writes, in a sentence: the one line it changes or adds."""
     line, under = found.get("line"), found.get("under") or "scenario"
     if found.get("kind") == "insert":
-        return (f"A press adds one line to `echolot.yml`, `budget_ms` under `{under}:` as line {line}, and changes "
-                "nothing else in it.")
-    return f"A press changes line {line} of `echolot.yml`, `budget_ms` under `{under}:`, and nothing else in it."
+        return t("limit.does.insert", under=under, line=line)
+    return t("limit.does.change", under=under, line=line)
 
 
 def _field(found: dict[str, Any], action: str, back: str) -> str:
@@ -42,16 +42,16 @@ def _field(found: dict[str, Any], action: str, back: str) -> str:
     value = f' value="{e(found["seconds"])}"' if found.get("seconds") else ""
     scenario = (f'<input type="hidden" name="scenario" value="{e(found["scenario"])}">'
                 if found.get("scenario") else "")
-    empty = ", or empty for no limit" if found.get("off", True) else ""
+    hint = t("limit.range_off" if found.get("off", True) else "limit.range", low=f"{low:g}", high=f"{high:g}")
     return (f'<form method="post" action="{e(action)}" class="lim-form" id="{ID}-form">'
             f'<input type="hidden" name="seen" value="{e(found["seen"])}">'
             f'<input type="hidden" name="rest" value="{e(found["rest"])}">'
             f'<input type="hidden" name="back" value="{e(back)}">{scenario}'
-            f'<div class="lim-row"><label class="lim-field" for="{ID}-in">It should take no longer than '
+            f'<div class="lim-row"><label class="lim-field" for="{ID}-in">{e(t("limit.before"))} '
             f'<span class="lim-in"><input type="text" inputmode="decimal" maxlength="6" id="{ID}-in" name="limit"{value} '
-            f'autocomplete="off" aria-describedby="{ID}-h"> seconds</span></label>'
-            '<button type="submit" class="btn line">Set the limit</button></div>'
-            f'<p class="small sub measure" id="{ID}-h">From {low:g} to {high:g}{empty}. {kit.prose(_does(found))}</p>'
+            f'autocomplete="off" aria-describedby="{ID}-h"> {e(t("limit.seconds"))}</span></label>'
+            f'<button type="submit" class="btn line">{e(t("limit.set"))}</button></div>'
+            f'<p class="small sub measure" id="{ID}-h">{e(hint)} {kit.prose(_does(found))}</p>'
             '</form>')
 
 
@@ -61,9 +61,8 @@ def _behind(found: dict[str, Any], link: Link, look: str) -> str:
     behind = found.get("behind")
     if not behind:
         return ""
-    was = "no time limit" if behind["was"] is None else f"a limit of {plain.hum_limit(behind['was'])}"
-    text = (f"<b>This report was made with {e(was)}.</b> echolot reads the limit when it reads the recordings, so "
-            "the report changes once they are read again.")
+    was = t("limit.was.none") if behind["was"] is None else t("limit.was.some", limit=plain.hum_limit(behind["was"]))
+    text = f'<b>{e(t("limit.behind.lead", was=was))}</b> {e(t("limit.behind.text"))}'
     action = link("check")
     press = ""
     if action and behind.get("n") and behind.get("what"):
@@ -72,10 +71,10 @@ def _behind(found: dict[str, Any], link: Link, look: str) -> str:
         press = (f'<form method="post" action="{e(action)}" class="rowf lim-go">'
                  f'<input type="hidden" name="what" value="{e(behind["what"])}">'
                  '<input type="hidden" name="again" value="1">'
-                 f'<button type="submit" class="btn {look}"{" disabled" if why else ""}>Read the recordings again</button>'
+                 f'<button type="submit" class="btn {look}"{" disabled" if why else ""}>{e(t("limit.again"))}</button>'
                  f'<p class="small sub lim-hint"{status}>{kit.prose(why or behind["hint"])}</p></form>')
     elif not behind.get("n"):
-        text += " No recordings are here to read: the next check holds the launch against the limit."
+        text += " " + e(t("limit.behind.none"))
     return (f'<div class="callout lim-was" id="{ID}-was">{kit.icon("grey")}<div class="stack gap-3">'
             f'<p class="small">{text}</p>{press}</div></div>')
 
@@ -93,12 +92,12 @@ def beside(found: dict[str, Any] | None, link: Link) -> dict[str, Any] | None:
     if found["can"]:
         body = _field(found, action, "report")
     else:
-        at = f", line {found['line']}" if found.get("line") else ""
-        where = ("in `local.yml`" if found.get("reason") == "local" else
-                 f"`budget_ms` under `{found['under']}:` in `echolot.yml`{at}")
-        body = (f'<p class="small sub measure" id="{ID}-no">{kit.prose(found["why"])} The limit is {kit.prose(where)}, '
-                'in milliseconds.</p>')
-    return {"html": f'<section class="lim" id="{ID}" aria-label="Time limit">{body}{_behind(found, link, "primary")}'
+        where = (t("limit.where.local") if found.get("reason") == "local" else
+                 t("limit.where.file_line", under=found["under"], line=found["line"]) if found.get("line") else
+                 t("limit.where.file", under=found["under"]))
+        body = (f'<p class="small sub measure" id="{ID}-no">{kit.prose(found["why"])} '
+                f'{markup("limit.is", where=Html(kit.prose(where)))}</p>')
+    return {"html": f'<section class="lim" id="{ID}" aria-label="{e(t("limit.label"))}">{body}{_behind(found, link, "primary")}'
                     '</section>', "css": CSS, "js": JS, "now": found.get("now"), "behind": bool(found.get("behind"))}
 
 
@@ -113,7 +112,7 @@ def setting(found: dict[str, Any] | None, link: Link) -> dict[str, Any] | None:
     if found["can"]:
         body, keep = _field(found, action, "start"), False
     else:
-        at = f" It is line {found['line']} of `echolot.yml`." if found.get("line") else ""
+        at = " " + t("limit.at_line", line=found["line"]) if found.get("line") else ""
         body, keep = f'<p id="{ID}-no">{kit.prose(found["why"] + at)}</p>', True
     return {"html": f'<div class="lim" id="{ID}">{body}{_behind(found, link, "line")}</div>', "keep": keep, "css": CSS,
             "js": JS}

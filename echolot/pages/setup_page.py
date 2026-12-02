@@ -19,19 +19,19 @@ from __future__ import annotations
 from typing import Any, Sequence
 
 from . import kit, start_page
+from .i18n import Html, markup, t
 from .kit import e
 
 CSS = ("setup.css",)
 JS = ("setup.js",)
 
-QUESTION = "What do you want to check?"
 
 
 def _copy(ident: str, command: str) -> str:
     """A command to copy, each word kept whole where it fits."""
     words = " ".join(f'<span class="w">{e(word)}</span>' for word in command.split(" "))
     return (f'<div class="command"><code id="{e(ident)}" tabindex="0">{words}</code>'
-            f'<button type="button" class="btn line needs-js" data-setup-copy="{e(ident)}">Copy</button>'
+            f'<button type="button" class="btn line needs-js" data-setup-copy="{e(ident)}">{e(t("kit.copy"))}</button>'
             '<span class="vh" role="status"></span></div>')
 
 
@@ -48,13 +48,17 @@ def _says(pairs: Sequence[tuple[str, str]]) -> str:
     """The CLI's own words under a sentence of the page's. "says" after the
     command: a line that begins with a class name read as a command to run,
     `echolot scan FeedBenchmark`, which is none (#817)."""
-    return "".join(f'<p class="says small sub"><span class="who">{e(who)}</span> says: {kit.prose(said)}</p>'
-                   for who, said in pairs if said)
+    out = []
+    for who, said in pairs:
+        if said:
+            whom = Html(f'<span class="who">{e(who)}</span>')
+            out.append(f'<p class="says small sub">{markup("setup.says", who=whom, said=Html(kit.prose(said)))}</p>')
+    return "".join(out)
 
 
 # Over the text of each answer, where there are two: which it is. Where the
 # browser hides the other's (`setup.css`), it hides these too.
-FOR = {"benchmark": "With the macrobenchmark:", "launch": "With the build on your phone:"}
+FOR = {"benchmark": "setup.for.benchmark", "launch": "setup.for.launch"}
 
 
 def _texts(choices: Sequence[dict[str, Any]]) -> str:
@@ -64,7 +68,7 @@ def _texts(choices: Sequence[dict[str, Any]]) -> str:
     if len(choices) == 1:
         return f'<pre class="yaml" tabindex="0" aria-labelledby="setup-yaml-h">{e(choices[0]["config"])}</pre>'
     return "".join(
-        f'<div class="for stack gap-2" data-for="{e(c["name"])}"><p class="small sub for-h">{e(FOR.get(c["name"], c["title"]))}'
+        f'<div class="for stack gap-2" data-for="{e(c["name"])}"><p class="small sub for-h">{e(t(FOR[c["name"]]) if c["name"] in FOR else c["title"])}'
         f'</p><pre class="yaml" tabindex="0" aria-labelledby="setup-yaml-h">{e(c["config"])}</pre></div>'
         for c in choices)
 
@@ -77,19 +81,14 @@ def _writes(found: dict[str, Any]) -> str:
         files = "".join(f'<li><code>{e(path)}</code>' + (f' <span class="sub">{e(note)}</span>' if note else "") + "</li>"
                         for path, note in group["files"])
         groups.append(f'<li><p>{kit.prose(group["title"])}</p><ul class="files">{files}</ul></li>')
-    same = ("The same as in a terminal: <code>echolot init</code>, then the config <code>echolot scan</code> "
-            "proposes, saved as <code>echolot.yml</code>." if found["init"] else
-            "The same as in a terminal: the config <code>echolot scan</code> proposes, saved as "
-            "<code>echolot.yml</code>.")
-    which = (" It follows the answer chosen above." if len(found["choices"]) > 1 else "")
-    body = ('<p class="small measure">Every file is new unless it says otherwise, and no file of yours is replaced. '
-            'An <code>echolot.yml</code> that is already there stops the press.</p>'
+    same = markup("setup.writes.same_init" if found["init"] else "setup.writes.same")
+    which = " " + t("setup.writes.which") if len(found["choices"]) > 1 else ""
+    body = (f'<p class="small measure">{markup("setup.writes.new")}</p>'
             f'<ol class="writes small">{"".join(groups)}</ol>'
-            '<p class="small measure" id="setup-yaml-h">The text of <code>echolot.yml</code>. With a limit, its '
-            f'<code>budget_ms</code> line holds the limit in milliseconds.{which}</p>'
+            f'<p class="small measure" id="setup-yaml-h">{markup("setup.writes.text")}{e(which)}</p>'
             f'{_texts(found["choices"])}'
             f'<p class="small sub measure">{same}</p>')
-    return (f'<details class="tg" id="setup-writes"><summary>{kit.TW}<span>What Set it up writes</span></summary>'
+    return (f'<details class="tg" id="setup-writes"><summary>{kit.TW}<span>{e(t("setup.writes.title"))}</span></summary>'
             f'<div class="tg-b">{body}</div></details>')
 
 
@@ -100,26 +99,23 @@ def _offer(found: dict[str, Any], action: str) -> str:
         f'<label class="opt"><input type="radio" name="what" value="{e(c["name"])}"{" checked" if c["checked"] else ""}>'
         f'<span class="rd"></span><span class="opt-t">{e(c["title"])}</span>'
         f'<span class="opt-d">{kit.prose(c["text"])}</span></label>' for c in found["choices"])
-    build = (f", and will measure its <code>{e(found['variant'])}</code> build" if found.get("variant") else
-             ". Which build to measure could not be read: the one on your phone is the one measured")
-    where = f" in <code>{e(found['script'])}</code>" if found.get("script") else ""
-    app = (f'<div class="stack gap-2" id="setup-app"><p class="measure"><b>Is this your app?</b> echolot found '
-           f'<code>{e(found["package"])}</code>{where}{build}. If that is your app, set it up. If the name is '
-           f'another app\'s, do not: an agent sets up the right one.</p>{_says(found["noted"])}'
+    key = "setup.app.found" + ("_in" if found.get("script") else "") + ("_variant" if found.get("variant") else "")
+    found_it = markup(key, package=found["package"], script=found.get("script") or "", variant=found.get("variant") or "")
+    app = (f'<div class="stack gap-2" id="setup-app"><p class="measure"><b>{e(t("setup.app.lead"))}</b> {found_it}'
+           f'</p>{_says(found["noted"])}'
            + (f'<p class="small sub measure" id="setup-benchmark">{kit.prose(found["benchmark"])}</p>'
               if found.get("benchmark") else "") + '</div>')
     low, high = found["limit"]
-    limit = ('<div class="stack gap-2"><label class="field" for="limit">It should take no longer than '
+    limit = (f'<div class="stack gap-2"><label class="field" for="limit">{e(t("limit.before"))} '
              '<input type="text" inputmode="decimal" maxlength="6" id="limit" name="limit" autocomplete="off" '
-             'aria-describedby="limit-h"> seconds</label>'
-             f'<p class="small sub measure" id="limit-h">Optional, from {low:g} to {high:g}. With a limit the report '
-             'says whether the app opens fast enough. Without one it says how long it takes, and holds that '
-             'against nothing.</p></div>')
-    button = ('<div class="rowf go"><button type="submit" class="btn primary press" id="setup-go">Set it up</button>'
+             f'aria-describedby="limit-h"> {e(t("limit.seconds"))}</label>'
+             f'<p class="small sub measure" id="limit-h">{e(t("setup.limit.hint", low=f"{low:g}", high=f"{high:g}"))}'
+             '</p></div>')
+    button = (f'<div class="rowf go"><button type="submit" class="btn primary press" id="setup-go">{e(t("setup.go"))}</button>'
               f'<p class="small sub go-hint" id="setup-hint">{kit.prose(found["hint"])}</p></div>')
     return (f'<section class="stack gap-5" id="setup" aria-labelledby="q-what">'
             f'<form method="post" action="{e(action)}" id="setup-form" class="stack gap-5">'
-            f'<div class="stack gap-3"><h2 class="h2" id="q-what">{QUESTION}</h2>'
+            f'<div class="stack gap-3"><h2 class="h2" id="q-what">{e(t("start.choices"))}</h2>'
             f'<div class="opts" role="radiogroup" aria-labelledby="q-what">{cards}</div></div>'
             f'{app}{limit}{_writes(found)}{button}{_other(found["other"])}</form></section>')
 
@@ -129,13 +125,12 @@ def _cannot(found: dict[str, Any]) -> str:
     page's, `scan`'s own words under it, and where the agent's path is."""
     # With no app in the folder there is nothing for an agent to set up here
     # either: the sentence above says where to start instead (#556).
-    way = ("The file that is there stays as it is. An agent can write the scenario into it."
-           if found.get("exists") else "" if found.get("no_app") else
-           "An agent can set it up: the step under What to do next says how.")
+    way = (t("setup.cannot.exists") if found.get("exists") else "" if found.get("no_app") else
+           t("setup.cannot.agent", next=t("start.next")))
     return ('<section class="stack gap-3" id="setup" aria-labelledby="setup-h">'
-            '<h2 class="h2" id="setup-h">Setting this project up</h2>'
+            f'<h2 class="h2" id="setup-h">{e(t("setup.cannot.title"))}</h2>'
             f'<div class="callout" id="setup-cannot">{kit.icon("grey")}<div class="stack gap-2">'
-            f'<p class="measure"><b>This page cannot set the project up by itself.</b> {kit.prose(found["plain"])}</p>'
+            f'<p class="measure"><b>{e(t("setup.cannot.lead"))}</b> {kit.prose(found["plain"])}</p>'
             f'{_says(found["says"])}' + (f'<p class="small sub measure">{e(way)}</p>' if way else "")
             + '</div></div></section>')
 
@@ -145,24 +140,26 @@ def _by_hand(found: dict[str, Any]) -> str:
     scenario, for a person to add."""
     more = ""
     if found["sections"]:
-        named = " and ".join(f"<code>{e(key)}</code>" for key in found["sections"])
-        more = f" The {named} section{'s are' if len(found['sections']) > 1 else ' is'} missing too, and is among the lines."
-    return (f'<section class="stack gap-3" id="setup" aria-labelledby="q-what"><h2 class="h2" id="q-what">{QUESTION}</h2>'
-            '<p class="measure" id="setup-by-hand"><code>echolot.yml</code> is there and names no scenario, so a '
-            'check measures everything a recording holds. To check how the app opens, add these lines to it. '
-            f'The page does not write into a file that is yours.{more}</p>'
+        named = Html(t("setup.by_hand.and").join(f"<code>{e(key)}</code>" for key in found["sections"]))
+        more = " " + markup("setup.by_hand.missing_some" if len(found["sections"]) > 1 else "setup.by_hand.missing_one",
+                            named=named)
+    return (f'<section class="stack gap-3" id="setup" aria-labelledby="q-what"><h2 class="h2" id="q-what">'
+            f'{e(t("start.choices"))}</h2>'
+            f'<p class="measure" id="setup-by-hand">{markup("setup.by_hand.text")}{more}</p>'
             f'<pre class="yaml" id="setup-lines" tabindex="0">{e(found["lines"])}</pre>'
-            '<div class="rowf"><button type="button" class="btn line needs-js" data-setup-copy="setup-lines">Copy '
-            'the lines</button><span class="vh" role="status"></span>'
-            '<span class="small sub">Then press Refresh.</span></div>'
+            '<div class="rowf"><button type="button" class="btn line needs-js" data-setup-copy="setup-lines">'
+            f'{e(t("setup.by_hand.copy"))}</button><span class="vh" role="status"></span>'
+            f'<span class="small sub">{e(t("setup.by_hand.then", refresh=t("start.refresh")))}</span></div>'
             f'{_other(found["other"])}</section>')
 
 
 def _running(found: dict[str, Any], poll: str | None) -> str:
     """A setup under way: both rows from the start. The ids are the ones the
     start page's script keeps a run current by."""
-    rows = f'<ol class="run" id="run-rows" aria-label="Setting up, step by step">{start_page.run_rows(found["rows"])}</ol>'
-    return ('<section class="stack gap-3" id="setup" aria-labelledby="setup-h"><h2 class="h2" id="setup-h">Setting up</h2>'
+    rows = (f'<ol class="run" id="run-rows" aria-label="{e(t("setup.steps_label"))}">'
+            f'{start_page.run_rows(found["rows"])}</ol>')
+    return ('<section class="stack gap-3" id="setup" aria-labelledby="setup-h">'
+            f'<h2 class="h2" id="setup-h">{e(t("setup.running"))}</h2>'
             '<div class="stack gap-3" id="run" data-state="running"' + (f' data-poll="{e(poll)}"' if poll else "")
             + f'>{rows}<p class="small sub measure" id="run-note">{kit.prose(found["note"])}</p>'
             f'<p class="vh" role="status" id="run-said">{e(found["words"])}</p></div></section>')
@@ -170,8 +167,9 @@ def _running(found: dict[str, Any], poll: str | None) -> str:
 
 def _ended(found: dict[str, Any]) -> str:
     """A setup that ended badly: what was written, and what `init` said."""
-    rows = f'<ol class="run" aria-label="Setting up, step by step">{start_page.run_rows(found["rows"])}</ol>'
-    return (f'<section class="stack gap-3" id="setup" aria-label="Setting up" data-state="{e(found["status"])}">{rows}'
+    rows = f'<ol class="run" aria-label="{e(t("setup.steps_label"))}">{start_page.run_rows(found["rows"])}</ol>'
+    return (f'<section class="stack gap-3" id="setup" aria-label="{e(t("setup.running"))}" data-state="{e(found["status"])}">'
+            f'{rows}'
             f'<p class="measure" id="setup-end"><b>{e(found["title"])}</b> {kit.prose(found["text"])}</p>'
             f'{start_page._said(found["said"])}<p class="small sub measure">{kit.prose(found["todo"])}</p></section>')
 

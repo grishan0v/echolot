@@ -18,12 +18,12 @@
       select(src);
       var done = false;
       try { done = document.execCommand('copy'); } catch (err) { done = false; }
-      if (done) say('Copied', 'Copied'); else say('Selected: copy it now', 'Selected');
+      if (done) say(W('kit.copied'), W('kit.copied')); else say(W('kit.selected_copy'), W('kit.selected'));
     }
     btn.addEventListener('click', function () {
       if (!src) return;
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(src.textContent).then(function () { say('Copied', 'Copied'); }, byHand);
+        navigator.clipboard.writeText(src.textContent).then(function () { say(W('kit.copied'), W('kit.copied')); }, byHand);
       } else byHand();
     });
   });
@@ -33,7 +33,7 @@
   var sent = false, word = go.textContent;
   form.addEventListener('submit', function (ev) {
     if (sent) { ev.preventDefault(); return; }
-    sent = true; go.textContent = 'Setting up…';
+    sent = true; go.textContent = W('setup.going');
   });
   window.addEventListener('pageshow', function () { sent = false; go.textContent = word; });
 })();

@@ -35,11 +35,12 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from echolot import selftest, ui  # noqa: E402
-from echolot.pages import i18n, kit, start_page  # noqa: E402
+from echolot.pages import elsewhere_page, i18n, kit, limit_page, setup_page, start_page, switch_page  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_report_page import read  # noqa: E402
 from tests.test_ui import Adb, Project, get, site_of  # noqa: E402
 from tests.test_ui_check import a_run  # noqa: E402
+from tests.test_ui_setup import STATES as SETUP_STATES  # noqa: E402
 
 PAGES = Path(i18n.__file__).resolve().parent
 ROOT = PAGES.parent.parent
@@ -129,7 +130,7 @@ def sentences(text: str) -> list[str]:
 
 
 # The scripts of the pages that later parts of #1368 translate: each leaves this list with its page.
-NOT_YET = {"answer.js", "dig.js", "picks.js", "setup.js", "timeline.js"}
+NOT_YET = {"answer.js", "dig.js", "picks.js", "timeline.js"}
 
 
 def test_no_script_writes_a_sentence_of_its_own():
@@ -397,18 +398,29 @@ def marked(tmp_path, monkeypatch):
 class Given:
     """What a page function was given, recorded as it is called, and what
     a function of the engine the page calls returned: the engine's words
-    (`plain.verdict_word`), which are not the page's to translate yet."""
+    (`plain.verdict_word`), which are not the page's to translate yet.
+
+    A page that is drawn into another is given to it as markup: what the
+    start page is handed of setting up, of the time limit and of recordings
+    from elsewhere is not recorded (`LEFT`), and what those parts were given
+    is, so their own words are held to the catalog as the start page's are.
+    Dig deeper's part is not translated yet, and is recorded as it is."""
+
+    LEFT = ("setup", "limit", "far_html", "far_card")
 
     def __init__(self, monkeypatch, module, *names: str) -> None:
         self.seen: list[str] = []
         for name in names:
             real = getattr(module, name)
             monkeypatch.setattr(module, name, self._spy(real))
+        for part, name in ((setup_page, "parts"), (limit_page, "setting"), (limit_page, "beside"),
+                           (elsewhere_page, "on_start"), (elsewhere_page, "card")):
+            monkeypatch.setattr(part, name, self._spy(getattr(part, name)))
         monkeypatch.setattr(kit, "verdict_word", self._said(kit.verdict_word))
 
     def _spy(self, real):
         def spy(*args, **kwargs):
-            self.seen += list(_strings([args, kwargs]))
+            self.seen += list(_strings([args, {k: v for k, v in kwargs.items() if k not in self.LEFT}]))
             return real(*args, **kwargs)
         return spy
 
@@ -454,6 +466,88 @@ def test_the_start_page_writes_nothing_past_the_catalog(project, monkeypatch, ma
     page = _drawn(site_of(project))
     left = past_the_catalog(page, given.seen)
     check("every word is a message, or the project's and the engine's", not left, left)
+
+
+@pytest.mark.parametrize("state", list(SETUP_STATES))
+def test_setting_a_project_up_writes_nothing_past_the_catalog(project, monkeypatch, marked, state):
+    SETUP_STATES[state](project)
+    given = Given(monkeypatch, start_page, "render", "notice")
+    left = past_the_catalog(_drawn(site_of(project)), given.seen)
+    check("every word is a message, or the project's and the engine's", not left, left)
+
+
+def _link(name: str, **params: Any) -> str:
+    return f"/t/{name}"
+
+
+LIMITS = {
+    "a field": {"can": True, "range": (0.1, 60.0), "seconds": "4.5", "scenario": "coldStart", "off": True, "seen": "a",
+                "rest": "b", "line": 8, "under": "scenario", "kind": "change"},
+    "a line to add": {"can": True, "range": (0.1, 60.0), "seen": "a", "rest": "b", "line": 9, "under": "scenario",
+                      "kind": "insert", "off": False},
+    "made with another limit": {"can": True, "range": (0.1, 60.0), "seen": "a", "rest": "b", "line": 8, "under": "scenario",
+                                "behind": {"was": 500.0, "n": 3, "what": "read:coldStart", "hint": "3 launches to read."}},
+    "nothing to read again": {"can": True, "range": (0.1, 60.0), "seen": "a", "rest": "b", "line": 8, "under": "scenario",
+                              "behind": {"was": None, "n": 0}},
+    "in local.yml": {"can": False, "why": "The limit is set in `local.yml`, which is yours.", "reason": "local"},
+    "a line of its own": {"can": False, "why": "The line holds more than the limit.", "line": 8, "under": "scenario"},
+    "no line": {"can": False, "why": "The file names no scenario.", "under": "scenario"},
+}
+
+
+@pytest.mark.parametrize("name", list(LIMITS))
+def test_the_time_limit_writes_nothing_past_the_catalog(marked, name):
+    found = LIMITS[name]
+    with i18n.use(marked):
+        drawn = [limit_page.beside(found, _link)["html"], limit_page.setting(found, _link)["html"]]
+    for html_ in drawn:
+        left = past_the_catalog(html_, _strings(found))
+        check("every word is a message, or the reading's", not left, left)
+
+
+SWITCHES = {
+    "one scenario": {"can": True, "package": "com.example.app", "scenarios": ["startup"], "stays": ["project", "budget"],
+                     "seen": "f", "gone": "scenario: startup", "comes": "scenario: launch", "backup": ".echolot/echolot.yml.kept",
+                     "budget_ms": 4500},
+    "several, and busy": {"can": True, "package": "com.example.app", "scenarios": ["startup", "scroll"], "stays": [],
+                          "seen": "f", "gone": "...", "comes": "...", "backup": ".echolot/kept.yml",
+                          "busy": "A check is running."},
+    "cannot": {"can": False, "why": "The runner is set in `local.yml`.", "says": [("echolot scan", "it reads no module")]},
+}
+
+
+@pytest.mark.parametrize("name", list(SWITCHES))
+def test_the_switch_to_the_build_on_the_phone_writes_nothing_past_the_catalog(marked, name):
+    with i18n.use(marked):
+        drawn = switch_page.render(SWITCHES[name], _link)
+    left = past_the_catalog(drawn, _strings(SWITCHES[name]))
+    check("every word is a message, or the reading's", not left, left)
+
+
+LOOKS = {
+    "several kinds": {"summary": "echolot found 5 recordings in /tmp/r.", "path": "/tmp/r", "action": "/t/far",
+                      "look": "/t/look", "typed": "/tmp/r", "hint": "5 recordings, about a minute.", "command": "echolot analyze",
+                      "whose": "The report is of the recordings.", "scenario": "coldStart", "scenarios": ["coldStart", "scroll"],
+                      "group": "a", "groups": [{"key": "a", "title": "Startup", "text": "A macrobenchmark's."},
+                                                {"key": "b", "title": "Other", "text": "Names that say nothing."}]},
+    "one kind, held": {"summary": "echolot found 3 recordings.", "path": "/tmp/r", "action": "/t/far", "why": "A check runs.",
+                       "hint": "", "whose": "Yours.", "scenarios": ["coldStart"], "groups": [{"key": "a", "text": "Three."}]},
+    "folders inside": {"summary": "echolot found no recordings.", "look": "/t/look", "typed": "",
+                       "inside": [("2026-11-20", "/tmp/r/2026-11-20", "5 recordings")]},
+}
+
+
+@pytest.mark.parametrize("name", list(LOOKS))
+def test_recordings_in_a_folder_write_nothing_past_the_catalog(marked, name):
+    with i18n.use(marked):
+        drawn = [elsewhere_page.look(LOOKS[name], _link), elsewhere_page.on_start("/t/look", frozen=True, folder="/tmp/r"),
+                 elsewhere_page.card({"plain": "Made from 3 launches.", "verdict": {"level": "fine", "text": "Fast."}},
+                                     _link),
+                 elsewhere_page.card({"plain": "It does not read."}, _link)]
+    for html_ in drawn:
+        left = past_the_catalog(html_, list(_strings(LOOKS[name])) + ["Made from 3 launches.", "Fast.", "It does not read.",
+                                                                       kit.verdict_word("fine")])
+        check("every word is a message, or the reading's", not left, left)
 
 
 def test_a_page_of_no_address_writes_nothing_past_the_catalog(project, monkeypatch, marked):

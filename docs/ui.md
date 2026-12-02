@@ -677,8 +677,10 @@ made on, as a reload of it does. A page written to disk by `analyze --html`,
 The words a page writes itself are translated. What echolot's analysis says
 and a page only shows stays in English, as the CLI does: a report's verdict
 and readings, the lines behind **All settings**, what a run's steps say, a
-duration such as `1 min 5 s`. So far the bar every page shares and the start
-page speak Russian; the other pages follow. A new language is one file,
+duration such as `1 min 5 s`. So far the bar every page shares, the start
+page with setting a project up and the time limit, the screen that switches
+to the build on the phone and the one for recordings in a folder speak
+Russian; the other pages follow. A new language is one file,
 `echolot/pages/locales/<code>.json`, and `CONTRIBUTING.md` says how.
 
 **How the pages move.** A page arrives the way an echo comes back: the mark's
