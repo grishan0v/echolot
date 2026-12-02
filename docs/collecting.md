@@ -1235,6 +1235,27 @@ module's output directory, they would be gone with the task's next run.
 [`echolot ui`](ui.md#recordings-made-elsewhere) says where they are and opens
 **Analyse trace files** with that folder filled in.
 
+Under a test that failed, `collect` reads that test's kept traces for the
+scenario's end anchor, one slice by name and no window cut, and says in one
+line whether the app got there:
+
+```text
+  StartupBenchmark_startup: 1, its test failed
+    the app reached `menu_loaded` 8.6 s after `bindApplication` in 1 of 1 kept traces, and the test failed after that: its own wait or selector is the likely cause
+```
+
+A test that waits for a view the app no longer has, a selector left behind
+when the screen moved to Compose, fails like that when its wait runs out,
+with an app that was not slow. Where some of the traces hold no end, the line
+reads `the app did not reach … in 1 of 1 kept traces: the app, not the test,
+is the suspect` instead. The time is from `bindApplication`, or from the start
+of the recording where a trace has none. When the end anchor is in no string
+of the code and the anchor check found a name there that reads like it, that
+name is read, and the line ends with which anchor it stands in for. The
+traces of a test that passed are not read, and a round that passed reads
+nothing more. `collect.json` keeps each line (`reached`), and the start page
+says it beside where the recordings are kept.
+
 A `collect.json` that does not parse, or one that
 holds what `collect` never writes there, such as text where it writes a time,
 gives no line: it describes no run, and the next `collect` writes it anew.

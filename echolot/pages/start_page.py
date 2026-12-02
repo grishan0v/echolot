@@ -366,10 +366,16 @@ def _said(said: dict[str, Any] | None) -> str:
 def _kept(kept: dict[str, Any], far: bool) -> str:
     """Where a macrobenchmark round that failed kept the recordings it made,
     and, where the page has Analyse trace files, that it reads them: its
-    field holds the folder already (`check.kept_round`)."""
+    field holds the folder already (`check.kept_round`). Then what the
+    recordings of each test that failed say of the scenario's end, as
+    `collect` said it, named by test where there are several."""
     n = kept["n"]
     said = (f'The {"recording" if n == 1 else f"{n} recordings"} the round made before it failed '
             f'{"is" if n == 1 else "are"} kept in <code>{e(kept["folder"])}</code>.')
+    reached = kept.get("reached") or []
+    for one in reached:
+        line = one["said"][:1].upper() + one["said"][1:] if len(reached) == 1 else f'{one["test"]}: {one["said"]}'
+        said += f" {kit.prose(line)}."
     if far:
         said += (f' <a class="lnk" href="#elsewhere">Analyse trace files</a>, below, reads '
                  f'{"it" if n == 1 else "them"}: the folder is filled in.')

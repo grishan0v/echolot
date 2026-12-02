@@ -456,6 +456,10 @@ carries either is it dated by the files' time, and the screen says so: *the
 newest made 27 minutes ago by the files' time*.
 After a macrobenchmark round that failed, the start page says where the
 recordings it made are kept, and the fold opens with that folder filled in.
+Beside them it says what `collect` found in the recordings of the test that
+failed: that the app reached the scenario's end and the test failed after
+it, or that the app did not get there
+([how it is read](collecting.md#while-it-runs-and-when-it-fails)).
 
 **Read them** runs `analyze` over the recordings chosen, as the button does,
 so the report is the one the terminal gives:

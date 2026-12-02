@@ -1164,6 +1164,37 @@ def test_a_macrobenchmark_round_that_failed_offers_what_it_recorded_to_analyse_t
           page_of(site_of(project)).one("p", id="run-kept").text.startswith("The 2 recordings the round made"))
 
 
+def test_a_failed_test_whose_app_reached_the_end_is_said_beside_its_recordings(project):
+    """`collect` read the recordings of the test that failed for the
+    scenario's end, and collect.json keeps the line it printed: the page says
+    it under where they are kept, by test where the round kept several."""
+    a_run(project.app().config(BENCHMARK).agents().doctor(), "collect", mode="gradle", launches=None,
+          scenario="startup", end="failed")
+    log = project.root / ".echolot" / "log"
+    kept = project.root / ".echolot" / "traces" / "startup-failed-20261202-101500"
+    kept.mkdir(parents=True)
+    (kept / "StartupBenchmark_startup_iter000.perfetto-trace").write_bytes(b"x")
+    (log / "check.collect.log").write_text("collection error: the scenario command returned 1:\n", encoding="utf-8")
+    said = ("the app reached `menu_loaded` 8.6 s after `bindApplication` in 1 of 1 kept traces, and the test "
+            "failed after that: its own wait or selector is the likely cause")
+    now = time.time()
+    collect = {"scenario": "startup", "mode": "gradle", "started": now - 29, "pid": 7000, "iterations": None,
+               "done": 0, "finished": now - 2, "exit": 2, "error": "x", "kept": str(kept),
+               "reached": [{"test": "StartupBenchmark_startup", "said": said}]}
+    (log / "collect.json").write_text(json.dumps(collect), encoding="utf-8")
+    text = page_of(site_of(project)).one("p", id="run-kept").text
+    plain = said.replace("`", "")
+    check("the line, after where the recordings are", text.startswith("The recording the round made")
+          and f"startup-failed-20261202-101500. T{plain[1:]}. " in text, text)
+    other = {"test": "StartupBenchmark_scroll", "said": "the app did not reach `feed_shown` in 2 of 2 kept "
+                                                        "traces: the app, not the test, is the suspect"}
+    (log / "collect.json").write_text(json.dumps({**collect, "reached": [collect["reached"][0], other]}),
+                                      encoding="utf-8")
+    text = page_of(site_of(project)).one("p", id="run-kept").text
+    check("by test where there are two", f"StartupBenchmark_startup: {plain}." in text
+          and "StartupBenchmark_scroll: the app did not reach feed_shown in 2 of 2" in text, text)
+
+
 def test_a_recording_of_the_launch_names_no_gradle_log(project):
     a_run(project.ready(), "collect", end="failed")
     (project.root / ".echolot" / "log" / "check.collect.log").write_text("collection error: no phone\n",

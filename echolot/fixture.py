@@ -3751,6 +3751,44 @@ def connected_round(root: Path, iterations: int = 2) -> list[Path]:
     return written
 
 
+# `stale_wait()`: the trace a macrobenchmark's iteration kept when its test
+# waited for a view the app no longer had. The app's process is born,
+# `bindApplication` runs from 100 ms, and the scenario's end section,
+# `menu_loaded`, comes 8.6 s after it began; then the app sits idle until the
+# test's 20 s wait runs out and the recording stops, at 26 s. `reached=False`
+# leaves the end section out: the app never got there.
+STALE_END = "menu_loaded"
+STALE_BOUND_MS = 100
+STALE_END_MS = 8_700
+STALE_STOPPED_MS = 26_000
+
+
+def stale_wait(reached: bool = True) -> bytes:
+    """The scene above."""
+    builder = TraceProtoBuilder()
+    config(builder, frames=False)
+    _listed(builder, 0, [(ZYGOTE_PID, 1, ["zygote64"], {ZYGOTE_PID: "main"}),
+                         (SS_PID, 1, [SS_NAME], SS_THREADS)])
+    _listed(builder, STALE_BOUND_MS - 10,
+            [(APP_PID, ZYGOTE_PID, [APP_NAME], {APP_PID: APP_NAME[-15:]})])
+    seq = iter(range(10**6))
+    main = [(STALE_BOUND_MS, "bindApplication"), (STALE_BOUND_MS + 300, None),
+            (STALE_BOUND_MS + 310, "activityStart"), (STALE_BOUND_MS + 400, None),
+            *_frames_at(APP_PID, [600 + 50 * i for i in range(4)])]
+    if reached:
+        main += [(STALE_END_MS, STALE_END), (STALE_END_MS + 5, None)]
+    lines = [(at, buf if isinstance(buf, str) and buf.endswith("\n") else
+              f"B|{APP_PID}|{buf}\n" if buf else f"E|{APP_PID}\n") for at, buf in main]
+    ftrace(builder, {
+        0: [(ms(at), next(seq), "print", APP_PID, buf) for at, buf in sorted(lines)],
+        1: [(ms(STALE_BOUND_MS - 20), next(seq), "newtask", ZYGOTE_PID, APP_PID, "main")],
+        # The recording runs on until the test gave up.
+        2: [(ms(at), next(seq), "print", SS_PID, buf) for at, buf in (
+            (STALE_STOPPED_MS, f"B|{SS_PID}|idle\n"), (STALE_STOPPED_MS + 1, f"E|{SS_PID}\n"))],
+    })
+    return builder.serialize()
+
+
 # --- what Claude Code hands `echolot hook` (#1064) ---------------------------
 #
 # A hunt's project, and the events of one hunter in it, in the shape Claude

@@ -229,7 +229,11 @@ that failed halfway. What that run wrote is copied beside it, into
 `.echolot/traces/<scenario>-failed-<when>/` under the benchmark's own names,
 which name each test; the error lists them by test, whether each passed, and
 the `echolot analyze` that reads one test's. The module's output directory
-loses them on the task's next run.
+loses them on the task's next run. Under a test that failed, one line says
+whether its kept traces reached the scenario's end anchor (or the name the
+anchor check found in the code in its place): reached, the test failed after
+the app got there and its own wait or selector is the likely cause; not
+reached, the app is the suspect. Read that line before suspecting the app.
 
 ## While it runs, and when it fails
 

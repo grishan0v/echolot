@@ -3837,8 +3837,11 @@ def cmd_collect(args) -> int:
     planted = _planted(cfg, project) if mode in ("launch", "command") else None
 
     _note_local(cfg)
-    for said in _anchors_before(cfg, project):
+    notes = _anchor_notes(cfg, project)
+    for said in _anchors_before(notes):
         print(f"[!] {said}", file=sys.stderr)
+    # What a gradle round's kept traces of a test that failed are read for.
+    looked = _end_looked_for(cfg, notes) if mode == "gradle" else None
     if mode == "gradle" and (args.iterations is not None or "iterations" in section):
         # The count lives in the benchmark's own measureRepeated, and every
         # trace it writes is gathered. Said, because `-n 1` is the advice for
@@ -3873,6 +3876,8 @@ def cmd_collect(args) -> int:
             planted=planted,
             check_first=lambda trace: _scenario_ran(cfg, trace, args),
             check_unmeasured=lambda trace: _crashed_in(cfg, trace, args),
+            check_failed=(None if looked is None else
+                          lambda traces: _end_reached(cfg, traces, looked, args)),
             gradle_log=project / runner.GRADLE_LOG,
             # When echolot last launched the app, and each launch of this
             # round for the next to know: an install after the last one
@@ -3909,6 +3914,10 @@ def cmd_collect(args) -> int:
         # for the start page of `echolot ui` to offer them to Analyse trace
         # files.
         kept = {"kept": str(e.kept)} if e.kept is not None else {}
+        # And what its traces of each test that failed say of the scenario's
+        # end, for the page to say beside them.
+        if e.reached:
+            kept["reached"] = e.reached
         progress.update(finished=time.time(), exit=2, error=e.gist, **kept)
         return 2
     # The recordings that were stopped for a cold start and did not start
@@ -4107,6 +4116,115 @@ def _crashed_in(cfg: Config, trace: Path, args=None) -> str | None:
     return None
 
 
+def _end_looked_for(cfg: Config, notes: list) -> tuple[str, str | None] | None:
+    """The name a failed macrobenchmark round's kept traces are read for, and
+    the end anchor it stands in for, if any.
+
+    The scenario's end anchor, `(end, None)`; where no string of the code
+    holds it and the anchor check found a name the code has that reads like
+    it, the likeliest of those, `(name, end)`: an anchor the code stopped
+    writing would read as an app that never got there. None for a scenario
+    with no end to look for: no end, `?`, or a `window:` of its own.
+    """
+    from .anchors import UNPICKED
+    from .config import NO_ANCHOR
+    try:
+        if cfg.scenario_window is not None:
+            return None
+        end = cfg.scenario_end
+    except ConfigError:
+        return None
+    if end == NO_ANCHOR or end.strip() == UNPICKED:
+        return None
+    near = next((n.near for n in notes if n.key == "end" and n.near), None)
+    return (near[0][0], end) if near else (end, None)
+
+
+def _end_in(cfg: Config, trace: Path, glob: str, args=None) -> tuple[float | None, float] | None:
+    """Where the app's first slice that `glob` matches began in `trace`:
+    `(ms after bindApplication, ms into the recording)`, the first None
+    where no `bindApplication` of the app's came before it. None where no
+    slice of the app's is named so.
+
+    One query over the slices of `project.process`, threads' and async
+    alike, as `analyze` matches an anchor; no window is cut. Raises
+    LookupError for a trace with no slice of that process: it cannot tell
+    an app that never got there from a recording of something else.
+    """
+    import io
+
+    from .names import matches_sql
+    from .tp import TraceSession, sql_value
+
+    with contextlib.redirect_stderr(io.StringIO()), \
+            TraceSession(trace, _tp_binary(args, cfg) if args is not None else None) as tp:
+        rows = tp.query(f"""
+            WITH own AS (
+                SELECT s.ts AS ts, s.name AS name FROM slice s
+                LEFT JOIN thread_track tt ON tt.id = s.track_id
+                LEFT JOIN thread t ON t.utid = tt.utid
+                LEFT JOIN process_track pt ON pt.id = s.track_id
+                JOIN process p ON p.upid = COALESCE(t.upid, pt.upid)
+                WHERE p.name GLOB '{sql_value(cfg.process)}'),
+            reached AS (SELECT MIN(ts) AS at FROM own WHERE {matches_sql("name", glob)})
+            SELECT (SELECT COUNT(*) FROM own) AS n, (SELECT at FROM reached) AS at,
+                   (SELECT MAX(ts) FROM own WHERE name = 'bindApplication'
+                    AND ts <= (SELECT at FROM reached)) AS born,
+                   (SELECT start_ts FROM trace_bounds) AS began""")
+    row = rows[0]
+    if not row["n"]:
+        raise LookupError(f"no slice of {cfg.process} in {trace.name}")
+    if row["at"] is None:
+        return None
+    at = row["at"]
+    return ((at - row["born"]) / 1e6 if row["born"] is not None else None,
+            (at - (row["began"] or at)) / 1e6)
+
+
+def _reached_said(end: str, configured: str | None,
+                  found: list[tuple[float | None, float] | None]) -> str | None:
+    """The line under a failed test's kept traces (`_end_in` of each that
+    could be read): every one reached `end`, and the test failed after the
+    app got there; or some did not, and the app is the one to suspect. The
+    times are from `bindApplication` where every trace has one, else from
+    the start of each recording. `configured` is the end anchor `end`
+    stands in for. None when no trace could be read.
+    """
+    if not found:
+        return None
+    n = len(found)
+    reached = [f for f in found if f is not None]
+    if len(reached) < n:
+        said = (f"the app did not reach `{end}` in {n - len(reached)} of {n} kept traces: "
+                f"the app, not the test, is the suspect")
+    else:
+        bound = all(f[0] is not None for f in reached)
+        times = sorted(f[0] if bound and f[0] is not None else f[1] for f in reached)
+        lo, hi = plain_mod.hum(times[0]), plain_mod.hum(times[-1])
+        at = lo if lo == hi else f"from {lo} to {hi}"
+        since = "after `bindApplication`" if bound else "into the recording"
+        said = (f"the app reached `{end}` {at} {since} in {n} of {n} kept traces, and the "
+                f"test failed after that: its own wait or selector is the likely cause")
+    if configured is not None:
+        said += f"; `{end}` is the name the code has in place of the end anchor `{configured}`"
+    return said
+
+
+def _end_reached(cfg: Config, traces: list[Path], looked: tuple[str, str | None],
+                 args=None) -> str | None:
+    """What a failed macrobenchmark test's kept traces say of the scenario's
+    end (`_reached_said`), read for the name `_end_looked_for` gave. A trace
+    that cannot be read is left out of the count."""
+    glob, configured = looked
+    found = []
+    for trace in traces:
+        try:
+            found.append(_end_in(cfg, trace, glob, args))
+        except (Exception, tpshell.Failed):
+            continue
+    return _reached_said(glob, configured, found)
+
+
 def _scenario_ran(cfg: Config, trace: Path, args=None) -> tuple[str | None, str | None]:
     """Whether the first repeat's scenario got where it was going: `(stop, note)`.
 
@@ -4241,7 +4359,16 @@ def _interrupted_line(state: dict, out_dir: Path, project: Path, aside: list[Pat
     return f"collect interrupted before the first of {total} repeats was recorded: no trace was kept{before}"
 
 
-def _anchors_before(cfg: Config, project: Path) -> list[str]:
+def _anchor_notes(cfg: Config, project: Path) -> list:
+    """The anchors of the scenario `collect` records that the code may not
+    write (`anchors.check`); a name its last report found in the recordings
+    is not among them."""
+    from . import anchors
+    return anchors.check(cfg, {cfg.scenario_name: state.anchors_held(project, cfg)},
+                         scenarios=[cfg.scenario_name]) or []
+
+
+def _anchors_before(notes: list) -> list[str]:
     """What `collect` says of the scenario's anchors before the first repeat (#500).
 
     The same findings `status` makes, for the scenario being recorded. Said
@@ -4249,9 +4376,6 @@ def _anchors_before(cfg: Config, project: Path) -> list[str]:
     called, `analyze` cuts the window when it reads the traces, and with `?`
     a recording is how the end gets picked.
     """
-    from . import anchors
-    notes = anchors.check(cfg, {cfg.scenario_name: state.anchors_held(project, cfg)},
-                          scenarios=[cfg.scenario_name]) or []
     out = []
     for note in notes:
         said = note.text()

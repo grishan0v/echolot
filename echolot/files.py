@@ -668,6 +668,9 @@ class Collect(TypedDict, total=False):
     cooling_limit_s: int
     error: str
     kept: str
+    # What the kept traces of each test that failed say of the scenario's
+    # end, as `collect` printed it under the test: {"test", "said"}.
+    reached: list
     iterations: Any
     # Where a repeat is, in launch and command modes (`runner.Stages`): the
     # stage under way and when it began (epoch seconds), the stages each
@@ -719,6 +722,7 @@ COLLECT: Spec[Collect] = Spec(
         **{k: may(Finite(), drop=True) for k in ("stage_at", "traced_at", "trace_s")},
         "took": may(ListOf(Obj({"s": need(ANY)}), drop=True), drop=True),
         "spent": may(Obj({}), drop=True),
+        "reached": may(ListOf(Obj({"test": need(TEXT), "said": need(TEXT)}), drop=True), drop=True),
     }))
 
 

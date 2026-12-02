@@ -325,6 +325,9 @@ class RunnerError(Exception):
     # Where a gradle round that failed kept the traces it wrote
     # (`keep_failed`); None where it kept none.
     kept: Path | None = None
+    # What the traces of each test that failed in such a round say of the
+    # scenario's end (`gradle_failed`), as {"test", "said"}; None for none.
+    reached: list[dict[str, str]] | None = None
 
     def __init__(self, message: str = "", gist: str | None = None):
         super().__init__(message)
@@ -2287,6 +2290,7 @@ def collect(package: str, out_dir: Path, iterations: int,
             check_first: Callable[[Path], tuple[str | None, str | None]] | None = None,
             gradle_log: Path | None = None,
             check_unmeasured: Callable[[Path], str | None] | None = None,
+            check_failed: Callable[[list[Path]], str | None] | None = None,
             last_launch: float | None = None,
             on_launch: Callable[[float], None] | None = None,
             log_began: float | None = None,
@@ -2351,6 +2355,11 @@ def collect(package: str, out_dir: Path, iterations: int,
     The first repeat has `check_first`, and a repeat that started is read by
     neither.
 
+    `check_failed` reads the traces a gradle round kept of a test that
+    failed, and says in a line whether the app reached the scenario's end in
+    them, or None to say nothing (`gradle_failed`). It is called for such a
+    round only: one that passed reads no trace more.
+
     `last_launch` is when echolot last launched the app, as the run log
     knows it (`last_launch`), None when it knows none; `on_launch` is told
     the time of each launch the round makes, its warm-up ones included, for
@@ -2404,7 +2413,7 @@ def collect(package: str, out_dir: Path, iterations: int,
     if mode == "gradle":
         return _gradle_round(package, out_dir, section, device, name, log,
                              settle=settle, under=under, tell=tell, make_room=make_room,
-                             gradle_log=gradle_log)
+                             gradle_log=gradle_log, check_failed=check_failed)
 
     p = prepare(package, section, iterations, device=device, name=name,
                 names=names, under=under, planted=planted, log=log,
@@ -2550,7 +2559,8 @@ def _few(names: list[str], at_most: int = 10) -> str:
 
 
 def gradle_failed(error: RunnerError, root: Path, since: float, out_dir: Path, name: str,
-                  account: dict) -> RunnerError:
+                  account: dict,
+                  look: Callable[[list[Path]], str | None] | None = None) -> RunnerError:
     """A gradle round that failed, said with what its tests did and where
     the traces they wrote went.
 
@@ -2559,13 +2569,18 @@ def gradle_failed(error: RunnerError, root: Path, since: float, out_dir: Path, n
     threw lead the gist, ahead of anything picked out of the console, and
     a failure this tool knows gets its fix from what the test threw as
     well. The traces the round wrote are kept beside the set
-    (`keep_failed`) and listed by the test that wrote them.
+    (`keep_failed`) and listed by the test that wrote them. Under a test
+    that failed goes what `look` says of its kept traces, the scenario's end
+    reached in them or not, and the error carries each such line
+    (`reached`); a test that passed, or whose verdict no result file gives,
+    has its traces read by nothing here.
     """
     from . import testresults
     from .uninit import _shown_under
 
     ran = testresults.read(root, since)
     folder, kept = keep_failed(root, since, out_dir, name, account)
+    reached: list[dict[str, str]] = []
     message, gist = str(error), error.gist
     out, err = error.printed or ("", "")
     if ran.failed:
@@ -2598,6 +2613,11 @@ def gradle_failed(error: RunnerError, root: Path, since: float, out_dir: Path, n
         for test, n in sorted(by_test.items()):
             verdict = f", its test {verdicts[test]}" if test in verdicts else ""
             message += f"\n  {test}: {n}{verdict}"
+            said = (look([p for p in kept if testresults.written_by(p) == test])
+                    if look is not None and verdicts.get(test) == "failed" else None)
+            if said:
+                message += f"\n    {said}"
+                reached.append({"test": test, "said": said})
         example = next((t for t in sorted(by_test) if verdicts.get(t) == "passed"),
                        min(by_test))
         message += (f"\n  one test's traces are read by name: echolot analyze "
@@ -2605,6 +2625,7 @@ def gradle_failed(error: RunnerError, root: Path, since: float, out_dir: Path, n
     failed = RunnerError(message, gist=gist)
     failed.printed = error.printed
     failed.kept = folder
+    failed.reached = reached or None
     return failed
 
 
@@ -2651,13 +2672,15 @@ def _with_log(error: RunnerError, gradle_log: Path | None, since: float) -> Runn
     said = RunnerError(f"{error}\neverything gradle printed is in {shown}", gist=error.gist)
     said.printed = getattr(error, "printed", None)
     said.kept = getattr(error, "kept", None)
+    said.reached = getattr(error, "reached", None)
     return said
 
 
 def _gradle_round(package: str, out_dir: Path, section: dict, device: str | None,
                   name: str, log: Callable[[str], None], *, settle: bool, under: int,
                   tell: Callable[..., None], make_room: Callable[[], None],
-                  gradle_log: Path | None = None) -> list[dict]:
+                  gradle_log: Path | None = None,
+                  check_failed: Callable[[list[Path]], str | None] | None = None) -> list[dict]:
     """`collect` in gradle mode: the macrobenchmark records its repeats, and
     the traces it wrote are collected. Each phase told to the progress file
     goes with when it began (`stage_at`)."""
@@ -2753,8 +2776,8 @@ def _gradle_round(package: str, out_dir: Path, section: dict, device: str | None
                 ran = run_command(command, timeout=timeout, knob="runner.timeout_s",
                                   cwd=root, env=env, keep=gradle_log, watch=watch)
         except RunnerError as e:
-            raise _with_log(gradle_failed(e, root, since, out_dir, name, account), gradle_log,
-                            since) from None
+            raise _with_log(gradle_failed(e, root, since, out_dir, name, account, check_failed),
+                            gradle_log, since) from None
         spent = ran.seconds
         tell(phase=COLLECTING)
         # A build that failed raised above, and one that wrote nothing

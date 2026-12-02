@@ -1357,11 +1357,15 @@ def kept_round(project: Path, run: dict[str, Any], collect: dict[str, Any] | Non
     The folder collect.json names (`kept`), where it is this run's; else the
     newest folder of the scenario's failed rounds made since the recording
     began, `since`, as a collect.json that names none leaves it: one an
-    echolot wrote before it named the folder."""
+    echolot wrote before it named the folder. With the folder collect.json
+    names come the lines it keeps of what each failed test's traces say of
+    the scenario's end (`reached`)."""
     folder = None
+    reached: list[dict[str, str]] = []
     if (collect and collect.get("status") == "failed" and isinstance(collect.get("kept"), str)
             and when.since(collect.get("started") or 0, run.get("started") or 0)):
         folder = Path(collect["kept"])
+        reached = collect.get("reached") or []
     elif isinstance(scenario, str) and scenario:
         made = []
         for found in (project / ".echolot" / "traces").glob(f"{glob_mod.escape(scenario)}-failed-*"):
@@ -1378,7 +1382,7 @@ def kept_round(project: Path, run: dict[str, Any], collect: dict[str, Any] | Non
         shown = folder.as_posix()
     except OSError:
         return None
-    return {"folder": shown, "n": n} if n else None
+    return {"folder": shown, "n": n, "reached": reached} if n else None
 
 
 def _gradle_log(project: Path, run: dict[str, Any], step: dict[str, Any]) -> str | None:
