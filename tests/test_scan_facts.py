@@ -183,7 +183,10 @@ def test_each_scenario_takes_one_benchmark_class(tmp_path: Path) -> None:
 def test_every_module_is_allowed_and_build_logic_is_not(tmp_path: Path) -> None:
     root = repo(tmp_path)
     for i in range(15):
+        _write(root, f"lib{i:02d}/build.gradle", "plugins { id 'com.android.library' }\n")
         _write(root, f"lib{i:02d}/src/main/java/A.kt", "class A\n")
+    with (root / "app/build.gradle").open("a", encoding="utf-8") as script:
+        script.write("dependencies {\n" + "".join(f"  implementation project(':lib{i:02d}')\n" for i in range(15)) + "}\n")
     _write(root, "buildSrc/src/main/kotlin/AppConfig.kt", "object AppConfig\n")
     _write(root, "build-logic/convention/build.gradle.kts", "plugins { `kotlin-dsl` }\n")
     _write(root, "build-logic/convention/src/main/kotlin/Conv.kt", "class Conv\n")

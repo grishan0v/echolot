@@ -219,7 +219,9 @@ def test_a_project_with_both_forms_and_a_plain_module(tmp_path: Path) -> None:
         "settings.gradle.kts": 'include(":app", ":lib", ":feature:home")\n',
         "app/build.gradle.kts": ('plugins { id("com.android.application") }\n'
                                  'android {\n    namespace = "com.example.app"\n'
-                                 '    sourceSets["main"].manifest.srcFile("src/androidMain/AndroidManifest.xml")\n}\n'),
+                                 '    sourceSets["main"].manifest.srcFile("src/androidMain/AndroidManifest.xml")\n}\n'
+                                 'dependencies {\n    implementation(project(":lib"))\n'
+                                 '    implementation(project(":feature:home"))\n}\n'),
         "app/src/androidMain/AndroidManifest.xml": LAUNCHING,
         "app/src/main/java/com/example/app/core/MainActivity.kt": ACTIVITY,
         "lib/build.gradle": CORE_GROOVY,

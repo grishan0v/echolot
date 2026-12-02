@@ -291,11 +291,17 @@ def _module_words(c: dict[str, Any], root: Path) -> str:
 # depend on it.
 _APPLICATION_PLUGINS = frozenset({"com.android.application", "android"})
 _LIBRARY_PLUGINS = frozenset({"com.android.library", "android-library", "com.android.kotlin.multiplatform.library"})
+# The configuration a dependency is added to: `implementation(…)`,
+# `api …`, and in build code `add("implementation", …)` and Kotlin's
+# `"implementation"(…)`. One of the three groups holds it.
+_CONF = r"""(?:\b([A-Za-z]\w*)\s*\(?|\badd\s*\(\s*["']([A-Za-z]\w*)["']\s*,|["']([A-Za-z]\w*)["']\s*\()\s*"""
 # `implementation(project(":x"))`, `api project(path: ':x')`,
 # `implementation(projects.appCommon)`: the configuration and the project.
+# `project(Modules.CORE)`, a name of the build code's, is the fifth group;
+# neither the fourth nor the fifth, a path built in code (`":core:$name"`).
 _PROJECT_DEPENDENCY = re.compile(
-    r"""\b([A-Za-z]\w*)\s*\(?\s*(?:project\s*\(\s*(?:path\s*[:=]\s*)?["'](:?[\w.:-]+)["']"""
-    r"""|projects\.([A-Za-z][\w.]*))""")
+    _CONF + r"""(?:project\s*\(\s*(?:path\s*[:=]\s*)?(?:["'](:?[\w.:-]+)["']"""
+    r"""|([A-Za-z_]\w*(?:\s*\.\s*[A-Za-z_]\w*)*)\s*[,)])?|projects\.([A-Za-z][\w.]*))""")
 # The configurations whose manifests go into the app's: a flavour's or a
 # build type's too (`debugImplementation`), not a test's.
 _MERGED = re.compile(r"\w*?(?:implementation|Implementation|api|Api|compile|Compile|runtimeOnly|RuntimeOnly)")
@@ -322,16 +328,36 @@ def _accessor(module: str) -> str:
     return ".".join(camel(s) for s in module.strip(":").split(":"))
 
 
-def project_dependencies(whole: str) -> set[str]:
+def _merged(conf: str) -> bool:
+    """Whether what a configuration adds is built into the app: its code and
+    its manifest, a flavour's or a build type's too, and not a test's."""
+    return bool(_MERGED.fullmatch(conf)) and not conf.startswith("test") and "Test" not in conf
+
+
+def project_dependencies(whole: str, code: BuildCode | None = None,
+                         unread: list[str] | None = None) -> set[str]:
     """The projects a module's script depends on whose manifests are merged
     into its own: by `project(":x")`, or by accessor (`projects.x`, as its
-    accessor is written), in a configuration of the build, not a test's."""
+    accessor is written), in a configuration of the build, not a test's.
+    A project named by a constant of the build code, `project(Modules.CORE)`,
+    by the path the constant holds; one whose path is not read goes into
+    `unread`, as written, where that is given."""
     out = set()
     for m in _PROJECT_DEPENDENCY.finditer(whole):
-        conf = m.group(1)
-        if not _MERGED.fullmatch(conf) or conf.startswith("test") or "Test" in conf:
+        if not _merged(m.group(1) or m.group(2) or m.group(3)):
             continue
-        out.add(":" + m.group(2).lstrip(":") if m.group(2) else "projects." + m.group(3))
+        if m.group(4):
+            out.add(":" + m.group(4).lstrip(":"))
+        elif m.group(6):
+            out.add("projects." + m.group(6))
+        else:
+            name = re.sub(r"\s+", "", m.group(5) or "")
+            held = (code.qualified if "." in name else code.consts).get(name) if code and name else None
+            if held and re.fullmatch(r":?[\w.:-]+", held):
+                out.add(":" + held.lstrip(":"))
+            elif unread is not None:
+                start = whole.index("project", m.start())
+                unread.append(re.match(r"[^)\n]*\)?", whole[start:]).group(0))
     return out
 
 
@@ -343,6 +369,8 @@ class _Modules:
     root: Path
     codes: dict[Path, BuildCode] = field(default_factory=dict)
     scripts: dict[Path, str] = field(default_factory=dict)
+    named: dict[Path, dict[str, Path]] = field(default_factory=dict)
+    found: list[Path] | None = None
 
     def code(self, build: Path) -> BuildCode:
         if build not in self.codes:
@@ -358,15 +386,22 @@ class _Modules:
         whole = self.script(mdir)
         return module_kind(whole, self.code(gradle_build_of(self.root, mdir))) if whole else None
 
-    def dependents(self, lib: Path) -> list[Path]:
-        """The modules of the library's Gradle build that depend on it, the
-        way the manifest merger reaches it: directly, or through another
-        module that does."""
-        build = gradle_build_of(self.root, lib)
-        dirs = [s.parent for s in mark.build_scripts(self.root)
-                if s.parent != build and gradle_build_of(self.root, s.parent) == build]
+    def dirs(self, build: Path) -> list[Path]:
+        """The folders of the modules of a Gradle build that have a script,
+        but the build's own folder."""
+        if self.found is None:
+            self.found = [s.parent for s in mark.build_scripts(self.root)]
+        return [d for d in self.found if d != build and gradle_build_of(self.root, d) == build]
+
+    def names(self, build: Path) -> dict[str, Path]:
+        """A module of a Gradle build by the names a script depends on it
+        with: `:core:data`, and its accessor, `projects.core.data`. Where
+        the settings file moves a project (`projectDir`), by where it moves
+        it to."""
+        if build in self.named:
+            return self.named[build]
         by_name: dict[str, Path] = {}
-        for d in dirs:
+        for d in self.dirs(build):
             name = mark.module_name(d, build)
             by_name[name] = by_name["projects." + _accessor(name)] = d
         settings = settings_file(build)
@@ -375,6 +410,16 @@ class _Modules:
             for name, where in _PROJECT_DIR.findall(text):
                 name = ":" + name.lstrip(":")
                 by_name[name] = by_name["projects." + _accessor(name)] = build / where
+        self.named[build] = by_name
+        return by_name
+
+    def dependents(self, lib: Path) -> list[Path]:
+        """The modules of the library's Gradle build that depend on it, the
+        way the manifest merger reaches it: directly, or through another
+        module that does."""
+        build = gradle_build_of(self.root, lib)
+        dirs = self.dirs(build)
+        by_name = self.names(build)
         needs = {d: {by_name[n] for n in project_dependencies(self.script(d)) if n in by_name} for d in dirs}
         reach, todo = {lib}, [lib]
         while todo:
@@ -4705,15 +4750,251 @@ def devices_attached() -> list[dict[str, Any]] | None:
             for d in parse_devices(out)]
 
 
-def allowed_paths(root: Path, gradle: Path | None = None) -> list[str]:
-    """`instrumentation.allowed` as globs over the modules that have sources.
+# --- what the app is built from ----------------------------------------------
+
+# What runs in the app measured is its own module and the modules its build
+# puts into it: not another app beside it, a JVM tool, or a test module.
+# Every module with sources in `allowed` let `mark` propose the DI
+# container's start in a demo app's `Application` for the app's.
+
+# `dynamicFeatures += setOf(":feature:a")`, `dynamicFeatures = [':a']`: a
+# dynamic feature depends on the app, not the other way round, and runs in it.
+_DYNAMIC = re.compile(r"\bdynamicFeatures\s*(?:\+=|=|\.\s*addAll\s*\(|\.\s*add\s*\()\s*(?:\w+\s*\()?\s*\[?([^)\]]*)")
+# A dependency by coordinates, `implementation("com.example:ui:1.0")`, or by
+# a version catalog's alias, `implementation(libs.example.ui)`.
+_COORDINATES = re.compile(
+    _CONF + r"""(?:["']([\w.-]+):([\w.-]+)(?::[^"'$\n]*)?["']"""
+    r"""|([A-Za-z]\w*)\s*\.\s*([a-z]\w*(?:\s*\.\s*[a-z]\w*)*)(?![\w(]))""")
+_CATALOG_LIBRARY = re.compile(r'^\s*([\w.-]+)\s*=\s*(?:"([\w.-]+):([\w.-]+)(?::[^"]*)?"|\{([^}\n]*)\})',
+                              re.MULTILINE)
+_GROUP = re.compile(r"""(?<![\w.])group\s*=?\s*["']([\w.-]+)["']""")
+_ROOT_NAME = re.compile(r"""\brootProject\s*\.\s*name\s*=\s*["']([^"']+)["']""")
+# The `application` plugin of a JVM program, as Kotlin's `plugins { }`
+# names it: a bare word, where the Android one is `com.android.application`.
+_JVM_APPLICATION = re.compile(r"""(?<![\w.$"'-])application(?![\w"'.-])""")
+
+
+def library_catalog(gradle: Path) -> dict[str, tuple[str, str]]:
+    """`libs.<alias>` → (group, name), by the `[libraries]` of the build's
+    `gradle/*.versions.toml`: `ui = "com.example:ui:1.0"`, `{ module =
+    "com.example:ui" }` or `{ group = "com.example", name = "ui" }`."""
+    out: dict[str, tuple[str, str]] = {}
+    for toml in sorted((gradle / "gradle").glob("*.versions.toml")):
+        try:
+            text = toml.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        name = toml.name[:-len(".versions.toml")]
+        heads = list(_TOML_TABLE.finditer(text))
+        for i, head in enumerate(heads):
+            if head.group(1) != "libraries":
+                continue
+            body = text[head.end():heads[i + 1].start() if i + 1 < len(heads) else len(text)]
+            for m in _CATALOG_LIBRARY.finditer(body):
+                inner = m.group(4) or ""
+                module = re.search(r'\bmodule\s*=\s*"([\w.-]+):([\w.-]+)"', inner)
+                group, named = (re.search(rf'\b{k}\s*=\s*"([\w.-]+)"', inner) for k in ("group", "name"))
+                found = (m.group(2), m.group(3)) if m.group(2) else module.groups() if module else \
+                    (group.group(1), named.group(1)) if group and named else None
+                if found:
+                    out[f"{name}.{re.sub(r'[-_]', '.', m.group(1))}"] = (found[0], found[1])
+    return out
+
+
+def _top_level(text: str) -> str:
+    """A script without what is inside its blocks: a task's `group = "build"`
+    is no project's group."""
+    out, depth, i = [], 0, 0
+    while i < len(text):
+        ch = text[i]
+        s = _STRING.match(text, i) if ch in "\"'" else None
+        if s:
+            out.append("" if depth else s.group(0))
+            i = s.end()
+            continue
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth = max(depth - 1, 0)
+        elif not depth:
+            out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def included_builds(root: Path, gradle: Path) -> list[Path]:
+    """The builds the settings file of `gradle` includes with `includeBuild`,
+    inside the repository: not the ones `pluginManagement` includes, which
+    are build logic and no code of the app's."""
+    settings = settings_file(gradle)
+    if not settings:
+        return []
+    text = _strip(settings.read_text(encoding="utf-8", errors="replace"))
+    managed = block(text, "pluginManagement")
+    if managed:
+        text = text.replace(managed, "")
+    top = root.resolve()
+    out = []
+    for written in _INCLUDE_BUILD.findall(text):
+        d = Path(os.path.normpath(gradle / written))
+        if d.is_dir() and top in d.resolve().parents and settings_file(d):
+            out.append(d)
+    return out
+
+
+def _coordinates(build: Path, modules: _Modules) -> dict[tuple[str, str], Path]:
+    """The modules of an included build by the coordinates Gradle substitutes
+    them for: (group, name), the name the last part of the module's path, the
+    group the one its script or the build's root script sets, else Gradle's
+    default, the root project's name and the path of the module's parent."""
+    settings = settings_file(build)
+    named = _ROOT_NAME.search(_strip(settings.read_text(encoding="utf-8", errors="replace"))) if settings else None
+    top = _strip(_build_script(build)[1])
+    shared = next((m.group(1) for part in (_top_level(top), block(top, "allprojects") or "",
+                                           block(top, "subprojects") or "")
+                   for m in [_GROUP.search(part)] if m), None)
+    out: dict[tuple[str, str], Path] = {}
+    for d in modules.dirs(build):
+        path = mark.module_name(d, build).strip(":").split(":")
+        own = _GROUP.search(_top_level(modules.script(d)))
+        group = own.group(1) if own else shared or ".".join([named.group(1) if named else build.name, *path[:-1]])
+        out[(group, path[-1])] = d
+    return out
+
+
+def _named_dir(build: Path, name: str, modules: _Modules) -> Path | None:
+    """The folder of a project a script names, `:core:data` or
+    `projects.core.data`: by the modules of its build, else, for a module
+    with no script of its own, the folder its path names."""
+    found = modules.names(build).get(name)
+    if found or not name.startswith(":"):
+        return found
+    d = build.joinpath(*name.strip(":").split(":"))
+    return d if d.is_dir() else None
+
+
+def app_modules(root: Path, app_dir: Path, modules: _Modules | None = None) -> tuple[set[Path] | None, str]:
+    """The folders of the app module and of every module its build puts
+    into it, transitively: a project dependency of a configuration that
+    builds into the app (`implementation`, `api`, `runtimeOnly`, a
+    flavour's or a build type's, not a test's), written in the module's
+    script or in the build code it runs (a convention plugin's
+    `add("implementation", project(":x"))`), by path, by accessor or by a
+    constant of the build code; the app's dynamic features; and, of the
+    builds its settings include, the module a dependency by coordinates or
+    by a catalog's alias names, which Gradle substitutes for it.
+
+    None, and why in words, where that is not read: the app has no script,
+    or a project dependency is named in a way not read here."""
+    modules = modules or _Modules(root)
+    gradle = gradle_build_of(root, app_dir)
+    coords: dict[tuple[str, str], Path] = {}
+    for b in included_builds(root, gradle):
+        coords.update(_coordinates(b, modules))
+    catalogs: dict[Path, dict[str, tuple[str, str]]] = {}
+    kept, todo = {app_dir}, [app_dir]
+    while todo:
+        d = todo.pop()
+        script, _ = _build_script(d)
+        if script is None:
+            if d == app_dir:
+                return None, f"the app module's folder, {mark._rel(d, root)}, has no build script"
+            continue
+        build = gradle_build_of(root, d)
+        whole, code = modules.script(d), modules.code(build)
+        applied, _ = applied_scripts(root, build, script, whole)
+        texts = [(mark._rel(script, root), whole), *((rel, body) for rel, body, _ in reached(whole, code, applied))]
+        names: set[str] = set()
+        for rel, text in texts:
+            unread: list[str] = []
+            names |= project_dependencies(text, code, unread)
+            if unread:
+                return None, f"`{unread[0]}` in {rel} names a project in a way not read here"
+        if d == app_dir:
+            for m in _DYNAMIC.finditer(whole):
+                names.update(":" + n.lstrip(":") for n in re.findall(r"""["'](:?[\w.:-]+)["']""", m.group(1)))
+        deps = {_named_dir(build, n, modules) for n in names}
+        if coords:
+            catalog = catalogs.setdefault(build, library_catalog(build))
+            for _, text in texts:
+                for m in _COORDINATES.finditer(text):
+                    if _merged(m.group(1) or m.group(2) or m.group(3)):
+                        alias = m.group(6) + "." + re.sub(r"\s+", "", m.group(7)) if m.group(6) else ""
+                        key = (m.group(4), m.group(5)) if m.group(4) else catalog.get(alias)
+                        deps.add(coords.get(key) if key else None)
+        for dep in deps:
+            if dep is not None and dep not in kept:
+                kept.add(dep)
+                todo.append(dep)
+    return kept, ""
+
+
+def _jvm_program(whole: str, code: BuildCode | None) -> bool:
+    """Whether a module's script applies Gradle's `application` plugin, itself
+    or through the build code it runs: a program of the JVM, which never
+    runs on a phone."""
+    if _JVM_APPLICATION.search(block(whole, "plugins") or "") or "application" in _applied(whole, code):
+        return True
+    return code is not None and any("application" in _applied(body, code) for _, body, _ in reached(whole, code))
+
+
+# Why a module with sources is not in the draft's `allowed`, in the order
+# they are told.
+_LEFT_OUT = ("other applications", "JVM programs (the `application` plugin)",
+             "test modules (`com.android.test`)", "not dependencies of the app")
+_NAMED_MAX = 6
+
+
+def drafted_allowed(root: Path, gradle: Path, facts: Facts) -> list[str]:
+    """`instrumentation.allowed` as `scan` drafts it: the app module and
+    the modules it depends on (`app_modules`), with a note that names each
+    module with sources left out, by why: another application, a JVM
+    program, a test module, a module the app does not depend on. Where the
+    app or what it depends on is not read, every module with sources but
+    test modules and build logic, as `allowed_paths` has them, and a note
+    that says why."""
+    modules = _Modules(root)
+    app = facts.app
+    kept, why = app_modules(root, root / app["dir"], modules) if app else (None, "no app module was found")
+    tests = test_modules(root, gradle)
+    entries, left = _allowed(root, gradle, kept, tests)
+    if kept is None or app is None:
+        facts.notes.append("instrumentation.allowed holds every module here with sources, but test modules and "
+                           f"build logic: {why}, so which modules the app is built from is not read")
+        return entries
+    if not left:
+        return entries
+    told: dict[str, list[str]] = {}
+    for d in left:
+        rel = mark._rel(d, root)
+        whole = modules.script(d)
+        code = modules.code(gradle_build_of(root, d)) if whole else None
+        at = 2 if rel in tests else 0 if modules.kind(d) == "application" else \
+            1 if whole and _jvm_program(whole, code) else 3
+        told.setdefault(_LEFT_OUT[at], []).append(rel)
+    groups = [f"{reason}: " + ", ".join(names[:_NAMED_MAX])
+              + (f" and {len(names) - _NAMED_MAX} more" if len(names) > _NAMED_MAX else "")
+              for reason in _LEFT_OUT if (names := told.get(reason))]
+    facts.notes.append(f"instrumentation.allowed holds the app module, {app['module']}, and the modules it "
+                       "depends on, as the build scripts say. Left out, as code the app does not run: "
+                       + "; ".join(groups))
+    return entries
+
+
+def allowed_paths(root: Path, gradle: Path | None = None, only: set[Path] | None = None) -> list[str]:
+    """`instrumentation.allowed` as globs over the modules that have sources:
+    every one, or the folders in `only`, the modules the app is built from
+    (`app_modules`). Test modules, `buildSrc` and build logic never.
 
     One line per top-level tree rather than one per module: a project with
     a hundred modules under `feature/` gets `feature/*/src/main`, which is
-    what a person writes. The modules of the app's Gradle build, `gradle`,
-    the root's by default, each glob from the root: a build in `android/`
-    gets `android/feature/*/src/main`, and a submodule's example beside it
-    is not the app's code (#1003).
+    what a person writes. A glob stands only where every module with sources
+    it covers is in: one that would also cover a module left out, a test
+    module beside the app's libraries, gives way to a line for each module
+    that is in. The modules of the app's Gradle build, `gradle`, the root's
+    by default, each glob from the root: a build in `android/` gets
+    `android/feature/*/src/main`, and a submodule's example beside it is not
+    the app's code (#1003).
 
     A folder a module's script names for its `main` sources outside
     `src/main`, `java.srcDirs("src")` in a project laid out the older way,
@@ -4727,34 +5008,57 @@ def allowed_paths(root: Path, gradle: Path | None = None) -> list[str]:
     `src/main`, and with any library beside it the draft kept `mark` out of
     the app's own `onCreate` (#1161).
     """
+    return _allowed(root, gradle, only)[0]
+
+
+def _allowed(root: Path, gradle: Path | None, only: set[Path] | None,
+             tests: set[str] | None = None) -> tuple[list[str], list[Path]]:
+    """`allowed_paths`, and the folders of the modules with sources it
+    leaves out, but `buildSrc` and build logic: test modules, and the
+    modules not in `only`. `tests`: `test_modules`, where it was read."""
     gradle = gradle or root
     base = Path(mark._rel(gradle, root)).parts if gradle != root else ()
-    seen = set()
-    tests = test_modules(root, gradle)
+    tests = test_modules(root, gradle) if tests is None else tests
     logic: dict[tuple[str, ...], bool] = {}
     named = _source_folders(gradle)
+    # As parts from the build's folder; one outside it, `..` first, matches no file.
+    wanted = None if only is None else {Path(os.path.relpath(d, gradle)).parts for d in only}
+    # Each glob with whether each module it covers is in, and the line of
+    # each module that is.
+    under: dict[str, dict[tuple[str, ...], bool]] = {}
+    lines: set[str] = set()
+    left: set[tuple[str, ...]] = set()
     for path in source_files(gradle):
         parts = path.relative_to(gradle).parts
         i = parts.index("src") if "src" in parts else None
         if i is not None and parts[i + 1:i + 2] == ("main",):
             module = parts[:i]
-            entry = "/".join([*base, *module[:1], *["*"] * (len(module) - 1), "src", "main"])
+            entry = "/".join([*base, *module, "src", "main"])
+            glob: str | None = "/".join([*base, *module[:1], *["*"] * (len(module) - 1), "src", "main"])
         else:
             folder = next((d for d in named if d in path.parents), None)
             if folder is None:
                 continue
-            module, entry = named[folder], "/".join(base + folder.relative_to(gradle).parts)
-        if ("/".join(base + module) or ".") in tests or module[:1] == ("buildSrc",):
-            continue
+            module, entry, glob = named[folder], "/".join(base + folder.relative_to(gradle).parts), None
         if module not in logic:
             found, script = _build_script(gradle.joinpath(*module))
             # The root with no script of its own is no module: a `src/main`
             # there is no Android code (#1161).
-            logic[module] = bool(_BUILD_LOGIC.search(_strip(script))) or (not module and found is None)
-        if logic[module]:
-            continue
-        seen.add(entry)
-    return sorted(seen)
+            logic[module] = module[:1] == ("buildSrc",) or bool(_BUILD_LOGIC.search(_strip(script))) \
+                or (not module and found is None)
+        test = ("/".join(base + module) or ".") in tests
+        keep = not logic[module] and not test and (wanted is None or module in wanted)
+        if glob:
+            under.setdefault(glob, {})[module] = keep
+        if keep:
+            lines.add(entry)
+        elif not logic[module]:
+            left.add(module)
+    for glob, covered in under.items():
+        if all(covered.values()):
+            lines -= {"/".join([*base, *m, "src", "main"]) for m in covered}
+            lines.add(glob)
+    return sorted(lines), sorted(gradle.joinpath(*m) for m in left)
 
 
 def _source_folders(gradle: Path) -> dict[Path, tuple[str, ...]]:
@@ -5370,7 +5674,7 @@ def describe(root: Path, *, devices: bool = True) -> Facts:
             root, {b["dir"] for b in facts.benchmarks if b.get("dir")}, gradle)
     _profileable_note(facts)
     _id_note(facts)
-    facts.allowed = allowed_paths(root, gradle)
+    facts.allowed = drafted_allowed(root, gradle, facts)
     if devices:
         ask_devices(facts)
     return facts

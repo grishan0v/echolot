@@ -140,7 +140,13 @@ def test_the_page_says_which_benchmark_of_several_it_sets_up(tmp_path):
               "includes it. The others: :app-two (app-two)",
               "several modules have a macrobenchmark, and `:app-one:benchmarks` is drafted: its targetProjectPath "
               "is `:app-one`, the app module read. The others: `:app-two:benchmarks` (targetProjectPath "
-              "`:app-two`)"], drafted["noted"])
+              "`:app-two`)",
+              # The other app, the two test modules and the shared library
+              # of the benchmarks are no code of the app measured.
+              "instrumentation.allowed holds the app module, :app-one, and the modules it depends on, as the build scripts say. "
+              "Left out, as code the app does not run: other applications: app-two; test modules "
+              "(`com.android.test`): app-one/benchmarks, app-two/benchmarks; not dependencies of the app: "
+              "benchmarks"], drafted["noted"])
 
 
 def test_the_class_a_benchmark_extends_counts_by_its_contents(tmp_path):

@@ -8928,7 +8928,8 @@ def _(report):
         root = Path(tmp)
         files = {
             "settings.gradle": "include ':app', ':core'\n",
-            "app/build.gradle": "apply plugin: 'com.android.application'\nandroid { namespace 'com.example.app' }\n",
+            "app/build.gradle": ("apply plugin: 'com.android.application'\nandroid { namespace 'com.example.app' }\n"
+                                 "dependencies { implementation project(':core') }\n"),
             "app/src/main/AndroidManifest.xml": (
                 '<manifest xmlns:android="http://schemas.android.com/apk/res/android">'
                 '<application android:name=".App" /></manifest>\n'),

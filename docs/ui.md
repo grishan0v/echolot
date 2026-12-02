@@ -54,7 +54,11 @@ be measured, as `scan` read them. The app is a module that applies
 library it depends on, as in a repository of several apps that share one,
 the application is the app and the library is not. Where several
 applications have a launcher, the page names the one taken, why, and the
-packages each of them installs as. This is what the page asks you to confirm,
+packages each of them installs as. Where the draft's
+`instrumentation.allowed` leaves modules out, another app, a JVM program, a
+test module or one the app does not depend on, `scan`'s note that names
+them stands there too
+([how the list is drafted](mark.md#what-comes-next-the-build)). This is what the page asks you to confirm,
 because it is what you can recognise, and the press is the answer. Nothing in
 the file is marked as confirmed by a person (`_source: confirmed_by_user`):
 every value keeps `scan`'s own mark and its evidence. You looked at two names,

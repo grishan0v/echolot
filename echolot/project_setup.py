@@ -195,8 +195,10 @@ def draft(facts: scan_mod.Facts | None, own: bool = False) -> dict[str, Any]:
     # Which of several was taken: the app, with the others' packages where
     # they merge a library's launcher (#1100), and in gradle mode the
     # benchmark module, one for each app in a repository of several (#1104).
+    # Which modules `instrumentation.allowed` leaves out, and why.
     several = [("echolot scan", note) for note in facts.notes
-               if note.startswith(("several modules declare a launcher", "several application modules"))
+               if note.startswith(("several modules declare a launcher", "several application modules",
+                                   "instrumentation.allowed"))
                or (mode == "gradle" and note.startswith("several modules have a macrobenchmark"))]
     return {"can": True, "text": text, "raw": raw, "package": str(project["package"]),
             "variant": (chosen or {}).get("name"), "script": facts.app.get("build_script"),

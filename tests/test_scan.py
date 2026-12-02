@@ -128,12 +128,22 @@ class StartupBenchmark {
 """
 
 
+DEPENDENCIES = """
+dependencies {
+  implementation project(':core')
+  implementation project(':feature:home')
+  implementation project(':feature:cart')
+}
+"""
+
+
 def repo(root: Path, script: str = GROOVY) -> Path:
     (root / "settings.gradle").write_text("", encoding="utf-8")
     (root / "build.gradle").write_text("", encoding="utf-8")
     app = root / "app"
     (app / "src/main/java/com/example/app").mkdir(parents=True)
-    (app / "build.gradle").write_text(script, encoding="utf-8")
+    # The libraries the app is built from: `instrumentation.allowed` holds them.
+    (app / "build.gradle").write_text(script + DEPENDENCIES, encoding="utf-8")
     (app / "src/main/AndroidManifest.xml").write_text(MANIFEST, encoding="utf-8")
     (app / "src/main/java/com/example/app/App.kt").write_text("package com.example.app\nclass App\n", encoding="utf-8")
     for module in ("feature/home", "feature/cart", "core"):

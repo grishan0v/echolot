@@ -311,6 +311,29 @@ note to mark the nearest allowed caller instead. A frame from `--from-anr` is
 shown the same way rather than left out, and a place to name from `--pools`
 says it is outside.
 
+The list `scan` drafts holds the app module and the modules its build puts
+into it, read from the build scripts: a project dependency in a
+configuration that builds into the app (`implementation`, `api`,
+`runtimeOnly`, a flavour's or a build type's form such as
+`debugImplementation`, not a test's, not `compileOnly` or an annotation
+processor's), by `project(":core")`, by accessor (`projects.core`) or by a
+constant of the build code (`project(Modules.CORE)`); one a convention
+plugin the module applies adds (`add("implementation", project(":core:ui"))`);
+the app's `dynamicFeatures`; and the dependencies of each of those in turn.
+A dependency by coordinates, `implementation("com.example:ui")` or a version
+catalog's alias, counts where a build the settings include with
+`includeBuild` has a module of that group and name, as Gradle substitutes
+it; the group is the one its scripts set, else Gradle's default. Other
+application modules, programs of the JVM (the `application` plugin), test
+modules and modules the app does not depend on are left out, and a note of
+`scan`'s names them by why. A glob stands only where every module with
+sources it covers is in; otherwise each module that is in has its line.
+Where the app's dependencies cannot be read, a project named by a path
+built in code (`project(":core:$name")`), or no app was found, the draft
+holds every module with sources but test modules and build logic, and the
+note says why. A dependency on a build outside the repository, or on a
+module through a substitution rule of its own, is not read.
+
 The config is the project's: the one `-c` names, else the nearest
 `echolot.yml` from the working directory up to the top of the git checkout,
 else the one under `--root`. A `-c` that names no file stops `mark` with exit 2, and so

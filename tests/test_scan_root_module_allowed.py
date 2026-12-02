@@ -34,7 +34,9 @@ def _write(root: Path, rel: str, text: str) -> None:
 def repo(root: Path, *, library: bool = True, script: str = APP_SCRIPT, sources: str = "src/main/java") -> Path:
     """The issue's project: the application at the root, `core` beside it."""
     _write(root, "settings.gradle.kts", 'include(":core")\n' if library else 'rootProject.name = "app"\n')
-    _write(root, "build.gradle.kts", script)
+    # The app is built from the library: `instrumentation.allowed` holds it.
+    _write(root, "build.gradle.kts", script + ('\ndependencies { implementation(project(":core")) }\n'
+                                               if library else ""))
     _write(root, "src/main/AndroidManifest.xml",
            '<manifest xmlns:android="http://schemas.android.com/apk/res/android">'
            '<application android:name=".App">'
