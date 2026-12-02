@@ -334,11 +334,14 @@ def _report(visit: Visit, params: dict[str, str]) -> Page:
                 else _timeline_href(visit, data, Path(rep["path"]), "timeline"))
     # What the last comparison found worse goes into the dialog's request as
     # it goes into the one the page hands its own agent (#1124).
+    # So does after which change, where an investigation of it is set
+    # against the report before it.
     compared = dig.worse(visit.site.project, data, where, _temp_prefix(visit))
+    ref = dig.reference(visit.site.project, data, where)
     return Page(report_page.render(data, where=where, last=True, steps=visit.steps("report" if mine else None),
                                    policy=kit.SERVED, limit=limit, dig=_dig_parts(visit, data, params),
                                    timeline=timeline, worse=_worse(visit, Path(rep["path"]), name),
-                                   compared=compared))
+                                   compared=compared, since=dig.since(ref) if ref is not None else None))
 
 
 def _temp_prefix(visit: Visit) -> str | None:
@@ -924,12 +927,14 @@ def _dig_ask(visit: Visit, params: dict[str, str]) -> Page:
     to each other one that can start, and why each other one on this
     computer cannot (`dig.aside`). Nothing is started here. A press from
     the comparison's page asks what got worse, while the comparison is of
-    this report and finds it worse (`dig.changed`)."""
+    this report and finds it worse (`dig.changed`); from either page, the
+    investigation is then set against the report before it (`dig.reference`)."""
     site = visit.site
     try:
         data, where, named = _dig_report(visit, params)
         picks = dig.picked(data, dig.asked(visit.form))
         change = dig.about(visit.form) == dig.CHANGE and dig.changed(site.project, data, where)
+        ref = dig.reference(site.project, data, where)
     except check.Refusal as e:
         return _nothing(visit, e.title, e.text, e.status)
     lines = ready.lines(site.project, site.config, site.src, visit.st)
@@ -960,7 +965,8 @@ def _dig_ask(visit: Visit, params: dict[str, str]) -> Page:
     except (ConfigError, KeyError, OSError):
         rounds, several = 3, False
     scenario = data.get("scenario")
-    opening = shlex.join(["echolot", "hunt", dig.hunt_question(data, change), "--since", "unknown",
+    opening = shlex.join(["echolot", "hunt", dig.hunt_question(data, change, ref),
+                          "--since", dig.since(ref) if ref is not None else "unknown",
                           *(["--scenario", str(scenario)] if several and scenario else [])])
     back = site.url("report-of", scenario=named) if named else site.url("report")
     # Start names its client in the address, unless it is Claude Code: a
@@ -974,7 +980,8 @@ def _dig_ask(visit: Visit, params: dict[str, str]) -> Page:
         **agent.terms(site.project), "commands": dig.COMMANDS,
         "verdict": dig.VERDICT, "opening": opening,
         "running": agent.shown(paths, site.project) if paths is not None else "",
-        "copy": dig.request_text(site.project, data, picks, where, prefix, change), "action": action,
+        "copy": dig.request_text(site.project, data, picks, where, prefix, change, ref), "action": action,
+        "reference": ref.shown if ref is not None else None,
         "back": back or "", "keys": [c["key"] for c in picks], "about": dig.CHANGE if change else None,
         "many": len(picks) > report_page.FOCUS,
         "others": [(name, url) for name, url in others if url], "aside": dig.aside(offered, client.key),

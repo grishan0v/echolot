@@ -878,18 +878,20 @@ def warnings(report: dict[str, Any]) -> list[str]:
 
 
 def _request(report: dict[str, Any], where: str | None, last: bool, change: bool = False,
-             compared: str | None = None) -> tuple[str, str]:
+             compared: str | None = None, since: str | None = None) -> tuple[str, str]:
     """The request's blocks that do not depend on what is ticked: every one
     before the rows, put together (the question, about the change with
     `change`; the report's warnings; and `compared`, what the last
     comparison found worse, `dig.worse`), and the last line, which names the
-    report and its traces and says after which change. The rows between
-    them are the ticked checks' own. The page's dialog holds these two as
-    they are (`kit.ask`), so its copy is this request (#1124)."""
+    report and its traces and says after which change: `since`, where the
+    report before it is what it is set against (`dig.since`), else unknown.
+    The rows between them are the ticked checks' own. The page's dialog
+    holds these two as they are (`kit.ask`), so its copy is this request
+    (#1124)."""
     n = _runs(report)
     traces = "the one" if n == 1 else f"the {n}"
     which = " (the last report)" if last and where else ""
-    tail = f"Traces: {traces} behind {where or 'that report'}{which}. After which change: unknown."
+    tail = f"Traces: {traces} behind {where or 'that report'}{which}. After which change: {since or 'unknown'}."
     warned = warnings(_read(report))
     blocks = [REQUEST_LEAD + question(report, change),
               *(["\n".join([WARN_HEAD, *(f"- {said}" for said in warned)])] if warned else []),
@@ -898,12 +900,14 @@ def _request(report: dict[str, Any], where: str | None, last: bool, change: bool
 
 
 def request_text(report: dict[str, Any], picked: Sequence[dict[str, Any]], where: str | None = None,
-                 last: bool = True, change: bool = False, compared: str | None = None) -> str:
+                 last: bool = True, change: bool = False, compared: str | None = None,
+                 since: str | None = None) -> str:
     """The request for the ticked checks, put together as the page's script
     puts it together: the same blocks in the same order. With `change`, its
     question is what got worse since the report before it; `compared` is
-    what the last comparison found worse, before the rows (`dig.worse`)."""
-    head, tail = _request(report, where, last, change, compared)
+    what the last comparison found worse, before the rows (`dig.worse`);
+    `since`, after which change, where that is known (`dig.since`)."""
+    head, tail = _request(report, where, last, change, compared, since)
     rows = [line for c in picked for line in _request_lines(c).split("\n")]
     return "\n\n".join([head, "\n".join([ROWS_HEAD, *rows]), tail])
 
@@ -1004,7 +1008,7 @@ def render(report: dict[str, Any], where: str | None = None, last: bool = True, 
            steps: Sequence[tuple[str, str | None, bool]] = (), crumb: str | None = None,
            policy: str | None = None, limit: dict[str, Any] | None = None,
            dig: dict[str, Any] | None = None, timeline: Any = None, worse: dict[str, Any] | None = None,
-           compared: str | None = None) -> str:
+           compared: str | None = None, since: str | None = None) -> str:
     """The page for a report, as one self-contained HTML document.
 
     `where` is how the request for an agent names the report.json the page
@@ -1037,7 +1041,9 @@ def render(report: dict[str, Any], where: str | None = None, last: bool = True, 
 
     `compared` is the block of the request with what that comparison found
     worse (`dig.worse`), which the dialog's copy carries as the request the
-    page hands its own agent does (#1124). A page written to disk has none.
+    page hands its own agent does (#1124), and `since` after which change
+    its last line says, where the report before it is what an investigation
+    of it is set against (`dig.since`). A page written to disk has neither.
     """
     report = _read(report)
     ctx = plain._Ctx(report)
@@ -1061,7 +1067,7 @@ def render(report: dict[str, Any], where: str | None = None, last: bool = True, 
             + _checks_html(checks, report, ctx, several, placed, worse)
             + ((dig.get("noscript") or "") if dig else "")
             + f'<div class="tech-wrap">{_technical(report, ctx, several, links)}</div></main>')
-    head, tail = _request(report, where, last, compared=compared)
+    head, tail = _request(report, where, last, compared=compared, since=since)
     body = (f'<div class="page">{kit.topbar([w.get("process"), report.get("scenario"), crumb], steps)}{main}</div>'
             + (kit.follow()
                + kit.ask(head, tail, start_html=(dig or {}).get("ask") or "", starts=bool((dig or {}).get("starts")))
