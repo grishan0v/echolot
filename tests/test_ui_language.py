@@ -34,10 +34,13 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from echolot import selftest, ui  # noqa: E402
-from echolot.pages import elsewhere_page, i18n, kit, limit_page, setup_page, start_page, switch_page  # noqa: E402
+from echolot import plain, selftest, ui  # noqa: E402
+from echolot import render as render_mod  # noqa: E402
+from echolot import timeline as timeline_mod  # noqa: E402
+from echolot.pages import elsewhere_page, i18n, kit, limit_page, md, report_page, setup_page, start_page  # noqa: E402
+from echolot.pages import switch_page, timeline_page  # noqa: E402
 from tests.support import check  # noqa: E402
-from tests.test_report_page import read  # noqa: E402
+from tests.test_report_page import entry, known, make, read, row  # noqa: E402
 from tests.test_ui import Adb, Project, get, site_of  # noqa: E402
 from tests.test_ui_check import a_run  # noqa: E402
 from tests.test_ui_setup import STATES as SETUP_STATES  # noqa: E402
@@ -130,7 +133,7 @@ def sentences(text: str) -> list[str]:
 
 
 # The scripts of the pages that later parts of #1368 translate: each leaves this list with its page.
-NOT_YET = {"answer.js", "dig.js", "picks.js", "timeline.js"}
+NOT_YET = {"answer.js", "dig.js"}
 
 
 def test_no_script_writes_a_sentence_of_its_own():
@@ -288,6 +291,8 @@ OPEN, CLOSE = "⟦", "⟧"
 # Elements whose text no reader reads as the page's words: code is a name to the letter, and scripts and styles are
 # not text. `title` is the tab's name.
 NOT_TEXT = {"script", "style", "code", "pre", "svg", "textarea"}
+# The brand and the products a page names, in every language.
+NAMES = ["echolot", "Perfetto UI", "Claude Code", "Codex", "Cursor"]
 # Attributes a reader reads: a screen reader's name, a tooltip's.
 READ_ATTRS = {"aria-label", "title", "placeholder", "alt", "data-tip"}
 # What is not a sentence: a figure, its unit, a time, the brand.
@@ -363,7 +368,7 @@ def past_the_catalog(page: str, given: Iterable[str]) -> list[str]:
     pieces = [p for p in parser.pieces if not (title and p == html.unescape(title.group(1)))]
     data = [html.unescape(s).replace("\xa0", " ") for s in given] + [i18n.name(c) for c in i18n.languages()]
     data += [s.replace("`", "") for s in data if "`" in s]
-    data += [c.split("-")[0].upper() for c in i18n.languages()] + ["echolot"]
+    data += [c.split("-")[0].upper() for c in i18n.languages()] + NAMES
     out = []
     for left in _unmarked(pieces):
         for part in re.split(r"\s{2,}|\n", left.replace("\xa0", " ")):
@@ -371,6 +376,10 @@ def past_the_catalog(page: str, given: Iterable[str]) -> list[str]:
             if not re.search(r"[^\W\d_]{2,}", part) or FIGURES.fullmatch(part):
                 continue
             if any(part in s for s in data):
+                continue
+            # Names and figures joined by the page, `min_txn_ms 10 · max_total_ms 50`: each name is the data's.
+            names = [re.sub(r"[\d.,%]+", "", bit).strip() for bit in part.split("·")]
+            if all(not re.search(r"[^\W\d_]{2,}", n) or any(n in s for s in data) for n in names):
                 continue
             out.append(part)
     return out
@@ -407,8 +416,14 @@ class Given:
     Dig deeper's part is not translated yet, and is recorded as it is."""
 
     LEFT = ("setup", "limit", "far_html", "far_card")
+    # The engine's words a page computes as it is drawn, from the numbers and names it was given: a row's name as a
+    # reader is shown it, a duration, a limit, a moment of the timeline, the CLI's lines on the window, a row's
+    # evidence clipped, and report.md itself, which the report's last tile holds as HTML.
+    ENGINE = ((plain, "where_said"), (plain, "hum"), (plain, "hum_limit"), (plain, "hum_apart"),
+              (timeline_mod, "label"), (render_mod, "clip_evidence"), (report_page, "window_notes"), (md, "to_html"),
+              (md, "inline"))
 
-    def __init__(self, monkeypatch, module, *names: str) -> None:
+    def __init__(self, monkeypatch, module=None, *names: str) -> None:
         self.seen: list[str] = []
         for name in names:
             real = getattr(module, name)
@@ -417,6 +432,8 @@ class Given:
                            (elsewhere_page, "on_start"), (elsewhere_page, "card")):
             monkeypatch.setattr(part, name, self._spy(getattr(part, name)))
         monkeypatch.setattr(kit, "verdict_word", self._said(kit.verdict_word))
+        for part, name in self.ENGINE:
+            monkeypatch.setattr(part, name, self._said(getattr(part, name)))
 
     def _spy(self, real):
         def spy(*args, **kwargs):
@@ -427,7 +444,7 @@ class Given:
     def _said(self, real):
         def said(*args, **kwargs):
             out = real(*args, **kwargs)
-            self.seen.append(str(out))
+            self.seen += list(_strings(out))
             return out
         return said
 
@@ -548,6 +565,44 @@ def test_recordings_in_a_folder_write_nothing_past_the_catalog(marked, name):
         left = past_the_catalog(html_, list(_strings(LOOKS[name])) + ["Made from 3 launches.", "Fast.", "It does not read.",
                                                                        kit.verdict_word("fine")])
         check("every word is a message, or the reading's", not left, left)
+
+
+def _report_states() -> dict[str, dict[str, Any]]:
+    four = plain.annotate(make([entry(d, [row("main", 300.0 + 50 * i)]) for i, d in
+                                enumerate(("main_thread_block", "main_thread_waits", "monitor_contention",
+                                           "uninstrumented_cpu"))], budget=900.0))
+    one = plain.annotate(make([entry("gc_pressure", []), entry("binder_txn", [row("Sync Worker", 41.0)])], runs=1))
+    return {"one red, two yellow, fine, not checked": known(), "four that need attention": four,
+            "one recording, no limit": one, "nothing ran": plain.annotate(make([]))}
+
+
+@pytest.mark.parametrize("name", list(_report_states()))
+def test_the_report_writes_nothing_past_the_catalog(monkeypatch, marked, name):
+    """The report as a page on disk draws it: every tile, the dialog, the pill."""
+    report = _report_states()[name]
+    given = Given(monkeypatch)
+    with i18n.use(marked):
+        drawn = report_page.render(report)
+    left = past_the_catalog(drawn, list(_strings(report)) + given.seen)
+    check("every word is a message, or the report's", not left, left)
+
+
+def test_the_report_the_server_shows_writes_nothing_past_the_catalog(project, monkeypatch, marked):
+    """Served: its steps, the time limit beside the verdict, the links to Perfetto UI."""
+    project.ready().traces().report()
+    given = Given(monkeypatch, report_page, "render")
+    left = past_the_catalog(_drawn(site_of(project), "report"), given.seen)
+    check("every word is a message, or the report's", not left, left)
+
+
+def test_a_moment_in_perfetto_ui_writes_nothing_past_the_catalog(monkeypatch, marked):
+    given = Given(monkeypatch)
+    moment = timeline_mod.Moment("the longest occurrence", "main_thread_waits", "worker_pool_#", 0,
+                                 "t0.perfetto-trace", 1_000_000, 2_000_000, tid=7, thread="main")
+    with i18n.use(marked):
+        drawn = timeline_page.render(moment, "/t/trace")
+    left = past_the_catalog(drawn, given.seen + [moment.detector or ""])
+    check("every word is a message, or the moment's", not left, left)
 
 
 def test_a_page_of_no_address_writes_nothing_past_the_catalog(project, monkeypatch, marked):

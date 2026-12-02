@@ -55,12 +55,15 @@
 .pill { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 20; transform: translate(-50%, 0);
   display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 18px; border-radius: 999px; background: var(--float); box-shadow: var(--shadow);
   max-width: calc(100vw - 24px); }
-.pill-t { font-weight: 600; white-space: nowrap; margin-right: 6px; }
-.pill .btn { min-height: 42px; }
+/* the words give way before the buttons do, where a language's are long for a phone's width */
+.pill-t { font-weight: 600; white-space: nowrap; margin-right: 6px; min-width: 0; overflow-x: clip; overflow-y: visible;
+  text-overflow: ellipsis; }
+.pill .btn { min-height: 42px; flex: none; }
 @media (max-width: 699px) {
   .pill { left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); transform: none; max-width: none; }
   .pill .btn.primary { margin-left: auto; }
 }
+@media (max-width: 420px) { .pill { padding-left: 14px; } .pill .btn { padding-inline: 12px; } }
 /* What gets focus, or is jumped to, stops above the pill, never under it. */
 html:has(#pill) { scroll-padding-bottom: 96px; }
 

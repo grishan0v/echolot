@@ -24,7 +24,7 @@ from typing import Any, Iterable, Sequence
 from ..plain import (FINE, MOVE_MARKER, NEEDS_ATTENTION, NO_LIMIT, NOT_CHECKED, WORTH_A_LOOK,
                      verdict_word)
 from . import i18n
-from .i18n import t
+from .i18n import Html, markup, t
 
 HERE = Path(__file__).parent
 
@@ -295,9 +295,10 @@ def topbar(crumbs: Sequence[str], steps: Sequence[tuple[str, str | None, bool]] 
 
 TONE = {NEEDS_ATTENTION: "red", WORTH_A_LOOK: "yellow", FINE: "green", NOT_CHECKED: "grey",
         MOVE_MARKER: "grey", NO_LIMIT: "grey"}
-WORD = {NEEDS_ATTENTION: "Needs attention", WORTH_A_LOOK: "Worth a look",
-        FINE: "Fine", NOT_CHECKED: "Not checked", MOVE_MARKER: "A marker to move",
-        NO_LIMIT: "No time limit"}
+# A level's word, by its key in the catalog.
+WORD = {NEEDS_ATTENTION: "level.needs_attention", WORTH_A_LOOK: "level.worth_a_look",
+        FINE: "level.fine", NOT_CHECKED: "level.not_checked", MOVE_MARKER: "level.move_marker",
+        NO_LIMIT: "level.no_limit"}
 
 _SHAPE = {
     "red": ('<circle cx="8" cy="8" r="7" fill="var(--red)"/>'
@@ -324,7 +325,9 @@ def tone(level: Any) -> str:
 
 
 def word(level: Any) -> str:
-    return WORD.get(level) or str(level or "unknown").replace("_", " ").capitalize()
+    """A level's word, in the page's language; one this version does not
+    know, as the report spells it."""
+    return t(WORD[level]) if level in WORD else str(level or "unknown").replace("_", " ").capitalize()
 
 
 def icon(kind: str) -> str:
@@ -475,8 +478,9 @@ def more(body_html: str, chip_html: str = "") -> str:
     """The fold at the foot of a tile: a chip, then Details, which opens the
     tile to the full width, in place. A `<details>`: it opens with script
     switched off as well."""
-    return (f'<details class="more"><summary>{chip_html}<span class="more-w"><span class="o">Details</span>'
-            f'<span class="l">Less</span>{drawn("chev")}</span></summary><div class="more-b">{body_html}</div></details>')
+    return (f'<details class="more"><summary>{chip_html}<span class="more-w"><span class="o">{e(t("kit.details"))}</span>'
+            f'<span class="l">{e(t("kit.less"))}</span>{drawn("chev")}</span></summary><div class="more-b">{body_html}</div>'
+            '</details>')
 
 
 def closed_tile(icon_name: str, title: str, body_html: str, sub: str = "", ident: str = "") -> str:
@@ -594,9 +598,10 @@ def tick_box(ident: str, kind: str, title: str, request: str, weight: float | No
     # never wraps the title beside it anew. The box's own name says what it
     # is; the words are for the eye.
     return (f'<label class="tick needs-js"><input type="checkbox" class="pick" id="pick-{e(ident)}" data-id="{e(ident)}" '
-            f'data-level="{e(kind)}" {heavy}data-title="{e(title)}" data-req="{e(request)}" aria-label="Tick: {e(title)}">'
-            f'<span class="tick-b">{CHECK}</span><span class="tick-w" aria-hidden="true"><span class="off">Tick</span>'
-            '<span class="on">Ticked</span></span></label>')
+            f'data-level="{e(kind)}" {heavy}data-title="{e(title)}" data-req="{e(request)}" '
+            f'aria-label="{e(t("kit.tick.label", title=title))}">'
+            f'<span class="tick-b">{CHECK}</span><span class="tick-w" aria-hidden="true"><span class="off">'
+            f'{e(t("kit.tick.off"))}</span><span class="on">{e(t("kit.tick.on"))}</span></span></label>')
 
 
 def agent(total: int, start: str, which: str, at: str = "") -> str:
@@ -613,18 +618,17 @@ def agent(total: int, start: str, which: str, at: str = "") -> str:
     why Dig deeper waits stands while nothing is ticked; Clear and the button
     that ticks where to start keep their places while they have nothing to do
     (`picks.css`). `at` is its place in the page's arrival (`arrive`)."""
+    dig = t("kit.dig")
     return (f'<article class="tile agent lv-act needs-js" id="agent" aria-labelledby="agent-h"{at}>'
-            + tile_head("agent", "Dig deeper", "With an agent of your own", tag="h3", title_id="agent-h")
-            + '<div class="num-row"><span class="n-big" id="agent-n">0</span><span class="of">ticked</span>'
-            '<button type="button" class="btn quiet clear" id="agent-clear" hidden>Clear</button></div>'
-            '<p class="agent-say">Tick the checks an agent should take into your code. It comes back with the exact places '
-            'and what to change.</p><div class="agent-slot"><ul class="agent-list" id="agent-list"></ul>'
-            '<p class="small sub" id="agent-why" role="status">Dig deeper waits for at least one tick.</p></div>'
-            '<div class="rowf"><button type="button" class="btn primary" id="agent-go" disabled>Dig deeper</button>'
+            + tile_head("agent", e(dig), t("kit.agent.sub"), tag="h3", title_id="agent-h")
+            + f'<div class="num-row"><span class="n-big" id="agent-n">0</span><span class="of">{e(t("kit.agent.ticked"))}</span>'
+            f'<button type="button" class="btn quiet clear" id="agent-clear" hidden>{e(t("kit.clear"))}</button></div>'
+            f'<p class="agent-say">{e(t("kit.agent.say"))}</p><div class="agent-slot"><ul class="agent-list" id="agent-list"></ul>'
+            f'<p class="small sub" id="agent-why" role="status">{e(t("kit.agent.why", dig=dig))}</p></div>'
+            f'<div class="rowf"><button type="button" class="btn primary" id="agent-go" disabled>{e(dig)}</button>'
             f'<button type="button" class="btn quiet" id="agent-start" data-n="{total}">{e(start)}</button></div>'
-            f'<p class="tip"><b>Not sure where to start?</b> Tick {e(which)} and press <b>Dig deeper</b>. One '
-            'investigation answers one question: an agent takes it into your code and comes back with the exact places '
-            'and what to change.</p></article>')
+            f'<p class="tip"><b>{e(t("kit.agent.tip_lead"))}</b> '
+            f'{markup("kit.agent.tip", which=which, dig=Html(f"<b>{e(dig)}</b>"))}</p></article>')
 
 
 def follow() -> str:
@@ -632,9 +636,9 @@ def follow() -> str:
     that leads to the agent is out of view: how many, Clear, Dig deeper. The
     count is a piece of its own, so it can roll."""
     return ('<div class="pill needs-js" id="pill" hidden><span class="pill-t" id="pill-t"><span class="pill-n" id="pill-n">0'
-            '</span><span class="pill-w" id="pill-w"> checks ticked</span></span>'
-            '<button type="button" class="btn quiet" id="pill-clear">Clear</button>'
-            '<button type="button" class="btn primary" id="pill-go">Dig deeper</button></div>')
+            f'</span><span class="pill-w" id="pill-w">{e(t("kit.pill.ticked", n=0))}</span></span>'
+            f'<button type="button" class="btn quiet" id="pill-clear">{e(t("kit.clear"))}</button>'
+            f'<button type="button" class="btn primary" id="pill-go">{e(t("kit.dig"))}</button></div>')
 
 
 # The request for an agent, block by block: the question, what the report
@@ -643,19 +647,25 @@ def follow() -> str:
 # put together once, by `report_page.request_text`'s own parts, and the dialog
 # holds them so; the page's script adds the rows of what is ticked
 # (`picks.js`), and nothing else, so what a person copies cannot drift from
-# what a served page hands an agent (#1124).
+# what a served page hands an agent (#1124). The request is written for the
+# agent and stays in English whatever the page speaks: the server hands its own
+# agent the same text (`dig.py`), and an agent reads the report in English.
 WARN_HEAD = "The report warns, and these come first:"
 ROWS_HEAD = "The rows of the report it stands on:"
 # The most checks one question holds. More than this ticked, and the dialog
-# says it is too much for one question; `{n}` is how many. The report's advice
+# says it is too much for one question (`many_note`). The report's advice
 # on where to start ticks no more than this: it said "Tick the 4 that need
 # attention" and the dialog, with those 4 ticked, "Tick fewer" (#932). Both
 # take the number from here, and so do the screen before an agent starts
 # and `picks.js`, from the dialog's `data-focus`.
 FOCUS = 3
-MANY_NOTE = ("One investigation looks at one question. With {n} checks ticked, the agent has {n} things to chase at "
-             "once: that costs the most and is the least likely to come back with exact places. Tick fewer, at "
-             f"most {FOCUS}: the ones that matter most.")
+
+
+def many_note() -> str:
+    """What the dialog says with more than `FOCUS` ticked, with `{n}` left
+    in it for how many: the page's script and the screen before an agent
+    starts put the number in."""
+    return t("kit.ask.many", n="{n}", focus=FOCUS)
 
 
 def ask(head: str, tail: str, *, start_html: str = "", starts: bool = False) -> str:
@@ -671,17 +681,16 @@ def ask(head: str, tail: str, *, start_html: str = "", starts: bool = False) -> 
     copy_look = "line" if starts else "primary"
     return (
         f'<dialog class="ask" id="ask" aria-labelledby="ask-h" data-head="{e(head)}" data-rows-head="{e(ROWS_HEAD)}" '
-        f'data-tail="{e(tail)}" data-focus="{FOCUS}" data-many-note="{e(MANY_NOTE)}"><div class="ask-in">'
-        f'<div class="ask-h lv-act">{icon_tile("agent")}<h2 class="h2" id="ask-h">Dig deeper with an agent</h2>'
-        f'<button type="button" class="x" id="ask-close" aria-label="Close">{drawn("close")}</button></div>'
-        '<p>An agent takes these items into your code. It puts temporary markers around the suspect places and runs '
-        'the app again. It comes back with the exact lines and what to change.</p>'
+        f'data-tail="{e(tail)}" data-focus="{FOCUS}" data-many-note="{e(many_note())}"><div class="ask-in">'
+        f'<div class="ask-h lv-act">{icon_tile("agent")}<h2 class="h2" id="ask-h">{e(t("kit.ask.title"))}</h2>'
+        f'<button type="button" class="x" id="ask-close" aria-label="{e(t("kit.close"))}">{drawn("close")}</button></div>'
+        f'<p>{e(t("kit.ask.lead"))}</p>'
         '<p class="tip" id="ask-many" hidden></p>'
         '<ul class="ask-list" id="ask-list"></ul>'
-        + (start_html or '<p class="small sub">Paste the request into Claude Code, Codex or Cursor opened on the project.</p>')
+        + (start_html or f'<p class="small sub">{e(t("kit.ask.paste"))}</p>')
         + f'<div class="rowf"><button type="button" class="btn {copy_look}" id="ask-copy"{"" if starts else " autofocus"}>'
-        f'{drawn("copy")}<span>Copy the request</span></button></div>'
-        f'<details class="tg"><summary>{TW}<span>The request text</span></summary>'
+        f'{drawn("copy")}<span>{e(t("kit.ask.copy"))}</span></button></div>'
+        f'<details class="tg"><summary>{TW}<span>{e(t("kit.ask.text"))}</span></summary>'
         '<div class="tg-b"><pre class="req" id="ask-text" tabindex="0"></pre></div></details>'
         '<p class="vh" id="ask-said" role="status"></p></div></dialog>')
 
@@ -761,7 +770,7 @@ def place(text: Any) -> str:
     folders, slash, name = whole.rpartition("/")
     if not slash or not name:
         return f'<code class="at">{e(whole).replace("/", "/<wbr>")}</code>'
-    return (f'<span class="at-p"><code class="at">{e(name)}</code><span class="vh"> in </span>'
+    return (f'<span class="at-p"><code class="at">{e(name)}</code><span class="vh"> {e(t("kit.place.in"))} </span>'
             f'<span class="at-in">{e(folders + slash).replace("/", "/<wbr>")}</span></span>')
 
 

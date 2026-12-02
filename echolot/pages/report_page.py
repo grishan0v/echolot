@@ -34,6 +34,7 @@ from .. import render as render_mod
 from .. import timeline as timeline_mod
 from ..tp import load_detectors
 from . import kit, md
+from .i18n import markup, message, t
 from .kit import e
 from ..files import runs as _runs
 from ..plain import found_in as _seen
@@ -52,6 +53,18 @@ REQUEST_DETAIL = 120
 PANEL_DETAIL = 160
 
 _SAFE_ID = re.compile(r"[A-Za-z0-9_-]+")
+
+
+def _of(base: str, ctx: Any, **params: Any) -> str:
+    """A message that names what a share is of, in the words the language
+    has for it: `base` followed by the context's noun (launch, run,
+    recording), and a recording's where the noun is one the catalog lacks."""
+    noun = getattr(ctx, "noun", "recording")
+    try:
+        message(f"{base}.{noun}")
+    except KeyError:
+        noun = "recording"
+    return t(f"{base}.{noun}", **params)
 _FIRST_SENTENCE = re.compile(r"(.+?[.!?])\s+(.+)", re.S)
 
 
@@ -150,8 +163,8 @@ def _fires_at(det: dict[str, Any], rows: list[dict[str, Any]]) -> tuple[str, flo
     return param, float(value), column
 
 
-_SOURCE = {"config": "set in the config", "scenario": "set for this scenario", "cli": "set with --set"}
-_OF = {"self_ms": " of self time", "total_ms": " in total"}
+_SOURCE = {"config": "report.source.config", "scenario": "report.source.scenario", "cli": "report.source.cli"}
+_FIRES = {"self_ms": "report.fires.self", "total_ms": "report.fires.total"}
 
 
 def _thresholds(det: dict[str, Any], fires: tuple[str, float, str] | None) -> str:
@@ -164,17 +177,17 @@ def _thresholds(det: dict[str, Any], fires: tuple[str, float, str] | None) -> st
         if not _is_number(value):
             continue
         if fires and name == fires[0]:
-            text = f"fires at {_number(value)} ms{_OF.get(fires[2], '')} ({name})"
+            text = t(_FIRES.get(fires[2], "report.fires.at"), value=_number(value), name=name)
         else:
             text = f"{name} {_number(value)}"
         if _is_number(defaults.get(name)) and defaults[name] != value:
-            text += f", built-in is {_number(defaults[name])}"
+            text += t("report.built_in_is", value=_number(defaults[name]))
         bits.append(text)
     if not bits:
-        return "no threshold"
-    source = [_SOURCE.get(part, part) for part in str(det.get("params_source") or "default").split("+")
-              if part != "default"]
-    return " · ".join(bits + [" and ".join(source) if source else "built-in"])
+        return t("report.no_threshold")
+    source = [t(_SOURCE[part]) if part in _SOURCE else part
+              for part in str(det.get("params_source") or "default").split("+") if part != "default"]
+    return " · ".join(bits + [t("report.and").join(source) if source else t("report.built_in")])
 
 
 def _mark(row: dict[str, Any], ctx: Any, subs: list[str], several: bool,
@@ -187,36 +200,36 @@ def _mark(row: dict[str, Any], ctx: Any, subs: list[str], several: bool,
     metric = merge_mod.metric_of(row)
     value = _value(row)
     name = (plain.where_said(det_id, row, ctx) if det_id is not None else
-            str(row.get("location")) if row.get("location") not in (None, "") else "(no name)")
+            str(row.get("location")) if row.get("location") not in (None, "") else t("report.no_name"))
     spread = (row.get("spread") or {}).get(metric) or {}
     dots = [float(v) for v in spread.get("values") or [] if _is_number(v)] if several else []
     seen = _seen(row)
     notes, tip = [], [name]
     if row.get("location") not in (None, "") and name != str(row["location"]):
-        tip.append(f"in the trace: {row['location']}")
+        tip.append(t("report.tip.in_trace", location=row["location"]))
     if several:
         if dots and min(dots) != max(dots):
             notes.append(f"{kit.ms(min(dots))} – {kit.ms(max(dots))}")
-        tip.append(f"median: {kit.exact(value)} ms")
+        tip.append(t("report.tip.median", value=kit.exact(value)))
         if dots:
-            tip.append(f"each {ctx.noun}: " + " · ".join(kit.exact(v) for v in dots))
+            tip.append(_of("report.tip.each", ctx, values=" · ".join(kit.exact(v) for v in dots)))
         if seen:
-            notes.append(f"{seen[0]} of {seen[1]} {ctx.plural}")
-            tip.append(f"found in {seen[0]} of {seen[1]} {ctx.plural}")
+            notes.append(_of("report.k_of_n", ctx, k=seen[0], n=seen[1]))
+            tip.append(_of("report.tip.found_in", ctx, k=seen[0], n=seen[1]))
     else:
-        notes.append(f"one {ctx.noun}")
+        notes.append(_of("report.one", ctx))
         tip.append(f"{kit.exact(value)} ms")
     if _is_number(row.get("count")):
-        tip.append(f"occurrences: {row['count']:,}")
+        tip.append(t("report.tip.count", n=f"{row['count']:,}"))
     if _is_number(row.get("max_ms")):
-        tip.append(f"longest single one{f' in any {ctx.noun}' if several else ''}: "
-                   f"{kit.exact(row['max_ms'])} ms")
+        tip.append(_of("report.tip.longest_any", ctx, value=kit.exact(row["max_ms"])) if several else
+                   t("report.tip.longest", value=kit.exact(row["max_ms"])))
     # A pool's workers share one cut name, and the bar is their time together
     # (#511).
     threads = row.get(merge_mod.THREADS)
     if isinstance(threads, int) and threads > 1:
-        notes.append(f"{threads} threads together")
-        tip.append(f"threads added up: {threads}")
+        notes.append(t("report.threads", n=threads))
+        tip.append(t("report.tip.threads", n=threads))
     mark = {"name": name, "mono": name != plain.MAIN_SAID, "subs": subs, "value": value, "dots": dots,
             "figure": f"{kit.ms(value)} ms", "notes": notes, "tip": tip}
     return mark, [value, *dots]
@@ -234,10 +247,9 @@ def _measurements(c: dict[str, Any], ctx: Any, several: bool) -> str:
     fires = _fires_at(det, rows)
     out = [f'<p class="small sub"><code>{e(c["id"])}</code> {e(det.get("title") or "")}<br>{e(_thresholds(det, fires))}</p>']
     if not rows:
-        why = "found nothing above its limit" if c["level"] == plain.FINE else "could not run"
-        out.append(f'<p class="small sub">No rows: the check {why}.</p>')
+        out.append(f'<p class="small sub">{e(t("report.norows.fine" if c["level"] == plain.FINE else "report.norows.failed"))}</p>')
         if det.get("error"):
-            out.append(f'<p class="small sub">The error: <code>{e(det["error"])}</code></p>')
+            out.append(f'<p class="small sub">{markup("report.error", error=det["error"])}</p>')
         return "".join(out)
     marks, values = [], [fires[1]] if fires else []
     for row in rows:
@@ -245,19 +257,22 @@ def _measurements(c: dict[str, Any], ctx: Any, several: bool) -> str:
                            several, c["id"])
         marks.append(mark)
         values += seen
-    out.append(kit.chart(marks, kit.nice_top(max(values)), mark=fires[1] if fires else None,
-                         unit="ms, median" if several else "ms"))
-    out.append(kit.chart_key("median" if several else f"this {ctx.noun}",
-                             f"each {ctx.noun}" if several else None,
-                             "where the check fires" if fires else None))
+    out.append(kit.chart(marks, kit.nice_top(max(values)), mark=fires[1] if fires else None, unit=_unit(several)))
+    out.append(kit.chart_key(t("report.key.median") if several else _of("report.key.this", ctx),
+                             _of("report.key.each", ctx) if several else None,
+                             t("report.key.fires") if fires else None))
     # Rows from a part of the recordings: the rest could not be read, or failed.
     if det.get("checked") is False and det.get("reason"):
         out.append(f'<p class="small sub">{kit.prose(det["reason"])}</p>')
     part = merge_mod.short_runs(det.get("failed_runs"))
     if part:
-        out.append(f'<p class="small sub">Failed in {part[0]} of {part[1]} repeats: {e(det.get("error"))}. '
-                   'The rows are from the others.</p>')
+        out.append(f'<p class="small sub">{e(t("report.failed_repeats", k=part[0], n=part[1], error=det.get("error")))}</p>')
     return "".join(out)
+
+
+def _unit(several: bool) -> str:
+    """What a chart's axis is in: the median over the recordings, or one."""
+    return t("report.unit.median") if several else "ms"
 
 
 def _request_lines(c: dict[str, Any]) -> str:
@@ -325,7 +340,7 @@ def _runs_chip(row: dict[str, Any], ctx: Any) -> str:
     if not seen:
         return ""
     k, n = seen
-    said = f"in all {n} {ctx.plural}" if k == n else f"in {k} of {n} {ctx.plural}"
+    said = _of("report.in_all", ctx, n=n) if k == n else _of("report.in_k_of_n", ctx, k=k, n=n)
     return f'<span class="runs-c">{e(said)}</span>'
 
 
@@ -343,7 +358,7 @@ def _bars(c: dict[str, Any], ctx: Any) -> str:
            f'<span class="mb-t"><i style="width:{_value(r) / top * 100:.1f}%"></i></span></div>'
            for name, r in zip(names, biggest[:3], strict=True)]
     if len(rows) > 3:
-        out.append(f'<p class="mb-more">and {len(rows) - 3} more under Details</p>')
+        out.append(f'<p class="mb-more">{e(t("report.bars.more", n=len(rows) - 3))}</p>')
     return f'<div class="mb" aria-hidden="true">{"".join(out)}</div>'
 
 
@@ -381,7 +396,7 @@ def _check_tile(c: dict[str, Any], ctx: Any, several: bool, placed: str = "", at
     figure = (kit.figure(_figure(c, first), e(where) if where == plain.MAIN_SAID else f"<code>{e(where)}</code>",
                          _runs_chip(row, ctx)) if row is not None else "")
     words = ((f'<p class="c-rest">{kit.prose(rest)}</p>' if rest else "")
-             + (f'<div><h4 class="more-k">Why it matters</h4><p class="c-why">{e(c["why"])}</p></div>' if c["why"] else "")
+             + (f'<div><h4 class="more-k">{e(t("report.why"))}</h4><p class="c-why">{e(c["why"])}</p></div>' if c["why"] else "")
              + placed)
     return (f'<article class="tile chk {kit.TINT[c["kind"]]}" id="check-{e(c["key"])}" data-group="{c["kind"]}" '
             f'aria-labelledby="t-{e(c["key"])}"{at}>{head}{figure}{_bars(c, ctx)}<p class="c-said">{kit.prose(first)}</p>'
@@ -402,13 +417,13 @@ def _group(kind: str, items: list[dict[str, Any]], ctx: Any, several: bool, link
     reasons = {c["said"] for c in items}
     shared = n > 1 and len(reasons) == 1
     if kind == "green":
-        title = f"{kit.WORD[plain.FINE]} · {n}"
-        sub = f"{n} {'check' if n == 1 else 'checks'} looked and found nothing above {'its' if n == 1 else 'their'} limit"
+        title = f"{kit.word(plain.FINE)} · {n}"
+        sub = t("report.group.fine", n=n)
     else:
-        title = f"{kit.WORD[plain.NOT_CHECKED]} · {n}"
-        sub = f"{n} {'check' if n == 1 else 'checks'} did not run on these recordings, or found only advice"
+        title = f"{kit.word(plain.NOT_CHECKED)} · {n}"
+        sub = t("report.group.grey", n=n)
         if all(c["level"] == plain.NOT_CHECKED for c in items):
-            sub = f"{n} {'check' if n == 1 else 'checks'} did not run on these recordings"
+            sub = t("report.group.grey_all", n=n)
     rows = []
     for c in items:
         word = "" if c["level"] in (plain.FINE, plain.NOT_CHECKED) else f'<span class="grp-w">{kit.pill(c["level"])}</span>'
@@ -443,16 +458,18 @@ def _runs_bars(report: dict[str, Any], ctx: Any) -> str:
         return ""
     bits = [("fastest", low), ("slowest", high)] if n == 2 else [("fastest", low), ("median", mid), ("slowest", high)]
     top = max(x for _, x in bits)
-    bars = "".join(f'<span class="{"med" if said == "median" else ""}" tabindex="0" data-tip="{e(said)}&#10;{e(kit.exact(x))} ms">'
+    bars = "".join(f'<span class="{"med" if said == "median" else ""}" tabindex="0" '
+                   f'data-tip="{e(t("report.runs." + said))}&#10;{e(kit.exact(x))} ms">'
                    f'<i style="height:{x / top * 64:.1f}px"></i>{x / 1000:.2f} s</span>' for said, x in bits)
-    words = " · ".join(said for said, _ in bits)
-    return (f'<div class="runs"><div class="runs-p" role="img" aria-label="{e(words.capitalize())} of {n} {e(ctx.plural)}">{bars}</div>'
-            f'<p class="runs-k">{e(words.capitalize())} of {n} {e(ctx.plural)}</p></div>')
+    words = " · ".join(t("report.runs." + said) for said, _ in bits)
+    said = _of("report.runs.of", ctx, words=words[:1].upper() + words[1:], n=n)
+    return (f'<div class="runs"><div class="runs-p" role="img" aria-label="{e(said)}">{bars}</div>'
+            f'<p class="runs-k">{e(said)}</p></div>')
 
 
 # The main thread's states as a reader says them, the report's own words in the tooltip.
-_STATES = (("on_cpu", "working", "s-on"), ("sleeping", "asleep or idle", "s-sleep"),
-           ("waiting_for_cpu", "waiting for a free core", "s-wait"), ("in_kernel", "held up in the system", "s-kernel"))
+_STATES = (("on_cpu", "report.state.on_cpu", "s-on"), ("sleeping", "report.state.sleeping", "s-sleep"),
+           ("waiting_for_cpu", "report.state.waiting_for_cpu", "s-wait"), ("in_kernel", "report.state.in_kernel", "s-kernel"))
 # The narrowest the bar is while it shows names inside it: under 700 px the page leaves them to the key (`report.css`),
 # and at 700 px the bar is what is left of 700 after the page's gutters (2 x 24), the tile's padding (2 x 24), the well's
 # (2 x 18) and a scrollbar: some 550 px, less the gaps between its segments. A name is written inside a segment only where
@@ -460,6 +477,16 @@ _STATES = (("on_cpu", "working", "s-on"), ("sleeping", "asleep or idle", "s-slee
 # Chrome, counted here as 7 to leave room for a fallback face, plus the segment's own padding (2 x 12). The key under
 # the bar has every state whole all the same (#1167).
 _BAR_PX, _BAR_CHAR_PX, _BAR_PAD_PX = 540, 7.0, 24
+
+
+def _budget_label(key: str, said: str) -> str:
+    """A state of the main thread by the name `report.md` gives it, in the
+    page's language; one the catalog does not name, as `report.md` does."""
+    try:
+        message(f"report.budget.{key}")
+    except KeyError:
+        return said
+    return t(f"report.budget.{key}")
 
 
 def _fits_inside(label: str, share: float) -> bool:
@@ -477,19 +504,21 @@ def _main_thread(report: dict[str, Any], took: str) -> str:
         return ""
     labels = dict(render_mod.BUDGET_LABELS)
     seg, key = [], []
-    for k, said, cls in _STATES:
+    for k, key_, cls in _STATES:
+        said = t(key_)
         ms = float(budget.get(k) or 0)
         if ms <= 0:
             continue
         share = ms / window * 100
         label = f"{said} · {plain.hum(ms)}"
         inside = e(label) if _fits_inside(label, share) else ""
-        tip = f"{e(labels.get(k, k))}&#10;{e(kit.exact(ms))} ms, {share:.1f}% of {e(kit.exact(window))} ms"
+        tip = f"{e(_budget_label(k, labels.get(k, k)))}&#10;{e(t('report.tip.share', value=kit.exact(ms), share=f'{share:.1f}', of=kit.exact(window)))}"
         seg.append(f'<i class="{cls}{"" if inside else " s-small"}" style="flex:{ms:.2f} 1 0" tabindex="0" data-tip="{tip}">{inside}</i>')
         key.append(f'<li><i class="sw {cls}"></i>{e(said)} <b>{plain.hum(ms)}</b> {share:.0f}%</li>')
-    return (f'<div class="well mt"><div class="mt-h"><p class="mt-t">How the main thread spent the {e(took)}</p>'
-            '<p class="mt-s">The main thread draws the screen and answers taps. Shares, not the order they came in.</p></div>'
-            f'<div class="seg" role="img" aria-label="How the main thread spent the {e(took)}">{"".join(seg)}</div>'
+    spent = t("report.mt.title", took=took)
+    return (f'<div class="well mt"><div class="mt-h"><p class="mt-t">{e(spent)}</p>'
+            f'<p class="mt-s">{e(t("report.mt.sub"))}</p></div>'
+            f'<div class="seg" role="img" aria-label="{e(spent)}">{"".join(seg)}</div>'
             f'<ul class="seg-k">{"".join(key)}</ul></div>')
 
 
@@ -510,7 +539,8 @@ def _launch(report: dict[str, Any], ctx: Any, link_html: str) -> str:
     h1 = (f'<h1 class="v-h" id="v-h"><span class="v-lead">{kit.heading(found.group(1))}</span> <span class="v-num">{e(found.group(2))}</span></h1>'
           if found else f'<h1 class="v-h v-plain" id="v-h">{kit.heading(headline.rstrip("."))}</h1>')
     w = report.get("window") or {}
-    head = kit.tile_head("launch", e(report.get("scenario") or "The window"), w.get("process") or "", right_html=link_html,
+    head = kit.tile_head("launch", e(report.get("scenario") or t("report.the_window")), w.get("process") or "",
+                         right_html=link_html,
                          tag="p")
     return (f'<article class="tile launch lv-time" aria-labelledby="v-h"{kit.arrive(0)}>{head}'
             f'<div class="v"><div class="v-say">{h1}{kit.verdict_pill(v.get("level"), large=True)}'
@@ -545,23 +575,25 @@ def _limit_tile(report: dict[str, Any], limit: dict[str, Any] | None = None) -> 
     kind = kit.tone(v.get("level"))
     now = limit.get("now")
     if limit.get("behind"):
-        body = kit.figure(plain.hum_limit(now) if _is_number(now) and now > 0 else "None", "set")
+        body = kit.figure(plain.hum_limit(now) if _is_number(now) and now > 0 else t("report.limit.none"),
+                          e(t("report.limit.set")))
     elif has:
         top = max(budget, window) * 1.08
         text = str(v.get("text") or "")
         found = _LEAD.fullmatch((_FIRST_SENTENCE.fullmatch(text.strip()) or [None, text])[1] or "")
         took = found.group(2) if found else plain.hum(window)
         at, upto = budget / top * 100, window / top * 100
-        body = (kit.figure(plain.hum_limit(budget), "allowed")
-                + f'<div class="lim-draw" role="img" aria-label="The launch, {e(took)}, against the limit, {e(plain.hum_limit(budget))}">'
-                + _limit_label(at, f"limit {plain.hum_limit(budget)}")
+        drawn = t("report.limit.label", took=took, limit=plain.hum_limit(budget))
+        body = (kit.figure(plain.hum_limit(budget), e(t("report.limit.allowed")))
+                + f'<div class="lim-draw" role="img" aria-label="{e(drawn)}">'
+                + _limit_label(at, t("report.limit.k", limit=plain.hum_limit(budget)))
                 + f'<div class="lim-bar"><i style="width:{upto:.1f}%"></i><b style="left:{at:.1f}%"></b></div>'
-                + _limit_label(upto, f"launch {took}") + "</div>")
+                + _limit_label(upto, t("report.limit.launch_k", took=took)) + "</div>")
     else:
-        body = (kit.figure("None", "set")
-                + '<p class="small sub">With a limit, the report says whether the app opens fast enough.</p>')
+        body = (kit.figure(t("report.limit.none"), e(t("report.limit.set")))
+                + f'<p class="small sub">{e(t("report.limit.with"))}</p>')
     return (f'<article class="tile lim-tile {kit.TINT[kind]}" aria-labelledby="lim-h"{kit.arrive(1)}>'
-            + kit.tile_head("limit", "Time limit", "Optional: how long the launch may take", title_id="lim-h")
+            + kit.tile_head("limit", e(t("limit.label")), t("report.limit.sub"), title_id="lim-h")
             + body + limit_html + "</article>")
 
 
@@ -598,12 +630,12 @@ def _overview(checks: list[dict[str, Any]], report: dict[str, Any], ctx: Any) ->
              ("grey", plain.NOT_CHECKED))
     kind, level = next(((k, lv) for k, lv in order if count[k]), order[-1])
     big = count[kind] if total else 0
-    word = "Need attention" if kind == "red" and big > 1 else kit.word(level)
+    word = t("level.need_attention_many") if kind == "red" and big > 1 else kit.word(level)
     dots = "".join(f'<a href="#check-{e(c["key"])}" class="{kit.TINT[c["kind"]]}" style="--n:{n}" '
                    f'data-tip="{e(c["title"])}&#10;{e(kit.word(c["level"]))}" '
                    f'aria-label="{e(c["title"])}: {e(kit.word(c["level"]))}"></a>' for n, c in enumerate(checks))
     grey = (kit.word(plain.NOT_CHECKED) if not any(c["level"] == plain.MOVE_MARKER for c in checks)
-            else "Not checked, or a marker to move")
+            else t("report.legend.grey_both"))
     named = {"red": kit.word(plain.NEEDS_ATTENTION), "yellow": kit.word(plain.WORTH_A_LOOK), "green": kit.word(plain.FINE),
              "grey": grey}
     legend = []
@@ -614,26 +646,22 @@ def _overview(checks: list[dict[str, Any]], report: dict[str, Any], ctx: Any) ->
         legend.append(f'<{tag}{href} class="lgd {kit.TINT[k]}{"" if count[k] else " zero"}" data-view="{k}">{kit.icon(k)}'
                       f'<span>{e(named[k])}</span><b>{count[k]}</b></{tag}>')
     return (f'<article class="tile sum {kit.TINT[kind]}" aria-labelledby="sum-h"{kit.arrive(3)}>'
-            + kit.tile_head("checks", f"{total} {'check' if total == 1 else 'checks'}", "The ones that need you first",
+            + kit.tile_head("checks", e(t("report.checks_n", n=total)), t("report.checks_sub"),
                             tag="h3", title_id="sum-h")
             + (kit.figure(str(big), chip_html=f'<span class="st {kind}">{kit.icon(kind)}{e(word)}</span>') if total else "")
-            + (f'<div class="dots" role="list" aria-label="Every check by its level">{dots}</div>' if total else "")
-            + f'<div class="legend">{"".join(legend)}</div>{_rule(ctx.noun)}</article>')
+            + (f'<div class="dots" role="list" aria-label="{e(t("report.dots_label"))}">{dots}</div>' if total else "")
+            + f'<div class="legend">{"".join(legend)}</div>{_rule(ctx)}</article>')
 
 
-def _rule(noun: str) -> str:
+def _rule(ctx: Any) -> str:
     """How a level is chosen, in a sentence each, with the numbers `plain` holds."""
     share, floor = f"{plain.SHARE:.0%}", f"{plain.FLOOR_MS / 1000:g} s"
-    return kit.fold("How the colours are chosen", kit.quiet_list([
-        ("red", kit.WORD[plain.NEEDS_ATTENTION],
-         f"One thing the main thread spent or lost holds at least {share} of the {noun} and at least {floor}, in every {noun}."),
-        ("yellow", kit.WORD[plain.WORTH_A_LOOK],
-         f"The check found something else: smaller, on another thread, or not in every {noun}."),
-        ("grey", kit.WORD[plain.MOVE_MARKER],
-         "The check found only a marker put one level off: advice on where it sits, not a finding."),
-        ("green", kit.WORD[plain.FINE], "The check ran and found nothing above its limit."),
-        ("grey", kit.WORD[plain.NOT_CHECKED],
-         "The check could not run on these recordings. Green always means looked at and fine."),
+    return kit.fold(t("report.rule.title"), kit.quiet_list([
+        ("red", kit.word(plain.NEEDS_ATTENTION), _of("report.rule.red", ctx, share=share, floor=floor)),
+        ("yellow", kit.word(plain.WORTH_A_LOOK), _of("report.rule.yellow", ctx)),
+        ("grey", kit.word(plain.MOVE_MARKER), t("report.rule.marker")),
+        ("green", kit.word(plain.FINE), t("report.rule.fine")),
+        ("grey", kit.word(plain.NOT_CHECKED), t("report.rule.not_checked")),
     ]))
 
 
@@ -644,11 +672,10 @@ def _checks_html(checks: list[dict[str, Any]], report: dict[str, Any], ctx: Any,
     something, then the ones that are fine and the ones that did not run.
     The checks the last comparison found worse carry its mark (`_since`)."""
     total = len(checks)
-    said = (f"{total} {'check' if total == 1 else 'checks'}, the ones that need you first. "
-            "Each says what it looked at, why that matters to the app, and what it found.")
+    said = t("report.checks_said", n=total)
     off = len((report.get("summary") or {}).get("absent_ids") or [])
     if off:
-        said += f" {off} more {'check is' if off == 1 else 'checks are'} switched off in the config."
+        said += " " + t("report.checks_off", n=off)
     hot = [c for c in checks if c["hot"]]
     green = [c for c in checks if not c["hot"] and c["kind"] == "green"]
     grey = [c for c in checks if not c["hot"] and c["kind"] != "green"]
@@ -663,9 +690,10 @@ def _checks_html(checks: list[dict[str, Any]], report: dict[str, Any], ctx: Any,
     tiles = "".join(_check_tile(c, ctx, several, placed(c), at(), _since(c, worse)) for c in hot)
     groups = (_group("green", green, ctx, several, placed, at(bool(green)), worse)
               + _group("grey", grey, ctx, several, placed, at(bool(grey)), worse))
-    none = f'<p class="tile none"{at()}>No check ran on these recordings.</p>' if not checks else ""
-    return (f'<div class="sec-h"{kit.arrive(2)}><h2 class="h2">What echolot checked</h2><p class="sub measure">{e(said)}</p></div>'
-            f'<section class="checks" aria-label="What echolot checked"><div class="c-side">{_overview(checks, report, ctx)}{agent}</div>'
+    none = f'<p class="tile none"{at()}>{e(t("report.none"))}</p>' if not checks else ""
+    checked = e(t("report.checked"))
+    return (f'<div class="sec-h"{kit.arrive(2)}><h2 class="h2">{checked}</h2><p class="sub measure">{e(said)}</p></div>'
+            f'<section class="checks" aria-label="{checked}"><div class="c-side">{_overview(checks, report, ctx)}{agent}</div>'
             f'<div class="grid">{tiles}{groups}{none}</div></section>')
 
 
@@ -684,7 +712,7 @@ def _timeline_html(found: list[tuple[int, "timeline_mod.Moment"]], href: Any, sh
         served = href(i) if href else None
         if served and short:
             links.append(f'<a class="pillink" href="{e(served)}" target="_blank" rel="noopener" '
-                         f'title="{e(timeline_mod.label(m).replace("`", ""))}">Open in Perfetto UI'
+                         f'title="{e(timeline_mod.label(m).replace("`", ""))}">{e(t("report.open_perfetto"))}'
                          f'<span class="vh">: {md.inline(timeline_mod.label(m))}</span>{kit.drawn("out")}</a>')
         elif served:
             links.append(f'<a class="pillink" href="{e(served)}" target="_blank" rel="noopener">'
@@ -693,7 +721,7 @@ def _timeline_html(found: list[tuple[int, "timeline_mod.Moment"]], href: Any, sh
         return ""
     if short:
         return f'<p class="links">{" ".join(links)}</p>'
-    return f'<p class="links"><span class="links-k">Open in Perfetto UI:</span> {" ".join(links)}</p>'
+    return f'<p class="links"><span class="links-k">{e(t("report.open_perfetto_k"))}</span> {" ".join(links)}</p>'
 
 
 # ---------------------------------------------------------------------------
@@ -727,17 +755,17 @@ def _measured(report: dict[str, Any], ctx: Any) -> str:
         return ""
     n = _runs(report)
     if n == 1:
-        return f"Measured on one {ctx.noun}."
+        return _of("report.measured_one", ctx)
     low, high = w.get("duration_ms_min"), w.get("duration_ms_max")
     if not _is_number(low) or not _is_number(high):
-        return f"Measured on {n} {ctx.plural}."
+        return _of("report.measured", ctx, n=n)
     a, b = plain.hum_apart(low, high)
     # "from 1.9 to 2.0 s": the unit is said once when both have the same one.
     for unit in (" ms", " s"):
         if a.endswith(unit) and b.endswith(unit):
             a = a[:-len(unit)]
             break
-    return f"Measured on {n} {ctx.plural}, from {a} to {b}."
+    return _of("report.measured_range", ctx, n=n, low=a, high=b)
 
 
 
@@ -762,22 +790,21 @@ def _start_words(checks: list[dict[str, Any]]) -> tuple[str, str]:
     hot = [c for c in checks if c["hot"]]
     red = [c for c in hot if c["kind"] == "red"]
     if len(red) == 1:
-        return "the one that needs attention", "Tick the one that needs attention"
+        return t("report.start.red_one"), t("report.start.red_one_go")
     if len(red) > kit.FOCUS:
-        return (f"the {kit.FOCUS} largest of the {len(red)} that need attention",
-                f"Tick the {kit.FOCUS} largest that need attention")
+        return (t("report.start.red_many", focus=kit.FOCUS, n=len(red)), t("report.start.red_many_go", focus=kit.FOCUS))
     if red:
-        return f"the {len(red)} that need attention", "Tick the ones that need attention"
+        return t("report.start.red", n=len(red)), t("report.start.red_go")
     if len(hot) == 1:
-        return "the one that is worth a look", "Tick the one worth a look"
-    return "the two largest", "Tick the two largest"
+        return t("report.start.yellow_one"), t("report.start.yellow_one_go")
+    return t("report.start.two"), t("report.start.two_go")
 
 
 
 # The request's first words: the command that hunts, in an agent that has
 # echolot's layer. The blocks after the question are named in `kit`.
 REQUEST_LEAD = "/echolot-hunt "
-WARN_HEAD, ROWS_HEAD, FOCUS, MANY_NOTE = kit.WARN_HEAD, kit.ROWS_HEAD, kit.FOCUS, kit.MANY_NOTE
+WARN_HEAD, ROWS_HEAD, FOCUS = kit.WARN_HEAD, kit.ROWS_HEAD, kit.FOCUS
 
 
 def not_found(report: dict[str, Any], who: str = "it") -> tuple[str, bool] | None:
@@ -919,9 +946,6 @@ def checks(report: dict[str, Any]) -> list[dict[str, Any]]:
     return _checks(_read(report))
 
 
-# The stretch of a launch window before the app's process existed, as the
-# budget line of report.md calls it.
-_BEFORE_PROCESS = "before the process started"
 
 
 def _technical(report: dict[str, Any], ctx: Any, several: bool,
@@ -930,15 +954,15 @@ def _technical(report: dict[str, Any], ctx: Any, several: bool,
     every detector on one axis, and report.md as it is written. `links` sends
     its links to Perfetto UI to a served page's timeline instead (`md.inline`)."""
     parts = []
-    unit = "ms, median" if several else "ms"
+    unit = _unit(several)
     budget = (report.get("window") or {}).get("main_thread") or {}
     window = budget.get("window_ms") or 0
     if window:
-        states = [(label, float(budget.get(key) or 0)) for key, label in render_mod.BUDGET_LABELS]
+        states = [(_budget_label(key, label), float(budget.get(key) or 0)) for key, label in render_mod.BUDGET_LABELS]
         states = [(label, v) for label, v in states if v / window * 100 >= 1]
         marks = [{"name": label, "mono": False, "value": v, "figure": f"{kit.ms(v)} ms",
-                  "notes": [f"{v / window * 100:.0f}% of the window"],
-                  "tip": [label, f"{kit.exact(v)} ms", f"{v / window * 100:.1f}% of {kit.exact(window)} ms"]}
+                  "notes": [t("report.tech.of_window", share=f"{v / window * 100:.0f}")],
+                  "tip": [label, f"{kit.exact(v)} ms", _share_of(v, window)]}
                  for label, v in states]
         # A window that is the launch opens before the app's process exists,
         # and the main thread has no state until it does (launch.py). Without
@@ -949,27 +973,26 @@ def _technical(report: dict[str, Any], ctx: Any, several: bool,
         # the key.
         late = float(budget.get("before_process_ms") or 0)
         if late / window * 100 >= 1:
-            marks.append({"name": _BEFORE_PROCESS, "mono": False, "value": late, "quiet": True,
-                          "subs": ["no state of the main thread: its process did not exist yet"],
+            said = t("report.tech.before_process")
+            marks.append({"name": said, "mono": False, "value": late, "quiet": True,
+                          "subs": [t("report.tech.before_process_sub")],
                           "figure": f"{kit.ms(late)} ms",
-                          "notes": [f"{late / window * 100:.0f}% of the window"],
-                          "tip": [_BEFORE_PROCESS, f"{kit.exact(late)} ms",
-                                  f"{late / window * 100:.1f}% of {kit.exact(window)} ms"]})
+                          "notes": [t("report.tech.of_window", share=f"{late / window * 100:.0f}")],
+                          "tip": [said, f"{kit.exact(late)} ms", _share_of(late, window)]})
         # A main thread asleep since before the recording has no state until
         # its first wake (analyze.py, #1310): the same quiet bar, in the
         # words of the line under the chart, and not a hole either.
         asleep = float(budget.get("asleep_before_ms") or 0)
         if asleep / window * 100 >= 1:
-            said = render_mod.ASLEEP_BEFORE
+            said = t("report.tech.asleep_before")
             marks.append({"name": said, "mono": False, "value": asleep, "quiet": True,
-                          "subs": ["no state of the main thread: asleep until its first wake"],
+                          "subs": [t("report.tech.asleep_before_sub")],
                           "figure": f"{kit.ms(asleep)} ms",
-                          "notes": [f"{asleep / window * 100:.0f}% of the window"],
-                          "tip": [said, f"{kit.exact(asleep)} ms",
-                                  f"{asleep / window * 100:.1f}% of {kit.exact(window)} ms"]})
+                          "notes": [t("report.tech.of_window", share=f"{asleep / window * 100:.0f}")],
+                          "tip": [said, f"{kit.exact(asleep)} ms", _share_of(asleep, window)]})
         if marks:
             parts.append('<div class="lv-time">' + kit.chart(marks, kit.nice_top(max(m["value"] for m in marks)), unit=unit,
-                                                             title="Where the main thread was during the window") + "</div>")
+                                                             title=t("report.tech.where")) + "</div>")
     marks, values = [], []
     for det in report.get("detectors") or []:
         for row in det.get("rows") or []:
@@ -978,30 +1001,29 @@ def _technical(report: dict[str, Any], ctx: Any, several: bool,
             values += seen
     if marks:
         marks.sort(key=lambda m: -m["value"])
-        parts.append('<div class="lv-time">' + kit.chart(marks, kit.nice_top(max(values)), unit=unit, title="Every row on one axis")
-                     + kit.chart_key("median" if several else f"this {ctx.noun}",
-                                     f"each {ctx.noun}" if several else None) + "</div>")
+        parts.append('<div class="lv-time">' + kit.chart(marks, kit.nice_top(max(values)), unit=unit,
+                                                         title=t("report.tech.every_row"))
+                     + kit.chart_key(t("report.key.median") if several else _of("report.key.this", ctx),
+                                     _of("report.key.each", ctx) if several else None) + "</div>")
     try:
         written = md.to_html(report_mod.to_markdown(report), links)
     except (KeyError, TypeError, AttributeError) as err:
         # A file that is a report by its `detectors` and holds little else.
-        written = (f'<p class="sub">The technical report cannot be written out: this report.json lacks '
-                   f'what it is written from ({e(type(err).__name__)}: {e(err)}).</p>')
+        written = f'<p class="sub">{e(t("report.tech.unwritten", why=f"{type(err).__name__}: {err}"))}</p>'
     parts.append(f'<div class="md">{written}</div>')
-    return kit.closed_tile("doc", "The full technical report", "".join(parts),
-                           "Where the main thread was, every row on one axis, and report.md as an agent reads it",
-                           "technical")
+    return kit.closed_tile("doc", t("report.tech.title"), "".join(parts), t("report.tech.sub"), "technical")
 
 
-_NO_SCRIPT = ("<noscript><div class=\"tile callout\"><p><b>Script is switched off in this browser.</b> Every check, "
-              "what it found and how that touches the app are on this page, and each check's measurements open under "
-              "Details; the full technical report is at the end. Ticking checks and the request for an agent need "
-              "script.</p></div></noscript>")
+def _share_of(value: float, window: float) -> str:
+    """A part of the window in a tooltip: its share of the exact whole."""
+    return t("report.tip.share_of", share=f"{value / window * 100:.1f}", of=kit.exact(window))
 
-_NO_SCRIPT_SERVED = ("<noscript><div class=\"tile callout\"><p><b>Script is switched off in this browser.</b> Every "
-                     "check, what it found and how that touches the app are on this page, and each check's measurements "
-                     "open under Details; the full technical report is at the end. To dig deeper, tick the checks in "
-                     "the list under the checks.</p></div></noscript>")
+
+def _no_script(served: bool) -> str:
+    """What a page says to a browser with script switched off: everything is
+    here, and how to dig deeper without the ticks."""
+    return (f'<noscript><div class="tile callout"><p><b>{e(t("report.noscript.lead"))}</b> '
+            f'{e(t("report.noscript.served" if served else "report.noscript.file"))}</p></div></noscript>')
 
 
 def render(report: dict[str, Any], where: str | None = None, last: bool = True, *,
@@ -1060,8 +1082,8 @@ def render(report: dict[str, Any], where: str | None = None, last: bool = True, 
     def placed(c: dict[str, Any]) -> str:
         return _timeline_html(timeline_mod.of_detector(found, c["id"]), timeline)
 
-    main = ("<main>" + (_NO_SCRIPT_SERVED if dig else _NO_SCRIPT) + _warned(report)
-            + '<section class="hero" aria-label="The launch">'
+    main = ("<main>" + _no_script(bool(dig)) + _warned(report)
+            + f'<section class="hero" aria-label="{e(t("report.hero_label"))}">'
             + _launch(report, ctx, _timeline_html([window], timeline, short=True) if window else "")
             + _limit_tile(report, limit) + "</section>"
             + _checks_html(checks, report, ctx, several, placed, worse)
@@ -1072,7 +1094,7 @@ def render(report: dict[str, Any], where: str | None = None, last: bool = True, 
             + (kit.follow()
                + kit.ask(head, tail, start_html=(dig or {}).get("ask") or "", starts=bool((dig or {}).get("starts")))
                + kit.sprites() if hot else ""))
-    title = "echolot report" + (f": {report['scenario']}" if report.get("scenario") else "")
+    title = (t("report.doc_title_of", scenario=report["scenario"]) if report.get("scenario") else t("report.doc_title"))
     extra = (limit or {}, dig or {})
     return kit.document(title, body, css=CSS + tuple(c for part in extra for c in part.get("css") or ()),
                         js=JS + tuple(j for part in extra for j in part.get("js") or ()), policy=policy)

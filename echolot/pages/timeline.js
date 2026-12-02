@@ -10,21 +10,21 @@
   function say(text) { said.textContent = text; }
   var bytes = fetch(frame.getAttribute('data-trace'), { cache: 'no-store', credentials: 'same-origin' })
     .then(function (reply) {
-      if (!reply.ok) throw new Error('the server answered ' + reply.status);
+      if (!reply.ok) throw new Error(W('timeline.answered', { status: reply.status }));
       return reply.arrayBuffer();
     });
-  bytes.catch(function (err) { say('The trace could not be read: ' + err.message + '.'); });
+  bytes.catch(function (err) { say(W('timeline.unread', { why: err.message })); });
   var answered = false, pinging = null;
   window.addEventListener('message', function (ev) {
     if (answered || ev.source !== frame.contentWindow || ev.origin !== ui || ev.data !== 'PONG') return;
     answered = true;
     clearInterval(pinging);
-    say('Handing the trace to Perfetto UI…');
+    say(W('timeline.handing'));
     bytes.then(function (buf) {
       frame.contentWindow.postMessage({ perfetto: {
         buffer: buf, title: frame.getAttribute('data-title'), fileName: frame.getAttribute('data-file')
       } }, ui, [buf]);
-      say('Opened in Perfetto UI. The trace stays in this browser.');
+      say(W('timeline.opened'));
     }, function () {});
   });
   function ping() {

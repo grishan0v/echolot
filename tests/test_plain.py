@@ -1087,6 +1087,6 @@ def test_the_verdict_speaks_of_the_limit_not_of_the_checks():
     from echolot.pages import kit
     for level in (plain.NEEDS_ATTENTION, plain.WORTH_A_LOOK, plain.FINE):
         check(f"{level}: its own word", plain.verdict_word(level) != kit.word(level)
-              and plain.verdict_word(level) not in kit.WORD.values(), plain.verdict_word(level))
+              and plain.verdict_word(level) not in [kit.word(w) for w in kit.WORD], plain.verdict_word(level))
     rep = plain.annotate(known())
     check("the terminal says which limit", plain.render(rep, width=100).startswith("OVER THE LIMIT"))

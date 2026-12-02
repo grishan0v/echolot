@@ -106,7 +106,8 @@
         if (!more) {
           more = document.createElement('li'); more.className = 'more'; more.dataset.id = 'more';
           moreN = document.createElement('span'); moreN.className = 'more-n';
-          more.appendChild(document.createTextNode('and ')); more.appendChild(moreN); more.appendChild(document.createTextNode(' more'));
+          more.appendChild(document.createTextNode(W('kit.agent.more_before'))); more.appendChild(moreN);
+          more.appendChild(document.createTextNode(W('kit.agent.more_after')));
         }
         list.appendChild(more);
         if (!hadMore) {
@@ -129,7 +130,7 @@
     if (was === 0 && n > 0) M.wake(go, land);
     if (pill) {
       M.count(pillN, n, { delay: pill.hidden ? 0 : land });
-      pillW.textContent = n === 1 ? ' check ticked' : ' checks ticked';
+      pillW.textContent = W('kit.pill.ticked', { n: n });
     }
     place();
     fresh.forEach(function (c) {
@@ -188,7 +189,7 @@
       s.textContent = c.dataset.title; li.appendChild(s); shown.appendChild(li);
     });
     $('ask-text').textContent = request();
-    $('ask-copy').lastElementChild.textContent = 'Copy the request';
+    $('ask-copy').lastElementChild.textContent = W('kit.ask.copy');
     $('ask-said').textContent = '';
     M.openDialog(ask, ev && ev.currentTarget);
     place();
@@ -211,7 +212,7 @@
       btn.textContent = text; said.textContent = text;
       if (M.on()) M.anim(btn, [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: M.T.state, easing: M.E.out });
     }
-    function done() { say('Copied'); }
+    function done() { say(W('kit.copied')); }
     function select() {
       pre.closest('details').open = true;
       var range = document.createRange(); range.selectNodeContents(pre);
@@ -219,7 +220,7 @@
       var ok = false;
       try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
       if (ok) return done();
-      say('Selected: copy it now');
+      say(W('kit.selected_copy'));
     }
     try { navigator.clipboard.writeText(pre.textContent).then(done, select); } catch (err) { select(); }
   });

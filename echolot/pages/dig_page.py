@@ -207,7 +207,7 @@ def consent(c: dict[str, Any], link: Link, steps: Sequence[tuple[str, str | None
                    f'{_picked(picks)}</div>']
     if c["many"]:
         parts.append(f'<div class="callout">{kit.icon("yellow")}<p class="small">'
-                     f'{e(kit.MANY_NOTE.replace("{n}", str(len(picks))))} '
+                     f'{e(kit.many_note().replace("{n}", str(len(picks))))} '
                      f'<a class="lnk" href="{e(c["back"])}">Back to the report</a></p></div>')
     if c["why"]:
         parts.append(_why_callout(c["why"]))

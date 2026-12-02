@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from .. import timeline as timeline_mod
 from . import kit
+from .i18n import t
 from .kit import e
 
 CSS = ("base.css", "timeline.css")
@@ -40,9 +41,8 @@ def render(m: "timeline_mod.Moment", trace_href: str) -> str:
     title = f"{m.detector + ': ' if m.detector else ''}{words.replace('`', '')} · Perfetto UI"
     file = timeline_mod.short_name(m.trace) + ".perfetto-trace"
     body = (f'<div class="tl-bar"><b>{kit.prose(words)}</b>'
-            f'<span class="tl-said" id="tl-said" role="status">Reading the trace…</span>'
-            f'<noscript><span class="tl-said">The trace is handed to Perfetto UI by a script, and script is '
-            f'switched off in this browser.</span></noscript></div>'
+            f'<span class="tl-said" id="tl-said" role="status">{e(t("timeline.reading"))}</span>'
+            f'<noscript><span class="tl-said">{e(t("timeline.noscript"))}</span></noscript></div>'
             f'<iframe class="tl-frame" id="tl-frame" title="Perfetto UI" '
             f'src="{e(timeline_mod.UI)}/#!/?{e(timeline_mod.fragment(m))}" '
             f'data-origin="{e(timeline_mod.UI)}" data-trace="{e(trace_href)}" '

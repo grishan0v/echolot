@@ -47,7 +47,7 @@ from echolot import demo, plain, recorder, selftest  # noqa: E402
 from echolot import files  # noqa: E402
 from echolot import report as report_mod  # noqa: E402
 from echolot.main import main  # noqa: E402
-from echolot.pages import kit, md, report_page  # noqa: E402
+from echolot.pages import i18n, kit, md, report_page  # noqa: E402
 from tests.support import check  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -522,7 +522,7 @@ def test_every_word_in_a_row_is_the_reports():
         check(f"{did}: what it found, or what clean means, or why it could not look",
               said_of(page, did) == said.replace("`", ""), (said_of(page, did), said))
         check(f"{did}: how it touches the app", why_of(page, did) == words["why"], why_of(page, did))
-        check(f"{did}: the level's word", level_of(page, did) == kit.WORD[det["attention"]], level_of(page, did))
+        check(f"{did}: the level's word", level_of(page, did) == kit.word(det["attention"]), level_of(page, did))
     waits = rows_of(page)["main_thread_waits"]
     check("a name in a sentence is code", [c.text for c in waits.one("p", "c-said").all("code")
                                            + [c for r in waits.all("p", "c-rest") for c in r.all("code")]]
@@ -809,7 +809,7 @@ def test_a_report_from_before_the_plain_keys_is_read_as_the_terminal_reads_it(fi
     rows = rows_of(page)
     check("a row per detector", len(rows) == len(want["detectors"]) == 16)
     for det in want["detectors"]:
-        check(f"{det['id']}: the level the plain reading gives", level_of(page, det["id"]) == kit.WORD[det["attention"]],
+        check(f"{det['id']}: the level the plain reading gives", level_of(page, det["id"]) == kit.word(det["attention"]),
               level_of(page, det["id"]))
     check("and its verdict", page.one("h1").text in want["verdict"]["text"])
 
@@ -877,13 +877,23 @@ process.stdout.write(JSON.stringify(window.echolot.request()));
 """
 
 
+def picks_with_words(there: Path) -> Path:
+    """`picks.js` as a page runs it: after `i18n.js` with the words it asks
+    for (`kit.document`), in English."""
+    source = kit.asset("picks.js")
+    words = kit.asset("i18n.js").replace("/* words */{}", i18n.for_scripts(i18n.script_keys([source])))
+    path = there / "picks-with-words.js"
+    path.write_text(words + "\n" + source, encoding="utf-8")
+    return path
+
+
 def copied_in_node(ask: dict, ticks: list) -> str:
     """What Copy the request copies, as `picks.js` puts it together in node
     from the dialog's attributes and the ticked checks'."""
     with tempfile.TemporaryDirectory() as there:
         runner = Path(there) / "copy.js"
         runner.write_text(COPY_RUN, encoding="utf-8")
-        done = subprocess.run(["node", str(runner), str(PAGES / "picks.js"),
+        done = subprocess.run(["node", str(runner), str(picks_with_words(Path(there))),
                                json.dumps({"dialog": dict(ask), "ticks": [dict(t.attrs) for t in ticks]})],
                               capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
@@ -1070,7 +1080,7 @@ def test_the_button_ticks_no_more_than_the_dialog_takes(tmp_path):
     runner.write_text(PICKS_RUN, encoding="utf-8")
 
     def run(checks):
-        done = subprocess.run(["node", str(runner), str(PAGES / "picks.js"),
+        done = subprocess.run(["node", str(runner), str(picks_with_words(tmp_path)),
                                json.dumps({"focus": kit.FOCUS, "checks": checks})], capture_output=True, text=True)
         assert done.returncode == 0, done.stderr
         return json.loads(done.stdout)

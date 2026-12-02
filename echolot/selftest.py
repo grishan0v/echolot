@@ -14846,7 +14846,7 @@ def _(report):
     page = report_page.render(four)
     assert f">Tick the {kit.FOCUS} largest that need attention</button>" in page, page
     assert f"Tick the {kit.FOCUS} largest of the 4 that need attention and press <b>Dig deeper</b>" in page, page
-    assert f'data-focus="{kit.FOCUS}"' in page and f"Tick fewer, at most {kit.FOCUS}: " in kit.MANY_NOTE
+    assert f'data-focus="{kit.FOCUS}"' in page and f"Tick fewer, at most {kit.FOCUS}: " in kit.many_note()
     three = made(3)
     assert len(report_page.where_to_start(report_page.checks(three))) == 3
     assert "Tick the 3 that need attention and press" in report_page.render(three)
