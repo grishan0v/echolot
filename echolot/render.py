@@ -89,13 +89,21 @@ def _throttled_line(thermal: dict[str, Any], cooldown: dict[str, Any] | None) ->
 
 
 
+def left_names(left: list[dict[str, Any]]) -> list[str]:
+    """How a "Left out" sentence names each of its traces: by file name, and
+    with its folder where two of them share one (#1151). A set merged from
+    several `collect` rounds names its files the same way in every round, and
+    `startup_iter000.perfetto-trace` twice in one sentence says neither which."""
+    names = [Path(e["trace"]).name for e in left]
+    return [n if names.count(n) == 1 else "/".join(Path(e["trace"]).parts[-2:])
+            for n, e in zip(names, left, strict=True)]
+
+
 def elsewhere_said(left: list[dict[str, Any]], read: int) -> str:
     """The sentence for the launches `analyze` left out as having ended on
     another activity than the rest of the set (#909)."""
     k = len(left)
-    names = [Path(e["trace"]).name for e in left]
-    shown = [Path(e["trace"]).name if names.count(Path(e["trace"]).name) == 1
-             else "/".join(Path(e["trace"]).parts[-2:]) for e in left]
+    shown = left_names(left)
     named = ", ".join(
         f"`{name}` ("
         + (f"repeat {e['repeat']}, " if e.get("repeat") else "")
@@ -212,8 +220,9 @@ def unfinished_said(left: list[dict[str, Any]], read: int) -> str:
     """The sentence for the traces `analyze` left out because their launch
     had not ended when the recording stopped (#921)."""
     k = len(left)
-    named = ", ".join(f"`{Path(e['trace']).name}`" for e in left)
-    return (f"Left out: {named}. {'Its' if k == 1 else 'Each one'}'s launch had not "
+    named = ", ".join(f"`{n}`" for n in left_names(left))
+    whose = "Its" if k == 1 else "Each one's"
+    return (f"Left out: {named}. {whose} launch had not "
             f"drawn its first frame when the recording stopped, so it has no end to "
             f"close the window at. The numbers are over the other {read}. Record "
             f"again with a longer `runner.duration_ms`, so that the recording "
@@ -227,7 +236,7 @@ def crashed_said(left: list[dict[str, Any]], read: int) -> str:
     no launch, naming the next package's launch, the system's dialog that
     said the app had stopped."""
     k = len(left)
-    named = ", ".join(f"`{Path(e['trace']).name}`" for e in left)
+    named = ", ".join(f"`{n}`" for n in left_names(left))
     lived = [e.get("lived_ms") for e in left]
     when = ""
     if all(isinstance(v, (int, float)) for v in lived):
@@ -248,10 +257,9 @@ def no_window_said(left: list[dict[str, Any]], read: int) -> str:
     under `window: launch`. Each with its reason, the traces of one reason
     together, which in a set is all of them as a rule."""
     groups: dict[str, list[str]] = {}
-    for e in left:
-        name = Path(e["trace"]).name
-        reason = str(e["said"]).replace(f" in trace {name}", "")
-        groups.setdefault(reason if reason.endswith(".") else f"{reason}.", []).append(f"`{name}`")
+    for e, shown in zip(left, left_names(left), strict=True):
+        reason = str(e["said"]).replace(f" in trace {Path(e['trace']).name}", "")
+        groups.setdefault(reason if reason.endswith(".") else f"{reason}.", []).append(f"`{shown}`")
     named = ", ".join(n for names in groups.values() for n in names)
     if len(groups) == 1:
         (reason, _), = groups.items()
@@ -299,8 +307,8 @@ def cached_said(hits: int, read: int) -> str:
 def not_cold_said(left: list[dict[str, Any]], read: int) -> str:
     """The sentence for the traces `analyze` left out as not cold (#523)."""
     k = len(left)
-    named = ", ".join(f"`{Path(e['trace']).name}`" + (f" ({e['state']})" if e.get("state") else "")
-                      for e in left)
+    named = ", ".join(f"`{n}`" + (f" ({e['state']})" if e.get("state") else "")
+                      for n, e in zip(left_names(left), left, strict=True))
     return (f"Left out: {named}. `collect` stopped the app before "
             f"{'it' if k == 1 else 'each'} and found its process running again by "
             f"the start, so {'it holds' if k == 1 else 'they hold'} neither the "

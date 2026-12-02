@@ -6488,6 +6488,25 @@ def _(report):
     assert tail in got and "failed" not in got, got
 
 
+@logic("report: a trace left out of a set is named with its folder where two share a file "
+       "name, and one unfinished launch reads \"Its launch\" (#1151)")
+def _(report):
+    """A set merged from several `collect` rounds names its files the same
+    way in every round: the "Left out" sentences named
+    `startup_iter000.perfetto-trace` twice and said neither which, and one
+    trace whose launch had not ended read "Its's launch"."""
+    from . import render
+    left = [{"trace": f"/r/round-{i}/startup_iter000.perfetto-trace", "state": "WARM",
+             "said": "no launch of com.example.app in trace startup_iter000.perfetto-trace"}
+            for i in (1, 2)]
+    for line in (render.unfinished_said(left, 3), render.not_cold_said(left, 3),
+                 render.no_window_said(left, 3), render.crashed_said(left, 3)):
+        assert ("`round-1/startup_iter000.perfetto-trace`" in line
+                and "`round-2/startup_iter000.perfetto-trace`" in line), line
+    one = render.unfinished_said(left[:1], 3)
+    assert one.startswith("Left out: `startup_iter000.perfetto-trace`. Its launch had not"), one
+
+
 def _candidates(scene: bytes, mask: str) -> tuple[list[dict], str]:
     """`_resolve_process` on a scene, with what it said on stderr."""
     import io

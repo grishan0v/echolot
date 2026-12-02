@@ -5085,9 +5085,16 @@ def render(facts: Facts) -> str:
                    + (f"; its own process is `{b['own_package']}`" if b.get("own_package") else ""))
         falls = {own: app_type for own, app_type in app_build_types(b, facts.variants).items() if own != app_type}
         if falls and app:
-            # Which build of the app the gradle runner installs (#1045).
+            # Which build of the app the gradle runner installs (#1045), the
+            # module's build types that fall back to one in one clause (#1151).
+            onto: dict[str, list[str]] = {}
+            for own, t in falls.items():
+                onto.setdefault(t, []).append(f"`{own}`")
             out.append("- installs the app's " + ", ".join(
-                f"`{t}` build, which its `{own}` build type falls back to" for own, t in falls.items())
+                f"`{t}` build, which its "
+                + (f"{', '.join(owns[:-1])} and {owns[-1]} build types fall back to"
+                   if len(owns) > 1 else f"{owns[0]} build type falls back to")
+                for t, owns in onto.items())
                 + " (`matchingFallbacks`)")
         if b.get("package_by"):
             by = b["package_by"]

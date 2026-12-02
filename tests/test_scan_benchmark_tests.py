@@ -245,6 +245,21 @@ def test_the_output_names_the_build_the_runner_installs(tmp_path: Path) -> None:
           text)
 
 
+def test_build_types_that_fall_back_to_one_build_are_one_clause(tmp_path: Path) -> None:
+    """Two build types of the module that both fall back to the app's
+    `release` read as one clause, not one each that names `release` twice
+    (#1151)."""
+    root = _repo(tmp_path)
+    (root / "benchmark/build.gradle").write_text(
+        "plugins { id 'com.android.test' }\n"
+        "android { buildTypes {\n"
+        "  beta { matchingFallbacks = ['release'] }\n"
+        "  daily { matchingFallbacks = ['release'] } } }\n", encoding="utf-8")
+    text = scan.render(scan.describe(root, devices=False))
+    check("one clause", "- installs the app's `release` build, which its `beta` and `daily` build "
+          "types fall back to (`matchingFallbacks`)" in text, text)
+
+
 # --- the page sets the first one up -----------------------------------------------
 
 def test_the_page_writes_a_draft_of_several_with_the_limit_under_the_first(tmp_path: Path) -> None:

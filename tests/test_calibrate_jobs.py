@@ -154,9 +154,11 @@ def test_a_file_that_names_no_process_ends_the_run_as_before(app: Path, monkeypa
     one = _calibrate(app, "-j", "1", *traces)
     three = _calibrate(app, "-j", "3", *traces)
     check("exit 2, no section", one[0] == 2 and one[1] == "", one)
-    check("the trace and its error",
-          one[2].endswith(f"{traces[1]}: {second} holds no process with a name: it is no "
+    check("the trace, named once, and its error",
+          one[2].endswith(f"{traces[1]} holds no process with a name: it is no "
                           f"trace data\n"), one[2][-400:])
+    check("its name once on that line (#1151)",
+          one[2].splitlines()[-1].count(second) == 1, one[2][-400:])
     check("-j 3 the same", three == one, (three, one))
 
 

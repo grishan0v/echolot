@@ -4767,6 +4767,18 @@ def _jobs_settled(traces, asked: int | None, tp_binary: str | None) -> int:
     return jobs
 
 
+def _trace_said(trace: str, said: str) -> str:
+    """A refusal of one trace of a set, the trace named once (#1151). Most
+    sentences do not name it, and its path goes in front of them; one that
+    starts with the file's name, as a file with no trace data is refused,
+    gets the path in that name's place, not both: `<path>: <name> holds no
+    process` named it twice."""
+    name = Path(trace).name
+    if said.startswith(f"{name} "):
+        return f"{trace}{said[len(name):]}"
+    return f"{trace}: {said}"
+
+
 class _Refused(Exception):
     """A trace `calibrate` cannot read, with the line the run ends on. The
     check of the section on its own runs ends on one without a word, as it
@@ -4870,7 +4882,7 @@ def cmd_calibrate(args) -> int:
             except NoWindow:
                 raise  # the set's to leave out (`_read_set`)
             except ConfigError as e:
-                raise _Refused(f"{trace}: {e}") from e
+                raise _Refused(_trace_said(trace, str(e))) from e
             # The activity a launch ended on, as `launch.facts` reads it for
             # `analyze`'s window; a window that is no launch names none.
             launch = bounds.get("defined_by") not in (None, launch_mod.WHOLE)
