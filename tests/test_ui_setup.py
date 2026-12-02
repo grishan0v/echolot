@@ -34,6 +34,7 @@ import shutil
 import subprocess
 import sys
 import time
+import types
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -42,6 +43,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from echolot import codex, hosts, job, ready, recorder, runner, state, ui  # noqa: E402
+from echolot import when as when_mod  # noqa: E402
 from echolot import main as main_mod  # noqa: E402
 from echolot import project_setup as setup_mod  # noqa: E402
 from echolot import scan as scan_mod  # noqa: E402
@@ -701,6 +703,15 @@ def test_several_apps_in_one_repository_are_said_beside_the_name(project):
 
 # --- other steps that come first -------------------------------------------------------------------
 
+def one_moment(monkeypatch) -> None:
+    """The two pages held to each other byte for byte read the clock at one
+    moment, as two pages drawn together would: the start page says ages to
+    the second ("newest 0s ago"), and on a busy machine a second passed
+    between them (#1249), as between a page and `status` (#1116)."""
+    now = time.time()
+    monkeypatch.setattr(when_mod, "time", types.SimpleNamespace(time=lambda: now))
+
+
 @pytest.mark.parametrize("how", ["a self-check that did not pass", "agents chosen and no layer", "another config named",
                                  "echolot's lines in AGENTS.md", "a rule for Codex of an earlier install"])
 def test_where_another_step_comes_first_the_page_is_as_it_was(project, monkeypatch, how):
@@ -720,6 +731,7 @@ def test_where_another_step_comes_first_the_page_is_as_it_was(project, monkeypat
     site = site_of(project)
     if how == "another config named":
         site.config = "other.yml"
+    one_moment(monkeypatch)
     body = get(site).body
     before = files(project.root)
     reply = set_up(site)
@@ -731,6 +743,7 @@ def test_where_another_step_comes_first_the_page_is_as_it_was(project, monkeypat
 @pytest.mark.parametrize("config", [LAUNCH, SEVERAL, BENCHMARK], ids=["one scenario", "several", "a macrobenchmark"])
 def test_where_a_config_with_scenarios_exists_nothing_changes(project, monkeypatch, config):
     site = site_of(project.app().config(config).agents().doctor().traces().report())
+    one_moment(monkeypatch)
     body = get(site).body
     monkeypatch.setattr(ui, "ROUTES", [r for r in ui.ROUTES if not r.name.startswith("setup")])
     check("the page is the one a server without setup draws, byte for byte", get(site).body == body)
