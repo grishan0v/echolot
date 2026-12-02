@@ -363,11 +363,17 @@ class Crashed(NoLaunch):
     The platform recorded no launch of the app, and the trace read as holding
     the launches of other packages, the dialog that said the app had stopped
     among them, which the sentence named. `analyze` leaves such a repeat out
-    of its set, and `lived_ms` is how long the process lived."""
+    of its set, and `lived_ms` is how long the process lived. `process` is
+    the app's name and `died` what `crashed` read, for a line that says the
+    crash in other words than the sentence's: `collect`'s, under a repeat
+    after its first (#1159)."""
 
-    def __init__(self, message: str, lived_ms: float | None = None):
+    def __init__(self, message: str, lived_ms: float | None = None, *,
+                 process: str | None = None, died: dict[str, Any] | None = None):
         super().__init__(message)
         self.lived_ms = lived_ms
+        self.process = process
+        self.died = died
 
 
 def _unfinished(tp, process: str, trace: str | None, began: int) -> str:
@@ -438,7 +444,8 @@ def find(tp, upid: int, trace: str | None = None,
         died = (None if stranger or _dialog(package, launches, _kept(trace))
                 else crashed(tp, upid))
         if died is not None:
-            raise Crashed(_crashed_said(process, trace, died), died["lived_ms"])
+            raise Crashed(_crashed_said(process, trace, died), died["lived_ms"],
+                          process=process, died=died)
         # A launch still open at the end of the recording, the app's main
         # thread at work inside it: the platform's launch with no first frame
         # yet, which the module does not list (#921).

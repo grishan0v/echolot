@@ -3818,6 +3818,7 @@ def cmd_collect(args) -> int:
             progress=progress.update,
             planted=planted,
             check_first=lambda trace: _scenario_ran(cfg, trace, args),
+            check_unmeasured=lambda trace: _crashed_in(cfg, trace, args),
             gradle_log=project / runner.GRADLE_LOG,
         )
     except KeyboardInterrupt:
@@ -3940,6 +3941,48 @@ def _whose_set(before: dict[str, Any] | None, scenario: str, inside: int | None)
     return inside
 
 
+def _repeat_window(cfg: Config, trace: Path, args=None) -> dict:
+    """The window `analyze` would cut of a repeat `collect` just pulled, read
+    in one trace_processor session. Raises what reading it raises: `NoLaunch`
+    and its kinds under `window: launch`, and whatever a trace that cannot be
+    read does."""
+    from .analyze import _resolve_process, _setup_context, _window_info
+    from .tp import TraceSession
+    import io
+
+    # What analyze would say on the way is analyze's to say: collect's output
+    # keeps to the repeats.
+    with contextlib.redirect_stderr(io.StringIO()), \
+            TraceSession(trace, _tp_binary(args, cfg) if args is not None else None) as tp:
+        procs = _resolve_process(tp, cfg.process, str(trace), scenario=cfg)
+        bounds = _setup_context(tp, cfg, procs[0]["upid"], trace=str(trace))
+        return _window_info(tp, cfg, procs, bounds if "defined_by" in bounds else None)
+
+
+def _crashed_in(cfg: Config, trace: Path, args=None) -> str | None:
+    """What `collect` says of a repeat after its first whose `am start -W`
+    measured no start, with the screen on and unlocked, when the app crashed
+    while it started in its trace (#1159): who, when its process ended and
+    where its main thread was, and where the reason is. None when it did not,
+    or when the trace cannot say.
+
+    The first repeat's look (`_scenario_ran`) names such a crash and stops
+    the round; a later repeat was judged by what `am start -W` said alone,
+    "this trace may hold none", and only `analyze` named the crash. The read
+    is `analyze`'s, so the crash is the one it leaves out of the set.
+    """
+    try:
+        _repeat_window(cfg, trace, args)
+    except launch_mod.Crashed as e:
+        if e.process is None or e.died is None:
+            return None
+        return (f"{e.process} crashed while it started: {launch_mod.crash_facts(e.died)}. "
+                f"{launch_mod.CRASH_LOG}")
+    except (Exception, tpshell.Failed):
+        return None
+    return None
+
+
 def _scenario_ran(cfg: Config, trace: Path, args=None) -> tuple[str | None, str | None]:
     """Whether the first repeat's scenario got where it was going: `(stop, note)`.
 
@@ -3954,19 +3997,8 @@ def _scenario_ran(cfg: Config, trace: Path, args=None) -> tuple[str | None, str 
     launch takes every one after it (#810). Any other trace this cannot read
     says nothing: `analyze` will.
     """
-    from .analyze import _resolve_process, _setup_context, _window_info
-    from .tp import TraceSession
-    import io
-
-    # What analyze would say on the way is analyze's to say: collect's output
-    # keeps to the repeats.
     try:
-        with contextlib.redirect_stderr(io.StringIO()), \
-                TraceSession(trace, _tp_binary(args, cfg) if args is not None else None) as tp:
-            procs = _resolve_process(tp, cfg.process, str(trace), scenario=cfg)
-            bounds = _setup_context(tp, cfg, procs[0]["upid"], trace=str(trace))
-            window = _window_info(tp, cfg, procs,
-                                  bounds if "defined_by" in bounds else None)
+        window = _repeat_window(cfg, trace, args)
     except launch_mod.NoLaunch as e:
         # `window: launch` and no launch of the app in the first repeat: a
         # permission dialog that took it takes every launch until it is

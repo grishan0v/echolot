@@ -84,7 +84,10 @@ adb pull /data/misc/perfetto-traces/t.pftrace ./ && \
 `am start -W` prints `TotalTime` — an independent check that the window in the
 report is plausible. `LaunchState: UNKNOWN` with no `TotalTime` after a
 `force-stop` is a launch the system measured no start for, most often behind a
-dark or locked screen. `WARM` or `HOT` after one is a process that was running
+dark or locked screen; on a screen on and unlocked the repeat is kept, and
+past the first repeat `collect` reads its trace and says when the app crashed
+while it started there (`adb logcat -b crash` has the stack; `analyze` leaves
+it out under `crashed`). `WARM` or `HOT` after one is a process that was running
 again by the launch: the trace holds neither its start nor `bindApplication`.
 `collect` says `not a cold start` under such a repeat, sets its trace aside
 as `<scenario>_iterNNN-warm.perfetto-trace` (out of the set, the paths it

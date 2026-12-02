@@ -129,7 +129,8 @@ def no_shell_asked(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_first_look(monkeypatch):
-    """`collect` reads its first repeat's trace with trace_processor (#536).
+    """`collect` reads its first repeat's trace with trace_processor (#536),
+    and a later one whose launch measured no start (#1159).
     The traces a fake adb pulls are a line of text, which says nothing and
     costs a trace_processor start each; a test that wants the look hands in
     its own. A fake that hands over a real trace gets the real look: the
@@ -137,13 +138,21 @@ def no_first_look(monkeypatch):
     from echolot import main
     real = main._scenario_ran
 
-    def look(cfg, trace, args=None):
+    def text(trace) -> bool:
         try:
-            text = Path(trace).read_bytes().isascii()
+            return Path(trace).read_bytes().isascii()
         except OSError:
-            text = True
-        return (None, None) if text else real(cfg, trace, args)
+            return True
+
+    def look(cfg, trace, args=None):
+        return (None, None) if text(trace) else real(cfg, trace, args)
     monkeypatch.setattr(main, "_scenario_ran", look)
+    # The look at a later repeat whose launch measured no start (#1159), the
+    # same way.
+    crash = main._crashed_in
+    monkeypatch.setattr(main, "_crashed_in",
+                        lambda cfg, trace, args=None: None if text(trace)
+                        else crash(cfg, trace, args))
 
 
 @pytest.fixture(autouse=True)

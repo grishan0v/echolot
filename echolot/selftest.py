@@ -3594,14 +3594,17 @@ def _(report):
 
 
 def _collect_starting(states: list[str], n: int, where: Path, section: dict | None = None,
+                      pulled: list[bytes] | None = None,
                       **kw) -> tuple[list[dict], list[str]]:
     """`runner.collect` of `n` repeats on a fake device whose launches find
     the app as `states` says, one by one, the last for every launch after:
-    the recordings made, and what was said. `section` goes on top of the
-    runner section, and `kw` to `collect` as it is."""
+    the recordings made, and what was said. `pulled` is the trace each pull
+    hands over, in the same way, a line of text by default. `section` goes on
+    top of the runner section, and `kw` to `collect` as it is."""
     from . import runner
     package, serial = "com.example.app", "emulator-5554"
     states = list(states)
+    pulled = list(pulled or [b"a trace"])
 
     def adb(args, stdin=None, timeout=120):
         args = list(args)
@@ -3618,7 +3621,7 @@ def _collect_starting(states: list[str], n: int, where: Path, section: dict | No
             state = states.pop(0) if len(states) > 1 else states[0]
             return f"Status: ok\nLaunchState: {state}\nTotalTime: 523\nComplete\n"
         if args[3:4] == ["pull"]:
-            Path(args[-1]).write_bytes(b"a trace")
+            Path(args[-1]).write_bytes(pulled.pop(0) if len(pulled) > 1 else pulled[0])
         return ""
 
     said: list[str] = []
@@ -4460,6 +4463,73 @@ def _(report):
                                   check_first=lambda t: _scenario_ran(
                                       Config(BIND_TO_ACTIVITY), t, on_binary))
         assert len(made) == 2, "anchors cut a window the dialog leaves alone"
+
+
+@check("collect: a repeat after the first whose `am start -W` measured no start says the "
+       "crash its trace holds, under its line, and the round goes on")
+def _(report):
+    """`collect` named a crash while the app started only in its first
+    repeat, whose trace it reads (#1123). A later repeat whose `am start -W`
+    measured no start was judged by that alone, "this trace may hold none",
+    and only `analyze` said the app had crashed (#1159). Such a repeat's
+    trace is read now, and the crash said in its place, with when the
+    process ended and where its main thread was; the repeat is kept and the
+    round goes on, and `analyze` leaves it out. A no-start repeat whose trace
+    holds a launch reads as it did, and a round where every repeat started
+    reads no trace past the first."""
+    import argparse
+    import itertools
+
+    from . import launch as launch_mod
+    from . import runner
+    from .main import _crashed_in, _scenario_ran
+    cfg = Config({"project": {"package": fixture.APP_NAME, "process": fixture.APP_NAME},
+                  "scenario": {"name": "run", "window": "launch"}})
+    on_binary = argparse.Namespace(tp_binary=_binary)
+    started, crashed = fixture.build(), fixture.crashed()
+    facts = ("its process started 0.1 s into the recording and ended 500 ms later, before "
+             "its first frame, with its main thread still in `bindApplication`")
+
+    def look(t: Path) -> tuple[str | None, str | None]:
+        return _scenario_ran(cfg, t, on_binary)
+
+    read: list[str] = []
+
+    def crash(t: Path) -> str | None:
+        read.append(t.name)
+        return _crashed_in(cfg, t, on_binary)
+
+    def under(said: list[str], repeat: int) -> list[str]:
+        at = next(i for i, s in enumerate(said) if s.startswith(f"  [{repeat}/3] "))
+        return [s.strip() for s in itertools.takewhile(
+            lambda s: s.startswith("      "), said[at + 1:])]
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "crash"
+        made, said = _collect_starting(["COLD", "UNKNOWN (0)", "COLD"], 3, out,
+                                       pulled=[started, crashed, started],
+                                       check_first=look, check_unmeasured=crash)
+        assert [r["path"].name for r in made] == [
+            f"run_iter{i:03d}.perfetto-trace" for i in range(3)], made
+        assert read == ["run_iter001.perfetto-trace"], read
+        line = under(said, 2)
+        assert line == [runner.crashed_line(
+            f"{fixture.APP_NAME} crashed while it started: {facts}, where the app's "
+            f"Application and its content providers are created. {launch_mod.CRASH_LOG}")], line
+        assert runner.MAY_HOLD_NONE not in said, said
+        kept = runner.launch_record(made[1]["path"]) or {}
+        assert kept.get("notes") == line, kept
+        # The trace holds a launch: said as it was.
+        read.clear()
+        made, said = _collect_starting(["COLD", "UNKNOWN (0)", "COLD"], 3,
+                                       Path(tmp) / "launched", pulled=[started],
+                                       check_first=look, check_unmeasured=crash)
+        assert len(made) == 3 and read == ["run_iter001.perfetto-trace"], read
+        assert under(said, 2) == [runner.MAY_HOLD_NONE], said
+        # Every repeat started: no trace past the first is read.
+        read.clear()
+        made, _ = _collect_starting(["COLD"], 3, Path(tmp) / "cold", pulled=[started],
+                                    check_first=look, check_unmeasured=crash)
+        assert len(made) == 3 and not read, read
 
 
 def _powered(plugged: bool, level: int, saver: str = "0") -> str:

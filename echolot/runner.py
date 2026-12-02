@@ -1982,6 +1982,7 @@ def collect(package: str, out_dir: Path, iterations: int,
             planted: Planted | None = None,
             check_first: Callable[[Path], tuple[str | None, str | None]] | None = None,
             gradle_log: Path | None = None,
+            check_unmeasured: Callable[[Path], str | None] | None = None,
             ) -> list[dict]:
     """N repeats of a scenario. The mode decides who drives it.
 
@@ -2033,6 +2034,15 @@ def collect(package: str, out_dir: Path, iterations: int,
     with the set before moved for it, a round that then stopped had emptied
     .echolot/traces of that set all the same, and filed it as a round the
     investigation never got to follow (#857).
+
+    `check_unmeasured` reads the trace of a repeat after the first whose
+    `am start -W` measured no start after a stop, with the screen on and
+    unlocked, and says what it holds in place of "this trace may hold
+    none", or None to leave that line (#1159): an app that crashed while it
+    started, said as `analyze` says it. The repeat is kept and the round
+    goes on, as for any such repeat; `analyze` leaves it out of the set.
+    The first repeat has `check_first`, and a repeat that started is read by
+    neither.
 
     Returned: every recording made, in order. In launch and command modes
     with a stop between repeats, one whose app was running again by its start
@@ -2135,7 +2145,8 @@ def collect(package: str, out_dir: Path, iterations: int,
             checking = (verdict.outcome == "keep" and not checked
                         and check_first is not None)
             info = keep_or_set_aside(repeat, verdict, out, first if checking else None,
-                                     make_room, log)
+                                     make_room, log,
+                                     look=None if checking else check_unmeasured)
             results.append(info)
             if verdict.outcome == "aside":
                 tell(not_cold=[r["path"].name for r in results if r.get("aside")])
@@ -2754,6 +2765,22 @@ class Verdict:
     said: str | None = None
 
 
+# Said under a repeat whose launch `am start -W` measured no start for after
+# a stop, the screen on and unlocked (#593), unless its trace says why
+# (`crashed_line`).
+MAY_HOLD_NONE = ("[!] am start -W measured no start, with the screen on and unlocked: "
+                 "this trace may hold none")
+
+
+def crashed_line(said: str) -> str:
+    """What is said under a repeat whose launch measured no start, in place
+    of `MAY_HOLD_NONE`, when its trace holds the app's crash while it
+    started (#1159): `said` is the crash, and `analyze` leaves the trace out
+    of the set."""
+    return (f"[!] am start -W measured no start, and {said} analyze leaves this "
+            f"trace out of the set")
+
+
 def judge(repeat: Repeat, look: tuple[str | None, str | None] | None = None) -> Verdict:
     """Whether `repeat` counts, and why not: a launch that started nothing,
     one behind a screen that went dark, one that was not cold after the
@@ -2805,8 +2832,7 @@ def judge(repeat: Repeat, look: tuple[str | None, str | None] | None = None) -> 
                      "front, and with reset_policy: none nothing stopped it, so "
                      "this trace holds no launch")
     elif unmeasured:
-        notes.append("[!] am start -W measured no start, with the screen on and "
-                     "unlocked: this trace may hold none")
+        notes.append(MAY_HOLD_NONE)
     not_cold = _not_cold_line(p.package, repeat.left) if restarted else None
     if not_cold:
         notes.append("[!] " + not_cold)
@@ -2884,11 +2910,16 @@ def repeat_facts(repeat: Repeat, verdict: Verdict) -> dict:
 
 
 def keep_or_set_aside(repeat: Repeat, verdict: Verdict, out: Path, first: Path | None,
-                      make_room: Callable[[], None], log: Callable[[str], None]) -> dict:
+                      make_room: Callable[[], None], log: Callable[[str], None],
+                      look: Callable[[Path], str | None] | None = None) -> dict:
     """The repeat's trace pulled from the phone under the set's next name,
     `out`, or beside the set when `verdict` sets it aside (#523), with how it
     started beside it. `first` is the folder the set's first trace waits in
     for its look (#857); the set before makes room for any other trace.
+    `look` reads a kept trace whose launch measured no start, once pulled
+    and before its lines are said, for what it holds in place of
+    `MAY_HOLD_NONE` (#1159).
+
     Returned: the recording as `collect` returns it, and the line said."""
     p, info = repeat.round, repeat.info
     if verdict.no_launch:
@@ -2913,6 +2944,10 @@ def keep_or_set_aside(repeat: Repeat, verdict: Verdict, out: Path, first: Path |
     if p.target:
         info["target"] = p.target
     info["device"] = p.device
+    if look is not None and MAY_HOLD_NONE in verdict.notes:
+        said = look(pulled)
+        if said:
+            verdict.notes[verdict.notes.index(MAY_HOLD_NONE)] = crashed_line(said)
     recording.write(pulled, repeat_facts(repeat, verdict))
 
     extra = ""

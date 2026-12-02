@@ -10,8 +10,9 @@ of their end, and the crash was named nowhere.
 
 Here, on `fixture.crashed()`: the sentence a trace alone gets, the set's
 `Left out` line, the report, its page and `compare`, `calibrate`, `collect`'s
-first look, and `probe`; and that every trace in which the app did not crash
-while it started is said as it was.
+first look and its look at a later repeat that measured no start (#1159), and
+`probe`; and that every trace in which the app did not crash while it started
+is said as it was.
 """
 
 from __future__ import annotations
@@ -37,7 +38,8 @@ from echolot.pages import report_page  # noqa: E402
 from echolot.selftest import BEFORE_FIRST_FRAME, main_thread_trace  # noqa: E402
 from echolot.tp import TraceSession  # noqa: E402
 from tests.support import check  # noqa: E402
-from tests.test_collect_fake_adb import FakeAdb, kind  # noqa: E402
+from tests.test_collect_fake_adb import (  # noqa: E402
+    ACTIVITY, AM_START, AM_START_UNMEASURED, FakeAdb, kind)
 
 APP = fixture.APP_NAME
 EXACT = {"package": APP, "process": APP}
@@ -277,6 +279,69 @@ def test_a_launch_window_round_stops_at_the_first_repeat_the_app_crashed_in(
           and f"collection error: repeat 1 of 3: {APP} crashed while it started in trace "
               f"startup_iter000.perfetto-trace: {FACTS}" in err, err[-1200:])
     check("nothing more was recorded", fake.kinds().count("perfetto") == 1, fake.kinds())
+
+
+def _round(fake: FakeAdb, pulled: list[bytes], monkeypatch) -> None:
+    """`runner._run` answered by `fake`, each pull handing over the next of
+    `pulled`, the last for every pull after."""
+    pulled = list(pulled)
+
+    def run(args, stdin=None, timeout=120):
+        answer = fake(args, stdin, timeout)
+        if kind(list(args)) == "pull":
+            Path(args[-1]).write_bytes(pulled.pop(0) if len(pulled) > 1 else pulled[0])
+        return answer
+    monkeypatch.setattr(runner, "_run", run)
+    monkeypatch.delenv("ANDROID_SERIAL", raising=False)
+
+
+def test_a_later_repeat_that_measured_no_start_says_the_crash_its_trace_holds(
+        traces: dict[str, Path], tmp_path, monkeypatch, capsys) -> None:
+    """Repeat 2 of 3 measured no start, and the app crashed while it started
+    in it: said under its line in place of "may hold none", and the round
+    goes on with the trace kept (#1159)."""
+    started = traces["startup_iter000"].read_bytes()
+    cold = AM_START.format(activity=ACTIVITY, total=523, wait=543)
+    fake = FakeAdb(script={"start": [cold, AM_START_UNMEASURED, cold]})
+    _round(fake, [started, traces["startup_iter002"].read_bytes(), started], monkeypatch)
+    (tmp_path / "echolot.yml").write_text(
+        f"project:\n  package: {APP}\nscenario:\n  name: startup\n  window: launch\n"
+        f"runner:\n  iterations: 3\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    with recorder.isolated():
+        code = main(["collect"])
+    _, err = capsys.readouterr()
+    check("the round went on, every trace kept",
+          code == 0 and fake.kinds().count("perfetto") == 3
+          and len(list((tmp_path / ".echolot" / "traces").glob("startup_iter*.perfetto-trace")))
+          == 3, err[-1200:])
+    lines = err.splitlines()
+    at = next(i for i, line in enumerate(lines) if line.startswith("  [2/3] "))
+    check("under repeat 2, the crash with when the process ended and where its main "
+          "thread was, in place of the line that said the trace may hold none",
+          lines[at + 1] == f"      [!] am start -W measured no start, and {APP} crashed while "
+                           f"it started: {FACTS}. {launch_mod.CRASH_LOG} analyze leaves "
+                           f"this trace out of the set"
+          and "may hold none" not in err, lines[at:at + 3])
+
+
+def test_a_later_repeat_behind_a_dark_screen_is_read_for_no_crash(
+        traces: dict[str, Path], tmp_path, monkeypatch) -> None:
+    """The screen locked before repeat 2's launch: the round stops there as
+    it did (#593), with no trace read for a crash."""
+    from tests.test_screen import DOZING_LOCKED, SCREEN_ON
+    cold = AM_START.format(activity=ACTIVITY, total=523, wait=543)
+    fake = FakeAdb(script={"start": [cold, AM_START_UNMEASURED],
+                           "screen": [SCREEN_ON, SCREEN_ON, SCREEN_ON, DOZING_LOCKED]})
+    _round(fake, [traces["startup_iter002"].read_bytes()], monkeypatch)
+    read: list[Path] = []
+    with pytest.raises(runner.RunnerError) as e:
+        runner.collect(APP, tmp_path / "traces", 3, section={}, name="startup",
+                       log=lambda m: None,
+                       check_unmeasured=lambda t: read.append(t) or "a crash")
+    check("stopped at repeat 2 for the screen, nothing read",
+          str(e.value).startswith("repeat 2 of 3: `am start -W` measured no start")
+          and not read, (str(e.value)[:200], read))
 
 
 # --- probe ----------------------------------------------------------------------------

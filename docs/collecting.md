@@ -809,7 +809,13 @@ phone that locks with its screen stops the set there.
 measured no start. If the screen went dark or locked since the check,
 `collect` stops at that repeat, and the traces recorded before it are kept;
 the repeat's own trace is not. On a screen that is on and unlocked the
-repeat is kept, and its line says that no start was measured.
+repeat is kept, and its line says that no start was measured. Past the
+first repeat, whose trace `collect` reads anyway, such a trace is read with
+the window `analyze` would cut: when the app crashed while it started, the
+line says so in place of "this trace may hold none", with when its process
+ended and where its main thread was, and that `adb logcat -b crash` has the
+stack. The repeat is kept and the round goes on; `analyze` leaves the trace
+out under `crashed`. A repeat that started is not read.
 
 In `gradle` mode the macrobenchmark drives the device, its screen included.
 `collect` reads from it only what `runner.cooldown` waits on, the power
