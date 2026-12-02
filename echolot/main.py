@@ -2059,8 +2059,8 @@ def cmd_compare(args) -> int:
         print("\n[i] no config found, so nothing was written to disk — "
               "the comparison above is the whole output", file=sys.stderr)
     if args.html and out_dir is None:
-        print("[i] --html writes the page beside comparison.json: name a folder with -o",
-              file=sys.stderr)
+        print("[i] the page --html asks for was not written either: it goes beside comparison.json, "
+              "in a folder -o names", file=sys.stderr)
     return 0
 
 
@@ -5580,6 +5580,26 @@ def _binary_origin(source: str | None, cfg: Config | None) -> str | None:
     return f"toolchain.tp_binary in {holder}"
 
 
+def _adb_fact() -> str:
+    """Doctor's `adb` row: the adb on PATH, the one `scan` asks for devices
+    and `collect` records through, by its version and where it is, or that
+    none is there. A fact and not a check: doctor passes with no phone, and
+    so with no adb, as `scan` does."""
+    import shutil
+    import subprocess
+    path = shutil.which("adb")
+    if path is None:
+        return "not on PATH: no device can be asked (it ships in the Android SDK platform-tools)"
+    try:
+        said = subprocess.run([path, "version"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        said = ""
+    # `Version 35.0.2-12147458`, under `Android Debug Bridge version 1.0.41`.
+    version = next((line.split(None, 1)[1].strip() for line in said.splitlines()
+                    if line.startswith("Version ") and len(line.split()) > 1), None)
+    return f"{version or 'version unknown'}  ({path})"
+
+
 def cmd_doctor(args) -> int:
     """Facts about the environment plus proof that it computes correctly.
 
@@ -5616,6 +5636,7 @@ def cmd_doctor(args) -> int:
         ("perfetto", info.get("perfetto_package") or "unknown"),
         ("PyYAML", _pkg_version("PyYAML")),
         ("rich-argparse", _pkg_version("rich-argparse")),
+        ("adb", _adb_fact()),
     ]
     tp_version = info.get("trace_processor") or "unknown"
     if tp_binary:

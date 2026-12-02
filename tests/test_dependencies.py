@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # Everything `doctor` prints that is a fact about the machine rather than a
 # distribution echolot depends on.
-NOT_A_DEPENDENCY = {"python", "platform", "trace_processor"}
+NOT_A_DEPENDENCY = {"python", "platform", "trace_processor", "adb"}
 
 
 def _declared() -> set[str]:

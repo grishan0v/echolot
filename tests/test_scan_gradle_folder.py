@@ -17,7 +17,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from echolot import scan, selftest  # noqa: E402
+from echolot import mark, scan, selftest  # noqa: E402
 from tests.support import check  # noqa: E402
 
 MANIFEST = ('<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application>'
@@ -125,6 +125,68 @@ def test_only_a_submodule_s_app_is_read_and_said_to_be_one(tmp_path: Path) -> No
 def test_what_a_settings_file_includes(tmp_path: Path, text: str, expected: set[str] | None) -> None:
     _write(tmp_path, "settings.gradle", text + "\n")
     check(text, scan.included(tmp_path / "settings.gradle") == expected, scan.included(tmp_path / "settings.gradle"))
+
+
+def _included_build(root: Path) -> None:
+    """The app in a build the root's settings include, `components/`, two
+    folders deep in it, beside another app of that build."""
+    _write(root, "settings.gradle", "rootProject.name = 'shell'\nincludeBuild('components')\n")
+    _write(root, "build.gradle", "")
+    _write(root, "components/settings.gradle", "include ':ui:demo'\ninclude ':ui:other'\n")
+    for name in ("demo", "other"):
+        _app(root, f"components/ui/{name}", "plugins { id 'com.android.application' }\n"
+             f"android {{ namespace 'com.example.{name}'\n defaultConfig {{ applicationId 'com.example.{name}' }} }}\n")
+
+
+@pytest.mark.parametrize("layout", ["included build", "build in a folder"])
+def test_scan_and_mark_name_the_app_module_as_its_build_s_gradlew_takes_it(tmp_path: Path, layout: str) -> None:
+    if layout == "included build":
+        _included_build(tmp_path)
+        package, module, rel = "com.example.demo", ":ui:demo", "components/ui/demo"
+    else:
+        _repo(tmp_path)
+        package, module, rel = "com.example.app", ":app", "android/app"
+    facts = scan.describe(tmp_path, devices=False)
+    pl = mark.plan(tmp_path, package=package)
+    check("scan names it by its own build's path", f"App module `{module}` ({rel})" in scan.render(facts),
+          scan.render(facts)[:300])
+    check("and installs it by that name, run where that build is",
+          scan.install_task(facts.app, facts.variants[0]).startswith(f"{module}:install")
+          and facts.app["gradle_root"] == rel.split("/")[0], facts.app)
+    check("mark names it the same", pl.module == module
+          and mark.render(pl)[0] == f"# app module {module} · package {package}", mark.render(pl)[:2])
+    # The submodule's example beside android/ is an `:app` of its own build
+    # too: the package tells the two apart, as it does for scan.
+    check("and takes that name, or the path from the root, for --module",
+          mark.plan(tmp_path, package=package, module=module).module == module
+          and mark.plan(tmp_path, module=":" + rel.replace("/", ":")).module == module)
+
+
+def test_mark_asks_between_two_apps_by_the_names_scan_gives_them(tmp_path: Path) -> None:
+    _included_build(tmp_path)
+    pl = mark.plan(tmp_path)
+    check("the module paths of their build, as scan's note has them, with their folders",
+          pl.module is None and pl.ambiguity and pl.ambiguity[0].startswith(
+              "several modules have a launcher Activity: :ui:demo (com.example.demo, in components/ui/demo), "
+              ":ui:other (com.example.other, in components/ui/other)"), pl.ambiguity)
+    facts = scan.describe(tmp_path, devices=False)
+    check("scan's", any(":ui:demo (components/ui/demo)" in n and ":ui:other (components/ui/other)" in n
+                        for n in facts.notes), facts.notes)
+
+
+def test_two_builds_each_with_its_app_are_told_apart_by_the_path_from_the_root(tmp_path: Path) -> None:
+    for build in ("phone", "tablet"):
+        _write(tmp_path, f"{build}/settings.gradle", "include ':app'\n")
+        _app(tmp_path, f"{build}/app", "plugins { id 'com.android.application' }\n"
+             f"android {{ namespace 'com.example.{build}'\n defaultConfig {{ applicationId 'com.example.app' }} }}\n")
+    pl = mark.plan(tmp_path, package="com.example.app")
+    note = next((n for n in pl.notes if "both install as com.example.app" in n), "")
+    check("both are :app of their own build, so the note names them from the root",
+          pl.module == ":app" and note.startswith(":phone:app and :tablet:app both install as com.example.app")
+          and note.endswith("--module :tablet:app reads the other"), (pl.module, pl.notes))
+    check("and that --module reads the other",
+          mark.render(mark.plan(tmp_path, package="com.example.app", module=":tablet:app"))[0]
+          == "# app module :app · package com.example.app")
 
 
 # --- #1004: an applicationId in the root build script's ext ------------------------------
