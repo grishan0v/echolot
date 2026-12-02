@@ -126,6 +126,10 @@ def test_a_set_that_called_it_in_every_launch_is_one_window_on_the_pages_too():
     check("report.md does not warn", launch_mod.mixed_lines(rep["window"]) == []
           and "two windows" not in to_markdown(rep))
     check("nor do the pages", not any("two windows" in n for n in report_page.window_notes(rep)))
+    check("its window line counts the race as #1279 does, and does not say the call closed nothing",
+          "the call came before the first frame in 2 of 5 repeats. Which came first is the app's own race, "
+          "and one window either way." in to_markdown(rep) and "closes nothing" not in to_markdown(rep),
+          to_markdown(rep)[:1500])
     text = rep["verdict"]["text"]
     check("and the sentence says in how many launches the window closed on a first frame",
           "In 2 of the 5 launches the app drew 8 more frames over 0.3 s after the first frame "

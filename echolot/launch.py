@@ -1062,12 +1062,27 @@ def after_said(window: dict[str, Any], every: bool = False) -> str | None:
 def _before_first_frame(window: dict[str, Any]) -> tuple[int, int]:
     """In how many repeats of how many the app's `reportFullyDrawn` came
     before the first frame: `before_first_frame_runs` over a set, the one
-    trace's `before_first_frame` otherwise."""
+    trace's `before_first_frame` otherwise. A set written before #1279 whose
+    app called it in every repeat named the repeats whose call came before
+    the first frame by the launch's end (`_old_race`): those are counted."""
     runs = window.get("before_first_frame_runs")
     if runs:
         early, total = (int(n) for n in str(runs).split("/"))
         return early, total
+    old = _old_race(window)
+    if old:
+        early = sum(int(n.split("/")[0]) for kind, n in old.items() if kind != FULLY_DRAWN)
+        return early, int(next(iter(old.values())).split("/")[1])
     return (1 if window.get("before_first_frame") else 0), 1
+
+
+def _old_race(window: dict[str, Any]) -> dict[str, str] | None:
+    """The repeats of each name, for a set written before #1279 whose app
+    called `reportFullyDrawn` in every repeat, some before the first frame
+    and some after: one window by the rule (`definition`), its repeats named
+    two ways. None for any other window."""
+    runs = window.get("defined_by_runs")
+    return runs if runs and FULLY_DRAWN in runs and _called_in_every(window) else None
 
 
 def mixed_lines(window: dict[str, Any]) -> list[str]:
@@ -1125,6 +1140,9 @@ def lines(window: dict[str, Any], every: bool = False) -> list[str]:
     mixed = mixed_lines(window)
     if mixed:
         return mixed
+    if _old_race(window):
+        # Read as `compare` reads it: one window, its race counted (#1283).
+        by = FULLY_DRAWN
     head = "Window: the launch as the platform records it, from the intent to "
     source = window.get("report_fully_drawn")
     alias = window.get("alias")
