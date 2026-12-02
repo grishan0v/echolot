@@ -4598,10 +4598,77 @@ def cmd_init(args) -> int:
         print(f"\nLayer current, apart from {' and '.join(apart)}.")
     else:
         print("\nLayer is current.")
+    if not private:
+        _say_ignored(target, [root / src.relative_to(layer.CLAUDE_DIR).as_posix()
+                              for src in layer.template_files()] + [manifest])
     recorder.note(written=len(written), updated=len(updated), kept=len(kept),
                   overwritten=len(overwritten), merged=len(folded),
                   unmergeable=[rel for rel, _ in unmergeable])
     return _init_finish(args, target, chosen, rule)
+
+
+def _say_ignored(target: Path, files: list[Path]) -> None:
+    """After a shared install: which of its files git ignores, and by which line.
+
+    A shared layer is the team's only through git. A `.gitignore` with
+    `.claude` in it took every file, while `init` listed each as written and
+    said the layer was installed, so nothing reached the team and nothing
+    said so (#1110). Asked of git, as `init --private` asks it the other way
+    round. Nothing is said where git ignores none of them, outside a
+    repository, or where git cannot be asked; a line of echolot's own block,
+    left for another checkout's private install, is said where `--shared`
+    leaves it, and not again here.
+    """
+    import os
+    import textwrap
+
+    from . import exclude as exclude_mod
+    repo = exclude_mod.find(target)
+    files = [f for f in files if f.is_file()]
+    if repo is None or not files:
+        return
+    rules = exclude_mod.ignored_by(repo, files) or {}
+    ours = set(exclude_mod.read(repo) or [])
+    rules = {f: r for f, r in rules.items()
+             if not (r.source == repo.exclude and r.pattern in ours)}
+    if not rules:
+        return
+    by: dict = {}
+    for f, r in rules.items():
+        by.setdefault(r, []).append(f)
+
+    def where(r) -> str:
+        try:
+            shown = os.path.relpath(r.source, target)
+        except ValueError:
+            shown = str(r.source)
+        if shown.startswith(".." + os.sep + ".." + os.sep):
+            shown = str(r.source)
+        return f"`{Path(shown).as_posix()}` (line {r.line}: `{r.pattern}`)"
+
+    def names(group: list[Path]) -> str:
+        rel = sorted(f.relative_to(target).as_posix() for f in group)
+        if len(rel) <= 3:
+            return ", ".join(rel)
+        common = os.path.commonpath(rel)
+        return f"the {len(rel)} files under {common}/" if common else f"{len(rel)} files"
+
+    whole = len(rules) == len(files)
+    if whole and len(by) == 1:
+        said = f".claude/ is ignored by {where(next(iter(by)))}."
+        what = "it"
+    else:
+        said = (".claude/ is ignored: " if whole else "git ignores part of .claude/: ") + \
+            "; ".join(f"{names(group)} by {where(r)}" for r, group in by.items()) + "."
+        what = "it" if whole else ("that file" if len(rules) == 1 else "those files")
+    lines = "that line is" if len(by) == 1 else "those lines are"
+    added = "the files are" if whole else ("it is" if len(rules) == 1 else "they are")
+    said += (f" The layer is installed in this checkout, but the team gets {what} "
+             f"only if {added} added with `git add -f`, or {lines} narrowed. "
+             f"`init --private` keeps it out of git on purpose.")
+    print("\n" + textwrap.fill("! " + said, width=80, subsequent_indent="  ",
+                               break_on_hyphens=False, break_long_words=False))
+    recorder.note(ignored_by_git=len(rules))
 
 
 def cmd_uninit(args) -> int:

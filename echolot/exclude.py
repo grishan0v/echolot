@@ -163,6 +163,55 @@ def unseen(repo: Repo, paths: list[Path]) -> list[Path] | None:
     return [p for p in paths if p.resolve() not in ignored]
 
 
+@dataclass(frozen=True)
+class Rule:
+    """The ignore line that decides a path, as `git check-ignore -v` names it."""
+
+    source: Path     # the ignore file, absolute
+    line: int
+    pattern: str
+
+
+def ignored_by(repo: Repo, paths: list[Path]) -> dict[Path, Rule] | None:
+    """Which of `paths` git ignores, each with the line that does it.
+
+    The other side of `unseen`, for a shared install: there git ignoring the
+    layer is the fault, since the team gets only what git sees, and a
+    `.gitignore` with `.claude` in it took every file `init` wrote while it
+    said the layer was installed (#1110). A file git tracks is not ignored,
+    whatever matches it: its changes show, so it is asked without
+    `--no-index`. A line that starts with `!` decides that a path is not
+    ignored and is left out. None when git could not be asked.
+    """
+    if not paths:
+        return {}
+    named = {p.resolve().relative_to(repo.project).as_posix(): p for p in paths}
+    try:
+        done = subprocess.run(
+            ["git", "check-ignore", "-v", "-z", "--stdin"], cwd=repo.project,
+            input="\0".join(named) + "\0", capture_output=True, text=True,
+            timeout=30, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if done.returncode not in (0, 1):
+        return None
+    # Four fields a path: the ignore file (from the top of the working tree,
+    # or as configured for a global one), its line, the pattern, the path.
+    fields = done.stdout.split("\0")
+    found: dict[Path, Rule] = {}
+    for at in range(0, len(fields) - 3, 4):
+        source, line, pattern, path = fields[at:at + 4]
+        if not source or pattern.startswith("!") or path not in named:
+            continue
+        try:
+            number = int(line)
+        except ValueError:
+            continue
+        found[named[path]] = Rule((repo.top / Path(source).expanduser()).resolve(),
+                                  number, pattern)
+    return found
+
+
 def tracked(repo: Repo, paths: list[Path]) -> set[Path]:
     """Which of `paths` git tracks: the files a private install may not write."""
     if not paths:

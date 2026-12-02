@@ -177,6 +177,28 @@ files back; the rule holds once the whole team is on a later one. And
 between releases a checkout carries the number of the last one, so two
 builds with the same number are the same version as far as this goes.
 
+### A shared layer git does not see
+
+A shared install reaches the team through git and nothing else. Some
+repositories ignore `.claude` outright, in their `.gitignore` or in a global
+ignore file, and there `init` wrote every file, listed each one and said the
+layer was installed while git took all of it. After a shared install `init`
+asks git, with `git check-ignore -v`, which of the layer's files it ignores.
+Where git ignores them all, `init` names the file and line that does it:
+
+```text
+! .claude/ is ignored by `.gitignore` (line 3: `.claude`). The layer is
+  installed in this checkout, but the team gets it only if the files are added
+  with `git add -f`, or that line is narrowed. `init --private` keeps it out of
+  git on purpose.
+```
+
+A line that takes only some of the files, such as `.claude/settings.json`,
+gets those files named. A file the team already tracks is not ignored,
+whatever line matches it, and a repository that ignores nothing of the layer
+hears nothing new. The run still ends with exit code 0: the layer works in
+this checkout, which may be all the person wanted.
+
 ### A private install
 
 `init` is built for a team that commits its layer. Sometimes the repository
