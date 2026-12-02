@@ -549,8 +549,8 @@ def test_check_again_compares_with_the_report_before_it(project):
     check("and a link leads to the page of the comparison", link.attrs["href"] == f"/{site.token}/after")
     after = read(get(site, "after").body)
     check("which says the same, as a page", after.one("h1").text == "Faster by 0.4 s"
-          and [a.text for a in after.one("nav", "steps").all("a")] == ["Start", "Report", "After the fix"]
-          and after.one("nav", "steps").one("a", aria_current="page").text == "After the fix")
+          and [a.text for a in after.one("nav", "steps").all("a")] == ["Start", "Report", "Comparison"]
+          and after.one("nav", "steps").one("a", aria_current="page").text == "Comparison")
 
 
 def test_the_link_to_the_comparison_appears_with_its_page(project, monkeypatch):
@@ -1034,6 +1034,21 @@ def test_the_estimate_prefers_the_same_scenario_and_falls_back_to_the_default(tm
     check("one of the same scenario wins over a later one that names none", check_mod.read_s(tmp_path, "coldStart") == 5.0)
     check("another scenario reads the one that names none", check_mod.read_s(tmp_path, "feedScroll") == 1.0)
     check("a config of one scenario reads the last", check_mod.read_s(tmp_path) == 1.0)
+
+
+def test_one_cold_read_does_not_stand_for_the_warm_ones_after_it(tmp_path):
+    """#1131: a one-trace `analyze` made while setting up read the build's
+    185 MB R8 mapping for the first time, 29 s; the five-trace check after it
+    read from the cache, 1.05 s a trace. The estimate is the warm one's."""
+    project = type("P", (), {"root": tmp_path})()
+    _log(project, _analyzed(29000, 1, "--scenario", "coldStart"))
+    check("before the first check, the one read there is", check_mod.read_s(tmp_path, "coldStart") == 29.0)
+    _log(project, _analyzed(5250, 5, "--scenario", "coldStart"))
+    check("after it, the fast one's time", check_mod.read_s(tmp_path, "coldStart") == 1.05,
+          check_mod.read_s(tmp_path, "coldStart"))
+    _log(project, *[_analyzed(30000 + k, 1, "--scenario", "coldStart") for k in range(check_mod.READS_KEPT)])
+    check("only the last few runs count", check_mod.read_s(tmp_path, "coldStart") >= 30.0,
+          check_mod.read_s(tmp_path, "coldStart"))
 
 
 def test_recordings_that_are_there_are_read_without_the_phone(project, adb):

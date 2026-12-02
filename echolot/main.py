@@ -624,7 +624,7 @@ def _not_the_latest(*, defaults: bool = False, overrides: bool = False,
     The scenario's report directory holds what the project stands on:
     `report.*` is the latest report, which `status` and the start page show
     and the next check sets as its "before", and `comparison.*` is the page's
-    "After the fix". Only a run that measures the scenario as the config does
+    "Comparison". Only a run that measures the scenario as the config does
     writes there by default. An `analyze` with `--defaults` or `--set` is a
     look, on thresholds the config does not have: as the latest, the agent's
     look became the next check's "before" (#922). A `compare` of two reports

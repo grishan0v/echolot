@@ -273,9 +273,10 @@ anything is recorded: ask the person to plug the phone in; `runner.min_battery:
 0` in local.yml records on battery anyway, when they choose that. Not charging
 above it, or battery saver on, is one line, `[!] power: … is not charging,
 49%`, and the set is recorded. A change between repeats, the cable out or
-saver on, is said before the repeat that found it. A charging phone gets no
-line. Each trace's account keeps `power`, `battery_saver` and
-`battery_level`, and `compare` warns (`recording`, `recording-mixed`) when
+saver on, is said before the repeat that found it. A phone on its cable gets
+no line: `charging` when its battery says it charges, `powered` when it holds
+or is full; `compare` takes the two alike. Each trace's account keeps `power`,
+`battery_saver` and `battery_level`, and `compare` warns (`recording`, `recording-mixed`) when
 the sides, or one side's repeats, differ in them: record both sides on the
 same power.
 

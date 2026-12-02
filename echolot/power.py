@@ -22,7 +22,11 @@ repeat, at no adb call of its own:
 - each trace's account (recording.py) keeps `power` and `battery_saver`, which
   `compare` sets against the other side's, and the level.
 
-What the device does not print is unknown, never "charging" or "off".
+What the device does not print is unknown, never "charging" or "off". A
+phone on the cable whose battery does not charge, a port that powers it and
+no more, or a full battery, is `powered`; `charging` is the battery service's
+own status 2 (screen.py, #1131). Both are on the cable, and `compare` weighs
+them alike (recording.py).
 """
 
 from __future__ import annotations
@@ -54,11 +58,11 @@ def floor(section: dict) -> int:
 
 
 def phrase(s: Screen) -> str:
-    """`not charging, 49%`, `charging, 87%, battery saver on`; empty when the
-    device said nothing of it."""
+    """`not charging, 49%`, `charging, 87%, battery saver on`, `powered, 85%`;
+    empty when the device said nothing of it."""
     parts = []
-    if s.powered is not None:
-        parts.append("charging" if s.powered else "not charging")
+    if s.power is not None:
+        parts.append(s.power)
     if s.level is not None:
         parts.append(f"{s.level}%")
     if s.saver:
@@ -111,7 +115,7 @@ def between(device: str, last: Screen, now: Screen, during: str,
 def facts(s: Screen) -> dict[str, Any]:
     """What a trace's account keeps of the power it was recorded on."""
     return {
-        "power": None if s.powered is None else ("charging" if s.powered else "not charging"),
+        "power": s.power,
         "battery_saver": None if s.saver is None else ("on" if s.saver else "off"),
         "battery_level": s.level,
     }

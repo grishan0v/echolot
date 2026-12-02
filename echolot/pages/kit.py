@@ -32,6 +32,22 @@ def e(text: Any) -> str:
     return html.escape("" if text is None else str(text), quote=True)
 
 
+# A dotted name: a package, an activity, a class, `echolot.yml`. Each part
+# starts with a letter, so a number such as `1.2 s` is not one.
+_DOTTED = re.compile(r"\b[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+")
+
+
+def heading(text: Any) -> str:
+    """Text for a heading: escaped, a dotted name in it free to break after
+    each of its dots and nowhere else. A heading's `overflow-wrap: anywhere`
+    breaks a word only where the line has no other place to, and a package
+    name is one word to it: "Let's see how fast com.example.mobile.androi /
+    d is" at 800 px, "com.example.longpacka / gename" at 375 (#1131). A
+    `<wbr>` after each dot gives it the places a reader expects; `anywhere`
+    is left for a part too long for the line by itself."""
+    return _DOTTED.sub(lambda m: m.group(0).replace(".", ".<wbr>"), e(text))
+
+
 @functools.lru_cache(maxsize=None)
 def asset(name: str) -> str:
     """A stylesheet or a script of the package, as text."""

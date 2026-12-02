@@ -65,11 +65,12 @@ AM_START_MISSING = (f"Starting: Intent {{ cmp={ACTIVITY} }}\nError type 3\n"
 AM_START_UNMEASURED = (f"Starting: Intent {{ cmp={ACTIVITY} }}\nStatus: ok\n"
                        f"LaunchState: UNKNOWN (0)\nActivity: {ACTIVITY}\nComplete\n")
 
-# `dumpsys power; dumpsys window policy`, cut to the lines screen.py reads:
+# `dumpsys power; dumpsys window policy` and the battery's status, cut to
+# the lines screen.py reads:
 # a phone on its desk, charging, the screen on and unlocked.
 SCREEN_ON = ("  mWakefulness=Awake\n  mIsPowered=true\n  mStayOn=true\n"
              "    mShowingDream=false mDreamingLockscreen=false\n"
-             "    isKeyguardShowing=false\n")
+             "    isKeyguardShowing=false\nbattery_status=  status: 2\n")
 # What the device's settings read answers (#612, #616) on a phone as it
 # comes: every animation scale at 1, and ActivityManager's dump with no line
 # for "Don't keep activities", which it prints only while the option is on.

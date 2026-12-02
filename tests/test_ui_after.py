@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""After the fix: the comparison as a page of `echolot ui`.
+"""The comparison as a page of `echolot ui`, its step **Comparison**.
 
 The server draws the page `compare --html` writes, from `comparison.json` as
 it is at that moment. What is pinned here is when there is such a page:
@@ -54,9 +54,12 @@ def project(tmp_path, monkeypatch):
     return Project(tmp_path)
 
 
-def compared(project, flags=("--html",), where=".echolot/out"):
-    """A project whose last report has been compared with the one before it."""
+def compared(project, flags=("--html",), where=".echolot/out", worse=False):
+    """A project whose last report has been compared with the one before it;
+    `worse` swaps the two, so the comparison finds a regression."""
     before, after = every_movement()
+    if worse:
+        before, after = after, before
     before["generated_at"], after["generated_at"] = "2026-10-15T12:23:02+00:00", "2026-10-15T15:41:27+00:00"
     project.report(where, data=after)
     folder = project.root / where
@@ -73,8 +76,8 @@ def test_the_after_page_is_the_page_compare_writes(project):
     page = read(reply.body)
     check("it is drawn", reply.status == 200 and page.one("h1").text == "Faster by 0.7 s")
     check("as a step of the path, the one the reader is on",
-          [a.text for a in page.one("nav", "steps").all("a")] == ["Start", "Report", "After the fix"]
-          and page.one("nav", "steps").one("a", aria_current="page").text == "After the fix")
+          [a.text for a in page.one("nav", "steps").all("a")] == ["Start", "Report", "Comparison"]
+          and page.one("nav", "steps").one("a", aria_current="page").text == "Comparison")
     check("under the server's policy", page.one("meta", http_equiv="Content-Security-Policy").attrs["content"] == kit.SERVED)
     on_disk = read((folder / "comparison.html").read_text(encoding="utf-8"))
     checks = lambda p: [n.text for n in p.walk() if "data-id" in n.attrs]  # noqa: E731
@@ -86,7 +89,19 @@ def test_the_after_page_is_the_page_compare_writes(project):
           all(get(site, a.attrs["href"].split(f"/{site.token}/", 1)[1]).status == 200 for a in away)
           and all(a.attrs["href"][1:] in ids for a in page.all("a") if a.attrs["href"].startswith("#")))
     start = read(get(site).body)
-    check("and the start page has the step", "After the fix" in [a.text for a in start.one("nav", "steps").all("a")])
+    check("and the start page has the step", "Comparison" in [a.text for a in start.one("nav", "steps").all("a")])
+
+
+def test_a_regression_is_a_comparison_not_a_fix(project):
+    """The step was "After the fix" whatever the comparison found, and the
+    start page's "See what changed" opens it after Check again on a build
+    with a regression planted on purpose, before any fix (#1131)."""
+    compared(project.ready(), worse=True)
+    page = read(get(site_of(project), "after").body)
+    steps = [a.text for a in page.one("nav", "steps").all("a")]
+    check("the comparison found it slower", page.one("h1").text.startswith("Slower"), page.one("h1").text)
+    check("and the step is named for what it is", steps == ["Start", "Report", "Comparison"]
+          and "After the fix" not in steps, steps)
 
 
 def test_it_is_drawn_from_the_file_as_it_is_now(project):
@@ -105,13 +120,13 @@ def test_no_comparison_no_step_and_a_page_that_says_so(project):
 
 
 def leads_after(site) -> bool:
-    """Whether the start page's path leads to After the fix. With nothing to
+    """Whether the start page's path leads to Comparison. With nothing to
     show the step is still there, said quietly with no address."""
     steps = read(get(site).body).one("nav", "steps")
     later = [s.text for s in steps.all("span", "later")]
-    check("a step with nothing to show is said, with no address", "After the fix" in later
-          or "After the fix" in [a.text for a in steps.all("a")], later)
-    return "After the fix" in [a.text for a in steps.all("a")]
+    check("a step with nothing to show is said, with no address", "Comparison" in later
+          or "Comparison" in [a.text for a in steps.all("a")], later)
+    return "Comparison" in [a.text for a in steps.all("a")]
 
 def test_a_comparison_written_without_its_reading_is_not_a_page(project):
     compared(project.ready(), flags=())
@@ -144,7 +159,7 @@ def test_a_comparison_of_two_other_reports_is_not_this_ones(project):
     reply = get(site, "after")
     check("a comparison of other reports written here is not what changed in this one",
           reply.status == 404 and "No comparison yet" in reply.body, reply.status)
-    check("and no step leads there", "After the fix" not in [a.text for a in read(get(site).body).one("nav", "steps").all("a")])
+    check("and no step leads there", "Comparison" not in [a.text for a in read(get(site).body).one("nav", "steps").all("a")])
     for broken in (None, "abc"):
         found["after"] = broken
         (folder / "comparison.json").write_text(json.dumps(found), encoding="utf-8")

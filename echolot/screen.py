@@ -27,6 +27,15 @@ again, `mBatteryLevel` from the same dump, and battery saver from
 comes on and reads at boot with 0 as its default, so a phone that never had it
 on answers `null`, and that is off.
 
+`mIsPowered` says the cable, not the charge. An SM-A515F on a USB port that
+powered it and did not charge it read `mIsPowered=true`, its battery service
+said status 4, not charging, and its level stayed at 85% for the whole run;
+every recording said `charging` (#1131). So the battery's own status is read
+as well, the `status:` line of `dumpsys battery` (`BatteryManager`'s
+`BATTERY_STATUS_*`: 2 charging, 3 discharging, 4 not charging, 5 full), and a
+phone on the cable is `charging` only while the status says 2. Otherwise it
+is `powered`: on the cable, with a battery that holds, is full, or did not say.
+
 On the A51 the read takes about half a second, before the app is stopped
 and the recording starts. What the device does not print is not guessed at:
 a dumpsys without the line leaves that half of the check to the launch, and
@@ -52,6 +61,10 @@ _WAKEFULNESS = re.compile(r"\bmWakefulness=(\w+)")
 _POWERED = re.compile(r"\bmIsPowered=(true|false)")
 _STAY_ON = re.compile(r"\bmStayOn=(true|false)")
 _LEVEL = re.compile(r"\bmBatteryLevel=(\d+)")
+# Printed by the read itself (`read`): the `status:` line of `dumpsys battery`.
+_STATUS = re.compile(r"^battery_status=\s*status:\s*(\d+)\s*$", re.MULTILINE)
+# `BatteryManager.BATTERY_STATUS_CHARGING`.
+CHARGING = 2
 # Printed by the read itself (`read`): `1` on, `0` off, `null` never set.
 _SAVER = re.compile(r"^low_power=(1|0|null)\s*$", re.MULTILINE)
 # Where the lock screen is said. An SM-A515F (Android 13) prints it in the
@@ -74,6 +87,19 @@ class Screen:
     # The battery's charge in percent, and battery saver (#524).
     level: int | None = None
     saver: bool | None = None
+    # The battery service's status, `BatteryManager.BATTERY_STATUS_*` (#1131).
+    status: int | None = None
+
+    @property
+    def power(self) -> str | None:
+        """`charging`, `powered` on a cable that does not charge (or a full
+        battery, or a status not said), `not charging` off the cable; None
+        when the device did not say."""
+        if self.powered is None:
+            return None
+        if not self.powered:
+            return "not charging"
+        return "charging" if self.status == CHARGING else "powered"
 
     @property
     def dark(self) -> bool:
@@ -85,8 +111,8 @@ class Screen:
         parts = [self.wakefulness.lower() if self.wakefulness else "screen state unknown"]
         if self.locked is not None:
             parts.append("locked" if self.locked else "unlocked")
-        if self.powered is not None:
-            parts.append("charging" if self.powered else "not charging")
+        if self.power is not None:
+            parts.append(self.power)
         return ", ".join(parts)
 
 
@@ -105,16 +131,20 @@ def parse(text: str) -> Screen:
             break
     level = _LEVEL.search(text)
     saver = _SAVER.search(text)
+    status = _STATUS.search(text)
     return Screen(wakefulness=m.group(1) if m else None, locked=locked,
                   powered=_flag(_POWERED, text), stay_on=_flag(_STAY_ON, text),
                   level=int(level.group(1)) if level else None,
-                  saver=None if saver is None else saver.group(1) == "1")
+                  saver=None if saver is None else saver.group(1) == "1",
+                  status=int(status.group(1)) if status else None)
 
 
-# One adb call for all of it. `settings` prints the value bare, so it is
+# One adb call for all of it. `settings` prints the value bare, and
+# `dumpsys battery`'s `status:` is a word other dumps may use, so each is
 # named here, where its line can be told from the dumps' own.
 READ = ("dumpsys power; dumpsys window policy; "
-        "echo low_power=$(settings get global low_power)")
+        "echo low_power=$(settings get global low_power); "
+        "echo battery_status=$(dumpsys battery | grep -m1 '^ *status:')")
 
 
 def read(device: str, run: Callable[..., str]) -> Screen:
@@ -127,7 +157,7 @@ def _why_dark(s: Screen) -> str:
         return (" The phone is not charging, and `stay_on_while_plugged_in` "
                 "keeps the screen on only while it charges.")
     if s.powered and s.stay_on is False:
-        return (" The phone charges, and `stay_on_while_plugged_in` does not "
+        return (f" The phone is {s.power}, and `stay_on_while_plugged_in` does not "
                 "keep its screen on: Developer options, Stay awake.")
     return ""
 

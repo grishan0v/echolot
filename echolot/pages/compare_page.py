@@ -71,7 +71,7 @@ def misshapen(cmp: dict[str, Any]) -> str | None:
     """The first part of a comparison that does not hold what `compare`
     writes there, in words, or None: `files.check_comparison`, the one
     reader of comparison.json (#833). A field of the wrong type ended the
-    "After the fix" page of `echolot ui` in a 500, in the plain reading
+    "Comparison" page of `echolot ui` in a 500, in the plain reading
     (#733) and in the rows (#870). `has_reading` is asked first."""
     got = files.check_comparison(cmp)
     return got.why if isinstance(got, files.Refusal) else None
@@ -164,7 +164,7 @@ def _verdict(reading: dict[str, Any], again: str = "", go: str = "", names: Any 
     noted = _notes(reading, names)
     return (f'<article class="tile cmp-h" aria-labelledby="cmp-h"><div class="cmp-say">'
             f'<div class="rowf">{kit.move_pill(v.get("movement"), large=True)}{scenario}</div>'
-            f'<h1 class="h1" id="cmp-h">{e(v.get("headline"))}</h1>'
+            f'<h1 class="h1" id="cmp-h">{kit.heading(v.get("headline"))}</h1>'
             f'<p class="lead">{kit.prose(v.get("text"))}</p>{again}{go}{noted}'
             f'<p class="small sub measure">{e(_colours(bool(noted)))}</p></div>{_window(reading)}</article>')
 

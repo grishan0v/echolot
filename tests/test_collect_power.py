@@ -48,6 +48,22 @@ def test_the_power_as_the_read_says_it() -> None:
         "dumpsys power; dumpsys window policy;") and "low_power" in screen.READ)
 
 
+def test_a_phone_powered_and_not_charging_reads_as_powered() -> None:
+    """#1131: an SM-A515F on a port that powered it without charging it read
+    `mIsPowered=true` and battery status 4, and every account said
+    `charging`."""
+    s = screen.parse(_powered(True, 85, status=4))
+    check("on the cable, not charging: powered", s.power == "powered", s)
+    check("said so", power.phrase(s) == "powered, 85%", power.phrase(s))
+    check("and kept so", power.facts(s)["power"] == "powered", power.facts(s))
+    check("status 2 is charging", screen.parse(_powered(True, 85, status=2)).power
+          == "charging")
+    check("a status not said is not taken for charging",
+          screen.parse("  mIsPowered=true\nbattery_status=\n").power == "powered")
+    check("the read asks the battery service for its status line",
+          "dumpsys battery" in screen.READ and "battery_status=" in screen.READ)
+
+
 @pytest.mark.parametrize("value", [-1, 101, "25%", True, None])
 def test_a_floor_that_is_not_a_percentage_stops_before_anything(tmp_path, adb, value):
     with pytest.raises(runner.RunnerError) as e:

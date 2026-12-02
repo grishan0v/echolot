@@ -44,7 +44,7 @@ recording out passes for a round there. Name two paths for any other pair.
 It writes `comparison.md` and `comparison.json` next to the report, by the same
 rule `analyze` uses. Not with two reports named and no `-o`: those two are not
 the scenario's latest, and `comparison.*` there is what the start page shows
-under "After the fix". Then the comparison is printed and nothing is written,
+under "Comparison". Then the comparison is printed and nothing is written,
 and stderr says so. Where `-o` names a folder: a relative `-o` is taken from the config's directory, so
 running it from a build folder full of traces still lands the output in the
 project. The config is `echolot.yml` in the working directory, or else the
@@ -800,9 +800,10 @@ repeats did is that side's, since the first repeat of every `collect` finds
 the app as the last session left it.
 
 The account also says how the phone was powered before each repeat:
-`power`, `charging` or `not charging`, and `battery_saver`, `on` or `off`
-(see [Power](collecting.md#power)). A side recorded on battery against one
-recorded charging, or in battery saver against one without it, is said;
+`power`, `charging`, `powered` or `not charging`, and `battery_saver`, `on`
+or `off` (see [Power](collecting.md#power)). `charging` and `powered` are both
+the phone on its cable, and are one way of recording here. A side recorded on
+battery against one recorded on the cable, or in battery saver against one without it, is said;
 a side whose phone lost its cable halfway is `recording-mixed`. A side that
 does not say, recorded before `collect` kept it, is unknown there, and gets
 no sentence of its own.
@@ -1534,7 +1535,7 @@ page of the comparison before would read as this one's. Where nothing is
 written to disk (no config and no `-o`), `--html` has nowhere to write and
 says so.
 
-`echolot ui` shows the same page as its step **After the fix** (see
+`echolot ui` shows the same page as its step **Comparison** (see
 [The page in the browser](ui.md#the-other-pages)).
 
 What the page does not draw: a timeline of the window, and a flamegraph of the

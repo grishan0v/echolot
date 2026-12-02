@@ -1,7 +1,7 @@
 """Which runs write a scenario's latest files: `report.*` and `comparison.*`.
 
 The start page shows the latest report, its next check sets it as "before",
-and its "After the fix" is the scenario's `comparison.*`. An agent's
+and its "Comparison" is the scenario's `comparison.*`. An agent's
 `analyze --defaults` replaced the latest report and became that "before"
 (#922); a `compare` of two reports named by hand wrote over the page's
 comparison (#923). One rule now decides both: `main._not_the_latest`.

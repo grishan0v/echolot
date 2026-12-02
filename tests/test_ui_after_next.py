@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""After the fix, read to its end: what to do next.
+"""Comparison, read to its end: what to do next.
 
 The comparison's page says what moved; served by `echolot ui` it also offers
 the next step:

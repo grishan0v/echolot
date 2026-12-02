@@ -43,7 +43,7 @@ arranged from the same pieces:
                     its verdict, a check's before and after, the two lanes of a
                     before-and-after chart
     compare_page.py two reports compared: `echolot compare --html`, and the
-                    page "After the fix" of `echolot ui`
+                    page "Comparison" of `echolot ui`
 
     dig.css         what is Dig deeper's alone: the screen before an agent
                     starts, the agent at work, the form where script is off

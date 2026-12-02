@@ -400,7 +400,7 @@ def _head(state: str, beside: str, headline: str, lead: str, more: str = "") -> 
     """The tile at the top: the state and how long it took, the answer, and
     under it what it was set against and the piece it found, drawn."""
     return (f'<article class="tile ans-h" aria-labelledby="ans-h"><div class="rowf">{state}'
-            f'<span class="small sub">{e(beside)}</span></div><h1 class="h1" id="ans-h">{e(headline)}</h1>'
+            f'<span class="small sub">{e(beside)}</span></div><h1 class="h1" id="ans-h">{kit.heading(headline)}</h1>'
             + (f'<p class="lead">{lead}</p>' if lead else "") + more + "</article>")
 
 

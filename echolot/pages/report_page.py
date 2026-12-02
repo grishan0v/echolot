@@ -493,8 +493,8 @@ def _launch(report: dict[str, Any], ctx: Any, link_html: str) -> str:
     rest = " ".join(part for part in (rest, "" if warning else _measured(report, ctx)) if part)
     found = _LEAD.fullmatch(headline)
     took = found.group(2) if found else plain.hum(ctx.window_ms)
-    h1 = (f'<h1 class="v-h" id="v-h"><span class="v-lead">{e(found.group(1))}</span> <span class="v-num">{e(found.group(2))}</span></h1>'
-          if found else f'<h1 class="v-h v-plain" id="v-h">{e(headline.rstrip("."))}</h1>')
+    h1 = (f'<h1 class="v-h" id="v-h"><span class="v-lead">{kit.heading(found.group(1))}</span> <span class="v-num">{e(found.group(2))}</span></h1>'
+          if found else f'<h1 class="v-h v-plain" id="v-h">{kit.heading(headline.rstrip("."))}</h1>')
     w = report.get("window") or {}
     head = kit.tile_head("launch", e(report.get("scenario") or "The window"), w.get("process") or "", right_html=link_html,
                          tag="p")

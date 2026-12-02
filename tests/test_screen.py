@@ -49,7 +49,7 @@ def test_the_screen_as_dumpsys_says_it() -> None:
     check("dark", s.dark)
     check("said in words", s.said() == "dozing, locked, not charging", s.said())
     check("on and unlocked", screen.parse(SCREEN_ON) == screen.Screen(
-        wakefulness="Awake", locked=False, powered=True, stay_on=True))
+        wakefulness="Awake", locked=False, powered=True, stay_on=True, status=2))
     check("an older platform's line for the lock screen",
           screen.parse("mWakefulness=Awake\nmShowingLockscreen=true\n").locked is True)
     check("the keyguard's own monitor",

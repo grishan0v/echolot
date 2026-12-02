@@ -268,12 +268,29 @@ SILENT: dict[str, frozenset[str]] = {
 }
 
 
+# What values of a condition are one way of recording, under the one
+# `compare` weighs them as. `power` says what collect read before the repeat:
+# `charging` and `powered` are both the phone on its cable, one with the
+# battery service saying it charges and one saying it does not, is full, or
+# saying nothing (power.py, #1131). The drain the condition is there for is
+# the cable's; a phone that fills to 100% halfway through a set has not
+# changed how it records, and every account from before #1131 said
+# `charging` for any phone on the cable.
+ALIKE: dict[str, dict[Any, Any]] = {
+    "power": {"charging": "powered"},
+}
+
+
 def _counted(key: str, value: Any) -> Any:
     """A condition's value as `compare` weighs it: a list without what
-    `SILENT` holds for its key, anything else as it is."""
+    `SILENT` holds for its key, a value `ALIKE` joins to another as that
+    one, anything else as it is."""
     silent = SILENT.get(key)
     if silent and isinstance(value, list):
         return [v for v in value if v not in silent]
+    alike = ALIKE.get(key)
+    if alike and isinstance(value, str):
+        return alike.get(value, value)
     return value
 
 

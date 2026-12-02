@@ -1088,7 +1088,7 @@ ROUTES: list[Route] = [
     Route("hunt-report", "hunt/{n}/report/{k}", _hunt_report),
     Route("answer", "answer", _answer, step="Agent's answer", there=_has_hunt),
     Route("answer-of", "hunt/{n}/answer", _answer),
-    Route("after", "after", _after, step="After the fix", there=_has_after),
+    Route("after", "after", _after, step="Comparison", there=_has_after),
     Route("after-of", "after/{scenario}", _after),
     Route("check", "check", _press, method="POST"),
     Route("check-stop", "check/stop", _stop, method="POST"),

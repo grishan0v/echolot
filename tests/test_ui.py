@@ -945,7 +945,7 @@ def test_a_first_visit(project, adb, reads_only):
     check("no report, said once", "No report yet" in page.text)
     check("the path ahead is there from the first visit, quiet where nothing is to show yet",
           [a.text for a in page.one("nav", "steps").all("a")] == ["Start"]
-          and [s.text for s in page.one("nav", "steps").all("span", "later")] == ["Report", "Agent's answer", "After the fix"])
+          and [s.text for s in page.one("nav", "steps").all("span", "later")] == ["Report", "Agent's answer", "Comparison"])
 
 
 def test_no_config_yet(project, reads_only):

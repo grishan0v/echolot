@@ -37,6 +37,7 @@ import glob as glob_mod
 import re
 import shlex
 import shutil
+import statistics
 import sys
 import time
 from pathlib import Path
@@ -133,12 +134,27 @@ def _record_s(section: dict[str, Any], n: int) -> float:
     return n * (each + AROUND_S)
 
 
+# How many of the last `analyze`s the time to read one recording is taken
+# from (`read_s`).
+READS_KEPT = 5
+
+
 def read_s(project: Path, scenario: str | None = None) -> float:
-    """What reading one recording takes on this machine, for this app: the
-    last `analyze` of the run log that read recordings and ended well, its
-    time over its traces, preferring one of the same scenario. `READ_S` when
-    the log has none (#556)."""
-    same = other = None
+    """What reading one recording takes on this machine, for this app: of the
+    last `READS_KEPT` `analyze`s of the run log that read recordings and
+    ended well, the median time a trace took, each run standing for as many
+    traces as it read; those of the same scenario when there are any, else
+    those that name none. `READ_S` when the log has none (#556).
+
+    Not the last run alone. A run that read the build's R8 mapping for the
+    first time took 29 s for one trace where the five-trace runs after it,
+    reading the mapping from its cache, took 1–2 s a trace; as the last
+    `analyze` before a check, that one cold trace stood for five warm ones,
+    and the start page said "about 4 minutes" for a check that took 90 s
+    (#1131). Counted trace by trace, one cold read is one trace among the
+    warm ones the next run reads."""
+    same: list[tuple[float, int]] = []
+    other: list[tuple[float, int]] = []
     for run in recorder.read(project / recorder.LOG_FILE):
         if not isinstance(run, dict) or run.get("cmd") != "analyze" or run.get("exit") != 0:
             continue
@@ -149,15 +165,17 @@ def read_s(project: Path, scenario: str | None = None) -> float:
             continue
         argv = run.get("argv") if isinstance(run.get("argv"), list) else []
         named = [argv[i + 1] for i, a in enumerate(argv[:-1]) if a == "--scenario"]
-        # The later wins over the earlier, and one of the same scenario over
-        # one that names none; one of another scenario says nothing of this.
-        each = ms / 1000.0 / traces
+        # One of the same scenario over one that names none; one of another
+        # scenario says nothing of this.
+        each = (ms / 1000.0 / traces, traces)
         if scenario and scenario in named:
-            same = each
+            same.append(each)
         elif scenario is None or not named:
-            other = each
-    found = same if same is not None else other
-    return READ_S if found is None else found
+            other.append(each)
+    runs = (same or other)[-READS_KEPT:]
+    if not runs:
+        return READ_S
+    return statistics.median(t for t, n in runs for _ in range(n))
 
 
 def round_s(project: Path, scenario: str | None = None) -> float | None:

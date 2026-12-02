@@ -466,7 +466,7 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     """
     name = view.get("name")
     step = view["next"]
-    head = (f'<div class="start-head stack gap-3"><h1 class="h1">Let\'s see how fast {e(name or "your app")} is</h1>'
+    head = (f'<div class="start-head stack gap-3"><h1 class="h1">Let\'s see how fast {kit.heading(name or "your app")} is</h1>'
             '<p class="lead">echolot opens the app on your phone a few times, records what happens inside and '
             'tells you in plain words what is fine and what needs attention. Nothing in your code changes.</p></div>')
     launches: list[tuple[str, str]] = []
@@ -530,7 +530,7 @@ def notice(title: str, text: str, back: str | None = None, steps: Steps = ()) ->
     show on it yet, or a press that started nothing. `text` is prose, with
     names in backticks."""
     way = f'<div class="rowf"><a class="btn line" href="{e(back)}">Back to the start</a></div>' if back else ""
-    main = (f'<main><div class="col"><div class="tile stack gap-5"><div class="stack gap-3"><h1 class="h1">{e(title)}</h1>'
+    main = (f'<main><div class="col"><div class="tile stack gap-5"><div class="stack gap-3"><h1 class="h1">{kit.heading(title)}</h1>'
             f'<p class="lead">{kit.prose(text)}</p></div>{way}</div></div></main>')
     return kit.document(f"echolot: {title}", f'<div class="page no-dock">{kit.topbar([], steps)}{main}</div>',
                         css=CSS, js=JS, policy=kit.SERVED)

@@ -239,7 +239,13 @@ echolot analyze .echolot/traces/coldStart_iter*.perfetto-trace -c echolot.yml --
 The line beside the button says what a press does before you press it: how
 many launches, about how long, and that nothing in your code changes. The
 length comes from the config: the launches times `runner.duration_ms`, a few
-seconds around each launch, and the reading. With a macrobenchmark
+seconds around each launch, and the reading. The reading is what one
+recording took to read on this computer: the median, recording by recording,
+of the last five `analyze`s of the scenario in the run log, 2.5 s before the
+project has read any. Not the last `analyze` alone: one that read a new build's
+R8 mapping for the first time took 29 s for its one recording, where the reads
+after it took 1–2 s each from the cache, and the line said "about 4 minutes"
+for a check that took a minute and a half. With a macrobenchmark
 (`runner.mode: gradle`) the benchmark decides how many launches it takes, and
 the line says so. Once a round of it has been recorded, the line also says how
 many recordings that round left and about how long a press takes: the last
@@ -539,7 +545,7 @@ said, not linked.
 ## The other pages
 
 The top bar is a path through them: **Start**, **Report**, **Agent's answer**,
-**After the fix**. A step leads to its page once it has something to show;
+**Comparison**. A step leads to its page once it has something to show;
 until then it is said, quiet, so the way ahead can be seen from the first
 visit. Going from one to the next, the page changes over and the mark of the
 step you are on slides along the path.
@@ -582,7 +588,7 @@ hidden.
   "The rounds so far" for one still open, "Its rounds" for one that was left
   when the next question was asked.
 
-- **After the fix** is [the comparison as a page](compare.md#the-comparison-as-a-page):
+- **Comparison** is [the comparison as a page](compare.md#the-comparison-as-a-page):
   the last report against the one before it. It is there once a report has
   been compared and the comparison is of the report the **Report** step shows:
   after a report written since from other recordings, or with another config,
@@ -994,7 +1000,7 @@ the button does, and **Read them**, all of it under `.echolot/`:
 | `.echolot/log/gradle.log` | with a macrobenchmark, everything its task printed, written by `collect` |
 | `.echolot/log/check.stop` | a request to stop, while one is pending |
 | `before.json` beside the report | the report before a **Check again**, for `compare` |
-| `comparison.html` beside the report | the comparison as a page, the one **After the fix** shows; `compare --html` writes it with the comparison |
+| `comparison.html` beside the report | the comparison as a page, the one **Comparison** shows; `compare --html` writes it with the comparison |
 | `.echolot/out/elsewhere/` | the report of recordings read from a folder elsewhere, `report.json`, `report.md` and `report.html`, as `analyze -o` writes them; the next folder read writes over it |
 
 **Dig deeper** writes what its two commands write: `echolot hunt` opens the

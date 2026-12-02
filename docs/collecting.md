@@ -850,14 +850,18 @@ So the read `collect` makes before the set and before each repeat (see
   repeat that found it: `[!] power before repeat 4 of 8: not charging, 71%,
   and charging, 72% before. …`.
 
-A charging phone with saver off gets no line. Each trace's account keeps
-`power` (`charging` or `not charging`), `battery_saver` (`on` or `off`) and
-`battery_level`; what the device did not print is `null`, never `charging`
-or `off`. `analyze` carries the first two into the report's `recording`
+A phone on its cable with saver off gets no line. Each trace's account keeps
+`power` (`charging`, `powered` or `not charging`), `battery_saver` (`on` or
+`off`) and `battery_level`; what the device did not print is `null`, never
+`charging` or `off`. `analyze` carries the first two into the report's `recording`
 block, and `compare` says when the two sides differ in them, or when one
 side's repeats do (see [How the two were recorded](compare.md#how-the-two-were-recorded)).
-`charging` is the phone plugged in: a port too weak to keep up drains it all
-the same, and the level in each account shows that.
+`charging` and `powered` are both the phone on its cable. `charging` is the
+battery service's own word for it, status 2 in `dumpsys battery`; `powered`
+is a phone on a cable whose battery does not charge — a port that powers it
+and no more, as an SM-A515F's did at a steady 85% — or is full, or did not
+say. `compare` takes the two as one way of recording. A port too weak to keep
+up drains the phone all the same, and the level in each account shows that.
 
 ```yaml
 runner:

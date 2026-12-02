@@ -4540,12 +4540,16 @@ def _(report):
         assert len(made) == 3 and not read, read
 
 
-def _powered(plugged: bool, level: int, saver: str = "0") -> str:
+def _powered(plugged: bool, level: int, saver: str = "0",
+             status: int | None = None) -> str:
     """What the read before a repeat answers (screen.READ), cut to its lines:
-    the screen on and unlocked, the phone plugged in or not."""
+    the screen on and unlocked, the phone plugged in or not, its battery
+    charging on the cable (2) and discharging off it (3) unless told."""
+    if status is None:
+        status = 2 if plugged else 3
     return (f"  mWakefulness=Awake\n  mIsPowered={'true' if plugged else 'false'}\n"
             f"  mBatteryLevel={level}\n  mStayOn=true\n    isKeyguardShowing=false\n"
-            f"low_power={saver}\n")
+            f"low_power={saver}\nbattery_status=  status: {status}\n")
 
 
 def _collect_powered(reads: list[str], n: int, where: Path,
@@ -4622,6 +4626,62 @@ def _(report):
         made, said, _ = _collect_powered([_powered(True, 90)], 2, Path(tmp) / "charging")
         assert not any("power" in s for s in said), said
         assert recording.read(made[0]["path"]).get("power") == "charging"
+
+
+@logic("collect: a phone on a cable that powers it and does not charge it is "
+       "`powered`, not `charging`, and compare weighs the two alike")
+def _(report):
+    """An SM-A515F on a USB port that powered it and did not charge it read
+    `mIsPowered=true`; its battery service said status 4, not charging, and
+    its level stayed at 85% for the whole run, and every recording said
+    `charging` (#1131). The battery's status is read with the rest, and a
+    phone on the cable is `charging` only while it says 2. A full battery is
+    on the cable too. Both are the cable, and a set that went from one to the
+    other, or set against an account from before, is recorded alike."""
+    from . import power, recording, screen
+    held = screen.parse(_powered(True, 85, status=4))
+    assert held.power == "powered" and power.phrase(held) == "powered, 85%", held
+    assert screen.parse(_powered(True, 100, status=5)).power == "powered"
+    assert screen.parse(_powered(True, 60)).power == "charging"
+    assert screen.parse(_powered(False, 60, status=4)).power == "not charging"
+    assert screen.parse("  mIsPowered=true\n").power == "powered", \
+        "a status not said is the cable, never `charging`"
+    assert power.facts(held)["power"] == "powered"
+    with tempfile.TemporaryDirectory() as tmp:
+        made, said, _ = _collect_powered([_powered(True, 85, status=4)], 2, Path(tmp))
+        assert not any("power" in s for s in said), said
+        assert all(recording.read(r["path"]).get("power") == "powered" for r in made)
+    filled = recording.merge([{"runner": "launch", "power": p, "battery_saver": "off"}
+                              for p in ("charging", "charging", "powered")])
+    before = recording.merge([{"runner": "launch", "power": "charging",
+                               "battery_saver": "off"}])
+    assert recording.moved({"recording": before}, {"recording": filled}, needs={}) == []
+
+
+@logic("ui: the time to read a recording is the median of the last few reads, "
+       "trace by trace, so one cold read does not stand for the warm ones")
+def _(report):
+    """A one-trace `analyze` made while setting up read the build's R8
+    mapping for the first time, 29 s; the five-trace check after it read the
+    mapping from its cache, 1.05 s a trace. The estimate took the last run
+    alone, and the start page said "about 4 minutes" before the first check
+    and "about a minute and a half" before the second, both 90 s (#1131)."""
+    import json as json_mod
+    from . import check as check_mod
+
+    def analyzed(ms: int, traces: int) -> str:
+        return json_mod.dumps({"cmd": "analyze", "argv": ["analyze", "--scenario", "coldStart"],
+                               "exit": 0, "ms": ms, "facts": {"traces": traces}})
+
+    with tempfile.TemporaryDirectory() as tmp:
+        log = Path(tmp) / recorder.LOG_FILE
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text(analyzed(29000, 1) + "\n", encoding="utf-8")
+        assert check_mod.read_s(Path(tmp), "coldStart") == 29.0
+        with log.open("a", encoding="utf-8") as f:
+            f.write(analyzed(5250, 5) + "\n")
+        took = check_mod.read_s(Path(tmp), "coldStart")
+        assert took == 1.05, took
 
 
 @logic("collect: the cable out or battery saver on during a set is said at that "
