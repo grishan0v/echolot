@@ -560,17 +560,19 @@ def _install_task(project: Path, cfg: Config, package: str, facts: scan_mod.Fact
     read the whole project (`ready.measured`), whose name, flavour and
     mapping the config's own evidence names. `scan.installs` ranks the
     variants on the same reading, so its first, which `mark --apply`,
-    `collect` and the report name, is this one wherever it names any. Where
-    that variant is not one to install (`scan.to_install`), or the page has
-    no reading of the project, the first `scan.installs` names, read as it
-    signs all the same."""
-    variant = ready.measured(cfg, facts) if facts is not None and facts.app else None
-    if variant is not None and scan_mod.to_install(variant, package):
-        return scan_mod.install_of(facts, variant)
+    `collect` and the report name, is this one wherever it names any, and
+    where it is a guess of many, its `guess` says so in the lines' words
+    (#1215). Where that variant is not one to install (`scan.to_install`),
+    or the page has no reading of the project, the first `scan.installs`
+    names, read as it signs all the same."""
     try:
         found = scan_mod.installs(project, package, facts)
     except OSError:
-        return None
+        found = []
+    variant = ready.measured(cfg, facts) if facts is not None and facts.app else None
+    if variant is not None and scan_mod.to_install(variant, package):
+        mine = scan_mod.install_of(facts, variant)
+        return next((f for f in found if f.task == mine.task), mine)
     return found[0] if found else None
 
 
@@ -589,7 +591,7 @@ def _install_words(project: Path, cfg: Config, package: str, facts: scan_mod.Fac
     found = _install_task(project, cfg, package, facts)
     if found is None:
         return f"{run}."
-    command = render_mod.gradlew(found.line)
+    command = render_mod.gradlew(found.line) + (f" ({found.guess})" if found.guess else "")
     if found.unsigned is None:
         return f"{run}, or install it with {command} in a terminal."
     return (f"{found.unsigned} So install it with {command} in a terminal: "

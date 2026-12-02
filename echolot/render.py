@@ -1084,7 +1084,7 @@ def _unbuilt_markers_lines(report: dict[str, Any]) -> list[str]:
                 f"gradle mode `echolot collect` builds the app with {it}, so record "
                 f"again. {still}"]
     lines = u.get("install") or []
-    how = f" with {install_command(lines)}" if lines else ""
+    how = f" with {install_command(lines, u.get('install_guess'))}" if lines else ""
     return [f"> ⚠️ {head}: the app on the phone was built before {it}. Build and "
             f"install the app{how}, then record again. {still}"]
 
@@ -1117,7 +1117,7 @@ def _removed_markers_lines(report: dict[str, Any], shown: int = 5) -> list[str]:
                 f"gradle mode `echolot collect` builds the app from the code as it is "
                 f"now, so record again."]
     lines = r.get("install") or []
-    how = f" with {install_command(lines)}" if lines else ""
+    how = f" with {install_command(lines, r.get('install_guess'))}" if lines else ""
     return [f"> ⚠️ {head}: the app on the phone was built before {they} taken out, "
             f"and has none of the changes made to the code since. Build and install "
             f"the app{how}, then record again."]
@@ -1136,7 +1136,7 @@ def gradlew(line: str) -> str:
     return f"`./gradlew {line}`"
 
 
-def install_command(lines: list[str]) -> str:
+def install_command(lines: list[str], guess: str | None = None) -> str:
     """`./gradlew :app:installBenchmark`, and every other build installing as the same package.
 
     Each of `lines` is what follows `./gradlew` for one build, as
@@ -1146,11 +1146,12 @@ def install_command(lines: list[str]) -> str:
     with this computer's debug key, which the words then say. A report
     written before #1214 keeps the tasks alone, and is said as it was.
     `mark --apply`, `collect` and the report say it the same way, the first
-    build as the setup page does.
+    build as the setup page does. `guess`, `scan.Install.guess`, says that
+    the one build named is a guess, in the page's words (#1215).
     """
     from .runner import SIGNING
 
-    said = []
+    said = [guess] if guess else []
     if len(lines) > 1:
         said.append(f"or {', '.join(f'`{line}`' for line in lines[1:])}, whichever is on the phone")
     if any(f"-P{SIGNING[0]}=" in line for line in lines):

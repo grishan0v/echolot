@@ -237,8 +237,12 @@ flavours, the one a benchmark module runs against
 name. A build that none of the benchmark module's tasks runs against, where
 its script turns some of them off, comes after those they do. With more than
 three, those of the build type to measure on are named if they are three at
-most, and if they are still more, the ones the benchmark module runs against;
-with more still, or none, the line names the package instead. A
+most, and if they are still more, the ones the benchmark module runs against.
+With more still, the line names the first of them alone and says it is a
+guess: how many builds install as the package, why this one (the flavour
+marked `isDefault`, or the first by name), and that `./gradlew :app:tasks
+--group install` lists the others. The setup page names the same build in
+the same words. With none, the line names the package instead. A
 debuggable variant is never named: a debug install would put a build that
 runs slower and differently in place of the one measured. A build type that
 starts from another with `initWith` installs and is debuggable as that one

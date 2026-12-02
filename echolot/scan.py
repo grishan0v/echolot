@@ -20,7 +20,7 @@ from __future__ import annotations
 import os
 import re
 import shlex
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable
 
@@ -4288,10 +4288,16 @@ class Install:
     computer's debug key (`runner.signing_args`), quoted as a shell reads
     them. The setup page, the last line of `mark --apply`, the stop of
     `collect` and the report all give it from here, so a person copies the
-    same words from each (#1214)."""
+    same words from each (#1214).
+
+    `guess` is said where the build is one of more than anyone picks from,
+    all installing as the package, and nothing in the project says which of
+    them is measured (`guess_said`): every place that names the build says
+    it is a guess, in these words (#1215)."""
 
     task: str
     unsigned: str | None = None
+    guess: str | None = None
 
     @property
     def line(self) -> str:
@@ -4301,6 +4307,24 @@ class Install:
 def install_of(facts: Facts, variant: dict) -> Install:
     """How `variant` of the app `facts` read is put on the phone."""
     return Install(install_task(facts.app, variant), unsigned_said(variant, facts))
+
+
+def guess_said(app: dict, chosen: dict, among: list[dict], package: str) -> str:
+    """That `chosen` is a guess, of the builds `among` that all install as
+    `package`: why this one, and how to list the others. A flavour marked
+    `isDefault` is the one Android Studio builds, so the guess takes it; with
+    none marked, the first by name, and the words say a mark makes the
+    choice (#1215)."""
+    types = {v["build_type"] for v in among}
+    of = f" `{next(iter(types))}`" if len(types) == 1 else ""
+    marked = chosen.get("default_flavors") or []
+    why = ((f"the one of the flavour{'s' if len(marked) > 1 else ''} `isDefault = true` marks") if marked
+           else "the first by name")
+    module = app["module"]
+    listed = f"`./gradlew {'' if module == ':' else module}:tasks --group install` lists the others"
+    return (f"a guess: {len(among)}{of} builds install as `{package}`, and nothing in the project says which "
+            f"one you measure, so this is {why}; {listed}"
+            + ("" if marked else ", and a flavour marked `isDefault = true` is named first"))
 
 
 def install_tasks(root: Path, package: str | None, facts: Facts | None = None) -> list[str]:
@@ -4321,9 +4345,12 @@ def installs(root: Path, package: str | None, facts: Facts | None = None) -> lis
     names too. `facts` is `describe`'s reading where the caller has it.
     Where more than INSTALL_TASKS_SHOWN install as the package, only those
     of the best build type, as `_rank` orders them, and of those, where
-    still more, the ones a benchmark module runs against. None where still
-    more do, where nothing installs as the package, or where the app module
-    or its applicationId cannot be read: the caller says it in words."""
+    still more, the ones a benchmark module runs against. Where still more
+    do, the first of them alone, which is the variant `ready.measured`
+    names, with `guess` saying so: the setup page named it while the lines
+    named none (#1215). None where nothing installs as the package, or where
+    the app module or its applicationId cannot be read: the caller says it
+    in words."""
     if not package:
         return []
     if facts is None:
@@ -4341,7 +4368,8 @@ def installs(root: Path, package: str | None, facts: Facts | None = None) -> lis
             best = min(map(narrow, found))
             found = [v for v in found if narrow(v) == best]
     if len(found) > INSTALL_TASKS_SHOWN:
-        return []
+        chosen = min(found, key=_rank)
+        return [replace(install_of(facts, chosen), guess=guess_said(facts.app, chosen, found, package))]
     return [install_of(facts, v) for v in sorted(found, key=_rank)]
 
 

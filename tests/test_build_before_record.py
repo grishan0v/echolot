@@ -114,11 +114,13 @@ def test_a_build_type_started_from_another_installs_and_debugs_as_that_one(
     check("and the store's package is release's alone", got == [":app:installRelease"], got)
 
 
-def test_more_variants_than_anyone_picks_from_name_none(tmp_path: Path) -> None:
+def test_more_variants_than_anyone_picks_from_name_the_first_as_a_guess(tmp_path: Path) -> None:
     four = "  productFlavors { one { }\n two { }\n three { }\n four { } }\n"
     _app(tmp_path / "four", four)
-    got = scan.install_tasks(tmp_path / "four", "com.example.app")
-    check(f"more than {scan.INSTALL_TASKS_SHOWN} is said in words", got == [], got)
+    got = scan.installs(tmp_path / "four", "com.example.app")
+    check(f"of more than {scan.INSTALL_TASKS_SHOWN}, the first alone, said to be a guess (#1215)",
+          [i.task for i in got] == [":app:installFourRelease"] and "a guess: 4 `release` builds" in got[0].guess,
+          got)
     _app(tmp_path / "two", "  productFlavors { one { }\n two { } }\n")
     got = scan.install_tasks(tmp_path / "two", "com.example.app")
     check("two are both named", got == [":app:installOneRelease", ":app:installTwoRelease"], got)

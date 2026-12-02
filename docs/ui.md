@@ -146,7 +146,8 @@ the code reaches a check once the new build is installed; where it is not,
 that the build has to be put there first. It names the gradle task that
 installs the build the config measures, where the build files say one: the
 task `mark --apply` names first, [by the same
-rule](mark.md#what-comes-next-the-build); where
+rule](mark.md#what-comes-next-the-build), and where that build is a guess of
+more builds than anyone picks from, it says so in the same words; where
 `scan` reads that build as unsigned, that task alone, with the four arguments
 that sign it with this computer's debug key, since Android Studio runs no
 build that is not signed. The command is the one `mark --apply`, `collect`

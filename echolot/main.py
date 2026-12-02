@@ -1625,13 +1625,17 @@ def _markers_against_code(rep: dict[str, Any], cfg: Config) -> None:
         mode = str(cfg.value(MODE))
     except ConfigError:
         mode = "launch"
-    install = [] if mode == "gradle" else _install_lines(root, cfg)
+    found = [] if mode == "gradle" else _installs(root, cfg)
+    install = [i.line for i in found]
+    # The words that say the build named is a guess, as the page says them (#1215).
+    guess = {"install_guess": found[0].guess} if found and found[0].guess else {}
     if unbuilt:
         markers["unbuilt"] = {
             "names": sorted(unbuilt),
             "files": sorted({f for files in unbuilt.values() for f in files}),
             "mode": mode,
             "install": install,
+            **guess,
         }
         # `collect` read the build on the phone before it recorded, and kept
         # what it found beside the set: a build found to carry every one of
@@ -1643,7 +1647,7 @@ def _markers_against_code(rep: dict[str, Any], cfg: Config) -> None:
             markers["unbuilt"]["in_build"] = True
         recorder.note(unbuilt_markers=len(unbuilt))
     if removed:
-        markers["removed"] = {"names": removed, "mode": mode, "install": install}
+        markers["removed"] = {"names": removed, "mode": mode, "install": install, **guess}
         recorder.note(removed_markers=len(removed))
 
 
@@ -3704,28 +3708,36 @@ def _record_modes(cfg: Config) -> set[str]:
         cfg.scenario_key = chosen
 
 
-def _install_lines(root: Path, cfg: Config | None) -> list[str]:
-    """What follows `./gradlew` to install the variant the config measures:
-    its own first, the build the setup page names, then each other one
-    where several variants install as `project.package`, since which of
-    them is on the phone is not written anywhere `scan` reads. A build
-    `scan` reads as unsigned on this computer comes with the four arguments
-    that sign it, in the page's words (`scan.Install`). None where the build
-    scripts do not say, or cannot be read."""
+def _installs(root: Path, cfg: Config | None) -> list:
+    """The builds to install for the variant the config measures
+    (`scan.installs`): its own first, the build the setup page names, then
+    each other one where several variants install as `project.package`,
+    since which of them is on the phone is not written anywhere `scan`
+    reads. Where they are more than anyone picks from, the first alone,
+    with its `guess` (#1215). None where the build scripts do not say, or
+    cannot be read."""
     from . import scan as scan_mod
 
     package = str(cfg.value(PACKAGE) or "") if cfg is not None else ""
     try:
-        return [found.line for found in scan_mod.installs(root, package)]
+        return scan_mod.installs(root, package)
     except OSError:
         return []
 
 
+def _install_lines(root: Path, cfg: Config | None) -> list[str]:
+    """What follows `./gradlew` for each build `_installs` names. A build
+    `scan` reads as unsigned on this computer comes with the four arguments
+    that sign it, in the page's words (`scan.Install`)."""
+    return [found.line for found in _installs(root, cfg)]
+
+
 def _install_step(cfg: Config | None, root: Path) -> str:
     """How to build and install the variant the config measures, by task where known."""
-    lines = _install_lines(root, cfg)
-    if lines:
-        return f"build and install the app with {render_mod.install_command(lines)}"
+    found = _installs(root, cfg)
+    if found:
+        return (f"build and install the app with "
+                f"{render_mod.install_command([i.line for i in found], found[0].guess)}")
     package = str(cfg.value(PACKAGE) or "") if cfg is not None else ""
     return "build and install " + (f"the variant that installs as {package}" if package
                                    else "the variant the config measures")

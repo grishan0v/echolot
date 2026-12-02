@@ -169,15 +169,17 @@ def test_without_a_benchmark_that_says_which_the_order_is_as_it_was(tmp_path: Pa
 
 def test_of_many_flavours_the_one_the_benchmark_runs_against_is_named(tmp_path: Path) -> None:
     """Four flavours with a benchmark build each are more than anyone picks
-    from, and named none; the benchmark's is the one recorded."""
+    from; the benchmark's is the one recorded. With none pinned, the first
+    alone is named, as a guess (`tests/test_install_guess.py`)."""
     four = ("alpha", "internal", "play", "zeta")
     root = repo(tmp_path / "pinned", flavours=four)
     got = scan.install_tasks(root, PACKAGE)
     check("play's alone, as the page names it",
           got == [":app:installPlayBenchmark"] and _page_task(root, _config(root)) == got[0], got)
     root = repo(tmp_path / "unpinned", flavours=four, pin=None)
-    got = scan.install_tasks(root, PACKAGE)
-    check("with no flavour pinned, none, as before", got == [], got)
+    got = scan.installs(root, PACKAGE)
+    check("with no flavour pinned, the first by name, said to be a guess",
+          [i.task for i in got] == [":app:installAlphaBenchmark"] and got[0].guess, got)
 
 
 def test_a_benchmark_whose_module_turns_its_own_build_off(tmp_path: Path) -> None:
