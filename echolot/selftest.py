@@ -6472,6 +6472,21 @@ def _(report):
     assert str(fixture.CHILD_FORK_PID) not in said, said
 
 
+@check("process: the app's exact name takes the release build beside its debug build, "
+       "and says nothing of other processes (#1113)")
+def _(report):
+    """`fixture.debug_beside`: the release build and its `.debug` build,
+    which `applicationIdSuffix` installs beside it, both alive, the debug
+    one with more slices. `com.example.app*`, the mask scan drafted, took
+    the debug build and said it matched several; the exact name scan now
+    drafts takes the release build and says nothing."""
+    found, said = _candidates(fixture.debug_beside(), f"{fixture.APP_NAME}*")
+    assert [r["pid"] for r in found] == [fixture.DEBUG_PID, fixture.APP_PID], found
+    assert "matched" in said, said
+    found, said = _candidates(fixture.debug_beside(), fixture.APP_NAME)
+    assert [r["pid"] for r in found] == [fixture.APP_PID] and not said, (found, said)
+
+
 def _restart_config(**scenario) -> Config:
     return Config({**FIXTURE_CONFIG, "scenario": {"name": "restart", **scenario}})
 
@@ -8008,6 +8023,42 @@ def _(report):
             "process of the app") in exact, exact
     assert '  process: "com.example.app.beta*"\n' in masked, masked
     assert "`:remote` in core/src/main/AndroidManifest.xml" in masked, masked
+
+
+@logic("scan: the app's own variant whose package begins with the app's is left out of the "
+       "process (#1113)")
+def _(report):
+    """`com.example.app*` matched the app's debug build too, which
+    `applicationIdSuffix ".debug"` installs beside the release one: when its
+    process ran during a recording, `analyze` could read it for the app. The
+    draft names the app's process exactly where no manifest declares
+    another, and where one does keeps the mask and names the variant it
+    also reaches."""
+    from . import scan
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _android_repo(root)
+        script = root / "app/build.gradle"
+        script.write_text(script.read_text(encoding="utf-8").replace(
+            "debug { debuggable = true }",
+            "debug { debuggable = true; applicationIdSuffix = \".debug\" }"),
+            encoding="utf-8")
+        exact = "\n".join(scan.skeleton(scan.describe(root, devices=False)))
+        lib = root / "core/src/main"
+        lib.mkdir(parents=True)
+        (lib / "AndroidManifest.xml").write_text(
+            '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application>'
+            '<service android:name=".Sync" android:process=":sync" /></application></manifest>\n',
+            encoding="utf-8")
+        masked = "\n".join(scan.skeleton(scan.describe(root, devices=False)))
+    assert '  process: "com.example.app.beta"\n' in exact, exact
+    assert ("not `com.example.app.beta*`: another variant's, `com.example.app.beta.debug` "
+            "(betaDebug), begins with it, and no manifest here declares another process of "
+            "the app") in exact, exact
+    assert '  process: "com.example.app.beta*"\n' in masked, masked
+    assert ("the mask matches another variant's process too, `com.example.app.beta.debug` "
+            "(betaDebug)") in masked, masked
+    assert "`:sync` in core/src/main/AndroidManifest.xml" in masked, masked
 
 
 @logic("scan: a scenario for each benchmark class, a scroll's window the whole trace")

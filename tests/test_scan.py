@@ -211,7 +211,10 @@ def test_the_skeleton_names_its_sources(tmp_path):
     facts = scan.describe(repo(tmp_path), devices=False)
     text = "\n".join(scan.skeleton(facts))
     check("the package of the preferred variant", "package: com.example.app.beta" in text, text)
-    check("the process as a glob", 'process: "com.example.app.beta*"' in text, text)
+    # Its debug build installs beside it as `com.example.app.beta.debug` (#1113).
+    check("the process by its exact name", 'process: "com.example.app.beta"\n' in text
+          and "another variant's, `com.example.app.beta.debug` (betaDebug), begins with it" in text,
+          text)
     check("the evidence names the script and the variant", "app/build.gradle, variant betaBenchmark" in text, text)
     # Named after what its filter runs: the class, both of whose tests run (#1045).
     check("the scenario after the class its filter runs", "name: StartupBenchmark" in text, text)

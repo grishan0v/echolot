@@ -53,9 +53,9 @@ def draft(root: Path, **classes: str) -> str:
 HEAD = """\
 project:
   package: com.example.app.beta
-  process: "com.example.app.beta*"
+  process: "com.example.app.beta"
   _source: derived
-  _evidence: "applicationId in app/build.gradle, variant betaBenchmark — the others: betaDebug, prodDebug, prodBenchmark, betaRelease, prodRelease"
+  _evidence: "applicationId in app/build.gradle, variant betaBenchmark — the others: betaDebug, prodDebug, prodBenchmark, betaRelease, prodRelease; the process by its exact name, not `com.example.app.beta*`: another variant's, `com.example.app.beta.debug` (betaDebug), begins with it, and no manifest here declares another process of the app"
 
 scenario:
 """

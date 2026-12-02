@@ -145,7 +145,9 @@ def test_the_page_writes_the_application_s_package_and_names_the_choice(tmp_path
     drafted = project_setup.draft(scan.describe(repo(tmp_path), devices=False))
     check("the page can set it up", drafted["can"], drafted)
     check("Set it up writes the application's package", drafted["package"] == "com.example.one"
-          and "package: com.example.one\n" in drafted["text"] and 'process: "com.example.one*"' in drafted["text"],
+          and "package: com.example.one\n" in drafted["text"]
+          # Its debug and beta builds install beside it under longer names (#1113).
+          and 'process: "com.example.one"\n' in drafted["text"],
           drafted.get("text"))
     check("the runner starts the library's Activity, by its full name",
           'activity: "com.example.app.common.MainActivity"' in drafted["text"], drafted.get("text"))

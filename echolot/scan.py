@@ -4381,9 +4381,11 @@ def describe(root: Path, *, devices: bool = True) -> Facts:
     # the root.
     gradle = gradle_dir(root, facts.app)
     _benchmark_first(facts)
-    if facts.app and any(b.get("own_package") for b in facts.benchmarks):
+    read_id = _read_id(facts)
+    if facts.app and read_id and _beside(facts, read_id):
         # Whether the draft can name the app's process exactly, and leave
-        # the benchmark's own out of the mask (#467).
+        # the benchmark's own (#467) and the other variants' (#1113) out of
+        # the mask.
         facts.app["processes"] = declared_processes(
             root, {b["dir"] for b in facts.benchmarks if b.get("dir")}, gradle)
     _profileable_note(facts)
@@ -4493,22 +4495,57 @@ def _process_mask(facts: Facts, read_id: str) -> tuple[str, str]:
     leave one name out and keep the rest, so where no manifest of the
     project declares another process of the app the draft names the app's
     exactly. Where one does, the mask is what reaches it, and stays.
+
+    The app's own variants are the same case (#1113): a debug build with
+    `applicationIdSuffix ".debug"` installs beside the release one as
+    `com.example.app.debug`, and when its process ran during a recording
+    `analyze` could take it for the app. The suffixed packages the variant
+    table lists count as the benchmark's does.
     """
+    parts = _beside(facts, read_id)
+    if not parts:
+        return f"{read_id}*", ""
+    declared = (facts.app or {}).get("processes") or []
+    if declared:
+        (who, what, many), *rest = parts
+        them = ", and ".join([f"{who} process{'es' if many else ''} too, {what}",
+                              *(f"{w}, {t}" for w, t, _ in rest)])
+        return (f"{read_id}*",
+                f"; the mask matches {them}, and analyze takes "
+                f"the one with more slices: it stays a mask for the app's other processes, "
+                f"`{declared[0]['process']}` in {declared[0]['manifest']}")
+    them = ", and ".join(f"{who}, {what}" for who, what, _ in parts)
+    one = len(parts) == 1 and not parts[0][2]
+    return (read_id,
+            f"; the process by its exact name, not `{read_id}*`: {them}, "
+            f"{'begins' if one else 'begin'} with it, and no manifest here declares another "
+            f"process of the app")
+
+
+def _beside(facts: Facts, read_id: str) -> list[tuple[str, str, bool]]:
+    """What else of the project installs under a package that begins with
+    the app's, which `<package>*` would match: the benchmark's own package,
+    then the other variants' (#1113). Each is (whose, the packages and where
+    they were read, more than one)."""
+    out = []
     own = next((b for b in facts.benchmarks
                 if (b.get("own_package") or "").startswith(read_id)
                 and b["own_package"] != read_id), None)
-    if not own:
-        return f"{read_id}*", ""
-    them = f"`{own['own_package']}` ({own.get('own_package_from') or own['module']})"
-    declared = (facts.app or {}).get("processes") or []
-    if declared:
-        return (f"{read_id}*",
-                f"; the mask matches the benchmark's own process too, {them}, and analyze takes "
-                f"the one with more slices: it stays a mask for the app's other processes, "
-                f"`{declared[0]['process']}` in {declared[0]['manifest']}")
-    return (read_id,
-            f"; the process by its exact name, not `{read_id}*`: the benchmark's own, {them}, "
-            f"begins with it, and no manifest here declares another process of the app")
+    if own:
+        out.append(("the benchmark's own",
+                    f"`{own['own_package']}` ({own.get('own_package_from') or own['module']})",
+                    False))
+    by_id: dict[str, list[str]] = {}
+    for v in facts.variants:
+        pkg = v.get("application_id") or ""
+        if pkg.startswith(read_id) and pkg != read_id and not v.get("unread"):
+            by_id.setdefault(pkg, []).append(v["name"])
+    if by_id:
+        many = len(by_id) > 1
+        out.append(("other variants'" if many else "another variant's",
+                    ", ".join(f"`{pkg}` ({', '.join(names)})" for pkg, names in sorted(by_id.items())),
+                    many))
+    return out
 
 
 def _id_evidence(facts: Facts, chosen: dict | None) -> str:

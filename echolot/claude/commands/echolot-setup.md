@@ -139,10 +139,11 @@ it came from:
   after it, its filter `<Class>#<test>`: a filter by the class runs them
   all into one set, and its median is none of them. A hot start may leave
   no launch for the window, and its `_evidence` says so. Where the benchmark
-  module's own package begins with the app's, as
-  `com.example.app.benchmark` does, `process` is the app's exact name, or
-  stays the mask when a manifest declares another process of the app, and
-  its `_evidence` says which.
+  module's own package or another variant's begins with the app's, as
+  `com.example.app.benchmark` or a debug build's `com.example.app.debug`
+  does, `process` is the app's exact name, or stays the mask when a
+  manifest declares another process of the app, and its `_evidence` says
+  which and names the packages the mask also reaches.
   The
   `runner` section carries `_evidence` alone, and `instrumentation` neither
   — its `allowed` list is every module's `src/main` the scan found, and

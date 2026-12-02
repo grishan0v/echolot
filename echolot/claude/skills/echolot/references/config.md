@@ -90,11 +90,13 @@ narrow: a start anchor in the scenario chooses the life it is first in.
 
 A macrobenchmark's own process is one of those the mask catches when the
 benchmark module's package begins with the app's, as Android Studio's
-`com.example.app.benchmark` does. `echolot scan` then drafts the app's
-process by its exact name, `com.example.app`, and keeps the mask only where
-a manifest of the project declares another process of the app (`:remote`),
-which only the mask reaches; its `_evidence` says which. A GLOB cannot
-leave one name out and keep the rest.
+`com.example.app.benchmark` does; so is the app's own debug build, which
+`applicationIdSuffix ".debug"` installs beside the release one as
+`com.example.app.debug`. `echolot scan` then drafts the app's process by its
+exact name, `com.example.app`, and keeps the mask only where a manifest of
+the project declares another process of the app (`:remote`), which only the
+mask reaches; its `_evidence` says which, and names the packages the mask
+also reaches. A GLOB cannot leave one name out and keep the rest.
 
 ### `project.mapping`
 

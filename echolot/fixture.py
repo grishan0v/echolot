@@ -2844,6 +2844,32 @@ def native_child() -> bytes:
     return builder.serialize()
 
 
+# `debug_beside()` (#1113): the app's release build and its debug build,
+# installed beside it as `com.example.app.debug`, both alive through the
+# recording. The release draws ten frames, the debug build twenty — a sync
+# job, a widget update — so it has more slices: `com.example.app*` took it.
+DEBUG_PID = 4500
+DEBUG_NAME = f"{APP_NAME}.debug"
+
+
+def debug_beside() -> bytes:
+    """The scene above: the release build with 20 slices, its debug build with 40."""
+    builder = TraceProtoBuilder()
+    config(builder, frames=False)
+    _listed(builder, 0, [(ZYGOTE_PID, 1, ["zygote64"], {ZYGOTE_PID: "main"}),
+                         (APP_PID, ZYGOTE_PID, [APP_NAME], {APP_PID: APP_NAME[-15:]}),
+                         (DEBUG_PID, ZYGOTE_PID, [DEBUG_NAME], {DEBUG_PID: DEBUG_NAME[-15:]})])
+    seq = iter(range(10**6))
+    by_cpu: dict[int, list] = {
+        0: [(ms(t), next(seq), "print", APP_PID, buf)
+            for t, buf in _frames_at(APP_PID, [20 + 45 * i for i in range(10)])],
+        1: [(ms(t), next(seq), "print", DEBUG_PID, buf)
+            for t, buf in _frames_at(DEBUG_PID, [25 + 22 * i for i in range(20)])],
+    }
+    ftrace(builder, by_cpu)
+    return builder.serialize()
+
+
 def crashed(died: bool = True, launched: bool = True) -> bytes:
     """The scene above. `died=False` keeps the app's process alive to the
     end of the recording, and `launched=False` leaves out the app's launch:

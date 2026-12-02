@@ -24,11 +24,14 @@ parent's name, and the lives of a process that died and was started again,
 are not other processes (see
 [The app's process inside the recording](#the-apps-process-inside-the-recording)). The mask
 `com.example.app*` also matches a macrobenchmark's own runner,
-`com.example.app.benchmark`, and its threads and slices are not the app's.
-So `scan`, where a benchmark module's own package begins with the app's,
-drafts the app's process by its exact name, and keeps the mask only where a
-manifest of the project declares another process of the app (`:remote`),
-which only the mask reaches. Its `_evidence` says which, and why.
+`com.example.app.benchmark`, and its threads and slices are not the app's;
+so does the app's own debug build, `com.example.app.debug`, which
+`applicationIdSuffix ".debug"` installs beside the release one. So `scan`,
+where a benchmark module's own package or another variant's begins with the
+app's, drafts the app's process by its exact name, and keeps the mask only
+where a manifest of the project declares another process of the app
+(`:remote`), which only the mask reaches. Its `_evidence` says which, names
+the packages the mask also reaches, and why.
 
 The thread table is sorted by **CPU time, not slice count**. A thread with zero
 slices and hundreds of milliseconds of Running is exactly the blind spot you
