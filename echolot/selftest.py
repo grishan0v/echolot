@@ -7086,6 +7086,61 @@ def _(report):
         "and none was named" in said_flag, said_flag[-600:]
 
 
+@logic("calibrate reads a directory as analyze does: collect's of two scenarios and none "
+       "named is refused with a calibrate command for each, a Macrobenchmark's test is "
+       "--test, and one with no trace of its own gets analyze's sentence; not \"no such "
+       "trace\"")
+def _(report):
+    """`calibrate` took trace files only: the folder `analyze` had just read
+    as one set reached `TraceSession` as a trace and ended the run with "no
+    such trace", of a folder that is there (#1148). It reads a directory
+    through `analyze`'s function now. What it refuses before a trace is read
+    is held here; that it reads the set `analyze` reads, and prints the
+    section those traces make named one by one, to the byte, is held in
+    tests/test_calibrate_set.py, on traces it measures.
+
+    The commands a refusal offers are `calibrate`'s, and so is the command
+    the sentence names: a person runs what is printed.
+    """
+    multi = ("project:\n  process: com.example.app\nscenarios:\n"
+             "  coldStart: {window: launch}\n  scroll: {window: launch}\n")
+    with tempfile.TemporaryDirectory() as tmp:
+        project = Path(tmp).resolve()
+        (project / "echolot.yml").write_text(multi, encoding="utf-8")
+        _files(project / "traces", [f"coldStart_iter{i:03d}.perfetto-trace" for i in range(3)]
+               + [f"scroll_iter{i:03d}.perfetto-trace" for i in range(2)])
+        _files(project / "rounds" / "coldStart-20261121-0900", ["coldStart_iter000.perfetto-trace"])
+        _files(project / "connected", [
+            f"StartupBenchmark_cold_iter000_2026-11-26-17-50-0{i}.perfetto-trace"
+            for i in range(2)])
+        here = Path.cwd()
+        try:
+            os.chdir(project)
+            two = _quietly(["calibrate", "traces"])
+            empty = _quietly(["calibrate", "rounds"])
+            missing = _quietly(["calibrate", "--scenario", "coldStart", "--test", "nosuch",
+                                "connected"])
+            stray = _quietly(["calibrate", "--test", "x", "traces/scroll_iter000.perfetto-trace"])
+        finally:
+            os.chdir(here)
+    assert two[0] == 2 and (
+        "error: traces holds the traces of 2 scenarios, and thresholds are taken from one. "
+        "Read one, with this command's other options:\n"
+        "  echolot calibrate traces --scenario coldStart  # 3 traces\n"
+        "  echolot calibrate traces --scenario scroll     # 2 traces") in two[1], two
+    assert empty[0] == 2 and empty[1].strip().endswith(
+        "error: no trace in rounds: calibrate takes trace files, or a directory of them "
+        "(`*.perfetto-trace`, `*.pftrace`, `*.trace`). The directories under it hold traces: "
+        "rounds/coldStart-20261121-0900; name one to read it"), empty
+    assert missing[0] == 2 and ("error: connected holds no trace of a test `nosuch`. Read "
+                                "one, with this command's other options:\n"
+                                "  echolot calibrate connected --test StartupBenchmark_cold") \
+        in missing[1], missing
+    assert stray[0] == 2 and ("error: --test x: it picks a test in a Macrobenchmark's "
+                              "directory, and none was named") in stray[1], stray
+    assert "no such trace" not in two[1] + empty[1] + missing[1], (two, empty, missing)
+
+
 @logic("analyze build/outputs, with no trace in it or directly under it, is refused naming "
        "each device's directory four down that holds a Macrobenchmark's traces, and reads "
        "none of them; a directory with none further down is refused as before")

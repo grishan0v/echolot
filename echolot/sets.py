@@ -1,4 +1,4 @@
-"""A directory named to `analyze`, read as the one set in it.
+"""A directory named to `analyze` or `calibrate`, read as the one set in it.
 
 A report is of one scenario and one sitting, and a directory rarely holds
 only that. `collect` writes a scenario's repeats into `.echolot/traces/` as
@@ -8,7 +8,8 @@ Macrobenchmark writes every test's iterations into one directory as
 `<Class>_<method>_iterNNN_<when>.perfetto-trace`, and keeps every trace it
 has written there until gradle cleans the build. Read whole, either merges
 two scenarios, two tests or two sittings of one test by median, into a
-report that looks like any other.
+report that looks like any other, or into thresholds `calibrate` took from
+two journeys at once (#1148).
 
 So a directory is read by what its file names say. `collect`'s names (or
 the account `collect` kept beside a trace) group it by scenario; the
@@ -80,6 +81,8 @@ class Folder:
     traces; a directory of neither shape is one group, under "". `other`
     holds the trace files no group took, `below` the directories under it
     that hold traces, and `listed` the file names `benchmarkData.json` lists.
+    `command` is the one it was named to, which its refusals name: the
+    commands they offer are that command's (#1148).
     """
 
     path: str
@@ -88,6 +91,11 @@ class Folder:
     other: list[Path]
     below: list[str]
     listed: frozenset[str] = frozenset()
+    command: str = "analyze"
+
+
+# What a set is read for, which one scenario or one test has to be.
+FOR = {"analyze": "a report is of one", "calibrate": "thresholds are taken from one"}
 
 
 @dataclass
@@ -106,10 +114,10 @@ def _traces_in(here: Path) -> list[Path]:
         return []
 
 
-def read(path: str) -> Folder | None:
+def read(path: str, command: str = "analyze") -> Folder | None:
     """The directory at `path` grouped by its traces' names; None for a path
     that is no directory. A directory with no trace in it is refused, with
-    the directories under it that hold some."""
+    the directories under it that hold some. `command` reads it."""
     here = Path(path)
     if not here.is_dir():
         return None
@@ -131,7 +139,7 @@ def read(path: str) -> Folder | None:
             under = (f". The directories further down that hold traces: {named}; "
                      f"name one to read it" if deeper else "")
         raise ConfigError(
-            f"no trace in {path}: analyze takes trace files, or a directory of them "
+            f"no trace in {path}: {command} takes trace files, or a directory of them "
             f"(`*.perfetto-trace`, `*.pftrace`, `*.trace`){under}")
     from .runner import recorded_as
     scenarios: dict[str, list[Path]] = {}
@@ -140,15 +148,17 @@ def read(path: str) -> Folder | None:
         if name:
             scenarios.setdefault(name, []).append(p)
     if scenarios:
-        return Folder(path, COLLECT, scenarios, _rest(files, scenarios), below)
+        return Folder(path, COLLECT, scenarios, _rest(files, scenarios), below,
+                      command=command)
     tests: dict[str, list[Path]] = {}
     for p in files:
         m = MACRO_NAME.match(p.name)
         if m:
             tests.setdefault(m["test"], []).append(p)
     if tests:
-        return Folder(path, MACRO, tests, _rest(files, tests), below, _listed(here))
-    return Folder(path, TRACES, {"": files}, [], below)
+        return Folder(path, MACRO, tests, _rest(files, tests), below, _listed(here),
+                      command)
+    return Folder(path, TRACES, {"": files}, [], below, command=command)
 
 
 def _deeper(here: Path) -> list[Path]:
@@ -226,8 +236,8 @@ def pick_scenario(folder: Folder, preferred: str | None, known: list[str]) -> Pi
         theirs = [s for s in known if s in groups]
         if len(theirs) != 1:
             raise ConfigError(_several(
-                f"{folder.path} holds the traces of {len(groups)} scenarios, and a report "
-                f"is of one.", folder, "--scenario",
+                f"{folder.path} holds the traces of {len(groups)} scenarios, and "
+                f"{FOR[folder.command]}.", folder, "--scenario",
                 [(s, _count(len(g), "trace")) for s, g in sorted(groups.items())]))
         name = theirs[0]
     others = {s: len(g) for s, g in sorted(groups.items()) if s != name}
@@ -298,8 +308,8 @@ def pick_test(folder: Folder, asked: str | None, filters: list[str],
         found, whose = sorted(tests), ""
     if len(found) > 1:
         raise ConfigError(_several(
-            f"{folder.path} holds the traces of {_tests(len(found))}{whose}, and a report "
-            f"is of one.", folder, "--test", _rows(folder, found)))
+            f"{folder.path} holds the traces of {_tests(len(found))}{whose}, and "
+            f"{FOR[folder.command]}.", folder, "--test", _rows(folder, found)))
     test = found[0]
     latest, earlier, by = sittings(tests[test], folder.listed)
     picked = _picked(folder, latest, test=test, sitting=_span(latest) | {"by": by}, left={
@@ -391,7 +401,7 @@ def _several(head: str, folder: Folder, flag: str, rows: list[tuple[str, str]]) 
     that reads each set it holds."""
     path = shlex.quote(folder.path)
     width = max(len(shlex.quote(name)) for name, _ in rows)
-    lines = [f"  echolot analyze {path} {flag} {shlex.quote(name):<{width}}  # {said}"
+    lines = [f"  echolot {folder.command} {path} {flag} {shlex.quote(name):<{width}}  # {said}"
              for name, said in rows]
     return f"{head} Read one, with this command's other options:\n" + "\n".join(lines)
 

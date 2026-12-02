@@ -627,7 +627,7 @@ whole report.
 
 ### A set's directory
 
-A directory named to `analyze` is one set: one scenario, one sitting. A glob
+A directory named to `analyze` or `calibrate` is one set: one scenario, one sitting. A glob
 over a directory reads whatever it holds, and `.echolot/traces/` holds every
 scenario `collect` recorded into it, a Macrobenchmark's output directory
 every test it ran and every sitting since gradle last cleaned the build:

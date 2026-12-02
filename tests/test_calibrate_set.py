@@ -215,3 +215,115 @@ def test_launches_that_ended_on_two_activities_as_often_are_both_read_and_said(
           "# WARNING: the launches ended on different activities, so these\n# are two "
           f"journeys, and the numbers below mix them: {PAGE} in 1, {MAIN} in 1 of 2." in out,
           out[:900])
+
+
+# --- a directory, read as `analyze` reads it (#1148) -------------------------
+#
+# `calibrate` took trace files only: the folder `collect` wrote, which
+# `analyze` reads as the one set in it, ended it with "no such trace". It is
+# read through the same function now (`main._traces_named`): the traces it
+# takes from a folder are the ones `analyze` takes, said in the same line, and
+# the section is the one those traces make named one by one.
+
+COLD = [f"coldStart_iter{i:03d}.perfetto-trace" for i in range(3)]
+SCROLL = [f"scroll_iter{i:03d}.perfetto-trace" for i in range(2)]
+EARLIER = [f"StartupBenchmark_cold_iter{i:03d}_2026-11-20-10-0{i}-00.perfetto-trace"
+           for i in range(2)]
+LATEST = [f"StartupBenchmark_cold_iter{i:03d}_2026-11-26-17-5{i}-03.perfetto-trace"
+          for i in range(3)]
+
+
+def _read_from(err: str) -> list[str]:
+    return [ln for ln in err.splitlines() if ln.startswith("[i] Read from")]
+
+
+def _copies(made: dict[str, Path], where: Path, names: list[str]) -> list[Path]:
+    """`names` in `where`, each a copy of one of the good launches, its own
+    bytes (#565), so that no two are one recording."""
+    where.mkdir(parents=True, exist_ok=True)
+    out = []
+    for name, good in zip(names, [*GOOD, *GOOD], strict=False):
+        out.append(where / name)
+        shutil.copyfile(made[good], out[-1])
+    return out
+
+
+def test_collects_folder_is_read_as_its_one_scenario(made, tmp_path: Path) -> None:
+    """Two scenarios in `collect`'s folder: `--scenario coldStart` reads its
+    three, says so in `analyze`'s line, and prints the section those three
+    make named one by one, to the byte. Without `--scenario`, refused with a
+    `calibrate` command for each."""
+    traces = tmp_path / "traces"
+    cold = _copies(made, traces, COLD)
+    _copies(made, traces, SCROLL)
+    config = tmp_path / "echolot.yml"
+    config.write_text(yaml.safe_dump({"project": WILD, "scenarios": {
+        "coldStart": {"window": "launch"}, "scroll": {"window": "launch"}}}), encoding="utf-8")
+
+    code, out, err = _calibrate(config, "--scenario", "coldStart", traces)
+    named = _calibrate(config, "--scenario", "coldStart", *cold)
+    analyzed, said = _analyze(config, tmp_path / "out", "--scenario", "coldStart", traces)
+    check("read", code == 0 == named[0] == analyzed, err[-600:])
+    check("the line analyze prints", _read_from(err) == _read_from(said) == [
+        "[i] Read from `" + str(traces) + "`: the 3 traces of `coldStart`. Left out: the "
+        "traces of `scroll` (2)."], (_read_from(err), _read_from(said)))
+    check("and the section of the three named one by one, to the byte", out == named[1],
+          (out[:400], named[1][:400]))
+
+    refused, nothing, why = _calibrate(config, traces)
+    check("two scenarios and none named: refused", refused == 2 and nothing == "", why[-600:])
+    check("with the commands that read each", (
+        f"error: {traces} holds the traces of 2 scenarios, and thresholds are taken from "
+        f"one. Read one, with this command's other options:\n"
+        f"  echolot calibrate {traces} --scenario coldStart  # 3 traces\n"
+        f"  echolot calibrate {traces} --scenario scroll     # 2 traces") in why, why[-600:])
+
+
+def test_a_macrobenchmarks_folder_is_read_as_one_tests_latest_sitting(made,
+                                                                     tmp_path: Path) -> None:
+    """Two sittings of one test: the latest is read, the line says so and
+    names the earlier one left out, and the section is the latest's named
+    one by one. `--test` picks the test as it does for `analyze`."""
+    connected = tmp_path / "connected"
+    _copies(made, connected, EARLIER)
+    latest = _copies(made, connected, LATEST)
+    config = made["wild"]
+
+    code, out, err = _calibrate(config, connected)
+    named = _calibrate(config, *latest)
+    by_test = _calibrate(config, "--test", "StartupBenchmark_cold", connected)
+    analyzed, said = _analyze(config, tmp_path / "out", connected)
+    check("read", code == 0 == named[0] == analyzed, err[-600:])
+    check("the latest sitting, the earlier one said", _read_from(err) == _read_from(said) == [
+        f"[i] Read from `{connected}`: the 3 traces of the Macrobenchmark test "
+        f"`StartupBenchmark_cold`, its latest sitting, 2026-11-26 17:50:03–17:52:03. Left "
+        f"out: 2 traces of an earlier sitting of it, begun 2026-11-20 10:00."],
+          (_read_from(err), _read_from(said)))
+    check("the section of the latest named one by one", out == named[1], out[:400])
+    check("--test names it", by_test[0] == 0 and by_test[1] == out, by_test[2][-600:])
+
+    missing, nothing, why = _calibrate(config, "--test", "nosuch", connected)
+    check("a test that is not there: refused", missing == 2 and nothing == "" and
+          f"error: {connected} holds no trace of a test `nosuch`." in why, why[-600:])
+    files, _, why = _calibrate(config, "--test", "StartupBenchmark_cold", *latest)
+    check("--test without a Macrobenchmark's directory: refused", files == 2 and
+          "error: --test StartupBenchmark_cold: it picks a test in a Macrobenchmark's "
+          "directory, and none was named" in why, why[-600:])
+
+
+def test_a_folder_with_nothing_to_read_is_refused_as_analyze_refuses_it(made,
+                                                                       tmp_path: Path) -> None:
+    """No trace in it: the sentence `analyze` ends on, with the directories
+    under it that hold some, the command named its own; exit 2 and no
+    section. It used to be "no such trace", of a folder that is there."""
+    rounds = tmp_path / "rounds"
+    _copies(made, rounds / "coldStart-20261121-0900", COLD[:2])
+    code, out, err = _calibrate(made["wild"], rounds)
+    analyzed, said = _analyze(made["wild"], tmp_path / "out", rounds)
+    last = err.strip().splitlines()[-1]
+    check("exit 2, no section", code == analyzed == 2 and out == "", (code, out[:300]))
+    check("analyze's sentence", last == said.strip().splitlines()[-1].replace(
+        "analyze takes", "calibrate takes") and last == (
+        f"error: no trace in {rounds}: calibrate takes trace files, or a directory of them "
+        f"(`*.perfetto-trace`, `*.pftrace`, `*.trace`). The directories under it hold "
+        f"traces: {rounds}/coldStart-20261121-0900; name one to read it"), (last, said[-400:]))

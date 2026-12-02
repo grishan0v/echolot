@@ -80,6 +80,31 @@ read as a trace ends the run with its own error, as before; a trace that gives
 no window is left out of the set instead (below). The check of the section on
 its own runs reads the set again, the same way.
 
+## A set's directory
+
+`calibrate` takes a directory as `analyze` does, in the same code: the folder
+`collect` wrote is read as one scenario's set, and a Macrobenchmark's output
+directory as one test's latest sitting. The rules, and what is left out, are
+in [A set's directory](analysing.md#a-sets-directory). What it took, and what
+it left out, is the line `analyze` prints, on stderr:
+
+```bash
+echolot calibrate --scenario coldStart .echolot/traces
+```
+
+```
+[i] Read from `.echolot/traces`: the 5 traces of `coldStart`. Left out: the traces of `scroll` (5).
+```
+
+The scenario is `--scenario`, else the one the traces were recorded as, else
+the open investigation's, else the config's first; `--test` picks a
+Macrobenchmark's test, as for `analyze`. A directory of two scenarios, or two
+tests, and none named is refused with the `calibrate` command that reads
+each, and one with no trace of its own with the sentence `analyze` gives.
+The traces taken from a directory are those `analyze` takes from it, in the
+same order, so the section is the one they print named one by one. Trace
+files named one by one, or by a glob, are read as they are.
+
 ## The traces a set leaves out
 
 `calibrate` reads a set by the rules `analyze` reads it by, in the same code:

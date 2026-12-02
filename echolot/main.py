@@ -1329,11 +1329,11 @@ def _latest_here(out_dir: Path, cfg: Config, here: Path) -> bool:
             and out_dir.resolve() == _out_dir(cfg.report_dir, cfg).resolve())
 
 
-def _traces_named(args, cfg: Config, inside: dict[str, Any] | None) -> tuple[
-        list[str], list[dict[str, Any]]]:
-    """The traces `analyze` reads, with each directory named read as the one
-    set in it (`sets`), and what was read from each directory; the scenario
-    selected on the way.
+def _traces_named(args, cfg: Config, inside: dict[str, Any] | None,
+                  command: str = "analyze") -> tuple[list[str], list[dict[str, Any]]]:
+    """The traces `analyze` or `calibrate` reads, with each directory named
+    read as the one set in it (`sets`), and what was read from each
+    directory; the scenario selected on the way.
 
     In this order, because each step needs the one before it. A directory
     `collect` wrote says its scenarios by its names, and the one picked
@@ -1341,8 +1341,13 @@ def _traces_named(args, cfg: Config, inside: dict[str, Any] | None) -> tuple[
     reads like any trace's. A Macrobenchmark's directory says no scenario;
     its test is `--test`, or the one the selected scenario's gradle task
     runs. Files named are read as they are, in the order given.
+
+    `calibrate` reads a set by the same rules as `analyze` (#1138), and took
+    trace files only: its folder, the one `analyze` had just read, ended it
+    with "no such trace" (#1148). It runs inside no investigation, so the
+    open one's scenario is the latest it reads (`_pick_scenario`'s None).
     """
-    named = [(path, sets_mod.read(path)) for path in args.traces]
+    named = [(path, sets_mod.read(path, command)) for path in args.traces]
     preferred = args.scenario or (inside or {}).get("scenario")
     picked: dict[int, sets_mod.Picked] = {}
     for i, (_, folder) in enumerate(named):
@@ -1359,7 +1364,8 @@ def _traces_named(args, cfg: Config, inside: dict[str, Any] | None) -> tuple[
     if whole:
         _whole_trace(cfg, args.scenario)
     else:
-        _pick_scenario(cfg, args.scenario, inside=inside is not None,
+        _pick_scenario(cfg, args.scenario,
+                       inside=None if command == "calibrate" else inside is not None,
                        project=_where(args).folder, traces=so_far())
     test = getattr(args, "test", None)
     macro = [i for i, (_, folder) in enumerate(named)
@@ -4802,6 +4808,9 @@ def cmd_calibrate(args) -> int:
     (`_read_set`): each recording once, in the order recorded, and a trace
     that gives no window, a warm start among cold ones or a launch that ended
     elsewhere left out and named. The thresholds are taken from the rest.
+    A directory is the one set in it, as `analyze` reads it (`_traces_named`,
+    #1148): one scenario of `collect`'s, or one Macrobenchmark test's latest
+    sitting, what was left out said.
     """
     from .analyze import (DETECTOR_DIR, _include_modules, _recorded_at, _resolve_process,
                           _setup_context)
@@ -4812,7 +4821,11 @@ def cmd_calibrate(args) -> int:
     except ConfigError as e:
         print(f"config error: {e}", file=sys.stderr)
         return 2
-    _pick_scenario(cfg, args.scenario, project=_where(args).folder)
+    try:
+        args.traces, _ = _traces_named(args, cfg, None, "calibrate")
+    except ConfigError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
 
     tp_binary = _tp_binary(args, cfg)
     _note_local(cfg)
@@ -6242,20 +6255,29 @@ def build_parser() -> argparse.ArgumentParser:
                           "local plugins, ~/.cursor/plugins/local")
     plg.set_defaults(func=cmd_plugin)
 
-    cal = add("calibrate", "agent", "<trace...>", "thresholds from known-healthy runs",
+    cal = add("calibrate", "agent", "<trace...|dir>", "thresholds from known-healthy runs",
               description="Runs the detectors over repeats of one scenario on a build "
                           "known to be healthy, with their thresholds opened up, and "
                           "prints a detectors: section of thresholds derived from what "
                           "those runs measured. It does not edit the config: read the "
                           "numbers and copy what you keep into echolot.yml.")
     cal.add_argument("traces", nargs="+",
-                     help="repeats of ONE scenario on a healthy build")
+                     help="repeats of ONE scenario on a healthy build; a directory is the "
+                          "one set in it, as analyze reads it: one scenario of collect's, "
+                          "or one Macrobenchmark test's latest sitting, what was left out "
+                          "said")
     cal.add_argument("-c", "--config", default="echolot.yml",
                      help="the project config, for the process and the scenario's window "
                           "(default: echolot.yml in cwd)")
     cal.add_argument("--local", help="path to local.yml (defaults to alongside)")
     cal.add_argument("--scenario", metavar="NAME",
-                     help="which of the config's scenarios the traces are (default: the first)")
+                     help="which of the config's scenarios the traces are (default: the one "
+                          "they were recorded as, else the open investigation's, else the "
+                          "first)")
+    cal.add_argument("--test", metavar="NAME",
+                     help="which test of a Macrobenchmark's directory to read, as analyze "
+                          "lists them or Class#method (default: the one the scenario's "
+                          "runner.gradle_args runs, else the only one there)")
     cal.add_argument("--min-sample", type=int, default=10,
                      help="below this many values no threshold is derived")
     cal.add_argument("--below-defaults", action="store_true",
