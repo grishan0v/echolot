@@ -45,7 +45,11 @@ app recorded was built before them. It carries their `names`, the `files`,
 the `mode`, and `install`, what follows `./gradlew` to build and install the
 variant the config measures: the gradle task, and where `scan` reads the
 build as unsigned, the four `-Pandroid.injected.signing.*` arguments that
-sign it with this computer's debug key; the markdown says it at the top.
+sign it with this computer's debug key. Where more builds install as the
+package than anyone picks from and nothing in the project says which one is
+measured, `install` holds the first alone and `install_guess` says it is a
+guess, why that one, and how to list the others: ask which build the person
+measures before installing it. The markdown says it at the top.
 Read nothing about the markers off that round. Build and install the app
 with that command and record again; in gradle mode `collect` builds it, so
 recording again is the whole step. A fresh round that still holds none of
