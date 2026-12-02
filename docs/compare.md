@@ -726,7 +726,9 @@ error: these two reports cannot be compared: the windows were defined differentl
 It refuses a merged report whose own repeats did not close the same way
 against anything, itself included: its medians mix two windows. That is a
 set where the app called `reportFullyDrawn()` in some repeats and not in
-others, or handed its start over in some and not in others.
+others, or handed its start over in some and not in others. The report
+warns of it under the window's line, and the start page and the report page
+show the same warning beside the launch's length.
 
 Which of the two moments came later is not a second window (#1279). An app
 that calls `reportFullyDrawn()` once its content has loaded races its own
@@ -739,7 +741,8 @@ a set where every call came after it; the report counts the early ones in
 `window.before_first_frame_runs`. A report written before this named such a
 repeat `launch`, and a set with both kinds two windows; where the app called
 `reportFullyDrawn()` in every repeat, `compare` reads it as the one window it
-was, since its bounds were cut by the same rule.
+was, since its bounds were cut by the same rule, and neither the report nor
+the pages warn of it.
 
 To compare the two sides, analyze both sets of traces with one config. When
 the change under test adds or removes the `reportFullyDrawn()` call, or the

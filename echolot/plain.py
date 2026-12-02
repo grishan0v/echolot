@@ -1135,17 +1135,27 @@ def _handover(report: dict[str, Any]) -> str:
             f"the app went on to {then} by itself, and the start was not over.")
 
 
-def _after(report: dict[str, Any]) -> str:
+def _after(report: dict[str, Any], ctx: _Ctx) -> str:
     """The sentence after "The launch takes …" when the app went on drawing
     after the frame the window closed on: the window may be shorter than
     the wait, and the time limit is held against the window all the same.
-    Empty when what came after is too little to matter."""
+    Empty when what came after is too little to matter.
+
+    The stretch is measured in the repeats whose window closed on a first
+    frame. Where that is some of them only, as in a set whose other repeats
+    closed on `reportFullyDrawn` (#1283), the sentence says in how many,
+    and does not say the window closes on a first frame as if every repeat's
+    had: the warning beside it (`launch.mixed_lines`) says the rest."""
     went_on = (report.get("window") or {}).get("after")
     if not isinstance(went_on, dict) or not went_on.get("material"):
         return ""
     frames = int(went_on.get("frames") or 0)
     drew = (f"drew {frames} more frame{'s' if frames != 1 else ''} over "
             f"{hum(float(went_on.get('ms') or 0))}" if frames else "went on working")
+    seen = _of(went_on.get("runs") or "")
+    if seen and seen[0] < seen[1]:
+        return (f" In {seen[0]} of the {seen[1]} {ctx.plural} the app {drew} after the first frame "
+                f"the window closes on: if the screen was not ready at that frame, the wait was longer.")
     return (f" It closes on a first frame, and the app {drew} after it: if the screen "
             f"was not ready at that frame, the wait was longer.")
 
@@ -1177,7 +1187,7 @@ def verdict(report: dict[str, Any], ctx: _Ctx | None = None) -> dict[str, Any]:
     if ctx.window_ms <= 0:
         return {"level": NOT_CHECKED, "budget_ms": budget, "ratio": None, "warning": None,
                 "text": f"This recording has no measured {ctx.noun} to judge."}
-    handed = _handover(report) + _after(report)
+    handed = _handover(report) + _after(report, ctx)
     if budget is None:
         lead = f"The {ctx.noun} takes {hum(ctx.window_ms)}.{handed}"
         return {"level": NO_LIMIT, "budget_ms": None, "ratio": None, "warning": None,

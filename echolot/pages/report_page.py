@@ -702,7 +702,8 @@ def _timeline_html(found: list[tuple[int, "timeline_mod.Moment"]], href: Any, sh
 
 def window_notes(report: dict[str, Any]) -> list[str]:
     """What the CLI says of the window beside its length, in its own words:
-    the recordings the set left out, repeats that diverged several-fold, and
+    the recordings the set left out, repeats that diverged several-fold,
+    repeats that did not close the launch window the same way (#1283), and
     a scenario with no start or end anchor, whose window runs to the edge of
     what the process did. The lines `report.md` writes, from the functions
     that write them; the page had none of them (#927), and said "measured on
@@ -713,7 +714,7 @@ def window_notes(report: dict[str, Any]) -> list[str]:
     w = report.get("window") or {}
     try:
         lines = (render_mod.left_out_lines(report) + render_mod._diverged_lines(w)
-                 + render_mod._window_warning_lines(w))
+                 + launch_mod.mixed_lines(w) + render_mod._window_warning_lines(w))
     except (KeyError, TypeError, ValueError, ZeroDivisionError):
         return []
     return [re.sub(r"^>\s*", "", line).replace("**", "") for line in lines]

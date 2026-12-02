@@ -1677,7 +1677,8 @@ How the stretch is measured, kept in `report.json` as `window.after`:
   the first frame is for a person to say, so the advice opens with "if".
   `echolot report --window` gives the stretch whatever its size.
 - The page says it after the launch's length, and `collect` after its first
-  repeat.
+  repeat. Where the stretch was measured in some launches of the set only,
+  the page says in how many.
 
 Nothing about the window changes: its bounds, its rows and what `compare`
 holds against are as they were. `window.after` is measured for a launch

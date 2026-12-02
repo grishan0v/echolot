@@ -1070,6 +1070,47 @@ def _before_first_frame(window: dict[str, Any]) -> tuple[int, int]:
     return (1 if window.get("before_first_frame") else 0), 1
 
 
+def mixed_lines(window: dict[str, Any]) -> list[str]:
+    """The warning about a set whose repeats are two windows: the app called
+    `reportFullyDrawn` in some and not in others, or went on to another
+    activity by itself in some. The medians mix the two, and `compare`
+    refuses the report: the warning is said exactly where `mixed` finds the
+    set mixed. `report.md` writes it under the window's line, and the start
+    page and the report page show it from here (#1283). Empty for a set
+    whose repeats are one window."""
+    runs = mixed({"window": window})
+    if not runs:
+        return []
+    if FULLY_DRAWN in runs:
+        # The app called it in some repeats and not in others (#1279): a
+        # window run on to the call and one closed without it.
+        called, total = (int(n) for n in runs[FULLY_DRAWN].split("/"))
+        rest = sum(int(n.split("/")[0]) for kind, n in runs.items()
+                   if kind != FULLY_DRAWN)
+        return [
+            f"> ⚠️ The app called `reportFullyDrawn` in {called} of {total} "
+            f"repeats and not in {rest}. Those are two windows, one run on to "
+            f"the call and one closed without it, the medians below mix them, "
+            f"and `compare` refuses this report. Look for the repeat where the "
+            f"app did not call it: a path through its start that skips the "
+            f"call, or a recording that stopped before it."
+        ]
+    closed = {LAUNCH: "at the launch's end",
+              HANDOVER: "at the end of the launch the app handed over to"}
+    counted = " and ".join(
+        f"{closed.get(kind, f'`{kind}`')} in {n.split('/')[0]}"
+        for kind, n in sorted(runs.items(), reverse=True))
+    total = next(iter(runs.values())).split("/")[1]
+    return [
+        f"> ⚠️ The launch window did not close the same way in every repeat: "
+        f"{counted} of {total}. Those are two windows, the medians below "
+        f"mix them, and `compare` refuses this report. "
+        "The app went on to another activity by itself after its first "
+        "frame in some repeats and not in others: a screen it shows only "
+        "now and then, or a recording that stopped before it."
+    ]
+
+
 def lines(window: dict[str, Any], every: bool = False) -> list[str]:
     """What bounds a window that is the launch or the whole trace, where an
     anchored one names its anchors. `every` says what the app drew after
@@ -1081,36 +1122,9 @@ def lines(window: dict[str, Any], every: bool = False) -> list[str]:
         return ["The window is the whole trace, from its first moment to its "
                 "last: no scenario cut it, so every number below is about "
                 "everything the app did while the recording ran."]
-    mixed = window.get("defined_by_runs")
-    if mixed and FULLY_DRAWN in mixed:
-        # The app called it in some repeats and not in others (#1279): a
-        # window run on to the call and one closed without it.
-        called, total = (int(n) for n in mixed[FULLY_DRAWN].split("/"))
-        rest = sum(int(runs.split("/")[0]) for kind, runs in mixed.items()
-                   if kind != FULLY_DRAWN)
-        return [
-            f"> ⚠️ The app called `reportFullyDrawn` in {called} of {total} "
-            f"repeats and not in {rest}. Those are two windows, one run on to "
-            f"the call and one closed without it, the medians below mix them, "
-            f"and `compare` refuses this report. Look for the repeat where the "
-            f"app did not call it: a path through its start that skips the "
-            f"call, or a recording that stopped before it."
-        ]
+    mixed = mixed_lines(window)
     if mixed:
-        closed = {LAUNCH: "at the launch's end",
-                  HANDOVER: "at the end of the launch the app handed over to"}
-        counted = " and ".join(
-            f"{closed.get(kind, f'`{kind}`')} in {runs.split('/')[0]}"
-            for kind, runs in sorted(mixed.items(), reverse=True))
-        total = next(iter(mixed.values())).split("/")[1]
-        return [
-            f"> ⚠️ The launch window did not close the same way in every repeat: "
-            f"{counted} of {total}. Those are two windows, the medians below "
-            f"mix them, and `compare` refuses this report. "
-            "The app went on to another activity by itself after its first "
-            "frame in some repeats and not in others: a screen it shows only "
-            "now and then, or a recording that stopped before it."
-        ]
+        return mixed
     head = "Window: the launch as the platform records it, from the intent to "
     source = window.get("report_fully_drawn")
     alias = window.get("alias")
