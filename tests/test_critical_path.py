@@ -22,6 +22,7 @@ from tests.support import check  # noqa: E402
 from echolot import critical, fixture  # noqa: E402
 from echolot.analyze import analyze_trace  # noqa: E402
 from echolot.config import NO_ANCHOR, Config  # noqa: E402
+from echolot.tp import TraceSession  # noqa: E402
 
 CONFIG = {"project": {"package": fixture.APP_NAME, "process": fixture.APP_NAME},
           "scenario": {"name": "chain", "start": {"name": "bindApplication"},
@@ -60,6 +61,24 @@ def test_a_root_with_no_wakeup_to_walk_from_is_the_path_itself(marker_report) ->
     check("the main thread's states on the path are its budget",
           [main[k] for k in ("on_cpu", "in_kernel", "sleeping")]
           == [budget[k] for k in ("on_cpu", "in_kernel", "sleeping")], (main, budget))
+
+
+def test_the_fixtures_timer_is_read_as_an_interrupts_wakeup(tmp_path: Path) -> None:
+    """`fixture.critical_chain`'s main thread sleeps until its own timer,
+    which comes due in an interrupt: trace_processor keeps that as
+    `irq_context` on the wakeup, and the stdlib's walk has no thread to
+    follow from it. The threads' wakeups have none."""
+    path = tmp_path / "chain.perfetto-trace"
+    path.write_bytes(fixture.critical_chain())
+    with TraceSession(path) as tp:
+        woken = tp.query(f"""
+            SELECT s.irq_context AS irq, w.tid AS waker FROM thread_state s
+            JOIN thread t USING (utid) LEFT JOIN thread w ON w.utid = s.waker_utid
+            WHERE t.tid = {fixture.TID_MAIN} AND s.waker_utid IS NOT NULL ORDER BY s.ts""")
+    check("the timer's wakeup is an interrupt's, each thread's is its own",
+          [(r["irq"], r["waker"]) for r in woken]
+          == [(None, waker) if waker else (1, 0)
+              for _, waker, wakee in fixture.CRIT_WAKINGS if wakee == fixture.TID_MAIN], woken)
 
 
 def test_only_a_launch_or_a_window_its_end_anchor_closed_has_an_end() -> None:
