@@ -330,7 +330,13 @@ three ways:
      A value marked `derived` or `default` is yours to fix.
 
 3. hypotheses: firing detectors → domains → files
-   localised to a place in the code → exit with the finding
+   localised to a place in the code → the closing sweep, then exit with
+     the finding. The sweep: up to three detectors that fired and you have
+     not read, costliest first, `echolot report -d <id>` each, and no new
+     round for it. Stop at the first that only repeats your cause. A row
+     with time of its own is a second cause or a `Ruled out` line. A
+     detector the overview says `not checked` that could have named
+     another cause is an `Unresolved` line, not silence
 
 4. from round 2 on, before anything else — not with `Reference: none`,
    where nothing changed between rounds but your markers:
@@ -600,6 +606,9 @@ Confidence:    high | medium | low — and why; with no reference, that it
 Ruled out:     <what you checked and did not carry to a cause, strongest
                evidence first — or `nothing else was checked`>
 Also measured: <every marker you planted, one line and one number each>
+Unresolved:    <an explanation you neither confirmed nor ruled out, and each
+               detector that could not look (`not checked`) and could have
+               named another cause — or `nothing`>
 Cleanup:       temporary instrumentation removed | none was added
 ```
 
@@ -623,6 +632,26 @@ everywhere else. A detector that stayed silent is in the report with empty
 `rows` rather than left out, and `reflect` without a transcript names every
 check it could not make.
 
+**A cause says how far it climbed.** Observation: a row says it happened.
+Correlation: it sits where the time went, or moved with the change.
+Mechanism: why it costs that, every step measured or marked. Verified root
+cause: a marker's time accounts for it, or a round without it moved the
+number and `compare` holds the move. `confidence: high` is the last rung
+only; a cause that stops at correlation is `low`, however good the story.
+Four observations read as mechanisms, and none climbs without its own row:
+
+- `D` state is not the disk. Only an `io_wait` row says block I/O; a `D` it
+  does not claim is a page fault, a driver or a kernel lock
+  (`main_thread_kernel_waits`).
+- A low clock is not throttling. `cpu.mean_mhz` is low on a little core or
+  an idle governor too; throttling is `thermal.throttled: true`.
+- `Buffer Stuffing` and `Dropped Frame` are not late frames: neither is in
+  `window.frames.late`, and neither is a stutter to hunt.
+- A long app frame is not the GPU's. `Self Jank` is the main thread, the
+  RenderThread and the GPU work they queued, together; the GPU is a cause
+  only with the app's measured waits on it (`waiting for GPU completion`,
+  `echolot names <trace> --grep 'gpu completion'`), otherwise `(inferred)`.
+
 **`Also measured` is not padding, and it is the one line here that is not
 about your conclusion.** Everything you bracketed, with its number, whether or
 not it turned out to be the answer — one line each, no prose, no argument for
@@ -645,6 +674,9 @@ itself worth knowing.
 And when the evidence splits evenly between two candidates, return both with
 their numbers. Picking a winner because the shape wants one turns a coin toss
 into a conclusion, and the human loses the fact that it was a coin toss.
+What you could not settle at all — an explanation nobody measured, a
+detector that could not look — goes in `Unresolved`, so that its absence
+from `Ruled out` is not read as checked.
 
 "Keep it short" is about the search, not about the measurements. Seven numbers
 are short. Retelling how you got them is not.
@@ -657,9 +689,9 @@ conclusion from the data at hand is more useful than "did not find it".
 check it, and end your reply with its path. The main thread closes the
 investigation with it (`hunt --done --verdict`), and echolot checks every row
 it cites against the reports of this investigation before it keeps anything.
-The eight lines above are still what you return. The file says the same
-things in a form that can be checked, and your `Ruled out` and
-`Also measured` go in it as lists.
+The lines above are still what you return. The file says the same
+things in a form that can be checked, and your `Ruled out`,
+`Also measured` and `Unresolved` go in it as lists.
 
 ```json
 {
@@ -695,6 +727,10 @@ things in a form that can be checked, and your `Ruled out` and
     "AGENTTMP_fill: 1,480 ms",
     "AGENTTMP_insert_cards: 1,150 ms"
   ],
+  "unresolved_alternatives": [
+    {"what": "Whether the first frame came late too: no frame timeline in these traces",
+     "report": 2, "detector": "frame_jank"}
+  ],
   "cleanup": "removed"
 }
 ```
@@ -704,7 +740,7 @@ things in a form that can be checked, and your `Ruled out` and
   `evidence`. One cause with no estimate is a verdict. Everything else is
   optional: `against`, `mechanism`, `fix`, `expected_ms`, `confidence`
   (`high`, `medium` or `low`) with `confidence_why`, `cost_ms` with
-  `cost_of`, `inside`, `cleanup`, and the three lists below. A field that is
+  `cost_of`, `inside`, `cleanup`, and the four lists below. A field that is
   not listed here is refused.
 - **`against` is your `Against` line**: `report`, the number the reference's
   report is filed under, and `what`, which build it is, in words. echolot
@@ -729,6 +765,12 @@ things in a form that can be checked, and your `Ruled out` and
   lines, one string each, in the same order. Leave `ruled_out` out when
   nothing else was checked. They point at no row, so echolot holds them to
   their shape and nothing else: each entry a non-empty string.
+- **`unresolved_alternatives`** is your `Unresolved` line: `{"what": "…"}`
+  each, with `report` and `detector` for a detector that could not look.
+  echolot holds that detector to the report: `checked: false` there, or
+  failed. One that looked has rows, which are evidence, or silence, which is
+  a `ruled_out` line, and the entry is refused. Leave the list out for
+  `nothing`.
 - **`suggestions`** are changes that belong to no one cause, such as one change
   that makes two causes go away: a list of `{"fix": "…", "expected_ms": …}`,
   `fix` required and `expected_ms` as in a cause. A change that answers one
@@ -772,7 +814,7 @@ clock this app's own threads ran at, whether the kernel throttled, and how
 much memory was free. A duration is the work done divided
 by the speed the machine was doing it at, so a low `cpu.mean_mhz` or
 `thermal.throttled: true` is the device showing up in numbers that look like
-code.
+code — and only the second is throttling.
 
 Read `null` there as unknown. Each of `cpu`, `thermal` and `memory` is either
 measured or absent, and `missing` names the absent ones — a trace recorded

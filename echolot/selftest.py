@@ -14450,6 +14450,90 @@ def _(report):
     assert v.reads_as(hotspots, old) is None and "against:" not in "\n".join(v.lines(hotspots, old))
 
 
+@logic("hunt verdict: unresolved_alternatives keeps what was left open, and a detector "
+       "named there is one its report says did not look (#1208)")
+def _(report):
+    """`ruled_out` and `also_measured` had no room for what a hunt could not
+    settle either way, so a detector that could not look went unsaid, and
+    its absence read as checked. The field holds words, and where an entry
+    names a detector, the report holds it: `checked: false` or an error. A
+    detector that looked has rows or silence, evidence or a `ruled_out`
+    line, and calling it missing data is refused. A report from before
+    `checked` is unknown, not held to have looked. A verdict without the
+    field is accepted as it always was.
+    """
+    from . import verdict as v
+
+    rep = {"markers": {"rows": []}, "detectors": [
+        {"id": "main_thread_block", "checked": True, "rows": [{"location": "Store.fill"}]},
+        {"id": "frame_jank", "checked": False, "rows": []},
+        {"id": "gc_pressure", "checked": True, "error": "no such table", "rows": []},
+        {"id": "io_wait", "rows": []}]}
+    reports = {1: rep}
+    base = {"summary": "s", "causes": [{"title": "t", "where": ["Store.kt:70"],
+                                        "evidence": [{"report": 1, "location": "Store.fill"}]}]}
+    assert v.validate(base, reports) == []
+
+    def why(*entries):
+        return v.validate({**base, "unresolved_alternatives": list(entries)}, reports)
+
+    assert why({"what": "a lock nobody measured"}) == []
+    for did in ("frame_jank", "gc_pressure", "io_wait"):
+        assert why({"what": "w", "report": 1, "detector": did}) == [], did
+    looked = why({"what": "w", "report": 1, "detector": "main_thread_block"})
+    assert len(looked) == 1 and "looked in report 1 (checked: true)" in looked[0], looked
+    assert any("has no detector binder_txn" in w
+               for w in why({"what": "w", "report": 1, "detector": "binder_txn"}))
+    assert any("report and detector go together" in w for w in why({"what": "w", "report": 1}))
+    assert any("not one of this investigation's reports" in w
+               for w in why({"what": "w", "report": 5, "detector": "frame_jank"}))
+    assert any(w.startswith("unresolved_alternatives[0].what: required") for w in why({}))
+    assert any("no such field why" in w for w in why({"what": "w", "why": "x"}))
+    assert any(w.startswith("unresolved_alternatives: has to be a list")
+               for w in v.validate({**base, "unresolved_alternatives": "x"}, reports))
+
+    left = {**base, "unresolved_alternatives": [
+        {"what": "a lock nobody measured"},
+        {"what": "late frames", "report": 1, "detector": "frame_jank"}]}
+    text = "\n".join(v.lines(left))
+    assert "unresolved (2):" in text and "- a lock nobody measured" in text \
+        and "late frames (report 1 · frame_jank: did not look)" in text, text
+
+
+@logic(".claude/ layer: a cause says how far it climbed, four observations do not read "
+       "as mechanisms, and a bounded sweep precedes the exit (#1208)")
+def _(report):
+    """Agents read a `D` state as the disk, a low clock as throttling,
+    `Buffer Stuffing` as jank and a long app frame as the GPU's, and stopped
+    at the first detector row they could explain. The hunter is told the
+    rungs and that `high` is the last one, each of the four with the field
+    that settles it, and a sweep of at most three unread detectors before
+    exiting, which ends early on repetition. What it could not settle has a
+    line of its own in the return shape and in the verdict.
+    """
+    from .layer import CLAUDE_DIR, REFERENCES_DIR
+
+    hunter = " ".join((CLAUDE_DIR / "agents" / "perf-hunter.md").read_text(encoding="utf-8").split())
+    for said in ("Observation:", "Correlation:", "Mechanism:", "Verified root cause:",
+                 "`confidence: high` is the last rung only",
+                 "`D` state is not the disk", "A low clock is not throttling",
+                 "`Buffer Stuffing` and `Dropped Frame` are not late frames",
+                 "A long app frame is not the GPU's",
+                 "the closing sweep", "up to three detectors that fired",
+                 "Stop at the first that only repeats your cause",
+                 "is an `Unresolved` line", "`unresolved_alternatives`"):
+        assert said in hunter, f"perf-hunter.md lacks {said!r}"
+    shape = (CLAUDE_DIR / "agents" / "perf-hunter.md").read_text(encoding="utf-8") \
+        .split("## What to return upward", 1)[-1].split("```")[1]
+    assert "\nUnresolved:" in shape, "the return shape has no room for what was left open"
+
+    checks = " ".join((REFERENCES_DIR / "report-checks.md").read_text(encoding="utf-8").split())
+    assert "an `unresolved_alternatives` entry" in checks and "is not throttling" in checks
+    detectors = " ".join((REFERENCES_DIR / "report-detectors.md").read_text(encoding="utf-8").split())
+    assert "*`Self Jank` is the app's frame, not the GPU's.*" in detectors
+    assert "no mechanism calls it I/O" in detectors
+
+
 @logic(".claude/ layer: a hunt with no reference says what counts as slow, skips "
        "compare between rounds, and names hotspots, not a regression")
 def _(report):

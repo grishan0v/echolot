@@ -155,7 +155,8 @@ bonus, not the norm.
 Two readings that come with it. If the same scenario is clean on the second
 run, the first one was populating the page cache, and that is a first-launch
 problem rather than a code one. And a thread in `D` that this detector does
-*not* claim was parked for something other than the disk. For the main
+*not* claim was parked for something other than the disk — a page fault, a
+driver, a kernel lock — and no mechanism calls it I/O. For the main
 thread, `main_thread_kernel_waits` says which of the app's threads let it out.
 
 ### `monitor_contention`
@@ -249,6 +250,13 @@ includes the wait in the queue (its `detail` ends by saying so), so it reads
 larger than the same miss without the queue. A report written before echolot
 counted the queue this way has the summed wait as the `Buffer Stuffing` row's
 total, often the largest row of the report: read it the same way.
+
+*`Self Jank` is the app's frame, not the GPU's.* The deadline it missed
+covers the main thread, the RenderThread and the GPU work they queued, and
+the timeline does not split them. The GPU is the cause only where the app
+measurably waited on it: `waiting for GPU completion` slices, which
+`echolot names <trace> --grep 'gpu completion'` counts. Without them, a GPU
+in the mechanism is `(inferred)`.
 
 *`Dropped Frame` is a frame never shown, not a late one.* The timeline gives
 a frame that present type when SurfaceFlinger dropped it for a later frame of

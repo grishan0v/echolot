@@ -169,7 +169,9 @@ reads — `reason` says what that is — rather than reading the report harder. 
 merged report is checked only when every repeat was, and `reason` says in how
 many recordings it was not. A detector that failed is `checked: false` too, with
 its `error`. A report with no `checked` at all is older than the key: unknown,
-which is neither checked nor not.
+which is neither checked nor not. In a hunt's verdict, such a detector that
+could have named another cause is an `unresolved_alternatives` entry with
+its `report` and `detector`, never a `ruled_out` line.
 
 **A merged report's window checks cover every repeat.** `start_anchor` and
 `end_anchor` carry the fewest `matches` any repeat had, and `missed: "1/3"`
@@ -191,7 +193,9 @@ in the first case nobody measured the machine, so a duration cannot be read as
 a statement about the code alone; in the second the kernel was taking capacity
 away while these numbers were made. Neither is a reason to discard the report,
 and both are a reason to say so out loud before drawing a conclusion from a
-number that moved.
+number that moved. A low `cpu.mean_mhz` with `throttled` false is not
+throttling: a little core or an idle governor reads the same. Call it the
+clock, and name throttling only from `thermal`.
 
 **`environment.compile.filter` is `verify` or `run-from-apk`, or joins two
 with `and`** — in the first case none of the app's code was compiled ahead

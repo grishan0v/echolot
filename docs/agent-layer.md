@@ -872,16 +872,31 @@ Confidence:    high | medium | low — and why; with no reference, that it
                costs this, and that it is what changed: not measured
 Ruled out:     <what it checked and did not carry to a cause>
 Also measured: <every marker it planted, one line and one number each>
+Unresolved:    <what it could neither confirm nor rule out, and detectors
+               that could not look — or nothing>
 Cleanup:       temporary instrumentation removed | none was added
 ```
 
-Nine fields, and `reflect` checks for the eight below `Against`. `Ruled out`
+Ten fields, and `reflect` checks for the eight between `Against` and
+`Unresolved`. `Ruled out`
 and `Also measured` were added after hunts that lost something: an agent
 measured the redundant work it was looking for at 252.7 ms and returned a
 conclusion about something else, with no field to put the number in; and a
 suspect nobody measured to the end costs the next hunt a round spent
 rediscovering it. `Against` came from hunts with nothing to compare: see
 [A hunt with no reference](#a-hunt-with-no-reference).
+
+`Unresolved` keeps what the hunt could not settle either way, an explanation
+nobody measured or a detector that could not look, so that its absence from
+`Ruled out` is not read as checked. Before returning, the subagent sweeps up
+to three detectors that fired and it has not read, stopping at the first that
+only repeats its cause, so a second contributor is not lost to the first. Each
+cause says how far it climbed: an observation (a row), a correlation (where
+the time went, or what moved), a mechanism (every step measured or marked),
+or a verified root cause (a marker accounts for it, or `compare` holds a
+round without it); `high` confidence is for the last. The agent text names
+four observations that read as mechanisms: `D` state as the disk, a low clock
+as throttling, `Buffer Stuffing` as jank, and a long app frame as the GPU's.
 
 The same answer is also written as a verdict file, which echolot can check and
 keep in a form that reads back; see [Closing with a verdict](#closing-with-a-verdict).
@@ -1205,6 +1220,10 @@ echolot hunt --verdict .echolot/verdict.json            # only checks it, record
     "AGENTTMP_fill: 1,480 ms",
     "AGENTTMP_insert_cards: 1,150 ms"
   ],
+  "unresolved_alternatives": [
+    {"what": "Whether the first frame came late too: no frame timeline in these traces",
+     "report": 2, "detector": "frame_jank"}
+  ],
   "cleanup": "removed"
 }
 ```
@@ -1214,14 +1233,20 @@ in each cause `title`, `where` (a list of places in the code) and `evidence`.
 A verdict with one cause and no estimate is a verdict. Optional: `against`,
 `mechanism`, `cost_ms` with `cost_of`, `fix`, `expected_ms`, `confidence`
 (`high`, `medium` or `low`) with `confidence_why`, `inside` and `cleanup`
-(`removed`, `none_added` or `left`) — and three lists at the top of the verdict.
+(`removed`, `none_added` or `left`) — and four lists at the top of the verdict.
 `ruled_out` and `also_measured` are the `Ruled out` and `Also measured` lines of
 the text conclusion, one string each. `suggestions` are changes that belong to
 no one cause, such as one change that makes several go away: each is
 `{"fix": "…", "expected_ms": …}`, `fix` required and `expected_ms` as in a
-cause. None of the three points at a row, so only their shape is checked. A
-field outside these lists is refused, at any level, so a misspelt optional one
-does not vanish without a word.
+cause. None of the three points at a row, so only their shape is checked.
+`unresolved_alternatives` is the `Unresolved` line: `{"what": "…"}` each, and
+with `report` and `detector` for a detector that could not look. That one is
+held to the report: the detector has to be `checked: false` there, or have
+failed. A detector that looked has rows, which are evidence, or silence, which
+is a `ruled_out` line, and calling it missing data is refused. A report from
+before `checked` is not held to have looked. A field outside these lists is
+refused, at any level, so a misspelt optional one does not vanish without a
+word.
 
 **Cost and estimate.** `cost_ms` is what a cause costs, as measured: a number of
 milliseconds, or `[low, high]` when the runs differ, which the agent took from

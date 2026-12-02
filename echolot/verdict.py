@@ -25,6 +25,14 @@ that figure measures: the agent took the number from its rows, and echolot
 does not recompute it. The estimate of what a fix should win back stays in
 `expected_ms`, so a reader can tell a measurement from a guess.
 
+`unresolved_alternatives` is what the hunt could not settle either way: a
+competing explanation nobody measured to the end, or a detector that could
+not look. The first is words, held to its shape. The second names the
+detector and the report, and the report has to say that detector did not
+look (`checked: false`, or an `error`): one that looked has rows, which are
+evidence, or silence, which is a `ruled_out` line, and calling either
+missing data is the claim the field exists to keep honest.
+
 A citation is a `report` number, a `location`, and optionally a `detector`.
 The number is the one a report is filed under in the investigation
 (`.echolot/hunts/<n>/reports/003.json` is report 3; `analyze` prints the name
@@ -63,12 +71,13 @@ CONFIDENCE = ("high", "medium", "low")
 CLEANUP = ("removed", "none_added", "left")
 
 TOP_FIELDS = ("summary", "against", "inside", "causes", "suggestions", "ruled_out",
-              "also_measured", "cleanup")
+              "also_measured", "unresolved_alternatives", "cleanup")
 AGAINST_FIELDS = ("report", "what")
 CAUSE_FIELDS = ("title", "where", "mechanism", "evidence", "cost_ms", "cost_of",
                 "fix", "expected_ms", "confidence", "confidence_why")
 CITATION_FIELDS = ("report", "detector", "location")
 SUGGESTION_FIELDS = ("fix", "expected_ms")
+UNRESOLVED_FIELDS = ("what", "report", "detector")
 
 # The reports of an investigation by number. None is a file that is there and
 # does not read as a report.
@@ -165,6 +174,57 @@ def _suggestions(verdict: dict[str, Any], out: list[str]) -> None:
         if not _text(item.get("fix")):
             out.append(f"{where}.fix: required, a non-empty string")
         _ms_field(item, "expected_ms", where, out)
+
+
+def _looked(report: dict[str, Any], detector: str) -> bool | None:
+    """Did `detector` look in `report`: True, False, or None when the report
+    does not have it. A report from before `checked` is not held to have
+    looked: unknown is neither."""
+    for d in _list(report.get("detectors")):
+        if isinstance(d, dict) and d.get("id") == detector:
+            return d.get("checked") is True and d.get("error") is None
+    return None
+
+
+def _unresolved(verdict: dict[str, Any], index: _Index, out: list[str]) -> None:
+    """What the hunt could not settle: `what` in words, and for a detector
+    that could not look, `report` and `detector` — held to the report."""
+    key = "unresolved_alternatives"
+    if key not in verdict:
+        return
+    items = verdict[key]
+    if not isinstance(items, list):
+        out.append(f'{key}: has to be a list of objects like {{"what": "…"}}, or '
+                   f'{{"what": "…", "report": 2, "detector": "frame_jank"}} for a '
+                   f"detector that could not look")
+        return
+    for i, item in enumerate(items):
+        where = f"{key}[{i}]"
+        if not isinstance(item, dict):
+            out.append(f"{where}: has to be an object with what")
+            continue
+        _unknown(item, UNRESOLVED_FIELDS, where, out)
+        if not _text(item.get("what")):
+            out.append(f"{where}.what: required, a non-empty string — the explanation "
+                       f"left open, or what the detector would have settled")
+        report, detector = item.get("report"), item.get("detector")
+        if report is None and detector is None:
+            continue
+        if not _int(report) or report < 1 or not _text(detector):
+            out.append(f"{where}: report and detector go together — the number of one "
+                       f"of this investigation's reports and the id of a detector in it")
+            continue
+        missing = _no_report(index.reports, report)
+        if missing:
+            out.append(f"{where}: {missing}")
+            continue
+        looked = _looked(index.reports[report] or {}, detector)
+        if looked is None:
+            out.append(f"{where}: report {report} has no detector {detector}")
+        elif looked:
+            out.append(f"{where}: {detector} looked in report {report} (checked: true) — "
+                       f"its rows are evidence and its silence a ruled_out line, not "
+                       f"something left open")
 
 
 # --- the citations -----------------------------------------------------------
@@ -474,6 +534,7 @@ def validate(verdict: Any, reports: Reports) -> list[str]:
     _suggestions(verdict, out)
     _strings(verdict, "ruled_out", "what was checked and is not a cause", out)
     _strings(verdict, "also_measured", "what else was measured, one line each", out)
+    _unresolved(verdict, index, out)
     return out
 
 
@@ -575,6 +636,15 @@ def _cite_text(entry: Any) -> str:
     return " · ".join(bits)
 
 
+def unresolved_text(entry: dict[str, Any], pad: str = "") -> str:
+    """One entry of `unresolved_alternatives` as text: what was left open,
+    and the detector that could not look, when it names one."""
+    said = _indented(entry.get("what"), pad)
+    if entry.get("detector"):
+        said += f" (report {entry.get('report')} · {entry['detector']}: did not look)"
+    return said
+
+
 def _count(value: Any) -> int:
     return value if _int(value) else 0
 
@@ -673,6 +743,11 @@ def lines(verdict: Any, check: Any = None) -> list[str]:
         if items:
             out.append(f"  {name} ({len(items)}):")
             out.extend(f"    - {_indented(s, '      ')}" for s in items)
+    open_ = [u for u in _list(v.get("unresolved_alternatives"))
+             if isinstance(u, dict) and isinstance(u.get("what"), str) and u["what"].strip()]
+    if open_:
+        out.append(f"  unresolved ({len(open_)}):")
+        out.extend(f"    - {unresolved_text(u, '      ')}" for u in open_)
     line = _cleanup_line(v.get("cleanup"), check)
     if line:
         out.append(f"  {line}")

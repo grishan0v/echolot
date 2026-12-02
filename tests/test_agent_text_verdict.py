@@ -41,6 +41,9 @@ def test_the_verdict_the_hunter_is_shown_is_one_echolot_accepts() -> None:
                   markers_=[e["location"] for c in example["causes"]
                             for e in c["evidence"] if "detector" not in e]
                   + [example["inside"]["location"]])
+    # The detectors its `unresolved_alternatives` names could not look.
+    rows["detectors"] += [{"id": u["detector"], "checked": False, "rows": [], "error": None}
+                          for u in example["unresolved_alternatives"] if "detector" in u]
     check("sound against reports that hold its rows",
           verdict_mod.validate(example, {n: rows for n in range(1, 10)}) == [],
           verdict_mod.validate(example, {n: rows for n in range(1, 10)}))
@@ -60,7 +63,9 @@ def test_the_hunter_is_shown_every_field_the_check_accepts() -> None:
             ("suggestion", set().union(*(set(s) for s in example["suggestions"])),
              verdict_mod.SUGGESTION_FIELDS),
             ("citation", set().union(*(set(e) for e in evidence)),
-             verdict_mod.CITATION_FIELDS)):
+             verdict_mod.CITATION_FIELDS),
+            ("unresolved", set().union(*(set(u) for u in example["unresolved_alternatives"])),
+             verdict_mod.UNRESOLVED_FIELDS)):
         check(f"every {name} field is in the example", shown == set(known),
               sorted(shown ^ set(known)))
 
@@ -71,9 +76,10 @@ def test_the_hunter_checks_its_file_and_never_closes_the_investigation() -> None
           "echolot hunt --verdict .echolot/verdict.json" in flat, flat)
     check("and told what it does and does not do",
           "Without `--done` it only checks" in flat and "records nothing" in flat, flat)
-    check("its two lines of the reply have a place in the file",
-          "your `Ruled out` and `Also measured` go in it" in flat
-          and "`ruled_out` and `also_measured`" in flat, flat)
+    check("its three lines of the reply have a place in the file",
+          "your `Ruled out`, `Also measured` and `Unresolved` go in it" in flat
+          and "`ruled_out` and `also_measured`" in flat
+          and "`unresolved_alternatives`** is your `Unresolved` line" in flat, flat)
 
 
 def test_the_hunter_keeps_the_measured_cost_and_the_estimate_of_a_fix_apart() -> None:

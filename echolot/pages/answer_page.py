@@ -473,6 +473,11 @@ def _lists(verdict: dict[str, Any]) -> str:
         if items:
             out.append(f'<div class="stack gap-2"><h3 class="more-k">{name}</h3><ul class="said">'
                        + "".join(f"<li>{_said(s)}</li>" for s in items) + "</ul></div>")
+    left = [verdict_mod.unresolved_text(u) for u in _list(verdict.get("unresolved_alternatives"))
+            if isinstance(u, dict) and _str(u.get("what"))]
+    if left:
+        out.append('<div class="stack gap-2"><h3 class="more-k">Unresolved</h3><ul class="said">'
+                   + "".join(f"<li>{_said(s)}</li>" for s in left) + "</ul></div>")
     return "".join(out)
 
 
