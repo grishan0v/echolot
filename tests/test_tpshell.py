@@ -15,6 +15,7 @@ import re
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -59,14 +60,32 @@ def test_sessions_after_the_first_are_ready_in_well_under_a_second(trace: Path) 
             assert tp.query("SELECT 1 AS one") == [{"one": 1}]
 
 
-def test_a_shell_that_ends_before_it_answers_says_so_at_once(tmp_path: Path) -> None:
+def _clock(monkeypatch, sleep) -> None:
+    """tpshell's clock and sleep, with `sleep` run after each real sleep."""
+    def slept(seconds: float) -> None:
+        time.sleep(seconds)
+        sleep(seconds)
+    monkeypatch.setattr(tpshell, "time", SimpleNamespace(monotonic=time.monotonic, sleep=slept))
+
+
+def test_a_shell_that_ends_before_it_answers_says_so_at_once(tmp_path: Path, monkeypatch) -> None:
+    """Held to the asks, not to the clock: a script takes seconds to start on
+    a busy machine (#1230). Once the shell has ended it is not asked again."""
     binary = _binary(tmp_path, 'echo "boom: not a trace_processor" >&2; exit 3')
-    started = time.monotonic()
     shell = tpshell.Shell(binary)
     pid = shell.pid
+    proc = shell._proc
+    ended_at: list[int] = []
+
+    def sleep(_: float) -> None:
+        if not ended_at and proc.poll() is not None:
+            ended_at.append(shell.asked)
+
+    _clock(monkeypatch, sleep)
     with pytest.raises(tpshell.Failed) as e:
         shell.wait()
-    assert time.monotonic() - started < 5, "waited out the limit for a shell that had ended"
+    after = shell.asked - (ended_at[0] if ended_at else shell.asked)
+    assert after == 0, f"asked {after} more times after the shell had ended"
     said = str(e.value)
     assert said.startswith(f"trace_processor did not start: {binary} exited with code 3 "
                            "before it answered."), said
@@ -75,16 +94,26 @@ def test_a_shell_that_ends_before_it_answers_says_so_at_once(tmp_path: Path) -> 
     assert shell.port not in tpshell._handed
 
 
-def test_a_shell_that_never_answers_is_stopped_at_the_limit(tmp_path: Path) -> None:
+def test_a_shell_that_never_answers_is_stopped_at_the_limit(tmp_path: Path, monkeypatch) -> None:
     shell = tpshell.Shell(_binary(tmp_path, "echo listening-nowhere >&2; exec sleep 60"))
     pid = shell.pid
-    # A script written a moment ago takes ~0.4 s to start on macOS: the
-    # limit runs from its first line, so it is the wait that is measured.
-    printed = time.monotonic() + 10
-    while os.fstat(shell._err.fileno()).st_size == 0 and time.monotonic() < printed:
+    # A script written a moment ago takes ~0.4 s to start on macOS, and
+    # seconds on a busy machine (#1230): the limit runs from its first line,
+    # so it is the wait that is measured.
+    while os.fstat(shell._err.fileno()).st_size == 0 and shell._proc.poll() is None:
         time.sleep(0.01)
+    assert shell._proc.poll() is None, "the stand-in ended before it printed"
+    # And the limit on tpshell's own clock, which moves by the sleeps it
+    # asks for: some thirty asks in its 0.3 s however slowly each one runs.
+    now = [time.monotonic()]
+
+    def sleep(seconds: float) -> None:
+        now[0] += seconds
+
+    _clock(monkeypatch, sleep)
+    monkeypatch.setattr(tpshell.time, "monotonic", lambda: now[0])
     with pytest.raises(tpshell.Failed) as e:
-        shell.wait(limit=time.monotonic() - shell._started + 0.3)
+        shell.wait(limit=now[0] - shell._started + 0.3)
     assert re.search(r"did not answer within [\d.]+ s, and was stopped\.", str(e.value)), str(e.value)
     assert "listening-nowhere" in str(e.value)
     assert shell.asked > 3, shell.asked

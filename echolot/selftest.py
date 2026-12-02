@@ -10550,9 +10550,12 @@ def _(report):
     it: 34 of `doctor`'s 40 s, and a second per trace of `analyze -j 1`
     (#487). The shell is started by echolot now and asked every 10 ms.
 
-    Held on a stand-in that listens after 0.2 s: asked once a second, it is
-    asked twice; every 10 ms, a dozen times and more. The bar is three, for a
-    machine under load.
+    Held on a stand-in that listens after 0.2 s, and held to the wait it
+    took on this machine: a shell asked once a second is asked at most once
+    for each whole second of the wait, and once more. Every 10 ms it is asked
+    a dozen times and more at rest. On a busy machine the stand-in takes
+    seconds to start, and the wait with it (#1230): so the bar is more than
+    twice what a retry once a second could ask in that wait, three at rest.
     """
     import shlex
     import sys
@@ -10570,8 +10573,11 @@ def _(report):
             shell.wait()
         finally:
             shell.close()
-    assert shell.asked >= 3, f"asked {shell.asked} times in {shell.waited:.2f} s"
-    assert shell.waited is not None and shell.waited < 5, shell.waited
+    assert shell.waited is not None, "the shell was taken without a wait"
+    once_a_second = int(shell.waited) + 1
+    assert shell.asked > 2 * once_a_second, (
+        f"asked {shell.asked} times in {shell.waited:.2f} s: a retry once a "
+        f"second asks up to {once_a_second}")
     assert shell.pid is None, "the shell is still held after close()"
 
 
