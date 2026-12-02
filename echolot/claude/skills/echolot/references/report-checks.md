@@ -202,7 +202,9 @@ kept them: unknown, not "the same". Each key is the value most repeats had,
 and `mixed` lists the split for any key they did not all share. The first
 repeat of a `collect` finds the app as the last session left it, so a split
 in `app_at_stop` is normal; a split in the runner or the trace config is a set
-recorded two ways.
+recorded two ways. `warmup` is how many launches `runner.warmup` made before
+the round without recording them: the first launch since an install runs
+slower, and a side that recorded it is not one that warmed up past it.
 
 `animation_scales` (window, transition and animator, as Developer options
 set them) and `always_finish_activities` ("Don't keep activities") are what

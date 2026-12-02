@@ -698,6 +698,17 @@ of them that one, every repeat is, `window.activities` counts them, and the
 report says the medians mix two journeys. See
 [A launch that ended elsewhere](collecting.md#a-launch-that-ended-elsewhere).
 
+A repeat `collect` recorded as the first launch since the app was installed
+is named and kept: such a launch ran 300–400 ms slower than the ones after it
+in every round of a field run, and it is the set's outlier rather than the
+device's. `analyze` reads it from the account beside the trace
+(`launch.first_since_install`), names it beside the window's length with its
+window against the set's median, and lists it in `report.json` as
+`first_since_install`, each with its `trace`, `repeat`, `installed_at` and
+`window_ms`. It stays in the medians; analyze the other traces by name to
+leave it out, or record with `runner.warmup: 1`. See
+[The first launch since an install](collecting.md#the-first-launch-since-an-install).
+
 ### A trace that gives no window
 
 A trace the window cannot be taken from at all is left out of the set too:

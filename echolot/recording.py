@@ -177,6 +177,15 @@ def _repeats(block: dict[str, Any], key: str) -> str:
     return "in every repeat"
 
 
+def _warmup(rb: dict[str, Any], ra: dict[str, Any]) -> str:
+    return (f"`runner.warmup` {rb['warmup']} before and {ra['warmup']} after, the "
+            f"launches made before the round and not recorded")
+
+
+def _is_count(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
 def _app_at_stop(rb: dict[str, Any], ra: dict[str, Any]) -> str:
     def side(name: str, block: dict[str, Any]) -> str:
         if block.get("app_at_stop") == "running":
@@ -192,6 +201,11 @@ CONDITIONS: tuple[Condition, ...] = (
     Condition("reset_policy", "reset policy", "collect"),
     Condition("app_at_stop", "the app at the stop", "collect", per_repeat=True,
               differs=_app_at_stop),
+    # How many launches `runner.warmup` made before the round (#1130): the
+    # first launch since an install ran 300–400 ms slower than the ones
+    # after it, and a round that made it unrecorded holds none of that.
+    Condition("warmup", "`runner.warmup`", "collect", differs=_warmup,
+              show=str, valid=_is_count),
     Condition("data_sources", "data sources", "trace",
               differs=_sets("data_sources", "data sources")),
     Condition("atrace_categories", "atrace categories", "trace",

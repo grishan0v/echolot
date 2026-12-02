@@ -216,6 +216,55 @@ medians and says which: `Left out: startup_iter001-warm.perfetto-trace
 (WARM)`, in its output, in `report.md` under the runs, and in `report.json`
 as `not_cold`. A set made only of such traces is read as given.
 
+#### The first launch since an install
+
+A field run installed each build with `adb install -r` and recorded five
+launches straight after. In every round the first launch was 300–400 ms
+slower than the four after it: 1,569 ms against 1,259–1,270, and for the fix
+1,111 against 681–781. Only the first launch since the install was, and the
+line under the spread put it down to the device.
+
+Before the round `collect` asks the phone when the app was installed or last
+updated (`lastUpdateTime` in `dumpsys package`), and holds that against the
+last launch the run log knows: each `collect` notes in `.echolot/log/runs.jsonl`
+when it launched the app, and one from before it noted that counts as having
+launched it when it ended well. Where the install came after that launch,
+the round's header says so:
+
+```
+  [!] repeat 1 is the first launch since the app was installed at 2026-12-02 10:00:00, and is often slower; `runner.warmup: 1` launches it once before the round without recording it
+```
+
+The note under the spread says it again with repeat 1's time against the
+others', and where the others hold together without it, puts the spread down
+to that launch and not to the device:
+
+```
+am start -W: from 681 to 1111 ms (spread 63%)
+Repeat 1 is the first launch since the app was installed at 2026-12-02 10:00:00, and is often slower: 1111 ms, against 681–781 ms for the rest. `runner.warmup: 1` launches the app once before the round without recording it.
+Without repeat 1 the spread is 15%: the first launch since the install widens it, not the device.
+```
+
+The repeat's account keeps it as `launch.first_since_install`, the time as
+the phone printed it, and `analyze` names that repeat beside the window's
+length, in `report.md` and in `report.json` as `first_since_install`. It stays
+in the medians. A run log that knows no launch of the app, and a phone that
+does not print the time, say nothing: neither can tell. Launch mode alone: a
+command-mode scenario may install the app itself, and need not launch it.
+
+`runner.warmup: N` launches the app N times before the round and records
+none of them, with the device held as the round holds it: HOME, `force-stop`
+and `am start -W`, a line each, `[warm-up 1/1] am start -W: 1111 ms (COLD), not
+recorded`. In command mode it runs the scenario's command. Off by default,
+`0`. After the last, launch mode stops the app, so that repeat 1 starts it
+cold whatever `reset_policy` says. The header names the launches, and the
+install they come after when there was one; the note under the spread says
+how many went unrecorded. It changes what a round records, so the account
+beside each trace keeps it (`warmup`), and `compare` says when two sides
+differ in it (see [How the two were recorded](compare.md#how-the-two-were-recorded)).
+A macrobenchmark warms up by its own rules, and in gradle mode `collect` says
+the key does not apply.
+
 #### A launch that ended elsewhere
 
 A launch ends on the activity the app drew when it was done, and that is not
@@ -931,8 +980,8 @@ lacks markers before the set gets a line instead of a stop, and is read again
 once the first repeat has recorded: the set stops there if it still lacks
 them, and that repeat's trace is not kept.
 
-The time the app was installed is not asked. Held against the time the files
-were written, it says when the build went on the phone, which is another
+The time the app was installed is not asked for this. Held against the time
+the files were written, it says when the build went on the phone, which is another
 question: a checkout, a rebase or a formatter makes a file newer than a build
 that has its markers, an APK built before them and installed after reads as
 new, and a time says nothing of a marker in a file the build leaves out.

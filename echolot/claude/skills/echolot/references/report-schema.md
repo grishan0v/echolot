@@ -75,7 +75,7 @@ produce. The keys only a merged report has are named under the block.
                    "debuggable": { "repeats": 0, "of": 5 },
                    "missing": [] },
   "recording": { "runner": "launch", "reset_policy": "force-stop",
-                 "app_at_stop": "running",
+                 "app_at_stop": "running", "warmup": 0,
                  "animation_scales": { "animator": 1.0, "transition": 1.0, "window": 1.0 },
                  "always_finish_activities": false,
                  "data_sources": ["android.surfaceflinger.frametimeline",
@@ -156,7 +156,11 @@ Each has its `trace` and `said`, the sentence `analyze` would have stopped on
 alone; for a trace where the mask took another process, it names that process
 and says the app's own is not in the trace under its name. A set is read
 without them only while the traces with a window are more than half of it, and
-`runs` counts those. `window.activity` is where a launch window's
+`runs` counts those. `first_since_install` lists the repeats `collect`
+recorded as the first launch since the app was installed, which runs slower
+(300–400 ms in a field run): each with its `trace`, `repeat`, `installed_at`
+(as the phone printed it) and `window_ms`. They stay in the medians; name
+them as the set's outlier before blaming the device. `window.activity` is where a launch window's
 launches ended, `window.alias` the activity a launcher alias stands for,
 `window.handover` the splash's hand-over the window ran on through (`from`,
 `to`, `first_frame_ms`, `after_ms`, `launches`, `runs`; see `echolot guide

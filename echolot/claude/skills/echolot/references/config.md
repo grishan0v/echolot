@@ -385,6 +385,7 @@ Every key the runner reads, and where it applies:
 | `iterations` | launch, command | 5; `collect -n` overrides it |
 | `duration_ms` | launch, command | 12000 — the recording, not the scenario |
 | `reset_policy` | launch, command | `force-stop` |
+| `warmup` | launch, command | 0; launches before the round that are not recorded. `collect` says when repeat 1 is the first launch since the app was installed, which runs slower; `warmup: 1` makes that launch unrecorded. Kept beside each trace, and `compare` warns when two sides differ in it |
 | `environment` | launch, command | `true` |
 | `sampling` | launch, command | off; `true` is 100 Hz |
 | `atrace_categories` | launch, command | `am wm gfx view dalvik binder_driver res database aidl` |
@@ -406,7 +407,7 @@ Every key the runner reads, and where it applies:
 
 In gradle mode the macrobenchmark makes the recording, so the keys that shape
 one — `environment`, `atrace_categories`, `buffer_kb`, `duration_ms`,
-`reset_policy`, `sampling` — do not apply, and `collect` says so when it finds
+`reset_policy`, `sampling`, `warmup` — do not apply, and `collect` says so when it finds
 them set.
 
 The last four keys hold the device still around a set, and `collect` puts

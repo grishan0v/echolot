@@ -256,6 +256,9 @@ DURATION_MS = key("runner", "duration_ms", NUMBER, 12000,
                   "How long each repeat records, in milliseconds.")
 RESET_POLICY = key("runner", "reset_policy", TEXT, "force-stop",
                    "What happens between repeats: force-stop or none.")
+WARMUP = key("runner", "warmup", INTEGER, 0,
+             "How many times the app is launched before the round without being "
+             "recorded; 0, none, by default.")
 SAMPLING = key("runner", "sampling", SHAPES, None,
                "Stack sampling: true, false, or a rate in Hz.")
 ATRACE_CATEGORIES = key("runner", "atrace_categories", TEXTS, None,
@@ -276,7 +279,8 @@ TIMEOUT_S = key("runner", "timeout_s", NUMBER, 3600,
                 "How long gradle mode waits for its task, in seconds.")
 
 RECORDING_KNOBS = (ENVIRONMENT.name, ATRACE_CATEGORIES.name, BUFFER_KB.name,
-                   DURATION_MS.name, RESET_POLICY.name, SAMPLING.name, "compose_names")
+                   DURATION_MS.name, RESET_POLICY.name, SAMPLING.name, "compose_names",
+                   WARMUP.name)
 
 # What `runner.compose_names` adds to the recording: the Perfetto SDK's events
 # in the category Compose writes to, and nothing any other SDK on the device
@@ -1983,6 +1987,112 @@ def _listed(section: dict, declared: Key) -> list[str]:
     return [str(v) for v in value] if isinstance(value, (list, tuple)) else [str(value)]
 
 
+# --- the first launch since the app was installed (#1130) ----------------------
+#
+# A field run of 0.19.0 installed each build with `adb install -r` and
+# recorded five launches straight after: in every round the first was 300–400
+# ms slower than the four after it (1,569 ms against 1,259–1,270, and 1,111
+# against 681–781), and `collect` put the spread down to the device. The
+# phone says when the app was installed, and the run log says when echolot
+# last launched it: where no launch came after the install, repeat 1 is the
+# first since, and the round says so. `runner.warmup` launches the app that
+# many times before the round without recording them.
+
+def warmup(section: dict) -> int:
+    """`runner.warmup`: how many launches before the round go unrecorded."""
+    value = WARMUP.read(section)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise RunnerError(
+            f"{WARMUP.dotted}: {value!r} is not a number of launches. 0 for none, "
+            f"1 or more in digits.")
+    return value
+
+
+@dataclass(frozen=True)
+class Installed:
+    """When the app on the phone was installed or last updated: `at` on this
+    computer's clock, `said` as the phone printed it, in its own time zone."""
+
+    at: float
+    said: str
+
+
+# What `dumpsys package` prints of the package's last install, and the phone's
+# clock in the same format, so that the two are read against each other
+# without a time zone: the dump's time is the phone's local time.
+_LAST_UPDATE = re.compile(r"^\s*lastUpdateTime=(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\s*$", re.MULTILINE)
+_PHONE_NOW = re.compile(r"^now=(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\s*$", re.MULTILINE)
+
+
+def parse_installed(text: str, now: float) -> Installed | None:
+    """The install `installed_at` read, with `now` this computer's clock at
+    the read; None when the dump or the phone's clock said nothing."""
+    from datetime import datetime
+
+    last, phone = _LAST_UPDATE.search(str(text or "")), _PHONE_NOW.search(str(text or ""))
+    if last is None or phone is None:
+        return None
+    stamp = "%Y-%m-%d %H:%M:%S"
+    ago = (datetime.strptime(phone.group(1), stamp)
+           - datetime.strptime(last.group(1), stamp)).total_seconds()
+    return Installed(at=now - max(ago, 0.0), said=last.group(1))
+
+
+def installed_at(device: str, package: str,
+                 run: Callable[..., str] | None = None) -> Installed | None:
+    """When `package` was installed on `device`, or None where the phone does
+    not say. Never fails the round: it is a sentence, not a measurement."""
+    import shlex
+    import time
+
+    app = shlex.quote(package)
+    try:
+        text = (run or _run)(["adb", "-s", device, "shell",
+                              f"dumpsys package {app} | grep -e 'lastUpdateTime='; "
+                              f"echo \"now=$(date '+%Y-%m-%d %H:%M:%S')\"; true"],
+                             timeout=60)
+    except Exception:  # whatever adb did, the round does not depend on it
+        return None
+    return parse_installed(text, time.time())
+
+
+def last_launch(runs: list[dict], package: str) -> float | None:
+    """When echolot last launched `package`, as the run log knows it: the
+    `launched` a `collect` notes (`{"package", "at"}`), and for a `collect`
+    from before it noted that, the end of any one that ended well. None
+    when the log knows no launch."""
+    from datetime import datetime
+
+    last = None
+    for run in runs:
+        if not isinstance(run, dict) or run.get("cmd") != "collect":
+            continue
+        facts = run.get("facts") if isinstance(run.get("facts"), dict) else {}
+        launched = facts.get("launched")
+        at = None
+        if isinstance(launched, dict):
+            if launched.get("package") == package and _number(launched.get("at")):
+                at = float(launched["at"])
+        elif run.get("exit") == 0 and isinstance(run.get("ts"), str) and _number(run.get("ms")):
+            try:
+                at = datetime.fromisoformat(run["ts"]).timestamp() + run["ms"] / 1000
+            except ValueError:
+                at = None
+        if at is not None and (last is None or at > last):
+            last = at
+    return last
+
+
+def _number(value) -> bool:
+    return not isinstance(value, bool) and isinstance(value, (int, float))
+
+
+def first_since_said(installed: str) -> str:
+    """The words for a repeat that was the first launch since the install."""
+    return (f"repeat 1 is the first launch since the app was installed at "
+            f"{installed}, and is often slower")
+
+
 def collect(package: str, out_dir: Path, iterations: int,
             section: dict | None = None,
             device: str | None = None,
@@ -1994,6 +2104,8 @@ def collect(package: str, out_dir: Path, iterations: int,
             check_first: Callable[[Path], tuple[str | None, str | None]] | None = None,
             gradle_log: Path | None = None,
             check_unmeasured: Callable[[Path], str | None] | None = None,
+            last_launch: float | None = None,
+            on_launch: Callable[[float], None] | None = None,
             ) -> list[dict]:
     """N repeats of a scenario. The mode decides who drives it.
 
@@ -2055,6 +2167,14 @@ def collect(package: str, out_dir: Path, iterations: int,
     The first repeat has `check_first`, and a repeat that started is read by
     neither.
 
+    `last_launch` is when echolot last launched the app, as the run log
+    knows it (`last_launch`), None when it knows none; `on_launch` is told
+    the time of each launch the round makes, its warm-up ones included, for
+    the run log to know the next time (#1130). In launch mode an app
+    installed after that last launch makes repeat 1 the first since, which
+    the round's header says and the repeat's account keeps
+    (`first_since_install`), unless `runner.warmup` launches it first.
+
     Returned: every recording made, in order. In launch and command modes
     with a stop between repeats, one whose app was running again by its start
     carries `aside`: it was kept under a name of its own and its repeat
@@ -2100,7 +2220,9 @@ def collect(package: str, out_dir: Path, iterations: int,
                              gradle_log=gradle_log)
 
     p = prepare(package, section, iterations, device=device, name=name,
-                names=names, under=under, planted=planted, log=log)
+                names=names, under=under, planted=planted, log=log,
+                last_launch=last_launch)
+    launched = on_launch or (lambda at: None)
 
     # Every recording, in the order made: the set's, and those set aside as
     # not cold (`aside`), which the caller counts and leaves out.
@@ -2129,6 +2251,11 @@ def collect(package: str, out_dir: Path, iterations: int,
         if settled.cooldown is not None and p.reset == "force-stop":
             log("  the app is stopped before each wait, and stopped again if it "
                 "is running by the recording")
+        # The launches before the round, made with the device as the round
+        # has it and recorded by nothing (#1130).
+        for k in range(p.warmup):
+            warm_up(p, k, log)
+            launched(time.time())
         # Which recording of the repeat this is: 2 and on, recorded again.
         attempt = 0
         while kept + short < iterations:
@@ -2144,6 +2271,11 @@ def collect(package: str, out_dir: Path, iterations: int,
             # a repeat left short leaves it to the next.
             out = out_dir / f"{name}_iter{kept:03d}.perfetto-trace"
             repeat = record_one(p, settled, i, attempt, log)
+            launched(time.time())
+            # The round's first recording is its first launch: the first
+            # since the install where nothing launched the app after it.
+            if not results:
+                repeat.first_since = p.first_since
             verdict = judge(repeat)
             if verdict.outcome == "stop":
                 # Stopped before the trace takes a name: the recording is
@@ -2486,6 +2618,11 @@ class Prepared:
     # `<activity-alias>`: read the first time a launch ends elsewhere than
     # where it started, "" once read and none was found (#1007).
     target: str | None = None
+    # How many launches go unrecorded before the round (`runner.warmup`),
+    # and when the app was installed where the round's first launch is the
+    # first since, as the phone printed it; None where it is not (#1130).
+    warmup: int = 0
+    first_since: str | None = None
 
     @property
     def asked(self) -> str | None:
@@ -2501,7 +2638,7 @@ class Prepared:
 
 def prepare(package: str, section: dict, iterations: int, *, device: str | None,
             name: str, names: bool, under: int, planted: Planted | None,
-            log: Callable[[str], None]) -> Prepared:
+            log: Callable[[str], None], last_launch: float | None = None) -> Prepared:
     """A round in launch or command mode, checked before anything is touched:
     the mode and what it needs, the numbers, the trace config, the device,
     the app on it and its build, its screen and power."""
@@ -2520,6 +2657,7 @@ def prepare(package: str, section: dict, iterations: int, *, device: str | None,
             f"repeats. One or more, in digits.")
     duration_ms = _positive(section, DURATION_MS)
     reset = reset_policy(section, log)
+    warm = warmup(section)
     hz = sampling(section, log)
     config = trace_config(package, duration_ms,
                           _listed(section, ATRACE_CATEGORIES) or DEFAULT_CATEGORIES,
@@ -2590,11 +2728,44 @@ def prepare(package: str, section: dict, iterations: int, *, device: str | None,
     # The same read says whether the build on the phone is debuggable, which
     # the trace does not say (#925).
     device_settings = recording.settings(dev, _run, package)
+    first_since = _first_since(dev, package, mode, warm, last_launch, log)
     return Prepared(package=package, name=name, mode=mode, iterations=iterations,
                     reset=reset, duration_ms=duration_ms, config=config, names=names,
                     device=dev, activity=activity, command=command, planted=planted,
                     settings=device_settings, last=last, reread=reread, built=built,
-                    root=Path(PROJECT_ROOT.read(section)))
+                    root=Path(PROJECT_ROOT.read(section)), warmup=warm,
+                    first_since=first_since)
+
+
+def _first_since(device: str, package: str, mode: str, warm: int,
+                 last_launch: float | None, log: Callable[[str], None]) -> str | None:
+    """When the app was installed, where the round's first launch is the
+    first since, said in the round's header; None where it is not, or
+    where that cannot be told (#1130).
+
+    Launch mode alone: a command-mode scenario may install the app itself,
+    and need not launch it. A run log that knows no launch of the app says
+    nothing of whether one came after the install, and nothing is said.
+    With `runner.warmup` the header names the launches it makes, and the
+    install they come after.
+    """
+    installed = None
+    if mode == "launch" and last_launch is not None:
+        got = installed_at(device, package)
+        if got is not None and got.at > last_launch:
+            installed = got
+    if warm:
+        times = "once" if warm == 1 else f"{warm} times"
+        log(f"  runner.warmup: the app is launched {times} before the round, "
+            f"and not recorded"
+            + (f"; the first is the first launch since it was installed at "
+               f"{installed.said}" if installed else ""))
+        return None
+    if installed is None:
+        return None
+    log(f"  [!] {first_since_said(installed.said)}; `runner.warmup: 1` launches it "
+        f"once before the round without recording it")
+    return installed.said
 
 
 @dataclass
@@ -2623,6 +2794,9 @@ class Repeat:
     # a launch the system measured no start for (#593).
     before: Screen
     after: Screen | None = None
+    # When the app was installed, for the round's first launch where it is
+    # the first since (#1130).
+    first_since: str | None = None
 
 
 def _unmeasured(mode: str, reset: str, info: dict) -> bool:
@@ -2632,6 +2806,33 @@ def _unmeasured(mode: str, reset: str, info: dict) -> bool:
     return (mode == "launch"
             and (str(info.get("launch_state", "")).startswith("UNKNOWN")
                  or (reset == "none" and info.get("total_time_ms") == 0)))
+
+
+def warm_up(p: Prepared, k: int, log: Callable[[str], None]) -> None:
+    """Launch `k` of `runner.warmup`'s, before the round: the app stopped and
+    launched, or the scenario's command run, with nothing recording (#1130).
+    In launch mode the app is stopped after the last, so that repeat 1
+    starts it whatever `reset_policy` says."""
+    dev = p.device
+    if p.reset == "force-stop" or p.mode == "launch":
+        _stop(dev, p.package)
+    head = f"  [warm-up {k + 1}/{p.warmup}]"
+    if p.mode == "launch":
+        info = _launch(dev, p.activity)
+        if info.get("launch_error"):
+            said = f"am start: {info['launch_error']}"
+        elif info.get("total_time_ms") is not None:
+            said = (f"am start -W: {info['total_time_ms']} ms"
+                    + (f" ({info['launch_state']})" if info.get("launch_state") else ""))
+        else:
+            said = "launched"
+        log(f"{head} {said}, not recorded")
+        if k + 1 == p.warmup and p.reset != "force-stop":
+            _stop(dev, p.package)
+    else:
+        run_command(p.command, timeout=p.duration_ms // 1000 + 300,
+                    knob="runner.duration_ms", env={"ANDROID_SERIAL": dev})
+        log(f"{head} the scenario ran, not recorded")
 
 
 def record_one(p: Prepared, settled, i: int, attempt: int,
@@ -2890,6 +3091,7 @@ def repeat_facts(repeat: Repeat, verdict: Verdict) -> dict:
     p, info = repeat.round, repeat.info
     return {
         "runner": p.mode, "reset_policy": p.reset, "app_at_stop": repeat.was,
+        "warmup": p.warmup,
         "scenario": p.name,
         **p.settings,
         "cooldown": repeat.cooldown,
@@ -2912,6 +3114,9 @@ def repeat_facts(repeat: Repeat, verdict: Verdict) -> dict:
             # The runtime permissions the app held ungranted, read
             # when the launch ended on the permission dialog (#810).
             **({"ungranted": info["ungranted"]} if "ungranted" in info else {}),
+            # The first launch since the app was installed, at the time
+            # the phone printed (#1130): `analyze` names it.
+            **({"first_since_install": repeat.first_since} if repeat.first_since else {}),
             "notes": verdict.notes,
             # With nothing stopping the app, `am start -W` measured
             # no start, and the trace holds no launch (#593): the
@@ -2952,6 +3157,8 @@ def keep_or_set_aside(repeat: Repeat, verdict: Verdict, out: Path, first: Path |
     info.update(_pull(p.device, pulled))
     left = _clear_device_trace(p.device)
     info["repeat"], info["asked"] = repeat.i + 1, p.asked
+    if repeat.first_since:
+        info["first_since_install"] = repeat.first_since
     if p.target:
         info["target"] = p.target
     info["device"] = p.device

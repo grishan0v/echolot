@@ -98,6 +98,11 @@ runner:
   # is deliberately unsupported:
   # wiping data changes the scenario rather than repeating it.
   reset_policy: force-stop
+  # Launches before the round that are not recorded. The first launch since an
+  # install runs slower than the ones after it — 300–400 ms in a field run —
+  # and collect says when repeat 1 is that launch. Off by default; a round
+  # with a warm-up compares only with one that had as many.
+  # warmup: 1
   # Record what the device was doing to the app: CPU frequency, thermal
   # throttling, free memory, and why a thread went into uninterruptible sleep
   # — the disk flag `io_wait` reads, and the kernel function, which comes back
@@ -135,8 +140,8 @@ runner:
   #
   # mode: gradle
   # The macrobenchmark makes the recording in this mode, so environment,
-  # atrace_categories, buffer_kb, duration_ms, reset_policy, sampling and
-  # compose_names do not apply.
+  # atrace_categories, buffer_kb, duration_ms, reset_policy, sampling,
+  # compose_names and warmup do not apply.
   # gradle_task: ":benchmark:connectedBenchmarkBenchmarkAndroidTest"
   # Where ./gradlew lives, and where the traces are looked for afterwards. A
   # relative path is taken from this file's directory, the way -o is, and

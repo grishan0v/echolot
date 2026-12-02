@@ -970,6 +970,9 @@ def cmd_analyze(args) -> int:
             rep[_NO_WINDOW] = got.no_window
         if got.activities:
             rep.setdefault("window", {})["activities"] = got.activities
+        first = first_since_install(reports)
+        if first:
+            rep["first_since_install"] = first
     except (ConfigError, hunt_mod.NotOpen) as e:
         print(f"error: {e}", file=sys.stderr)
         recorder.failed(str(e))
@@ -3828,6 +3831,12 @@ def cmd_collect(args) -> int:
             check_first=lambda trace: _scenario_ran(cfg, trace, args),
             check_unmeasured=lambda trace: _crashed_in(cfg, trace, args),
             gradle_log=project / runner.GRADLE_LOG,
+            # When echolot last launched the app, and each launch of this
+            # round for the next to know: an install after the last one
+            # makes repeat 1 the first launch since (#1130).
+            last_launch=runner.last_launch(recorder.read(), str(package)),
+            on_launch=lambda at: recorder.note(
+                launched={"package": str(package), "at": round(at, 3)}),
         )
     except KeyboardInterrupt:
         # Ctrl-C, or Stop in `echolot ui`, which asks the same way. The
@@ -3897,10 +3906,9 @@ def cmd_collect(args) -> int:
         spread = (max(times) - min(times)) / min(times) * 100
         print(f"\nam start -W: from {min(times)} to {max(times)} ms "
               f"(spread {spread:.0f}%)", file=sys.stderr)
-        if spread > 30:
-            print("That spread is wide — the device is under load or has not "
-                  "settled. Thresholds from such runs will be noisy.",
-                  file=sys.stderr)
+        for line in _spread_note(results, spread, runner.WARMUP.read(section)
+                                 if mode in ("launch", "command") else 0):
+            print(line, file=sys.stderr)
     if aside:
         print(f"\n[!] {_aside_said(aside, len(results), iterations)}", file=sys.stderr)
     # Where the launches ended, when not all of them on the activity started
@@ -3914,6 +3922,61 @@ def cmd_collect(args) -> int:
     if n is not None:
         hunt_mod.touch(project, collect=True, n=n)
     return 0
+
+
+def first_since_install(reports: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The repeats of a set `collect` recorded as the first launch since the
+    app was installed (#1130), each with its trace, its repeat, when the app
+    was installed as the phone printed it, and its window: `report.json`'s
+    `first_since_install`, which the report names. Read from the account
+    beside each trace, and so for a trace taken from the cache too."""
+    from . import runner
+    out = []
+    for r in reports:
+        rec = runner.launch_record(Path(r["trace"])) or {}
+        if isinstance(rec.get("first_since_install"), str):
+            out.append({"trace": r["trace"], "repeat": rec.get("repeat"),
+                        "installed_at": rec["first_since_install"],
+                        "window_ms": (r.get("window") or {}).get("duration_ms")})
+    return out
+
+
+def _spread_note(results: list[dict], spread: float, warmup: Any) -> list[str]:
+    """What `collect` says under the spread of the set's `am start -W` times.
+
+    A set whose first repeat was the first launch since the app was
+    installed says so (#1130): in a field run it was 300–400 ms slower than
+    the rest in every round, and the wide spread it made was put down to the
+    device. Where the rest hold together without it, the device is not
+    blamed. A round that launched the app before it without recording names
+    `runner.warmup`.
+    """
+    from . import runner
+    out: list[str] = []
+    first = next((r for r in results if r.get("first_since_install")), None)
+    took = first.get("total_time_ms") if first else None
+    rest = [r["total_time_ms"] for r in results if r is not first
+            and isinstance(r.get("total_time_ms"), int) and r["total_time_ms"] > 0]
+    without = None
+    if first is not None:
+        line = runner.first_since_said(first["first_since_install"])
+        line = line[0].upper() + line[1:]
+        if isinstance(took, int) and took > 0 and rest:
+            line += (f": {took} ms, against {min(rest)}–{max(rest)} ms for the rest"
+                     if len(rest) > 1 else f": {took} ms, against {rest[0]} ms for the other")
+            without = (max(rest) - min(rest)) / min(rest) * 100
+        out.append(f"{line}. `runner.warmup: 1` launches the app once before the "
+                   f"round without recording it.")
+    elif isinstance(warmup, int) and not isinstance(warmup, bool) and warmup > 0:
+        out.append(f"`runner.warmup`: {'one launch' if warmup == 1 else f'{warmup} launches'} "
+                   f"before the round {'was' if warmup == 1 else 'were'} not recorded.")
+    if spread > 30:
+        out.append(f"Without repeat 1 the spread is {without:.0f}%: the first launch "
+                   f"since the install widens it, not the device."
+                   if without is not None and without <= 30 else
+                   "That spread is wide — the device is under load or has not "
+                   "settled. Thresholds from such runs will be noisy.")
+    return out
 
 
 def _aside_said(aside: list[dict], kept: int, asked: int) -> str:

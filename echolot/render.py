@@ -293,7 +293,39 @@ def left_out_lines(report: dict[str, Any]) -> list[str]:
         out.append(f"> ⚠️ {crashed_said(report['crashed'], read)}")
     if report.get("no_window"):
         out.append(f"> ⚠️ {no_window_said(report['no_window'], read)}")
+    first = report.get("first_since_install")
+    if isinstance(first, list) and first:
+        out.append(f"> {first_since_said(first, report)}")
     return out
+
+
+def first_since_said(first: list[dict[str, Any]], report: dict[str, Any]) -> str:
+    """The sentence for the repeats `collect` recorded as the first launch
+    since the app was installed (#1130): in a field run each was 300–400 ms
+    slower than the repeats after it, and the set's spread was put down to
+    the device. Named, with its window against the set's median; it stays in
+    the medians, and the sentence says how to have it out."""
+    traces = report.get("traces")
+    median = (report.get("window") or {}).get("duration_ms")
+    one = len(first) == 1
+    named = " and ".join(
+        f"`{name}`" + (f" (repeat {e['repeat']})" if e.get("repeat") else "")
+        for name, e in zip(left_names(first), first, strict=True))
+    said = (f"{named} was the first launch since the app was installed at "
+            f"{first[0].get('installed_at')}" if one else
+            f"{named} were each the first launch since an install")
+    said += ", and such a launch is often slower"
+    windows = [e.get("window_ms") for e in first]
+    several = bool(traces) and len(traces) > 1
+    if several and median and all(isinstance(ms, (int, float)) for ms in windows):
+        said += (f": {'its window' if one else 'their windows'} "
+                 + " and ".join(f"{ms:.0f}" for ms in windows)
+                 + f" ms against the set's median of {median:.0f} ms")
+    warm = "`runner.warmup: 1` launches the app once before a round without recording it."
+    tail = (f"{'It is' if one else 'They are'} in the medians: to leave "
+            f"{'it' if one else 'them'} out, analyze the other traces by name; {warm}"
+            if several else warm)
+    return f"{said}. {tail}"
 
 
 def cached_said(hits: int, read: int) -> str:
