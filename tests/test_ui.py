@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import hashlib
 import http.client
 import io
 import json
@@ -147,13 +148,16 @@ class Adb:
     `pm path` of a package, which the line beside a macrobenchmark's button
     asks, from `apps`; and the build of a package on the phone, which the app
     line asks (#1281), from `builds`, a package's binary manifest
-    (`selftest._binary_manifest`); nothing else: a page that asked the phone
-    for more fails its test."""
+    (`selftest._binary_manifest`); the size and SHA-256 of a package's APK,
+    which the setup page asks where it would otherwise guess the build, from
+    `apks`, the APK's bytes; nothing else: a page that asked the phone for
+    more fails its test."""
 
     def __init__(self, monkeypatch):
         self.listing: str | None = ONE
         self.apps: set[str] = set()
         self.builds: dict[str, bytes] = {}
+        self.apks: dict[str, bytes] = {}
         self.asked: list[list[str]] = []
         monkeypatch.setattr(runner, "_run", self.run)
 
@@ -168,6 +172,13 @@ class Adb:
         if args[:2] == ["adb", "-s"] and args[3:4] == ["shell"] and "echolot-apk" in args[4]:
             package = re.search(r"pm path (\S+)", args[4]).group(1)
             return selftest._installed_answer(package, self.builds.get(package))
+        if args[:2] == ["adb", "-s"] and args[3:4] == ["shell"] and "echolot-sum" in args[4]:
+            package = re.search(r"pm path (\S+)", args[4]).group(1)
+            apk = self.apks.get(package)
+            if apk is None:
+                return "echolot-none\n"
+            return (f"echolot-sum {len(apk)} {hashlib.sha256(apk).hexdigest()}  "
+                    f"/data/app/~~a==/{package}-b==/base.apk\n")
         assert args[:2] == ["adb", "devices"], f"the page asked adb for {args}"
         return "List of devices attached\n" + self.listing
 

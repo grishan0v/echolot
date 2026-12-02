@@ -56,6 +56,7 @@ from typing import Any, Callable
 import yaml
 
 from . import check, codex, hosts, ignore, job, layer, plain, ready, recorder, runner, state, when
+from . import installed as installed_mod
 from . import scan as scan_mod
 from .config import LAUNCH as LAUNCH_WINDOW
 from .config import Config, ConfigError
@@ -516,13 +517,14 @@ def first_check(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
     where the page can tell. In `launch` mode the build that is measured has
     to be on the phone: echolot records the build that is there and installs
     none. The phone is asked whether the app is installed (`pm path`, a read)
-    and the page says so; which of the builds that install under its name it
-    is, the phone does not say. A build `scan` reads as unsigned installs
-    only signed, so the command that installs it signs it with this
-    computer's debug key (`_install_words`). In `gradle` mode the
-    macrobenchmark builds and installs it, and a build `scan` reads as
-    unsigned does not install (`_unsigned_first`). Said until the scenario has
-    been recorded once."""
+    and the page says so. Which of the builds that install under its name it
+    is, the phone does not say: where `scan` would guess one of many, the
+    APK there is held to the ones this computer built (`_install_task`). A
+    build `scan` reads as unsigned installs only signed, so the command that
+    installs it signs it with this computer's debug key (`_install_words`).
+    In `gradle` mode the macrobenchmark builds and installs it, and a build
+    `scan` reads as unsigned does not install (`_unsigned_first`). Said
+    until the scenario has been recorded once."""
     cfg = _loaded(st)
     if cfg is None or state.next_kind(st) not in ("hunt", "init-force", "fix-settings"):
         return None
@@ -544,9 +546,10 @@ def first_check(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
     package = str(cfg.value(PACKAGE) or "")
     what = f"`{package}`" if package else "the app"
     if check._on_phone(lines, package or None):
+        serial = next(str(line["serial"]) for line in lines if line.get("serial"))
         return (f"{what} is on the phone, and a check measures the build installed there as it is: echolot opens "
                 "what is installed, and installs nothing. To measure a change to the code, install the new build "
-                f"first. {_install_words(project, cfg, package, facts, once=False)}")
+                f"first. {_install_words(project, cfg, package, facts, once=False, serial=serial)}")
     text = (f"Before the first check, {what} has to be on the phone as the build you want measured: echolot opens "
             f"what is installed there, and installs nothing. {_install_words(project, cfg, package, facts)}")
     if any(line["tone"] == "red" for line in lines[1:2]):
@@ -554,21 +557,33 @@ def first_check(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
     return text
 
 
-def _install_task(project: Path, cfg: Config, package: str, facts: scan_mod.Facts | None) -> scan_mod.Install | None:
+def _install_task(project: Path, cfg: Config, package: str, facts: scan_mod.Facts | None,
+                  serial: str | None = None) -> scan_mod.Install | None:
     """The build to measure, with the gradle task that installs it and how
     it signs (`scan.Install`): the variant the config measures as `scan`
     read the whole project (`ready.measured`), whose name, flavour and
     mapping the config's own evidence names. `scan.installs` ranks the
     variants on the same reading, so its first, which `mark --apply`,
     `collect` and the report name, is this one wherever it names any, and
-    where it is a guess of many, its `guess` says so in the lines' words
-    (#1215). Where that variant is not one to install (`scan.to_install`),
-    or the page has no reading of the project, the first `scan.installs`
-    names, read as it signs all the same."""
+    where it is a guess of many, its `guess` says so in the lines' words.
+    Where it is a guess and the phone `serial` names has the package, the
+    build there, where its APK is one this computer built of one of those
+    variants (`installed.which`), is named instead, as no guess: the page
+    knows there what the CLI, with no phone, cannot. Where that variant is
+    not one to install (`scan.to_install`), or the page has no reading of
+    the project, the first `scan.installs` names, read as it signs all the
+    same."""
     try:
         found = scan_mod.installs(project, package, facts)
     except OSError:
         found = []
+    if serial and facts is not None and found and found[0].guess:
+        among = scan_mod.guessed_among(facts, package)
+        apks = scan_mod.built_apks(project, facts.app)
+        name = installed_mod.which(serial, package, {v["name"]: apks.get(v["name"], []) for v in among})
+        on_phone = next((v for v in among if v["name"] == name), None)
+        if on_phone is not None:
+            return scan_mod.install_of(facts, on_phone)
     variant = ready.measured(cfg, facts) if facts is not None and facts.app else None
     if variant is not None and scan_mod.to_install(variant, package):
         mine = scan_mod.install_of(facts, variant)
@@ -576,11 +591,13 @@ def _install_task(project: Path, cfg: Config, package: str, facts: scan_mod.Fact
     return found[0] if found else None
 
 
-def _install_words(project: Path, cfg: Config, package: str, facts: scan_mod.Facts | None, once: bool = True) -> str:
+def _install_words(project: Path, cfg: Config, package: str, facts: scan_mod.Facts | None, once: bool = True,
+                   serial: str | None = None) -> str:
     """How the build to measure gets on the phone, in a sentence: from
     Android Studio, or by the gradle task that installs it
-    (`_install_task`). A build `scan` reads as unsigned on this computer is
-    installed by that task alone, with the four arguments that sign it with
+    (`_install_task`, which `serial`, a phone with the package, may tell
+    where `scan` guesses). A build `scan` reads as unsigned on this computer
+    is installed by that task alone, with the four arguments that sign it with
     this computer's debug key: Android Studio refuses to run a build that is
     not signed, and a phone installs none. The command is the one
     `mark --apply`, `collect` and the report give first, from the same
@@ -588,7 +605,7 @@ def _install_words(project: Path, cfg: Config, package: str, facts: scan_mod.Fac
     from . import render as render_mod
 
     run = "Run that build from Android Studio once" if once else "Run it from Android Studio"
-    found = _install_task(project, cfg, package, facts)
+    found = _install_task(project, cfg, package, facts, serial)
     if found is None:
         return f"{run}."
     command = render_mod.gradlew(found.line) + (f" ({found.guess})" if found.guess else "")

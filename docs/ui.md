@@ -147,7 +147,15 @@ that the build has to be put there first. It names the gradle task that
 installs the build the config measures, where the build files say one: the
 task `mark --apply` names first, [by the same
 rule](mark.md#what-comes-next-the-build), and where that build is a guess of
-more builds than anyone picks from, it says so in the same words; where
+more builds than anyone picks from, it says so in the same words. Here the
+page can know more than `mark --apply`, which has no phone: where the phone
+has the app and its APK is, byte for byte, one this computer built of one of
+those builds (AGP names the variant in the `output-metadata.json` beside each
+APK under the app module's `build/outputs/apk` and `build/intermediates/apk`),
+the page names that build's task and says no guess. The phone is asked for
+the base APK's size and SHA-256 (`stat`, `sha256sum`) in one `adb shell`
+call, and only where such an APK is built here to hold it to. An APK built
+elsewhere, or two builds here alike, leave the guess. Where
 `scan` reads that build as unsigned, that task alone, with the four arguments
 that sign it with this computer's debug key, since Android Studio runs no
 build that is not signed. The command is the one `mark --apply`, `collect`

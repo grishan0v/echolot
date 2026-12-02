@@ -16,6 +16,13 @@ installed, and no tool is needed on this computer.
 `dumpsys package` is not where to read it either: on an SM-A515F (Android 13)
 it lists `DEBUGGABLE` among the flags of a debug build, and says nothing at all
 of a build whose manifest has the profileable tag.
+
+Which of the project's builds is on the phone, where several install as one
+package, is not in that manifest: AGP writes the same one for every flavour
+that adds nothing to it. `which` answers it the other way round, by the APK's
+bytes: the phone's `stat` and `sha256sum` give the size and digest of the base
+APK, and the one APK this computer built with the same bytes names its
+variant. An APK built elsewhere matches none, and the question stays open.
 """
 
 from __future__ import annotations
@@ -23,9 +30,12 @@ from __future__ import annotations
 import base64
 import binascii
 import gzip
+import hashlib
+import re
 import shlex
 import struct
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Callable
 
 from . import runner
@@ -59,6 +69,18 @@ unzip -p "$apk" AndroidManifest.xml 2>/dev/null | $z | base64
 echo
 echo echolot-end
 """
+
+# Run on the phone: the size and SHA-256 of the same base APK. Nothing is
+# printed of an APK the phone cannot read or hash, and none is a phone
+# without the package.
+_SUM = """\
+apks=$(pm path {package} 2>/dev/null | sed -n 's/^package://p')
+apk=$(echo "$apks" | grep '/base\\.apk$' | head -n 1)
+[ -n "$apk" ] || apk=$(echo "$apks" | head -n 1)
+if [ -z "$apk" ]; then echo echolot-none; exit 0; fi
+echo "echolot-sum $(stat -c %s "$apk" 2>/dev/null) $(sha256sum "$apk" 2>/dev/null)"
+"""
+_SUM_LINE = re.compile(r"^echolot-sum (\d+) ([0-9a-f]{64})\b", re.MULTILINE)
 
 
 @dataclass
@@ -121,6 +143,42 @@ def parse(package: str, out: str) -> Build | None:
             build.profileable = (_attr(attrs, ATTR_SHELL, "shell") is True
                                  and _attr(attrs, ATTR_ENABLED, "enabled") is not False)
     return build
+
+
+def which(device: str, package: str, built: dict[str, list[Path]],
+          run: Callable[..., str] | None = None) -> str | None:
+    """Which of `built`, variant names to the APKs this computer built of
+    them, is the build of `package` on `device`: the one name with an APK of
+    the same size and SHA-256 as the phone's base APK. None where no name or
+    more than one has it, where the phone has no such package or did not
+    answer, and, without asking the phone, where nothing was built here."""
+    if not any(built.values()):
+        return None
+    try:
+        out = (run or runner._run)(["adb", "-s", device, "shell", _SUM.format(package=shlex.quote(package))],
+                                   timeout=60)
+    except (runner.RunnerError, UnicodeDecodeError):
+        return None
+    said = _SUM_LINE.search(str(out or ""))
+    if said is None:
+        return None
+    size, digest = int(said.group(1)), said.group(2)
+    names = {name for name, apks in built.items() for apk in apks if _same(apk, size, digest)}
+    return names.pop() if len(names) == 1 else None
+
+
+def _same(apk: Path, size: int, digest: str) -> bool:
+    """Whether the file `apk` has `size` bytes whose SHA-256 is `digest`."""
+    try:
+        if apk.stat().st_size != size:
+            return False
+        sha = hashlib.sha256()
+        with apk.open("rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                sha.update(chunk)
+    except OSError:
+        return False
+    return sha.hexdigest() == digest
 
 
 def _attr(attrs: dict[Any, Any], rid: int, name: str) -> Any:

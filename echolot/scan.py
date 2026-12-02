@@ -17,6 +17,7 @@ that is not enough the fact is left out and the note says so.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shlex
@@ -5169,6 +5170,18 @@ def installs(root: Path, package: str | None, facts: Facts | None = None) -> lis
         facts = _app_and_benchmarks(root)
     if not facts.app:
         return []
+    found = _to_name(facts, package)
+    if len(found) > INSTALL_TASKS_SHOWN:
+        chosen = min(found, key=_rank)
+        return [replace(install_of(facts, chosen), guess=guess_said(facts.app, chosen, found, package))]
+    return [install_of(facts, v) for v in sorted(found, key=_rank)]
+
+
+def _to_name(facts: Facts, package: str) -> list[dict]:
+    """The variants `installs` names, or guesses one of where they are more
+    than INSTALL_TASKS_SHOWN: those `to_install` for `package`, narrowed to
+    the build type to measure on, then to those a benchmark module runs
+    against, while they are still more."""
     found = [v for v in facts.variants if to_install(v, package)]
     # Too many: those of the build type to measure on, then those a
     # benchmark module runs against, while they are more than anyone picks
@@ -5179,10 +5192,46 @@ def installs(root: Path, package: str | None, facts: Facts | None = None) -> lis
         if len(found) > INSTALL_TASKS_SHOWN:
             best = min(map(narrow, found))
             found = [v for v in found if narrow(v) == best]
-    if len(found) > INSTALL_TASKS_SHOWN:
-        chosen = min(found, key=_rank)
-        return [replace(install_of(facts, chosen), guess=guess_said(facts.app, chosen, found, package))]
-    return [install_of(facts, v) for v in sorted(found, key=_rank)]
+    return found
+
+
+def guessed_among(facts: Facts, package: str) -> list[dict]:
+    """The variants `installs` guesses one of, where it guesses: more than
+    INSTALL_TASKS_SHOWN, all installing as `package`, with nothing in the
+    project to choose between them. None where it names them all, or where
+    `facts` has no app."""
+    if not package or not facts.app:
+        return []
+    found = _to_name(facts, package)
+    return found if len(found) > INSTALL_TASKS_SHOWN else []
+
+
+def built_apks(root: Path, app: dict[str, Any] | None) -> dict[str, list[Path]]:
+    """The APKs this computer has built of the app module `app`, by the
+    variant AGP names in the `output-metadata.json` it writes beside them:
+    under `build/outputs/apk`, where `assemble…` puts them, and
+    `build/intermediates/apk`, where Android Studio's Run does. Only files
+    that are there; a metadata file that does not read adds none."""
+    module = (app or {}).get("dir") or ""
+    build = root / module / "build" if module not in ("", ".") else root / "build"
+    out: dict[str, list[Path]] = {}
+    for where in ("outputs/apk", "intermediates/apk"):
+        folder = build / where
+        if not folder.is_dir():
+            continue
+        for meta in sorted(folder.rglob("output-metadata.json")):
+            try:
+                data = json.loads(meta.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            name = data.get("variantName") if isinstance(data, dict) else None
+            if not isinstance(name, str):
+                continue
+            for element in data.get("elements") or []:
+                file = element.get("outputFile") if isinstance(element, dict) else None
+                if isinstance(file, str) and (meta.parent / file).is_file():
+                    out.setdefault(name, []).append(meta.parent / file)
+    return out
 
 
 # Where a script or the build code sets the applicationId, in any form: a

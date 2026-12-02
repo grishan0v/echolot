@@ -262,7 +262,10 @@ With more still, the line names the first of them alone and says it is a
 guess: how many builds install as the package, why this one (the flavour
 marked `isDefault`, or the first by name), and that `./gradlew :app:tasks
 --group install` lists the others. The setup page names the same build in
-the same words. With none, the line names the package instead. A
+the same words, unless it knows more: it has a phone, and where the APK there
+is one this computer built of one of those builds, it names that one, as no
+guess. `mark --apply` asks no phone, and guesses. With none, the line names
+the package instead. A
 debuggable variant is never named: a debug install would put a build that
 runs slower and differently in place of the one measured. A build type that
 starts from another with `initWith` installs and is debuggable as that one
