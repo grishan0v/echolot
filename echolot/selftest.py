@@ -3420,7 +3420,7 @@ def _(report):
         ("owner", "com.example.Store.stats", None, True),
         ("blocked", "com.example.Store.load", None, True)], places
     for lines in (render_mod._retrace_lines(entry), anr._retrace_note(entry)):
-        assert lines == [l for l in lines if not l.startswith(">")] \
+        assert len(lines) == 1 and not lines[0].startswith(">") \
             and "named back the 2 frames" in lines[0] \
             and "no place" not in lines[0], lines
     assert lost == {"frames": 2, "outside": 2}, lost
