@@ -726,6 +726,8 @@ def round_words(progress: dict, expect: int | None = None) -> str | None:
     phase = progress.get("phase")
     if phase == BUILDING:
         return "building the app"
+    if phase == COLLECTING:
+        return "collecting the traces"
     if phase != ON_PHONE:
         return None
     written = progress.get("written")
@@ -816,6 +818,79 @@ class GradleWatch:
         if written != self.written:
             self.written = written
             self.tell(written=written)
+
+
+# The stages of one repeat in launch and command modes, in the order
+# `record_one` and the loop of `collect` go through them, as the progress file
+# names them (`stage`): the app stopped, the phone cooled, the trace started
+# (the screen looked at, the app stopped again if it came back, perfetto
+# begun), the app launched or the scenario's command run, the rest of the
+# trace's own window waited out, and the trace pulled and named. A round
+# lists the ones it goes through in `stages`: no stop without
+# `reset_policy: force-stop`, no cooling without `runner.cooldown`.
+STOP, COOL, TRACE, OPEN, RUN, RECORD, SAVE = "stop", "cool", "trace", "open", "run", "record", "save"
+# A round's last phase, after its task: the traces copied off the build.
+COLLECTING = "collect"
+# A macrobenchmark round's, in `stages` too: its stage is `phase` (the phone's
+# split in two by `written`: getting the app ready, then its launches), and a
+# wait for the phone to cool before the task is the cooling fields.
+LAUNCHES = "launches"
+ROUND_STAGES = (COOL, BUILDING, ON_PHONE, LAUNCHES, COLLECTING)
+
+
+class Stages:
+    """Where a repeat is, told to `tell` as the progress file's `stage` and
+    `stage_at` (epoch seconds) each time it moves on, with `traced_at` and
+    `trace_s`, when perfetto began and how long its own window runs, and
+    `spent`, what the stages it went through so far took. What the
+    stages of each kept repeat took goes into `took`, one object a repeat:
+    the seconds of each stage it went through, and of a wait for the phone
+    to cool, the reading it ended at, the target and how it ended
+    (`cooled`: the target was reached, the reading stopped falling, or the
+    limit came). A repeat set aside and recorded again starts its stages
+    over. Nothing is written between stages: the page asks for the time."""
+
+    def __init__(self, tell: Callable[..., None], clock: Callable[[], float] | None = None):
+        import time
+        self.tell, self.clock = tell, clock or time.time
+        self.at: float | None = None
+        self.name: str | None = None
+        self.spent: dict[str, float] = {}
+        self.took: list[dict] = []
+
+    def enter(self, name: str, **also) -> None:
+        now = self.clock()
+        self._close(now)
+        self.name, self.at = name, now
+        self.tell(stage=name, stage_at=now, spent=dict(self.spent), **also)
+
+    def _close(self, now: float) -> None:
+        if self.name is not None and self.at is not None:
+            self.spent[self.name] = round(self.spent.get(self.name, 0.0) + max(0.0, now - self.at), 1)
+
+    def again(self) -> None:
+        """The repeat is recorded again: what it took so far is not kept."""
+        self.spent, self.name, self.at = {}, None, None
+
+    def kept(self, cooled: dict | None = None) -> None:
+        self._close(self.clock())
+        entry: dict = {"s": dict(self.spent)}
+        if cooled:
+            entry["cooled"] = cooled
+        self.took.append(entry)
+        self.spent, self.name, self.at = {}, None, None
+        self.tell(took=list(self.took), stage=None, stage_at=None, traced_at=None, spent={})
+
+
+def cooled_as(waited: float, cooldown: dict | None, limit: int | None) -> dict | None:
+    """How a repeat's wait for the phone to cool ended, for `took`: how long,
+    at what reading, against which target, and why it ended. None where it
+    did not wait."""
+    if not waited or not cooldown or cooldown.get("before_c") is None or cooldown.get("max_c") is None:
+        return None
+    c, target = cooldown["before_c"], cooldown["max_c"]
+    end = "target" if c <= target else "limit" if limit is not None and waited >= limit else "level"
+    return {"s": round(waited, 1), "c": c, "target_c": target, "end": end}
 
 
 class Progress:
@@ -2259,8 +2334,14 @@ def collect(package: str, out_dir: Path, iterations: int,
     # Where the set's first trace waits for `check_first` (#857), swept away
     # however the round ends: a stop, an error, Ctrl-C in the middle of it.
     first = out_dir / f".{name}-first"
+    stages = Stages(tell)
     with stabilize.Settled(section, p.device, run=_run, log=log, notify=tell) as settled, \
             switched, _swept(first):
+        # The stages every repeat of this round goes through, for the page
+        # to list before they come.
+        tell(stages=[s for s, on in ((STOP, p.reset == "force-stop"), (COOL, settled.cooldown is not None),
+                                     (TRACE, True), (OPEN if p.mode == "launch" else RUN, True),
+                                     (RECORD, True), (SAVE, True)) if on])
         if settled.cooldown is not None and p.reset == "force-stop":
             log("  the app is stopped before each wait, and stopped again if it "
                 "is running by the recording")
@@ -2283,7 +2364,7 @@ def collect(package: str, out_dir: Path, iterations: int,
             # leaves its name to the one that records the repeat again, and
             # a repeat left short leaves it to the next.
             out = out_dir / f"{name}_iter{kept:03d}.perfetto-trace"
-            repeat = record_one(p, settled, i, attempt, log)
+            repeat = record_one(p, settled, i, attempt, log, stages)
             launched(time.time())
             # The round's first recording is its first launch: the first
             # since the install where nothing launched the app after it.
@@ -2305,6 +2386,7 @@ def collect(package: str, out_dir: Path, iterations: int,
                                      look=None if checking else check_unmeasured)
             results.append(info)
             if verdict.outcome == "aside":
+                stages.again()
                 tell(not_cold=[r["path"].name for r in results if r.get("aside")])
                 if again_used < spare:
                     again_used += 1
@@ -2345,6 +2427,8 @@ def collect(package: str, out_dir: Path, iterations: int,
             # Kept only now: the look above judges this repeat again.
             if p.mode == "launch":
                 p.ended_before = repeat.info.get("activity")
+            stages.kept(cooled_as(repeat.waited, repeat.cooldown,
+                                  settled.cooldown.timeout_s if settled.cooldown is not None else None))
             tell(done=kept)
     if not kept:
         # Every recording set aside: nothing to hand on as a set, and the
@@ -2476,10 +2560,18 @@ def _gradle_round(package: str, out_dir: Path, section: dict, device: str | None
                   tell: Callable[..., None], make_room: Callable[[], None],
                   gradle_log: Path | None = None) -> list[dict]:
     """`collect` in gradle mode: the macrobenchmark records its repeats, and
-    the traces it wrote are collected."""
+    the traces it wrote are collected. Each phase told to the progress file
+    goes with when it began (`stage_at`)."""
     import time
 
     from . import power, stabilize
+
+    told = tell
+
+    def tell(**fields) -> None:
+        if fields.get("phase"):
+            fields.setdefault("stage_at", time.time())
+        told(**fields)
 
     task = GRADLE_TASK.read(section)
     if not task:
@@ -2549,6 +2641,7 @@ def _gradle_round(package: str, out_dir: Path, section: dict, device: str | None
                 # alone is its target (#1300).
                 with stabilize.Settled(section, str(device), run=_run, log=log,
                                        notify=tell, rest=False) as settled:
+                    tell(stages=list(ROUND_STAGES[0 if settled.target_c is not None else 1:]))
                     if settled.target_c is not None:
                         log("  cooldown: before the task only; the macrobenchmark "
                             "runs its repeats back to back")
@@ -2557,13 +2650,14 @@ def _gradle_round(package: str, out_dir: Path, section: dict, device: str | None
                     ran = run_command(command, timeout=timeout, knob="runner.timeout_s",
                                       cwd=root, env=env, keep=gradle_log, watch=watch)
             else:
-                tell(phase=BUILDING)
+                tell(stages=list(ROUND_STAGES[1:]), phase=BUILDING)
                 ran = run_command(command, timeout=timeout, knob="runner.timeout_s",
                                   cwd=root, env=env, keep=gradle_log, watch=watch)
         except RunnerError as e:
             raise _with_log(gradle_failed(e, root, since, out_dir, name, account), gradle_log,
                             since) from None
         spent = ran.seconds
+        tell(phase=COLLECTING)
         # A build that failed raised above, and one that wrote nothing
         # copies nothing: either way the previous set stays where it was.
         results = harvest(root, since, out_dir, name, before_copy=make_room)
@@ -2851,17 +2945,21 @@ def warm_up(p: Prepared, k: int, log: Callable[[str], None]) -> None:
 
 
 def record_one(p: Prepared, settled, i: int, attempt: int,
-               log: Callable[[str], None]) -> Repeat:
+               log: Callable[[str], None], stages: Stages | None = None) -> Repeat:
     """Repeat `i` of the round, recorded once: the app stopped, the device
     cooled, the screen looked at, the trace recorded around the launch or
     the scenario's command. The trace stays on the phone; what the launch
-    ran into is read while the phone is as it left it."""
+    ran into is read while the phone is as it left it. `stages` is told
+    each stage as it begins, up to the trace's pull (`SAVE`)."""
     import time
 
     from . import launch as launch_mod
     from . import power, screen
 
+    enter = stages.enter if stages is not None else (lambda name, **also: None)
     dev, package, iterations, duration_ms = p.device, p.package, p.iterations, p.duration_ms
+    if p.reset == "force-stop":
+        enter(STOP)
     # HOME, the force-stop and a wait for the process to be gone (see
     # _stop), before the device cools and not after (#611). Cooled
     # with the app in front, a job it scheduled during the wait was
@@ -2870,7 +2968,10 @@ def record_one(p: Prepared, settled, i: int, attempt: int,
     # had waited began warm, and 0 of 51 that had not. Stopped first,
     # nothing of the app runs while the device cools.
     left, was = _stop(dev, package) if p.reset == "force-stop" else ("", None)
+    if settled.cooldown is not None:
+        enter(COOL)
     waited = settled.cool()
+    enter(TRACE)
     # `max_c` is the temperature this repeat waited for: the config's, or the
     # phone's own reading before the set + 2 °C when that is higher (#1300).
     cooldown = None if settled.cooldown is None else {
@@ -2899,6 +3000,8 @@ def record_one(p: Prepared, settled, i: int, attempt: int,
           "-o", DEVICE_TRACE, "--background" if p.names else "--background-wait"],
          stdin=p.config, timeout=120)
     recording_since = time.monotonic()
+    # The trace's own window began: perfetto ends it `duration_ms` on.
+    enter(OPEN if p.mode == "launch" else RUN, traced_at=time.time(), trace_s=duration_ms / 1000)
     if p.names:
         time.sleep(TRACK_EVENT_START_S)
 
@@ -2919,9 +3022,11 @@ def record_one(p: Prepared, settled, i: int, attempt: int,
                 f"{duration_ms / 1000:.0f}s recording window — the trace "
                 f"covers only its beginning")
 
+    enter(RECORD)
     _run(["adb", "-s", dev, "shell",
           "while pidof perfetto > /dev/null; do sleep 0.5; done"],
          timeout=duration_ms // 1000 + 300)
+    enter(SAVE)
     # Command mode: whatever the scenario installed is on the phone
     # now, and it is what this repeat recorded. Stopped before the
     # trace takes a name, as a launch that failed is.

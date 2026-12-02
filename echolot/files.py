@@ -669,6 +669,17 @@ class Collect(TypedDict, total=False):
     error: str
     kept: str
     iterations: Any
+    # Where a repeat is, in launch and command modes (`runner.Stages`): the
+    # stage under way and when it began (epoch seconds), the stages each
+    # repeat goes through, when the trace began and its window in seconds,
+    # and what each kept repeat's stages took.
+    stage: str
+    stages: list
+    stage_at: float
+    traced_at: float
+    trace_s: float
+    spent: dict
+    took: list
     # A gradle round's: its build, or its task on the phone (`runner.ON_PHONE`),
     # and there the traces the macrobenchmark has written so far.
     phase: str
@@ -700,6 +711,14 @@ COLLECT: Spec[Collect] = Spec(
         **{k: may(Finite(), drop=True)
            for k in ("cooling_c", "cooling_target_c", "cooling_rest_c", "cooling_since")},
         "cooling_limit_s": may(Kind((int,), "a whole number"), drop=True),
+        # Where a repeat is (`runner.Stages`): read as absent when of the
+        # wrong type, as the cooling fields are, so an older page or a broken
+        # field leaves the rows as they were before stages were written.
+        "stage": may(TEXT, drop=True),
+        "stages": may(ListOf(TEXT), drop=True),
+        **{k: may(Finite(), drop=True) for k in ("stage_at", "traced_at", "trace_s")},
+        "took": may(ListOf(Obj({"s": need(ANY)}), drop=True), drop=True),
+        "spent": may(Obj({}), drop=True),
     }))
 
 

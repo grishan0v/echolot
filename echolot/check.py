@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import contextlib
 import glob as glob_mod
+import math
 import re
 import shlex
 import shutil
@@ -51,6 +52,7 @@ from .runner import DURATION_MS, GRADLE_LOG, ITERATIONS, MODE
 from .stabilize import COOLDOWN
 from .pages import compare_page, report_page
 from .words import counted as _counted
+from .words import lasted
 from .words import is_ms as _ms
 
 JOB = "check"
@@ -718,6 +720,174 @@ def _macrobenchmark(own: dict[str, Any], expect: int | None) -> str:
     return (runner.round_words(own, expect) or "running") + "…"
 
 
+# ---------------------------------------------------------------------------
+# where a launch is: its stages, from `runner.Stages`
+
+# A stage as the page says it: its name in the list of stages, and the words
+# after "Launch 2 of 5".
+STAGE_WORDS = {
+    runner.STOP: ("Closing the app", "closing the app"),
+    runner.COOL: ("Cooling down", "waiting for the phone to cool down"),
+    runner.TRACE: ("Starting the trace", "starting the trace"),
+    runner.OPEN: ("Opening the app", "opening the app"),
+    runner.RUN: ("Running the scenario", "running the scenario"),
+    runner.RECORD: ("Recording", "recording"),
+    runner.SAVE: ("Saving the trace", "saving the trace"),
+    runner.BUILDING: ("Building the app", "building the app"),
+    runner.ON_PHONE: ("Getting the app ready on the phone", "getting the app ready on the phone"),
+    runner.LAUNCHES: ("Launching", "launching"),
+    runner.COLLECTING: ("Collecting the traces", "collecting the traces"),
+}
+# What a stage weighs in its launch's share before any launch of the run went
+# through it, in seconds; then what it took in the launches kept so far. A wait
+# for the phone weighs nothing: no recording moves while it waits, and the page
+# says how the wait goes on its own. A round's stages weigh a share each.
+STAGE_S = {runner.STOP: 2.0, runner.COOL: 0.0, runner.TRACE: 2.0, runner.OPEN: 2.0, runner.RUN: 5.0,
+           runner.RECORD: 10.0, runner.SAVE: 3.0}
+ROUND_WEIGHT = {runner.COOL: 0.0, runner.BUILDING: 3.0, runner.ON_PHONE: 1.0, runner.LAUNCHES: 5.5,
+                runner.COLLECTING: 0.5}
+# What a round's stage most often takes, in seconds, for its share alone.
+ROUND_S = {runner.BUILDING: 120.0, runner.ON_PHONE: 30.0, runner.COLLECTING: 5.0}
+# The share of a stage under way, never its end: one that runs by a clock of
+# its own (the trace's window) goes to TRACE_CAP of it, any other towards CAP,
+# the closer the longer it runs against what it takes, and never past it.
+CAP, TRACE_CAP = 0.9, 0.97
+# A stage is slow past twice what it took in the launches before, and at least
+# SLOW_S past it.
+SLOW_S = 6.0
+
+
+def _secs(value: Any) -> float | None:
+    return float(value) if _ms(value) and not isinstance(value, bool) and value >= 0 else None
+
+
+def _taken(took: Any) -> list[dict[str, float]]:
+    """What each kept launch's stages took, from `took`: the seconds of each
+    stage that reads as a number."""
+    out = []
+    for entry in took if isinstance(took, list) else []:
+        spent = entry.get("s") if isinstance(entry, dict) else None
+        if isinstance(spent, dict):
+            out.append({k: v for k, v in ((k, _secs(v)) for k, v in spent.items()) if v is not None})
+    return out
+
+
+def _eased(x: float) -> float:
+    """The share of a stage `x` times as long as it takes: towards CAP, never past it."""
+    return CAP * (1.0 - math.exp(-1.5 * max(0.0, x)))
+
+
+def _cool(own: dict[str, Any], now: float) -> dict[str, Any] | None:
+    """A wait for the phone to cool, in numbers (#1300): None where none is
+    under way, or where the file says only the words of an older one."""
+    c, target, since = own.get("cooling_c"), own.get("cooling_target_c"), own.get("cooling_since")
+    if not (_ms(c) and _ms(target) and _ms(since)):
+        return None
+    limit = own.get("cooling_limit_s")
+    return {"sensor": own.get("cooling_sensor") or "", "c": float(c), "target_c": float(target),
+            "rest_c": float(own["cooling_rest_c"]) if _ms(own.get("cooling_rest_c")) else None,
+            "since": float(since), "waited": int(max(0.0, now - since)),
+            "limit_s": limit if _whole(limit) else None}
+
+
+def stages_of(own: dict[str, Any], now: float, *, gradle: bool = False, expect: int | None = None
+              ) -> dict[str, Any] | None:
+    """Where the launch under way is, from `collect.json`: each stage of the
+    round with its state (`done`, `now`, `wait`) and what it took or has
+    taken (`elapsed`), the stage under way (`stage`), its share of the launch
+    (`part`, 0 to 1, never past the end of the stage under way), and what the
+    page says beside it: the trace's own window (`window`), a wait for the
+    phone (`cool`), a stage slower than the launches before (`slow`). None
+    for a file that names no stages, as an older `collect`'s, which reads as
+    it did before."""
+    ids = own.get("stages")
+    if not isinstance(ids, list) or not ids or not all(isinstance(s, str) and s in STAGE_WORDS for s in ids):
+        return None
+    cool = _cool(own, now)
+    written = own.get("written") if _whole(own.get("written")) else 0
+    if not gradle:
+        current = own.get("stage")
+    elif cool:
+        current = runner.COOL
+    elif own.get("phase") == runner.ON_PHONE and written:
+        current = runner.LAUNCHES
+    else:
+        # Before its first phase is told, a round is at its first stage.
+        current = own.get("phase") or ids[0]
+    if current not in ids:
+        return None
+    at = _secs(own.get("stage_at"))
+    spent = own.get("spent") if isinstance(own.get("spent"), dict) else {}
+    taken = [] if gradle else _taken(own.get("took"))
+    trace_s, traced = _secs(own.get("trace_s")), _secs(own.get("traced_at"))
+    out: list[dict[str, Any]] = []
+    weights, got = [], 0.0
+    here = ids.index(current)
+    elapsed = max(0.0, now - at) if at is not None else None
+    for i, ident in enumerate(ids):
+        name, words = STAGE_WORDS[ident]
+        state = "done" if i < here else "now" if i == here else "wait"
+        before = [t[ident] for t in taken if ident in t]
+        if gradle:
+            weight, expect_s = ROUND_WEIGHT.get(ident, 1.0), ROUND_S.get(ident, 60.0)
+        else:
+            expect_s = statistics.mean(before) if before else (trace_s if ident == runner.RECORD and trace_s
+                                                               else STAGE_S.get(ident, 2.0))
+            weight = 0.0 if ident == runner.COOL else expect_s
+        row: dict[str, Any] = {"id": ident, "name": name, "words": words, "state": state}
+        took = _secs(spent.get(ident))
+        if state == "done" and took is not None:
+            row["elapsed"] = int(round(took))
+        part = 1.0 if state == "done" else 0.0
+        if state == "now":
+            if elapsed is not None:
+                row["elapsed"] = int(elapsed)
+            if ident == runner.COOL:
+                part = 0.0
+            elif ident == runner.LAUNCHES and expect:
+                part = min(written / expect, 1.0)
+            elif ident == runner.RECORD and traced is not None and trace_s:
+                part = min((now - traced) / trace_s, TRACE_CAP)
+            elif elapsed is not None:
+                part = _eased(elapsed / max(expect_s, 0.5))
+            if (before and elapsed is not None and ident not in (runner.COOL, runner.RECORD)
+                    and elapsed > max(2 * expect_s, expect_s + SLOW_S)):
+                row["slow"] = (f"Longer than {'launch 1' if len(taken) == 1 else 'the launches before'} "
+                               f"took for this ({lasted(int(round(expect_s)))}).")
+        weights.append(weight)
+        got += weight * part
+        out.append(row)
+    total = sum(weights)
+    found: dict[str, Any] = {"stages": out, "stage": current, "part": round(got / total, 4) if total else 0.0}
+    if cool and current == runner.COOL:
+        found["cool"] = cool
+    if (not gradle and traced is not None and trace_s and current in (runner.OPEN, runner.RUN, runner.RECORD)):
+        found["window"] = {"at": round(max(0.0, now - traced), 1), "of": trace_s}
+    return found
+
+
+def _cooled(took: Any, i: int) -> dict[str, Any] | None:
+    """How kept launch `i`'s wait for the phone ended, where it waited."""
+    entries = took if isinstance(took, list) else []
+    entry = entries[i] if i < len(entries) and isinstance(entries[i], dict) else {}
+    cooled = entry.get("cooled")
+    if (isinstance(cooled, dict) and _secs(cooled.get("s")) is not None and _ms(cooled.get("c"))
+            and cooled.get("end") in ("target", "level", "limit")):
+        return cooled
+    return None
+
+
+def share(rows: list[dict[str, Any]]) -> float:
+    """How far a run is, 0 to 1: every row one step, each done one whole, the
+    one under way by its own share, which never reaches its end before it
+    ends (`stages_of`)."""
+    if not rows:
+        return 0.0
+    got = sum(1.0 if r["state"] == "done" else float(r.get("part") or 0.0) if r["state"] == "now" else 0.0
+              for r in rows)
+    return round(min(got / len(rows), 1.0), 4)
+
+
 def _row(how: str, name: str, note: str, step: dict[str, Any], now: float) -> dict[str, Any]:
     """A row that stands for a whole step. While it runs it says for how long,
     in whole seconds (`elapsed`), from the moment the step began: the first
@@ -740,24 +910,47 @@ def rows(run: dict[str, Any], collect: dict[str, Any] | None, now: float | None 
     if step:
         how = _state(run, step)
         done, total = _recorded(run, collect)
+        own = _own(run, collect)
         if total is None:
-            own = _own(run, collect)
             got = own.get("traces")
             gradle = what.get("mode") == "gradle"
-            note = {"now": _macrobenchmark(own, _whole(what.get("expect"))) if gradle else "running…",
+            expect = _whole(what.get("expect"))
+            note = {"now": _macrobenchmark(own, expect) if gradle else "running…",
                     "done": f"{_counted(got, 'recording', 'recordings')} gathered" if got else "done"}
             name = "The macrobenchmark" if gradle else "The recording"
-            out.append(_row(how, name, note.get(how) or _ENDED.get(how, ""), step, now))
+            row = _row(how, name, note.get(how) or _ENDED.get(how, ""), step, now)
+            where = stages_of(own, now, gradle=True, expect=expect) if gradle and how == "now" else None
+            if where:
+                written = own.get("written") if _whole(own.get("written")) else 0
+                row.update(where, cells={"of": expect, "done": written})
+            out.append(row)
         else:
             one = _noun(str(what.get("mode") or "launch"))[0].capitalize()
-            cooling = _own(run, collect).get("cooling")
+            cooling = own.get("cooling")
+            took = own.get("took")
             for i in range(1, total + 1):
                 name = f"{one} {i} of {total}"
                 if i <= done:
-                    out.append({"state": "done", "name": name, "note": "recorded"})
+                    row = {"state": "done", "name": name, "note": "recorded"}
+                    spent = _taken(took)
+                    if i <= len(spent) and spent[i - 1]:
+                        row["took"] = int(round(sum(spent[i - 1].values())))
+                    cooled = _cooled(took, i - 1)
+                    if cooled:
+                        row["cooled"] = cooled
+                    out.append(row)
                 elif i == done + 1 and how != "wait":
-                    note = "waiting for the phone to cool down…" if cooling else "recording…"
-                    out.append({"state": how, "name": name, "note": note if how == "now" else _ENDED.get(how, "")})
+                    where = stages_of(own, now) if how == "now" else None
+                    if where:
+                        words = STAGE_WORDS[where["stage"]][1]
+                        row = {"state": how, "name": name, "note": f"{words}…", **where}
+                        now_stage = where["stages"][[s["id"] for s in where["stages"]].index(where["stage"])]
+                        if "elapsed" in now_stage:
+                            row["elapsed"] = now_stage["elapsed"]
+                    else:
+                        note = "waiting for the phone to cool down…" if cooling else "recording…"
+                        row = {"state": how, "name": name, "note": note if how == "now" else _ENDED.get(how, "")}
+                    out.append(row)
                 else:
                     out.append({"state": "wait", "name": name, "note": ""})
     for ident, name, going in (("analyze", "Reading the recordings", "reading…"),

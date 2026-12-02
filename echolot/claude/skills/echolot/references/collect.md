@@ -246,7 +246,9 @@ end). Between two repeats that
 nothing is stuck. A wait lasts at most `timeout_s` (180 s by default) and ends
 sooner once the reading stops falling; `.echolot/log/collect.json` holds it in
 numbers while it lasts: `cooling_sensor`, `cooling_c`, `cooling_target_c`,
-`cooling_rest_c`, `cooling_since` (epoch seconds) and `cooling_limit_s`. A run whose process is gone and
+`cooling_rest_c`, `cooling_since` (epoch seconds) and `cooling_limit_s`. Each repeat's stage is there too
+(`stage`, from `stop`, `cool`, `trace`, `open` or `run`, `record`, `save`), with `stage_at` and what each kept repeat's
+stages took (`took`). A run whose process is gone and
 that never finished reads `interrupted`; one that failed reads `failed 2m
 ago: …` with the line of the output that names the cause — the exception the
 benchmark threw, say — and the fix when the failure is a known one, until a

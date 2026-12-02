@@ -1134,6 +1134,25 @@ and every field below is null once it is over:
 | `cooling_since` | when the wait began, seconds since the epoch |
 | `cooling_limit_s` | the longest it waits, seconds (`timeout_s`) |
 
+In launch and command modes the progress file also says where each repeat
+is, which the start page of `echolot ui` shows as the repeat's stages. It is
+written as a stage begins and never in between: whoever reads it counts the
+time from `stage_at`.
+
+| field | what |
+|---|---|
+| `stages` | the stages every repeat of this set goes through, in order: `stop` (the app stopped, with `reset_policy: force-stop`), `cool` (with `runner.cooldown`), `trace` (the screen looked at and perfetto started), `open` (the app launched) or `run` (the scenario's command), `record` (the rest of the trace's window), `save` (the trace pulled and named) |
+| `stage` | the stage under way, null between repeats |
+| `stage_at` | when it began, seconds since the epoch |
+| `traced_at` | when the trace began, seconds since the epoch |
+| `trace_s` | how long the trace runs, seconds (`runner.duration_ms`); perfetto ends it itself |
+| `spent` | what each stage of the repeat under way took so far, seconds |
+| `took` | one object for each repeat kept: `s`, what each of its stages took, and `cooled` where it waited for the phone: how long (`s`), the reading it ended at (`c`), the target (`target_c`) and why it ended (`end`: `target`, `level` once the reading stopped falling, `limit`) |
+
+A gradle round lists `cool` (when `max_c` is set), `build`, `phone`,
+`launches` and `collect` in `stages`; its stage is `phase` (`collect` once the
+task ended and its traces are copied), and `stage_at` is when that began.
+
 A run whose process is gone without finishing reads `interrupted`. One that
 failed reads `failed 2m ago:` followed by the line of the output that names
 the cause, such as the exception the benchmark threw, and the fix when the

@@ -526,8 +526,9 @@ def test_the_start_page_follows_a_macrobenchmark_round_as_it_goes(tmp_path, monk
         thread.join(30)
     check("collect ended well", got.get("value") == 0, got)
     ended = progress_of(root)
-    check("with the three traces of this round, and the counts it went by", ended.get("exit") == 0
-          and ended.get("traces") == 3 and ended.get("phase") == "phone" and ended.get("written") == 3, ended)
+    check("with the three traces of this round, the counts it went by, and its last phase: the traces copied",
+          ended.get("exit") == 0 and ended.get("traces") == 3 and ended.get("phase") == "collect"
+          and ended.get("written") == 3, ended)
     check("the phone was asked to read, and nothing else", all(
         c[:2] == ["adb", "devices"] or c[3:4] == ["shell"] and any(k in c[4] for k in ("pm path", "dumpsys", "ls "))
         for c in adb.calls), adb.calls)
