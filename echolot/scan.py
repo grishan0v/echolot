@@ -1103,6 +1103,10 @@ class BuildCode:
     # that script, from the root (#1004).
     extra: dict[str, str | None] = field(default_factory=dict)
     extra_file: str | None = None
+    # What `reached` looks up, made from `texts` and `catalog` once: they
+    # are not changed after they are read, and `test_modules` follows the
+    # build code from every module's script.
+    index: tuple[dict, dict, dict] | None = field(default=None, repr=False, compare=False)
 
 
 def build_code_dirs(root: Path, gradle: Path | None = None) -> list[Path]:
@@ -1620,7 +1624,9 @@ def reached(script: str, code: BuildCode,
     was never read (#1034)."""
     if not code.texts and not applied:
         return []
-    plugins, functions, classes = _plugins(code), _functions(code), _classes(code)
+    if code.index is None:
+        code.index = (_plugins(code), _functions(code), _classes(code))
+    plugins, functions, classes = code.index
     out: list[tuple[str, str, str | None]] = []
     seen: set[tuple[str, str]] = set()
     todo: list[tuple[str, str | None, int]] = [(script, None, 0)]
@@ -3848,6 +3854,7 @@ def _module_filters(bench: dict, whole: str, script: str,
                           "variants": [v["name"] for v in mine if v["name"] in cut]}
 
 
+_ANDROID_TEST = "com.android.test"
 # The plugin applied, in every way a build script applies one. `android.test`
 # anywhere was taken for it: `useLibrary("android.test.runner")` made the app
 # module a test module, and `mark` then refused every site in it.
@@ -3860,8 +3867,26 @@ _TEST_PLUGIN = re.compile(
 _BUILD_LOGIC = re.compile(r"""kotlin-dsl|\bjava-gradle-plugin\b|`kotlin-dsl`""")
 
 
-def test_modules(root: Path) -> set[str]:
-    """Module directories whose build script applies the `com.android.test` plugin.
+def applies_test_plugin(text: str, code: BuildCode | None) -> bool:
+    """Whether a build script or a file of build code, its comments out,
+    applies `com.android.test`: as `_TEST_PLUGIN` reads it, by an id
+    `_applied` reads (`pluginManager.apply("com.android.test")`,
+    `apply(plugin = …)`, a catalog alias or a constant of the build code),
+    or by the name the version catalog gives it in build code,
+    `apply(libs.plugins.android.test.get().pluginId)`."""
+    if _TEST_PLUGIN.search(text) or _ANDROID_TEST in _applied(text, code):
+        return True
+    named = {k.split(".plugins.", 1)[1] for k, v in (code.catalog if code else {}).items() if v == _ANDROID_TEST}
+    return any(re.sub(r"[-_]", ".", m.group(2) or m.group(3) or "") in named | {"android.test"}
+               for m in _PLUGIN_ALIAS.finditer(text))
+
+
+def test_modules(root: Path, gradle: Path | None = None) -> set[str]:
+    """Module directories that apply the `com.android.test` plugin: in their
+    build script, or in the build code it runs (`reached`) — a convention
+    plugin it applies, and the plugins that applies, or a script it applies
+    with `apply from:`. The build code is that of the Gradle build in
+    `gradle`, the root's by default.
 
     A macrobenchmark lives in one, and its sources are a test's — not a
     place for the app's temporary markers, and not the app's code to map
@@ -3869,14 +3894,19 @@ def test_modules(root: Path) -> set[str]:
     """
     from .domains import files_named
     found = set()
+    code: BuildCode | None = None
     for name in ("build.gradle.kts", "build.gradle"):
         for script in files_named(root, name):
             try:
-                text = script.read_text(encoding="utf-8", errors="replace")
+                text = _strip(script.read_text(encoding="utf-8", errors="replace"))
             except OSError:
                 continue
-            if _TEST_PLUGIN.search(_strip(text)):
-                found.add(mark._rel(script.parent, root))
+            if not _TEST_PLUGIN.search(text):
+                code = code or build_code(root, gradle)
+                applied, _ = applied_scripts(root, gradle or root, script, text)
+                if not any(applies_test_plugin(body, code) for _, body, _ in reached(text, code, applied)):
+                    continue
+            found.add(mark._rel(script.parent, root))
     return found
 
 
@@ -4700,7 +4730,7 @@ def allowed_paths(root: Path, gradle: Path | None = None) -> list[str]:
     gradle = gradle or root
     base = Path(mark._rel(gradle, root)).parts if gradle != root else ()
     seen = set()
-    tests = test_modules(root)
+    tests = test_modules(root, gradle)
     logic: dict[tuple[str, ...], bool] = {}
     named = _source_folders(gradle)
     for path in source_files(gradle):
