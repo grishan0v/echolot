@@ -823,8 +823,9 @@ def test_all_settings_says_the_limit_is_the_one_thing_it_changes(project):
     written(project)
     page = page_of(served(project)[0])
     intro = page.one("details", id="settings").all("p", "small")[0].text
-    check("the fold's first sentence names the limit and its line", "but the number of launches" in intro
-          and "and the time limit, in the one line of echolot.yml that holds it" in intro, intro)
+    check("the fold's first sentence names the limit and its line: the number of launches is beside the button (#1331)",
+          "Nothing here is changed from the page but the time limit, in the one line of echolot.yml that holds it"
+          in intro and "launches" not in intro, intro)
 
 
 def test_each_state_is_one_page_with_ids_of_its_own(project):

@@ -474,15 +474,23 @@ makes of the numbers. The page reads this from each scenario's
 here** and is the one chosen when the page opens, unless an open
 investigation is about another.
 
-**The number of launches** for one press is under **All settings**, from 1
-to 20. It starts at `runner.iterations` in the config, the number `echolot
-collect` takes in a terminal and **Check again** on an investigation's page
-records (5 where the config does not say; 3 where its value is not a whole
-number). Three is quick and already shows how much the launches differ; to be
-sure which changes hold, a comparison needs four a side, or three against
-five. It goes to `collect` as `-n`. Nothing is written to `echolot.yml`.
-**All settings** also lists the commands a press runs, with the number typed
-in the field.
+**The number of launches** for one press is the field **Launches** beside
+the button, a whole number from 1 to 20. The browser holds back a press with
+anything else, with script on or off, and the server refuses it again. It
+starts at the number the last check of the same scenario recorded from the
+page, so **Check again** after ten launches records ten, and the comparison
+sets ten against ten. Otherwise it starts at `runner.iterations` in the
+config, the number `echolot collect` takes in a terminal and **Check again**
+on an investigation's page records (5 where the config does not say; 3 where
+its value is not a whole number). Three is quick and already shows how much
+the launches differ; to be sure which changes hold, a comparison needs four a
+side, or three against five. It goes to `collect` as `-n`. Nothing writes it
+to `echolot.yml` or `local.yml`: the last check's number is read back from
+the file the check itself left in `.echolot/log/`, and a terminal's `echolot
+collect` keeps recording `runner.iterations`. A macrobenchmark has no field:
+its test decides how many launches it takes. **All settings** says where the
+number starts and lists the commands a press runs, with the number in the
+field.
 
 **With script switched off** in the browser everything above works: the
 button and Stop are forms, and the page of a run loads itself again every few
@@ -656,8 +664,8 @@ name that report: "Comparing with round 1 of investigation #5", "It was
 compared with round 1 of investigation #5". A press on the start page
 compares with the report before it, and says that.
 
-**All settings** is a fold. It holds the number of launches for the button,
-the commands a press runs, and, read-only, what the page reads for you, with
+**All settings** is a fold. It says where the number of launches beside the
+button starts, lists the commands a press runs, and holds, read-only, what the page reads for you, with
 the words `echolot` and `echolot scan` say about each row. The page says
 things in sentences; the terminal's own lines are here:
 

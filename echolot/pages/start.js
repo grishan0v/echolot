@@ -45,32 +45,50 @@
   if (form && go && hint) {
     var offers = {};
     try { offers = JSON.parse(form.getAttribute('data-offers') || '{}'); } catch (err) { offers = {}; }
-    var count = E.$('launches'), anew = E.$('check-anew');
+    var count = E.$('launches'), field = E.$('launches-f'), anew = E.$('check-anew'), typed = false;
     function picked() {
       var one = E.all('input[name="what"]').filter(function (el) { return el.type !== 'radio' || el.checked; })[0];
       return one ? offers[one.value] : null;
     }
-    function show() {
+    // The number in the field, when it is one the server takes; '' else.
+    function number() {
+      if (!count || count.disabled || !count.validity.valid || !/^[0-9]+$/.test(count.value)) return '';
+      return String(parseInt(count.value, 10));
+    }
+    // `chose`: another scenario was chosen. The field takes its number,
+    // unless one was typed: that one is the person's.
+    function show(chose) {
       var offer = picked(); if (!offer) return;
-      var n = count && /^[0-9]+$/.test(count.value) ? String(parseInt(count.value, 10)) : '';
+      if (count) {
+        if (chose && !typed && offer.n) count.value = String(offer.n);
+        // A choice whose launches a macrobenchmark decides takes no number:
+        // none is shown, and none is sent.
+        if (field) field.hidden = !offer.asks;
+        count.disabled = !offer.asks;
+      }
+      var n = number(), wrong = !!count && !count.disabled && !n;
+      if (count) {
+        if (wrong) count.setAttribute('aria-invalid', 'true'); else count.removeAttribute('aria-invalid');
+      }
       go.textContent = offer.label;
       go.disabled = !!offer.why;
-      say(hint, offer.why || (offer.hints && offer.hints[n]) || offer.hint);
+      say(hint, offer.why || (wrong ? 'The number of launches has to be a whole number from ' + count.min + ' to '
+        + count.max + '.' : (offer.hints && offer.hints[n]) || offer.hint));
       // What a press runs says the number a press would send.
       if (n && offer.hints && offer.hints[n]) {
         E.all('pre[data-n]').forEach(function (pre) { pre.textContent = pre.textContent.replace(/ -n [0-9]+/, ' -n ' + n); });
       }
       if (anew) anew.hidden = !offer.anew;
     }
-    E.all('input[name="what"]').forEach(function (el) { el.addEventListener('change', show); });
-    if (count) count.addEventListener('input', show);
+    E.all('input[name="what"]').forEach(function (el) { el.addEventListener('change', function () { show(true); }); });
+    if (count) count.addEventListener('input', function () { typed = true; show(false); });
     // One press is one press: a second click while the first is on its way
     // would be answered "a check is already running" in place of the run.
     var sent = false;
     form.addEventListener('submit', function (ev) { if (sent) ev.preventDefault(); sent = true; });
     window.addEventListener('pageshow', function () { sent = false; });
     // A browser may bring the page back with another choice than it was drawn with.
-    show();
+    show(false);
   }
 
   var run = E.$('run'), url = run && run.getAttribute('data-poll'), rows = E.$('run-rows'), said = E.$('run-said');

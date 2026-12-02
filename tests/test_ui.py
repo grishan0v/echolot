@@ -1123,9 +1123,9 @@ def test_all_settings_of_a_launch_window(project):
     fold = page.one("details", id="settings")
     # The config is one written by hand, and its limit is on a line of its
     # own: the page sets it as it sets the limit of a file it wrote (#818).
-    check("nothing in it can be changed but the number of launches, which belongs to the button, and the time limit",
+    check("nothing in it can be changed but the time limit: the number of launches is beside the button (#1331)",
           [(i.attrs.get("name"), i.attrs.get("form"), i.attrs.get("value")) for i in fold.all("input")
-           if i.attrs.get("type") != "hidden"] == [("launches", "check-form", "5"), ("limit", None, "0.5")]
+           if i.attrs.get("type") != "hidden"] == [("limit", None, "0.5")]
           and not fold.all("select") and not fold.all("textarea")
           and [b.text for b in fold.all("button")] == ["Set the limit"], [i.attrs for i in fold.all("input")])
     check("the build, and whether to measure on it, in scan's words",
@@ -1138,7 +1138,7 @@ def test_all_settings_of_a_launch_window(project):
     check("runs and their length, with where each number is from",
           setting(page, "Runs").text == "5, the default." and setting(page, "Each run records for").text == "12 s, the default.")
     check("the field of launches starts at the same number, the one collect takes (#825)",
-          fold.one("input", id="launches").attrs["value"] == "5")
+          page.one("form", id="check-form").one("input", id="launches").attrs["value"] == "5")
     check("the limit, as a person says it and as the config writes it",
           setting(page, "Time limit").text.startswith("0.5 s (budget_ms: 500)"), setting(page, "Time limit").text)
     check("the thresholds", "All 16 checks run on their built-in thresholds." in setting(page, "Thresholds").text)
@@ -1649,8 +1649,8 @@ def test_what_a_reader_gets_with_script_switched_off(project):
           and form.attrs["action"] == f"/{site.token}/check" and form.one("button", id="check-go").attrs["type"] == "submit")
     check("with what it is about written into it", form.one("input", type="hidden").attrs == {
         "type": "hidden", "name": "what", "value": "record:coldStart"})
-    check("and the number of launches is its field, wherever it stands on the page",
-          page.one("input", id="launches").attrs["form"] == "check-form")
+    check("and the number of launches is its field, checked by the browser before a press is sent",
+          form.one("input", id="launches").attrs["type"] == "number" and "required" in form.one("input", id="launches").attrs)
     needs = [n for n in page.walk() if "needs-js" in (n.attrs.get("class") or "").split()]
     check("nothing on the page needs script but the switch of the theme, which is not shown without it",
           [n.attrs.get("id") for n in needs] == ["theme"], [n.tag for n in needs])

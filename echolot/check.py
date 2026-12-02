@@ -26,8 +26,10 @@ Three things are decided here and nowhere else:
 - what a run looks like now (`reading`): a row per launch and per step, and,
   once it ended, what was kept and what the command that failed said.
 
-Nothing is written to `echolot.yml`: the scenario and the number of launches
-go to the commands as arguments.
+Nothing is written to `echolot.yml`, or to `local.yml`: the scenario and the
+number of launches go to the commands as arguments. The field of that number
+starts where the page's last check of the same scenario left it, read back
+from the job's own file (`last_launches`), else at `runner.iterations`.
 """
 
 from __future__ import annotations
@@ -424,7 +426,7 @@ def offer(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
         before = int(report.get("runs") or 1) if _reads(report) else None
         counted = do == RECORD and mode != "gradle"
         iterations = None if mode == "gradle" else _whole(ITERATIONS.read(section))
-        n = iterations or LAUNCHES
+        n = (None if mode == "gradle" else last_launches(run, name)) or iterations or LAUNCHES
         each_s = read_s(project, name)
         hints = ({str(n): hint(do, mode, n, section, before=before, each_s=each_s) for n in range(1, MOST + 1)}
                  if counted else {})
@@ -436,6 +438,9 @@ def offer(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
             "name": name, "chosen": focus, "do": do, "mode": mode, "unread": unread, "counted": counted,
             "runs": [step["shown"] for step in runs],
             "section": section, "iterations": iterations, "launches": n,
+            # Whether a press of this choice records launches echolot counts:
+            # the field beside the button is for it (#1331).
+            "asks": mode != "gradle" and (do == RECORD or not no_phone),
             "label": LABEL[READ] if do == READ else LABEL["again" if before else "first"],
             # Its card: the first line, what it measures in words where the
             # scenario's name alone does not tell its siblings apart (`title`,
@@ -464,6 +469,20 @@ def offer(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
     if picked is not None:
         out["launches"] = picked["launches"]
     return out
+
+
+def last_launches(run: dict[str, Any] | None, scenario: str) -> int | None:
+    """How many launches the page's last check of `scenario` recorded, as its
+    job file says: where the field beside the button starts, so that Check
+    again after ten launches sets ten against ten (#1331). Nothing else keeps
+    the number, so a terminal's `echolot collect` still records
+    `runner.iterations`. None where that check read, ran a macrobenchmark,
+    was of another scenario, or asked for no number the field takes."""
+    what = (run or {}).get("what") or {}
+    if what.get("do") != RECORD or what.get("scenario") != scenario or what.get("mode") == "gradle":
+        return None
+    n = _whole(what.get("launches"))
+    return n if n is not None and n <= MOST else None
 
 
 def _tell_apart(choices: list[dict[str, Any]], tests: dict[str, benchmodes.Mode], st: dict[str, Any]) -> None:
@@ -518,7 +537,7 @@ def asked(form: dict[str, str]) -> dict[str, Any]:
         if not re.fullmatch(r"[0-9]{1,3}", text) or not 1 <= int(text) <= MOST:
             raise Refusal("That is not a number of launches",
                           f"The number of launches has to be a whole number from 1 to {MOST}. "
-                          "Go back, put it right under All settings and press the button again.", 400)
+                          "Go back, put it right in the field beside the button and press the button again.", 400)
         launches = int(text)
     hunt = (form.get("hunt") or "").strip()
     if hunt and not re.fullmatch(r"[0-9]{1,9}", hunt):

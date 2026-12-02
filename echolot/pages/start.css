@@ -96,12 +96,19 @@
 .opt:has(input:disabled:checked):hover { background: var(--accent-soft); }
 .opt input:disabled { cursor: default; }
 
-/* a sentence with a field in it: the number of launches */
-.field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
-.field input { width: 76px; height: 44px; padding: 0 10px; text-align: center; border: 0; border-radius: 12px; background: var(--tile);
+/* a sentence with a field in it: the time limit when setting a project up;
+   and the number of launches, its label and its field, beside the button */
+.field, .go-n { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.go-n[hidden] { display: none; }
+.go-l { font-size: 15px; font-weight: 600; }
+.field input, .go-n input { width: 76px; height: 44px; padding: 0 10px; text-align: center; border: 0; border-radius: 12px; background: var(--tile);
   box-shadow: inset 0 0 0 1.5px var(--control); font-size: 17px; font-weight: 600; color: var(--accent-ink); }
-.field input:focus-visible { outline: 0; box-shadow: inset 0 0 0 2px var(--accent); }
+.field input:focus-visible, .go-n input:focus-visible { outline: 0; box-shadow: inset 0 0 0 2px var(--accent); }
 .field input:disabled { opacity: .45; }
+/* the arrows a number field draws would crowd two digits: the arrow keys still step it */
+.go-n input { -moz-appearance: textfield; appearance: textfield; }
+.go-n input::-webkit-inner-spin-button, .go-n input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.go-n input[aria-invalid="true"] { box-shadow: inset 0 0 0 2px var(--red); color: var(--red-ink); }
 
 /* a run: a bar of how far it is, and a list that ticks itself, every row there from the start */
 .run-bar { height: 6px; max-width: var(--col); border-radius: 99px; background: var(--hair); overflow: hidden; }

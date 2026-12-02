@@ -316,33 +316,113 @@ def test_a_stretch_of_time_as_a_person_says_it(seconds, said):
     check(f"{seconds} s", check_mod.about(seconds) == said, check_mod.about(seconds))
 
 
-def test_the_number_of_launches_is_under_all_settings_with_what_compare_needs(project):
+def test_the_number_of_launches_is_beside_the_button(project):
+    """A person sets the number where they press, and the browser holds back
+    a press with no number in it, script or not (#1331)."""
     site, echolot = serving(project.ready())
     page = page_of(site)
+    form = page.one("form", id="check-form")
+    field = form.one("input", id="launches")
+    check("the field is the form's own, before its button", [n.attrs.get("id") for n in form.walk()
+          if n.tag in ("input", "button") and n.attrs.get("type") != "hidden"] == ["launches", "check-go"],
+          [n.tag for n in form.walk()])
+    check("it is named by a label a reader sees", form.one("label", **{"for": "launches"}).text == "Launches")
+    check("a whole number from 1 to 20, the browser's to check before a press is sent",
+          {k: field.attrs.get(k) for k in ("type", "name", "min", "max", "step", "inputmode", "value")} == {
+              "type": "number", "name": "launches", "min": "1", "max": "20", "step": "1", "inputmode": "numeric",
+              "value": "5"} and "required" in field.attrs and "disabled" not in field.attrs, field.attrs)
+    check("what a press of it records and how long it takes is said with it",
+          "check-hint" in field.attrs["aria-describedby"].split(), field.attrs)
+    check("All settings has no field of its own for it",
+          not page.one("details", id="settings").all("input", id="launches"))
     row = setting(page, "Launches in one check")
-    field = row.one("input")
-    check("runner.iterations, the number collect takes, unless it is changed (#825)", field.attrs["value"] == "5"
-          and field.attrs["name"] == "launches"
-          and field.attrs["inputmode"] == "numeric", field.attrs)
-    check("nothing the browser would hold a press back for while the fold is closed",
-          "required" not in field.attrs and "pattern" not in field.attrs and field.attrs.get("type") == "text")
-    check("with what a comparison needs, in compare's own numbers",
-          "a comparison needs four a side, or three against five" in row.text, row.text)
-    check("where it starts, and that nothing saves it", "It starts at runner.iterations in the config, the number "
-          "echolot collect takes in a terminal." in row.text and "Nothing saves a number typed here." in row.text, row.text)
-    offers = json.loads(page.one("form", id="check-form").attrs["data-offers"])
+    check("All settings says where the number starts and what a comparison needs",
+          "Set beside the button, from 1 to 20." in row.text
+          and "the last check of the same scenario started here" in row.text
+          and "runner.iterations in the config, the number echolot collect takes in a terminal" in row.text
+          and "a comparison needs four a side, or three against five" in row.text, row.text)
+    check("and that the number is not written anywhere",
+          "Nothing writes it to echolot.yml or local.yml" in row.text, row.text)
+    offers = json.loads(form.attrs["data-offers"])
     hints = offers["record:coldStart"]["hints"]
     check("the line beside the button is there for every number, for the script to show",
           sorted(hints, key=int) == [str(n) for n in range(1, check_mod.MOST + 1)]
           and hints["1"] == "1 launch, about 20 seconds. Nothing in your code changes."
           and hints["10"] == "10 launches, about 3 minutes. Nothing in your code changes.", (hints["1"], hints["10"]))
+    check("with the number the field starts at for this choice, and that it takes one",
+          offers["record:coldStart"]["n"] == 5 and offers["record:coldStart"]["asks"] is True, offers)
     before = (project.root / "echolot.yml").read_bytes()
     reply = press(site, fields={"what": "record:coldStart", "launches": "7"})
     check("the press is taken", reply.status == 303, reply.body)
     check("it goes to the command as an argument", echolot.ran[0] == [
         "collect", "-c", str(project.root / "echolot.yml"), "-n", "7"], echolot.ran[0])
-    check("and the config is as it was", (project.root / "echolot.yml").read_bytes() == before)
+    check("and the config is as it was, with no local.yml beside it",
+          (project.root / "echolot.yml").read_bytes() == before and not (project.root / "local.yml").exists())
     check("seven launches, seven rows", len([r for r in rows(page_of(site)) if r[1].startswith("Launch")]) == 7)
+
+
+@pytest.mark.parametrize("launches", ["1", "20"])
+def test_the_fewest_and_the_most_launches_are_taken(project, launches):
+    site, echolot = serving(project.ready())
+    reply = press(site, fields={"what": "record:coldStart", "launches": launches})
+    check("the press is taken", reply.status == 303, reply.body)
+    check("and recorded as many", echolot.ran[0][-2:] == ["-n", launches], echolot.ran[0])
+    check("a row per launch", len([r for r in rows(page_of(site)) if r[1].startswith("Launch")]) == int(launches))
+
+
+def test_the_number_of_the_last_check_of_a_scenario_is_where_the_field_starts(project):
+    """Check again after ten launches records ten, so the comparison sets ten
+    against ten. Kept in the job's own file, nowhere else (#1331)."""
+    site, echolot = serving(project.ready())
+    before = (project.root / "echolot.yml").read_bytes()
+    check("ten launches are pressed", press(site, fields={"what": "record:coldStart", "launches": "10"}).status == 303)
+    page = page_of(site)
+    check("the field starts at ten", page.one("input", id="launches").attrs["value"] == "10")
+    check("the line beside the button counts ten", hint(page).startswith("10 launches,"), hint(page))
+    check("so does what a press runs",
+          setting(page, "What a press runs").all("pre")[0].text == "echolot collect -c echolot.yml -n 10")
+    check("a press with no number records ten too",
+          press(site, fields={"what": "record:coldStart"}).status == 303 and echolot.ran[-3][-2:] == ["-n", "10"],
+          echolot.ran)
+    check("nothing was written to the config, and no local.yml was made",
+          (project.root / "echolot.yml").read_bytes() == before and not (project.root / "local.yml").exists())
+
+
+@pytest.mark.parametrize("how", ["read", "gradle", "elsewhere", "other", "too many"])
+def test_a_last_run_that_chose_no_number_for_the_scenario_leaves_the_configs(project, how):
+    project.ready()
+    if how == "read":
+        a_run(project, "analyze", do="read", end="done")
+    elif how == "gradle":
+        a_run(project, "collect", mode="gradle", launches=None, end="done", done=3)
+    elif how == "elsewhere":
+        a_run(project, "analyze", do="elsewhere", end="done")
+    elif how == "other":
+        a_run(project, "collect", launches=9, scenario="feedScroll", end="done", done=9)
+    else:
+        a_run(project, "collect", launches=40, end="done", done=40)
+    page = page_of(site_of(project))
+    check("the field starts at runner.iterations", page.one("input", id="launches").attrs["value"] == "5",
+          page.one("input", id="launches").attrs)
+
+
+def test_a_macrobenchmark_has_no_field_for_the_number(project):
+    page = page_of(site_of(project.app().config(BENCHMARK).agents().doctor()))
+    check("its test decides how many launches it takes", not page.all("input", id="launches"))
+    check("and All settings does not offer one", "Launches in one check" not in page.one("details", id="settings").text)
+
+
+def test_with_several_scenarios_each_says_its_own_number(project):
+    several(project)
+    with open(project.root / "echolot.yml", "a", encoding="utf-8") as f:
+        f.write("\nrunner:\n  iterations: 4\n")
+    site, echolot = serving(project)
+    press(site, fields={"what": "record:coldStart", "launches": "12"})
+    page = page_of(site)
+    offers = json.loads(page.one("form", id="check-form").attrs["data-offers"])
+    check("the scenario checked last starts at its own number, the other at the config's",
+          {k: (v["n"], v["asks"]) for k, v in offers.items()} == {"record:coldStart": (12, True),
+                                                                  "read:feedScroll": (4, True)}, offers)
 
 
 def test_the_number_of_launches_starts_at_the_configs_own(project):
@@ -350,7 +430,7 @@ def test_the_number_of_launches_starts_at_the_configs_own(project):
     answer's Check again recorded `runner.iterations` (#825)."""
     site, echolot = serving(project.app().config(LAUNCH + "\nrunner:\n  iterations: 7\n").agents().doctor())
     page = page_of(site)
-    check("the field says the config's number", setting(page, "Launches in one check").one("input").attrs["value"] == "7")
+    check("the field says the config's number", page.one("input", id="launches").attrs["value"] == "7")
     check("so does what a press runs, marked for the script to follow the field",
           [(pre.text, "data-n" in pre.attrs) for pre in setting(page, "What a press runs").all("pre")][0]
           == ("echolot collect -c echolot.yml -n 7", True))
@@ -365,6 +445,7 @@ def test_a_number_of_launches_that_is_none_starts_nothing(project, launches):
     reply = press(site, fields={"what": "record:coldStart", "launches": launches})
     check("refused, on a page that says what a number is", reply.status == 400 and not echolot.ran
           and "whole number from 1 to 20" in reply.body, (reply.status, reply.body[:200]))
+    check("and where to put it right", "put it right in the field beside the button" in reply.body, reply.body[:400])
     check("with the way back", read(reply.body).one("a", "btn").attrs["href"] == f"/{site.token}/")
     check("and no run was left behind", job.read(project.root, "check") is None)
 
@@ -726,7 +807,7 @@ def test_a_run_ticks_its_launches_off_from_collects_own_file(project, done, expe
     stop = [f for f in page.all("form") if f.attrs["action"] == f"/{site.token}/check/stop"]
     check("the button gave way to Stop", len(stop) == 1 and stop[0].one("button").text == "Stop"
           and not page.all("button", id="check-go") and not page.all("form", id="check-form"))
-    check("the number of launches cannot be changed under a run", "disabled" in page.one("input", id="launches").attrs)
+    check("the number of launches is not offered under a run", not page.all("input", id="launches"))
     check("a reader who does not see the list is told", page.one("p", id="run-said").attrs["role"] == "status"
           and page.one("p", id="run-said").text == f"A check of coldStart is running: launch {done + 1} of 3, recording.")
 
@@ -1237,7 +1318,8 @@ def test_several_scenarios_are_choice_cards(project):
     check("each is a radio of the button's form; the one the page is about is chosen",
           [(r.attrs["type"], r.attrs["name"], r.attrs["form"], r.attrs["value"], "checked" in r.attrs) for r in radios] == [
               ("radio", "what", "check-form", "record:coldStart", True), ("radio", "what", "check-form", "read:feedScroll", False)])
-    check("the cards carry the choice, so the form has no hidden one", not page.one("form", id="check-form").all("input"))
+    check("the cards carry the choice, so the form has no hidden one",
+          not page.one("form", id="check-form").all("input", type="hidden"))
     check("with script off the button cannot follow the choice: it says what holds for every card",
           button(page).text == "Start")
     check("and the line says where to look", hint(page) == "Each choice says where it stands. Nothing in your code changes.")

@@ -241,10 +241,12 @@ def _form(offer: dict[str, Any], run: dict[str, Any] | None, link: Link, report:
         said = "Each choice says where it stands. Nothing in your code changes."
     seen = bool(run and run.get("report") and report)
     look = "line" if seen else "primary press"
-    # What the script needs to follow the choice and the number of launches.
+    # What the script needs to follow the choice and the number of launches:
+    # each choice's own number to start at, and whether it takes one at all.
     offers = {f'{c["do"]}:{c["name"]}': {
         "label": c["label"], "hint": c["hint"], "why": _why(offer, c) or "", "hints": c["hints"],
-        "anew": c["do"] == "read" and not offer.get("why") and not c.get("no_record")} for c in choices}
+        "anew": c["do"] == "read" and not offer.get("why") and not c.get("no_record"),
+        "n": c["launches"], "asks": bool(c.get("asks"))} for c in choices}
     hidden = "" if several or not choice else f'<input type="hidden" name="what" value="{e(choice["do"] + ":" + choice["name"])}">'
     # Recordings that wait can be read, or left: the second button records anew.
     anew = ""
@@ -252,10 +254,28 @@ def _form(offer: dict[str, Any], run: dict[str, Any] | None, link: Link, report:
         anew = (f'<button type="submit" name="anew" value="1" class="btn line{"" if seen else " press"}" id="check-anew"'
                 f'{"" if choice["do"] == "read" else " hidden"}>Record again</button>')
     see = f'<a class="btn primary" href="{e(report)}">See the report</a>' if seen else ""
-    status = ' role="status"' if why else ""
+    # The line says what a press does, and while the number beside it is
+    # wrong, what is wrong with it: a reader in the field hears it change.
+    status = ' role="status"' if why else ' aria-live="polite"'
     return (f'<form method="post" action="{e(action)}" id="check-form" class="rowf go" data-offers="{e(json.dumps(offers))}">'
-            f'{hidden}{see}<button type="submit" class="btn {look}" id="check-go"{" disabled" if why else ""}>{e(label)}</button>'
+            f'{hidden}{see}{_count(offer, choice)}'
+            f'<button type="submit" class="btn {look}" id="check-go"{" disabled" if why else ""}>{e(label)}</button>'
             f'{anew}<p class="small sub go-hint" id="check-hint"{status}>{kit.prose(said)}</p></form>')
+
+
+def _count(offer: dict[str, Any], choice: dict[str, Any] | None) -> str:
+    """The field beside the button: how many launches a press records, from
+    1 to `check.MOST`, a whole number the browser checks before it sends a
+    press, with script or without; the server checks it again
+    (`check.asked`). It starts at the chosen scenario's number. None of the
+    choices records launches echolot counts (a macrobenchmark's test decides
+    how many it takes): no field. With several, the script hides it for a
+    choice that takes none, and the server ignores it there (#1331)."""
+    if choice is None or not any(c.get("asks") for c in offer["choices"]):
+        return ""
+    return (f'<div class="go-n" id="launches-f"><label class="go-l" for="launches">Launches</label>'
+            f'<input type="number" id="launches" name="launches" min="1" max="{offer["most"]}" step="1" required '
+            f'inputmode="numeric" autocomplete="off" value="{choice["launches"]}" aria-describedby="check-hint"></div>')
 
 
 def _check(found: dict[str, Any], step: dict[str, Any], link: Link, far_html: str = "") -> str:
@@ -286,22 +306,19 @@ def _check(found: dict[str, Any], step: dict[str, Any], link: Link, far_html: st
     return f'<section class="stack gap-5" id="check" aria-label="Check the app">{"".join(parts)}</section>'
 
 
-def _launches(offer: dict[str, Any], frozen: bool) -> tuple[str, str] | None:
-    """The one setting the page takes: how many launches one press records.
-    It belongs to the button's form and is sent with it; nothing keeps it."""
-    if not any(c.get("counted") for c in offer["choices"]):
+def _launches(offer: dict[str, Any]) -> tuple[str, str] | None:
+    """Where the number beside the button starts, and what a comparison
+    needs of it. The field is the form's own, beside the button (#1331)."""
+    if not any(c.get("asks") for c in offer["choices"]):
         return None
-    # No `required` and no `pattern`: a field inside a fold that is closed
-    # cannot be shown as wrong by the browser, and the button would do
-    # nothing. A number that is none is answered by the server, in a sentence.
-    field = (f'<label class="field" for="launches">Record <input type="text" inputmode="numeric" maxlength="2" '
-             f'id="launches" name="launches" form="check-form" value="{offer["launches"]}" '
-             f'autocomplete="off" aria-describedby="launches-h"{" disabled" if frozen else ""}> launches at each press</label>')
-    says = (f'<p class="small sub" id="launches-h">From 1 to {offer["most"]}. It starts at '
-            '<code>runner.iterations</code> in the config, the number <code>echolot collect</code> takes in a '
-            'terminal. Three is quick and already shows how much the launches differ. To be sure which changes '
-            'hold, a comparison needs four a side, or three against five. Nothing saves a number typed here.</p>')
-    return "Launches in one check", field + says
+    return "Launches in one check", (
+        f'<p>Set beside the button, from 1 to {offer["most"]}. It starts at the number of the last check of the same '
+        'scenario started here, and otherwise at <code>runner.iterations</code> in the config, the number '
+        '<code>echolot collect</code> takes in a terminal.</p>'
+        '<p class="small sub">Three is quick and already shows how much the launches differ. To be sure which changes '
+        'hold, a comparison needs four a side, or three against five. Nothing writes it to <code>echolot.yml</code> '
+        'or <code>local.yml</code>: to change it for every check, a terminal\'s too, set '
+        '<code>runner.iterations</code> there.</p>')
 
 
 def _commands(offer: dict[str, Any]) -> tuple[str, str] | None:
@@ -400,10 +417,11 @@ def _repo_read(view: dict[str, Any]) -> str:
 
 def _settings(view: dict[str, Any], launches: Sequence[tuple[str, str]] = (),
               limit: dict[str, Any] | None = None) -> str:
-    """The fold: the one number the button takes and the commands it runs
-    (`launches`), every setting the page reads, then what `echolot` prints
-    behind the sentences the page says in its own words. All but the number
-    and the time limit (`limit`, `limit_page.setting`) is read-only."""
+    """The fold: where the number of launches beside the button starts and
+    the commands the button runs (`launches`), every setting the page reads,
+    then what `echolot` prints behind the sentences the page says in its own
+    words. All but the time limit (`limit`, `limit_page.setting`) is
+    read-only."""
     rows = list(launches or ())
     for row in [*view["settings"], *view["behind"]]:
         more = "".join(f'<pre class="yaml" tabindex="0">{e(text)}</pre>' if "\n" in text
@@ -421,11 +439,9 @@ def _settings(view: dict[str, Any], launches: Sequence[tuple[str, str]] = (),
             each = kit.fold("Each threshold", f'<ul class="each">{items}</ul>')
         said = f'<p>{kit.prose(row["text"])}</p>' if row.get("text") else ""
         rows.append((row["label"], f'{said}{more}{each}{_behind(row.get("behind") or ())}'))
-    one = (" but the number of launches, which is for the button and is not saved"
-           if any(label == "Launches in one check" for label, _ in launches) else "")
+    one = ""
     if limit and not limit.get("keep"):
-        one += (", and" if one else " but") + (" the time limit, in the one line of <code>echolot.yml</code> "
-                                               "that holds it")
+        one = " but the time limit, in the one line of <code>echolot.yml</code> that holds it"
     intro = ('<p class="small sub measure">What this page reads, and what <code>echolot</code> and '
              f'<code>echolot scan</code> say behind each line. Nothing here is changed from the page{one}: '
              'the values live in <code>echolot.yml</code>.</p>')
@@ -469,7 +485,7 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     going = False
     if check is not None and link("check"):
         going = bool(check["run"]) and check["run"]["status"] == "running"
-        launches = [row for row in (_launches(check["offer"], going), _commands(check["offer"])) if row]
+        launches = [row for row in (_launches(check["offer"]), _commands(check["offer"])) if row]
         # The button takes the step a person would take by hand, so that
         # step is not said twice. A step that is not the button's (set the
         # project up, write a config) keeps its place, after the button.
