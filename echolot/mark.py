@@ -1567,7 +1567,8 @@ def plan(root: Path, package: str | None = None, allowed: list[str] | None = Non
     if tied and package:
         out.notes.append(_tie_said(tied, package, root))
     out.module = module_name(app.module, root)
-    out.package = out.package or app.package
+    # Without project.package, the id the app installs as (#1251).
+    out.package = out.package or _installed_id(root, app) or app.package
     if len(app.launchers) > 1:
         # Two different classes, aliases already folded into their target.
         # `--module` chooses between modules, not between two entry points of
@@ -1597,6 +1598,23 @@ def plan(root: Path, package: str | None = None, allowed: list[str] | None = Non
         out.hidden = len(out.proposals) - CAP
         out.proposals = out.proposals[:CAP]
     return out
+
+
+def _installed_id(root: Path, app: AppCandidate) -> str | None:
+    """The applicationId `scan` resolves for the module read: through the
+    build code, a `val` of the script, the root's `extra` (`settle`, #1100).
+    None where it resolves none.
+
+    The header took the module's package from `module_package`, which is
+    the namespace: where `applicationId` is an expression, not the id the app
+    installs as. Before #1106 the library that held the launcher was read,
+    and its manifest's `package=` happened to be that id. `_app_and_variants`
+    reads the module's variants and the build code they take, which costs
+    time on a large build: read only where no package is configured."""
+    from . import scan   # `scan` reads this module: imported where it is used
+    facts = scan.Facts(root=str(root))
+    scan._app_and_variants(root, facts, app.found)
+    return (facts.app or {}).get("application_id")
 
 
 class AppCandidate(NamedTuple):
