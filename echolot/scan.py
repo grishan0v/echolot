@@ -1830,6 +1830,15 @@ def baseline_profile_types(found: dict[str, dict[str, Any]]) -> None:
     the script declares itself is configured the same way rather than
     created.
 
+    Neither is ever unsigned: the plugin's `copySigningConfigIfNotSpecified`
+    (androidx, `baselineprofile/gradle/utils/BuildTypes.kt`, since commit
+    9c2a871 of April 2024; before it, always the debug build's) gives one
+    with no signingConfig of its own that of the build type it starts from,
+    and the debug build's where that has none. It runs in AGP's
+    `finalizeDsl`, after the script, so a `signingConfig = null` the script
+    sets on one of them is replaced too. `signs_like` names the build type
+    whose signing it takes (#1224).
+
     Read off the scripts alone they were not there: on an open-source app
     `scan` recommended its `release`, which shows no application slices,
     and said the app was not profileable, while the plugin's
@@ -1847,7 +1856,9 @@ def baseline_profile_types(found: dict[str, dict[str, Any]]) -> None:
             made = found.setdefault(name, {"name": name, "application_id_suffix": None,
                                            "minify": None, "init_with": bt["name"],
                                            "implicit": True})
-            made.update(debuggable=False, profileable=True, added_by=BASELINE_PROFILE)
+            made.update(debuggable=False, profileable=True, added_by=BASELINE_PROFILE, signs_like=bt["name"])
+            if made.get("signing", "").startswith("null"):
+                del made["signing"]
             if prefix == NON_MINIFIED_PREFIX:
                 made["minify"] = False
 
@@ -3891,22 +3902,56 @@ def _unsure_words(bench: dict) -> str:
             + "; ".join(bench.get("filter_unread") or []))
 
 
-def _unsigned(variant: dict, build_types: list[dict]) -> dict | None:
-    """The build type whose `signingConfig = null` a variant is built with,
-    its own or the one it starts from with `initWith`; None where it sets
-    one, says nothing, or is a build type androidx.baselineprofile adds,
-    which is not built as its block says."""
-    if variant.get("added_by"):
-        return None
+def _signer(name: str, build_types: list[dict]) -> dict | None:
+    """The build type whose `signingConfig` the build type `name` is built
+    with: its own where it sets one, else the one it starts from with
+    `initWith`, which copies it. None where none in the chain says."""
     by_name = {b["name"]: b for b in build_types}
     seen: set[str] = set()
-    current = by_name.get(variant["build_type"])
+    current = by_name.get(name)
     while current is not None and current["name"] not in seen:
         seen.add(current["name"])
         if current.get("signing"):
-            return current if current["signing"].startswith("null") else None
+            return current
         current = by_name.get(current.get("init_with") or "")
     return None
+
+
+def _unsigned(variant: dict, build_types: list[dict]) -> dict | None:
+    """The build type whose `signingConfig = null` a variant is built with,
+    its own or the one it starts from with `initWith`; None where it sets
+    one or says nothing. A build type androidx.baselineprofile adds is
+    never unsigned: it takes the signing of the one it starts from, and the
+    debug build's where that has none (`baseline_profile_types`)."""
+    by_name = {b["name"]: b for b in build_types}
+    if (by_name.get(variant["build_type"]) or {}).get("signs_like"):
+        return None
+    signer = _signer(variant["build_type"], build_types)
+    return signer if signer and signer["signing"].startswith("null") else None
+
+
+def _signed_by_plugin(variant: dict, build_types: list[dict]) -> tuple[str, dict] | None:
+    """For a variant of a build type androidx.baselineprofile adds that
+    sets no signingConfig of its own, where the build type it starts from
+    is unsigned: that build type's name, and the build type that says so.
+    The plugin signs the variant with the debug build's signingConfig
+    there, and the build it starts from does not install (#1224)."""
+    bt = next((b for b in build_types if b["name"] == variant["build_type"]), None)
+    if not bt or not bt.get("signs_like") or bt.get("signing"):
+        return None
+    signer = _signer(bt["signs_like"], build_types)
+    return (bt["signs_like"], signer) if signer and signer["signing"].startswith("null") else None
+
+
+def _signed_by_plugin_words(base: str, bt: dict, variant: dict, script: str | None) -> str:
+    """Why a build the plugin adds is signed where the one it starts from may not be."""
+    where = f"buildTypes.{bt['name']} of {(bt.get('set_in') or {}).get('signing') or script or 'build.gradle'}"
+    branch = bt["signing"] == "null in a branch"
+    return (f"`{variant['name']}` is signed all the same: {BASELINE_PROFILE} gives a build type it adds the "
+            f"signingConfig of the one it starts from, `{base}`, and the debug build's where that one has "
+            f"none, as {where} "
+            + ("may (`signingConfig = null` in one branch of an `if`)." if branch
+               else "does (`signingConfig = null`)."))
 
 
 def _unsigned_words(bt: dict, variant: dict, script: str | None, draft: bool = False) -> str:
@@ -5163,6 +5208,11 @@ def render(facts: Facts) -> str:
             unsigned = unsigned_said(chosen, facts)
             if unsigned:
                 out.append(unsigned)
+            plugin_signed = _signed_by_plugin(chosen, facts.build_types)
+            if plugin_signed:
+                # Its install line is the bare task, where the build it
+                # starts from needs the four arguments (#1224).
+                out.append(_signed_by_plugin_words(*plugin_signed, chosen, app.get("build_script")))
             flavours = {v.get("flavor") for v in facts.variants}
             if chosen.get("default_flavors") and len(flavours) > 1:
                 # Of its flavours, the one the project marks (#1006).

@@ -629,7 +629,11 @@ script runs is not read either, and a note says where it is. The app's own
 filter leaves its variants out of the table the same way. Where the build to
 start from sets `signingConfig = null`, outright or in one branch of an `if`,
 the output and the draft say it is, or may be, built unsigned: an unsigned APK
-does not install.
+does not install. A build type androidx.baselineprofile adds is never
+unsigned: the plugin gives it the signingConfig of the build type it starts
+from, and the debug build's where that one has none. So `benchmarkRelease` of
+a `release` that sets `signingConfig = null` is signed with the debug key, its
+install line is the task alone, and the output says why.
 
 A filter that sits in an `if` on a Gradle property is read with that
 property. `if (!isBenchmarkEnabled()) { beforeVariants { variant ->
