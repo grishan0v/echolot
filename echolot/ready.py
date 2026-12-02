@@ -721,7 +721,7 @@ def latest(st: dict) -> list[dict[str, Any]]:
     it, `said` the line `echolot` prints, kept for "All settings"."""
     project, known = st["project"], st.get("config")
     usable = known if known and not known.get("error") else None
-    each = ([(sc["name"], sc["report"], sc.get("sha")) for sc in st["scenarios"]] if st.get("scenarios")
+    each = ([(sc["name"], state.report_of(st, sc), sc.get("sha")) for sc in st["scenarios"]] if st.get("scenarios")
             else [(None, st.get("report"), (usable or {}).get("sha"))])
     out = []
     for name, rep, sha in each:
@@ -741,6 +741,11 @@ def latest(st: dict) -> list[dict[str, Any]]:
                 entry.update(verdict=report["verdict"], path=rep["path"],
                              plain=report_words(rep, report, entry["said"]),
                              notes=report_page.window_notes(report))
+                if name and rep is st.get("old_report"):
+                    # Made while the config named this scenario alone (#1311).
+                    entry["plain"] += (f" It is at `{cli._rel_to(rep['path'], project)}`, from before the config "
+                                       f"named several scenarios; the next check of {name} compares with it "
+                                       f"and writes its report to `.echolot/out/{name}/`.")
         out.append(entry)
     return out
 

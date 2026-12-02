@@ -357,6 +357,28 @@ def _(report):
     assert rows == {fixture.BRACKET_DRAW: 3} and got["markers"]["absent"] == [], got["markers"]
 
 
+@logic("one scenario hashes alike written under `scenario:` and under `scenarios:`")
+def _(report):
+    """The page writes `scenario:`, and a second journey makes it
+    `scenarios:`. Hashed as written, the move alone read as "the config
+    changed" in `compare` and as "not recorded alike" on the page (#1312). A
+    change to the scenario, or another name, is still another hash."""
+    import yaml
+    block = {"window": {"name": "launch", "_source": "derived"}, "budget_ms": 500}
+    top = {"project": {"package": "com.example.app"}, "runner": {"mode": "launch", "iterations": 5}}
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "echolot.yml"
+
+        def sha(raw: dict, name: str | None = None) -> str | None:
+            path.write_text(yaml.safe_dump({**top, **raw}), encoding="utf-8")
+            return Config.load(path, scenario=name).sha
+        one = sha({"scenario": {"name": "coldStart", **block}})
+        two = sha({"scenarios": {"coldStart": block, "listScroll": {"window": "whole"}}}, "coldStart")
+        assert one == two, f"the two spellings: {one} and {two}"
+        assert sha({"scenarios": {"coldStart": {**block, "budget_ms": 400}}}) != one, "a change to the scenario"
+        assert sha({"scenarios": {"warmStart": block}}) != one, "another name"
+
+
 @logic("over repeats a bracketed `domains` entry is absent only when no repeat held it")
 def _(report):
     """`report --markers` folds the repeats' tables, and holds the names a

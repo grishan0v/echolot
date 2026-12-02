@@ -383,6 +383,25 @@ def _old_report(project: Path, names: list[str]) -> dict | None:
     return rep
 
 
+def report_of(st: dict, sc: dict) -> dict | None:
+    """The latest report of one of several scenarios, as the start page and
+    its check read it: its own, or the one the config left at
+    `.echolot/out/` while it named that scenario alone (`old_report`).
+
+    The page wrote `scenario:`, and a second journey makes it `scenarios:`,
+    whose reports go one level down. The report the page had just made then
+    read "No report yet", its recordings as waiting to be read, and the next
+    check had nothing to compare with (#1311). It is that scenario's report
+    where it lies: the page lists it and says where it is, and the check
+    compares with it and writes the next one where it belongs. Nothing is
+    moved. A report of a scenario the config no longer names is no one's.
+    """
+    old = st.get("old_report")
+    if sc.get("report") is None and old and old.get("scenario") == sc["name"]:
+        return old
+    return sc.get("report")
+
+
 kind_of = files.kind_of
 
 def _holds(value: object, kind: type) -> bool:

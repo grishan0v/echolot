@@ -374,6 +374,51 @@ def test_compare_does_not_say_the_config_changed_for_another_scenario(tmp_path: 
           (said[-800:], err[-400:]))
 
 
+def test_one_scenario_hashes_alike_under_scenario_and_scenarios(tmp_path: Path) -> None:
+    """The page writes `scenario:`; a second journey makes it `scenarios:`.
+    The move alone read as "the config changed" (#1312)."""
+    block = {"start": {"name": "AppStart"}, "end": {"name": "Screen.firstFrame", "_source": "derived"},
+             "budget_ms": 900}
+    top = {"project": PROJECT, "runner": TWO["runner"]}
+
+    def sha(scenarios: dict | None = None, scenario: dict | None = None, pick: str | None = None) -> str | None:
+        raw = {**top, **({"scenario": scenario} if scenario is not None else {"scenarios": scenarios})}
+        return _sha(write(tmp_path, raw), pick)
+
+    one = sha(scenario={"name": "first_frame", **block})
+    check("`scenario:` and the same block under `scenarios:` hash alike",
+          sha({"first_frame": block}, pick="first_frame") == one)
+    check("and so with another scenario beside it",
+          sha({"first_frame": block, "loaded": TWO["scenarios"]["loaded"]}, pick="first_frame") == one)
+    check("a scenario with no name is the one called `run`",
+          sha(scenario=block) == sha({"run": block}, pick="run") == sha(scenario={"name": "run", **block}))
+    for key, value in (("budget_ms", 800), ("end", {"name": "Screen.loaded"}), ("runner", {"iterations": 9})):
+        changed = {**block, key: value}
+        check(f"a change to its {key} changes the hash, written as `scenario:`",
+              sha(scenario={"name": "first_frame", **changed}) != one)
+        check(f"and {key} changed under `scenarios:`", sha({"first_frame": changed}, pick="first_frame") != one)
+    check("a renamed scenario is another", sha({"renamed": block}, pick="renamed") != one)
+    check("a change elsewhere in the file still counts",
+          _sha(write(tmp_path, {**top, "runner": {**TWO["runner"], "iterations": 9},
+                                "scenarios": {"first_frame": block}}), "first_frame") != one)
+
+
+def test_compare_says_nothing_of_the_config_after_scenario_became_scenarios(tmp_path: Path, trace: Path,
+                                                                            monkeypatch) -> None:
+    """A round under `scenario:`, the next under `scenarios:` with one more (#1312)."""
+    block = TWO["scenarios"]["first_frame"]
+    top = {"project": PROJECT, "runner": TWO["runner"]}
+    write(tmp_path, {**top, "scenario": {"name": "first_frame", **block}})
+    analyzed(tmp_path, trace, monkeypatch, None)
+    (tmp_path / "before.json").write_bytes((tmp_path / ".echolot/out/report.json").read_bytes())
+    write(tmp_path, {**top, "scenarios": {"first_frame": block, "loaded": TWO["scenarios"]["loaded"]}})
+    analyzed(tmp_path, trace, monkeypatch, "first_frame")
+    code, said, err = run("compare", str(tmp_path / "before.json"),
+                          str(tmp_path / ".echolot/out/first_frame/report.json"))
+    check("compared, and no word of a changed config", code == 0 and "config changed" not in said + err,
+          (said[-800:], err[-400:]))
+
+
 def test_compare_refuses_two_scenarios(tmp_path: Path, trace: Path, monkeypatch) -> None:
     write(tmp_path, TWO)
     analyzed(tmp_path, trace, monkeypatch, "first_frame", "loaded")

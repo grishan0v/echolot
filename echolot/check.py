@@ -393,7 +393,8 @@ def offer(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
     if not known or known.get("error"):
         return out
     several = bool(st.get("scenarios")) and len(st["scenarios"]) > 1
-    each = ([(sc["name"], sc["files"], sc["report"], bool(sc["focus"])) for sc in st["scenarios"]] if st.get("scenarios")
+    each = ([(sc["name"], sc["files"], state.report_of(st, sc), bool(sc["focus"])) for sc in st["scenarios"]]
+            if st.get("scenarios")
             else [(known["scenario"], (st.get("traces") or {}).get("files"), st.get("report"), True)])
     no_phone = _stops_recording(lines)
     tests: dict[str, benchmodes.Mode] = {}
@@ -617,6 +618,9 @@ def start(project: Path, config: str, found: dict[str, Any], run: dict[str, Any]
         # is copied beside it first: that copy is what `compare` is given.
         before = choice["report_dir"] / "before.json"
         try:
+            # A scenario's folder is not there yet while its report is the
+            # one a single-scenario config left one level up (#1311).
+            before.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(choice["report"], before)
         except OSError as e:
             raise Refusal("The check did not start", "The report before it could not be kept for the comparison: "

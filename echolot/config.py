@@ -646,6 +646,14 @@ class Config:
         `compare` said "the config changed" between two rounds of one that
         nothing had touched (#928). Comments, layout and the `_source` and
         `_evidence` notes measure nothing and are left out.
+
+        The scenario is hashed as one scenario, whichever way it is written:
+        `scenario: {name: X, …}` and `X:` under `scenarios:` are the same
+        scenario, and the config the page writes has to become the second to
+        take another journey. Hashed as written, the move alone read as "the
+        config changed" and the page's check as "not recorded alike" (#1312).
+        Both are hashed as the single `scenario:` they amount to, the form
+        most configs are written in, so its hash stays what it was.
         """
         if self.path is None or not Path(self.path).exists():
             return None
@@ -658,7 +666,14 @@ class Config:
         many = raw.get("scenarios")
         if isinstance(many, dict) and many:
             name = self.scenario_key if self.scenario_key in many else next(iter(many))
-            raw = {**raw, "scenarios": {name: many[name]}}
+            block = many[name] if isinstance(many[name], dict) else {}
+            raw = {k: v for k, v in raw.items() if k != "scenarios"}
+            raw["scenario"] = {**block, "name": name}
+        one = raw.get("scenario")
+        if isinstance(one, dict) and str(one.get("name") or "run") == "run":
+            # A scenario with no name is called `run`, and one named `run`
+            # under `scenarios:` is that scenario.
+            raw = {**raw, "scenario": {k: v for k, v in one.items() if k != "name"}}
         applied = json.dumps(_measured(raw), sort_keys=True, default=str, ensure_ascii=False)
         return hashlib.sha256(applied.encode("utf-8")).hexdigest()[:12]
 

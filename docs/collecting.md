@@ -788,6 +788,19 @@ flag. `compare` refuses two reports of different scenarios, and compares a
 report it is given with the latest report of that report's own scenario. A
 config with one `scenario:` keeps `.echolot/out/`.
 
+A config with one `scenario:`, such as the one `echolot ui` writes, becomes
+`scenarios:` the day it takes a second journey: the block goes under the
+scenario's name, without its `name:`. That is the same scenario. Its config
+hash, which a report keeps and `compare` and the start page hold the two
+sides to, is taken over the scenario and not over the way it is written, so
+the move alone is no "config changed"; a change to its window, runner or
+thresholds still is, and so is another name (#1312). The report it made
+under `scenario:` stays in `.echolot/out/`: `echolot` says on the scenario's
+line that it belongs in `.echolot/out/<scenario>/`, the start page lists it
+as that scenario's and says where it is, and the next check of that scenario
+compares with it and writes its own report where it belongs (#1311). A report
+there of a scenario the config no longer names is no scenario's.
+
 An investigation is about one scenario too: `echolot hunt --scenario
 feed_scroll "<question>"` opens it on that one, and inside it the commands
 take its scenario when no `--scenario` is given.
