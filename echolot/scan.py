@@ -3924,6 +3924,12 @@ def allowed_paths(root: Path, gradle: Path | None = None) -> list[str]:
     is a line of its own where sources are in it (#1101): the library with
     most of an app's code kept it in `src/`, which `domains` counts and no
     `src/main` glob covers.
+
+    The module at the root of the Gradle build, an app with its
+    `src/main` beside `settings.gradle`, is one too, where a build script
+    is there: its files have nothing before `src`, which read as no
+    `src/main`, and with any library beside it the draft kept `mark` out of
+    the app's own `onCreate` (#1161).
     """
     gradle = gradle or root
     base = Path(mark._rel(gradle, root)).parts if gradle != root else ()
@@ -3933,20 +3939,22 @@ def allowed_paths(root: Path, gradle: Path | None = None) -> list[str]:
     named = _source_folders(gradle)
     for path in source_files(gradle):
         parts = path.relative_to(gradle).parts
-        i = parts.index("src") if "src" in parts and "main" in parts else 0
-        if i and parts[i + 1:i + 2] == ("main",):
+        i = parts.index("src") if "src" in parts else None
+        if i is not None and parts[i + 1:i + 2] == ("main",):
             module = parts[:i]
-            entry = "/".join([*base, module[0]] + ["*"] * (len(module) - 1) + ["src", "main"])
+            entry = "/".join([*base, *module[:1], *["*"] * (len(module) - 1), "src", "main"])
         else:
             folder = next((d for d in named if d in path.parents), None)
             if folder is None:
                 continue
             module, entry = named[folder], "/".join(base + folder.relative_to(gradle).parts)
-        if not module or "/".join(base + module) in tests or module[0] == "buildSrc":
+        if ("/".join(base + module) or ".") in tests or module[:1] == ("buildSrc",):
             continue
         if module not in logic:
-            _, script = _build_script(gradle.joinpath(*module))
-            logic[module] = bool(_BUILD_LOGIC.search(_strip(script)))
+            found, script = _build_script(gradle.joinpath(*module))
+            # The root with no script of its own is no module: a `src/main`
+            # there is no Android code (#1161).
+            logic[module] = bool(_BUILD_LOGIC.search(_strip(script))) or (not module and found is None)
         if logic[module]:
             continue
         seen.add(entry)
