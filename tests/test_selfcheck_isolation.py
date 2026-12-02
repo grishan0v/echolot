@@ -86,6 +86,38 @@ def test_every_trace_the_self_check_opens_is_on_the_binary_it_checks(
           set(asked) == {"/opt/perfetto/trace_processor_shell"}, asked)
 
 
+IDLE_CHECK = ("main thread: its idle at the message queue is told from a sleep inside a "
+              "message, and a timer that ended it is named (#1030)")
+
+
+def test_a_second_run_on_another_binary_analyses_its_own_fixture(monkeypatch) -> None:
+    """Two runs in one process, each on a binary of its own, analyse the
+    splash a check reads once each. Its report was cached for the process
+    whatever binary made it, and the second run read the first binary's
+    (#1135). The two binaries stand in for each other: each analysis is
+    noted with the binary it was asked for and made on the pinned one."""
+    from echolot import analyze
+    real = analyze.analyze_trace
+    asked: list[tuple[str, str | None]] = []
+
+    def analysed(trace, cfg, tp_binary=None, **kwargs):
+        asked.append((Path(trace).name, tp_binary))
+        return real(trace, cfg, None, **kwargs)
+
+    monkeypatch.setattr(analyze, "analyze_trace", analysed)
+    monkeypatch.setattr(selftest, "build_report", lambda tp_binary=None: {})
+    binaries = ["/opt/one/trace_processor_shell", "/opt/two/trace_processor_shell"]
+    selftest._idle_report.cache_clear()
+    try:
+        for binary in binaries:
+            results = selftest._run(binary, _the(IDLE_CHECK))
+            check(f"the check passed on {binary}", results == [(IDLE_CHECK, None)], results)
+    finally:
+        selftest._idle_report.cache_clear()
+    check("the splash was analysed once on each binary",
+          [b for name, b in asked if name == "idle.perfetto-trace"] == binaries, asked)
+
+
 def test_a_failure_is_placed_at_the_check_s_own_line() -> None:
     def broken(report):
         json.loads("{ not json")

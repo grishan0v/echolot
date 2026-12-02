@@ -1570,12 +1570,14 @@ IDLE_CONFIG = {**FIXTURE_CONFIG, "scenario": {
 
 
 @functools.cache
-def _idle_report() -> dict:
-    """`fixture.idle_looper` analysed, once for the checks below."""
+def _idle_report(binary: str | None) -> dict:
+    """`fixture.idle_looper` analysed, once a process for each binary, for the
+    checks below."""
+    from .analyze import analyze_trace
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "idle.perfetto-trace"
         path.write_bytes(fixture.idle_looper())
-        return _analyze(path, Config(IDLE_CONFIG))
+        return analyze_trace(path, Config(IDLE_CONFIG), binary)
 
 
 @check("main thread: its idle at the message queue is told from a sleep inside a message, "
@@ -1589,7 +1591,7 @@ def _(report):
     it. Read as "51% sleeping", it was where an agent put the 100 ms of a
     `runLater(init, 100)` it read in the code, and the trace said 54. The
     idle after `loadSettings` is `Loader`'s, a thread of the app."""
-    got = _idle_report()
+    got = _idle_report(_binary)
     assert got["window"]["main_thread"]["sleeping"] == 128.0, got["window"]["main_thread"]
     idle = got["window"]["idle"]
     assert idle["ms"] == 108.0, idle
@@ -1609,7 +1611,7 @@ def _(report):
     written before it, keeps its `sleeping`."""
     from . import report as report_mod
     from .render import _budget_lines
-    got = _idle_report()
+    got = _idle_report(_binary)
     lines = report_mod.to_markdown(got).splitlines()
     assert ("Main thread: 49% on a CPU · 8% asleep inside a message · "
             "43% idle at the message queue") in lines, [x for x in lines if "Main thread" in x]
@@ -1633,7 +1635,7 @@ def _(report):
     and the idle in all is the median of the three."""
     import copy
     from . import report as report_mod
-    first = _idle_report()
+    first = _idle_report(_binary)
     second = copy.deepcopy(first)
     second["window"]["idle"]["ms"] = 100.0
     second["window"]["idle"]["stretches"][0]["ms"] = 60.0
@@ -1659,16 +1661,18 @@ CRITICAL_CONFIG = {**FIXTURE_CONFIG, "scenario": {
 
 
 @functools.cache
-def _critical_report(end: str | None = "Screen.firstFrame", wakings: bool = True) -> dict:
-    """`fixture.critical_chain` analysed, once for each end anchor (None: the
-    scenario has none) and with or without its wakeups."""
+def _critical_report(binary: str | None, end: str | None = "Screen.firstFrame",
+                     wakings: bool = True) -> dict:
+    """`fixture.critical_chain` analysed, once a process for each binary, end
+    anchor (None: the scenario has none) and with or without its wakeups."""
+    from .analyze import analyze_trace
     scenario = {k: v for k, v in CRITICAL_CONFIG["scenario"].items() if k != "end"}
     if end:
         scenario["end"] = {"name": end}
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "chain.perfetto-trace"
         path.write_bytes(fixture.critical_chain(wakings=wakings))
-        return _analyze(path, Config({**CRITICAL_CONFIG, "scenario": scenario}))
+        return analyze_trace(path, Config({**CRITICAL_CONFIG, "scenario": scenario}), binary)
 
 
 def _critical_said(rows: list[dict]) -> list[tuple]:
@@ -1691,7 +1695,7 @@ def _(report):
     as the main thread's contention slice names it, and it was waiting on
     `IoWorker` itself; the binder thread is named by the call inside its
     `binder reply`."""
-    cp = _critical_report()["window"]["critical_path"]
+    cp = _critical_report(_binary)["window"]["critical_path"]
     assert cp["root"] == {"thread": fixture.APP_NAME, "main": True, "by": "end_anchor"}, cp["root"]
     assert (cp["window_ms"], cp["ms"], cp["app_ms"], cp["outside_ms"]) == (
         150.0, 150.0, 142.0, 8.0), cp
@@ -1725,9 +1729,9 @@ def _(report):
     slice of `DbWriter`, the path is walked from `DbWriter`: its own 24 ms
     and `IoWorker`'s 13, back to `DbWriter`'s first state 58 ms into the
     window; the main thread, which waited on both, is not on it."""
-    main = _critical_report()["window"]["critical_path"]["by_thread"][0]
+    main = _critical_report(_binary)["window"]["critical_path"]["by_thread"][0]
     assert (main["main"], main["sleeping"]) == (True, 28.0), main
-    cp = _critical_report("writeCache")["window"]["critical_path"]
+    cp = _critical_report(_binary, "writeCache")["window"]["critical_path"]
     assert cp["root"] == {"thread": "DbWriter", "main": False, "by": "end_anchor"}, cp["root"]
     assert (cp["window_ms"], cp["ms"], cp["before_ms"]) == (95.0, 37.0, 58.0), cp
     assert _critical_said(cp["by_thread"]) == [
@@ -1746,8 +1750,8 @@ def _(report):
     its own, and that reads as nothing else having held it. And a scenario
     with no end anchor, whose window runs to the process's last slice:
     there is no end that waited. Both have no path rather than a wrong one."""
-    assert _critical_report(wakings=False)["window"]["critical_path"] is None
-    assert _critical_report(end=None)["window"]["critical_path"] is None
+    assert _critical_report(_binary, wakings=False)["window"]["critical_path"] is None
+    assert _critical_report(_binary, end=None)["window"]["critical_path"] is None
 
 
 @check("report: a line under the budget says what the window's end waited on, and a "
@@ -1761,7 +1765,7 @@ def _(report):
     import copy
     from . import report as report_mod
     from .render import window_view
-    got = _critical_report()
+    got = _critical_report(_binary)
     lines = report_mod.to_markdown(got).splitlines()
     said = [x for x in lines if x.startswith(("Critical path", "Waited on"))]
     assert said[0] == (
@@ -1799,12 +1803,14 @@ LOST_CONFIG = {**FIXTURE_CONFIG, "scenario": {"name": "lost"}}
 
 
 @functools.cache
-def _lost_report() -> dict:
-    """`fixture.lost_ends` analysed, once for the checks below."""
+def _lost_report(binary: str | None) -> dict:
+    """`fixture.lost_ends` analysed, once a process for each binary, for the
+    checks below."""
+    from .analyze import analyze_trace
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "lost.perfetto-trace"
         path.write_bytes(fixture.lost_ends())
-        return _analyze(path, Config(LOST_CONFIG))
+        return analyze_trace(path, Config(LOST_CONFIG), binary)
 
 
 @check("thread states: one left open though the thread's next state follows it ends where "
@@ -1816,7 +1822,7 @@ def _(report):
     row; a pool thread of Kiwix read so was 39 s of it, the top row. It
     waited 2 ms, under the bar, and the window says one state's end was
     lost."""
-    got = _lost_report()
+    got = _lost_report(_binary)
     starved = [r["location"] for r in rows(got, "runnable_starvation")]
     assert "Prefetcher" not in starved, rows(got, "runnable_starvation")
     assert got["window"]["lost_ends"]["states"] == 1, got["window"].get("lost_ends")
@@ -1832,7 +1838,7 @@ def _(report):
     13 s. It ends where the next frame begins, at 16 ms: a bound, so no
     outlier is claimed of it, and the frames after it are on the main thread
     as messages again, its sleeps between them idle at the queue."""
-    got = _lost_report()
+    got = _lost_report(_binary)
     assert not rows(got, "main_thread_outlier"), rows(got, "main_thread_outlier")
     block = {r["location"]: r for r in rows(got, "main_thread_block")}
     frame = block["Choreographer#doFrame #"]
@@ -1852,7 +1858,7 @@ def _(report):
     import copy
     from . import report as report_mod
     from .render import window_view
-    got = _lost_report()
+    got = _lost_report(_binary)
     lines = [x for x in report_mod.to_markdown(got).splitlines() if "lost the end" in x]
     assert lines == [
         "> The trace lost the end of 1 slice (`Choreographer#doFrame #`) and 1 thread state "
@@ -1874,12 +1880,14 @@ KILLED_CONFIG = {**FIXTURE_CONFIG, "scenario": {"name": "killed"}}
 
 
 @functools.cache
-def _killed_report() -> dict:
-    """`fixture.killed` analysed, once for the checks below."""
+def _killed_report(binary: str | None) -> dict:
+    """`fixture.killed` analysed, once a process for each binary, for the
+    checks below."""
+    from .analyze import analyze_trace
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "killed.perfetto-trace"
         path.write_bytes(fixture.killed())
-        return _analyze(path, Config(KILLED_CONFIG))
+        return analyze_trace(path, Config(KILLED_CONFIG), binary)
 
 
 @check("slices: what a process killed inside a frame left open ends where its thread died, "
@@ -1894,7 +1902,7 @@ def _(report):
     frame ends where the main thread died, at 10 ms, RenderThread's
     `DrawFrames` where it died, and the window with the last of them: 201
     ms. Cut off rather than slow, the frame is no outlier."""
-    got = _killed_report()
+    got = _killed_report(_binary)
     assert got["window"]["duration_ms"] == 201.0, got["window"]["duration_ms"]
     assert not rows(got, "anr_risk"), rows(got, "anr_risk")
     assert not rows(got, "main_thread_outlier"), rows(got, "main_thread_outlier")
@@ -1914,7 +1922,7 @@ def _(report):
     import copy
     from . import report as report_mod
     from .render import window_view
-    got = _killed_report()
+    got = _killed_report(_binary)
     lines = [x for x in report_mod.to_markdown(got).splitlines() if "died with" in x]
     assert lines == [
         "> The process died with 3 slices (`Choreographer#doFrame #`, `DrawFrames 2000`, "
@@ -6353,10 +6361,12 @@ def _restart_config(**scenario) -> Config:
 
 
 @functools.cache
-def _restart_reports() -> dict[str, tuple[dict, str]]:
-    """`fixture.restarted` analysed under three scenarios, with stderr: no
-    anchors, a start anchor only the second life has, and the launch."""
+def _restart_reports(binary: str | None) -> dict[str, tuple[dict, str]]:
+    """`fixture.restarted` analysed under three scenarios, with stderr, once a
+    process for each binary: no anchors, a start anchor only the second life
+    has, and the launch."""
     import io
+    from .analyze import analyze_trace
     out = {}
     with tempfile.TemporaryDirectory() as tmp:
         trace = Path(tmp) / "restarted.perfetto-trace"
@@ -6365,7 +6375,7 @@ def _restart_reports() -> dict[str, tuple[dict, str]]:
                               ("launch", {"window": "launch"})):
             err = io.StringIO()
             with contextlib.redirect_stderr(err):
-                out[key] = (_analyze(trace, _restart_config(**scenario)), err.getvalue())
+                out[key] = (analyze_trace(trace, _restart_config(**scenario), binary), err.getvalue())
     return out
 
 
@@ -6383,7 +6393,7 @@ def _(report):
     The window says every life with the pid read and why, and the startup
     is the life's own or none."""
     import json
-    reports = _restart_reports()
+    reports = _restart_reports(_binary)
     none, said = reports["none"]
     w = none["window"]
     assert (w["pid"], w["restart"]["by"]) == (fixture.APP_PID, "slices"), w.get("restart")
@@ -6409,7 +6419,7 @@ def _(report):
     assert reports["launch"][0]["window"]["startup"]["type"] == "cold", reports["launch"][0]
     # The same trace, the same report: but for when it was written, and where
     # the trace lay, which is a temporary directory of its own each time.
-    again = _restart_reports.__wrapped__()["none"][0]
+    again = _restart_reports.__wrapped__(_binary)["none"][0]
     assert json.dumps({**again, "generated_at": None, "trace": None}, sort_keys=True) == (
         json.dumps({**none, "generated_at": None, "trace": None}, sort_keys=True)), (
         "two reads of one trace differ")
@@ -6423,7 +6433,7 @@ def _(report):
     set of two, in how many recordings, and one of them in full."""
     from . import report as report_mod
     from .render import window_view
-    none = _restart_reports()["none"][0]
+    none = _restart_reports(_binary)["none"][0]
     md = report_mod.to_markdown(none)
     line = next((x for x in md.splitlines() if "died and was started again" in x), "")
     assert line == (
@@ -13070,7 +13080,7 @@ def _(report):
     rule = flat.split("Read what the end waited for before you pick what to cut.", 1)
     assert len(rule) == 2, "the hunter is not told to read the critical path"
     rule = rule[1][:3000]
-    got = critical.lines(_critical_report()["window"]["critical_path"])
+    got = critical.lines(_critical_report(_binary)["window"]["critical_path"])
     for quoted in ("Critical path to the window's end, from ", "of it in other processes",
                    "Waited on: **", "while the main thread was in ",
                    "asleep, woken by no thread"):
