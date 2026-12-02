@@ -498,14 +498,73 @@ def test_a_debuggable_build_on_the_phone_can_be_traced_too(project, adb):
 
 
 def test_a_build_on_the_phone_that_cannot_be_traced_is_named(project, adb):
-    """Neither profileable nor debuggable: red, though the sources have the
-    tag, since the build installed is the one a recording shows."""
+    """Neither profileable nor debuggable, and the source manifest without the
+    tag: red, and it says what to add where."""
     adb.builds[APP] = selftest._binary_manifest()
-    why = blocked(project.app(profileable=True).config().agents().doctor())
+    why = blocked(project.app(profileable=False).config().agents().doctor())
     check("it names the build on the phone, and what to add where", why == (
         f"{APP} cannot be measured yet: the build of it installed on the phone is neither profileable nor "
         "debuggable, and a recording of it shows nothing of the app. Add <profileable android:shell=\"true\" /> "
         "inside <application> in app/src/main/AndroidManifest.xml, then build and install it again."), why)
+
+
+def test_a_build_on_the_phone_older_than_the_tag_in_the_source_asks_for_the_install_alone(project, adb):
+    """The tag is in the source manifest, the build on the phone predates it
+    (#1306): the line is red, as the build installed is what a recording
+    shows, and asks to build and install, not for the edit already made."""
+    adb.builds[APP] = selftest._binary_manifest()
+    why = blocked(project.app(profileable=True).config().agents().doctor())
+    check("the source has the tag, the build on the phone is older: build and install", why == (
+        f"{APP} cannot be measured yet: the build of it installed on the phone is neither profileable nor "
+        "debuggable, and a recording of it shows nothing of the app. app/src/main/AndroidManifest.xml already "
+        "has <profileable android:shell=\"true\" />, and the build on the phone was made before it: build the "
+        "app and install it again."), why)
+    check("no edit is asked for", "Add " not in why and "inside <application>" not in why, why)
+
+
+def test_before_setup_the_app_line_reads_the_build_on_the_phone_too(project, adb):
+    """No `echolot.yml` yet: the package is the one the build script installs,
+    and the phone is asked about it as it is after **Set it up**, so one
+    state reads the same before and after it (#1306)."""
+    adb.builds[APP] = selftest._binary_manifest()
+    page = page_of(site_of(project.app(profileable=True)))
+    tone, text = lines(page)["The app"]
+    check("red before setup, though the source has the tag", tone == "red" and (
+        f"{APP} cannot be measured yet: the build of it installed on the phone is neither profileable nor "
+        "debuggable") in text, text)
+    check("and it asks for the build and the install alone", "was made before it: build the app and install "
+          "it again" in text and "inside <application>" not in text, text)
+    check("the phone was asked about the package scan read",
+          any("echolot-apk" in a[-1] and f"pm path {APP}" in a[-1] for a in adb.asked), adb.asked)
+    page = page_of(site_of(project.config().agents().doctor()))
+    check("after setup the line says the same", lines(page)["The app"] == (tone, text), (lines(page), text))
+
+
+def test_before_setup_a_build_on_the_phone_without_the_tag_anywhere_is_red(project, adb):
+    adb.builds[APP] = selftest._binary_manifest()
+    tone, text = lines(page_of(site_of(project.app(profileable=False))))["The app"]
+    check("red, naming the build on the phone and the edit", tone == "red" and "installed on the phone is "
+          "neither profileable nor debuggable" in text and "inside <application>" in text, text)
+
+
+def test_before_setup_a_profileable_build_on_the_phone_is_green_before_and_after(project, adb):
+    adb.builds[APP] = selftest._binary_manifest(profileable=True)
+    before = lines(page_of(site_of(project.app(profileable=False))))["The app"]
+    check("green before setup", before[0] == "green" and "can be measured" in before[1], before)
+    after = lines(page_of(site_of(project.config().agents().doctor())))["The app"]
+    check("and after it", after[0] == "green" and "can be measured" in after[1], after)
+
+
+def test_before_setup_with_no_build_on_the_phone_the_sources_decide(project, adb):
+    tone, text = lines(page_of(site_of(project.app(profileable=True))))["The app"]
+    check("the source manifest's tag: green", tone == "green", text)
+    check("the phone was asked, and had none", any("echolot-apk" in a[-1] for a in adb.asked), adb.asked)
+    adb.listing = ""
+    adb.asked.clear()
+    tone, text = lines(page_of(site_of(project.app(profileable=False))))["The app"]
+    check("no phone: the sources', red without the tag", tone == "red" and "release-like build" in text, text)
+    check("and nothing but the list of devices was asked", all(a[:2] == ["adb", "devices"] for a in adb.asked),
+          adb.asked)
 
 
 def test_with_no_build_on_the_phone_the_sources_decide(project, adb):

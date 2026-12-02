@@ -14537,6 +14537,44 @@ def _(report):
     assert ready.app(None, tagged, {}, absent)["tone"] == ready.GREEN
 
 
+@logic("ui: the app's line reads the build on the phone before Set it up as after it, and a build "
+       "older than the tag already in the source is told to build and install, not to add the tag")
+def _(report):
+    """Before **Set it up** the page asked the phone nothing, as no config
+    named a package, and read the sources: a source manifest just given the
+    tag turned the line green while the build on the phone still lacked it.
+    After setup the phone was read, the line went red, and asked for the tag
+    the source already had (#1306). The package is now `app_name`'s, the
+    config's or the build script's, and a source with the tag leaves the
+    build and the install as the step left.
+    """
+    from . import installed, ready
+    from . import scan as scan_mod
+    pkg = "com.example.app"
+    asked: list[tuple[str, str]] = []
+
+    def read(serial: str, package: str) -> installed.Build | None:
+        asked.append((serial, package))
+        return installed.read(serial, package, run=lambda args, **kw: _installed_answer(package, _binary_manifest()))
+
+    src = ready.Sources(scan=lambda root: None, pick_device=lambda wanted: "EXAMPLE0001", installed=read)
+    phone = {"tone": ready.GREEN, "serial": "EXAMPLE0001"}
+    tagged = scan_mod.Facts(root=".", app={"manifest": "app/src/main/AndroidManifest.xml", "profileable": True},
+                            variants=[{"name": "release", "build_type": "release", "application_id": pkg,
+                                       "debuggable": False}])
+    old = ready.on_phone(None, phone, src, tagged)
+    assert asked == [("EXAMPLE0001", pkg)] and old is not None and old.traceable is False, (asked, old)
+    assert ready.on_phone(None, {"tone": ready.RED}, src, tagged) is None, "no phone, no question"
+    assert ready.on_phone(None, phone, src, None) is None and len(asked) == 1, "no package, no question"
+    line = ready.app(None, tagged, {}, old)
+    assert line["tone"] == ready.RED, line
+    assert "`app/src/main/AndroidManifest.xml` already has" in line["text"] \
+        and "build the app and install it again" in line["text"] and "Add " not in line["text"], line
+    bare = scan_mod.Facts(root=".", app={**tagged.app, "profileable": False}, variants=tagged.variants)
+    line = ready.app(None, bare, {}, old)
+    assert line["tone"] == ready.RED and "Add `<profileable" in line["text"], line
+
+
 @logic("ui: the time limit is set in an echolot.yml the page did not write: a press changes "
        "the number on its line, or adds the line, and every other byte stays")
 def _(report):

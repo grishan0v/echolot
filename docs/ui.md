@@ -506,12 +506,16 @@ reads everything anew.
 
 **Whether the app can be traced is the installed build's.** `collect`
 records the build on the phone, so where the phone is connected and has the
-config's `project.package` installed, the app's line reads that build's
+app installed, the app's line reads that build's
 merged manifest: profileable by the shell, or debuggable, is green, whatever
 the source manifests say. A plugin may add the tag to the build type it makes
 (the baseline-profile plugin's `benchmark…` ones do), and no source manifest
 has it then. A build that is neither keeps the line red, and the line names
-the build installed on the phone as what lacks the tag. The phone is asked in
+the build installed on the phone as what lacks the tag; where the module's
+source manifest already has it, the line says so and asks only to build and
+install again, since the build on the phone was made before the edit. The app
+is the config's `project.package`, or, before **Set it up**, the package the
+build script installs, so the line reads the same before setup and after it. The phone is asked in
 one `adb shell` call: `pm path` names the base APK, and the phone's own
 `unzip` hands over its `AndroidManifest.xml`, a few tens of KB; nothing is
 pulled to disk or installed. With no phone, no build of the package on it, or
