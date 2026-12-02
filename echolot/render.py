@@ -83,8 +83,9 @@ def _throttled_line(thermal: dict[str, Any], cooldown: dict[str, Any] | None) ->
     tail = ". Capacity was taken away while these numbers were measured, so they are the app on a slowed machine. "
     if cooldown is not None:
         return (f"{head}{tail}The set was recorded without `runner.cooldown`: set it "
-                f"(`max_c` under it, the temperature each repeat waits for) and record "
-                f"again before comparing anything to them.")
+                f"(`runner.cooldown: true` waits before each repeat for the phone's own "
+                f"reading before the set + 2 °C) and record again before comparing "
+                f"anything to them.")
     return (f"{head}{tail}Let it cool and record again before comparing anything to "
             f"them; `runner.cooldown` waits for that before each repeat.")
 

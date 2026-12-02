@@ -386,6 +386,30 @@ def test_infinity_in_a_collect_is_no_time(tmp_path):
     check("refused", refused(files.read_collect(tmp_path / "collect.json"), "`started` is inf, not a finite number"))
 
 
+def test_a_cooling_wait_reads_in_numbers_and_a_wrong_one_reads_as_absent(tmp_path):
+    """The wait before a repeat, as `stabilize` tells the progress (#1300):
+    read back as written, null once it is over, and a field of the wrong
+    type is left out rather than the file refused."""
+    from echolot import stabilize
+    wait = {"cooling": "cpu 38.2 °C, waiting for 34", "cooling_sensor": "cpu", "cooling_c": 38.2,
+            "cooling_target_c": 34.0, "cooling_rest_c": 31.0, "cooling_since": 1763719260.0,
+            "cooling_limit_s": 180}
+    check("the fields stabilize tells are the ones read", set(wait) == set(stabilize.PROGRESS_FIELDS))
+    path = tmp_path / "collect.json"
+    path.write_text(json.dumps({**COLLECT, **wait}), encoding="utf-8")
+    check("read as written", files.read_collect(path) == {**COLLECT, **wait})
+    path.write_text(json.dumps({**COLLECT, **dict.fromkeys(wait)}), encoding="utf-8")
+    check("null once the wait is over", files.read_collect(path) == {**COLLECT, **dict.fromkeys(wait)})
+    path.write_text(json.dumps({**COLLECT, **wait, "cooling_c": "hot", "cooling_limit_s": 1.5}),
+                    encoding="utf-8")
+    got = files.read_collect(path)
+    check("a wrong one is absent, the rest read",
+          not isinstance(got, files.Refusal) and "cooling_c" not in got
+          and "cooling_limit_s" not in got and got["cooling_target_c"] == 34.0, got)
+    path.write_text(json.dumps(COLLECT), encoding="utf-8")
+    check("and a file written before them reads as it did", files.read_collect(path) == COLLECT)
+
+
 def test_iterations_is_held_to_no_type(tmp_path):
     (tmp_path / "collect.json").write_text(json.dumps({**COLLECT, "iterations": "five"}), encoding="utf-8")
     check("it reads", files.read_collect(tmp_path / "collect.json") == {**COLLECT, "iterations": "five"})

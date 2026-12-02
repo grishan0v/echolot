@@ -656,6 +656,16 @@ class Collect(TypedDict, total=False):
     hunt: int
     scenario: str
     cooling: str
+    # The wait before a repeat, in numbers, while one is under way (#1300):
+    # the sensor, its reading, the target, the reading before the set (all
+    # °C), when the wait began (epoch seconds) and its limit in seconds. Null
+    # when no wait is under way; `stabilize.PROGRESS_FIELDS` names them.
+    cooling_sensor: str
+    cooling_c: float
+    cooling_target_c: float
+    cooling_rest_c: float
+    cooling_since: float
+    cooling_limit_s: int
     error: str
     kept: str
     iterations: Any
@@ -684,6 +694,12 @@ COLLECT: Spec[Collect] = Spec(
         "pid": may(Whole(1, PID_MAX)),
         **{k: may(Kind((int,), "a whole number")) for k in ("done", "exit", "hunt", "written")},
         **{k: may(TEXT) for k in ("scenario", "cooling", "error", "phase", "kept")},
+        # What the start page shows of a wait: one of the wrong type reads as
+        # absent, and the rest of the file as it is.
+        "cooling_sensor": may(TEXT, drop=True),
+        **{k: may(Finite(), drop=True)
+           for k in ("cooling_c", "cooling_target_c", "cooling_rest_c", "cooling_since")},
+        "cooling_limit_s": may(Kind((int,), "a whole number"), drop=True),
     }))
 
 

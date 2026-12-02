@@ -2545,9 +2545,11 @@ def _gradle_round(package: str, out_dir: Path, section: dict, device: str | None
     try:
         try:
             if settle:
+                # One wait, right after the reading before the set: `max_c`
+                # alone is its target (#1300).
                 with stabilize.Settled(section, str(device), run=_run, log=log,
-                                       notify=tell) as settled:
-                    if settled.cooldown is not None:
+                                       notify=tell, rest=False) as settled:
+                    if settled.target_c is not None:
                         log("  cooldown: before the task only; the macrobenchmark "
                             "runs its repeats back to back")
                     settled.cool()
@@ -2869,9 +2871,10 @@ def record_one(p: Prepared, settled, i: int, attempt: int,
     # nothing of the app runs while the device cools.
     left, was = _stop(dev, package) if p.reset == "force-stop" else ("", None)
     waited = settled.cool()
-    cooling = settled.cooldown
-    cooldown = None if cooling is None else {
-        "max_c": cooling.max_c, "sensor": cooling.sensor,
+    # `max_c` is the temperature this repeat waited for: the config's, or the
+    # phone's own reading before the set + 2 °C when that is higher (#1300).
+    cooldown = None if settled.cooldown is None else {
+        "max_c": settled.target_c, "sensor": settled.sensor,
         "before_c": (round(settled.last_c, 1) if settled.last_c is not None else None)}
     during = f"before repeat {i + 1} of {iterations}"
     now = screen.ready(dev, _run, log, during=during)

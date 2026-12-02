@@ -403,7 +403,7 @@ Every key the runner reads, and where it applies:
 | `gradle` | gradle | `./gradlew` |
 | `project_root` | gradle, launch | the config's directory; a relative path is taken from there, as `-o` is. Launch mode reads the app's manifest there only to name its own launcher when the device has several |
 | `timeout_s` | gradle | 3600 — the whole gradle run, build included |
-| `cooldown` | launch, command, gradle | off. `max_c`, the °C each repeat waits for; `sensor`, one of `battery` (from `dumpsys battery`, the default), `cpu`, `gpu`, `skin` (from the thermal HAL); `timeout_s`, 600. In gradle mode once, before the task. Belongs in local.yml |
+| `cooldown` | launch, command, gradle | off. `true`, or a block: `max_c`, the °C each repeat waits for at least (none by default); `sensor`, one of `cpu`, `gpu`, `skin` (from the thermal HAL) or `battery` (from `dumpsys battery`), by default `cpu` where the phone has one and `battery` otherwise; `timeout_s`, 180 a repeat. The target is the reading before the set + 2 °C, or `max_c` when higher. A wait also ends once the reading fell less than 0.3 °C in the last minute. In gradle mode once, before the task, and only `max_c` gives a wait there. Belongs in local.yml |
 | `fixed_performance` | launch, command, gradle | off; `true` asks for the platform's fixed performance mode and says whether any frequency limit moved |
 | `airplane_mode` | launch, command, gradle | off; `true` turns the radio off while the set runs |
 | `brightness` | launch, command, gradle | none; a screen level from 0 to 255, auto-brightness off |
@@ -420,10 +420,14 @@ back whatever it changed when the set ends, a failed one included. `cooldown`
 is the one that matters on a phone: recorded back to back, a repeat starts
 with the throttle the one before left on, and the set drifts slower repeat by
 repeat (on an A51, from 2066 to 1915 MHz over eight launches; with the wait,
-2032 to 2049). A sensor the device does not have stops `collect` before anything
-is changed; a device that does not cool within `timeout_s` is recorded
-anyway, and the report's `environment` shows how hot it ran. The thermal
-HAL's sensors are smoothed and lag the cores: pick `max_c` a little above the
+2032 to 2049). `cooldown: true` is the setting to reach for: it waits for the
+phone's own reading before the set + 2 °C, which it always gets back to, while
+a `max_c` under where the phone rests with its screen on is never reached. A
+sensor named that the device does not have stops `collect` before anything is
+changed. A wait ends at the target, once the reading stops falling (less than
+0.3 °C in a minute), or at `timeout_s` (180 s); the last two record the repeat
+as it is, and the report's `environment` shows how hot it ran. The thermal
+HAL's sensors are smoothed and lag the cores: a `max_c` goes a little above the
 sensor's reading at rest. `airplane_mode` changes what an app that goes to the
 network does at start, so record the rounds of one comparison alike.
 

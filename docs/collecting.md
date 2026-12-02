@@ -1011,42 +1011,66 @@ unless set, and a device's numbers belong in `local.yml`:
 
 ```yaml
 runner:
-  cooldown:                 # before each repeat
-    sensor: cpu             # battery (the default), cpu, gpu or skin
-    max_c: 34
-    timeout_s: 600
+  cooldown: true            # before each repeat; or a block:
+  # cooldown:
+  #   sensor: cpu           # by default cpu where the phone has one, else battery;
+  #                         # cpu, gpu, skin or battery
+  #   max_c: 34             # the target at least
+  #   timeout_s: 180        # the longest a repeat waits (the default)
   fixed_performance: true   # the platform's fixed performance mode
   airplane_mode: true       # no radio while the set runs
   brightness: 128           # 0–255, auto-brightness off
 ```
 
 - **`cooldown`** waits before each repeat until the sensor reads at or below
-  `max_c`. Eight more starts on the same phone, each waiting for its `cpu`
+  its target. Eight more starts on the same phone, each waiting for its `cpu`
   sensor to read 34 °C, ran at 2032 to 2049 MHz with no drift, and none began
   with the throttle on. Each still throttled during its own start, since one
   start of that app is enough to trip it: what the wait gives is the same
   phone at the start of every repeat. The starts' own spread
   stayed what the app gives it, 8.6% back to back and 11.4% with the wait.
   The wait costs time: 91 to 203 seconds a repeat there, 17 minutes for the
-  set against 2. `battery` is read from `dumpsys battery`, which every
-  device has; `cpu`, `gpu` and `skin` from the thermal HAL, `dumpsys
-  thermalservice`, from Android 10 on. A sensor the device does not have
-  stops `collect` before anything is touched, naming the ones it has. The
-  kernel's own zones, the ones that trip the throttle, are closed to the shell
-  on a production build. The HAL's sensors are smoothed and lag them, so
-  `max_c` goes a little above the sensor's reading at rest: 34 for the A51's
-  `cpu`, which reads about 31 there. A device that does not cool within
-  `timeout_s` is recorded anyway, and the line says so; the report's
-  `environment` shows how hot it ran. In launch and command modes the app is
-  stopped before the wait: nothing of it runs while the device cools, and a
-  job it scheduled during the recording is not yet due when the stop comes
-  ([`launch`](#launch--we-drive-it)). The account `collect` keeps beside
-  each trace, `<trace>.recording.json`, holds the cooldown and the sensor's
-  reading before that repeat. When the kernel throttled anyway, the report
-  reads it: a set cooled before every
-  repeat was heated by the scenario itself, and waiting longer would not help,
-  so the report says to compare it only with sets recorded the same way; a
-  set recorded without `cooldown` is told to set it.
+  set against 2.
+  - **The target** is the sensor's reading before the set, + 2 °C, or
+    `max_c` when that is higher. `cooldown: true` sets no `max_c`. A `max_c`
+    under the reading the phone rests at, in a warm room or with its screen
+    on, is never reached; the reading before the set + 2 °C always is, and a
+    repeat that starts within 2 °C of where the set's first one started is
+    the same phone again.
+  - **The sensor** is `cpu` where the device's thermal HAL has one, and
+    `battery` otherwise; `sensor:` names another. `battery` is read from
+    `dumpsys battery`, which every device has; `cpu`, `gpu` and `skin` from
+    the thermal HAL, `dumpsys thermalservice`, from Android 10 on. The
+    battery follows the cores by minutes and charging holds it up, so a wait
+    for it runs long. A sensor named that the device does not have stops
+    `collect` before anything is touched, naming the ones it has. The
+    kernel's own zones, the ones that trip the throttle, are closed to the
+    shell on a production build. The HAL's sensors are smoothed and lag
+    them: the A51's `cpu` reads about 31 °C at rest while its big cluster
+    reads 62.
+  - **The wait ends** when the reading gets there, when it has fallen less
+    than 0.3 °C over the last minute (the phone is as cool as it gets as it
+    is, and waiting on records nothing different, only later), or at
+    `timeout_s`, 180 seconds a repeat unless set. Either of the last two
+    records the repeat at the reading it reached, and the line says so; the
+    report's `environment` shows how hot it ran.
+  - **While it waits**, `collect` says the sensor, the reading, the target
+    and why that one, and the limit, then a line a minute:
+    `cooling: cpu 38.2 °C after 60s, waiting for 34 °C, up to 180s`. The
+    progress file holds the same in numbers (see
+    [While it runs](#while-it-runs-and-when-it-fails)).
+  - In launch and command modes the app is stopped before the wait: nothing
+    of it runs while the device cools, and a job it scheduled during the
+    recording is not yet due when the stop comes
+    ([`launch`](#launch--we-drive-it)). `runner.warmup` has no wait of its
+    own, but its launch warms the phone, so the first repeat may wait.
+  - The account `collect` keeps beside each trace,
+    `<trace>.recording.json`, holds the cooldown, with the target as
+    `max_c`, and the sensor's reading before that repeat. When the kernel
+    throttled anyway, the report reads it: a set cooled before every repeat
+    was heated by the scenario itself, and waiting longer would not help, so
+    the report says to compare it only with sets recorded the same way; a
+    set recorded without `cooldown` is told to set it.
 - **`fixed_performance`** asks for the platform's fixed performance mode,
   which holds the clock at a level the device can keep. Whether a device has
   one is up to its power HAL: the A51 takes the command and moves no frequency
@@ -1058,7 +1082,9 @@ runner:
 
 Whatever `collect` changed, it puts back when the set ends, a failed set
 included, and says so a line each. In gradle mode the macrobenchmark runs its
-repeats back to back, so `cooldown` waits once, before the task.
+repeats back to back, so `cooldown` waits once, before the task. That wait
+comes right after the reading before the set, so there `max_c` alone is the
+target, and `cooldown: true` without one waits for nothing and says so.
 
 ## While it runs, and when it fails
 
@@ -1081,6 +1107,19 @@ started 3m ago`, or `the macrobenchmark, building the app` before that. A
 phone adb cannot name, or one that does not answer, leaves the count out. In
 the progress file these are `phase` and `written`; `done` stays the
 recordings kept, since a round stopped halfway leaves its traces on the phone.
+
+While a repeat waits for `runner.cooldown`, the progress file holds the wait,
+and every field below is null once it is over:
+
+| field | what |
+|---|---|
+| `cooling` | the line `status` prints: `cpu 38.2 °C, waiting for 34` |
+| `cooling_sensor` | `cpu`, `gpu`, `skin` or `battery` |
+| `cooling_c` | the sensor's last reading, °C |
+| `cooling_target_c` | what the wait waits for, °C |
+| `cooling_rest_c` | the reading before the set, °C |
+| `cooling_since` | when the wait began, seconds since the epoch |
+| `cooling_limit_s` | the longest it waits, seconds (`timeout_s`) |
 
 A run whose process is gone without finishing reads `interrupted`. One that
 failed reads `failed 2m ago:` followed by the line of the output that names

@@ -45,6 +45,13 @@ Current temperatures from HAL:
 Current cooling devices from HAL:
 Temperature static thresholds from HAL:
 """
+# The same, on a device whose thermal HAL has no CPU sensor.
+THERMAL_NO_CPU = """\
+Current temperatures from HAL:
+\tTemperature{mValue=27.1, mType=2, mName=BAT, mStatus=0}
+\tTemperature{mValue=29.0, mType=3, mName=SKIN, mStatus=0}
+Current cooling devices from HAL:
+"""
 BATTERY = "Current Battery Service state:\n  USB powered: true\n  level: 85\n  temperature: {tenths}\n"
 LIMITS = "policy0 403000 1742000\npolicy4 936000 2314000\n"
 
@@ -60,11 +67,13 @@ def shell(args) -> str:
 class Phone:
     """The device's answers to what stabilize asks, in order, and every
     question kept. `temps` is what the sensor reads, one value a reading;
-    the last one stays."""
+    the last one stays. `cpu=False` is a thermal HAL without a CPU sensor,
+    whose readings take nothing from `temps`."""
 
     def __init__(self, temps=(30.1,), airplane="disabled", refuse: str | None = None,
-                 limits_after: str = LIMITS):
+                 limits_after: str = LIMITS, cpu: bool = True):
         self.temps = list(temps)
+        self.cpu = cpu
         self.airplane = airplane
         self.refuse = refuse
         self.limits = LIMITS
@@ -82,6 +91,8 @@ class Phone:
         if text == "dumpsys battery":
             return BATTERY.format(tenths=int(round(self._temp() * 10)))
         if text == "dumpsys thermalservice":
+            if not self.cpu:
+                return THERMAL_NO_CPU
             return THERMAL.format(status=0, ap=self._temp())
         if text.startswith("for p in /sys/devices/system/cpu/cpufreq"):
             return self.limits
@@ -121,14 +132,24 @@ class Clock:
         """Be the time `stabilize` reads, and only that. Patching `sleep` on
         the `time` module itself would also catch the polling of a subprocess
         that gradle mode waits on (#429)."""
-        monkeypatch.setattr(stabilize, "time", SimpleNamespace(sleep=self.sleep, monotonic=self))
+        monkeypatch.setattr(stabilize, "time", SimpleNamespace(sleep=self.sleep, monotonic=self,
+                                                               time=self.wall))
+
+    def wall(self) -> float:
+        """The wall clock the progress file is told the wait began at."""
+        return WALL + self.now
 
 
-def settled(section, phone, log=None, clock=None) -> stabilize.Settled:
+# The wall clock at the fake clock's 0.
+WALL = 1_764_000_000.0
+
+
+def settled(section, phone, log=None, clock=None, notify=None, rest=True) -> stabilize.Settled:
     clock = clock or Clock()
     return stabilize.Settled(section, SERIAL, run=phone,
                              log=log.append if log is not None else (lambda m: None),
-                             sleep=clock.sleep, clock=clock)
+                             notify=notify, sleep=clock.sleep, clock=clock, wall=clock.wall,
+                             rest=rest)
 
 
 # --- what the section may say ------------------------------------------------
@@ -136,12 +157,15 @@ def settled(section, phone, log=None, clock=None) -> stabilize.Settled:
 def test_cooldown_is_off_unless_set_and_refused_when_it_cannot_be_meant() -> None:
     check("absent or false is off", stabilize.cooldown_of({}) is None
           and stabilize.cooldown_of({"cooldown": False}) is None)
-    check("a temperature, battery and ten minutes unless said",
+    check("true: no temperature, the sensor the phone has, three minutes a repeat",
+          stabilize.cooldown_of({"cooldown": True}) == stabilize.Cooldown(None, None, 180)
+          and stabilize.cooldown_of({"cooldown": {}}) == stabilize.Cooldown())
+    check("an older block, a temperature alone, still reads",
           stabilize.cooldown_of({"cooldown": {"max_c": 33}}) == stabilize.Cooldown(33.0))
     check("a sensor of the thermal HAL, and a timeout",
           stabilize.cooldown_of({"cooldown": {"max_c": 34, "sensor": "cpu", "timeout_s": 120}})
           == stabilize.Cooldown(34.0, "cpu", 120))
-    for value, said in ((True, "is not a setting"), (36, "is not a setting"),
+    for value, said in ((36, "is not a setting. It is `true`"), ("on", "is not a setting"),
                         ({"max_c": 33, "poll_s": 5}, "no key 'poll_s'"),
                         ({"max_c": "33C"}, "is not a temperature"),
                         ({"max_c": True}, "is not a temperature"),
@@ -189,19 +213,120 @@ def test_a_repeat_waits_until_the_sensor_is_cool_enough() -> None:
         waited = s.cool()
     check("asked until it read 33.5, ten seconds apart",
           clock.slept == [10, 10] and waited == 20, (clock.slept, waited))
-    check("and said so", "  cooling: cpu 41.0 °C, waiting for 34" in said
+    check("said with its target, why that one, and the limit",
+          "  cooling: cpu 41.0 °C, waiting for 34 °C (runner.cooldown.max_c), up to 180s, "
+          "then it records anyway" in said
           and "  cooled to 33.5 °C in 20s" in said, said)
-    check("a cool device does not wait", settled({"cooldown": {"max_c": 34}}, Phone()).cool() == 0)
+    check("a cool device does not wait",
+          settled({"cooldown": {"max_c": 34}}, Phone(temps=(30.0, 32.5))).cool() == 0)
+
+
+def test_the_target_is_the_phones_own_reading_before_the_set_when_that_is_higher() -> None:
+    """A `max_c` under where the phone rests is a wait that runs to its
+    limit before every repeat (#1300): the target is the reading before the
+    set + 2 °C, or `max_c`, whichever is higher, and `true` needs no `max_c`."""
+    phone, clock, said = Phone(temps=(32.4, 36.0, 34.9, 34.3)), Clock(), []
+    with settled({"cooldown": {"max_c": 31}}, phone, said, clock) as s:
+        check("the rest reading + 2 over a max_c under it", s.target_c == 34.4
+              and s.rest_c == 32.4, (s.target_c, s.rest_c))
+        waited = s.cool()
+    check("and the wait ends there", waited == 20 and "  cooled to 34.3 °C in 20s" in said, said)
+    check("the line says why that target",
+          "  cooling: cpu 36.0 °C, waiting for 34.4 °C (32.4 °C before the set, + 2), up to "
+          "180s, then it records anyway" in said, said)
+    with settled({"cooldown": True}, Phone(temps=(31.0, 32.9))) as s:
+        check("true: the rest reading + 2, and a phone under it does not wait",
+              s.target_c == 33.0 and s.cool() == 0, s.target_c)
+    with settled({"cooldown": {"max_c": 36}}, Phone(temps=(31.0,))) as s:
+        check("a max_c over the rest reading + 2 is kept", s.target_c == 36.0, s.target_c)
+
+
+def test_the_sensor_is_the_cpu_where_the_phone_has_one_and_the_battery_otherwise() -> None:
+    said: list[str] = []
+    phone = Phone(temps=(31.0,))
+    with settled({"cooldown": True}, phone, said) as s:
+        check("the HAL's CPU sensor, read once for both questions",
+              s.sensor == "cpu" and phone.asked == ["dumpsys thermalservice"], phone.asked)
+    check("and the header says it chose it",
+          any(line.startswith("  cooldown: cpu (the thermal HAL's CPU sensor) at or below "
+                              "33 °C before each repeat") for line in said), said)
+    said = []
+    phone = Phone(temps=(29.5,), cpu=False)
+    with settled({"cooldown": {"max_c": 33}}, phone, said) as s:
+        check("no CPU sensor: the battery", s.sensor == "battery" and s.rest_c == 29.5
+              and phone.asked == ["dumpsys thermalservice", "dumpsys battery"], phone.asked)
+    check("said with why", any("battery (the thermal HAL has no CPU sensor)" in line
+                               for line in said), said)
+    phone = Phone(temps=(29.5,))
+    with settled({"cooldown": {"max_c": 33, "sensor": "battery"}}, phone) as s:
+        check("a sensor named is the one read", s.sensor == "battery"
+              and phone.asked == ["dumpsys battery"], phone.asked)
+
+
+def test_a_wait_ends_once_the_reading_stops_falling() -> None:
+    """A phone that sits above the target with its screen on is as cool as it
+    gets: past a minute in which it fell less than 0.3 °C, the wait ends and
+    the repeat is recorded at the reading it reached (#1300)."""
+    phone, clock, said = Phone(temps=(31.0, 40.0, 37.0, 35.5, 35.4, 35.3)), Clock(), []
+    with settled({"cooldown": {"max_c": 33, "sensor": "cpu"}}, phone, said, clock) as s:
+        waited = s.cool()
+    # 40.0 at 0, 37.0 at 10, 35.5 at 20, 35.4 at 30, then 35.3: at 60 it is
+    # 4.7 °C under its reading at 0, at 70 1.7 under 10's, at 80 0.2 under 20's.
+    check("it stops at 80 s, not at the limit", waited == 80 and clock.slept == [10] * 8,
+          (waited, clock.slept))
+    check("and says the phone is not getting cooler, and at what",
+          any(line.startswith("  [!] cpu 35.3 °C after 80s, 0.2 °C cooler than 60s before: "
+                              "it is not getting cooler") for line in said), said)
+    check("with a line a minute while it waited",
+          "  cooling: cpu 35.3 °C after 60s, waiting for 33 °C, up to 180s" in said, said)
+    stuck, clock, said = Phone(temps=(31.0, 36.0)), Clock(), []
+    with settled({"cooldown": {"max_c": 33, "sensor": "cpu"}}, stuck, said, clock) as s:
+        waited = s.cool()
+    check("one stuck above the target: a minute, not three",
+          waited == 60 and clock.slept == [10] * 6, (waited, clock.slept))
 
 
 def test_a_device_that_does_not_cool_is_recorded_as_it_is() -> None:
-    phone, clock, said = Phone(temps=(40.0,)), Clock(), []
-    with settled({"cooldown": {"max_c": 34, "timeout_s": 25}}, phone, said, clock) as s:
+    phone, clock, said = Phone(temps=(31.0, 40.0)), Clock(), []
+    with settled({"cooldown": {"max_c": 34, "sensor": "cpu", "timeout_s": 25}},
+                 phone, said, clock) as s:
         waited = s.cool()
     check("it gives up at the timeout, no later", waited == 25 and clock.slept == [10, 10, 5],
           (waited, clock.slept))
     check("and says the report will show the heat",
-          any("still 40.0 °C after 25s; recording anyway" in line for line in said), said)
+          any("still 40.0 °C after 25s, the limit; recording anyway" in line for line in said),
+          said)
+    falling = [31.0] + [round(40.0 - 0.1 * i, 1) for i in range(40)]
+    phone, clock, said = Phone(temps=falling), Clock(), []
+    with settled({"cooldown": {"max_c": 34, "sensor": "cpu"}}, phone, said, clock) as s:
+        waited = s.cool()
+    check("one still falling, 0.6 °C a minute, waits to the limit, three minutes by default",
+          waited == 180 and len(clock.slept) == 18, (waited, clock.slept))
+    check("with a line at each minute", [line for line in said if " after " in line
+                                         and line.startswith("  cooling:")]
+          == ["  cooling: cpu 39.4 °C after 60s, waiting for 34 °C, up to 180s",
+              "  cooling: cpu 38.8 °C after 120s, waiting for 34 °C, up to 180s"], said)
+
+
+def test_the_progress_is_told_the_wait_in_numbers() -> None:
+    """What the start page shows while a repeat waits (#1295): the sensor, its
+    reading, the target, the reading before the set, when the wait began on
+    the wall clock and its limit; all of them null once it is over."""
+    told: list[dict] = []
+    clock = Clock()
+    with settled({"cooldown": {"max_c": 34, "sensor": "cpu"}}, Phone(temps=(31.0, 40.0, 38.5,
+                                                                             33.0)),
+                 clock=clock, notify=lambda **kw: told.append(kw)) as s:
+        s.cool()
+    check("each poll: the numbers, and the text status reads",
+          told[:2] == [{"cooling": "cpu 40.0 °C, waiting for 34", "cooling_sensor": "cpu",
+                        "cooling_c": 40.0, "cooling_target_c": 34.0, "cooling_rest_c": 31.0,
+                        "cooling_since": WALL, "cooling_limit_s": 180},
+                       {"cooling": "cpu 38.5 °C, waiting for 34", "cooling_sensor": "cpu",
+                        "cooling_c": 38.5, "cooling_target_c": 34.0, "cooling_rest_c": 31.0,
+                        "cooling_since": WALL, "cooling_limit_s": 180}], told)
+    check("then every one of them null", told[2:] == [dict.fromkeys(
+        stabilize.PROGRESS_FIELDS)] and len(stabilize.PROGRESS_FIELDS) == 7, told)
 
 
 def test_a_sensor_the_device_lacks_stops_the_set_before_anything_changes() -> None:
@@ -307,7 +432,7 @@ def test_collect_cools_before_each_repeat_and_puts_the_screen_back(tmp_path, mon
     asked = phone.asked
     check("the screen set before the first repeat, and back after the last",
           asked.index("settings put system screen_brightness 100") < asked.index(
-              "dumpsys battery", 2)
+              "dumpsys thermalservice", 2)
           and asked[-2:] == ["settings put system screen_brightness 39",
                              "settings put system screen_brightness_mode 1"], asked)
     kinds = [shell(c) for c in adb.calls]
@@ -319,7 +444,7 @@ def test_collect_cools_before_each_repeat_and_puts_the_screen_back(tmp_path, mon
              for i in stops]
     check("each repeat: the stop, then the readings, the screen and a last look",
           len(stops) == 3 and all(
-              set(a[:-2]) == {"dumpsys battery"}
+              set(a[:-2]) == {"dumpsys thermalservice"}
               and a[-2:] == [screen.READ, f"pidof {PACKAGE} || true"] for a in after),
           after)
     check("the warm one waited", clock.slept == [10] and "  cooled to 33.0 °C in 10s" in said,
@@ -381,7 +506,7 @@ def test_status_says_a_collect_is_cooling_between_repeats() -> None:
                            clock=clock) as s:
         s.cool()
     check("the progress is told what the wait waits for, then that it is over",
-          told == [{"cooling": "cpu 40.0 °C, waiting for 34"}, {"cooling": None}], told)
+          [t["cooling"] for t in told] == ["cpu 40.0 °C, waiting for 34", None], told)
     line = state.collect_line({"collect": {"status": "running", "scenario": "startup",
                                            "iterations": 8, "done": 2, "started": None,
                                            "cooling": told[0]["cooling"]}})
@@ -417,6 +542,36 @@ def test_gradle_mode_cools_once_before_the_task_and_hands_it_the_device(tmp_path
           clock.slept == [10]
           and "  cooldown: before the task only; the macrobenchmark runs its repeats back "
               "to back" in said, (clock.slept, said))
+
+
+def _gradle(tmp_path, monkeypatch, phone: Phone, cooldown) -> tuple[Clock, list[str]]:
+    from tests.test_collect_fake_adb import WRITES_TWO, wrapper
+    root = tmp_path / "app"
+    wrapper(root, WRITES_TWO)
+    monkeypatch.setattr(runner, "_run", SettlingAdb(phone))
+    monkeypatch.delenv("ANDROID_SERIAL", raising=False)
+    clock = Clock()
+    clock.stand_in(monkeypatch)
+    said: list[str] = []
+    runner.collect(PACKAGE, tmp_path / "traces", 5, name="startup", log=said.append,
+                   section={"mode": "gradle", "gradle": "./fake-gradlew",
+                            "gradle_task": ":benchmark:connectedBenchmarkAndroidTest",
+                            "project_root": str(root), "cooldown": cooldown})
+    return clock, said
+
+
+def test_gradle_mode_waits_for_max_c_alone(tmp_path, monkeypatch) -> None:
+    """Gradle mode waits once, right after the reading before the set: that
+    reading + 2 °C would be met every time, so there `max_c` is the target,
+    and `true` waits for nothing, and says so (#1300)."""
+    clock, said = _gradle(tmp_path, monkeypatch, Phone(temps=(36.0, 36.0, 33.0)),
+                          {"max_c": 34, "sensor": "cpu"})
+    check("a phone hot before the task waits for max_c", clock.slept == [10]
+          and "  cooled to 33.0 °C in 10s" in said, (clock.slept, said))
+    clock, said = _gradle(tmp_path / "2", monkeypatch, Phone(temps=(36.0,)), True)
+    check("true, with no max_c: no wait, and the line says why", clock.slept == []
+          and any("in gradle mode only `max_c` gives a wait" in line for line in said),
+          (clock.slept, said))
 
 
 def test_a_knob_the_device_cannot_read_is_skipped_and_an_interrupt_puts_back_the_rest() -> None:
@@ -455,7 +610,7 @@ def test_collect_keeps_the_cooldown_and_each_repeats_temperature_beside_the_set(
     got = [runner.cooldown_record(out / f"startup_iter{i:03d}.perfetto-trace")
            for i in range(3)]
     check("each repeat: on, its limit and sensor, and how warm it was before",
-          got == [{"on": True, "max_c": 34.0, "sensor": "battery", "before_c": t}
+          got == [{"on": True, "max_c": 34.0, "sensor": "cpu", "before_c": t}
                   for t in (30.0, 33.0, 30.0)], got)
 
     monkeypatch.setattr(runner, "_run", FakeAdb())
@@ -502,3 +657,32 @@ def test_the_throttle_warning_follows_how_the_set_was_cooled() -> None:
     check("a set that mixes the two, or lacks a record, is unknown",
           report._merge_cooldown([{"on": False}, {"on": True, "max_c": 38}]) is None
           and report._merge_cooldown([{"on": False}, None]) is None)
+
+
+def test_a_collect_that_waits_writes_the_wait_to_its_progress_file(tmp_path, monkeypatch) -> None:
+    """The fields reach `.echolot/log/collect.json` as `collect` writes it,
+    for the start page to read while the repeat waits (#1300, #1295)."""
+    from echolot import files
+    phone = Phone(temps=(30.0, 30.0, 36.0, 33.0, 30.0))
+    monkeypatch.setattr(runner, "_run", SettlingAdb(phone))
+    monkeypatch.delenv("ANDROID_SERIAL", raising=False)
+    Clock().stand_in(monkeypatch)
+    path = tmp_path / "collect.json"
+    progress = runner.Progress(path)
+    during: list[dict] = []
+
+    def tell(**fields) -> None:
+        progress.update(**fields)
+        if fields.get("cooling_c") is not None:
+            during.append(dict(files.read_collect(path)))
+
+    runner.collect(PACKAGE, tmp_path / "traces", 3, section={"cooldown": True},
+                   name="startup", log=lambda m: None, progress=tell)
+    check("while it waited, the file held the wait",
+          len(during) == 2 and during[1]["cooling_c"] == 33.0 and {k: during[0][k] for k in stabilize.PROGRESS_FIELDS}
+          == {"cooling": "cpu 36.0 °C, waiting for 32", "cooling_sensor": "cpu",
+              "cooling_c": 36.0, "cooling_target_c": 32.0, "cooling_rest_c": 30.0,
+              "cooling_since": WALL, "cooling_limit_s": 180}, during)
+    after = files.read_collect(path)
+    check("and after the set, every one null", all(after[k] is None
+                                                   for k in stabilize.PROGRESS_FIELDS), after)

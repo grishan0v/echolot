@@ -243,7 +243,10 @@ folder there at most every ten seconds; the plugin pulls them only at the
 end). Between two repeats that
 `runner.cooldown` holds back, it adds what the wait is for: `cooling: cpu
 40.4 °C, waiting for 34`, a minute or two in which nothing else moves and
-nothing is stuck. A run whose process is gone and
+nothing is stuck. A wait lasts at most `timeout_s` (180 s by default) and ends
+sooner once the reading stops falling; `.echolot/log/collect.json` holds it in
+numbers while it lasts: `cooling_sensor`, `cooling_c`, `cooling_target_c`,
+`cooling_rest_c`, `cooling_since` (epoch seconds) and `cooling_limit_s`. A run whose process is gone and
 that never finished reads `interrupted`; one that failed reads `failed 2m
 ago: …` with the line of the output that names the cause — the exception the
 benchmark threw, say — and the fix when the failure is a known one, until a
@@ -381,7 +384,7 @@ several scenarios in the config, `--scenario` says which one the traces are,
 as for `collect` and `analyze`, and the section it prints is that scenario's
 own, `scenarios.<name>.detectors`, to go under it.
 
-On a phone, record them with `runner.cooldown`. Repeats recorded back to back
+On a phone, record them with `runner.cooldown: true`. Repeats recorded back to back
 warm the device, and the set drifts slower repeat by repeat: thresholds taken
 from it carry the heat as well as the app.
 
