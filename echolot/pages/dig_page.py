@@ -25,6 +25,7 @@ from __future__ import annotations
 from typing import Any, Callable, Sequence
 
 from . import kit
+from .i18n import Html, markup, t
 from .kit import e
 
 CSS = ("dig.css",)
@@ -84,7 +85,7 @@ def _why_callout(why: str | Sequence[str]) -> str:
     """The callout of a screen that cannot start, and the way out: the
     request to copy. A reason with ways past it is laid out (`_ways`); the
     others are sentences, as `_why` says them."""
-    after = "The request is below: copy it into an agent of your own."
+    after = e(t("dig.below"))
     reasons = [why] if isinstance(why, str) else list(why)
     if not any(_laid_out(w) for w in reasons):
         return f'<div class="callout" id="dig-why">{kit.icon("yellow")}<p>{_why(why)} {after}</p></div>'
@@ -115,27 +116,22 @@ def report_parts(checks: Sequence[dict[str, Any]], action: str, can: bool, why: 
     says why each other one on this computer cannot (`dig.aside`)."""
     hot = [c for c in checks if c["hot"]]
     if can:
-        doer = (f"{e(who[0])}, the one on this computer, does it under your own account. The next screen says what it "
-                "will do" if len(who) < 2 else
-                f"{e(' or '.join(who))}, both on this computer, does it under your own account. The next screen says "
-                "which one and what it will do")
+        doer = (t("dig.ask.one", who=who[0], start=t("dig.start")) if len(who) < 2 else
+                t("dig.ask.two", who=t("dig.or").join(who), start=t("dig.start")))
         ask = (f'<form method="post" action="{e(action)}" id="ask-start-form" class="stack gap-2">'
-               '<div class="rowf"><button type="submit" class="btn primary" id="ask-start">Start it from here</button></div>'
-               f'<p class="small sub">{doer}, and nothing starts before you press Start there. Or copy the request '
-               f'into an agent of your own.</p>{_aside(aside)}</form>')
+               f'<div class="rowf"><button type="submit" class="btn primary" id="ask-start">{e(t("dig.start_here"))}'
+               f'</button></div><p class="small sub">{e(doer)}</p>{_aside(aside)}</form>')
     else:
-        ask = ('<p class="small sub">Paste the request into Claude Code, Codex or Cursor opened on the project. '
-               f'The page cannot start one itself: {_why(why)}</p>')
+        ask = f'<p class="small sub">{e(t("kit.ask.paste"))} {markup("dig.cannot", why=Html(_why(why)))}</p>'
     boxes = "".join(
         f'<li><label class="dig-pick"><input type="checkbox" name="pick.{e(c["key"])}" value="1">'
         f'{kit.icon(c["kind"])}<span>{e(c["title"])}</span></label></li>' for c in hot)
+    dig = t("kit.dig")
     noscript = ('<noscript><section class="stack gap-3 dig-no-js" aria-labelledby="dig-h">'
-                '<h2 class="h2" id="dig-h">Dig deeper</h2>'
-                '<p class="measure">Tick the checks to start from and press Dig deeper. The next screen shows the '
-                'request for an agent'
-                + (", and can start one on this computer." if can else ".") + '</p>'
+                f'<h2 class="h2" id="dig-h">{e(dig)}</h2>'
+                f'<p class="measure">{e(t("dig.noscript.can" if can else "dig.noscript.cannot", dig=dig))}</p>'
                 f'<form method="post" action="{e(action)}" class="stack gap-3"><ul class="dig-picks">{boxes}</ul>'
-                '<div class="rowf"><button type="submit" class="btn primary">Dig deeper</button></div></form>'
+                f'<div class="rowf"><button type="submit" class="btn primary">{e(dig)}</button></div></form>'
                 '</section></noscript>')
     return {"ask": ask, "starts": can, "noscript": noscript, "css": CSS, "js": FORM_JS}
 
@@ -156,7 +152,7 @@ def _block(title: str, *paragraphs: str) -> str:
 
 def _code_list(items: Sequence[str]) -> str:
     items = [f"<code>{e(i)}</code>" for i in items]
-    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + e(t("report.and")) + items[-1]
 
 
 # The folders it may edit, named in its sentences where they are a few. More
@@ -165,17 +161,22 @@ def _code_list(items: Sequence[str]) -> str:
 FOLDERS_NAMED = 3
 
 
-def _where(paths: Sequence[str] | None) -> tuple[str, str]:
-    """The folders it may edit as its sentences name them, and the fold that
-    lists them where they are too many to name there (`FOLDERS_NAMED`)."""
+def _where(paths: Sequence[str] | None) -> tuple[str, str, str]:
+    """The folders it may edit as its sentences name them, the fold that
+    lists them where they are too many to name there (`FOLDERS_NAMED`), and
+    the folders alone, for a sentence that says what is outside them; all
+    three markup."""
+    allowed = e(t("dig.where.allowed"))
     if paths == [""]:
-        return "any file of the project", ""
+        return e(t("dig.where.any")), "", allowed
     listed = [p or "." for p in paths or []]
     if len(listed) > FOLDERS_NAMED:
         items = "".join(f"<li><code>{e(p)}</code></li>" for p in listed)
-        return (f"files under the app's {len(listed)} source folders",
-                kit.fold(f"The {len(listed)} folders", f'<ul class="dig-folders">{items}</ul>'))
-    return ("files under " + _code_list(listed), "") if listed else ("", "")
+        return (e(t("dig.where.many", n=len(listed))),
+                kit.fold(t("dig.where.fold", n=len(listed)), f'<ul class="dig-folders">{items}</ul>'),
+                e(t("dig.where.many_bare", n=len(listed))))
+    named = _code_list(listed) if listed else ""
+    return (markup("dig.where.under", list=Html(named)), "", named) if listed else ("", "", allowed)
 
 
 def consent(c: dict[str, Any], link: Link, steps: Sequence[tuple[str, str | None, bool]] = ()) -> str:
@@ -199,16 +200,15 @@ def consent(c: dict[str, Any], link: Link, steps: Sequence[tuple[str, str | None
     client = c["client"]
     picks = c["picks"]
     name = "Codex" if client.key == "codex" else "Claude Code"
-    head = ('<div class="stack gap-3"><h1 class="h1">Before the agent starts</h1>'
-            f'<p class="lead">The question it gets: {kit.prose(c["question"])}</p></div>')
-    ticked = ("From the checks that got worse since the report before it:" if c.get("about") else
-              "From the checks you ticked:")
-    parts = [head, f'<div class="stack gap-2"><p class="small sub">{ticked}</p>'
+    head = (f'<div class="stack gap-3"><h1 class="h1">{e(t("dig.consent.title"))}</h1>'
+            f'<p class="lead">{markup("dig.consent.question", question=Html(kit.prose(c["question"])))}</p></div>')
+    ticked = t("dig.consent.worse") if c.get("about") else t("dig.consent.ticked")
+    parts = [head, f'<div class="stack gap-2"><p class="small sub">{e(ticked)}</p>'
                    f'{_picked(picks)}</div>']
     if c["many"]:
         parts.append(f'<div class="callout">{kit.icon("yellow")}<p class="small">'
                      f'{e(kit.many_note().replace("{n}", str(len(picks))))} '
-                     f'<a class="lnk" href="{e(c["back"])}">Back to the report</a></p></div>')
+                     f'<a class="lnk" href="{e(c["back"])}">{e(t("dig.back"))}</a></p></div>')
     if c["why"]:
         parts.append(_why_callout(c["why"]))
     starts = bool(c.get("action") and not c["why"])
@@ -216,65 +216,61 @@ def consent(c: dict[str, Any], link: Link, steps: Sequence[tuple[str, str | None
         # Another client can do it too: its own screen, for its own terms; the
         # one next step where the client on this screen cannot start.
         parts.append(f'<form method="post" action="{e(action)}" class="rowf dig-other">{hidden(c["keys"], c.get("about"))}'
-                     f'<p class="small sub">{e(other)} is on this computer too, and can do it instead. What it may '
-                     f'do differs: its own screen says how.</p><button type="submit" class="btn '
-                     f'{"line" if starts else "primary"}">Use {e(other)} instead</button></form>')
+                     f'<p class="small sub">{e(t("dig.other", other=other))}</p><button type="submit" class="btn '
+                     f'{"line" if starts else "primary"}">{e(t("dig.use_other", other=other))}</button></form>')
     if c.get("aside"):
         # Another client is on this computer and cannot do it: what it lacks,
         # with no button that leads to a screen that would refuse it (#819).
         parts.append(f'<div class="stack gap-2">{_aside(c["aside"])}</div>')
-    where, folders = _where(c.get("paths"))
+    where, folders, allowed = _where(c.get("paths"))
     if client.program and not c["why"]:
-        terms = _codex_terms if client.key == "codex" else _claude_terms
-        parts.append('<div class="stack gap-5 dig-terms">' + "".join(terms(c, where, folders)) + "</div>")
+        terms = (_codex_terms(c, where, folders, allowed) if client.key == "codex" else
+                 _claude_terms(c, where, folders))
+        parts.append('<div class="stack gap-5 dig-terms">' + "".join(terms) + "</div>")
     buttons = []
     if starts:
         buttons.append(f'<form method="post" action="{e(c["action"])}" id="dig-start-form">{hidden(c["keys"], c.get("about"))}'
-                       '<button type="submit" class="btn primary press" id="dig-start">Start</button></form>')
+                       f'<button type="submit" class="btn primary press" id="dig-start">{e(t("dig.start"))}</button></form>')
     copy_first = not starts and not c.get("others")
     buttons.append(f'<button type="button" class="btn {"primary" if copy_first else "line"} needs-js" id="dig-copy" '
-                   'data-copy="dig-request">Copy the request</button>')
-    buttons.append(f'<a class="btn quiet" href="{e(c["back"])}">Back to the report</a>')
+                   f'data-copy="dig-request">{e(t("kit.ask.copy"))}</button>')
+    buttons.append(f'<a class="btn quiet" href="{e(c["back"])}">{e(t("dig.back"))}</a>')
     parts.append(f'<div class="rowf dig-go">{"".join(buttons)}<span class="vh" role="status" id="dig-copied"></span></div>')
     runs = "".join(f'<pre class="dig-cmd" tabindex="0">{e(line)}</pre>' for line in (c.get("opening"), c.get("running"))
                    if line)
     if runs and starts:
-        filed = (f", and <code>{e(c['reference'])}</code>, the report before it, is filed in it as the reference "
-                 "this one is set against" if c.get("reference") else "")
-        parts.append(kit.fold("Exactly what starts", '<p class="small sub measure">These two, one after the other, in '
-                              f"the project's folder: the investigation is opened first{filed}, then "
-                              f"{name} is started in it, with the request below and nothing to answer it.</p>" + runs))
-    parts.append(kit.fold("The request text", f'<pre class="req" id="dig-request" tabindex="0">{e(c["copy"])}</pre>'))
+        filed = Html(markup("dig.filed", reference=c["reference"]) if c.get("reference") else "")
+        parts.append(kit.fold(t("dig.exactly"), '<p class="small sub measure">'
+                              f'{markup("dig.exactly_text", filed=filed, name=name)}</p>' + runs))
+    parts.append(kit.fold(t("kit.ask.text"), f'<pre class="req" id="dig-request" tabindex="0">{e(c["copy"])}</pre>'))
     main = f'<main><div class="col stack gap-6 sheet">{"".join(parts)}</div></main>'
-    page = f'<div class="page no-dock">{kit.topbar(["Dig deeper"], steps)}{main}</div>'
-    return kit.document("echolot: dig deeper", page, css=("base.css", "picks.css", *CSS), js=("base.js", *FORM_JS),
+    page = f'<div class="page no-dock">{kit.topbar([t("kit.dig")], steps)}{main}</div>'
+    return kit.document(t("dig.doc_title"), page, css=("base.css", "picks.css", *CSS), js=("base.js", *FORM_JS),
                         policy=kit.SERVED)
 
 
-def _phone(c: dict[str, Any]) -> str:
-    return f"your phone (<b>{e(c['phone'])}</b>)" if c.get("phone") else "your phone"
+def _phone(c: dict[str, Any]) -> Html:
+    return Html(markup("dig.phone_named", phone=Html(f"<b>{e(c['phone'])}</b>")) if c.get("phone") else e(t("dig.phone")))
 
 
 def _tree(c: dict[str, Any]) -> str:
     changed = c.get("changed")
-    tree = ("Your code changes on disk while it works, and nothing is committed: what it leaves is yours to "
-            "look at with the tools you use.")
+    tree = e(t("dig.tree"))
     if changed:
-        tree += (f" {changed} file{'s are' if changed != 1 else ' is'} already changed and not committed: "
-                 "commit them first if you want to tell its changes from yours.")
+        tree += " " + e(t("dig.tree_changed", n=changed))
     return tree
 
 
 def _does(c: dict[str, Any], where: str) -> str:
-    return (f"It puts temporary markers into {where}, rebuilds the app, puts it on {_phone(c)} and records it "
-            f"again, for up to {c['rounds']} rounds. At the end it takes the markers out and writes down what "
-            "it found: the causes, where they are in the code, and what to change.")
+    return markup("dig.does", where=Html(where), phone=_phone(c), n=c["rounds"])
 
 
-_PHONE_BUILD = ("Your phone ends with a build that has the markers in it, until the app is built and installed "
-                "again without them.")
-_STAY = ("Keep <code>echolot ui</code> running, and the phone connected and unlocked: closing "
-         "<code>echolot ui</code> stops the agent too.")
+def _phone_build() -> str:
+    return e(t("dig.phone_build"))
+
+
+def _stay() -> Html:
+    return Html(markup("dig.stay"))
 
 
 def _claude_terms(c: dict[str, Any], where: str, folders: str = "") -> list[str]:
@@ -282,95 +278,58 @@ def _claude_terms(c: dict[str, Any], where: str, folders: str = "") -> list[str]
     is the fold that lists the folders it may edit, where `where` counts
     them."""
     client = c["client"]
-    who = "Claude Code" + (f" {e(client.version)}" if client.version else "")
-    account = f", signed in as <b>{e(client.account)}</b>" if client.account else ""
+    who = "Claude Code" + (f" {client.version}" if client.version else "")
+    account = Html(markup("dig.claude.account", account=Html(f"<b>{e(client.account)}</b>")) if client.account else "")
     # The number is in the sentence about what it costs, and nowhere else.
-    money = (f"It costs what any session of yours costs, on your Claude plan or your API key, and it stops by "
-             f"itself once it has spent about <b>${c['budget']}</b>, by its own estimate; the page shows what it "
-             "reports at the end.")
+    money = Html(markup("dig.claude.money", budget=Html(f"<b>${e(c['budget'])}</b>")))
     allow_more = ""
     if c.get("own_allow"):
-        allow_more = ("<p>This project's own settings for Claude Code (<code>.claude/settings.json</code>) allow "
-                      f"more, and those apply too: {_code_list(c['own_allow'])}.</p>")
+        allow_more = f'<p>{markup("dig.claude.allow_more", list=Html(_code_list(c["own_allow"])))}</p>'
     return [
-        _block("Who does it",
-               f"{who}, the one installed on this computer, under your own account{account}. {money}"),
-        _block("How long", f"Tens of minutes, usually. {_STAY}"),
-        _block("What it does", _does(c, where)),
-        _block("What it may do without asking",
+        _block(t("dig.block.who"), markup("dig.claude.who", who=who, account=account, money=money)),
+        _block(t("dig.block.how_long"), markup("dig.how_long", stay=_stay())),
+        _block(t("dig.block.does"), _does(c, where)),
+        _block(t("dig.block.may"),
                '<ul class="dig-may">'
                + "".join(f"<li><code>{e(name)}</code> {e(said)}</li>" for name, _, said in c["commands"])
-               + f"<li>edit {where}, and write <code>{e(c['verdict'])}</code>, its answer</li>"
-               "<li>read the project's files, and run commands that only read, such as <code>ls</code> or "
-               "<code>grep</code></li></ul>",
-               folders,
-               "Everything else is refused without asking anyone: git, downloads, any other program, any other "
-               "file. A question it wants to ask you is refused the same way, and it goes on with what it has.",
-               allow_more),
-        _block("What changes",
-               _tree(c), _PHONE_BUILD,
-               "Claude Code keeps its own record of the session on this computer, as it does for every session."),
-        _block("Stop",
-               "Stop is on the next page the whole time. It ends Claude Code and everything it started: a build, "
-               "a recording, a command on the phone. Markers it had put in stay in the code: the page then "
-               "counts them, and takes them out at a press."),
+               + f'<li>{markup("dig.claude.edit", where=Html(where), verdict=c["verdict"])}</li>'
+               f'<li>{markup("dig.claude.read")}</li></ul>',
+               folders, e(t("dig.claude.refused")), allow_more),
+        _block(t("dig.block.changes"), _tree(c), _phone_build(), e(t("dig.record", name="Claude Code"))),
+        _block(t("dig.block.stop"), e(t("dig.stop_text", name="Claude Code"))),
     ]
 
 
-def _codex_terms(c: dict[str, Any], where: str, folders: str = "") -> list[str]:
+def _codex_terms(c: dict[str, Any], where: str, folders: str = "", allowed: str = "") -> list[str]:
     """What Codex does, may do and changes, block by block, where it differs
     from Claude Code: the trust it writes into the person's own settings,
     edits it cannot be kept from, no spending cap, and the watchdog.
-    `folders` as for Claude Code."""
+    `folders` as for Claude Code, and `allowed` the folders it may edit
+    alone, markup (`_where`)."""
     client = c["client"]
-    who = "Codex" + (f" {e(client.version)}" if client.version else "")
-    how = f", signed in <b>{e(client.how)}</b>" if client.how else ""
-    allowed = where.removeprefix("files under ") if where.startswith("files under ") else "the folders it may edit"
-    rules = f"<code>{e(c.get('rules_file') or '.codex/rules/echolot.rules')}</code>"
-    config = f"<code>{e(c.get('config') or '~/.codex/config.toml')}</code>"
+    who = "Codex" + (f" {client.version}" if client.version else "")
+    how = Html(markup("dig.codex.how", how=Html(f"<b>{e(client.how)}</b>")) if client.how else "")
+    allowed = Html(allowed or e(t("dig.where.allowed")))
+    rules = Html(f"<code>{e(c.get('rules_file') or '.codex/rules/echolot.rules')}</code>")
+    config = Html(f"<code>{e(c.get('config') or '~/.codex/config.toml')}</code>")
     more = ""
     if c.get("other_rules"):
-        more = (f"<p>Codex also reads these rules files, and what they allow applies too: "
-                f"{_code_list(c['other_rules'])}.</p>")
-    if c.get("trust") == "trusted":
-        trust = f"Your Codex settings already trust this project ({config}), and that stays as it is."
-    else:
-        trust = (f"Codex marks this project trusted in your own Codex settings, {config}, as it does the first time "
-                 "it works in a project. That is a change outside the project, and it stays: from then on Codex "
-                 "reads this project's <code>.codex</code> folder in every session here.")
+        more = f'<p>{markup("dig.codex.more", list=Html(_code_list(c["other_rules"])))}</p>'
+    trust = markup("dig.codex.trusted" if c.get("trust") == "trusted" else "dig.codex.trust", config=config)
     minutes = _minutes(c.get("idle") or 1800)
     return [
-        _block("Who does it",
-               f"{who}, the one installed on this computer, under your own account{how}. It costs what any session "
-               "of yours costs, on your ChatGPT plan or your API key. There is no spending cap the page can set for "
-               "Codex: the page shows the tokens it reports at the end."),
-        _block("How long",
-               f"Tens of minutes, usually. {_STAY} If it runs nothing and writes nothing for {minutes}, the page "
-               "stops it: that is how Codex waits for an answer to a question, and nobody is here to give one."),
-        _block("What it does", _does(c, where)),
-        _block("What it may do without asking",
+        _block(t("dig.block.who"), markup("dig.codex.who", who=who, how=how)),
+        _block(t("dig.block.how_long"), markup("dig.codex.how_long", stay=_stay(), minutes=minutes)),
+        _block(t("dig.block.does"), _does(c, where)),
+        _block(t("dig.block.may"),
                '<ul class="dig-may">'
                + "".join(f"<li><code>{e(name)}</code> {e(said)}</li>" for name, _, said in c["commands"])
-               + f"<li>change any file of the project, not only {allowed}: Codex's edits cannot be kept to those "
-               "folders, so the page lists afterwards every file it changed outside them</li>"
-               "<li>run other commands in Codex's sandbox, which has no network and writes nothing outside the "
-               "project</li></ul>",
-               folders,
-               f"The first three run outside the sandbox, by the rules in {rules}, which <code>echolot init</code> "
-               "wrote: Codex runs them without asking in every session in this project. Nothing else is asked "
-               "either: what the sandbox does not allow, such as a download, a write outside the project or a "
-               "commit, is refused, and a question it wants to ask you gets no answer.",
-               more),
-        _block("What changes",
-               trust, _tree(c),
-               f"When it starts, the page notes the project's files, and afterwards lists the ones changed outside "
-               f"{allowed}. Change none of them yourself meanwhile, or the list holds yours too.",
-               _PHONE_BUILD,
-               "Codex keeps its own record of the session on this computer, as it does for every session."),
-        _block("Stop",
-               "Stop is on the next page the whole time. It ends Codex and everything it started: a build, "
-               "a recording, a command on the phone. Markers it had put in stay in the code: the page then "
-               "counts them, and takes them out at a press."),
+               + f'<li>{markup("dig.codex.change", allowed=allowed)}</li>'
+               f'<li>{e(t("dig.codex.sandbox"))}</li></ul>',
+               folders, markup("dig.codex.rules", rules=rules), more),
+        _block(t("dig.block.changes"), trust, _tree(c), markup("dig.codex.notes", allowed=allowed), _phone_build(),
+               e(t("dig.record", name="Codex"))),
+        _block(t("dig.block.stop"), e(t("dig.stop_text", name="Codex"))),
     ]
 
 
@@ -381,8 +340,8 @@ def _codex_terms(c: dict[str, Any], where: str, folders: str = "") -> list[str]:
 def _minutes(seconds: float) -> str:
     whole = int(seconds // 60)
     if whole < 1:
-        return "less than a minute"
-    return "a minute" if whole == 1 else f"{whole} minutes"
+        return t("dig.minutes.less")
+    return t("dig.minutes.one") if whole == 1 else t("dig.minutes.n", n=whole)
 
 
 def quiet_words(seen: dict[str, Any]) -> str:
@@ -394,16 +353,12 @@ def quiet_words(seen: dict[str, Any]) -> str:
     doing = seen.get("phase") or {}
     if doing.get("key") not in (None, "think"):
         words = doing["words"][0].lower() + doing["words"][1:]
-        return (f"Nothing has changed for {long}: {words} is still going on. That can take this long. If you "
-                "think it is stuck, Stop ends it.")
+        return t("dig.quiet.doing", long=long, words=words)
     if seen.get("ends_idle"):
         # A client that waits for an answer nobody gives, and that the job
         # ends once nothing has moved for that long.
-        return (f"Nothing has moved for {long}: no command, no round, no build, no recording. That is how "
-                f"{_who(seen)} waits for an answer to a question, and nobody is here to give one: if nothing moves "
-                f"for {_minutes(seen['ends_idle'])}, the page stops it. Stop ends it now.")
-    return (f"Nothing has moved for {long}: no round, no build, no recording. An agent can think this long; if "
-            "you think it is stuck, Stop ends it.")
+        return t("dig.quiet.idle", long=long, who=_who(seen), ends=_minutes(seen["ends_idle"]))
+    return t("dig.quiet.think", long=long)
 
 
 def _ran(seen: dict[str, Any]) -> str:
@@ -411,8 +366,7 @@ def _ran(seen: dict[str, Any]) -> str:
     question once a second carries it too, so that it does not stand still
     between two rounds."""
     rounds = seen.get("rounds") or 0
-    return (f"{_who(seen)} has been at it for {_minutes(seen.get('ran') or 0)}, with "
-            f"{rounds} round{'s' if rounds != 1 else ''} so far.")
+    return t("dig.ran", who=_who(seen), minutes=_minutes(seen.get("ran") or 0), n=rounds)
 
 
 def _who(seen: dict[str, Any]) -> str:
@@ -423,22 +377,20 @@ def _who(seen: dict[str, Any]) -> str:
 def _now(seen: dict[str, Any]) -> str:
     """What the agent is doing, in a sentence."""
     if seen.get("stopping") and seen.get("idle"):
-        return (f"Stopping: nothing had moved for {_minutes(seen.get('ends_idle') or 0)}, so {_who(seen)} and what "
-                "it started are being ended.")
+        return t("dig.now.stopping_idle", minutes=_minutes(seen.get("ends_idle") or 0), who=_who(seen))
     if seen.get("stopping"):
-        return f"Stopping: {_who(seen)} and what it started are being ended."
+        return t("dig.now.stopping", who=_who(seen))
     doing = seen.get("phase") or {}
-    long = f" for {_minutes(doing['for'])}" if doing.get("for") else ""
-    return f"{doing.get('words') or 'Working'}{long}."
+    long = t("dig.now.for", minutes=_minutes(doing["for"])) if doing.get("for") else ""
+    return f"{doing.get('words') or t('dig.now.working')}{long}."
 
 
 def _said(said: dict[str, Any] | None) -> str:
     if not said:
         return ""
-    lines = said.get("lines") or ["(it printed nothing)"]
-    where = (f'<p class="small sub">Everything it printed is in <code>{e(said["log"])}</code>.</p>'
-             if said.get("log") else "")
-    return (f'<div class="stack gap-2"><p class="small">{e(said["who"])} said, at the end:</p>'
+    lines = said.get("lines") or [t("start.said.nothing")]
+    where = (f'<p class="small sub">{markup("start.said.log", log=said["log"])}</p>' if said.get("log") else "")
+    return (f'<div class="stack gap-2"><p class="small">{e(t("dig.said", who=said["who"]))}</p>'
             f'<pre class="dig-said" tabindex="0">{e(chr(10).join(lines))}</pre>{where}</div>')
 
 
@@ -458,37 +410,28 @@ def _left(seen: dict[str, Any], link: Link) -> str:
     if left["markers"]:
         hand = left["markers"] - left["removable"]
         files = len(left["files"])
-        text = (f"{left['markers']} temporary marker{'s are' if left['markers'] != 1 else ' is'} still in the code, "
-                f"in {files} file{'s' if files != 1 else ''}. <code>echolot mark --remove</code> takes out "
-                f"{left['removable']} of them")
-        text += (f"; {hand} {'were' if hand != 1 else 'was'} added by hand and {'have' if hand != 1 else 'has'} "
-                 "to go by hand." if hand else ".")
+        text = markup("dig.left.markers", n=left["markers"], files=t("dig.left.files", n=files),
+                      removable=left["removable"])
+        text += e(t("dig.left.hand", n=hand)) if hand else "."
         out.append(f'<p class="measure">{text}</p>')
         out.append('<ul class="dig-files">' + "".join(f"<li><code>{e(f)}</code></li>" for f in left["files"][:12])
-                   + (f'<li class="sub">and {files - 12} more</li>' if files > 12 else "") + "</ul>")
+                   + (f'<li class="sub">{e(t("answer.round_more", n=files - 12))}</li>' if files > 12 else "") + "</ul>")
     elif left["lines"]:
-        out.append(f'<p class="measure">{left["lines"]} line{"s" if left["lines"] != 1 else ""} tagged '
-                   "<code>// echolot:mark</code> are still in the code, with no marker beside them. "
-                   "<code>echolot mark --remove</code> takes them out.</p>")
+        out.append(f'<p class="measure">{markup("dig.left.lines", n=left["lines"])}</p>')
     elif not kept:
-        out.append('<p class="measure">No temporary markers are left in the code.</p>')
+        out.append(f'<p class="measure">{e(t("dig.left.none"))}</p>')
     if kept:
         n = len(kept)
-        them = "it" if n == 1 else "them"
-        out.append(f'<p class="measure">{n} line{"s" if n != 1 else ""} tagged <code>// echolot:mark</code> '
-                   f"{'are' if n != 1 else 'is'} still in the code, with more on {them} than the marker, so "
-                   f"<code>echolot mark --remove</code> leaves {them}. Take the marker out of "
-                   f"{'it' if n == 1 else 'each'} by hand and keep the app's own code.</p>")
+        out.append(f'<p class="measure">{markup("dig.left.kept", n=n)}</p>')
         out.append('<ul class="dig-files">' + "".join(f"<li><code>{e(p)}</code></li>" for p in kept[:12])
-                   + (f'<li class="sub">and {n - 12} more</li>' if n > 12 else "") + "</ul>")
+                   + (f'<li class="sub">{e(t("answer.round_more", n=n - 12))}</li>' if n > 12 else "") + "</ul>")
     if left["markers"] or left["lines"] or kept:
-        out.append('<p class="small sub measure">The app on your phone may still be a build with markers in it: '
-                   "build and install it again before you check it.</p>")
+        out.append(f'<p class="small sub measure">{e(t("dig.left.phone"))}</p>')
     action = link("dig-unmark")
     if seen.get("can_unmark") and action:
         out.append(f'<form method="post" action="{e(action)}" class="rowf">'
-                   '<button type="submit" class="btn line">Take the markers out</button>'
-                   '<span class="small sub">Runs <code>echolot mark --remove</code>.</span></form>')
+                   f'<button type="submit" class="btn line">{e(t("dig.unmark"))}</button>'
+                   f'<span class="small sub">{markup("dig.unmark_runs")}</span></form>')
     return '<div class="stack gap-3">' + "".join(out) + "</div>"
 
 
@@ -496,10 +439,9 @@ def _close(seen: dict[str, Any], link: Link) -> str:
     action = link("dig-close")
     if not seen.get("can_close") or not action:
         return ""
-    return (f'<div class="stack gap-2"><p class="measure">The investigation stays open with the rounds it has, and '
-            "Check the app waits while it is open. Close it to check the app, or to ask anew.</p>"
+    return (f'<div class="stack gap-2"><p class="measure">{e(t("dig.close.text"))}</p>'
             f'<form method="post" action="{e(action)}" class="rowf"><button type="submit" class="btn line">'
-            "Close the investigation</button></form></div>")
+            f'{e(t("dig.close"))}</button></form></div>')
 
 
 def _spent(seen: dict[str, Any]) -> str:
@@ -508,11 +450,11 @@ def _spent(seen: dict[str, Any]) -> str:
     says, how many it read again from its cache."""
     bits = []
     if seen.get("ran"):
-        bits.append(f"It ran for {_minutes(seen['ran'])}")
+        bits.append(t("dig.spent.ran", minutes=_minutes(seen["ran"])))
     if seen.get("cost"):
-        by = "by its own count" if seen.get("client") == "codex" else "by its own estimate"
-        bits.append(f"{'and ' if bits else 'It '}reports {seen['cost']} of usage, {by}"
-                    + (f", {seen['cached']} of them read again from its cache" if seen.get("cached") else ""))
+        by = t("dig.spent.by_count") if seen.get("client") == "codex" else t("dig.spent.by_estimate")
+        bits.append(t("dig.spent.and_cost" if bits else "dig.spent.cost", cost=seen["cost"], by=by)
+                    + (t("dig.spent.cached", cached=seen["cached"]) if seen.get("cached") else ""))
     return f'<p class="small sub">{e(" ".join(bits) + ".")}</p>' if bits else ""
 
 
@@ -536,19 +478,15 @@ def _refused(seen: dict[str, Any]) -> str:
     if not refused:
         return ""
     items = "".join(f"<li><code>{e(one_line(r))}</code></li>" for r in refused[:20])
-    said = ("What its sandbox refused it, or Codex declined, without asking anyone:" if seen.get("client") == "codex"
-            else "What it tried without a rule that allows it, refused without asking anyone:")
-    matters = ("None of it kept it from an answer: each refusal cost it a turn, and it went on."
-               if seen.get("answered") else
-               "Each refusal cost it a turn, and it went on. A step it needed may be among them, and so be why "
-               "it has no answer.")
-    return kit.fold(f"What it was refused ({len(refused)})",
-                    f'<p class="small sub">{said}</p><ul class="dig-files">{items}</ul>'
-                    f'<p class="small sub">{matters}</p>')
+    said = t("dig.refused.codex") if seen.get("client") == "codex" else t("dig.refused.claude")
+    matters = t("dig.refused.answered") if seen.get("answered") else t("dig.refused.unanswered")
+    return kit.fold(t("dig.refused.title", n=len(refused)),
+                    f'<p class="small sub">{e(said)}</p><ul class="dig-files">{items}</ul>'
+                    f'<p class="small sub">{e(matters)}</p>')
 
 
 # How each file it changed outside the allowed folders is said.
-_HOW = {"changed": "changed", "new": "new", "removed": "removed"}
+_HOW = {"changed": "dig.how.changed", "new": "dig.how.new", "removed": "dig.how.removed"}
 
 
 def _outside(seen: dict[str, Any]) -> str:
@@ -559,21 +497,19 @@ def _outside(seen: dict[str, Any]) -> str:
     if not found:
         return ""
     allowed = found.get("allowed") or []
-    where = _code_list([p or "." for p in allowed]) if allowed else "the folders it may edit"
+    where = Html(_code_list([p or "." for p in allowed]) if allowed else e(t("dig.where.allowed")))
     if not found.get("checked"):
         return f'<p class="measure" id="dig-outside">{kit.prose(found.get("why") or "")}</p>'
     files = found.get("files") or []
     if not files:
-        return (f'<p class="measure" id="dig-outside">Nothing outside {where} was changed: the page noted the '
-                f"project's files when {e(_who(seen))} started, and looked again now.</p>")
+        return f'<p class="measure" id="dig-outside">{markup("dig.outside.none", where=where, who=_who(seen))}</p>'
     count = len(files)
-    items = "".join(f'<li><code>{e(f["path"])}</code> <span class="sub">{_HOW.get(f["how"], e(f["how"]))}</span></li>'
-                    for f in files[:20])
-    more = f'<li class="sub">and {count - 20} more</li>' if count > 20 else ""
-    return (f'<div class="stack gap-2" id="dig-outside"><p class="measure"><b>{e(_who(seen))} changed {count} '
-            f'file{"s" if count != 1 else ""} outside {where}.</b> Its edits cannot be kept to those folders, so '
-            "look at these before you keep them, with the tools you use: <code>git status</code> and "
-            f'<code>git diff</code> among them.</p><ul class="dig-files">{items}{more}</ul></div>')
+    items = "".join(f'<li><code>{e(f["path"])}</code> <span class="sub">'
+                    f'{e(t(_HOW[f["how"]])) if f["how"] in _HOW else e(f["how"])}</span></li>' for f in files[:20])
+    more = f'<li class="sub">{e(t("answer.round_more", n=count - 20))}</li>' if count > 20 else ""
+    return (f'<div class="stack gap-2" id="dig-outside"><p class="measure">'
+            f'<b>{markup("dig.outside.lead", who=_who(seen), n=count, where=where)}</b> {markup("dig.outside.text")}</p>'
+            f'<ul class="dig-files">{items}{more}</ul></div>')
 
 
 def panel(seen: dict[str, Any], link: Link) -> str:
@@ -583,15 +519,15 @@ def panel(seen: dict[str, Any], link: Link) -> str:
         stop = link("dig-stop")
         stopping = seen.get("stopping")
         button = (f'<form method="post" action="{e(stop)}" class="rowf"><button type="submit" class="btn line press"'
-                  f'{" disabled" if stopping else ""}>Stop</button>'
-                  f'<span class="small sub">Ends {e(_who(seen))} and everything it started.</span></form>' if stop else "")
+                  f'{" disabled" if stopping else ""}>{e(t("start.run.stop"))}</button>'
+                  f'<span class="small sub">{e(t("dig.stop_ends", who=_who(seen)))}</span></form>' if stop else "")
         quiet = quiet_words(seen)
         now = _now(seen)
         ran = _ran(seen)
         poll = link("dig-state")
         rev = f'{seen.get("rounds")}:{seen.get("hunt_status")}'
         return (f'<section class="dig stack gap-3" id="dig" data-state="running" data-rev="{e(rev)}"'
-                + (f' data-poll="{e(poll)}"' if poll else "") + ' aria-label="The agent at work">'
+                + (f' data-poll="{e(poll)}"' if poll else "") + f' aria-label="{e(t("dig.at_work"))}">'
                 f'<div class="dig-now"><i class="beat" aria-hidden="true"></i><p><b id="dig-phase">{e(now)}</b></p></div>'
                 f'<p class="small sub measure" id="dig-ran">{e(ran)}</p>'
                 f'<div class="callout" id="dig-quiet"{"" if quiet else " hidden"}>{kit.icon("yellow")}'
@@ -614,8 +550,7 @@ def answer_parts(seen: dict[str, Any], link: Link) -> dict[str, Any]:
     going = seen["status"] == "running"
     # Once it ended with no answer, the investigation's own line ("each round
     # the agent records appears below") is no longer so: no agent works in it.
-    lead = "" if going or seen.get("hunt_status") != "open" else \
-        "No answer, and no agent works in it now: the one the page started has ended. Its rounds are below."
+    lead = "" if going or seen.get("hunt_status") != "open" else e(t("dig.lead_ended"))
     return {"html": panel(seen, link), "css": CSS, "js": POLL_JS if going else (), "head": HEAD if going else "",
             "lead": lead}
 
@@ -645,13 +580,13 @@ def on_start(seen: dict[str, Any] | None, link: Link) -> str:
     if not seen or not seen.get("hunt"):
         return ""
     href = link("answer-of", n=seen["hunt"])
-    go = f' <a class="lnk" href="{e(href)}">See how far it is</a>' if href else ""
+    go = f' <a class="lnk" href="{e(href)}">{e(t("start.again.how_far"))}</a>' if href else ""
     if seen["status"] == "running":
-        doing = (seen.get("phase") or {}).get("words") or "Working"
-        return (f'<div class="callout" id="dig-on"><p><b>An agent is digging deeper.</b> '
+        doing = (seen.get("phase") or {}).get("words") or t("dig.now.working")
+        return (f'<div class="callout" id="dig-on"><p><b>{e(t("dig.on.lead"))}</b> '
                 f'{e(doing)}.{go}</p></div>')
     if seen.get("can_close"):
-        go = f' <a class="lnk" href="{e(href)}">See what it left</a>' if href else ""
-        return (f'<div class="callout" id="dig-on">{kit.icon("yellow")}<p><b>The agent the page started has '
-                f'ended, and its investigation is still open.</b> {e(seen["title"])}{go}</p></div>')
+        go = f' <a class="lnk" href="{e(href)}">{e(t("dig.on.left_link"))}</a>' if href else ""
+        return (f'<div class="callout" id="dig-on">{kit.icon("yellow")}<p><b>{e(t("dig.on.ended"))}</b> '
+                f'{e(seen["title"])}{go}</p></div>')
     return ""

@@ -29,10 +29,10 @@
       var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
       var ok = false;
       try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
-      say(ok ? 'Copied' : 'Selected: copy it now');
+      say(ok ? W('kit.copied') : W('kit.selected_copy'));
     }
     copy.addEventListener('click', function () {
-      try { navigator.clipboard.writeText(text.textContent).then(function () { say('Copied'); }, byHand); }
+      try { navigator.clipboard.writeText(text.textContent).then(function () { say(W('kit.copied')); }, byHand); }
       catch (err) { byHand(); }
       setTimeout(function () { copy.textContent = word; }, 2500);
     });
@@ -44,7 +44,7 @@
     var src = E.$(btn.getAttribute('data-copy')), said = E.$(btn.getAttribute('data-copy') + '-said');
     var word = btn.textContent, back = null;
     function say(words) {
-      btn.textContent = words === 'Copied' ? 'Copied' : 'Selected'; if (said) said.textContent = words;
+      btn.textContent = words === W('kit.copied') ? W('kit.copied') : W('kit.selected'); if (said) said.textContent = words;
       clearTimeout(back); back = setTimeout(function () { btn.textContent = word; }, 2000);
     }
     function byHand() {
@@ -52,11 +52,11 @@
       var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
       var ok = false;
       try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
-      say(ok ? 'Copied' : 'Selected: copy it now');
+      say(ok ? W('kit.copied') : W('kit.selected_copy'));
     }
     btn.addEventListener('click', function () {
       if (!src) return;
-      try { navigator.clipboard.writeText(src.textContent).then(function () { say('Copied'); }, byHand); }
+      try { navigator.clipboard.writeText(src.textContent).then(function () { say(W('kit.copied')); }, byHand); }
       catch (err) { byHand(); }
     });
   });

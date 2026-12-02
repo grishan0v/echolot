@@ -38,10 +38,12 @@ from echolot import plain, selftest, ui  # noqa: E402
 from echolot import render as render_mod  # noqa: E402
 from echolot import timeline as timeline_mod  # noqa: E402
 from echolot.pages import elsewhere_page, i18n, kit, limit_page, md, report_page, setup_page, start_page  # noqa: E402
-from echolot.pages import answer_page, compare_page, switch_page, timeline_page  # noqa: E402
+from echolot.pages import answer_page, compare_page, dig_page, switch_page, timeline_page  # noqa: E402
+from echolot import dig as dig_mod  # noqa: E402
 from echolot import verdict as verdict_mod  # noqa: E402
 from tests import answer_fixture as fx  # noqa: E402
 from tests.test_compare_page import comparison  # noqa: E402
+from tests import test_ui_dig as ui_dig  # noqa: E402
 from tests.test_moves import known as moves_known  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_report_page import entry, known, make, read, row  # noqa: E402
@@ -137,7 +139,7 @@ def sentences(text: str) -> list[str]:
 
 
 # The scripts of the pages that later parts of #1368 translate: each leaves this list with its page.
-NOT_YET = {"dig.js"}
+NOT_YET: set[str] = set()
 
 
 def test_no_script_writes_a_sentence_of_its_own():
@@ -304,6 +306,10 @@ FIGURES = re.compile(r"[\s\d.,:;·()\[\]+−\-–—/%°×→!?…#'\"]*(?:\d+(?
                      r"[\s\d.,:;·()\[\]+−\-–—/%°×→!?…#'\"]*)*")
 
 
+# A moment as a page says it, in this machine's zone or in UTC: `2026-03-02 10:00 CET`.
+MOMENT = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}(?::\d{2})?(?: [A-Z]{2,5}| [+-]\d{2}:?\d{2})?")
+
+
 class _Text(HTMLParser):
     """The text of a page as a reader meets it: a piece per text node and per
     attribute a reader reads, with the code and the scripts left out."""
@@ -376,8 +382,8 @@ def past_the_catalog(page: str, given: Iterable[str]) -> list[str]:
     out = []
     for left in _unmarked(pieces):
         for part in re.split(r"\s{2,}|\n", left.replace("\xa0", " ")):
-            part = part.strip(" \t.,:;")
-            if not re.search(r"[^\W\d_]{2,}", part) or FIGURES.fullmatch(part):
+            part = part.strip(" \t.,:;·")
+            if not re.search(r"[^\W\d_]{2,}", part) or FIGURES.fullmatch(part) or MOMENT.fullmatch(part):
                 continue
             if any(part in s for s in data):
                 continue
@@ -414,12 +420,13 @@ class Given:
     (`plain.verdict_word`), which are not the page's to translate yet.
 
     A page that is drawn into another is given to it as markup: what the
-    start page is handed of setting up, of the time limit and of recordings
-    from elsewhere is not recorded (`LEFT`), and what those parts were given
-    is, so their own words are held to the catalog as the start page's are.
-    Dig deeper's part is not translated yet, and is recorded as it is."""
+    start page is handed of setting up, of the time limit, of recordings
+    from elsewhere and of Dig deeper, and what the report and the answer are
+    handed of Dig deeper, is not recorded (`LEFT`), and what those parts
+    were given is, so their own words are held to the catalog as the page's
+    are."""
 
-    LEFT = ("setup", "limit", "far_html", "far_card")
+    LEFT = ("setup", "limit", "far_html", "far_card", "dig_html", "dig", "agent")
     # The engine's words a page computes as it is drawn, from the numbers and names it was given: a row's name as a
     # reader is shown it, a duration, a limit, a moment of the timeline, the CLI's lines on the window, a row's
     # evidence clipped, and report.md itself, which the report's last tile holds as HTML.
@@ -433,7 +440,9 @@ class Given:
             real = getattr(module, name)
             monkeypatch.setattr(module, name, self._spy(real))
         for part, name in ((setup_page, "parts"), (limit_page, "setting"), (limit_page, "beside"),
-                           (elsewhere_page, "on_start"), (elsewhere_page, "card")):
+                           (elsewhere_page, "on_start"), (elsewhere_page, "card"), (dig_page, "report_parts"),
+                           (dig_page, "on_start"), (dig_page, "consent"), (dig_page, "answer_parts"),
+                           (dig_page, "progress")):
             monkeypatch.setattr(part, name, self._spy(getattr(part, name)))
         monkeypatch.setattr(kit, "verdict_word", self._said(kit.verdict_word))
         for part, name in self.ENGINE:
@@ -633,6 +642,73 @@ def test_the_comparison_writes_nothing_past_the_catalog(monkeypatch, marked):
                                            "dig": {"action": "/t/dig", "fields": "", "titles": ["A check"]}})
     left = past_the_catalog(drawn, list(_strings(cmp)) + given.seen + ["A check"])
     check("every word is a message, or the comparison's", not left, left)
+
+
+@pytest.fixture
+def digging(tmp_path, monkeypatch, adb):
+    """A project an agent can be started in from the page (`test_ui_dig`)."""
+    monkeypatch.chdir(tmp_path)
+    project = Project(tmp_path).app().config(ui_dig.CONFIG).agents().doctor().traces().report()
+    for rel in dig_mod.LAYER:
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text("the layer echolot init installs\n", encoding="utf-8")
+    return project
+
+
+def _served(reply: ui.Reply) -> str:
+    check("a page", reply.status in (200, 404), (reply.status, reply.body[:300]))
+    return reply.body
+
+
+def test_dig_deeper_from_the_report_writes_nothing_past_the_catalog(digging, monkeypatch, marked):
+    """The way to it on the report, the screen before it starts, and the
+    same for Codex beside Claude Code."""
+    monkeypatch.setattr(dig_mod, "changed_files", lambda root: 2)
+    site, _, _ = ui_dig.serving(digging)
+    given = Given(monkeypatch, report_page, "render")
+    lang = {"Cookie": "echolot-lang=qps"}
+    for drawn in (_served(get(site, "report", **lang)),
+                  _served(ui_dig.press(site, "dig/ask", ui_dig.ticked("main_thread_waits"), **lang))):
+        left = past_the_catalog(drawn, given.seen + ["Claude Code", "you@example.com", "2.1.300"])
+        check("every word is a message, or the run's", not left, left)
+
+
+@pytest.mark.parametrize("end", [None, "stopped", "failed", "done"])
+def test_an_agent_at_work_and_how_it_ended_writes_nothing_past_the_catalog(digging, monkeypatch, marked, end):
+    """The agent on its investigation's page, while it runs and once it
+    ended, and what the start page says of it."""
+    ui_dig.a_dig(digging, end=end, log="the agent's last words\n")
+    site, _, _ = ui_dig.serving(digging)
+    given = Given(monkeypatch, answer_page, "render")
+    monkeypatch.setattr(start_page, "render", given._spy(start_page.render))
+    lang = {"Cookie": "echolot-lang=qps"}
+    for path in ("hunt/1/answer", "", "dig/state"):
+        left = past_the_catalog(_served(get(site, path, **lang)), given.seen + ["Claude Code"])
+        check(f"/{path}: every word is a message, or the run's", not left, left)
+
+
+def test_what_an_agent_left_writes_nothing_past_the_catalog(marked):
+    """What it left in the code and outside the folders it may edit, what it
+    was refused and what it spent, in each form the panel has."""
+    seen = {"status": "stopped", "title": "Stopped.", "text": "It was ended.", "ran": 600, "cost": "$1.20",
+            "client": "codex", "cached": "40%", "who": "Codex", "can_unmark": True, "can_close": True,
+            "denied": ["git push", "curl https://example.com\nmore"], "answered": False,
+            "said": {"who": "Codex", "lines": ["done"], "log": ".echolot/log/dig.agent.log"},
+            "left": {"markers": 3, "removable": 2, "files": ["a.kt", "b.kt"], "lines": 0, "kept": ["c.kt:4"]},
+            "outside": {"checked": True, "allowed": ["app/src/main"],
+                        "files": [{"path": "build.gradle", "how": "changed"}, {"path": "x.kt", "how": "new"}]}}
+    lines = {**seen, "left": {"markers": 0, "removable": 0, "files": [], "lines": 2, "kept": []},
+             "outside": {"checked": True, "allowed": [], "files": []}, "client": "claude", "answered": True}
+    running = {"status": "running", "phase": {"key": "build", "words": "Building the app", "for": 130},
+               "stuck": True, "quiet": 700, "rounds": 2, "ran": 900, "who": "Codex", "ends_idle": 1800, "hunt": 1}
+    with i18n.use(marked):
+        drawn = [dig_page.panel(seen, _link), dig_page.panel(lines, _link), dig_page.panel(running, _link),
+                 dig_page.progress(running), dig_page.on_start(running, _link),
+                 dig_page.on_start({**seen, "hunt": 1}, _link), dig_page.panel({**running, "stopping": True,
+                                                                                 "idle": True}, _link)]
+    for html_ in drawn:
+        left = past_the_catalog(html_, list(_strings([seen, lines, running])))
+        check("every word is a message, or the run's", not left, left)
 
 
 def test_a_page_of_no_address_writes_nothing_past_the_catalog(project, monkeypatch, marked):
