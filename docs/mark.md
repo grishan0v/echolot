@@ -65,7 +65,10 @@ in a test is not where the app opens its database.
   at the app. A module's manifest is the file its build script names with
   `manifest.srcFile` in `sourceSets.main`, Groovy or Kotlin, where it names
   one: an older Android Studio project keeps it beside the build script.
-  Else it is `src/main/AndroidManifest.xml`
+  Else it is `src/main/AndroidManifest.xml`, and for a Kotlin Multiplatform
+  module that applies `com.android.kotlin.multiplatform.library`, in its
+  script or through a convention plugin, `src/androidMain/AndroidManifest.xml`,
+  where that plugin reads it
 - two modules with a launcher (an app and a wear app) — an ambiguity that
   stops the command until `--module` or `project.package` settles it. Where
   `project.package` is the id of both, as a Wear OS app that sets the phone
@@ -339,6 +342,11 @@ application modules, programs of the JVM (the `application` plugin), test
 modules and modules the app does not depend on are left out, and a note of
 `scan`'s names them by why. A glob stands only where every module with
 sources it covers is in; otherwise each module that is in has its line.
+Of a Kotlin Multiplatform module, the lines are its `src/commonMain` and
+`src/androidMain`, the source sets built into the Android app
+(`shared/src/commonMain`, `feature/*/src/androidMain`): another target's,
+`iosMain` or `desktopMain`, is not in the list, and a site there is shown as
+outside it.
 Where the app's dependencies cannot be read, a project named by a path
 built in code (`project(":core:$name")`), or no app was found, the draft
 holds every module with sources but test modules and build logic, and the

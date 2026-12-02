@@ -3956,6 +3956,27 @@ def test_modules(root: Path, gradle: Path | None = None) -> set[str]:
     return found
 
 
+_KMP_ANDROID_LIBRARY = "com.android.kotlin.multiplatform.library"
+
+
+def applies_kmp_android_library(root: Path, mdir: Path) -> bool:
+    """Whether a module applies the Android plugin for Kotlin Multiplatform
+    libraries, `com.android.kotlin.multiplatform.library`: in its script,
+    by id, catalog alias or a constant of the build code, or in the build
+    code it runs (`reached`), a convention plugin it applies. That plugin
+    reads the module's manifest from `src/androidMain`, not `src/main`."""
+    script, whole = _build_script(mdir)
+    if script is None:
+        return False
+    text = _strip(whole)
+    gradle = gradle_build_of(root, mdir)
+    code = build_code(root, gradle)
+    if _KMP_ANDROID_LIBRARY in _applied(text, code):
+        return True
+    applied, _ = applied_scripts(root, gradle, script, text)
+    return any(_KMP_ANDROID_LIBRARY in _applied(body, code) for _, body, _ in reached(text, code, applied))
+
+
 def gradle_tasks(bench: dict, variants: list[dict]) -> list[str]:
     """`connected<Variant>AndroidTest` for the variants the benchmark module has.
 
@@ -4982,6 +5003,13 @@ def drafted_allowed(root: Path, gradle: Path, facts: Facts) -> list[str]:
     return entries
 
 
+# The source sets of a module that are built into the Android app: `main`,
+# and a Kotlin Multiplatform module's `commonMain` and `androidMain`. Another
+# target's, `iosMain`, `jvmMain` or `desktopMain`, never runs on a phone, and
+# a test's never runs in the app.
+_APP_SOURCE_SETS = ("main", "commonMain", "androidMain")
+
+
 def allowed_paths(root: Path, gradle: Path | None = None, only: set[Path] | None = None) -> list[str]:
     """`instrumentation.allowed` as globs over the modules that have sources:
     every one, or the folders in `only`, the modules the app is built from
@@ -4996,6 +5024,11 @@ def allowed_paths(root: Path, gradle: Path | None = None, only: set[Path] | None
     by default, each glob from the root: a build in `android/` gets
     `android/feature/*/src/main`, and a submodule's example beside it is not
     the app's code (#1003).
+
+    A Kotlin Multiplatform module has its lines for the source sets built
+    into the Android app, `src/commonMain` and `src/androidMain`, each globbed
+    the same way (`feature/*/src/commonMain`); its other targets' source
+    sets, `iosMain` or `desktopMain`, are in no line.
 
     A folder a module's script names for its `main` sources outside
     `src/main`, `java.srcDirs("src")` in a project laid out the older way,
@@ -5032,10 +5065,10 @@ def _allowed(root: Path, gradle: Path | None, only: set[Path] | None,
     for path in source_files(gradle):
         parts = path.relative_to(gradle).parts
         i = parts.index("src") if "src" in parts else None
-        if i is not None and parts[i + 1:i + 2] == ("main",):
-            module = parts[:i]
-            entry = "/".join([*base, *module, "src", "main"])
-            glob: str | None = "/".join([*base, *module[:1], *["*"] * (len(module) - 1), "src", "main"])
+        if i is not None and len(parts) > i + 2 and parts[i + 1] in _APP_SOURCE_SETS:
+            module, kept_set = parts[:i], parts[i + 1]
+            entry = "/".join([*base, *module, "src", kept_set])
+            glob: str | None = "/".join([*base, *module[:1], *["*"] * (len(module) - 1), "src", kept_set])
         else:
             folder = next((d for d in named if d in path.parents), None)
             if folder is None:
@@ -5057,7 +5090,8 @@ def _allowed(root: Path, gradle: Path | None, only: set[Path] | None,
             left.add(module)
     for glob, covered in under.items():
         if all(covered.values()):
-            lines -= {"/".join([*base, *m, "src", "main"]) for m in covered}
+            kept_set = glob.rsplit("/", 1)[1]
+            lines -= {"/".join([*base, *m, "src", kept_set]) for m in covered}
             lines.add(glob)
     return sorted(lines), sorted(gradle.joinpath(*m) for m in left)
 

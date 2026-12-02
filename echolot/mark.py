@@ -526,6 +526,13 @@ def manifests(root: Path) -> list[Manifest]:
     script names another file has its `src/main` one left out, as the build
     leaves it out.
 
+    A Kotlin Multiplatform module that applies the Android plugin for
+    multiplatform libraries, `com.android.kotlin.multiplatform.library`, has
+    it at `src/androidMain/AndroidManifest.xml`, where that plugin reads it:
+    what it declares, an Activity, a provider, the `Application`, is merged
+    into the app like a library's. Another target's source set, `iosMain`, or
+    a desktop program has none.
+
     `rglob` found them inside a git worktree parked under `.claude/` too, so
     the app module appeared twice and `plan` asked for `--module` to tell two
     copies of the same manifest apart.
@@ -536,10 +543,15 @@ def manifests(root: Path) -> list[Manifest]:
         if mf is not None and _inside(mf, root) and mf.is_file():
             named[script.parent] = mf
     replaced = {m / "src" / "main" / "AndroidManifest.xml" for m in named}
+    every = files_named(root, "AndroidManifest.xml")
     # Relative to the root: a checkout inside a directory named `main` let
     # every `src/debug` manifest through.
-    found = {Manifest(p, module_dir_of(p, root)) for p in files_named(root, "AndroidManifest.xml")
+    found = {Manifest(p, module_dir_of(p, root)) for p in every
              if "main" in p.relative_to(root).parts and p not in replaced}
+    from . import scan   # `scan` reads this module: imported where it is used
+    found |= {Manifest(p, p.parents[2]) for p in every
+              if p.relative_to(root).parts[-3:-1] == ("src", "androidMain") and p.parents[2] not in named
+              and scan.applies_kmp_android_library(root, p.parents[2])}
     return sorted(found | {Manifest(mf, m) for m, mf in named.items()})
 
 
