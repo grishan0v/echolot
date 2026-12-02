@@ -406,7 +406,7 @@ def reflected(tmp_path_factory):
     (project / "app/src/main/kotlin/Foo.kt").write_text(
         "class Foo {\n    fun load() {}\n}\n", encoding="utf-8")
     (project / "echolot.yml").write_text(
-        "project:\n  process: app\n  source_root: app/src/main/kotlin\n"
+        "project:\n  process: app\n"
         "scenario:\n  name: checkout\n"
         "loop:\n  max_rounds: 3\n"
         "instrumentation:\n  allowed: [\"app/src/main\"]\n  temp_prefix: AGENTTMP_\n",
@@ -988,7 +988,7 @@ def shapes(tmp_path_factory):
     (project / "app/src/main/kotlin").mkdir(parents=True)
     (project / "app/src/main/kotlin/Store.kt").write_text("class Store\n", encoding="utf-8")
     (project / "echolot.yml").write_text(
-        "project:\n  process: app\n  source_root: app/src/main/kotlin\n"
+        "project:\n  process: app\n"
         "scenario:\n  name: cold\n"
         "instrumentation:\n  allowed: [\"app/src/main\"]\n  temp_prefix: AGENTTMP_\n",
         encoding="utf-8")

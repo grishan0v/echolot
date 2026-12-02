@@ -64,10 +64,10 @@ instrumentation:
   temp_prefix: AGENTTMP_
 ```
 
-`project.source_root` is read by no command: placing a row, the leftover check
-and `mark --remove` walk the whole checkout, which `project.root` names. A
-config that still has it gets a warning, and the next release
-refuses it, so take the line out.
+There is no `project.source_root` since 0.21.0: placing a row, the leftover
+check and `mark --remove` walk the whole checkout, which `project.root` names.
+A config that still has the line is refused, and every command says the file
+and the line: take that line out.
 
 ### `project.process`
 

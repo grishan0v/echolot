@@ -6663,10 +6663,6 @@ def main(argv=None) -> int:
     # (#835).
     args.where = project_mod.resolve(args)
     recorder.at(_folder_there(args.where))
-    # Once a run, for a command that reads the config: a key going away.
-    if hasattr(args, "config") or args.func is cmd_status:
-        for said in project_mod.notices(args.where):
-            print(said, file=sys.stderr)
     heard = _LastWords(sys.stderr)
     try:
         with contextlib.redirect_stderr(heard):

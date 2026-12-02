@@ -1762,9 +1762,9 @@ them apart the first is taken and `exact` is false.
 On the hunt this was built from, the subagent spent forty-six percent of its
 window reading the application to find a method whose file name had been in
 the row it was shown. The whole checkout is indexed — once per `analyze`, and
-only when a row has something to place — rather than `project.source_root`:
+only when a row has something to place — rather than one module's sources:
 a lock in `domain/` is exactly the kind of place a project with several
-modules has, and that key's example value names one module.
+modules has.
 
 The checkout is the config's directory. A config kept elsewhere, to analyse
 traces on their own, names it: `analyze --root <checkout>`, or `project.root`
@@ -1781,9 +1781,9 @@ else the working directory, as a project not set up yet. So `analyze`,
 `hunt`, `mark` and the rest run from `app/` or a build folder work on the
 project above it, and `echolot` alone prints which. The checkout is then
 `--root`, else `project.root`, else the config's folder — for `analyze`,
-`mark`, `anr`, `domains` and `scan` alike. `project.source_root` is read by
-no command: a config that still has it is told so, and the next release
-refuses it.
+`mark`, `anr`, `domains` and `scan` alike. `project.source_root` is gone
+since 0.21.0: no command read it since 0.19.0, and a config that still has
+it is refused, with the file and the line to take out.
 
 ## Two rows about one name
 

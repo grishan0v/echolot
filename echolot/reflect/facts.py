@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import files
-from ..config import DEFAULT_PREFIX, MAX_ROUNDS, PROCESS, SOURCE_ROOT, TEMP_PREFIX, Config
+from ..config import DEFAULT_PREFIX, MAX_ROUNDS, PROCESS, TEMP_PREFIX, Config
 from ..domains import NATIVE_EXT
 from ..mark import TAG, Markers
 from ..recorder import HOOK_LOG, LOG_FILE
@@ -1832,7 +1832,6 @@ def config_snapshot(cfg: Config | None) -> dict[str, Any]:
         # sets itself over the top-level ones.
         "scenarios": cfg.scenarios if cfg.get("scenarios") is not None else None,
         "process": cfg.written(PROCESS),
-        "source_root": cfg.written(SOURCE_ROOT),
         "max_rounds": cfg.written(MAX_ROUNDS),
         "instrumentation_allowed": cfg.allowed or None,
         "temp_prefix": cfg.written(TEMP_PREFIX),

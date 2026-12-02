@@ -388,9 +388,9 @@ def annotate(report: dict[str, Any], root: Path, mapping: Path | None = None) ->
 
     Returns how many rows were placed. The index is built on first use, so a
     report with nothing to place costs no walk at all. The whole checkout is
-    walked rather than `project.source_root`: that key's example value is
-    `app/src/main/kotlin`, and a lock in `domain/` is exactly the kind of
-    place a project with several modules has.
+    walked rather than one module's sources (`project.source_root`, refused
+    since 0.21.0, named `app/src/main/kotlin`): a lock in `domain/` is
+    exactly the kind of place a project with several modules has.
 
     With the build's `mapping`, the frames of contention slices that R8
     wrote are retraced first, and the report says how many there were and

@@ -446,3 +446,69 @@ def test_a_threshold_that_is_no_finite_number_is_refused_before_a_trace_is_opene
             plan_detectors(cfg, cli_overrides=cli)
         check(name, "main_thread_block.min_slice_ms" in str(e.value)
               and "must be a number" in str(e.value), str(e.value))
+
+
+GONE = ("project.source_root is gone since 0.21.0: no command read it since 0.19.0. "
+        "Take the line out; project.root names the checkout when it is not the "
+        "config's folder.")
+
+
+def test_source_root_is_refused_with_what_to_do(tmp_path: Path) -> None:
+    """0.19.0 said the next release refuses `project.source_root`, and 0.20.0
+    still only warned (#1165). It is refused in its own words, with the file
+    and the line to take out, and not as a key the section never had."""
+    path = tmp_path / "echolot.yml"
+    path.write_text("# the app\nproject:\n  package: com.example.app\n"
+                    "  source_root: app/src/main/kotlin\n", encoding="utf-8")
+    said = _refused(path)
+    check("the file, the line and the sentence",
+          said == f"{path}, line 4: {GONE}", said)
+    check("not as an unknown key", "no key" not in said and "It takes" not in said, said)
+
+
+def test_source_root_in_local_yml_is_refused_too(tmp_path: Path) -> None:
+    path = _config(tmp_path, BASE)
+    (tmp_path / "local.yml").write_text("project:\n  source_root: src\n", encoding="utf-8")
+    said = _refused(path)
+    check("local.yml named, with its line",
+          said == f"{tmp_path / 'local.yml'}, line 2: {GONE}", said)
+
+
+def test_a_config_without_source_root_loads_as_before(tmp_path: Path) -> None:
+    cfg = Config.load(_config(tmp_path, {**BASE, "project": {**BASE["project"], "root": "."}}))
+    check("loads", cfg.get("project.root") == ".")
+
+
+def _project(tmp_path: Path, project: dict) -> None:
+    (tmp_path / ".git").mkdir(exist_ok=True)
+    (tmp_path / "echolot.yml").write_text(yaml.safe_dump({**BASE, "project": project}),
+                                          encoding="utf-8")
+    (tmp_path / "t.perfetto-trace").write_bytes(fixture.build())
+
+
+@pytest.mark.parametrize("argv", [["analyze", "t.perfetto-trace"], ["mark"], ["domains"],
+                                  ["calibrate", "t.perfetto-trace"]])
+def test_every_command_that_reads_it_refuses_source_root(tmp_path: Path, monkeypatch,
+                                                         argv: list[str]) -> None:
+    """Each command that reads the config stops with the sentence, exit 2,
+    and says it once; the same config without the line says nothing of it."""
+    _project(tmp_path, {**BASE["project"], "source_root": "src"})
+    monkeypatch.chdir(tmp_path)
+    code, said = _run(*argv)
+    check("exit 2, the sentence once, no traceback",
+          code == 2 and said.count(GONE) == 1 and "Traceback" not in said, f"{code}\n{said[-800:]}")
+    _project(tmp_path, BASE["project"])
+    code, said = _run(*argv)
+    check("without it, not a word", "source_root" not in said, said[-800:])
+
+
+def test_status_and_the_page_say_it_where_the_config_goes(tmp_path: Path, monkeypatch) -> None:
+    """`status` shows a config that does not load on its config line, as it
+    does any other, and the page reads the same state."""
+    from echolot import state
+    _project(tmp_path, {**BASE["project"], "source_root": "src"})
+    monkeypatch.chdir(tmp_path)
+    _, said = _run("status")
+    check("status, once", said.count(GONE) == 1 and "Traceback" not in said, said[-800:])
+    st = state.project_state(tmp_path)
+    check("the page's state", GONE in st["config"].get("error", ""), st["config"])

@@ -260,9 +260,6 @@ PACKAGE = key("project", "package", TEXT, None,
               "looks for the app reads it.")
 PROCESS = key("project", "process", TEXT, None,
               "The process to measure, as a glob, when it is not the package.")
-SOURCE_ROOT = key("project", "source_root", TEXT, None,
-                  "Read by no command and going away: echolot warns about it, "
-                  "and the next release refuses it. `root` is the checkout.")
 ROOT = key("project", "root", TEXT, None,
            "The checkout rows are placed in, from the config's directory.")
 MAPPING = key("project", "mapping", TEXT, None,
@@ -296,6 +293,48 @@ def _known_sections(raw: dict[str, Any], p: Path) -> None:
             f"The sections are {', '.join(_SECTIONS)}")
 
 
+# Keys a release took out, each with what to write instead. Refused in
+# their own words: the generic "no key ... It takes ..." does not say what
+# replaced them. `project.source_root` was read by no command from 0.19.0,
+# which said the release after it would refuse it, and 0.20.0 still only warned
+# (#830, #1165).
+GONE: dict[tuple[str, str], str] = {
+    ("project", "source_root"):
+        "project.source_root is gone since 0.21.0: no command read it since 0.19.0. "
+        "Take the line out; project.root names the checkout when it is not the "
+        "config's folder.",
+}
+
+
+def _line_of(p: Path, section: str, name: str) -> int | None:
+    """The line `name` is written on under `section` in `p`, or None when
+    the file does not say (it is read again: the values keep no lines)."""
+    try:
+        node = yaml.compose(p.read_text(encoding="utf-8"), Loader=yaml.SafeLoader)
+    except (OSError, UnicodeError, yaml.YAMLError):
+        return None
+    for level in (section, name):
+        if not isinstance(node, yaml.MappingNode):
+            return None
+        found = next(((k, v) for k, v in node.value if k.value == level), None)
+        if found is None:
+            return None
+        if level == name:
+            return found[0].start_mark.line + 1
+        node = found[1]
+    return None
+
+
+def _gone_keys(node: dict[str, Any], p: Path, section: str) -> None:
+    """Refuse a key a release took out, with the file, its line and what to
+    write instead."""
+    for name in node:
+        said = GONE.get((section, str(name)))
+        if said is not None:
+            line = _line_of(p, section, str(name))
+            raise ConfigError(f"{p}, line {line}: {said}" if line else f"{p}: {said}")
+
+
 def _section_keys(raw: dict[str, Any], p: Path, section: str,
                   keys: tuple[str, ...], where: str | None = None) -> None:
     """Refuse a key `section` does not have, by name, with the keys it has.
@@ -314,6 +353,8 @@ def _section_keys(raw: dict[str, Any], p: Path, section: str,
     if not isinstance(node, dict):
         raise ConfigError(f"{p}: {where} must be a mapping with "
                           f"{', '.join(keys)} under it, got {node!r}")
+    if where == section:
+        _gone_keys(node, p, section)
     unknown = [k for k in node if k not in keys and not str(k).startswith("_")]
     if unknown:
         raise ConfigError(
