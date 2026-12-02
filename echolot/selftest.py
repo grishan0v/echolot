@@ -1764,6 +1764,26 @@ def _(report):
         ("IoWorker", "writeCache")], cp["segments"]
 
 
+@check("window: a timed sleep whose wakeup names the thread its timer's interrupt found on "
+       "the CPU stays the sleeper's, and a binder answer from that CPU is followed (#1280)")
+def _(report):
+    """`fixture.critical_timer`: a 300 ms `Thread.sleep` on the main thread,
+    its wakeup recorded, as Android 13 records it, as the launcher's thread's,
+    which ran on the CPU the main thread left. The sleep is the main
+    thread's, 299 ms asleep, and the launcher is not on the path; the binder
+    thread that answered the main thread's call from the same CPU is."""
+    from .analyze import analyze_trace
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "timer.perfetto-trace"
+        path.write_bytes(fixture.critical_timer())
+        cp = analyze_trace(path, Config(CRITICAL_CONFIG), _binary)["window"]["critical_path"]
+    assert (cp["window_ms"], cp["ms"]) == (340.0, 340.0), cp
+    assert _critical_said(cp["by_thread"]) == [
+        (fixture.APP_NAME, 332.2, {"on_cpu": 32.2, "waiting_for_cpu": 1.0, "sleeping": 299.0}),
+        ("system_server", 7.8, {"on_cpu": 7.5, "waiting_for_cpu": 0.3}),
+    ], cp["by_thread"]
+
+
 @check("window: no critical path without wakeups in the trace or an end to walk back "
        "from (#1031)")
 def _(report):

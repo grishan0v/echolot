@@ -160,3 +160,60 @@ def test_small_numbers_and_an_empty_path_say_nothing() -> None:
     states["by_thread"][0]["sleeping"] = 0.01
     check("a state that rounds to nothing is not listed",
           "asleep" not in critical.lines(states)[0], critical.lines(states)[0])
+
+
+def _timer(tmp_path: Path, flags: int | None = None, *, binder: bool = True) -> dict:
+    """`fixture.critical_timer`'s path, walked back from `Screen.firstFrame`."""
+    path = tmp_path / "timer.perfetto-trace"
+    path.write_bytes(fixture.critical_timer(flags, binder=binder))
+    return analyze_trace(path, Config(CONFIG))["window"]["critical_path"]
+
+
+def _who(cp: dict) -> list[tuple]:
+    return [(r.get("thread") or r.get("process"), r["ms"], r["sleeping"]) for r in cp["by_thread"]]
+
+
+def test_a_timer_that_came_due_while_another_process_ran_is_the_sleepers_own_sleep(
+        tmp_path: Path) -> None:
+    """#1280: a 300 ms `Thread.sleep` on the main thread, its wakeup recorded
+    as the launcher's thread's, which the timer's interrupt found on the CPU.
+    Nothing ties the launcher to the sleeper: the sleep is the main thread's,
+    asleep, woken by no thread, and the launcher gets none of the path."""
+    cp = _timer(tmp_path)
+    check("the window is the path", (cp["window_ms"], cp["ms"]) == (340.0, 340.0), cp)
+    check("the main thread's sleep is its own, and system_server's answer is followed",
+          _who(cp) == [(fixture.APP_NAME, 332.2, 299.0), ("system_server", 7.8, 0.0)], cp)
+    check("no stretch in the launcher",
+          [(s.get("process"), s["ms"]) for s in cp["segments"]] == [("system_server", 7.8)],
+          cp["segments"])
+
+
+def test_a_wakeup_the_kernel_says_came_from_an_interrupt_is_not_followed(tmp_path: Path) -> None:
+    """Where the recording keeps the wakeup's `irq_context`, as Android 14 and
+    later do, an interrupt's wakeup is the sleeper's by the stdlib's own rule."""
+    cp = _timer(tmp_path, fixture.HARDIRQ)
+    check("the same path", _who(cp) == [(fixture.APP_NAME, 332.2, 299.0), ("system_server", 7.8, 0.0)],
+          cp)
+
+
+def test_a_wakeup_the_kernel_says_came_from_a_thread_is_followed_on_any_cpu(tmp_path: Path) -> None:
+    """The same wakeup, recorded with `irq_context` 0: the kernel says the
+    launcher's thread woke the main thread itself, and the path follows it,
+    though it came on the CPU the sleeper left."""
+    cp = _timer(tmp_path, 0)
+    processes = {r.get("process") for r in cp["by_thread"]}
+    check("the launcher is on the path", "com.example.launcher" in processes, cp["by_thread"])
+    launcher = next(r for r in cp["by_thread"] if r.get("process") == "com.example.launcher")
+    check("for the time its thread ran", launcher["ms"] >= 290, launcher)
+
+
+def test_a_binder_answer_on_the_cpu_the_caller_left_is_followed(tmp_path: Path) -> None:
+    """system_server's binder thread answers on the CPU the main thread left,
+    where an interrupt's wakeup would come from as well: the binder driver's
+    record of the call ties the two, and the answer is followed. Without it,
+    the wait for the answer reads as the main thread's own."""
+    cp = _timer(tmp_path)
+    check("the answer is followed", ("system_server", 7.8, 0.0) in _who(cp), cp["by_thread"])
+    blind = _timer(tmp_path, binder=False)
+    check("with nothing to tie them, the wait is the main thread's",
+          _who(blind) == [(fixture.APP_NAME, 340.0, 306.8)], blind["by_thread"])

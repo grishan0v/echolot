@@ -52,6 +52,31 @@ nobody to walk to, and stays on the thread that slept: its `sleeping` on
 the path, "asleep, woken by no thread". A wait for the disk that an
 interrupt ended is its `in_kernel`.
 
+An interrupt's wakeup does not always say so (#1280). The kernel records a
+wakeup as the thread that was on the CPU when it came: the idle task when
+the CPU was idle, and when it was not, whatever thread ran there, of any
+process. A recording in ftrace's compact form keeps the kernel's flags
+with each wakeup, which trace_processor reads as `irq_context`, and the
+stdlib follows no wakeup an interrupt made; a Macrobenchmark's recording
+on an Android 13 phone had them for every wakeup. `collect`'s recording on
+the same phone has them for almost none: a 300 ms `Thread.sleep` in
+`Application.onCreate` came out of one set as the main thread's own sleep
+and out of another, of the same build, as 272 ms of the launcher
+compressing bitmaps, whose thread the timer's interrupt found on the CPU.
+So where the trace does not say, a wakeup is taken for an interrupt's when
+three things hold: the waker is a thread of another process; it woke the
+sleeper from the CPU the sleeper last ran on, which is where the kernel
+arms the timer of a timed sleep and where its interrupt comes; and no
+binder call was open between the two, the one tie between processes the
+trace records. Such a wakeup is the stdlib's interrupt: its sleep stays on
+the sleeper, and the walk goes on back from the sleeper. A real wakeup by
+another process that matches all three — a socket's, as SurfaceFlinger's
+vsync or the input dispatcher's are, that happened to come from that CPU —
+reads as the sleeper's own as well. That keeps time off the path;
+following an interrupt put an unrelated process's work on it. A thread of
+the app's own process that was on the CPU is followed as recorded: inside
+one process nothing tells an interrupt's wakeup from a real one.
+
 Kept in `window.critical_path`: the root, the path's length and the stretch
 before the root thread's first state (`before_ms`: on a launch, the
 process being made, the system's by definition), the time on the app's
@@ -74,6 +99,9 @@ from . import names as names_mod
 from .config import NO_ANCHOR
 
 MODULE = "sched.thread_executing_span"
+# Where binder calls are read from: the one tie between two processes that
+# makes a wakeup from the sleeper's CPU a real one.
+BINDER_MODULE = "android.binder"
 
 # Thread states as the main thread's budget buckets them (`analyze.STATE_BUCKETS`),
 # in that order; what none of them names, or a stretch of the path no state
@@ -121,7 +149,8 @@ def facts(tp, window: dict[str, Any], end_glob: str | None) -> dict[str, Any] | 
         root = _root(tp, window, end_glob, start)
         if root is None:
             return None
-        tp.exec_script(f"INCLUDE PERFETTO MODULE {MODULE};")
+        tp.exec_script(f"INCLUDE PERFETTO MODULE {MODULE};\n"
+                       f"INCLUDE PERFETTO MODULE {BINDER_MODULE};")
         pieces = _pieces(tp, root["utid"], start, end)
         if not pieces:
             return None
@@ -177,12 +206,19 @@ def _pieces(tp, root: int, start: int, end: int) -> list[dict]:
     disk woke it — had no thread to walk to, and is the root's own, as a
     sleep no thread ended is anywhere on the path: left out, a root that was
     there all along read as born where its first such wakeup came. Before
-    the root's first state there is nothing: the thread was not there yet."""
+    the root's first state there is nothing: the thread was not there yet.
+
+    The walk is the stdlib's, over its wakeup graph with the wakeups taken
+    for an interrupt's that name a thread of another process left out
+    (`_graph`)."""
+    _graph(tp, start, end)
     tp.exec_script(f"""
         DROP TABLE IF EXISTS _critical_path;
         CREATE PERFETTO TABLE _critical_path AS
         SELECT utid, ts, dur
-        FROM _thread_executing_span_critical_path({root}, {start}, {end - start})
+        FROM _critical_path_by_intervals!(
+            (SELECT {root} AS utid, {start} AS ts, {end - start} AS dur),
+            _critical_graph)
         WHERE dur > 0;
 
         -- The states of the path's threads, cut to the window. A state open
@@ -218,6 +254,79 @@ def _pieces(tp, root: int, start: int, end: int) -> list[dict]:
         WHERE utid = {root} AND ts < {walked} AND ts + dur > born
         ORDER BY ts""")
     return [dict(r) for r in own if r["dur"] > 0] + pieces
+
+
+def _graph(tp, start: int, end: int) -> None:
+    """`_critical_graph`: the stdlib's wakeup graph (`_wakeup_graph`), with
+    the wakeups in the window taken for an interrupt's though the trace
+    names a thread as the waker (see the module's docstring) woken by no
+    thread, as the stdlib makes a wakeup the kernel says came from one. The
+    walk is then the stdlib's own over it, as
+    `_thread_executing_span_critical_path` is over `_wakeup_graph`.
+
+    A node of the graph is a wakeup: the woken thread's runnable state, and
+    `idle_dur` before it the sleep it ended. The CPU the sleeper last ran on
+    is that of its last run before the sleep, which ends where the sleep
+    begins; the waker's, that of the state the wakeup names."""
+    tp.exec_script(f"""
+        DROP TABLE IF EXISTS _critical_woken;
+        CREATE PERFETTO TABLE _critical_woken AS
+        SELECT g.id, g.utid, r.ts, r.waker_utid, k.cpu AS waker_cpu,
+               g.ts - g.idle_dur AS slept
+        FROM _wakeup_graph g
+        JOIN thread_state r ON r.id = g.id
+        JOIN thread_state k ON k.id = r.waker_id
+        JOIN thread t ON t.utid = g.utid
+        JOIN thread w ON w.utid = r.waker_utid
+        WHERE g.waker_id IS NOT NULL AND g.ts > {start} AND g.ts <= {end}
+          AND r.irq_context IS NULL AND w.tid != 0 AND t.upid IS NOT w.upid;
+
+        DROP TABLE IF EXISTS _critical_same_cpu;
+        CREATE PERFETTO TABLE _critical_same_cpu AS
+        WITH ev AS (
+            SELECT utid, ts + dur AS ts, 0 AS woken, cpu, NULL AS id, NULL AS waker_cpu
+            FROM sched
+            WHERE dur > 0 AND ts < {end}
+              AND utid IN (SELECT DISTINCT utid FROM _critical_woken)
+            UNION ALL
+            SELECT utid, slept AS ts, 1 AS woken, NULL AS cpu, id, waker_cpu
+            FROM _critical_woken),
+        last AS (
+            SELECT id, waker_cpu, ts,
+                   LAG(ts) OVER w AS ran_to, LAG(cpu) OVER w AS ran_on, woken
+            FROM ev
+            WINDOW w AS (PARTITION BY utid ORDER BY ts, woken))
+        SELECT c.id, c.utid, c.ts, c.waker_utid
+        FROM last
+        JOIN _critical_woken c USING (id)
+        WHERE last.woken AND last.ran_to = last.ts AND last.ran_on = last.waker_cpu;
+
+        -- Less a binder call open between the two when the wakeup came: an
+        -- answer to the sleeper's call, or a call to the sleeper.
+        DROP TABLE IF EXISTS _critical_binder;
+        CREATE PERFETTO TABLE _critical_binder AS
+        SELECT client_utid, server_utid, client_ts, client_ts + client_dur AS client_end
+        FROM android_binder_txns
+        WHERE client_ts <= {end} AND client_ts + client_dur >= {start};
+
+        DROP TABLE IF EXISTS _critical_interrupted;
+        CREATE PERFETTO TABLE _critical_interrupted AS
+        SELECT id FROM _critical_same_cpu
+        EXCEPT
+        SELECT c.id
+        FROM _critical_same_cpu c
+        JOIN _critical_binder b
+          ON (b.client_utid = c.utid AND b.server_utid = c.waker_utid)
+             OR (b.client_utid = c.waker_utid AND b.server_utid = c.utid)
+        WHERE c.ts BETWEEN b.client_ts AND b.client_end;
+
+        DROP TABLE IF EXISTS _critical_graph;
+        CREATE PERFETTO TABLE _critical_graph AS
+        SELECT g.utid, g.id, IIF(i.id IS NULL, g.waker_id, NULL) AS waker_id, g.ts,
+               g.idle_state, g.idle_reason, g.idle_dur, g.prev_id, g.dur
+        FROM _wakeup_graph g
+        LEFT JOIN _critical_interrupted i USING (id);
+    """)
 
 
 def _threads(tp, utids: set[int]) -> dict[int, dict]:

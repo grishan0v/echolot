@@ -1374,6 +1374,18 @@ the first 41 ms on the process being made, which is the system's.
   to go from: a timer coming due, an interrupt, or a wakeup the trace kept
   no waker for. The end waited for it. A wait for the disk an interrupt
   ended is `blocked in the kernel`.
+- **An interrupt that names a thread.** The kernel records an interrupt's
+  wakeup as whatever thread was on that CPU. A recording in ftrace's
+  compact form also keeps that it was an interrupt, and the walk stops
+  there; `collect`'s recording on an Android 13 phone does not keep it for
+  almost any wakeup. There a timed `Thread.sleep` once came out as the
+  launcher's work, because the timer fired while the launcher's thread was
+  on the CPU. On such a recording a wakeup counts as an interrupt's when
+  the waker is in another process, it came from the CPU the sleeper last
+  ran on (where a timed sleep's timer fires), and no binder call ties the
+  two. The sleep stays the sleeper's own. A real wakeup from another
+  process that comes from that CPU, such as SurfaceFlinger's vsync over a
+  socket, is read the same way.
 - **`Waited on`** lines are the longest stretches of the path off the root
   thread, in time order: the thread, the slice it was in, its states, and
   the slice the root was waiting in, or `waited at its message queue` when

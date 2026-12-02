@@ -2142,6 +2142,115 @@ def critical_chain(wakings: bool = True) -> bytes:
     return builder.serialize()
 
 
+# --- a timer that came due while another process ran ---------------------------
+#
+# `critical_timer()` only, a scene of its own (#1280): a sleep a timer ended,
+# recorded as a wakeup by the thread the timer's interrupt found on the CPU.
+# The main thread runs `bindApplication` on CPU 0 and calls system_server
+# inside it; the binder thread that answers runs on CPU 0 as well, the CPU
+# the main thread has just left. Back on it, the main thread goes to sleep
+# in `Application.onCreate`, a `Thread.sleep(300)`, and a launcher's
+# `launcher-loader`, woken by system_server's `android.bg` on CPU 1, takes
+# CPU 0 for the whole of it. The kernel armed the sleep's timer on CPU 0,
+# and its interrupt comes while `launcher-loader` runs there: an Android 13
+# phone records the wakeup as that thread's, with no `irq_context` to say
+# it came from an interrupt. Then `Screen.firstFrame`.
+#
+# Walked back from the end of `Screen.firstFrame`, the window's 340 ms are the
+# main thread's 332.2 — 299 of them asleep, woken by no thread — and
+# system_server's 7.8, its binder thread's answer: the launcher has no part
+# in it, though the recorded wakeup names its thread. Followed as recorded,
+# the launcher's 295 ms on CPU 0 would be what the start waited on.
+#
+# `flags` is the wakeup's `common_flags`: None leaves them out, as Android 13
+# recorded it; 0 is a wakeup the kernel says it raised outside any
+# interrupt, which is followed as recorded; `HARDIRQ` one it says it raised
+# in one. trace_processor reads them as `irq_context` off the compact form
+# a newer phone records the wakeup in, and not off the full event, so a
+# wakeup with flags is written that way. `binder=False` leaves out the
+# binder driver's events, as a recording without `binder_driver` has none.
+TIMER_LAUNCHER_PID, TIMER_LOADER = 1600, 1611
+TIMER_SYS_BG = 1533
+TIMER_THREADS = {TID_MAIN: APP_NAME[-15:]}
+TIMER_SYS_THREADS = {CRIT_SYS_PID: "system_server", CRIT_SYS_BINDER: f"binder:{CRIT_SYS_PID}_3",
+                     TIMER_SYS_BG: "android.bg"}
+TIMER_LAUNCHER_THREADS = {TIMER_LAUNCHER_PID: "example.launcher", TIMER_LOADER: "launcher-loader"}
+TIMER_SLICES = {
+    TID_MAIN: [
+        ("bindApplication", 100, 320, [("Application.onCreate", 119, 300, [])]),
+        ("Screen.firstFrame", 420, 20, []),
+    ],
+    CRIT_SYS_BINDER: [("AIDL::java::IActivityManager::getRunningAppProcesses::server",
+                       111, 6, [])],
+    TIMER_LOADER: [("Bitmap.compress", 130, 280, [])],
+}
+TIMER_SLEEP_MS = (120, 419)
+
+
+def critical_timer(flags: int | None = None, *, binder: bool = True) -> bytes:
+    """The scene above: `com.example.app` from `bindApplication` to the end of
+    `Screen.firstFrame`, with system_server and a launcher beside it."""
+    builder = TraceProtoBuilder()
+    process_tree(builder, [(APP_PID, APP_NAME, TIMER_THREADS),
+                           (CRIT_SYS_PID, "system_server", TIMER_SYS_THREADS),
+                           (TIMER_LAUNCHER_PID, "com.example.launcher", TIMER_LAUNCHER_THREADS)])
+    seq = iter(range(10**6))
+    main, answer = TIMER_THREADS[TID_MAIN], TIMER_SYS_THREADS[CRIT_SYS_BINDER]
+    bg, loader = TIMER_SYS_THREADS[TIMER_SYS_BG], TIMER_LAUNCHER_THREADS[TIMER_LOADER]
+    asleep, due = TIMER_SLEEP_MS
+    woken = (ms(due) - 1, next(seq), "waking", TIMER_LOADER, TID_MAIN, main, 0)
+    by_cpu: dict[int, list] = {0: [
+        (ms(100), next(seq), "sched", "swapper/0", 0, R, main, TID_MAIN),
+        (ms(110) + 1, next(seq), "waking", TID_MAIN, CRIT_SYS_BINDER, answer, 0),
+        (ms(110.2), next(seq), "sched", main, TID_MAIN, S, "swapper/0", 0),
+        (ms(110.5), next(seq), "sched", "swapper/0", 0, R, answer, CRIT_SYS_BINDER),
+        (ms(118) - 1, next(seq), "waking", CRIT_SYS_BINDER, TID_MAIN, main, 0),
+        (ms(118), next(seq), "sched", answer, CRIT_SYS_BINDER, S, main, TID_MAIN),
+        (ms(asleep), next(seq), "sched", main, TID_MAIN, S, "swapper/0", 0),
+        (ms(125), next(seq), "sched", "swapper/0", 0, R, loader, TIMER_LOADER),
+        *([woken] if flags is None else []),
+        (ms(due + 1), next(seq), "sched", loader, TIMER_LOADER, S, main, TID_MAIN),
+        (ms(441), next(seq), "sched", main, TID_MAIN, S, "swapper/0", 0),
+    ], 1: [
+        (ms(121), next(seq), "sched", "swapper/1", 0, R, bg, TIMER_SYS_BG),
+        (ms(124) - 1, next(seq), "waking", TIMER_SYS_BG, TIMER_LOADER, loader, 0),
+        (ms(124.5), next(seq), "sched", bg, TIMER_SYS_BG, S, "swapper/1", 0),
+    ]}
+    if binder:
+        by_cpu[0] += [
+            (ms(110), next(seq), "binder", TID_MAIN, 1, CRIT_SYS_PID, CRIT_SYS_BINDER, False),
+            (ms(110.6), next(seq), "received", CRIT_SYS_BINDER, 1),
+            (ms(117.9), next(seq), "binder", CRIT_SYS_BINDER, 2, APP_PID, TID_MAIN, True),
+            (ms(118.05), next(seq), "received", TID_MAIN, 2)]
+    for tid, slices in TIMER_SLICES.items():
+        pid = (CRIT_SYS_PID if tid in TIMER_SYS_THREADS
+               else TIMER_LAUNCHER_PID if tid in TIMER_LAUNCHER_THREADS else APP_PID)
+        for ts, order, kind, name in _flatten(slices, [], seq):
+            buf = f"B|{pid}|{name}\n" if kind == "B" else f"E|{pid}\n"
+            by_cpu[0].append((ts, order, "print", tid, buf))
+    ftrace(builder, by_cpu)
+    if flags is not None:
+        _compact_waking(builder, 0, woken[0], TID_MAIN, main, flags)
+    return builder.serialize()
+
+
+def _compact_waking(builder, cpu: int, ts: int, wakee: int, comm: str, flags: int) -> None:
+    """One wakeup in ftrace's compact form, with the kernel's `common_flags`.
+    It names no waker: trace_processor takes the thread on the CPU then."""
+    packet = builder.add_packet()
+    packet.trusted_packet_sequence_id = 1000 + cpu
+    bundle = packet.ftrace_events
+    bundle.cpu = cpu
+    compact = bundle.compact_sched
+    compact.intern_table.append(comm)
+    compact.waking_timestamp.append(ts)
+    compact.waking_pid.append(wakee)
+    compact.waking_target_cpu.append(cpu)
+    compact.waking_prio.append(120)
+    compact.waking_comm_index.append(0)
+    compact.waking_common_flags.append(flags)
+
+
 # --- ends the trace lost ---------------------------------------------------------
 #
 # `lost_ends()` only, a scene of its own (#1040, #1043): what trace_processor
