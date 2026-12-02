@@ -189,7 +189,11 @@ def test_a_watched_command_ends_with_its_tree_when_echolot_is_stopped(tmp_path, 
         raise KeyboardInterrupt
     keep = tmp_path / "gradle.log"
     with pytest.raises(KeyboardInterrupt):
-        runner.run_command("echo $$ > pid; echo started; sleep 30", timeout=60, cwd=tmp_path, keep=keep,
+        # `pid` is there only once its whole line is: the stop comes on the
+        # first tick that finds it, and a redirection creates the file before
+        # anything is written to it.
+        runner.run_command("echo $$ > pid.part; mv pid.part pid; echo started; sleep 30", timeout=60,
+                           cwd=tmp_path, keep=keep,
                            watch=Heard(on_tick=lambda: (tmp_path / "pid").exists() and stop()))
     pid = int((tmp_path / "pid").read_text(encoding="utf-8"))
     gone = False
