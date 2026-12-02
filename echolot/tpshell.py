@@ -68,6 +68,8 @@ import threading
 import time
 from typing import Any
 
+from . import orphans
+
 # How often a starting shell is asked whether it listens, and for how long.
 # The limit is perfetto's `load_timeout`.
 EVERY = 0.01
@@ -315,14 +317,21 @@ class Shell:
                 exe = [sys.executable if not getattr(sys, "frozen", False)
                        else shutil.which("python") or "python", binary]
             self._started = time.monotonic()
-            self._proc = subprocess.Popen(
-                [*exe, "-D", "--http-port", str(self.port), "--no-ftrace-raw"],
-                stdin=subprocess.DEVNULL, stdout=self._out, stderr=self._err,
-                creationflags=(subprocess.CREATE_NEW_PROCESS_GROUP
-                               if sys.platform == "win32" else 0),
-                start_new_session=sys.platform != "win32")
-            create_job, _ = _process_tree()
-            self._job = create_job(self._proc)
+            # A signal that comes while the shell is being started is held
+            # until `close` below has a shell to stop: raised inside `Popen`,
+            # it left a shell running that nothing held.
+            signals = orphans.Starting()
+            try:
+                self._proc = subprocess.Popen(
+                    [*exe, "-D", "--http-port", str(self.port), "--no-ftrace-raw"],
+                    stdin=subprocess.DEVNULL, stdout=self._out, stderr=self._err,
+                    creationflags=(subprocess.CREATE_NEW_PROCESS_GROUP
+                                   if sys.platform == "win32" else 0),
+                    start_new_session=sys.platform != "win32")
+                create_job, _ = _process_tree()
+                self._job = create_job(self._proc)
+            finally:
+                signals.started()
         except BaseException:
             self.close()
             raise

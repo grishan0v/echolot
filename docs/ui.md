@@ -106,8 +106,8 @@ its build has to work on this computer, and a check takes minutes. **How the
 app opens, on the build on your phone**: echolot opens the app as it is
 installed (`runner.mode: launch`) and builds nothing; you install the build
 you want measured. The benchmark's answer is chosen when the page opens,
-unless `scan` reads `signingConfig = null` in the build the benchmark
-measures: a phone installs no APK that is not signed, so the page chooses the
+unless `scan` reads the build the benchmark measures as unsigned
+(`signingConfig = null`, or none that anything gives it): a phone installs no APK that is not signed, so the page chooses the
 build on the phone, and the benchmark's card says why in `scan`'s words. Each
 answer writes its own text, and the fold shows the one chosen. The runner of
 the build on the phone says in its evidence which benchmark it stands in for.
@@ -157,8 +157,8 @@ names the first build `mark --apply` names, signed the same way where `scan`
 reads it as unsigned. A recording that ended with none made leaves the
 note where it was. And the phone has to be connected, which its line under
 **Ready** says. A macrobenchmark builds and installs the
-app itself; where `scan` reads `signingConfig = null` in the build it installs
-and `runner.gradle_args` names no key to sign with, the page says that the
+app itself; where `scan` reads the build it installs as unsigned
+(`signingConfig = null`, or none that anything gives it) and `runner.gradle_args` names no key to sign with, the page says that the
 build is, or may be, unsigned and would not install, and gives the four
 arguments that [sign it with this computer's debug
 key](collecting.md#gradle--the-macrobenchmark-writes-its-own).
@@ -504,19 +504,25 @@ investigation is about another.
 
 **The number of launches** for one press is the field **Launches** beside
 the button, a whole number from 1 to 20. The browser holds back a press with
-anything else, with script on or off, and the server refuses it again. It
+anything else, with script on or off, and the server refuses it again on a
+press that records launches; a press that reads recordings, or runs a
+macrobenchmark, takes no number and is not held to one. It
 starts at the number the last check of the same scenario recorded from the
 page, so **Check again** after ten launches records ten, and the comparison
 sets ten against ten. Otherwise it starts at `runner.iterations` in the
-config, the number `echolot collect` takes in a terminal and **Check again**
-on an investigation's page records (5 where the config does not say; 3 where
-its value is not a whole number). Three is quick and already shows how much
+config, the number `echolot collect` takes in a terminal (5 where the config
+does not say; 3 where its value is not a whole number). **Check again** on a
+comparison's page and on an investigation's page records the number the
+field starts at for its scenario. Three is quick and already shows how much
 the launches differ; to be sure which changes hold, a comparison needs four a
 side, or three against five. It goes to `collect` as `-n`. Nothing writes it
 to `echolot.yml` or `local.yml`: the last check's number is read back from
 the file the check itself left in `.echolot/log/`, and a terminal's `echolot
 collect` keeps recording `runner.iterations`. A macrobenchmark has no field:
-its test decides how many launches it takes. **All settings** says where the
+its test decides how many launches it takes. With several scenarios, the
+field is hidden while a macrobenchmark's card is chosen; with script off it
+stays, and that card says the number beside the button is not used for it.
+**All settings** says where the
 number starts and lists the commands a press runs, with the number in the
 field.
 
@@ -684,9 +690,11 @@ hidden.
   after the answer's **Check again**.
 
 On the answer's page **Check again** stands beside the line that page gives to
-copy, and runs that line: `collect` with the config's own number of launches,
-`analyze`, and `compare` against the first report the investigation filed,
-which is the app as it was before anyone touched it. The run is shown on the
+copy, and runs what that line runs: `collect`, `analyze`, and `compare`
+against the first report the investigation filed, which is the app as it was
+before anyone touched it. Its `collect` records as many launches as the start
+page's field starts at for the scenario; the line, run in a terminal, records
+`runner.iterations`. The run is shown on the
 start page, and there the comparison's row and the sentence under the run
 name that report: "Comparing with round 1 of investigation #5", "It was
 compared with round 1 of investigation #5". A press on the start page

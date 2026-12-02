@@ -245,5 +245,7 @@ repeats differs between the sides — `120.0 (1/5)` before, `(5/5)` after —
 counts each repeat without it as zero, so work that now happens on every run
 is listed as grew. Before and After stay the medians of the runs that found
 the row, so that Δ is marked *(missing runs as 0)* and need not be After minus
-Before. The exit code is 0
+Before. The calls are counted the same way, and a Calls cell so counted
+carries the same mark (`calls.shares` in the JSON): it need not match `N`,
+the median of the runs that found the row. The exit code is 0
 whatever the comparison finds.

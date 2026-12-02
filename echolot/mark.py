@@ -1808,11 +1808,16 @@ def plan(root: Path, package: str | None = None, allowed: list[str] | None = Non
         if note:
             out.notes.append(note)
 
-    # deterministic order: by kind rank, the launcher's before the Activities
-    # it forwards to, then path, then line; then the cap
+    # deterministic order: the rows to mark by hand of the Activities the
+    # launcher forwards to after every other row, so a screen opened after
+    # the launch does not push the app's own rows past the cap; then by kind
+    # rank, the launcher's before the forwarded ones and those in the order
+    # it forwards in, then path, then line; then the cap
     rank = {k: i for i, k in enumerate(("app_oncreate", "activity_oncreate", "set_content",
                                         "set_content_view", "compose_root", "room_open", "di_koin"))}
-    out.proposals.sort(key=lambda p: (rank.get(p.kind, 99), p.file in planner.forwarded, p.file, p.line))
+    fwd = planner.forwarded
+    out.proposals.sort(key=lambda p: (id(p) in fwd and not p.applicable, rank.get(p.kind, 99),
+                                      fwd.get(id(p), -1), p.file, p.line))
     if len(out.proposals) > CAP:
         out.hidden = len(out.proposals) - CAP
         out.proposals = out.proposals[:CAP]
@@ -1962,9 +1967,9 @@ class _Planner:
     prefix: str
     allowed: list[str]
     out: Plan
-    # The files of the Activities the launcher forwards to: their rows sort
-    # after the launcher's (#1252).
-    forwarded: set[str] = field(default_factory=set)
+    # The rows of the Activities the launcher forwards to, by `id`, each
+    # with the place of its Activity in the order the launcher forwards in.
+    forwarded: dict[int, int] = field(default_factory=dict)
 
     @property
     def looked(self) -> str:
@@ -2087,9 +2092,10 @@ class _Planner:
                               f"launch is built in {said}.onCreate, proposed beside {name}.onCreate"
                               + (f"; it also starts {' or '.join(more)}, not proposed: only the first "
                                  f"{_FORWARDS_SHOWN} places where it starts an Activity are" if more else ""))
-        self.forwarded |= {_rel(tf, root) for _, tf in targets} - {_rel(f, root)}
-        for n, tf in targets:
+        for i, (n, tf) in enumerate(targets):
+            start = len(self.out.proposals)
             self.screen(tf, self.sources[tf], n, launcher=name)
+            self.forwarded.update((id(p), i) for p in self.out.proposals[start:])
 
     def screen(self, f: Path, t: str, name: str, launcher: str | None = None) -> None:
         """An Activity's onCreate and what builds its screen, setContent or

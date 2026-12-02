@@ -121,6 +121,56 @@ def test_a_signal_ends_the_child_too(trace: Path, signame: str, to_group: bool) 
             _kill_left(child)
 
 
+# A session opened, with a signal sent to echolot from inside the shell's
+# start: by the forked shell, before its `exec`, and `Popen` returns only once
+# the `exec` has happened. The forked shell writes its pid first, which is its
+# group's (a session of its own).
+STARTING = """
+import os, signal, subprocess, sys
+signal.signal(signal.SIGINT, signal.default_int_handler)
+from echolot.tp import TraceSession
+parent, real = os.getpid(), subprocess.Popen.__init__
+def before_exec():
+    with open(sys.argv[2], "w") as f:
+        f.write(str(os.getpid()))
+    os.kill(parent, int(sys.argv[3]))
+def init(self, args, *rest, **kw):
+    if "--http-port" in args:
+        kw["preexec_fn"] = before_exec
+    real(self, args, *rest, **kw)
+subprocess.Popen.__init__ = init
+TraceSession(sys.argv[1])
+"""
+
+
+@pytest.mark.parametrize("signame", ["SIGINT", "SIGTERM", "SIGHUP"])
+def test_a_signal_while_the_shell_starts(trace: Path, tmp_path: Path, signame: str) -> None:
+    """The window between the shell's fork and `Popen` returning it. A signal
+    there came out of `Popen` as `KeyboardInterrupt`, or as `hold_signals`'
+    `SystemExit`, with no shell for the session to stop and no pid for the
+    watcher: the shell ran on, re-parented to init."""
+    pidfile, sig = tmp_path / "shell", getattr(signal, signame)
+    proc = subprocess.Popen(
+        [sys.executable, "-c", STARTING, str(trace), str(pidfile), str(int(sig))],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=ROOT,
+        start_new_session=True, env=dict(os.environ, PYTHONPATH=str(ROOT), ECHOLOT_NO_RECORD="1"))
+    _out, err = proc.communicate(timeout=120)
+    check("the shell was forked, and echolot signalled before its exec", pidfile.exists(), err)
+    child = int(pidfile.read_text(encoding="utf-8"))
+    support.started_by_this_test(child)
+    try:
+        if sig == signal.SIGINT:
+            check("echolot ended on the Ctrl-C", "KeyboardInterrupt" in err, (proc.returncode, err))
+        else:
+            check("echolot ended on the signal, through its cleanup", proc.returncode == 128 + sig,
+                  (proc.returncode, err))
+        check("and the shell is gone", _gone_within(child, 10), child)
+    finally:
+        # Only while it runs: once it is gone, its pid may be another's.
+        if _alive(child):
+            _kill_left(child)
+
+
 def test_ctrl_c_while_the_shell_starts(trace: Path, monkeypatch) -> None:
     """Inside the wait for the shell to answer. While perfetto started it,
     the child was a local of that call, and the interrupt left it running."""

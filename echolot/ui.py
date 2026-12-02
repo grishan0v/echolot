@@ -503,9 +503,10 @@ def _check_again(visit: Visit, named: str | None, primary: bool = True) -> str:
 
 def _again_button(visit: Visit, hunt: dict[str, Any]) -> str:
     """The button in the answer's own place for it: the line that page gives
-    to copy, started from the page. Nothing where the server takes no press,
-    for an investigation with no number, or for a scenario the config no
-    longer names."""
+    to copy, started from the page, with as many launches as the start
+    page's field starts at for the scenario (`check.offer`). Nothing where
+    the server takes no press, for an investigation with no number, or for a
+    scenario the config no longer names."""
     site = visit.site
     if not site.url("check") or not hunt.get("n"):
         return ""
@@ -517,7 +518,7 @@ def _again_button(visit: Visit, hunt: dict[str, Any]) -> str:
     run = found["job"]
     running = check.running_words(run, visit.st.get("collect")) if run and run["status"] == job.RUNNING else None
     why = found["offer"].get("why") or choice.get("why")
-    said = check.hint(check.RECORD, choice["mode"], choice.get("iterations"), choice.get("section") or {},
+    said = check.hint(check.RECORD, choice["mode"], choice.get("launches"), choice.get("section") or {},
                       each_s=check.read_s(site.project, choice.get("name")))
     return start_page.again(choice, why, said, site.url, hunt["n"], running)
 

@@ -533,6 +533,15 @@ against the median of two runs and three zeros. The Δ says so: it carries
 sides found the row in the same share of runs nothing is counted as 0 and
 nothing is marked.
 
+The calls per run are counted the same way, a run without the row as 0
+calls, while `N` beside them is the median of the runs that found it. A row
+found with 1, 2 and 2 calls in 3 of 5 runs, then with 3 in all 5, has `N`
+`2 → 3` and calls `1 → 3`. A Calls cell counted so carries the same
+*(missing runs as 0)*, and the legend a line for it; so does the page's note
+under the row's bars. Counting the calls over the runs that found the row
+alone would set them against a Δ and a Holds read with the zeros, and would
+call work that now happens in every run, as often each time, steady.
+
 "Found" means the thing happened, over the detector's threshold or under it.
 A detector measures every row, and its thresholds only mark which rows to
 show (#832). So a row that cleared the bar in 3 of 8 repeats and was there
@@ -1694,7 +1703,11 @@ frame's: the rule [the order](#the-order) puts such a row first by.
 both sides found, is that row's calls per run in the shape a marker's has
 (below): `before`, `after`, `delta`, `moved`, `shift` and `holds`, and
 `with_frames: true` where they followed the frame count, with `shift` and
-`holds` null. Not on a row of any other detector. It keeps every move, held
+`holds` null. `shares`, where the two sides found the row in different shares
+of runs, says the calls counted a run without it as 0, so `before` and
+`after` need not be the rows' `count`
+([What is a move at all](#what-is-a-move-at-all)). Not on a row of
+any other detector. It keeps every move, held
 or not; the table's Calls and the page's note under a row's bars say only
 the ones that hold or followed the frame count. `summary.calls_moved` counts
 the rows whose time is steady and whose calls moved and hold, which the table
@@ -1728,7 +1741,8 @@ with each side's reason, `null` for a side that could. Their rows are not in
 `markers` holds the report's markers table paired across the two sides, each
 row in the shape of `rows` with `detector: "markers"`, and, where both sides
 found it, `calls`: `before` and `after` (median calls per run), `delta`,
-`moved`, and `shift` (`low`, `high`) with `holds`, read from each run's count.
+`moved`, and `shift` (`low`, `high`) with `holds`, read from each run's count,
+and `shares` as a row's `calls` has it.
 `summary.markers_moved` counts the rows that moved by time or by calls that
 hold.
 

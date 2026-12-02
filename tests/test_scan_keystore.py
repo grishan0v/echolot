@@ -413,3 +413,104 @@ def test_the_benchmark_build_of_an_unsigned_release_signs_as_the_debug_build_doe
     found = scan.install_of(facts, scan.preferred(facts.variants))
     check("the debug build's keystore", "It is signed with `team`, whose keystore `app/team-debug.jks` is not on "
           "this computer" in (found.unsigned or ""), found)
+
+
+# --- the passwords and the alias the config names ---------------------------------------------
+
+def _keys(root: Path, password: str = 'storePassword = "secret"', alias: str = 'keyAlias = "upload"',
+          extra: dict[str, str] | None = None, before: str = "") -> Path:
+    script = KOTLIN.replace("{store}", 'storeFile = file("release.jks")').replace("{before}", before).replace(
+        'storePassword = "secret"', password).replace('keyAlias = "upload"', alias)
+    return repo(root, script, "build.gradle.kts", {"app/release.jks": "key", **(extra or {})})
+
+
+def test_a_password_that_is_not_set_stops_signing_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The keystore is here, and the store password the config names comes
+    from a variable that is not set: the build stops at signing all the
+    same, and the same four arguments sign it with the debug key."""
+    monkeypatch.delenv("ECHOLOT_PW", raising=False)
+    root = _keys(tmp_path, 'storePassword = System.getenv("ECHOLOT_PW")')
+    facts, found = _install(root)
+    check("the words", found.unsigned == "It is signed with `release`, whose store password is named by the "
+          "environment variable `ECHOLOT_PW`, which is not set here (`storePassword = System.getenv(\"ECHOLOT_PW\")` "
+          "in signingConfigs.release of app/build.gradle.kts): the build stops at signing.", found.unsigned)
+    check("the four arguments", _signs(found.line), found.line)
+    check("scan's output says it", found.unsigned in scan.render(facts), scan.render(facts))
+    evidence = project_setup.draft(facts)["raw"]["project"].get("_evidence", "")
+    check("the draft's evidence", "signingConfigs.release of app/build.gradle.kts signs it with a store password "
+          "that is named by the environment variable `ECHOLOT_PW`, which is not set here: the build stops at signing"
+          in evidence, evidence)
+    monkeypatch.setenv("ECHOLOT_PW", "secret")
+    check("set: nothing said", _install(root)[1] == scan.Install(TASK), _install(root)[1])
+
+
+def test_an_alias_from_a_properties_file_without_it(tmp_path: Path) -> None:
+    alias = 'keyAlias = keystoreProperties["keyAlias"] as String'
+    gone = _keys(tmp_path / "gone", alias=alias, before=PROPERTIES_LOADED,
+                 extra={"keystore.properties": "storePassword=secret\n"})
+    check("the key alias", "whose key alias is named in `keystore.properties`, which has no `keyAlias`"
+          in (_install(gone)[1].unsigned or ""), _install(gone)[1])
+    here = _keys(tmp_path / "here", alias=alias, before=PROPERTIES_LOADED,
+                 extra={"keystore.properties": "keyAlias=upload\n"})
+    check("in the file: nothing said", _install(here)[1] == scan.Install(TASK), _install(here)[1])
+
+
+def test_the_keystore_is_said_before_a_password(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ECHOLOT_PW", raising=False)
+    root = kotlin(tmp_path, 'storeFile = file("release.jks")')
+    script = root / "app/build.gradle.kts"
+    script.write_text(script.read_text(encoding="utf-8").replace(
+        'storePassword = "secret"', 'storePassword = System.getenv("ECHOLOT_PW")'), encoding="utf-8")
+    check("the keystore first", "whose keystore `app/release.jks` is not on this computer"
+          in (_install(root)[1].unsigned or ""), _install(root)[1])
+
+
+def test_a_password_set_on_the_config_after_the_android_block(tmp_path: Path,
+                                                             monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ECHOLOT_PW", raising=False)
+    root = repo(tmp_path, KOTLIN.replace("{store}", "").replace("{before}", "") + SET_AFTER.replace(
+        "    releaseSigningConfig.storeFile",
+        '    releaseSigningConfig.keyPassword = System.getenv("ECHOLOT_PW")\n    releaseSigningConfig.storeFile'),
+        "build.gradle.kts", {"keystore.properties": "storeFile=keys/upload.jks\n", "app/keys/upload.jks": "k"})
+    check("the key password", "whose key password is named by the environment variable `ECHOLOT_PW`"
+          in (_install(root)[1].unsigned or ""), _install(root)[1])
+
+
+# --- a keystore named where this does not see -------------------------------------------------
+
+def test_a_keystore_named_by_a_property_set_nowhere_here_is_not_known(tmp_path: Path) -> None:
+    """A CI computer passes `-PreleaseStoreFile=…` on Gradle's command line,
+    which nothing here reads: where the property is set nowhere this reads
+    and the script gives no default, whether the keystore is on this
+    computer is not known. The line is left as it is."""
+    root = kotlin(tmp_path, 'storeFile = file(findProperty("releaseStoreFile") as String)')
+    facts, found = _install(root)
+    check("the line is left alone", found == scan.Install(TASK), found)
+    text = scan.render(facts)
+    check("said as not known", "It is signed with `release`, whose keystore is named by the Gradle property "
+          "`releaseStoreFile`, which no gradle.properties here or `ORG_GRADLE_PROJECT_releaseStoreFile` sets, so it "
+          "may come with `-PreleaseStoreFile=…` on Gradle's command line (`storeFile = file(findProperty("
+          "\"releaseStoreFile\") as String)` in signingConfigs.release of app/build.gradle.kts): whether the build "
+          "signs on this computer is not known." in text, text)
+    check("not said missing", "is not on this computer" not in text, text)
+    evidence = project_setup.draft(facts)["raw"]["project"].get("_evidence", "")
+    check("nor in the draft", "signs it with a keystore" not in evidence, evidence)
+    (root / "gradle.properties").write_text("releaseStoreFile=release.jks\n", encoding="utf-8")
+    check("set here, to a file that is not: missing", "whose keystore `app/release.jks` is not on this computer"
+          in (_install(root)[1].unsigned or ""), _install(root)[1])
+
+
+def test_a_property_with_a_default_is_the_default(tmp_path: Path) -> None:
+    """With a default, the build echolot runs without `-P` takes it: a
+    default keystore that is not here stops it."""
+    root = kotlin(tmp_path, 'storeFile = file(providers.gradleProperty("releaseStoreFile").getOrElse("r.jks"))')
+    check("missing", "whose keystore `app/r.jks` is not on this computer" in (_install(root)[1].unsigned or ""),
+          _install(root)[1])
+
+
+def test_a_password_named_by_a_property_set_nowhere_here_is_not_known(tmp_path: Path) -> None:
+    root = _keys(tmp_path, 'storePassword = providers.gradleProperty("releaseStorePassword").get()')
+    facts, found = _install(root)
+    check("the line is left alone", found == scan.Install(TASK), found)
+    check("said as not known", "whose store password is named by the Gradle property `releaseStorePassword`, which "
+          "no gradle.properties here" in scan.render(facts), scan.render(facts))
