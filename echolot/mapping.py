@@ -344,7 +344,10 @@ class Retraced:
     name.
 
     `outside` is a frame the mapping has no place for: its line in no range
-    of its method, or its method not in its class at all. The mapping of the
+    of its method, or its method not in its class at all. A line below the
+    method's first range is not that: it is the method's entry, which R8
+    writes no range for, and the frame is the method with no line (see
+    `_entry`). The mapping of the
     build that wrote the frame leaves one now and then, in a synthetic class
     R8 merged, and another build's leaves many (see `another_build`). Such a
     frame gets its class back and keeps R8's method name, as
@@ -438,6 +441,13 @@ class Retracer:
             if held:
                 return Retraced(tuple(tuple(self._frame(named, r, line) for r in chain)
                                       for chain in held))
+            entry: list[Frame] = []
+            for chain in _entry(chains, line):
+                frame = self._frame(named, chain[-1], None)
+                if frame not in entry:
+                    entry.append(frame)
+            if entry:
+                return Retraced(tuple((frame,) for frame in entry))
         elif chains:
             outer: list[Frame] = []
             for chain in chains:
@@ -485,6 +495,24 @@ def _chains(ranges: list[Range]) -> list[list[Range]]:
         else:
             out.append([r])
     return out
+
+
+def _entry(chains: list[list[Range]], line: int) -> list[list[Range]]:
+    """The chains a line below every range of the method is the entry of.
+
+    R8 writes no range for a method's prologue, and a `synchronized`
+    method's prologue is its `monitor-enter`: a thread blocked entering
+    it is printed at the line before the method's first range (#1308).
+    Such a line is the method's, with no source line to give, and only
+    the method whose range starts lowest can be entered there. A line
+    past the last range, or in a gap between two, is no prologue: it
+    stays without a place, which is what another build's mapping leaves
+    (see `another_build`).
+    """
+    firsts = [c[0].first for c in chains if c[0].first is not None]
+    if not firsts or line >= min(firsts):
+        return []
+    return [c for c in chains if c[0].first == min(firsts)]
 
 
 def _ours(chains: list[list[Range]], method: str, file: str | None,

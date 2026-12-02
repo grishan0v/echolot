@@ -3377,6 +3377,58 @@ def _(report):
         assert not lines[0].startswith(">"), lines
 
 
+@check("R8 mapping: a lock frame on a synchronized method's entry line is the method, "
+       "not another build's")
+def _(report):
+    """R8 writes no range for a method's prologue, and a `synchronized`
+    method's prologue is its `monitor-enter`: a thread blocked entering it
+    is printed one line before the method's first range. In a field test both
+    sides of a lock sat there, two of two frames with no map id, and the
+    header told the reader to check that the build's own mapping was the
+    build's (#1308). A line below the method's first range is the method, with
+    no line, and is not counted as no place. A line past its last range, or
+    in a gap between two, still is: that is what another build's mapping
+    leaves, and two of two still warn.
+    """
+    import copy
+    from . import anr, place
+    from . import render as render_mod
+    mapping_text = ("# compiler: R8\n"
+                    "com.example.Store -> a.a:\n"
+                    '# {"id":"sourceFile","fileName":"Store.java"}\n'
+                    "    4:7:java.util.List stats(boolean):615:615 -> c\n"
+                    "    6:30:java.util.List load(int):225:225 -> d\n"
+                    "    40:41:java.util.List load(int):230:231 -> d\n")
+    got = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        mapping = Path(tmp) / "mapping.txt"
+        mapping.write_text(mapping_text, encoding="utf-8")
+        # Entry lines: `stats` starts at 4, `load` at 6. Then a line in the
+        # gap of `load`'s ranges and one past its last.
+        for case, owner, waiter in (("entry", 3, 5), ("lost", 35, 50)):
+            rep = copy.deepcopy(report)
+            row = one_row(rep, "monitor_contention", "LockWaiter")
+            row["detail"] = (
+                f"monitor contention with owner Thread-3 (4455) at java.util.List "
+                f"a.a.c(boolean)(SourceFile:{owner}) waiters=1 blocking from "
+                f"java.util.List a.a.d(int)(SourceFile:{waiter})")
+            place.annotate(rep, Path(tmp), mapping)
+            got[case] = (rep.get("retrace"), row["places"])
+    (entry, places), (lost, _) = got["entry"], got["lost"]
+    assert entry == {"frames": 2, "outside": 0}, entry
+    assert [(p["role"], p["symbol"], p["line"], p["retraced"]) for p in places] == [
+        ("owner", "com.example.Store.stats", None, True),
+        ("blocked", "com.example.Store.load", None, True)], places
+    for lines in (render_mod._retrace_lines(entry), anr._retrace_note(entry)):
+        assert lines == [l for l in lines if not l.startswith(">")] \
+            and "named back the 2 frames" in lines[0] \
+            and "no place" not in lines[0], lines
+    assert lost == {"frames": 2, "outside": 2}, lost
+    for lines in (render_mod._retrace_lines(lost), anr._retrace_note(lost)):
+        assert lines[0].startswith("> ⚠️ 2 of the 2 frames") \
+            and "check that it is this build's" in lines[0], lines
+
+
 @check("uninstrumented_cpu: coverage counts nested slices only once")
 def _(report):
     """main: 835 ms of Running inside the window, with the AppStart slice

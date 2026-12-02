@@ -379,7 +379,10 @@ stays as it was.
 
 The header says how many frames the mapping named back. A frame it has no
 place for, with its line in no range of its method or a method its class
-does not have, keeps R8's method name and loses the line. Another build's
+does not have, keeps R8's method name and loses the line. A line below the
+method's first range is not one of them: R8 writes no range for a method's
+entry, and a thread blocked entering a `synchronized` method is printed there,
+so that frame is named back to the method, with no line. Another build's
 mapping leaves many such frames, and the right one now and then leaves one:
 R8 merges lambdas into a synthetic class and writes no range for a line the
 runtime prints there. So one such frame is said and not warned about, and

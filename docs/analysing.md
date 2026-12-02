@@ -1793,7 +1793,10 @@ place is the method the runtime stood in, inlined into another or not, at the
 line it came from, and it carries `retraced: true`. The evidence keeps the
 frame as it was recorded, and one line in the header says so. A frame the
 mapping has no place for, with its line in no range of its method, gets its
-class back and keeps R8's method name. From two such frames and a tenth of
+class back and keeps R8's method name. A line below the method's first range
+is not one of them: R8 writes no range for a method's entry, and a thread
+blocked entering a `synchronized` method is printed there, so that frame is
+named back to the method, with no line. From two such frames and a tenth of
 them up the header warns that the mapping is probably another build's; one
 alone it only counts, since the right mapping can miss a line of a synthetic
 class R8 merged. Frames that name their files after a mapping,

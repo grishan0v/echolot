@@ -1686,6 +1686,9 @@ app that was one of a lock's two frames, while the other frame, in a class of
 the same kind, came back right. So one such frame is counted and not warned
 about, and from two of them and a tenth of the frames up, the header warns.
 Such a frame gets its class back and keeps R8's method name, with no line. A
+line below the method's first range is not one of them: R8 writes no range for
+a method's entry, and a thread blocked entering a `synchronized` method is
+printed there, so that frame is named back to the method, with no line. A
 build that names its files after its mapping, `r8-map-id-<id>` when it kept
 no source file names, says outright which mapping it has: when no frame
 carries the mapping's own `pg_map_id`, nothing is named back, and when they
