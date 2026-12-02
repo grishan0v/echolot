@@ -14,7 +14,9 @@ ended without that call:
   `TraceSession.close()`, and the exit code is the signal's.
 - An interrupt while the shell starts, or while the trace is fed to it,
   escaped with the child still running: perfetto closed it only on its own
-  parse error. `open_processor` stops the shell on any exception.
+  parse error. `open_processor` stops the shell on any exception; and a
+  signal inside `Popen`, before it has returned the shell to stop, is held
+  until it has (`Starting`).
 - SIGKILL runs nothing in echolot at all. A watcher beside it, started once
   per process, holds the pid of every open session's child and kills those
   still held when echolot's end of its pipe closes, which the kernel does
@@ -82,6 +84,66 @@ def let_go() -> None:
         with contextlib.suppress(ValueError, OSError):
             signal.signal(sig, handler)
     _before.clear()
+
+
+class Starting:
+    """SIGINT, SIGTERM and SIGHUP while a child is started: noted rather
+    than handled until `started`, and handled there, once the caller holds
+    the child to kill.
+
+    Handled inside `Popen` — after the fork, before it returned — a signal
+    raises out of `Popen` with no process for the caller to stop, and the
+    child, in a session of its own, runs on.
+
+    Held by a handler of Python's, not by the thread's signal mask. A mask is
+    the calling thread's own: with another thread running, the kernel hands
+    the signal to that one, and Python then runs the handler in the main
+    thread anyway, inside `Popen`. And the child would inherit the mask
+    through `exec`, so a `preexec_fn` would have to clear it, which Python
+    warns is not safe with threads either. A handler runs only in the main
+    thread whatever thread was signalled, and `exec` puts a caught signal
+    back to its default: the child starts as before.
+
+    An ignored signal stays ignored — a job started in the background, a run
+    under `nohup` — as the child inherits it, and a handler set outside
+    Python, which cannot be put back, stays too. Off the main thread no
+    handler can be set, and nothing is held.
+    """
+
+    def __init__(self) -> None:
+        self.came: list[int] = []
+        self.before: dict[int, Any] = {}
+        for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+            signum = getattr(signal, name, None)
+            if signum is None:
+                continue
+            try:
+                handler = signal.getsignal(signum)
+                if handler is None or handler == signal.SIG_IGN:
+                    continue
+                signal.signal(signum, self._hold)
+            except (ValueError, OSError):   # not the main thread
+                continue
+            self.before[signum] = handler
+
+    def _hold(self, signum: int, _frame) -> None:
+        self.came.append(signum)
+
+    def started(self, exits: bool = False) -> None:
+        """Each handler as it was, or with `exits`, SIGTERM and SIGHUP raised
+        as `SystemExit` until `restore`; and a signal held meanwhile handled
+        now, where the caller can still stop what it started."""
+        for signum, handler in self.before.items():
+            signal.signal(signum, _as_exit if exits and signum != signal.SIGINT else handler)
+        came, self.came = self.came, []
+        for signum in came:
+            signal.raise_signal(signum)
+
+    def restore(self) -> None:
+        """Each handler as it was before."""
+        for signum, handler in self.before.items():
+            with contextlib.suppress(ValueError, OSError):
+                signal.signal(signum, handler)
 
 
 def open_processor(binary: str, connect: Callable[[str], Any]) -> Any:

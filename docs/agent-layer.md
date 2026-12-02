@@ -1139,7 +1139,11 @@ as the question above: which investigation is settled before the loop starts.
 
 Started from `echolot ui` ([Dig deeper from the page](ui.md#dig-deeper-from-the-page)),
 the page opens it: `echolot hunt "<the question>" --since unknown`, the
-question taken from the report. Then it starts Claude Code with
+question taken from the report. Where the scenario's last comparison is of
+that report and found it worse, the page opens it with that change in
+`--since` and files the comparison's older side in it as report 1, the
+reference, so that it is a regression hunt and its question is the change.
+Then it starts Claude Code with
 `/echolot-hunt` and a request that says the investigation is open, its number,
 the folder the report's recordings were set aside into, that nobody is at the
 keyboard, and what it may run: the three facts are all in it, so the command

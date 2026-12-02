@@ -79,7 +79,10 @@ MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
 GRADLE = """plugins { id("com.android.application") }
 android {
     namespace = "com.example.app"
-    defaultConfig { applicationId = "com.example.app" }
+    defaultConfig {
+        applicationId = "com.example.app"
+        signingConfig = signingConfigs.getByName("debug")
+    }
     buildTypes {
         debug { isDebuggable = true }
         release { isMinifyEnabled = false }

@@ -99,7 +99,10 @@ in a test is not where the app opens its database.
   the launcher: its `onCreate` and its `setContent` or `setContentView`,
   with markers that carry its name (`AGENTTMP_activity_oncreate_MainActivity`),
   and a note says the launcher forwards to it; its rows come after the
-  launcher's. The Intent may name the class by a class literal or by a
+  launcher's, in the order the launcher starts the Activities, and its
+  rows to mark by hand, such as `setContentView`, come after every other
+  row, so they do not push the app's own rows past the cap. The Intent may
+  name the class by a class literal or by a
   string — `setClassName(this, "com.example.app.MainActivity")`,
   `ComponentName(this, MAIN)` — written in place or kept in a constant of
   the launcher's file or one it imports. At most the first three places
@@ -143,7 +146,8 @@ walk goes on to `BaseApp`.
 
 Each row carries its source, so the reader sees how firm the ground is. The
 output is sorted by kind, then path, then line, and is byte-identical for
-the same tree. The cap is seven proposals — a skeleton, not a survey — and
+the same tree; the rows of an Activity the launcher forwards to are placed
+as the item on the forwarding launcher above says. The cap is seven proposals — a skeleton, not a survey — and
 the count beyond it is printed.
 
 ## `--apply` and `--remove`
@@ -267,8 +271,9 @@ is, since AGP copies both along with the rest. Where the app module applies
 the script applies, the plugin's `benchmarkRelease` comes first, and
 its `nonMinifiedRelease`, built without R8 to generate profiles, is never
 named. A build `scan` reads as unsigned on this computer, whose build type
-sets `signingConfig = null`, outright or in one branch of an `if`, or signs
-with a keystore that is not on this computer, is named
+sets `signingConfig = null`, outright or in one branch of an `if`, or is
+given none by anything, or signs with a keystore, a password or an alias
+that is not on this computer, is named
 with the four `-Pandroid.injected.signing.*` arguments that sign it with
 this computer's debug key, and the line says what they are for. AGP makes
 no install task for a build that is not signed, so where it comes out

@@ -2015,8 +2015,9 @@ IDLE_SLEEPS = [
     (300, 340, IDLE_LOADER),   # idle: Loader posts the frame
 ]
 # How the kernel marks an event raised in a hard interrupt (`common_flags`):
-# a timer's expiry wakes the thread from there, and trace_processor reads it
-# as `irq_context`.
+# a timer's expiry wakes the thread from there. trace_processor reads it as
+# `irq_context` off a wakeup in ftrace's compact form (`_compact_waking`) and
+# not off a full `sched_waking`, where it leaves `irq_context` NULL.
 HARDIRQ = 0x08
 
 
@@ -2024,18 +2025,20 @@ def idle_looper() -> bytes:
     """The scene above: `com.example.app` from `bindApplication` to the end of
     `Screen.firstFrame`, 250 ms, the main thread on CPU 0 between its sleeps,
     each thread that wakes it on a CPU of its own for the millisecond before,
-    and the timer's wakeup raised on CPU 0 while it idled."""
+    and the timer's wakeup raised in an interrupt on CPU 0 while it idled,
+    which trace_processor reads with `irq_context` 1."""
     builder = TraceProtoBuilder()
     process_tree(builder, [(APP_PID, APP_NAME, IDLE_THREADS)])
     seq = iter(range(10**6))
     main = IDLE_THREADS[TID_MAIN]
     by_cpu: dict[int, list] = {0: []}
+    timers = []
     on = 100
     for start, end, waker in IDLE_SLEEPS:
         by_cpu[0] += [(ms(on), next(seq), "sched", "swapper/0", 0, R, main, TID_MAIN),
                       (ms(start), next(seq), "sched", main, TID_MAIN, S, "swapper/0", 0)]
         if waker is None:
-            by_cpu[0].append((ms(end) - 1, next(seq), "waking", 0, TID_MAIN, main, 0, HARDIRQ))
+            timers.append(ms(end) - 1)
         else:
             cpu, name = 1 + [*IDLE_THREADS].index(waker), IDLE_THREADS[waker]
             by_cpu.setdefault(cpu, []).extend([
@@ -2050,6 +2053,8 @@ def idle_looper() -> bytes:
         buf = f"B|{APP_PID}|{name}\n" if kind == "B" else f"E|{APP_PID}\n"
         by_cpu[0].append((ts, order, "print", TID_MAIN, buf))
     ftrace(builder, by_cpu)
+    for ts in timers:
+        _compact_waking(builder, 0, ts, TID_MAIN, main, HARDIRQ)
     return builder.serialize()
 
 
@@ -2179,9 +2184,10 @@ CRIT_WAKINGS = [
 
 def critical_chain(wakings: bool = True) -> bytes:
     """The scene above: `com.example.app` from `bindApplication` to the end of
-    `Screen.firstFrame`, and system_server beside it. `wakings=False` leaves
-    the `sched_waking` events out, as a recording that did not ask for them
-    has none."""
+    `Screen.firstFrame`, and system_server beside it. The main thread's timer
+    is raised in an interrupt, which trace_processor reads with `irq_context`
+    1. `wakings=False` leaves the `sched_waking` events out, as a recording
+    that did not ask for them has none."""
     builder = TraceProtoBuilder()
     process_tree(builder, [(APP_PID, APP_NAME, CRIT_THREADS),
                            (CRIT_SYS_PID, "system_server", CRIT_SYS_THREADS)])
@@ -2189,6 +2195,7 @@ def critical_chain(wakings: bool = True) -> bytes:
     names = {**CRIT_THREADS, **CRIT_SYS_THREADS}
     cpu = {tid: i for i, tid in enumerate(CRIT_RUNS)}
     by_cpu: dict[int, list] = {c: [] for c in cpu.values()}
+    timers = []
     for tid, runs in CRIT_RUNS.items():
         c = cpu[tid]
         for on, off in runs:
@@ -2198,8 +2205,7 @@ def critical_chain(wakings: bool = True) -> bytes:
     if wakings:
         for at, waker, wakee in CRIT_WAKINGS:
             if waker is None:
-                by_cpu[cpu[wakee]].append((ms(at) - 1, next(seq), "waking", 0, wakee,
-                                           names[wakee], cpu[wakee], HARDIRQ))
+                timers.append((cpu[wakee], ms(at) - 1, wakee))
             else:
                 by_cpu[cpu[waker]].append((ms(at) - 1, next(seq), "waking", waker, wakee,
                                            names[wakee], cpu[wakee]))
@@ -2209,6 +2215,8 @@ def critical_chain(wakings: bool = True) -> bytes:
             buf = f"B|{pid}|{name}\n" if kind == "B" else f"E|{pid}\n"
             by_cpu[cpu[tid]].append((ts, order, "print", tid, buf))
     ftrace(builder, by_cpu)
+    for c, ts, wakee in timers:
+        _compact_waking(builder, c, ts, wakee, names[wakee], HARDIRQ)
     return builder.serialize()
 
 
@@ -3550,8 +3558,8 @@ def ftrace(builder, by_cpu: dict[int, list]) -> None:
     An event is a tuple: its timestamp, a sequence number that orders events
     of one timestamp, its kind, and the fields the kind needs — `sched`
     (prev_comm, prev_pid, prev_state, next_comm, next_pid), `waking` (waker
-    tid, wakee tid, wakee's name, wakee's CPU, and the kernel's
-    `common_flags` when it was raised in an interrupt), `blocked` (tid, io_wait),
+    tid, wakee tid, wakee's name, wakee's CPU; one with the kernel's
+    `common_flags` is `_compact_waking`'s), `blocked` (tid, io_wait),
     `freq` (cpu, khz), `temp` (zone, millidegrees), `cdev` (device, level),
     `binder` (tid, debug id, the process and thread it goes to, whether it is
     an answer), `received` (tid, debug id), `newtask` (the parent's tid, the
@@ -3581,10 +3589,8 @@ def ftrace(builder, by_cpu: dict[int, list]) -> None:
                 sw.next_pid = next_pid
                 sw.next_prio = 120
             elif kind == "waking":
-                _, _, _, waker, wakee, wakee_comm, wakee_cpu, *flags = item
+                _, _, _, waker, wakee, wakee_comm, wakee_cpu = item
                 event.pid = waker
-                if flags:
-                    event.common_flags = flags[0]
                 wk = event.sched_waking
                 wk.comm = wakee_comm
                 wk.pid = wakee

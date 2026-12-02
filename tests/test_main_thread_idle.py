@@ -26,6 +26,7 @@ from echolot import report as report_mod  # noqa: E402
 from echolot.analyze import _woken_by, analyze_trace, idle_stretches  # noqa: E402
 from echolot.config import Config  # noqa: E402
 from echolot.render import _budget_lines, _idle_lines, window_view  # noqa: E402
+from echolot.tp import TraceSession  # noqa: E402
 
 PID = 7300
 APP = "com.example.app"
@@ -205,3 +206,20 @@ def test_a_stretch_few_repeats_had_is_not_under_the_budget() -> None:
     check("8 of 15 is shown, 7 of 15 is not", len(shown) == 1 and "(8/15 runs)" in shown[0], shown)
     check("all of them when asked for all", len(_idle_lines(idle, shown=None)) == 2)
     check("a report of one trace has no runs to count", len(_idle_lines({"stretches": [stretch]})) == 1)
+
+
+def test_the_fixtures_timer_is_read_as_an_interrupts_wakeup(tmp_path: Path) -> None:
+    """`fixture.idle_looper`'s delayed message comes due in an interrupt, and
+    trace_processor keeps that as `irq_context` on the wakeup; the threads'
+    wakeups have none."""
+    path = tmp_path / "idle.perfetto-trace"
+    path.write_bytes(fixture.idle_looper())
+    with TraceSession(path) as tp:
+        woken = tp.query(f"""
+            SELECT s.irq_context AS irq, w.tid AS waker FROM thread_state s
+            JOIN thread t USING (utid) LEFT JOIN thread w ON w.utid = s.waker_utid
+            WHERE t.tid = {fixture.TID_MAIN} AND s.waker_utid IS NOT NULL ORDER BY s.ts""")
+    check("the timer's wakeup is an interrupt's, each thread's is its own",
+          [(r["irq"], r["waker"]) for r in woken]
+          == [(None, fixture.IDLE_BINDER), (1, 0), (None, fixture.IDLE_LOADER),
+              (None, fixture.IDLE_LOADER)], woken)

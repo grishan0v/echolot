@@ -254,7 +254,7 @@ android {
   namespace = 'com.example.app'
   defaultConfig { applicationId = "com.example.app" }
   buildTypes {
-    benchmark { initWith release; profileable = true }
+    benchmark { initWith release; profileable = true; signingConfig signingConfigs.debug }
   }
 }
 """

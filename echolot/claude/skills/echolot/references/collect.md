@@ -363,7 +363,7 @@ collection error: gradle finished, but `app-release-unsigned.apk` did not instal
 ```
 
 An unsigned release build (its build type sets `signingConfig = null` where
-the keys are not) is signed with the computer's debug key by four items in
+the keys are not, or nothing gives it a signingConfig) is signed with the computer's debug key by four items in
 `runner.gradle_args`, in the scenario's own list where it has one, since that
 list replaces the shared one: `-Pandroid.injected.signing.store.file=` and the
 absolute path of `~/.android/debug.keystore`,

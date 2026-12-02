@@ -883,8 +883,10 @@ _SIGNING = re.compile(r"(?<![.\w])signingConfig\s*(?:=(?!=)\s*|\s+)([^\n;]+)")
 def _signing(body: str) -> str | None:
     """How a build type's block sets its signingConfig: `set`, `null` where
     it sets none, `null in a branch` where one branch of an `if` sets none
-    and another may set one. None where the block does not say. An
-    unsigned APK does not install, and the gradle runner fails on it."""
+    and another may set one: inside the `if`'s braces, or as the one
+    statement of an `if` or an `else` written without them. None where the
+    block does not say. An unsigned APK does not install, and the gradle
+    runner fails on it."""
     found = [(m.start(), m.group(1).strip()) for m in _SIGNING.finditer(body)]
     if not found:
         return None
@@ -893,8 +895,25 @@ def _signing(body: str) -> str | None:
         return "set"
     pos, value = nulls[0]
     # `signingConfig = if (keys) … else null`, or `= null` inside an `if`.
-    nested = body[:pos].count("{") > body[:pos].count("}") or value != "null"
+    nested = (body[:pos].count("{") > body[:pos].count("}") or value != "null"
+              or _under_if(body[:pos]))
     return "null in a branch" if nested or len(found) > len(nulls) else "null"
+
+
+def _under_if(before: str) -> bool:
+    """Whether the statement that follows `before` is the one statement of
+    an `if (…)` or an `else` written without braces, on its line or the next."""
+    before = before.rstrip()
+    if re.search(r"\belse$", before):
+        return True
+    if not before.endswith(")"):
+        return False
+    depth = 0
+    for i in range(len(before) - 1, -1, -1):
+        depth += {")": 1, "(": -1}.get(before[i], 0)
+        if depth == 0:
+            return bool(re.search(r"\bif\s*$", before[:i]))
+    return False
 
 
 # `signingConfigs.release`, `signingConfigs.getByName("release")`,
@@ -4073,26 +4092,33 @@ def _unsigned(variant: dict, build_types: list[dict]) -> dict | None:
     return signer if signer and signer["signing"].startswith("null") else None
 
 
-def _signed_by_plugin(variant: dict, build_types: list[dict]) -> tuple[str, dict] | None:
+def _signed_by_plugin(variant: dict, facts: Facts) -> tuple[str, dict] | None:
     """For a variant of a build type androidx.baselineprofile adds that
     sets no signingConfig of its own, where the build type it starts from
-    is unsigned: that build type's name, and the build type that says so.
-    The plugin signs the variant with the debug build's signingConfig
-    there, and the build it starts from does not install (#1224)."""
-    bt = next((b for b in build_types if b["name"] == variant["build_type"]), None)
+    is unsigned: that build type's name, and the build type that says so,
+    with `signingConfig = null` or with none that anything gives it
+    (`_unset`). The plugin signs the variant with the debug build's
+    signingConfig there, and the build it starts from does not install
+    (#1224)."""
+    bt = next((b for b in facts.build_types if b["name"] == variant["build_type"]), None)
     if not bt or not bt.get("signs_like") or bt.get("signing"):
         return None
-    signer = _signer(bt["signs_like"], build_types)
-    return (bt["signs_like"], signer) if signer and signer["signing"].startswith("null") else None
+    signer = _signer(bt["signs_like"], facts.build_types)
+    if signer is None:
+        unset = _unset({"build_type": bt["signs_like"]}, facts)
+        return (bt["signs_like"], unset) if unset else None
+    return (bt["signs_like"], signer) if signer["signing"].startswith("null") else None
 
 
 def _signed_by_plugin_words(base: str, bt: dict, variant: dict, script: str | None) -> str:
     """Why a build the plugin adds is signed where the one it starts from may not be."""
+    head = (f"`{variant['name']}` is signed all the same: {BASELINE_PROFILE} gives a build type it adds the "
+            f"signingConfig of the one it starts from, `{base}`, and the debug build's where that one has none, as ")
+    if not bt.get("signing"):
+        return head + f"nothing in {script or 'build.gradle'} or the build code it runs gives buildTypes.{base} one."
     where = f"buildTypes.{bt['name']} of {(bt.get('set_in') or {}).get('signing') or script or 'build.gradle'}"
     branch = bt["signing"] == "null in a branch"
-    return (f"`{variant['name']}` is signed all the same: {BASELINE_PROFILE} gives a build type it adds the "
-            f"signingConfig of the one it starts from, `{base}`, and the debug build's where that one has "
-            f"none, as {where} "
+    return (head + f"{where} "
             + ("may (`signingConfig = null` in one branch of an `if`)." if branch
                else "does (`signingConfig = null`)."))
 
@@ -4119,6 +4145,9 @@ def unsigned_said(variant: dict | None, facts: Facts) -> str | None:
     bt = _unsigned(variant, facts.build_types) if variant else None
     if bt:
         return _unsigned_words(bt, variant, (facts.app or {}).get("build_script"))
+    bt = _unset(variant, facts) if variant else None
+    if bt:
+        return _unset_words(bt, (facts.app or {}).get("build_script"))
     # Signed with a keystore that is not here: it stops at signing, and the
     # same four arguments sign it with the debug key (#1225).
     config = _keystore(variant, facts) if variant else None
@@ -4224,7 +4253,8 @@ def _defined(text: str, name: str) -> str | None:
 
 def _value_of(expr: str, where: _Where, depth: int = 0) -> tuple[str, str]:
     """What a string expression comes to: ("value", the string), ("gone",
-    where it comes from, which is not here), or ("unread", "")."""
+    where it comes from, which is not here), ("unset", the Gradle property
+    it is, with no default, that nothing read here sets), or ("unread", "")."""
     expr = _bare(expr)
     if depth > 4:
         return "unread", ""
@@ -4257,8 +4287,9 @@ def _value_of(expr: str, where: _Where, depth: int = 0) -> tuple[str, str]:
     if name:
         if name in where.properties:
             return "value", where.properties[name]
-        return ("value", default) if default is not None else \
-            ("gone", f"by the Gradle property `{name}`, which is not set here")
+        # Set nowhere read here, and with no default: Gradle's command line
+        # may set it (`-Pname=…`, on CI), so whether it is set is not known.
+        return ("value", default) if default is not None else ("unset", name)
     m = re.fullmatch(r"(\w+)\s*(?:\[\s*[\"']([\w.-]+)[\"']\s*\]|\.\s*(?:getProperty|get)\s*\(\s*[\"']([\w.-]+)[\"']\s*\))",
                      expr)
     if m:
@@ -4357,14 +4388,43 @@ def _shown(path: Path, root: Path) -> str:
         return str(path)
 
 
+# What a signingConfig names besides its keystore, and the words for each.
+_SECRETS = (("storePassword", "store password"), ("keyAlias", "key alias"), ("keyPassword", "key password"))
+
+
+def _secrets(name: str, found: list[tuple[str, str]], text: str) -> list[tuple[str, str, str]]:
+    """The passwords and the alias the config `name` sets, as (words,
+    expression, statement): in its blocks among `found`, and on a variable
+    the text takes it into (`config.storePassword = …`), which comes later."""
+    out = []
+    for gradle, what in _SECRETS:
+        got = None
+        for each, inner in found:
+            if each == name:
+                got = _assignment(inner, gradle) or got
+        for var in _CONFIG_VAR.finditer(text):
+            m = re.search(rf"\b{re.escape(var.group(1))}\s*\.\s*{gradle}\s*=(?!=)\s*([^\n;]+)", text) \
+                if var.group(2) == name else None
+            if m:
+                got = (m.group(1).strip(), m.group(0).strip())
+        if got:
+            out.append((what, *got))
+    return out
+
+
 def signing_configs(scan_root: Path, gradle: Path, module: Path,
                     texts: list[tuple[str, str]]) -> dict[str, dict[str, Any]]:
     """The signingConfigs of the app's script and the build code it runs,
     `texts` as (file, text): for each, the file it is in, its `storeFile`
-    as written, and whether that keystore is on this computer
-    (`keystore`: `here`, `gone` with `missing` saying what is not here, or
-    `unread`). A config with no `storeFile` is left out: the debug one is
-    the computer's debug key, which the first debug build makes.
+    as written, and whether it signs on this computer (`keystore`: `here`;
+    `gone`, with `missing` saying what is not here; `unset`, with
+    `property` the Gradle property that names it, set nowhere read here and
+    with no default, which Gradle's command line may set; or `unread`).
+    `what` is what that says of: the `keystore`, or a password or the
+    alias the config names, whose value is not here (`gone`) or not known
+    (`unset`), since signing stops without either. A keystore not here is
+    said before them. A config with no `storeFile` is left out: the debug
+    one is the computer's debug key, which the first debug build makes.
 
     A `storeFile` inside an `if` in the debug config is left out as well:
     where the `if` does not hold, the debug key signs."""
@@ -4392,7 +4452,8 @@ def signing_configs(scan_root: Path, gradle: Path, module: Path,
             if name == "debug" and pos >= 0 and inner[:pos].count("{") > inner[:pos].count("}"):
                 continue
             kind, value = _path_of(expr, where)
-            entry: dict[str, Any] = {"name": name, "file": file, "written": written, "keystore": kind}
+            entry: dict[str, Any] = {"name": name, "file": file, "written": written, "keystore": kind,
+                                     "what": "keystore"}
             if kind == "value":
                 entry["store"] = _shown(Path(value), scan_root)
                 entry["keystore"] = "here" if Path(value).is_file() else "gone"
@@ -4400,17 +4461,89 @@ def signing_configs(scan_root: Path, gradle: Path, module: Path,
                     entry["missing"] = f"`{entry['store']}` is not on this computer"
             elif kind == "gone":
                 entry["missing"] = f"is named {value}"
+            elif kind == "unset":
+                entry["property"] = value
+            if entry["keystore"] != "gone":
+                said = [(what, w, *_value_of(e, where)) for what, e, w in _secrets(name, found, text)]
+                worse = next((s for s in said if s[2] == "gone"), None) or (
+                    None if kind == "unset" else next((s for s in said if s[2] == "unset"), None))
+                if worse:
+                    what, w, k, v = worse
+                    entry.update(what=what, written=w, keystore=k)
+                    if k == "gone":
+                        entry["missing"] = f"is named {v}"
+                    else:
+                        entry["property"] = v
             out[name] = entry
     return out
 
 
-def _config_of(variant: dict, build_types: list[dict]) -> str | None:
+def signing_default(script: str, whole: str, stext: str,
+                    runs: list[tuple[str, str, str | None]]) -> dict[str, str | None] | None:
+    """What signs an app's build type that neither its own block nor the one
+    it starts from gives a signingConfig, read from its script (`whole`,
+    whose build types are those of its `android` block, `stext`) and the
+    build code it runs: `{"config": name, "file": file}` where
+    `defaultConfig` names one (`name` None where it is not read), and
+    `{"config": None, "file": None}` where nothing does, so that AGP builds
+    it unsigned. None where a signingConfig is set somewhere else, in a way
+    not read here: a flavour, `buildTypes.all { }`, the variant API. A
+    block under another kind of module's extension is not the app's."""
+    found: dict[str, str | None] = {"config": None, "file": None}
+    for file, text, blocks in [(script, whole, stext), *((rel, body, body) for rel, body, _ in runs)]:
+        rest = text
+        for _, inner, _ in build_type_blocks(blocks)[0]:
+            rest = rest.replace(inner, "", 1)
+        for m in re.finditer(r"\bdefaultConfig\s*\{", blocks):
+            inner = _balanced(blocks, m.end())
+            if inner is None or any(_OTHER_MODULE.search(h) for h in _heads(blocks, m.start())):
+                continue
+            signing = _signing(inner)
+            if signing is None:
+                continue
+            if signing != "set":
+                return None
+            found = {"config": _config_name(inner), "file": file}
+            rest = rest.replace(inner, "", 1)
+        for m in re.finditer(r"\bsigningConfig\b", rest):
+            if not any(_OTHER_MODULE.search(h) for h in _heads(rest, m.start())):
+                return None
+    return found
+
+
+def _unset(variant: dict, facts: Facts) -> dict | None:
+    """The build type of a variant that nothing gives a signingConfig, as
+    `signing_default` read the places that can: not its block, not the one
+    it starts from with `initWith`, not `defaultConfig`, and its chain does
+    not reach debug, which AGP gives the debug key. AGP builds it unsigned
+    and makes no install task for it. None where any of them gives one, a
+    build type androidx.baselineprofile adds, or where it is not known."""
+    default = (facts.app or {}).get("signing_default")
+    if default is None or default["file"] is not None:
+        return None
+    bt = next((b for b in facts.build_types if b["name"] == variant["build_type"]), None)
+    if bt is None or bt.get("signs_like") or _signer(bt["name"], facts.build_types):
+        return None
+    return bt if _config_of(variant, facts.build_types) is None else None
+
+
+def _unset_words(bt: dict, script: str | None, draft: bool = False) -> str:
+    """That a variant is built unsigned, since nothing gives its build type
+    a signingConfig: in the output, or for the draft's evidence."""
+    none = f"nothing in {script or 'build.gradle'} or the build code it runs gives buildTypes.{bt['name']} a signingConfig"
+    if draft:
+        return f"{none}: the APK is unsigned and does not install"
+    return f"It is built unsigned: {none}, and an unsigned APK does not install."
+
+
+def _config_of(variant: dict, build_types: list[dict], default: str | None = None) -> str | None:
     """The signingConfig a variant is signed with, by name: its build type's
     own, else the one it starts from with `initWith`; `debug` where the
-    chain reaches debug with none, as AGP gives debug the debug key. Of a
-    build type androidx.baselineprofile adds that names none: the one it
-    starts from, else the debug build's (#1224). None where it is unsigned
-    or the name is not read."""
+    chain reaches debug with none, as AGP gives debug the debug key; else
+    `default`, the one `defaultConfig` names. Of a build type
+    androidx.baselineprofile adds that names none: the one it starts from,
+    else the debug build's (#1224). None where it is unsigned or the name
+    is not read."""
     bt = next((b for b in build_types if b["name"] == variant["build_type"]), None)
     if not bt:
         return None
@@ -4432,39 +4565,50 @@ def _config_of(variant: dict, build_types: list[dict]) -> str | None:
             return "debug"
         seen.add(current["name"])
         current = by_name.get(current.get("init_with") or "")
-    return None
+    return default
 
 
 def _keystore(variant: dict, facts: Facts) -> dict | None:
     """The signingConfig a variant is signed with, as `signing_configs`
     read it, where it names a keystore; None where it names none or is
     not read."""
-    name = _config_of(variant, facts.build_types)
+    name = _config_of(variant, facts.build_types, ((facts.app or {}).get("signing_default") or {}).get("config"))
     return ((facts.app or {}).get("signing_configs") or {}).get(name or "")
 
 
 def _keystore_words(config: dict, draft: bool = False) -> str:
-    """That a variant's keystore is not on this computer: in the output, or
-    for the draft's evidence."""
+    """That a variant's keystore, or a password or the alias its config
+    names, is not on this computer: in the output, or for the draft's
+    evidence."""
+    what = config.get("what", "keystore")
     if draft:
-        what = (config["missing"].removesuffix(" is not on this computer").strip("`")
-                if config.get("store") else config["missing"])
-        return (f"signingConfigs.{config['name']} of {config['file']} signs it with a keystore "
-                + (f"that is not on this computer, {what}" if config.get("store") else f"that {what}")
+        path = what == "keystore" and config.get("store")
+        missing = (config["missing"].removesuffix(" is not on this computer").strip("`")
+                   if path else config["missing"])
+        return (f"signingConfigs.{config['name']} of {config['file']} signs it with a {what} "
+                + (f"that is not on this computer, {missing}" if path else f"that {missing}")
                 + ": the build stops at signing")
-    return (f"It is signed with `{config['name']}`, whose keystore {config['missing']} (`{config['written']}` in "
+    return (f"It is signed with `{config['name']}`, whose {what} {config['missing']} (`{config['written']}` in "
             f"signingConfigs.{config['name']} of {config['file']}): the build stops at signing.")
 
 
 def keystore_unread(variant: dict | None, facts: Facts) -> str | None:
-    """That a variant is signed with a keystore set in a form not read here:
-    whether it is on this computer is not known, and nothing is guessed."""
+    """That a variant is signed with a keystore set in a form not read here,
+    or with a keystore, a password or an alias named by a Gradle property
+    that nothing read here sets, which Gradle's command line may: whether it
+    signs on this computer is not known, and nothing is guessed."""
     config = _keystore(variant, facts) if variant else None
-    if not config or config["keystore"] != "unread":
+    if not config or config["keystore"] not in ("unread", "unset"):
         return None
-    return (f"It is signed with `{config['name']}`, whose keystore is set by `{config['written']}` in "
-            f"signingConfigs.{config['name']} of {config['file']}, which this does not read: whether it is on "
-            "this computer is not known.")
+    where = f"`{config['written']}` in signingConfigs.{config['name']} of {config['file']}"
+    if config["keystore"] == "unset":
+        p = config["property"]
+        return (f"It is signed with `{config['name']}`, whose {config.get('what', 'keystore')} is named by the Gradle "
+                f"property `{p}`, which no gradle.properties here or `ORG_GRADLE_PROJECT_{p}` sets, so it may come "
+                f"with `-P{p}=…` on Gradle's command line ({where}): whether the build signs on this computer is "
+                "not known.")
+    return (f"It is signed with `{config['name']}`, whose keystore is set by {where}, which this does not read: "
+            "whether it is on this computer is not known.")
 
 
 # --- the rest -----------------------------------------------------------------
@@ -4610,6 +4754,9 @@ def _app_and_variants(root: Path, facts: Facts, chosen: dict[str, Any] | None = 
     if facts.app and whole:
         facts.app["signing_configs"] = signing_configs(root, gradle, (root / script).parent,
                                                        [(script, whole), *((rel, body) for rel, body, _ in runs)])
+        default = None if unread_applied else signing_default(script, whole, stext, runs)
+        if default is not None:
+            facts.app["signing_default"] = default
     if facts.app:
         id_text, id_where = applied_application_id(facts.app, whole, applied, applied_at) or (whole, script)
         settle(facts.app, "application_id", code, id_text, f"defaultConfig of {id_where}")
@@ -5489,6 +5636,9 @@ def skeleton(facts: Facts, *, own_runner: bool = False) -> list[str]:
     unsigned = _unsigned(chosen, facts.build_types) if chosen else None
     if unsigned:
         why += "; " + _unsigned_words(unsigned, chosen, where, draft=True)
+    unset = _unset(chosen, facts) if chosen and not unsigned else None
+    if unset:
+        why += "; " + _unset_words(unset, where, draft=True)
     keystore = _keystore(chosen, facts) if chosen and not unsigned else None
     if keystore and keystore["keystore"] == "gone":
         why += "; " + _keystore_words(keystore, draft=True).replace('"', "'")
@@ -5831,7 +5981,7 @@ def render(facts: Facts) -> str:
             unsigned = unsigned_said(chosen, facts) or keystore_unread(chosen, facts)
             if unsigned:
                 out.append(unsigned)
-            plugin_signed = _signed_by_plugin(chosen, facts.build_types)
+            plugin_signed = _signed_by_plugin(chosen, facts)
             if plugin_signed:
                 # Its install line is the bare task, where the build it
                 # starts from needs the four arguments (#1224).

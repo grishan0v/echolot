@@ -53,6 +53,7 @@ android {
       debuggable = false
       profileable = true
       minifyEnabled = false
+      signingConfig signingConfigs.debug
     }
     release { minifyEnabled = true }
   }
@@ -69,7 +70,9 @@ android {
     }
     buildTypes {
         getByName("debug") { isDebuggable = true }
-        create("benchmark") { initWith(getByName("release")); isDebuggable = false; isProfileable = true }
+        create("benchmark") {
+            initWith(getByName("release")); signingConfig = signingConfigs.getByName("debug")
+            isDebuggable = false; isProfileable = true }
     }
 }
 """

@@ -428,22 +428,32 @@ def _switch(href: str) -> str:
             'instead</a></div></div></div>')
 
 
-def _card(c: dict[str, Any], frozen: bool) -> str:
+# On a macrobenchmark's card while the form has the field of the number of
+# launches: with script off the field stays beside the button whichever card
+# is chosen, and a press of this card does not use it.
+OWN_COUNT = "Its macrobenchmark decides how many launches it takes: the number beside the button is not used for it."
+
+
+def _card(c: dict[str, Any], frozen: bool, field: bool = False) -> str:
     """One scenario's card: its name, or what it measures in words with the
     name under that; the mark of the one to start with; and the sentence
-    that says what it measures and where it stands."""
+    that says what it measures and where it stands. A macrobenchmark's card
+    says, while the form has the field of the number (`field`), that a press
+    of it does not use that number (`OWN_COUNT`)."""
     start = ' <span class="opt-start">Start here</span>' if c.get("start") else ""
     named = f'<span class="opt-n"><code>{e(c["name"])}</code></span>' if c.get("title") else ""
+    text = f'{c["text"]} {OWN_COUNT}' if field and c.get("mode") == "gradle" else c["text"]
     return (f'<label class="opt"><input type="radio" name="what" form="check-form" value="{e(c["do"] + ":" + c["name"])}"'
             f'{" checked" if c["chosen"] else ""}{" disabled" if frozen else ""}><span class="rd"></span>'
             f'<span class="opt-t">{e(c.get("title") or c["name"])}{start}</span>{named}'
-            f'<span class="opt-d">{kit.prose(c["text"])}</span></label>')
+            f'<span class="opt-d">{kit.prose(text)}</span></label>')
 
 
 def _choices(offer: dict[str, Any], frozen: bool) -> str:
     """One card per scenario of the config, when it names several. A radio:
     the one the page is about is chosen."""
-    cards = "".join(_card(c, frozen) for c in offer["choices"])
+    field = any(c.get("asks") for c in offer["choices"])
+    cards = "".join(_card(c, frozen, field) for c in offer["choices"])
     return ('<div class="stack gap-3"><h2 class="h2" id="q-what">What do you want to check?</h2>'
             f'<div class="opts" role="radiogroup" aria-labelledby="q-what">{cards}</div></div>')
 
@@ -498,11 +508,13 @@ def _form(offer: dict[str, Any], run: dict[str, Any] | None, link: Link, report:
 def _count(offer: dict[str, Any], choice: dict[str, Any] | None) -> str:
     """The field beside the button: how many launches a press records, from
     1 to `check.MOST`, a whole number the browser checks before it sends a
-    press, with script or without; the server checks it again
-    (`check.asked`). It starts at the chosen scenario's number. None of the
-    choices records launches echolot counts (a macrobenchmark's test decides
-    how many it takes): no field. With several, the script hides it for a
-    choice that takes none, and the server ignores it there (#1331)."""
+    press, with script or without; the server checks it again for a press
+    that records launches echolot counts, and for no other
+    (`check.typed_launches`). It starts at the chosen scenario's number. None
+    of the choices records launches echolot counts (a macrobenchmark's test
+    decides how many it takes): no field. With several, the script hides it
+    for a choice that takes none, and the server ignores it there; with
+    script off, a macrobenchmark's card says so (`OWN_COUNT`)."""
     if choice is None or not any(c.get("asks") for c in offer["choices"]):
         return ""
     return (f'<div class="go-n" id="launches-f"><label class="go-l" for="launches">Launches</label>'

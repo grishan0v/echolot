@@ -188,7 +188,8 @@ def consent(c: dict[str, Any], link: Link, steps: Sequence[tuple[str, str | None
     `running` (the two commands, as typed), `copy` (the request to copy),
     `action` (where Start is sent), `back` (the report), `keys` (what was
     ticked), `about` (what the question is about where it is not the report
-    alone, sent on with Start), `many` (more were ticked than one question takes), `others`
+    alone, sent on with Start), `reference` (the report before it, filed in
+    the investigation as what it is set against, where there is one), `many` (more were ticked than one question takes), `others`
     (each other client that can start, by name, with the address of its own
     screen), `aside` (why each other client on this computer cannot), and
     what the client's adapter says of itself (`terms`): for
@@ -238,8 +239,10 @@ def consent(c: dict[str, Any], link: Link, steps: Sequence[tuple[str, str | None
     runs = "".join(f'<pre class="dig-cmd" tabindex="0">{e(line)}</pre>' for line in (c.get("opening"), c.get("running"))
                    if line)
     if runs and starts:
+        filed = (f", and <code>{e(c['reference'])}</code>, the report before it, is filed in it as the reference "
+                 "this one is set against" if c.get("reference") else "")
         parts.append(kit.fold("Exactly what starts", '<p class="small sub measure">These two, one after the other, in '
-                              "the project's folder: the investigation is opened first, then "
+                              f"the project's folder: the investigation is opened first{filed}, then "
                               f"{name} is started in it, with the request below and nothing to answer it.</p>" + runs))
     parts.append(kit.fold("The request text", f'<pre class="req" id="dig-request" tabindex="0">{e(c["copy"])}</pre>'))
     main = f'<main><div class="col stack gap-6 sheet">{"".join(parts)}</div></main>'
