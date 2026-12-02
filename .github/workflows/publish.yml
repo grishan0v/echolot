@@ -114,6 +114,16 @@ jobs:
   # by hand stays. `detector` goes on when the pull request changes a file in
   # echolot/sql/detectors/, and nothing here takes it off.
   #
+  # Most titles here open with a scope, `compare: …`, not a type: of the 30
+  # pull requests 0.20.0 shipped, 24 had no type the job knew (#1166). Such a
+  # pull request, when it carries no kind label yet, takes the kind of the
+  # issues it closes, read from their labels: `enhancement`, `bug`,
+  # `documentation`, `maintenance`, the names .github/release.yml groups by.
+  # An issue without one of them has no say. When the issues name two kinds,
+  # or none, the pull request is left as it is. Each line of the log says
+  # where the kind came from — the title, an issue, a label already there —
+  # or why there is none, so a guess is never silent.
+  #
   # Why here and not on the pull request. labels.yml did this on
   # `pull_request_target`, the trigger that gives a run started by anyone's
   # pull request a token that can write. From 2 December 2026 GitHub blocks
@@ -132,7 +142,8 @@ jobs:
   # so the notes list exactly the pull requests this job has seen.
   #
   # The token holds `pull-requests: write`, to read the files and set the
-  # labels, and `contents: read`, to read the releases and compare the tags;
+  # labels, `contents: read`, to read the releases and compare the tags, and
+  # `issues: read`, to read the labels of the issues a pull request closes;
   # never `id-token`, which stays with `publish`. Nothing is checked out and
   # no action runs. Titles and file names come from the API as data, and
   # reach neither a shell nor an expression. tests/test_release_notes.py
@@ -145,6 +156,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read         # to read the releases and compare the tags
+      issues: read           # to read the kind of the issues a pull request closes
       pull-requests: write   # to read the files and set the labels
     outputs:
       previous: ${{ steps.label.outputs.previous }}
@@ -171,8 +183,23 @@ jobs:
               "refactor": "maintenance",
               "style": "maintenance",
               "test": "maintenance",
+              "tests": "maintenance",
           }
           DETECTORS = "echolot/sql/detectors/"
+
+          # The issues a pull request closes, with their labels. An issue
+          # carries the kind under the same names the notes group by.
+          CLOSING = """
+          query($owner: String!, $name: String!, $number: Int!) {
+            repository(owner: $owner, name: $name) {
+              pullRequest(number: $number) {
+                closingIssuesReferences(first: 25) {
+                  nodes { number labels(first: 50) { nodes { name } } }
+                }
+              }
+            }
+          }
+          """
 
 
           def api(*args):
@@ -189,6 +216,34 @@ jobs:
 
           def ref(name):
               return urllib.parse.quote(name, safe="")
+
+
+          def closing_kind(number):
+              """The kind the issues a pull request closes agree on, and where it came from.
+
+              An issue with no kind label has no say. Two kinds among the
+              issues, on one issue or across several, is no answer.
+              """
+              owner, name = repo.split("/", 1)
+              answer = api("graphql", "-f", f"query={CLOSING}", "-f", f"owner={owner}",
+                           "-f", f"name={name}", "-F", f"number={number}")
+              issues = answer["data"]["repository"]["pullRequest"]["closingIssuesReferences"]["nodes"]
+              said = {}
+              for issue in issues:
+                  for label in issue["labels"]["nodes"]:
+                      if label["name"] in set(KINDS.values()):
+                          said.setdefault(label["name"], []).append(issue["number"])
+              if not said:
+                  return None, ("no type in the title, and no kind on an issue it closes"
+                                if issues else "no type in the title, and it closes no issue")
+              if len(said) > 1:
+                  return None, "the issues it closes disagree: " + ", ".join(
+                      f"{', '.join(f'#{n}' for n in sorted(set(numbers)))} {kind}"
+                      for kind, numbers in sorted(said.items()))
+              (kind, numbers), = said.items()
+              numbers = sorted(set(numbers))
+              word = "issue" if len(numbers) == 1 else "issues"
+              return kind, f"from {word} {', '.join(f'#{n}' for n in numbers)}"
 
 
           repo, tag = os.environ["GH_REPO"], os.environ["GITHUB_REF_NAME"]
@@ -221,9 +276,20 @@ jobs:
               want, drop = set(), set()
               found = re.match(r"([a-z]+)(\([^)]*\))?!?: ", pull["title"])
               kind = KINDS.get(found.group(1)) if found else None
+              on = sorted(set(KINDS.values()) & have)
               if kind:
+                  # The title decides: its kind goes on, any other comes off.
+                  source = "from the title"
                   want.add(kind)
                   drop = (set(KINDS.values()) - {kind}) & have
+              elif on:
+                  # A kind put on by hand, or by an earlier pass, stays.
+                  kind, source = ", ".join(on), "from a label already on it"
+              else:
+                  # The issues it closes: their kind goes on, nothing comes off.
+                  kind, source = closing_kind(number)
+                  if kind:
+                      want.add(kind)
               files = [file["filename"] for page in
                        pages(f"repos/{repo}/pulls/{number}/files?per_page=100")
                        for file in page]
@@ -237,9 +303,9 @@ jobs:
                       *[arg for name in add for arg in ("-f", f"labels[]={name}")])
               for name in sorted(drop):
                   api("-X", "DELETE", f"{labels}/{ref(name)}")
-              # The number and the labels, never the title: a line of it
+              # The numbers and the labels, never the title: a line of it
               # that opens with `::` would be read as a command.
-              print(f"#{number}: kind: {kind or 'none in the title'}; "
+              print(f"#{number}: kind: {kind or 'none'}, {source}; "
                     f"added: {', '.join(add) or 'nothing'}; "
                     f"removed: {', '.join(sorted(drop)) or 'nothing'}")
 

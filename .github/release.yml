@@ -5,8 +5,9 @@
 #
 # The labels come from the `labels` job of publish.yml, which runs on the same
 # tag before the release is created. On each of those pull requests it sets
-# one from the type the title opens with, and adds `detector` when the pull
-# request changes a detector's SQL. Detectors come first because they are
+# one from the type the title opens with, or, for a title that opens with a
+# scope alone, from the label of the issue it closes, and adds `detector` when
+# the pull request changes a detector's SQL. Detectors come first because they are
 # what a reader of a release most wants to know about: a release that touches
 # one can change what the report says about the same trace, fix or feature
 # alike.

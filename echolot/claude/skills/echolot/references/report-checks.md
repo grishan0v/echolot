@@ -213,7 +213,10 @@ kept them: unknown, not "the same". Each key is the value most repeats had,
 and `mixed` lists the split for any key they did not all share. The first
 repeat of a `collect` finds the app as the last session left it, so a split
 in `app_at_stop` is normal; a split in the runner or the trace config is a set
-recorded two ways. `warmup` is how many launches `runner.warmup` made before
+recorded two ways. `app_at_start` is what each repeat of a command round
+with `reset_policy: none` found before its recording — `stopped`, `running`
+or `resumed` — and `null` for any other round; the report's top-level
+`app_at_start` names a repeat that found it apart from the rest. `warmup` is how many launches `runner.warmup` made before
 the round without recording them: the first launch since an install runs
 slower, and a side that recorded it is not one that warmed up past it.
 

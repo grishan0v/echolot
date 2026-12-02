@@ -302,8 +302,11 @@ def _alive(pid: int) -> bool:
     return bool(state) and not state.startswith("Z")
 
 
-def _gone_within(pids: list[int], seconds: float) -> bool:
-    deadline = time.monotonic() + seconds
+def _gone_within(pids: list[int]) -> bool:
+    """Whether every one of `pids` ended, looked at until they have.
+    `support.LEFT_RUNNING` limits the wait, not the children: past it they
+    are taken as left running."""
+    deadline = time.monotonic() + support.LEFT_RUNNING
     while time.monotonic() < deadline:
         if not any(_alive(p) for p in pids):
             return True
@@ -332,7 +335,7 @@ def test_a_signal_during_a_parallel_run_ends_every_child(tmp_path: Path, signame
         code = holder.wait(timeout=30)
         if sig in (signal.SIGTERM, signal.SIGHUP):
             check("echolot exits with the signal's code", code == 128 + sig, code)
-        check("and every child is gone", _gone_within(pids, 10), pids)
+        check("and every child is gone", _gone_within(pids), pids)
     finally:
         if holder.poll() is None:
             holder.kill()

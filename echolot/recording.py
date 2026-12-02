@@ -196,11 +196,30 @@ def _app_at_stop(rb: dict[str, Any], ra: dict[str, Any]) -> str:
     return f"{side('before', rb)}; {side('after', ra)}"
 
 
+# How the app as each repeat found it is said (#1133).
+AT_START = {"stopped": "not running", "running": "running in the background",
+            "resumed": "running, with an activity in front"}
+
+
+def _app_at_start(rb: dict[str, Any], ra: dict[str, Any]) -> str:
+    def side(name: str, block: dict[str, Any]) -> str:
+        return (f"{name}, the app was {AT_START.get(block['app_at_start'], block['app_at_start'])} "
+                f"before the recording {_repeats(block, 'app_at_start')}")
+    return f"{side('before', rb)}; {side('after', ra)}"
+
+
 CONDITIONS: tuple[Condition, ...] = (
     Condition("runner", "runner", "collect"),
     Condition("reset_policy", "reset policy", "collect"),
     Condition("app_at_stop", "the app at the stop", "collect", per_repeat=True,
               differs=_app_at_stop),
+    # The app as a repeat found it before its recording, in a command round
+    # that stops nothing (#1133): `stopped`, `running`, or `resumed`. A
+    # scenario that starts with `am start` on the running app measures a
+    # cold start in a repeat that found it stopped, and a new intent in one
+    # that found it in front.
+    Condition("app_at_start", "the app at the start", "collect", per_repeat=True,
+              differs=_app_at_start),
     # How many launches `runner.warmup` made before the round (#1130): the
     # first launch since an install ran 300–400 ms slower than the ones
     # after it, and a round that made it unrecorded holds none of that.

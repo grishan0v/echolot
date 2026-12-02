@@ -978,6 +978,9 @@ def cmd_analyze(args) -> int:
         first = first_since_install(reports)
         if first:
             rep["first_since_install"] = first
+        apart = started_apart(reports)
+        if apart:
+            rep["app_at_start"] = apart
     except (ConfigError, hunt_mod.NotOpen) as e:
         print(f"error: {e}", file=sys.stderr)
         recorder.failed(str(e))
@@ -2059,8 +2062,8 @@ def cmd_compare(args) -> int:
         print("\n[i] no config found, so nothing was written to disk — "
               "the comparison above is the whole output", file=sys.stderr)
     if args.html and out_dir is None:
-        print("[i] --html writes the page beside comparison.json: name a folder with -o",
-              file=sys.stderr)
+        print("[i] the page --html asks for was not written either: it goes beside comparison.json, "
+              "in a folder -o names", file=sys.stderr)
     return 0
 
 
@@ -3841,8 +3844,11 @@ def cmd_collect(args) -> int:
     planted = _planted(cfg, project) if mode in ("launch", "command") else None
 
     _note_local(cfg)
-    for said in _anchors_before(cfg, project):
+    notes = _anchor_notes(cfg, project)
+    for said in _anchors_before(notes):
         print(f"[!] {said}", file=sys.stderr)
+    # What a gradle round's kept traces of a test that failed are read for.
+    looked = _end_looked_for(cfg, notes) if mode == "gradle" else None
     if mode == "gradle" and (args.iterations is not None or "iterations" in section):
         # The count lives in the benchmark's own measureRepeated, and every
         # trace it writes is gathered. Said, because `-n 1` is the advice for
@@ -3877,6 +3883,8 @@ def cmd_collect(args) -> int:
             planted=planted,
             check_first=lambda trace: _scenario_ran(cfg, trace, args),
             check_unmeasured=lambda trace: _crashed_in(cfg, trace, args),
+            check_failed=(None if looked is None else
+                          lambda traces: _end_reached(cfg, traces, looked, args)),
             gradle_log=project / runner.GRADLE_LOG,
             # When echolot last launched the app, and each launch of this
             # round for the next to know: an install after the last one
@@ -3897,6 +3905,7 @@ def cmd_collect(args) -> int:
         print(f"\n{_interrupted_line(progress.state, out_dir, project, aside)}",
               file=sys.stderr)
         recorder.failed("interrupted")
+        _note_cooled(progress.state)
         return 130
     except runner.RunnerError as e:
         print(f"collection error: {e}", file=sys.stderr)
@@ -3913,6 +3922,10 @@ def cmd_collect(args) -> int:
         # for the start page of `echolot ui` to offer them to Analyse trace
         # files.
         kept = {"kept": str(e.kept)} if e.kept is not None else {}
+        # And what its traces of each test that failed say of the scenario's
+        # end, for the page to say beside them.
+        if e.reached:
+            kept["reached"] = e.reached
         progress.update(finished=time.time(), exit=2, error=e.gist, **kept)
         return 2
     # The recordings that were stopped for a cold start and did not start
@@ -3921,11 +3934,7 @@ def cmd_collect(args) -> int:
     aside = [r for r in results if r.get("aside")]
     results = [r for r in results if not r.get("aside")]
     progress.update(finished=time.time(), exit=0, traces=len(results))
-    # What each kept launch waited for the phone to cool, in seconds, 0 where
-    # it did not need to: what the start page says the next set may wait.
-    if runner.COOL in (progress.state.get("stages") or ()):
-        recorder.note(cooled_s=[round(float((t.get("cooled") or {}).get("s") or 0.0), 1)
-                                for t in progress.state.get("took") or () if isinstance(t, dict)])
+    _note_cooled(progress.state)
 
     # `TotalTime: 0` is the system saying it timed no start — the activity
     # was already in front, and nothing was launched. It used to go into the
@@ -3978,6 +3987,17 @@ def cmd_collect(args) -> int:
     return 0
 
 
+def _note_cooled(stood: dict[str, Any]) -> None:
+    """What each kept launch of a set that ended well or was stopped waited
+    for the phone to cool, in seconds, 0 where it did not need to, noted in
+    the run log as `cooled_s` where the set's launches wait: what the start
+    page says the next set may wait (`check.cool_s`)."""
+    from . import runner
+    if runner.COOL in (stood.get("stages") or ()):
+        recorder.note(cooled_s=[round(float((t.get("cooled") or {}).get("s") or 0.0), 1)
+                                for t in stood.get("took") or () if isinstance(t, dict)])
+
+
 def first_since_install(reports: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The repeats of a set `collect` recorded as the first launch since the
     app was installed (#1130), each with its trace, its repeat, when the app
@@ -3993,6 +4013,45 @@ def first_since_install(reports: list[dict[str, Any]]) -> list[dict[str, Any]]:
                         "installed_at": rec["first_since_install"],
                         "window_ms": (r.get("window") or {}).get("duration_ms")})
     return out
+
+
+def started_apart(reports: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The repeats of a set that found the app in another state than most
+    of the set before their recording (#1133): `report.json`'s
+    `app_at_start`, which the report names. `most` is the state most
+    repeats found, with the activity in front where one was and how many
+    repeats; `apart` each other repeat, with its trace, its repeat, what it
+    found and its window. None where fewer than two repeats say, or all
+    found the same.
+
+    Only a command round with `reset_policy: none` keeps it: such a round
+    records the app as the run before left it, and its first repeat, after
+    an install or after another scenario, can find it stopped where the
+    rest find it in front. Read from the account beside each trace, and so
+    for a trace taken from the cache too."""
+    from collections import Counter
+
+    from . import recording, runner
+    seen = []
+    for r in reports:
+        state = recording.read(Path(r["trace"])).get("app_at_start")
+        if state is None:
+            continue
+        rec = runner.launch_record(Path(r["trace"])) or {}
+        activity = rec.get("resumed_at_start")
+        seen.append((r, rec, (state, activity if isinstance(activity, str) else None)))
+    counts = Counter(key for _, _, key in seen)
+    if len(seen) < 2 or len(counts) < 2:
+        return None
+    # Ties go to the state met first: the earliest repeat's.
+    top = max(dict.fromkeys(key for _, _, key in seen), key=lambda k: counts[k])
+    return {
+        "most": {"state": top[0], "activity": top[1], "repeats": counts[top]},
+        "apart": [{"trace": r["trace"], "repeat": rec.get("repeat"),
+                   "state": key[0], "activity": key[1],
+                   "window_ms": (r.get("window") or {}).get("duration_ms")}
+                  for r, rec, key in seen if key != top],
+    }
 
 
 def _spread_note(results: list[dict], spread: float, warmup: Any) -> list[str]:
@@ -4109,6 +4168,115 @@ def _crashed_in(cfg: Config, trace: Path, args=None) -> str | None:
     except (Exception, tpshell.Failed):
         return None
     return None
+
+
+def _end_looked_for(cfg: Config, notes: list) -> tuple[str, str | None] | None:
+    """The name a failed macrobenchmark round's kept traces are read for, and
+    the end anchor it stands in for, if any.
+
+    The scenario's end anchor, `(end, None)`; where no string of the code
+    holds it and the anchor check found a name the code has that reads like
+    it, the likeliest of those, `(name, end)`: an anchor the code stopped
+    writing would read as an app that never got there. None for a scenario
+    with no end to look for: no end, `?`, or a `window:` of its own.
+    """
+    from .anchors import UNPICKED
+    from .config import NO_ANCHOR
+    try:
+        if cfg.scenario_window is not None:
+            return None
+        end = cfg.scenario_end
+    except ConfigError:
+        return None
+    if end == NO_ANCHOR or end.strip() == UNPICKED:
+        return None
+    near = next((n.near for n in notes if n.key == "end" and n.near), None)
+    return (near[0][0], end) if near else (end, None)
+
+
+def _end_in(cfg: Config, trace: Path, glob: str, args=None) -> tuple[float | None, float] | None:
+    """Where the app's first slice that `glob` matches began in `trace`:
+    `(ms after bindApplication, ms into the recording)`, the first None
+    where no `bindApplication` of the app's came before it. None where no
+    slice of the app's is named so.
+
+    One query over the slices of `project.process`, threads' and async
+    alike, as `analyze` matches an anchor; no window is cut. Raises
+    LookupError for a trace with no slice of that process: it cannot tell
+    an app that never got there from a recording of something else.
+    """
+    import io
+
+    from .names import matches_sql
+    from .tp import TraceSession, sql_value
+
+    with contextlib.redirect_stderr(io.StringIO()), \
+            TraceSession(trace, _tp_binary(args, cfg) if args is not None else None) as tp:
+        rows = tp.query(f"""
+            WITH own AS (
+                SELECT s.ts AS ts, s.name AS name FROM slice s
+                LEFT JOIN thread_track tt ON tt.id = s.track_id
+                LEFT JOIN thread t ON t.utid = tt.utid
+                LEFT JOIN process_track pt ON pt.id = s.track_id
+                JOIN process p ON p.upid = COALESCE(t.upid, pt.upid)
+                WHERE p.name GLOB '{sql_value(cfg.process)}'),
+            reached AS (SELECT MIN(ts) AS at FROM own WHERE {matches_sql("name", glob)})
+            SELECT (SELECT COUNT(*) FROM own) AS n, (SELECT at FROM reached) AS at,
+                   (SELECT MAX(ts) FROM own WHERE name = 'bindApplication'
+                    AND ts <= (SELECT at FROM reached)) AS born,
+                   (SELECT start_ts FROM trace_bounds) AS began""")
+    row = rows[0]
+    if not row["n"]:
+        raise LookupError(f"no slice of {cfg.process} in {trace.name}")
+    if row["at"] is None:
+        return None
+    at = row["at"]
+    return ((at - row["born"]) / 1e6 if row["born"] is not None else None,
+            (at - (row["began"] or at)) / 1e6)
+
+
+def _reached_said(end: str, configured: str | None,
+                  found: list[tuple[float | None, float] | None]) -> str | None:
+    """The line under a failed test's kept traces (`_end_in` of each that
+    could be read): every one reached `end`, and the test failed after the
+    app got there; or some did not, and the app is the one to suspect. The
+    times are from `bindApplication` where every trace has one, else from
+    the start of each recording. `configured` is the end anchor `end`
+    stands in for. None when no trace could be read.
+    """
+    if not found:
+        return None
+    n = len(found)
+    reached = [f for f in found if f is not None]
+    if len(reached) < n:
+        said = (f"the app did not reach `{end}` in {n - len(reached)} of {n} kept traces: "
+                f"the app, not the test, is the suspect")
+    else:
+        bound = all(f[0] is not None for f in reached)
+        times = sorted(f[0] if bound and f[0] is not None else f[1] for f in reached)
+        lo, hi = plain_mod.hum(times[0]), plain_mod.hum(times[-1])
+        at = lo if lo == hi else f"from {lo} to {hi}"
+        since = "after `bindApplication`" if bound else "into the recording"
+        said = (f"the app reached `{end}` {at} {since} in {n} of {n} kept traces, and the "
+                f"test failed after that: its own wait or selector is the likely cause")
+    if configured is not None:
+        said += f"; `{end}` is the name the code has in place of the end anchor `{configured}`"
+    return said
+
+
+def _end_reached(cfg: Config, traces: list[Path], looked: tuple[str, str | None],
+                 args=None) -> str | None:
+    """What a failed macrobenchmark test's kept traces say of the scenario's
+    end (`_reached_said`), read for the name `_end_looked_for` gave. A trace
+    that cannot be read is left out of the count."""
+    glob, configured = looked
+    found = []
+    for trace in traces:
+        try:
+            found.append(_end_in(cfg, trace, glob, args))
+        except (Exception, tpshell.Failed):
+            continue
+    return _reached_said(glob, configured, found)
 
 
 def _scenario_ran(cfg: Config, trace: Path, args=None) -> tuple[str | None, str | None]:
@@ -4245,7 +4413,16 @@ def _interrupted_line(state: dict, out_dir: Path, project: Path, aside: list[Pat
     return f"collect interrupted before the first of {total} repeats was recorded: no trace was kept{before}"
 
 
-def _anchors_before(cfg: Config, project: Path) -> list[str]:
+def _anchor_notes(cfg: Config, project: Path) -> list:
+    """The anchors of the scenario `collect` records that the code may not
+    write (`anchors.check`); a name its last report found in the recordings
+    is not among them."""
+    from . import anchors
+    return anchors.check(cfg, {cfg.scenario_name: state.anchors_held(project, cfg)},
+                         scenarios=[cfg.scenario_name]) or []
+
+
+def _anchors_before(notes: list) -> list[str]:
     """What `collect` says of the scenario's anchors before the first repeat (#500).
 
     The same findings `status` makes, for the scenario being recorded. Said
@@ -4253,9 +4430,6 @@ def _anchors_before(cfg: Config, project: Path) -> list[str]:
     called, `analyze` cuts the window when it reads the traces, and with `?`
     a recording is how the end gets picked.
     """
-    from . import anchors
-    notes = anchors.check(cfg, {cfg.scenario_name: state.anchors_held(project, cfg)},
-                          scenarios=[cfg.scenario_name]) or []
     out = []
     for note in notes:
         said = note.text()
@@ -5456,6 +5630,26 @@ def _binary_origin(source: str | None, cfg: Config | None) -> str | None:
     return f"toolchain.tp_binary in {holder}"
 
 
+def _adb_fact() -> str:
+    """Doctor's `adb` row: the adb on PATH, the one `scan` asks for devices
+    and `collect` records through, by its version and where it is, or that
+    none is there. A fact and not a check: doctor passes with no phone, and
+    so with no adb, as `scan` does."""
+    import shutil
+    import subprocess
+    path = shutil.which("adb")
+    if path is None:
+        return "not on PATH: no device can be asked (it ships in the Android SDK platform-tools)"
+    try:
+        said = subprocess.run([path, "version"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        said = ""
+    # `Version 35.0.2-12147458`, under `Android Debug Bridge version 1.0.41`.
+    version = next((line.split(None, 1)[1].strip() for line in said.splitlines()
+                    if line.startswith("Version ") and len(line.split()) > 1), None)
+    return f"{version or 'version unknown'}  ({path})"
+
+
 def cmd_doctor(args) -> int:
     """Facts about the environment plus proof that it computes correctly.
 
@@ -5492,6 +5686,7 @@ def cmd_doctor(args) -> int:
         ("perfetto", info.get("perfetto_package") or "unknown"),
         ("PyYAML", _pkg_version("PyYAML")),
         ("rich-argparse", _pkg_version("rich-argparse")),
+        ("adb", _adb_fact()),
     ]
     tp_version = info.get("trace_processor") or "unknown"
     if tp_binary:

@@ -212,22 +212,24 @@ def page_of(site: ui.Site):
 
 def rows(page) -> list[tuple[str, str, str]]:
     """A run as a list: each step's state, its name and what is said after
-    it. While it runs, the launches are cells and the stage under way is said
-    beside "Launch k of n" (a macrobenchmark's, beside its name), each read
-    back here as the row it stands for; the steps after them, and every step
-    of a run that ended, are the list itself."""
+    it. The launches are cells, and the stage under way is said beside
+    "Launch k of n" (a macrobenchmark's, beside its name), as is how the
+    launch that did not finish ended once the run did; each is read back
+    here as the row it stands for. The steps after them are the list itself."""
     run = page.one("div", id="run")
     out = []
     head = run.all("p", "lx-now")
     label = head[0].one("span").text if head else ""
-    note = label[:1].lower() + label[1:] + "…" if label else ""
+    going = run.attrs["data-state"] == "running"
+    note = label[:1].lower() + label[1:] + ("…" if going else "") if label else ""
     if run.all("span", "lx-t"):
-        out.append(("now", run.one("span", "lx-t").text, note))
+        how = "now" if going else head[0].attrs["class"].split()[-1]
+        out.append((how, run.one("span", "lx-t").text, note))
     else:
         for cells in run.all("ol", "lx-cells"):
             launches = cells.all("li")
             out += [(li.attrs["class"], f"Launch {i} of {len(launches)}",
-                     {"done": "recorded", "now": note}.get(li.attrs["class"], "")) for i, li in enumerate(launches, 1)]
+                     {"done": "recorded", "wait": ""}.get(li.attrs["class"], note)) for i, li in enumerate(launches, 1)]
     for ol in run.all("ol", "run"):
         out += [(li.attrs["class"], li.one("b").text, li.all("span")[-1].text) for li in ol.all("li")]
     return out
@@ -324,7 +326,8 @@ def test_how_long_it_takes_comes_from_the_config(project):
     check("a phone that is held cool may wait before each launch, and the line says for how long at most",
           hint(page_of(site_of(project))) == (
               "5 launches, about a minute and a half. Nothing in your code changes. The phone may also wait to cool "
-              "down before each launch, up to 3 minutes each: up to 15 minutes more."), hint(page_of(site_of(project))))
+              "down before each launch: at most 3 minutes each, or less once it stops cooling, so at most 15 minutes "
+              "more."), hint(page_of(site_of(project))))
 
 
 def _collected(cooled_s, scenario="coldStart", exit_=0):
@@ -342,6 +345,13 @@ def test_a_typical_wait_for_the_phone_is_what_the_last_sets_waited(project):
         "5 launches, about 5 minutes. Nothing in your code changes. That counts the phone cooling down before each "
         "launch: about 40 seconds each the last times, and a wait can take up to 3 minutes."),
           hint(page_of(site_of(project))))
+
+
+def test_a_set_that_was_stopped_counts_the_waits_it_made(project):
+    project.ready().config(COOLING)
+    _log(project, _collected([60.0, 50.0], exit_=check_mod.STOPPED_EXIT), _collected([900.0], exit_=2))
+    check("the launches a stopped set kept count, a failed set's do not", check_mod.cool_s(project.root, "coldStart")
+          == 55.0, check_mod.cool_s(project.root, "coldStart"))
 
 
 def test_a_phone_that_never_had_to_wait_says_so(project):
@@ -1127,6 +1137,28 @@ def test_a_recording_that_fails_shows_what_collect_said(project):
     check("the button is there to press again", button(page).text == "Check the app" and "disabled" not in button(page).attrs)
 
 
+def test_a_run_that_ended_is_drawn_as_it_was_while_it_went(project):
+    a_run(project.ready(), "collect", done=1, end="failed")
+    said = project.root / ".echolot" / "log" / "collect.json"
+    stood = json.loads(said.read_text())
+    started = stood["started"]
+    said.write_text(json.dumps({**stood, "stages": ["stop", "trace", "open", "record", "save"], "stage": "open",
+                                "stage_at": started + 10, "spent": {"stop": 1.0, "trace": 2.0},
+                                "finished": started + 13, "exit": 2}), encoding="utf-8")
+    page = page_of(site_of(project))
+    check("the cells, the launch that did not finish marked", [li.attrs["class"] for li in
+                                                               page.one("ol", "lx-cells").all("li")]
+          == ["done", "failed", "wait"] and page.one("p", "lx-fig").text == "Launch 2 of 3")
+    stages = page.one("ol", "ladder").all("li")
+    check("and its stages as they stood, with what the one it ended in took", [li.attrs["class"] for li in stages]
+          == ["done", "done", "failed", "wait", "wait"] and stages[2].one("time").text == "3 s", page.one("ol", "ladder").raw())
+    check("then what the page says of the end", page.one("p", id="run-end").text
+          == "The recording did not finish. 1 recording was finished before that and is kept. Nothing was analysed.",
+          page.one("p", id="run-end").text)
+    check("a run that ended asks for nothing", "data-poll" not in page.one("div", id="run").attrs
+          and not page.all("div", id="run-live"))
+
+
 def test_a_macrobenchmark_whose_apk_did_not_install_shows_the_reason_and_the_fix_whole(project, tmp_path, monkeypatch):
     """The hint names four arguments and a path: longer than the 400
     characters the page used to cut a line at, mid-word."""
@@ -1219,6 +1251,37 @@ def test_a_macrobenchmark_round_that_failed_offers_what_it_recorded_to_analyse_t
     (log / "collect.json").write_text(json.dumps({k: v for k, v in collect.items() if k != "kept"}), encoding="utf-8")
     check("a collect.json that names no folder, as one written before it did: the round's own folder, by its time",
           page_of(site_of(project)).one("p", id="run-kept").text.startswith("The 2 recordings the round made"))
+
+
+def test_a_failed_test_whose_app_reached_the_end_is_said_beside_its_recordings(project):
+    """`collect` read the recordings of the test that failed for the
+    scenario's end, and collect.json keeps the line it printed: the page says
+    it under where they are kept, by test where the round kept several."""
+    a_run(project.app().config(BENCHMARK).agents().doctor(), "collect", mode="gradle", launches=None,
+          scenario="startup", end="failed")
+    log = project.root / ".echolot" / "log"
+    kept = project.root / ".echolot" / "traces" / "startup-failed-20261202-101500"
+    kept.mkdir(parents=True)
+    (kept / "StartupBenchmark_startup_iter000.perfetto-trace").write_bytes(b"x")
+    (log / "check.collect.log").write_text("collection error: the scenario command returned 1:\n", encoding="utf-8")
+    said = ("the app reached `menu_loaded` 8.6 s after `bindApplication` in 1 of 1 kept traces, and the test "
+            "failed after that: its own wait or selector is the likely cause")
+    now = time.time()
+    collect = {"scenario": "startup", "mode": "gradle", "started": now - 29, "pid": 7000, "iterations": None,
+               "done": 0, "finished": now - 2, "exit": 2, "error": "x", "kept": str(kept),
+               "reached": [{"test": "StartupBenchmark_startup", "said": said}]}
+    (log / "collect.json").write_text(json.dumps(collect), encoding="utf-8")
+    text = page_of(site_of(project)).one("p", id="run-kept").text
+    plain = said.replace("`", "")
+    check("the line, after where the recordings are", text.startswith("The recording the round made")
+          and f"startup-failed-20261202-101500. T{plain[1:]}. " in text, text)
+    other = {"test": "StartupBenchmark_scroll", "said": "the app did not reach `feed_shown` in 2 of 2 kept "
+                                                        "traces: the app, not the test, is the suspect"}
+    (log / "collect.json").write_text(json.dumps({**collect, "reached": [collect["reached"][0], other]}),
+                                      encoding="utf-8")
+    text = page_of(site_of(project)).one("p", id="run-kept").text
+    check("by test where there are two", f"StartupBenchmark_startup: {plain}." in text
+          and "StartupBenchmark_scroll: the app did not reach feed_shown in 2 of 2" in text, text)
 
 
 def test_a_recording_of_the_launch_names_no_gradle_log(project):

@@ -56,8 +56,11 @@ def _alive(pid: int) -> bool:
     return bool(state) and not state.startswith("Z")
 
 
-def _gone_within(pid: int, seconds: float) -> bool:
-    deadline = time.monotonic() + seconds
+def _gone_within(pid: int) -> bool:
+    """Whether `pid` ended, looked at until it has. `support.LEFT_RUNNING`
+    limits the wait, not the child: past it the child is taken as left
+    running."""
+    deadline = time.monotonic() + support.LEFT_RUNNING
     while time.monotonic() < deadline:
         if not _alive(pid):
             return True
@@ -109,7 +112,7 @@ def test_a_signal_ends_the_child_too(trace: Path, signame: str, to_group: bool) 
         code = holder.wait(timeout=30)
         if sig != signal.SIGKILL:
             check("echolot exits with the signal's code", code == 128 + sig, code)
-        check("and the child is gone", _gone_within(child, 10), child)
+        check("and the child is gone", _gone_within(child), child)
     finally:
         if holder.poll() is None:
             holder.kill()
@@ -162,7 +165,7 @@ def test_a_signal_while_the_shell_starts(trace: Path, tmp_path: Path, signame: s
         else:
             check("echolot ended on the signal, through its cleanup", proc.returncode == 128 + sig,
                   (proc.returncode, err))
-        check("and the shell is gone", _gone_within(child, 10), child)
+        check("and the shell is gone", _gone_within(child), child)
     finally:
         # Only while it runs: once it is gone, its pid may be another's.
         if _alive(child):

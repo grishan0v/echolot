@@ -361,6 +361,80 @@ def test_a_file_of_an_older_collect_draws_the_launches_without_their_stages():
           and not page.all("ol", "ladder"))
 
 
+# A launch that did not finish in its recording, five seconds into it: the run ended at T0 + 45.
+RECORDING = dict(done=1, stages=LAUNCH_STAGES, stage="record", stage_at=T0 + 40, traced_at=T0 + 38, trace_s=12.0,
+                 spent={"stop": 1.0, "cool": 0.0, "trace": 1.6, "open": 1.9},
+                 took=[{"s": {"stop": 1.0, "cool": 0.0, "trace": 1.5, "open": 2.0, "record": 10.0, "save": 4.0}}])
+
+
+def an_ended_run(how: str, launches: int = 3, mode: str = "launch") -> dict:
+    """The job of a check whose recording ended `how`: failed or stopped at T0 + 45, or cut short with its process
+    gone, its step still running and no end written."""
+    run = a_run(launches, mode)
+    status = {"failed": "failed", "stopped": "stopped", "cut": "interrupted"}[how]
+    run["status"] = status
+    if how != "cut":
+        run["steps"][0].update(status=status, finished=T0 + 45)
+    return run
+
+
+@pytest.mark.parametrize("how, said, took", [("failed", "did not finish", 5), ("stopped", "stopped", 5),
+                                             ("cut", "cut short", None)])
+def test_a_launch_that_did_not_finish_keeps_its_stages_as_they_stood(how, said, took):
+    rows = check_mod.rows(an_ended_run(how), own(**RECORDING), now=T0 + 3600)
+    under = rows[1]
+    check("the launch says how it ended", under["state"] == how and under["note"] == said, under)
+    check("its stages as they stood, the one it ended in marked so", [s["state"] for s in under["stages"]]
+          == ["done", "done", "done", "done", how, "wait"], under["stages"])
+    check("what each took, the one it ended in up to the end where the end is known",
+          [s.get("elapsed") for s in under["stages"]] == [1, 0, 2, 2, took, None], under["stages"])
+    check("nothing under way: no share, no window, no wait", not {"part", "window", "cool", "elapsed"} & set(under),
+          under)
+    written = check_mod.rows(an_ended_run("failed"), own(**RECORDING, finished=T0 + 44, exit=2), now=T0 + 3600)[1]
+    check("the end collect wrote is the end", written["stages"][4]["elapsed"] == 4, written["stages"])
+
+
+def test_once_the_run_ended_the_page_draws_the_cells_and_the_stages_it_ended_in():
+    page = page_of(check_mod.rows(an_ended_run("failed"), own(**RECORDING), now=T0 + 3600))
+    check("which launch, and how it ended", page.one("p", "lx-fig").text == "Launch 2 of 3"
+          and page.one("p", "lx-now").text == "Did not finish" and "failed" in page.one("p", "lx-now").attrs["class"],
+          page.one("div", "lx-h").raw())
+    cells = page.one("ol", "lx-cells").all("li")
+    check("a cell a launch, as the run left them", [li.attrs["class"] for li in cells] == ["done", "failed", "wait"]
+          and cells[1].one("span", "vh").text == "Launch 2: did not finish")
+    ladder = page.one("ol", "ladder")
+    check("the stages of the launch that did not finish, the one it ended in marked",
+          [li.attrs["class"] for li in ladder.all("li")] == ["done", "done", "done", "done", "failed", "wait"]
+          and ladder.all("li")[4].one("span", "ld-n").text == "Recording: did not finish"
+          and ladder.all("li")[4].one("time").text == "5 s", ladder.raw())
+    check("nothing is said to be under way", not ladder.all("li", aria_current="step") and "left of the" not in ladder.text
+          and not page.all("div", "cool"), ladder.raw())
+    check("how many stages, for a phone that shows two of them", page.one("p", "ld-k").text == "Stage 5 of 6")
+    stopped = page_of(check_mod.rows(an_ended_run("stopped"), own(done=3, stages=LAUNCH_STAGES), now=T0 + 3600))
+    check("a set that ended between launches is its cells alone", [li.attrs["class"] for li in
+                                                                   stopped.one("ol", "lx-cells").all("li")]
+          == ["done", "done", "done"] and not stopped.all("ol", "ladder") and not stopped.all("p", "lx-now"))
+
+
+def test_a_round_that_did_not_finish_keeps_its_stages_and_its_cells():
+    run = an_ended_run("failed", launches=None, mode="gradle")
+    run["what"]["expect"] = 8
+    file = {"scenario": "startup", "mode": "gradle", "started": T0 + 1, "pid": 1, "iterations": None, "done": 0,
+            "stages": ["cool", "build", "phone", "launches", "collect"], "phase": "phone", "stage_at": T0 + 30,
+            "written": 3, "spent": {"cool": 0.0, "build": 20.0, "phone": 2.0}}
+    row = check_mod.rows(run, file, now=T0 + 3600)[0]
+    check("the round ended in its launches, the three written kept", row["state"] == "failed"
+          and [s["state"] for s in row["stages"]] == ["done", "done", "done", "failed", "wait"]
+          and row["cells"] == {"of": 8, "done": 3}, row)
+    page = page_of([row])
+    check("its name, and how it ended", page.one("span", "lx-t").text == "The macrobenchmark"
+          and page.one("p", "lx-now").text == "Did not finish")
+    check("its cells as the phone left them, none under way", [li.attrs["class"] for li in
+                                                               page.one("ol", "lx-cells").all("li")]
+          == ["done"] * 3 + ["wait"] * 5)
+    check("its stages as they stood", page.one("ol", "ladder").all("li")[3].attrs["class"] == "failed")
+
+
 def test_a_run_with_no_launches_to_count_is_the_list_it_was():
     run = a_run()
     run["what"].update(do="elsewhere", launches=None)
@@ -370,9 +444,10 @@ def test_a_run_with_no_launches_to_count_is_the_list_it_was():
           and page.one("ol", "run").one("b").text == "Reading the recordings")
 
 
-def test_collect_notes_what_each_launch_waited_for_the_phone_in_the_run_log(tmp_path, adb, monkeypatch):
-    """The run log keeps what each kept launch of a set waited, 0 where it needed not to: the start page counts
-    the next set's waits from it (`check.cool_s`)."""
+@pytest.mark.parametrize("stopped", [False, True])
+def test_collect_notes_what_each_launch_waited_for_the_phone_in_the_run_log(tmp_path, adb, monkeypatch, stopped):
+    """The run log keeps what each kept launch of a set waited, 0 where it needed not to, whether the set ended
+    well or was stopped: the start page counts the next set's waits from it (`check.cool_s`)."""
     from echolot import main as main_mod
     from echolot import recorder
     took = [{"s": {"stop": 1.0}}, {"s": {"stop": 1.0, "cool": 41.0},
@@ -380,6 +455,8 @@ def test_collect_notes_what_each_launch_waited_for_the_phone_in_the_run_log(tmp_
 
     def collect(*args, progress=None, **kw):
         progress(stages=["stop", "cool", "trace", "open", "record", "save"], took=took)
+        if stopped:
+            raise KeyboardInterrupt
         return []
 
     monkeypatch.setattr(runner, "collect", collect)
@@ -388,5 +465,6 @@ def test_collect_notes_what_each_launch_waited_for_the_phone_in_the_run_log(tmp_
     from tests.test_ui import LAUNCH
     (tmp_path / "echolot.yml").write_text(LAUNCH + "runner:\n  cooldown: true\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
-    main_mod.main(["collect", "-c", str(tmp_path / "echolot.yml"), "-n", "2"])
-    check("a wait a launch", noted.get("cooled_s") == [0.0, 41.0], noted)
+    code = main_mod.main(["collect", "-c", str(tmp_path / "echolot.yml"), "-n", "3"])
+    check("ended as it did", code == (check_mod.STOPPED_EXIT if stopped else 0), code)
+    check("a wait a kept launch", noted.get("cooled_s") == [0.0, 41.0], noted)

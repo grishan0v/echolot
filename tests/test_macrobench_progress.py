@@ -172,12 +172,14 @@ def test_a_watched_command_that_fails_says_why_from_both_streams(tmp_path, quick
 
 
 def test_a_watched_command_that_runs_too_long_is_stopped(tmp_path, quick):
+    """Stopped at its timeout, not waited out: the command never reaches its
+    last line, which it writes once its sleep is over."""
     keep = tmp_path / "gradle.log"
-    began = time.monotonic()
     with pytest.raises(runner.RunnerError) as late:
-        runner.run_command("echo building; sleep 30", timeout=0.5, cwd=tmp_path, keep=keep, watch=Heard())
+        runner.run_command("echo building; sleep 30; echo > ended", timeout=0.5, cwd=tmp_path, keep=keep,
+                           watch=Heard())
     check("said as the timeout it is", "still running after 0.5s" in str(late.value), str(late.value))
-    check("and not waited out", time.monotonic() - began < 10, time.monotonic() - began)
+    check("and not waited out", not (tmp_path / "ended").exists())
     check("what it printed is kept", "stopped after 0.5 s, still running" in keep.read_text(encoding="utf-8")
           and "building" in keep.read_text(encoding="utf-8"))
 
@@ -189,7 +191,11 @@ def test_a_watched_command_ends_with_its_tree_when_echolot_is_stopped(tmp_path, 
         raise KeyboardInterrupt
     keep = tmp_path / "gradle.log"
     with pytest.raises(KeyboardInterrupt):
-        runner.run_command("echo $$ > pid; echo started; sleep 30", timeout=60, cwd=tmp_path, keep=keep,
+        # `pid` is there only once its whole line is: the stop comes on the
+        # first tick that finds it, and a redirection creates the file before
+        # anything is written to it.
+        runner.run_command("echo $$ > pid.part; mv pid.part pid; echo started; sleep 30", timeout=60,
+                           cwd=tmp_path, keep=keep,
                            watch=Heard(on_tick=lambda: (tmp_path / "pid").exists() and stop()))
     pid = int((tmp_path / "pid").read_text(encoding="utf-8"))
     gone = False

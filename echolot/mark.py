@@ -1784,7 +1784,7 @@ def plan(root: Path, package: str | None = None, allowed: list[str] | None = Non
         out.notes.append(said)
     if tied and package:
         out.notes.append(_tie_said(tied, package, root))
-    out.module = module_name(app.module, root)
+    out.module = app.name
     # Without project.package, the id the app installs as (#1251).
     out.package = out.package or _installed_id(root, app) or app.package
     if len(app.launchers) > 1:
@@ -1854,7 +1854,8 @@ class AppCandidate(NamedTuple):
     own_text: str           # the application's own manifest, "" where it has none
     launcher_module: Path   # the folder of the module that declares the launcher
     launcher_from: str | None   # that module's path, where it is a library's
-    name: str               # the module's path in its Gradle build, as `scan` names it
+    name: str               # the module's path in its Gradle build, as `scan` names it and `./gradlew`
+                            # takes it where that build is: the name `mark` prints for the module
     found: dict[str, Any]   # `scan`'s candidate, for its rank and its words
 
     def named(self, module: str, root: Path) -> bool:
@@ -1864,8 +1865,11 @@ class AppCandidate(NamedTuple):
             or _rel(self.module, root) == module.strip(":").replace(":", "/")
 
     def words(self, root: Path) -> str:
-        """`:app (com.example.app)`, and where its launcher comes from."""
-        return (f"{module_name(self.module, root)} ({self.package or 'package unknown'}"
+        """`:app (com.example.app)`, the folder beside the package where the
+        module's Gradle build is not the root's, since two builds can each
+        have an `:app`, and where its launcher comes from."""
+        where = f", in {self.found['rel']}" if self.found["build"] != root else ""
+        return (f"{self.name} ({self.package or 'package unknown'}{where}"
                 + (f", launcher from {self.launcher_from})" if self.launcher_from else ")"))
 
 
@@ -1922,7 +1926,10 @@ def _tie_said(tied: list[AppCandidate], package: str, root: Path) -> str:
     `scan`'s reason, in `scan`'s words, and how to read another (#1105)."""
     from . import scan
     chosen, *others = tied
-    names = [module_name(c.module, root) for c in tied]
+    names = [c.name for c in tied]
+    if len(set(names)) < len(names):
+        # Two builds each with its `:app`: --module tells them apart by the path from the root.
+        names = [module_name(c.module, root) for c in tied]
     both = " and ".join(names) if len(names) == 2 else ", ".join(names[:-1]) + " and " + names[-1]
     return (f"{both} all install as {package}" if len(names) > 2 else f"{both} both install as {package}") + (
         f" (project.package): {names[0]} is read, as scan reads it: "
@@ -1954,7 +1961,7 @@ def _library_said(module: str, candidates: list[AppCandidate], root: Path) -> st
         return (f" — {lib} is a library: its launcher Activity counts for the applications that depend on it, "
                 "and --module names one of them")
     return (f"--module {module} is a library: its launcher Activity counts for the application that depends on "
-            f"it, {module_name(candidates[0].module, root)}, which is read")
+            f"it, {candidates[0].name}, which is read")
 
 
 @dataclass

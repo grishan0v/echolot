@@ -150,11 +150,12 @@ WHERE s.inside IS NOT NULL
 -- had done, and its own code was not what the main thread waited for.
 --
 -- Each sleep is split by its own thread's states over its time, so a row
--- that folds a pool reads each worker for the sleeps it ended. The main
--- thread's sleeps do not overlap one another, and one thread's states do
--- not either: partitioned by the thread that woke it, SPAN_JOIN has the
--- input it needs. What no state covers is `unknown`: a thread the
--- scheduler had not run yet in the recording.
+-- that folds a pool reads each worker for the sleeps it ended. What no
+-- state covers is `unknown`: a thread the scheduler had not run yet in the
+-- recording.
+-- non-overlap-proof: the main thread's sleeps do not overlap one another,
+-- and one thread's states do not either: partitioned by the thread that
+-- woke it, SPAN_JOIN has the input it needs.
 DROP TABLE IF EXISTS _det_main_thread_waits_by;
 CREATE VIRTUAL TABLE _det_main_thread_waits_by
 USING SPAN_JOIN(_det_main_thread_waits PARTITIONED utid, _tstate_win PARTITIONED utid);

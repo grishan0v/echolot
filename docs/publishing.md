@@ -65,7 +65,7 @@ What it checks, and why each is separate:
 | `readme_renderer` over README.md | image addresses the sanitiser strips, arriving as empty boxes |
 | no relative links in README.md | hrefs that resolve against `pypi.org` and 404 |
 | `python -m build` and `twine check` | broken packaging metadata |
-| the sdist and the wheel, each installed into a clean environment and run from outside the checkout: the shipped files counted, then `echolot --help` and `doctor -q` | a package without its detectors, its guide or its `.claude/` layer — package-data an editable install never reads, so nothing else would notice it missing |
+| the sdist and the wheel, each installed into a clean environment and run from outside the checkout: the shipped files counted, then `echolot --help` and `doctor -q --full` | a package without its detectors, its guide, its `.claude/` layer or the styles, scripts and fonts of its pages — package-data an editable install never reads, so nothing else would notice it missing |
 
 **`twine check` is not the render.** For a Markdown README it never opens the
 file: its `_RENDERERS` table maps `text/markdown` to `None` with the comment
@@ -156,8 +156,8 @@ pull request goes under the first section whose label it carries.
 | Features | `enhancement` | a title opening with `feat:` or `perf:` |
 | Fixes | `bug` | `fix:` |
 | Documentation | `documentation` | `docs:` |
-| Maintenance | `maintenance`, `dependencies`, `github_actions` | `build:`, `chore:`, `ci:`, `refactor:`, `style:`, `test:`; dependabot puts the other two on its own pull requests |
-| Other | any other | a title with none of these types |
+| Maintenance | `maintenance`, `dependencies`, `github_actions` | `build:`, `chore:`, `ci:`, `refactor:`, `style:`, `test:`, `tests:`; dependabot puts the other two on its own pull requests |
+| Other | any other | a title with none of these types, closing no issue with one of these four kinds |
 
 The `labels` job of `publish.yml` sets the labels when the tag is pushed, on
 every pull request merged since the previous release, and the `release` job
@@ -166,8 +166,15 @@ then decides its kind, and the files it was merged with decide `detector`.
 The type may carry a scope and a `!`: `fix(report): …`, `feat!: …`. A title
 with one of these types puts that kind's label on and takes another kind's
 off, so a title corrected from `feat:` to `fix:` moves the pull request from
-Features to Fixes. A title without one of these types gets no label from the
-job, and a label put on by hand stays.
+Features to Fixes. A title without one of these types, such as one that
+opens with a scope alone, `compare: …`, takes the kind of the issues the pull
+request closes: their `enhancement`, `bug`, `documentation` or `maintenance`
+label goes on the pull request, and nothing comes off. An issue with none of
+the four has no say. When the issues name two kinds, or none, or the pull
+request closes none, the job leaves it as it is, and a pull request that
+already carries a kind's label keeps it without the issues being read. The
+job's log has a line for each pull request with its kind and where it came
+from — the title, an issue, a label already there — or why it has none.
 
 The previous release is the newest one whose tag the new tag contains. A
 patch released from a branch is newer than the last release from `main`, and
@@ -187,7 +194,7 @@ change there is a feature or a fix.
 
 A pull request in the wrong section is fixed on the pull request, before the
 tag: correct its title, or, for a title without one of these types, put the
-label on by hand. A kind's label put on by hand against the title's type
+label on by hand or on the issue it closes. A kind's label put on by hand against the title's type
 comes off at the tag. After the tag, edit the release's notes in the GitHub
 UI.
 
@@ -197,8 +204,9 @@ request a token that can write, and from 2 December 2026 GitHub blocks it in
 a public repository unless an Actions policy in the repository's settings
 allows it; `labels.yml` ran on it until #1117. A pull request from a fork or
 from dependabot is labelled like any other, by the tag's own run. The job's
-token can write to pull requests and read the repository, and nothing more:
-it checks out nothing, reads each title from the API as data, and
+token can write to pull requests, read the repository, and read issues for
+the labels of those a pull request closes, and nothing more: it checks out
+nothing, reads each title from the API as data, and
 `id-token`, PyPI's trust, stays with the `publish` job.
 `tests/test_release_notes.py` holds it to that and runs its program. The
 labels do not decide the version: the bump pull request says why a release is

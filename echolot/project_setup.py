@@ -351,9 +351,10 @@ def init_writes(project: Path) -> list[dict[str, Any]]:
         text = None
     wanted = ignore.missing(text) if text is not None else []
     if wanted and (project / ".git").exists():
-        # Appended to the project's own file, or the file made where there is none.
-        note = "" if not path.exists() else "yours already: " + (
-            "two lines are added to it" if len(wanted) > 1 else "one line is added to it")
+        # Appended to the project's own file, or the file made where there is none:
+        # `ignore.ensure` adds its comment above the rules, after a blank line.
+        note = "" if not path.exists() else "yours already: a comment and " + (
+            "two rules" if len(wanted) > 1 else "one rule") + " are added to it"
         groups.append({"title": "So that recordings never reach git.", "files": [(".gitignore", note)]})
     groups.append({"title": "echolot's own notes, in its working folder: which agents it found here, and a log of "
                             "what it ran.",

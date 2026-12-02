@@ -365,7 +365,6 @@ runner:
 instrumentation:
   allowed:
     - "app/src/main"
-    - "benchmarks/src/main"
   temp_prefix: AGENTTMP_
   cleanup: always
 """

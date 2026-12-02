@@ -43,6 +43,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from echolot import codex, hosts, job, ready, recorder, runner, state, ui  # noqa: E402
+from echolot import ignore as ignore_mod  # noqa: E402
 from echolot import when as when_mod  # noqa: E402
 from echolot import main as main_mod  # noqa: E402
 from echolot import project_setup as setup_mod  # noqa: E402
@@ -294,13 +295,32 @@ def test_a_file_of_the_projects_is_added_to_and_never_replaced(project):
     fold = page_of(site).one("details", id="setup-writes")
     notes = {li.one("code").text: li.text for li in fold.all("li") if li.parent.attrs.get("class") == "files"}
     check("the page says which files are the project's own and what is added to them",
-          notes[".gitignore"] == ".gitignore yours already: two lines are added to it"
+          notes[".gitignore"] == ".gitignore yours already: a comment and two rules are added to it"
           and notes[".claude/settings.json"] == ".claude/settings.json yours already: a permission and two hooks are added to it"
           and "AGENTS.md" not in notes, notes)
     check("taken", set_up(site).status == 303)
     check("what was in them is still there", (root / ".gitignore").read_text(encoding="utf-8").startswith("build/\n")
           and json.loads((root / ".claude" / "settings.json").read_text(encoding="utf-8"))["hooks"]["ours"] == 1
           and (root / "AGENTS.md").read_text(encoding="utf-8") == "# Ours\n")
+
+
+@pytest.mark.parametrize("ours", ["build/\n", "build/\n/local.yml\n", "build/"], ids=["both missing", "one missing", "no last newline"])
+def test_the_page_says_what_init_appends_to_the_projects_gitignore(tmp_path, ours):
+    """The sentence counts what `ignore.ensure` adds, not the lines: a
+    comment above the rules, and a blank line no one would call added."""
+    (tmp_path / ".git").mkdir()
+    gitignore = tmp_path / ".gitignore"
+    gitignore.write_text(ours, encoding="utf-8")
+    groups = setup_mod.init_writes(tmp_path)
+    note = next(note for g in groups for path, note in g["files"] if path == ".gitignore")
+    ignore_mod.ensure(tmp_path)
+    added = gitignore.read_text(encoding="utf-8")[len(ours):].splitlines()
+    comments = [ln for ln in added if ln.startswith("#")]
+    rules = [ln for ln in added if ln.strip() and not ln.startswith("#")]
+    check("one comment and the rules, nothing else but blank lines",
+          len(comments) == 1 and len(comments) + len(rules) == len([ln for ln in added if ln.strip()]), added)
+    check("and the page says so", note == "yours already: a comment and "
+          + {1: "one rule", 2: "two rules"}[len(rules)] + " are added to it", (note, added))
 
 
 def test_a_press_sets_the_project_up_and_the_page_is_the_buttons(project):

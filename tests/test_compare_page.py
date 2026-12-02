@@ -721,7 +721,9 @@ def test_html_with_nowhere_to_write_says_so(pair):
     code, out, err = run("compare", "before.json", "after.json", "--html")
     check("the comparison is printed and nothing is written", code == 0 and out.startswith("# Comparison")
           and not list(pair.glob("**/comparison.html")), err)
-    check("and it says what the flag needs", "--html writes the page beside comparison.json: name a folder with -o" in err, err)
+    check("and it says the page was not written either, and what the flag needs",
+          "the page --html asks for was not written either: it goes beside comparison.json, in a folder -o names"
+          in err, err)
 
 
 def test_a_check_not_measured_alike_has_no_red_and_no_green():

@@ -21,6 +21,7 @@ echolot doctor
   perfetto         0.59.1
   PyYAML           6.0.3
   rich-argparse    1.8.0
+  adb              35.0.2-12147458  (/Users/you/Library/Android/sdk/platform-tools/adb)
   trace_processor  v59.1
 
   binary: /Users/you/.local/share/perfetto/prebuilts/trace_processor_shell-df38039845244c35

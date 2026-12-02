@@ -325,6 +325,9 @@ class RunnerError(Exception):
     # Where a gradle round that failed kept the traces it wrote
     # (`keep_failed`); None where it kept none.
     kept: Path | None = None
+    # What the traces of each test that failed in such a round say of the
+    # scenario's end (`gradle_failed`), as {"test", "said"}; None for none.
+    reached: list[dict[str, str]] | None = None
 
     def __init__(self, message: str = "", gist: str | None = None):
         super().__init__(message)
@@ -2226,6 +2229,7 @@ def collect(package: str, out_dir: Path, iterations: int,
             check_first: Callable[[Path], tuple[str | None, str | None]] | None = None,
             gradle_log: Path | None = None,
             check_unmeasured: Callable[[Path], str | None] | None = None,
+            check_failed: Callable[[list[Path]], str | None] | None = None,
             last_launch: float | None = None,
             on_launch: Callable[[float], None] | None = None,
             log_began: float | None = None,
@@ -2290,6 +2294,11 @@ def collect(package: str, out_dir: Path, iterations: int,
     The first repeat has `check_first`, and a repeat that started is read by
     neither.
 
+    `check_failed` reads the traces a gradle round kept of a test that
+    failed, and says in a line whether the app reached the scenario's end in
+    them, or None to say nothing (`gradle_failed`). It is called for such a
+    round only: one that passed reads no trace more.
+
     `last_launch` is when echolot last launched the app, as the run log
     knows it (`last_launch`), None when it knows none; `on_launch` is told
     the time of each launch the round makes, its warm-up ones included, for
@@ -2343,7 +2352,7 @@ def collect(package: str, out_dir: Path, iterations: int,
     if mode == "gradle":
         return _gradle_round(package, out_dir, section, device, name, log,
                              settle=settle, under=under, tell=tell, make_room=make_room,
-                             gradle_log=gradle_log)
+                             gradle_log=gradle_log, check_failed=check_failed)
 
     p = prepare(package, section, iterations, device=device, name=name,
                 names=names, under=under, planted=planted, log=log,
@@ -2489,7 +2498,8 @@ def _few(names: list[str], at_most: int = 10) -> str:
 
 
 def gradle_failed(error: RunnerError, root: Path, since: float, out_dir: Path, name: str,
-                  account: dict) -> RunnerError:
+                  account: dict,
+                  look: Callable[[list[Path]], str | None] | None = None) -> RunnerError:
     """A gradle round that failed, said with what its tests did and where
     the traces they wrote went.
 
@@ -2498,13 +2508,18 @@ def gradle_failed(error: RunnerError, root: Path, since: float, out_dir: Path, n
     threw lead the gist, ahead of anything picked out of the console, and
     a failure this tool knows gets its fix from what the test threw as
     well. The traces the round wrote are kept beside the set
-    (`keep_failed`) and listed by the test that wrote them.
+    (`keep_failed`) and listed by the test that wrote them. Under a test
+    that failed goes what `look` says of its kept traces, the scenario's end
+    reached in them or not, and the error carries each such line
+    (`reached`); a test that passed, or whose verdict no result file gives,
+    has its traces read by nothing here.
     """
     from . import testresults
     from .uninit import _shown_under
 
     ran = testresults.read(root, since)
     folder, kept = keep_failed(root, since, out_dir, name, account)
+    reached: list[dict[str, str]] = []
     message, gist = str(error), error.gist
     out, err = error.printed or ("", "")
     if ran.failed:
@@ -2537,6 +2552,11 @@ def gradle_failed(error: RunnerError, root: Path, since: float, out_dir: Path, n
         for test, n in sorted(by_test.items()):
             verdict = f", its test {verdicts[test]}" if test in verdicts else ""
             message += f"\n  {test}: {n}{verdict}"
+            said = (look([p for p in kept if testresults.written_by(p) == test])
+                    if look is not None and verdicts.get(test) == "failed" else None)
+            if said:
+                message += f"\n    {said}"
+                reached.append({"test": test, "said": said})
         example = next((t for t in sorted(by_test) if verdicts.get(t) == "passed"),
                        min(by_test))
         message += (f"\n  one test's traces are read by name: echolot analyze "
@@ -2544,6 +2564,7 @@ def gradle_failed(error: RunnerError, root: Path, since: float, out_dir: Path, n
     failed = RunnerError(message, gist=gist)
     failed.printed = error.printed
     failed.kept = folder
+    failed.reached = reached or None
     return failed
 
 
@@ -2590,13 +2611,15 @@ def _with_log(error: RunnerError, gradle_log: Path | None, since: float) -> Runn
     said = RunnerError(f"{error}\neverything gradle printed is in {shown}", gist=error.gist)
     said.printed = getattr(error, "printed", None)
     said.kept = getattr(error, "kept", None)
+    said.reached = getattr(error, "reached", None)
     return said
 
 
 def _gradle_round(package: str, out_dir: Path, section: dict, device: str | None,
                   name: str, log: Callable[[str], None], *, settle: bool, under: int,
                   tell: Callable[..., None], make_room: Callable[[], None],
-                  gradle_log: Path | None = None) -> list[dict]:
+                  gradle_log: Path | None = None,
+                  check_failed: Callable[[list[Path]], str | None] | None = None) -> list[dict]:
     """`collect` in gradle mode: the macrobenchmark records its repeats, and
     the traces it wrote are collected. Each phase told to the progress file
     goes with when it began (`stage_at`)."""
@@ -2692,8 +2715,8 @@ def _gradle_round(package: str, out_dir: Path, section: dict, device: str | None
                 ran = run_command(command, timeout=timeout, knob="runner.timeout_s",
                                   cwd=root, env=env, keep=gradle_log, watch=watch)
         except RunnerError as e:
-            raise _with_log(gradle_failed(e, root, since, out_dir, name, account), gradle_log,
-                            since) from None
+            raise _with_log(gradle_failed(e, root, since, out_dir, name, account, check_failed),
+                            gradle_log, since) from None
         spent = ran.seconds
         tell(phase=COLLECTING)
         # A build that failed raised above, and one that wrote nothing
@@ -2956,6 +2979,10 @@ class Repeat:
     # When the app was installed, for the round's first launch where it is
     # the first since (#1130).
     first_since: str | None = None
+    # The app as the repeat found it before its recording, in a command round
+    # with `reset_policy: none`; None in any other round, or where the
+    # device did not say (#1133).
+    at_start: AtStart | None = None
 
 
 def _unmeasured(mode: str, reset: str, info: dict) -> bool:
@@ -3042,6 +3069,13 @@ def record_one(p: Prepared, settled, i: int, attempt: int,
     while again and restops < RESTOPS and (restops == 0 or left):
         left, _ = _stop(dev, package)
         restops += 1
+    # A command round that stops nothing records the app as the run before
+    # left it: read before the recording, said before the first, and kept
+    # with every repeat for `analyze` to name one that started apart (#1133).
+    found = (at_start(dev, package) if p.mode == "command" and p.reset == "none"
+             else None)
+    if found is not None and i == 0 and attempt == 1:
+        log(f"  {found.said}")
     _run(["adb", "-s", dev, "shell", "rm", "-f", DEVICE_TRACE])
     # With composable names, `--background-wait` waits on every SDK
     # producer on the device and outlasts the recording (see
@@ -3092,7 +3126,7 @@ def record_one(p: Prepared, settled, i: int, attempt: int,
         log(_has_line(p.planted) if lacking == [] else _unread_line(p.planted, why))
     repeat = Repeat(round=p, i=i, attempt=attempt, info=info, left=left, was=was,
                     again=again, restops=restops, waited=waited, cooldown=cooldown,
-                    before=now)
+                    before=now, at_start=found)
     # A launch that `am start` refused is judged on what it said (#385), and
     # nothing more is read for it.
     if info.get("launch_error"):
@@ -3262,6 +3296,7 @@ def repeat_facts(repeat: Repeat, verdict: Verdict) -> dict:
     p, info = repeat.round, repeat.info
     return {
         "runner": p.mode, "reset_policy": p.reset, "app_at_stop": repeat.was,
+        "app_at_start": repeat.at_start.state if repeat.at_start else None,
         "warmup": p.warmup,
         "scenario": p.name,
         **p.settings,
@@ -3288,6 +3323,10 @@ def repeat_facts(repeat: Repeat, verdict: Verdict) -> dict:
             # The first launch since the app was installed, at the time
             # the phone printed (#1130): `analyze` names it.
             **({"first_since_install": repeat.first_since} if repeat.first_since else {}),
+            # The activity in front before the recording, where the app as
+            # the repeat found it had one resumed (#1133).
+            **({"resumed_at_start": repeat.at_start.activity}
+               if repeat.at_start and repeat.at_start.activity else {}),
             "notes": verdict.notes,
             # With nothing stopping the app, `am start -W` measured
             # no start, and the trace holds no launch (#593): the
@@ -3428,6 +3467,69 @@ def _running(device: str, package: str) -> str:
     app = shlex.quote(package)
     pids = _run(["adb", "-s", device, "shell", f"pidof {app} || true"], timeout=60)
     return " ".join(pids.split())
+
+
+# An activity line of `dumpsys activity activities`: `mResumedActivity:` up to
+# Android 11, `topResumedActivity=` and `ResumedActivity:` from 12 on, each an
+# `ActivityRecord{<hash> u<user> <component> t<task>}`.
+_RESUMED = re.compile(r"ResumedActivity[:=]\s*ActivityRecord\{\S+\s+u\d+\s+(\S+/\S+)")
+_PID = re.compile(r"^pid:(.*)$", re.MULTILINE)
+
+
+@dataclass(frozen=True)
+class AtStart:
+    """The app as a repeat found it before its recording began (#1133).
+
+    `state` is `stopped` (no process), `running` (a process, none of its
+    activities resumed) or `resumed`, with `activity` the component of the
+    one in front."""
+
+    state: str
+    activity: str | None = None
+
+    @property
+    def said(self) -> str:
+        """How the round's header says it."""
+        if self.state == "stopped":
+            return "the app is not running: the first run starts it cold"
+        if self.state == "resumed":
+            return f"the app is running, on `{short_activity(self.activity)}`"
+        return "the app is running, with none of its activities in front"
+
+
+def short_activity(name: str | None) -> str:
+    """`MainActivity` of `com.example.app/.MainActivity`: the class alone."""
+    cls = activity_class(component(name)) or str(name or "")
+    return cls.rsplit(".", 1)[-1]
+
+
+def at_start(device: str, package: str) -> AtStart | None:
+    """Whether the app's process is running before a repeat, and whether
+    one of its activities is resumed: one `adb shell` call, before the
+    recording begins, so that nothing of it is in the trace. None when the
+    device did not answer.
+
+    A command round with `reset_policy: none` records the app as the run
+    before left it, and a scenario whose first step is `am start` on the
+    running app measures a cold start when there is none to find: after an
+    install, or after another scenario stopped it. In a field run the app was
+    opened by hand before every check of such a journey, and nothing
+    `collect` said told that it mattered.
+    """
+    import shlex
+
+    app = shlex.quote(package)
+    out = _run(["adb", "-s", device, "shell",
+                f'echo "pid:$(pidof {app})"; '
+                f"dumpsys activity activities | grep -e ResumedActivity; true"],
+               timeout=60)
+    pid = _PID.search(out)
+    if pid is None:
+        return None
+    if not pid.group(1).strip():
+        return AtStart("stopped")
+    mine = [c for c in _RESUMED.findall(out) if c.split("/", 1)[0] == package]
+    return AtStart("resumed", component(mine[0])) if mine else AtStart("running")
 
 
 def _stopped_again_line(package: str, pids: str, waited: float, stops: int = 1) -> str:

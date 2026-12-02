@@ -160,7 +160,13 @@ without them only while the traces with a window are more than half of it, and
 recorded as the first launch since the app was installed, which runs slower
 (300–400 ms in a field run): each with its `trace`, `repeat`, `installed_at`
 (as the phone printed it) and `window_ms`. They stay in the medians; name
-them as the set's outlier before blaming the device. `window.activity` is where a launch window's
+them as the set's outlier before blaming the device. `app_at_start`, for a
+command round with `reset_policy: none`, names the repeats that found the app
+in another state than most of the set before their recording: `most` (`state`
+— `stopped`, `running` or `resumed` — `activity`, `repeats`) and `apart`, each
+with its `trace`, `repeat`, `state`, `activity` and `window_ms`. A first
+repeat that found it stopped measured a cold start where the rest measured a
+new intent; it stays in the medians. `window.activity` is where a launch window's
 launches ended, `window.alias` the activity a launcher alias stands for,
 `window.handover` the splash's hand-over the window ran on through (`from`,
 `to`, `first_frame_ms`, `after_ms`, `launches`, `runs`; see `echolot guide

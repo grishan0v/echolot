@@ -89,6 +89,7 @@ def kind(args: list[str]) -> str:
                          ("devices", "adb devices"), ("resolve", "resolve-activity"),
                          ("force-stop", "am force-stop"), ("rm", "rm -f"),
                          ("perfetto", "perfetto -c"), ("start", "am start -W"),
+                         ("at-start", "ResumedActivity"),
                          ("wait", "pidof perfetto"), ("look", "shell pidof "),
                          ("pull", " pull "),
                          ("screen", "dumpsys power"), ("wake", "KEYCODE_WAKEUP"),
@@ -767,10 +768,11 @@ def test_the_scenario_command_gets_the_device_as_android_serial(tmp_path, adb):
           seen.read_text(encoding="utf-8").split() == ["emulator-5554"] * 2,
           seen.read_text(encoding="utf-8"))
     kinds = adb.kinds()
-    check("and nothing but the screen, the device's settings, record, wait, pull "
-          "and the phone's copy removed around it",
+    check("and nothing but the screen, the device's settings, the app as each "
+          "repeat finds it (#1133), record, wait, pull and the phone's copy removed "
+          "around it",
           kinds[1:] == ["screen", "settings"]
-          + ["screen", "rm", "perfetto", "wait", "pull", "rm"] * 2,
+          + ["screen", "at-start", "rm", "perfetto", "wait", "pull", "rm"] * 2,
           kinds)
 
 

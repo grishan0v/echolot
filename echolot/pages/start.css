@@ -144,6 +144,9 @@
 .lx-now { color: var(--ink-2); font-size: var(--t-sm); position: relative; }
 .lx-now > span { display: inline-block; color: var(--accent-ink); font-weight: 600; }
 .lx-now .run-for::before { margin-left: 6px; }
+/* once the run ended: how the launch that did not finish, or the round, ended */
+.lx-now.failed > span { color: var(--red-ink); }
+.lx-now:is(.done, .stopped, .cut) > span { color: var(--ink); }
 .lx-cells { display: flex; flex-wrap: wrap; gap: 6px; --cell: 40px; }
 .lx-cells.lx-many { --cell: 26px; gap: 5px; }
 .lx-cells li { position: relative; width: var(--cell); height: var(--cell); border-radius: 11px; background: var(--well);
@@ -169,6 +172,7 @@
 .ld-n { font-weight: 600; }
 .ladder li.wait .ld-n { font-weight: 400; color: var(--ink-2); }
 .ladder li.done .ld-n { font-weight: 400; }
+.ladder li.failed .ld-n { color: var(--red-ink); }
 .ld-t { color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .ld-s { flex-basis: 100%; font-size: var(--t-xs); line-height: 1.45; color: var(--ink-3); }
 .ld-s.slow { color: var(--ink-2); }
@@ -182,7 +186,7 @@
     height: 2px; border-radius: 2px; background: var(--hair-2); }
   .ladder li::after { background: var(--accent); transform-origin: 0 50%; transform: scaleX(0); }
   .ladder li:first-child::before, .ladder li:first-child::after { display: none; }
-  .ladder li:is(.done, .now)::after { transform: scaleX(1); }
+  .ladder li:is(.done, .now, .failed, .stopped, .cut)::after { transform: scaleX(1); }
   .ld-c { display: grid; justify-items: center; gap: 0; line-height: 1.35; padding-top: 6px; }
   .ld-n { font-size: 13px; }
   .ld-s { flex-basis: auto; max-width: 18ch; }
@@ -191,7 +195,7 @@
 /* on a phone, the stage under way and the next one, and how many there are */
 @media (max-width: 699px) {
   .ld-k { display: block; }
-  .ladder li.done, .ladder li.now ~ li.wait ~ li.wait { display: none; }
+  .ladder li.done, .ladder li:is(.now, .failed, .stopped, .cut) ~ li.wait ~ li.wait { display: none; }
   .lx-fig b { font-size: 30px; }
 }
 /* a wait for the phone: the reading against the target, and the readings so far */

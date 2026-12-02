@@ -709,6 +709,23 @@ window against the set's median, and lists it in `report.json` as
 leave it out, or record with `runner.warmup: 1`. See
 [The first launch since an install](collecting.md#the-first-launch-since-an-install).
 
+#### Repeats that started apart
+
+A command round with `reset_policy: none` records the app as the run before
+left it, and `collect` keeps what each repeat found before its recording
+(`app_at_start`: `stopped`, `running` or `resumed`, with
+`launch.resumed_at_start` the activity in front). A repeat that found the app
+in another state than most of the set, or another activity in front, is named
+and kept: the first repeat after an install or after another scenario finds
+the app stopped where the rest find it in front, and its scenario measures a
+cold start in place of a new intent. The report says it beside the window's
+length with its window against the set's median, and `report.json` holds it as
+`app_at_start`: `most`, the `state`, `activity` and number of `repeats` most of
+the set found, and `apart`, each other repeat with its `trace`, `repeat`,
+`state`, `activity` and `window_ms`. It stays in the medians; analyze the
+other traces by name to leave it out. See
+[The app as the round finds it](collecting.md#the-app-as-the-round-finds-it).
+
 ### A trace that gives no window
 
 A trace the window cannot be taken from at all is left out of the set too:

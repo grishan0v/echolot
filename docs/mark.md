@@ -72,7 +72,10 @@ in a test is not where the app opens its database.
   app's `applicationId`, the module `scan` reads is read, by `scan`'s rule,
   and a note says that both install as the package, why that one is read,
   and the `--module` that reads the other. Two copies of one module, known
-  by the same ids, still stop for `--module`
+  by the same ids, still stop for `--module`. A module is named as `scan`
+  names it: by its path in its own Gradle build, the one `./gradlew` takes
+  where that build is, with its folder beside it where that build is not
+  the root's. `--module` takes that path or the one from the root
 - the launcher declared by a library — the modules are the ones `scan` reads
   as the app: an application module, with the launcher of a library it
   depends on, where the library's manifest declares it and the application's

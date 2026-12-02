@@ -48,6 +48,14 @@ CTRL_C = "import signal; signal.signal(signal.SIGINT, signal.default_int_handler
 NO_PROCESS = 2 ** 22
 
 
+# How long a test looks for a child it expects to end before it says the
+# child was left running. A limit on the wait, not a bar for the child: what
+# ends it (echolot's own cleanup, or the watcher once echolot's end of its
+# pipe closes) is another process, scheduled seconds late on a busy machine,
+# and a child that is never ended fails the test all the same.
+LEFT_RUNNING = 60.0
+
+
 class Signals:
     """The processes the running test may signal, and the signals the guard
     in conftest.py kept from others (`signals_only_what_it_started`)."""

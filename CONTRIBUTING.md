@@ -134,10 +134,13 @@ into `SHORTER_ON_PURPOSE` in that test, with the reason.
 A change reaches `main` through a pull request whose base is `main`. The
 pull request template lists what it is checked against.
 
-The title opens with the kind of change: `feat:`, `fix:`, `docs:`, `build:`,
+The title opens with the kind of change, `feat:`, `fix:`, `docs:`, `build:`,
 `ci:`, `test:`, `refactor:` or `chore:`, with a scope if it helps,
-`fix(report): …`. When a release is tagged, the publish workflow labels each
-pull request it ships from its title, and the notes are grouped by that label;
+`fix(report): …`, or with the scope alone, `report: …`. When a release is
+tagged, the publish workflow labels each pull request it ships from the type
+its title opens with; a title that opens with a scope alone takes the kind of
+the issue the pull request closes, from that issue's `enhancement`, `bug`,
+`documentation` or `maintenance` label. The notes are grouped by that label;
 [docs/publishing.md](docs/publishing.md#how-the-notes-are-grouped) has the
 sections.
 

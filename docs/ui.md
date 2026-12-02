@@ -270,12 +270,14 @@ build there, which stays installed after it." For that line the page asks the
 phone whether the app is there (`pm path`), and only while nothing runs.
 
 With `runner.cooldown`, the phone may wait to cool down before each launch, up
-to `timeout_s` (3 minutes) each. Where the scenario's last sets waited, the
-line counts what a launch most often waited then (the median of their
-launches, from the run log's `cooled_s`) and says so: "That counts the phone
-cooling down before each launch: about 40 seconds each the last times, and a
-wait can take up to 3 minutes." Before any set waited, it says the most the
-waits can add: "up to 3 minutes each: up to 15 minutes more". A
+to `timeout_s` (3 minutes) each, and less once the reading stops falling.
+Where the scenario's last sets waited, the line counts what a launch most
+often waited then (the median of their kept launches, from the run log's
+`cooled_s`, which a set that ended well and one that was stopped both note)
+and says so: "That counts the phone cooling down before each launch: about 40
+seconds each the last times, and a wait can take up to 3 minutes." Before any
+set waited, it says the most the waits can add, as the bound it is: "at most
+3 minutes each, or less once it stops cooling, so at most 15 minutes more". A
 macrobenchmark's round waits once, before its task, where `max_c` is set.
 
 **When it cannot run** the button is disabled and the line says why:
@@ -356,6 +358,12 @@ nothing and is told what is running.
 | was stopped | what was kept |
 | failed | which step did not finish and what was kept; then the command as you would type it, the last lines it printed, as it printed them, and the file with all of them; for a macrobenchmark, also `.echolot/log/gradle.log`, everything its task printed |
 | was cut short from outside (`echolot ui` stopped, the terminal closed, the computer asleep) | that it was cut short, and what was kept. A run whose process is gone is never shown as still running |
+
+Above that sentence the run stays drawn the way it was while it went: a cell
+for each launch, and for a launch that did not finish, its stages as they
+stood when it ended, what each took and the one it ended in marked, with how
+it ended beside "Launch 3 of 5". A macrobenchmark's round says the same of
+itself.
 
 Ctrl-C in the terminal of `echolot ui` ends a check that is running, the way
 **Stop** does, and the page of the next start says that it was cut short.
@@ -464,6 +472,10 @@ carries either is it dated by the files' time, and the screen says so: *the
 newest made 27 minutes ago by the files' time*.
 After a macrobenchmark round that failed, the start page says where the
 recordings it made are kept, and the fold opens with that folder filled in.
+Beside them it says what `collect` found in the recordings of the test that
+failed: that the app reached the scenario's end and the test failed after
+it, or that the app did not get there
+([how it is read](collecting.md#while-it-runs-and-when-it-fails)).
 
 **Read them** runs `analyze` over the recordings chosen, as the button does,
 so the report is the one the terminal gives:

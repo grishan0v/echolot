@@ -95,3 +95,16 @@ def test_two_reports_named_leave_the_scenarios_comparison_alone(project):
                        "-o", "mine")
     check("with -o, written there", code == 0 and (root / "mine" / "comparison.json").is_file()
           and (out / "comparison.json").read_bytes() == page, err[-400:])
+
+
+def test_two_reports_named_with_html_say_the_page_was_not_written_either(project):
+    root, _ = project
+    out = root / ".echolot" / "out"
+    code, text, err = run("compare", ".echolot/out/report.json", ".echolot/out/report.json", "--html")
+    check("printed, and no page anywhere", code == 0 and text.strip()
+          and not list(root.glob("**/comparison.html")), err[-400:])
+    check("the note says the page was not written either, and where -o puts it",
+          "the comparison above is the whole output" in err
+          and "the page --html asks for was not written either: it goes beside comparison.json, "
+              "in a folder -o names" in err, err[-600:])
+    check("nothing of the scenario's was written over", not (out / "comparison.json").exists(), err[-400:])

@@ -53,7 +53,9 @@ name merely begins with this one's: re-recording `startup` leaves
 
 Beside each trace it records, `collect` keeps a short account of how it
 recorded it, `<trace>.recording.json`: the scenario, the runner, the reset
-policy, whether the force-stop before the repeat found the app still running, and
+policy, whether the force-stop before the repeat found the app still running
+(or, in a command round that stops nothing, how the repeat found the app: see
+[The app as the round finds it](#the-app-as-the-round-finds-it)), and
 how the phone was powered (see [Power](#power)). The
 trace cannot say any of that itself, and `analyze` carries it into the
 report's `recording` block, where `compare` sets it against the other side's
@@ -438,6 +440,35 @@ would otherwise stop at "more than one device", whatever `--device` said.
 The scenario may install the app itself, so the build on the phone is read
 for the code's temporary markers once more after the first repeat when it
 lacked them before the set: see [The build on the phone](#the-build-on-the-phone).
+
+#### The app as the round finds it
+
+With `reset_policy: none` nothing stops the app, so each run measures it as
+the run before left it, and the first run as whatever came before the round
+left it. A scenario whose first step is `am start` on the running app, with
+its window starting at the new intent, depends on that: after an install the
+app is not running, the first run starts it cold and delivers no new intent,
+and its window has no start. So before each repeat, with nothing recording
+yet, `collect` reads whether the app's process is running and whether one of
+its activities is resumed, in one `adb shell` call, and says what it found
+before the first repeat:
+
+```
+  the app is not running: the first run starts it cold
+  the app is running, on `MainActivity`
+  the app is running, with none of its activities in front
+```
+
+Each repeat's account keeps it as `app_at_start` — `stopped`, `running` or
+`resumed` — beside `app_at_stop`, and the activity in front as
+`launch.resumed_at_start`. `analyze` names a repeat that found the app in
+another state than most of the set, or another activity in front, with its
+window against the set's median (see
+[Repeats that started apart](analysing.md#repeats-that-started-apart)), and
+`compare` says when the two sides' repeats mostly found it in different
+states. With `reset_policy: force-stop` the app is stopped before every
+repeat, and nothing is read or said. A device that does not answer the read
+leaves it unknown, and the round goes on.
 
 ### `gradle` — the macrobenchmark writes its own
 
@@ -1272,6 +1303,27 @@ module's output directory, they would be gone with the task's next run.
 `collect.json` names the folder (`kept`), and the start page of
 [`echolot ui`](ui.md#recordings-made-elsewhere) says where they are and opens
 **Analyse trace files** with that folder filled in.
+
+Under a test that failed, `collect` reads that test's kept traces for the
+scenario's end anchor, one slice by name and no window cut, and says in one
+line whether the app got there:
+
+```text
+  StartupBenchmark_startup: 1, its test failed
+    the app reached `menu_loaded` 8.6 s after `bindApplication` in 1 of 1 kept traces, and the test failed after that: its own wait or selector is the likely cause
+```
+
+A test that waits for a view the app no longer has, a selector left behind
+when the screen moved to Compose, fails like that when its wait runs out,
+with an app that was not slow. Where some of the traces hold no end, the line
+reads `the app did not reach … in 1 of 1 kept traces: the app, not the test,
+is the suspect` instead. The time is from `bindApplication`, or from the start
+of the recording where a trace has none. When the end anchor is in no string
+of the code and the anchor check found a name there that reads like it, that
+name is read, and the line ends with which anchor it stands in for. The
+traces of a test that passed are not read, and a round that passed reads
+nothing more. `collect.json` keeps each line (`reached`), and the start page
+says it beside where the recordings are kept.
 
 A `collect.json` that does not parse, or one that
 holds what `collect` never writes there, such as text where it writes a time,
