@@ -1462,13 +1462,12 @@ def plan(root: Path, package: str | None = None, allowed: list[str] | None = Non
     sources = read_sources(source_files(root))
     out = Plan(root=str(root), module=None, package=package)
 
-    # 1. the app module: the manifest with a launcher activity
+    # 1. the app module: an application whose merged manifest has a launcher
     candidates, found = _app_candidates(root, package, module)
     if not candidates and found:
         # A mistyped --module: the launchers are there.
-        out.ambiguity.append(
-            f"--module {module} matches none of: "
-            + ", ".join(f"{module_name(c[1], root)} ({c[4] or 'package unknown'})" for c in found))
+        out.ambiguity.append(f"--module {module} matches none of: "
+                             + ", ".join(c.words(root) for c in found))
         return out
     if not candidates:
         out.notes.append(no_launcher(root) + " — this tree has no app entry point to mark (a library, "
@@ -1477,33 +1476,36 @@ def plan(root: Path, package: str | None = None, allowed: list[str] | None = Non
     if len(candidates) > 1:
         # project.package can settle it only when the modules are known by
         # different ids; two copies of one module are not.
-        distinct = len({frozenset(c[5]) for c in candidates}) == len(candidates)
+        distinct = len({c.ids for c in candidates}) == len(candidates)
         out.ambiguity.append(
-            "several modules declare a launcher Activity: "
-            + ", ".join(f"{module_name(c[1], root)} ({c[4] or 'package unknown'})" for c in candidates)
-            + (" — pass --module, or set project.package so one matches" if distinct
-               else " — pass --module"))
+            "several modules have a launcher Activity: "
+            + ", ".join(c.words(root) for c in candidates)
+            + (_library_said(module, candidates, root)
+               or (" — pass --module, or set project.package so one matches" if distinct else " — pass --module")))
         return out
-    mf, mdir, mtext, launchers, pkg, _ = candidates[0]
-    out.module = module_name(mdir, root)
-    out.package = out.package or pkg
-    if len(launchers) > 1:
+    app = candidates[0]
+    if module and (said := _library_said(module, candidates, root)):
+        out.notes.append(said)
+    out.module = module_name(app.module, root)
+    out.package = out.package or app.package
+    if len(app.launchers) > 1:
         # Two different classes, aliases already folded into their target.
         # `--module` chooses between modules, not between two entry points of
         # one, so it is not offered as the way out.
         out.ambiguity.append(
-            f"{_rel(mf, root)} declares {len(launchers)} launcher activities: "
-            + ", ".join(launchers) + " — the proposals below are for the first, and "
+            f"{_rel(app.manifest, root)} declares {len(app.launchers)} launcher activities: "
+            + ", ".join(app.launchers) + " — the proposals below are for the first, and "
             "--apply will not choose between two entry points: mark by hand")
 
     planner = _Planner(root, sources, prefix, allowed, out)
-    planner.application(mdir, mtext)
-    planner.activity(mdir, launchers[0])
+    planner.application(app)
+    planner.activity(app.launcher_module, app.launchers[0])
     planner.apis()
 
     # 5. what would give names for free — to an app with composables to name
-    if _uses_compose(sources, mdir, out.proposals):
-        note = _tracing_note(root, mdir)
+    if _uses_compose(sources, app.module, out.proposals) or (
+            app.launcher_module != app.module and _uses_compose(sources, app.launcher_module, out.proposals)):
+        note = _tracing_note(root, app.module)
         if note:
             out.notes.append(note)
 
@@ -1517,32 +1519,97 @@ def plan(root: Path, package: str | None = None, allowed: list[str] | None = Non
     return out
 
 
+class AppCandidate(NamedTuple):
+    """A module that can be the app, as `scan` reads it (#1100): an
+    application with a launcher Activity in its merged manifest, its own or
+    a library's it depends on."""
+    manifest: Path          # the manifest that declares the launcher
+    module: Path            # the application module's folder
+    text: str               # that manifest's text
+    launchers: list[str]
+    package: str | None     # the application's package, as its own manifest or script names it
+    ids: frozenset[str]     # every id the application is known by (`module_ids`)
+    own_text: str           # the application's own manifest, "" where it has none
+    launcher_module: Path   # the folder of the module that declares the launcher
+    launcher_from: str | None   # that module's path, where it is a library's
+    name: str               # the module's path in its Gradle build, as `scan` names it
+
+    def named(self, module: str, root: Path) -> bool:
+        """Whether `--module` names this one: by its path from the root, its
+        path in its own Gradle build, or its folder."""
+        return module in (module_name(self.module, root), self.name) \
+            or _rel(self.module, root) == module.strip(":").replace(":", "/")
+
+    def words(self, root: Path) -> str:
+        """`:app (com.example.app)`, and where its launcher comes from."""
+        return (f"{module_name(self.module, root)} ({self.package or 'package unknown'}"
+                + (f", launcher from {self.launcher_from})" if self.launcher_from else ")"))
+
+
 def _app_candidates(root: Path, package: str | None, module: str | None
-                    ) -> tuple[list[tuple], list[tuple]]:
-    """The modules whose manifest has a launcher activity, narrowed by
-    `--module`, and by the package when that leaves exactly one; and every
-    launcher module before `--module`, for saying what it matched none of."""
+                    ) -> tuple[list[AppCandidate], list[AppCandidate]]:
+    """The modules that can be the app, narrowed by `--module`, and by the
+    package when that leaves exactly one; and every candidate before
+    `--module`, for saying what it matched none of.
+
+    `scan`'s candidates, in its order (#1106): a library's launcher counts
+    for the applications that depend on it, and the package is matched
+    against the application's ids. `mark` took every module whose own
+    manifest declares a launcher, so `--module` could not name an
+    application whose launcher is a library's, and `project.package`, the
+    application's id, matched no library's namespace.
+    """
+    from . import scan   # `scan` reads this module: imported where it is used
     found = []
-    for mf, mdir in manifests(root):
-        text = mf.read_text(encoding="utf-8", errors="replace")
-        launchers = launcher_activities(text)
-        if not launchers:
-            continue
-        found.append((mf, mdir, text, launchers, module_package(mdir, text),
-                      module_ids(mdir, text)))
+    for c in scan.app_candidates(root, scan.Facts(root=str(root))):
+        lib = c.get("launcher_dir")
+        own = c.get("own_manifest") if lib else c["manifest"]
+        own_text = c["text"] if own == c["manifest"] else _read_or_empty(own)
+        found.append(AppCandidate(c["manifest"], c["dir"], c["text"], c["launchers"],
+                                  module_package(c["dir"], own_text), frozenset(module_ids(c["dir"], own_text)),
+                                  own_text, lib or c["dir"], c.get("launcher_from"), c["module"]))
     candidates = found
     if module:
-        candidates = [c for c in candidates
-                      if module_name(c[1], root) == module or _rel(c[1], root) == module.strip(":").replace(":", "/")]
+        # A library's name stands for the applications that merge its
+        # launcher: one is read, several are asked about.
+        candidates = [c for c in candidates if c.named(module, root)] \
+            or [c for c in candidates if _from_library(c, module, root)]
     if len(candidates) > 1 and package:
         # Exact first: an installed id that is a module's own beats one that
         # merely starts with it.
         for exact in (True, False):
-            narrowed = [c for c in candidates if _installs_as(package, c[5], exact)]
+            narrowed = [c for c in candidates if _installs_as(package, c.ids, exact)]
             if len(narrowed) == 1:
                 candidates = narrowed
                 break
     return candidates, found
+
+
+def _read_or_empty(path: Path | None) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace") if path else ""
+    except OSError:
+        return ""
+
+
+def _from_library(c: AppCandidate, module: str, root: Path) -> bool:
+    """Whether `--module` names the library this candidate's launcher is from."""
+    return bool(c.launcher_from) and (
+        module == c.launcher_from or module_name(c.launcher_module, root) == module
+        or _rel(c.launcher_module, root) == module.strip(":").replace(":", "/"))
+
+
+def _library_said(module: str, candidates: list[AppCandidate], root: Path) -> str:
+    """Where `--module` names a library, why it is not the module read: AGP
+    installs the applications that merge its launcher."""
+    if not module or not candidates or not all(_from_library(c, module, root) for c in candidates):
+        return ""
+    lib = candidates[0].launcher_from
+    if len(candidates) > 1:
+        return (f" — {lib} is a library: its launcher Activity counts for the applications that depend on it, "
+                "and --module names one of them")
+    return (f"--module {module} is a library: its launcher Activity counts for the application that depends on "
+            f"it, {module_name(candidates[0].module, root)}, which is read")
 
 
 @dataclass
@@ -1561,10 +1628,17 @@ class _Planner:
         _refuse_unfit(p)
         self.out.proposals.append(p)
 
-    def application(self, mdir: Path, mtext: str) -> None:
-        """2. Application.onCreate"""
+    def application(self, app: AppCandidate) -> None:
+        """2. Application.onCreate
+
+        The class the merged manifest names: the application's own manifest
+        first, then the library's its launcher comes from. Read off the
+        library's alone, an app whose own manifest names it was told it had
+        no custom Application class (#1106)."""
         root, out = self.root, self.out
-        app_cls = application_class(mtext)
+        app_cls, mdir = application_class(app.own_text), app.module
+        if not app_cls and app.launcher_module != app.module:
+            app_cls, mdir = application_class(app.text), app.launcher_module
         if not app_cls:
             out.notes.append("no custom Application class in the manifest — what runs at "
                              "bindApplication is the ContentProviders and library initializers; "

@@ -65,6 +65,14 @@ in a test is not where the app opens its database.
   Else it is `src/main/AndroidManifest.xml`
 - two modules with a launcher (an app and a wear app) — an ambiguity that
   stops the command until `--module` or `project.package` settles it
+- the launcher declared by a library — the modules are the ones `scan` reads
+  as the app: an application module, with the launcher of a library it
+  depends on, where the library's manifest declares it and the application's
+  does not. `--module` names the application, `project.package` matches the
+  application's ids, and the ambiguity lists the applications, each with the
+  library its launcher comes from. The Application class is read from the
+  merged manifest: the application's own first, then the library's. A
+  `--module` that names the library says so and lists the applications
 - two launcher activities in one manifest — the same stop, since `--module`
   chooses between modules and not between the entry points of one; the
   proposals are for the first, to mark by hand. An `<activity-alias>` is its
