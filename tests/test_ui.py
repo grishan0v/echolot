@@ -50,7 +50,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import echolot  # noqa: E402
 from echolot import main as main_mod  # noqa: E402
-from echolot import ready, recorder, runner, ui  # noqa: E402
+from echolot import ready, recorder, runner, selftest, ui  # noqa: E402
 from echolot import scan as scan_mod  # noqa: E402
 from echolot import when as when_mod  # noqa: E402
 from echolot.pages import answer_page, kit, start_page  # noqa: E402
@@ -140,14 +140,17 @@ def quiet(monkeypatch):
 
 
 class Adb:
-    """adb, at the one place echolot runs it. It answers `adb devices`, and
+    """adb, at the one place echolot runs it. It answers `adb devices`;
     `pm path` of a package, which the line beside a macrobenchmark's button
-    asks, from `apps`; nothing else: a page that asked the phone for more
-    fails its test."""
+    asks, from `apps`; and the build of a package on the phone, which the app
+    line asks (#1281), from `builds`, a package's binary manifest
+    (`selftest._binary_manifest`); nothing else: a page that asked the phone
+    for more fails its test."""
 
     def __init__(self, monkeypatch):
         self.listing: str | None = ONE
         self.apps: set[str] = set()
+        self.builds: dict[str, bytes] = {}
         self.asked: list[list[str]] = []
         monkeypatch.setattr(runner, "_run", self.run)
 
@@ -159,6 +162,9 @@ class Adb:
         if args[:2] == ["adb", "-s"] and args[3:4] == ["shell"] and args[4].startswith("pm path "):
             package = args[4].split()[2]
             return f"package:/data/app/~~x==/{package}-y==/base.apk\n" if package in self.apps else ""
+        if args[:2] == ["adb", "-s"] and args[3:4] == ["shell"] and "echolot-apk" in args[4]:
+            package = re.search(r"pm path (\S+)", args[4]).group(1)
+            return selftest._installed_answer(package, self.builds.get(package))
         assert args[:2] == ["adb", "devices"], f"the page asked adb for {args}"
         return "List of devices attached\n" + self.listing
 
@@ -553,13 +559,19 @@ def test_the_server_writes_nothing(project, monkeypatch):
           sorted(set(snapshot(project.root)) ^ set(before)))
 
 
-def test_the_phone_is_asked_for_the_list_of_devices_and_nothing_else(project, adb):
+def test_the_phone_is_asked_for_the_list_of_devices_and_the_build_of_the_app_and_nothing_else(project, adb):
+    """The build of the config's package, which decides the app's line
+    (#1281), in one read; nothing more."""
     project.ready().traces().report()
     site = site_of(project)
     for path in ("", "report"):
         get(site, path)
     check("adb was asked", adb.asked)
-    check("only for its list", all(args[:2] == ["adb", "devices"] and len(args) <= 3 for args in adb.asked), adb.asked)
+    builds = [args for args in adb.asked if args[:2] != ["adb", "devices"]]
+    check("for its list, and the app's build alone", all(args[:2] == ["adb", "devices"] and len(args) <= 3
+          for args in adb.asked if args not in builds) and builds and all(
+          args[:4] == ["adb", "-s", "EXAMPLE0001", "shell"] and f"pm path {APP}" in args[4]
+          and "echolot-apk" in args[4] for args in builds), adb.asked)
 
 
 def test_a_head_request_gets_the_headers_alone(project):

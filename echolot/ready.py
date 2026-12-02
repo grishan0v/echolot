@@ -10,6 +10,8 @@ is asked of the function the CLI stands on:
                              read is as it was (scan_cache), and scan.render
                              for its words
     the phone                runner.pick_device, the one `collect` records on
+    the build on it          installed.read, whether the build of the
+                             config's package there can be traced
     the thresholds           plan_detectors
     the investigations       hunt.history, hunt.archived_reports
 
@@ -17,7 +19,9 @@ The page puts a plain sentence in front and shows the CLI's own words behind
 it, so that it never says what the CLI would not say.
 
 Reading only. No file is written and no command is started; the phone is asked
-for nothing but the list `adb devices` prints, at every page.
+for the list `adb devices` prints and, where it is connected, the config names
+a package and no recording is under way, for that package's installed manifest
+(`echolot/installed.py`), at every page.
 """
 
 from __future__ import annotations
@@ -34,6 +38,8 @@ from typing import Any, Callable
 
 from . import analyze
 from . import hunt as hunt_mod
+from . import installed as installed_mod
+from . import job
 from . import layer, plain, runner, state, when
 from . import main as cli
 from . import project as project_mod
@@ -57,10 +63,14 @@ class Sources:
 
     `kept` is the reading of the repository kept between two pages
     (`echolot/scan_cache.py`, #931), where there is one: `scan` is then that
-    reading, the start page says when it was taken, and Refresh forgets it."""
+    reading, the start page says when it was taken, and Refresh forgets it.
+
+    `installed` reads the build of a package on a phone (#1281): what the app
+    line decides on where the phone has one."""
     scan: Callable[[Path], scan_mod.Facts]
     pick_device: Callable[[str | None], str]
     kept: scan_cache.Kept | None = None
+    installed: Callable[[str, str], installed_mod.Build | None] = installed_mod.read
 
 
 def real_sources() -> Sources:
@@ -200,11 +210,52 @@ def app_name(cfg: Config | None, facts: scan_mod.Facts | None) -> str | None:
     return None
 
 
-def app(cfg: Config | None, facts: scan_mod.Facts | None, said: dict[str, list[str]]) -> dict[str, Any]:
+def on_phone(cfg: Config | None, line: dict[str, Any], src: Sources) -> installed_mod.Build | None:
+    """The build of the config's package on the phone the phone line names;
+    None where there is no phone, no package, or the phone did not answer."""
+    serial = line.get("serial") if line.get("tone") == GREEN else None
+    package = None
+    if cfg is not None:
+        with contextlib.suppress(ConfigError):
+            package = cfg.value(PACKAGE)
+    if not serial or not package:
+        return None
+    try:
+        return src.installed(str(serial), str(package).split(":", 1)[0])
+    except runner.RunnerError:
+        return None
+
+
+def recording(st: dict) -> bool:
+    """Whether a recording is under way: `collect` running, from anywhere, or
+    a check this page started (#1281). The phone is then asked nothing it
+    need not be: a read of an APK there would run beside the launches it
+    measures, and a macrobenchmark's round replaces the app meanwhile."""
+    if (st.get("collect") or {}).get("status") == "running":
+        return True
+    if st.get("project"):
+        run = job.read(Path(st["project"]), "check")
+        return run is not None and run.get("status") == job.RUNNING
+    return False
+
+
+def app(cfg: Config | None, facts: scan_mod.Facts | None, said: dict[str, list[str]],
+        build: installed_mod.Build | None = None) -> dict[str, Any]:
     """The app, from `scan`: whether a recording of it will show the app at
-    all (profileable), and which build to measure."""
+    all (profileable), and which build to measure.
+
+    Whether it can be traced is the build's on the phone, where `build` read
+    one (#1281): `collect` records what is installed, and a plugin may put
+    `<profileable>` into a build type's merged manifest that no source
+    manifest has. Where there is none, or its manifest did not read, it is
+    the sources'."""
     name = app_name(cfg, facts)
     behind = [("echolot scan", s) for key in ("profileable", "start") for s in said.get(key, [])]
+    traced = build.traceable if build is not None and build.installed else None
+    if traced is not None:
+        how = ("profileable by the shell" if build.profileable else "debuggable" if build.debuggable
+               else "neither profileable nor debuggable")
+        behind.append(("the phone", f"{build.package} is installed ({build.apk}): its manifest makes it {how}."))
     found = facts.app if facts is not None else None
     if not found:
         behind += [("echolot scan", s) for s in said.get("notes", [])[:1]]
@@ -222,7 +273,12 @@ def app(cfg: Config | None, facts: scan_mod.Facts | None, said: dict[str, list[s
         return _line(RED, "The app", "was not found: no Android project with a launcher Activity is in "
                      "this folder. Start `echolot ui` in the folder of the app's project.", behind)
     lead = name or "The app"
-    if not (found.get("profileable") or found.get("profileable_by")):
+    if traced is False:
+        return _line(RED, lead, "cannot be measured yet: the build of it installed on the phone is neither "
+                     "profileable nor debuggable, and a recording of it shows nothing of the app. Add "
+                     "`<profileable android:shell=\"true\" />` inside `<application>` in "
+                     f"`{found['manifest']}`, then build and install it again.", behind)
+    if traced is None and not (found.get("profileable") or found.get("profileable_by")):
         return _line(RED, lead, "cannot be measured yet: a release-like build of it shows nothing of the "
                      "app in a recording. Add `<profileable android:shell=\"true\" />` inside "
                      f"`<application>` in `{found['manifest']}`, then build and install it again.", behind)
@@ -799,7 +855,9 @@ def read(project: Path, config: str, src: Sources, tp_binary: str | None = None,
     except (OSError, runner.RunnerError, ValueError):
         facts = None
     said = scan_says(facts)
-    ready = [computer(st, says), phone(cfg, facts, said, src), app(cfg, facts, said)]
+    on = phone(cfg, facts, said, src)
+    build = None if recording(st) else on_phone(cfg, on, src)
+    ready = [computer(st, says), on, app(cfg, facts, said, build)]
     step = next_step(st, says, cfg)
     if step["kind"] in ("init", "setup") and not (facts is not None and (facts.app or facts.looked)) \
             and not app_name(cfg, facts):

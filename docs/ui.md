@@ -503,6 +503,20 @@ Red is something in the way, and the sentence says what to do. Grey is
 something echolot cannot tell from here; it stops nothing. **Refresh**
 reads everything anew.
 
+**Whether the app can be traced is the installed build's.** `collect`
+records the build on the phone, so where the phone is connected and has the
+config's `project.package` installed, the app's line reads that build's
+merged manifest: profileable by the shell, or debuggable, is green, whatever
+the source manifests say. A plugin may add the tag to the build type it makes
+(the baseline-profile plugin's `benchmark…` ones do), and no source manifest
+has it then. A build that is neither keeps the line red, and the line names
+the build installed on the phone as what lacks the tag. The phone is asked in
+one `adb shell` call: `pm path` names the base APK, and the phone's own
+`unzip` hands over its `AndroidManifest.xml`, a few tens of KB; nothing is
+pulled to disk or installed. With no phone, no build of the package on it, or
+a manifest that does not read, the line reads the source manifests, as
+`echolot scan` does.
+
 **The repository is read once, not at every page.** What the page says of the
 app, its builds and its benchmark comes from `echolot scan`, and on a
 repository of a million lines `scan` takes seconds of CPU on an idle machine

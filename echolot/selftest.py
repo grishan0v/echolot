@@ -14348,6 +14348,114 @@ def _(report):
     assert check_mod._stops_recording([computer, {**phone, "tone": ready.GREEN}, app]) is None
 
 
+# --- the build on the phone decides whether the app can be traced (#1281) -------
+
+def _binary_manifest(profileable: bool = False, debuggable: bool = False,
+                     enabled: bool | None = None, names: bool = True) -> bytes:
+    """A merged manifest as an APK carries it, in Android's binary XML: the
+    string pool, the resource map of the attributes' ids, and the start tags
+    of `<manifest>`, `<application>` and, where asked, `<profileable>`. With
+    `names` False the attributes' names are left empty, as a shrunk manifest
+    leaves them, and only their ids say which is which."""
+    import struct
+    from . import installed
+    attrs = ["shell", "debuggable", "enabled"] if names else ["", "", ""]
+    strings = attrs + ["manifest", "application", "profileable", "http://schemas.android.com/apk/res/android"]
+    ns = len(strings) - 1
+    body = b"".join(struct.pack("<H", len(s)) + s.encode("utf-16-le") + b"\0\0" for s in strings)
+    body += b"\0" * (-len(body) % 4)
+    offsets, at = [], 0
+    for s in strings:
+        offsets.append(at)
+        at += 4 + 2 * len(s)
+    head = 28 + 4 * len(strings)
+    pool = struct.pack("<HHIIIIII", 0x0001, 28, head + len(body), len(strings), 0, 0, head, 0)
+    pool += struct.pack(f"<{len(strings)}I", *offsets) + body
+    ids = [installed.ATTR_SHELL, installed.ATTR_DEBUGGABLE, installed.ATTR_ENABLED]
+    rmap = struct.pack("<HHI", 0x0180, 8, 8 + 4 * len(ids)) + struct.pack(f"<{len(ids)}I", *ids)
+
+    def tag(name: int, flags: list[tuple[int, bool]]) -> bytes:
+        attrs = b"".join(struct.pack("<IIIHBBI", ns, key, 0xFFFFFFFF, 8, 0, 0x12, 0xFFFFFFFF if on else 0)
+                         for key, on in flags)
+        ext = struct.pack("<IIHHHHHH", 0xFFFFFFFF, name, 20, 20, len(flags), 0, 0, 0)
+        return struct.pack("<HHIII", 0x0102, 16, 16 + len(ext) + len(attrs), 1, 0xFFFFFFFF) + ext + attrs
+
+    tags = tag(3, []) + tag(4, [(1, True)] if debuggable else [])
+    if profileable:
+        tags += tag(5, [(0, True)] + ([(2, enabled)] if enabled is not None else []))
+    whole = pool + rmap + tags
+    return struct.pack("<HHI", 0x0003, 8, 8 + len(whole)) + whole
+
+
+def _installed_answer(package: str, manifest: bytes | None, gzipped: bool = True) -> str:
+    """What `installed.read`'s script prints on a phone that has `package`
+    installed with `manifest` in its base APK; None, a phone without it."""
+    import base64
+    import gzip
+    if manifest is None:
+        return "echolot-none\n"
+    data = gzip.compress(manifest) if gzipped else manifest
+    text = base64.b64encode(data).decode()
+    lines = "\n".join(text[i:i + 76] for i in range(0, len(text), 76))
+    return f"echolot-apk /data/app/~~a==/{package}-b==/base.apk\n{lines}\n\necholot-end\n"
+
+
+@logic("ui: whether the app can be traced is the build installed on the phone's, read from its "
+       "merged manifest, where the phone has one; the sources', where it has none")
+def _(report):
+    """The start page read `profileable` from the source manifest alone, and
+    refused Check the app for a build on the phone that had the tag: a
+    plugin had put it into the merged manifest of the build type it made,
+    and no source manifest had it (#1281). `collect` recorded the same build
+    with no complaint. The phone's own `unzip` hands over the base APK's
+    manifest, read here as binary XML: profileable by the shell, or
+    debuggable, is a build a recording shows. A build that is neither keeps
+    the line red, and the line names it as the one on the phone. A phone
+    with no build of the package, or a manifest that does not read, leaves
+    the sources to decide, as before.
+    """
+    from . import installed, ready
+    from . import scan as scan_mod
+    pkg = "com.example.app"
+
+    def build(answer: str) -> installed.Build | None:
+        return installed.read("EXAMPLE0001", pkg, run=lambda args, **kw: answer)
+
+    seen = build(_installed_answer(pkg, _binary_manifest(profileable=True)))
+    assert seen and seen.installed and seen.profileable and not seen.debuggable and seen.traceable, seen
+    assert seen.apk == f"/data/app/~~a==/{pkg}-b==/base.apk", seen
+    plain = build(_installed_answer(pkg, _binary_manifest(profileable=True, names=False), gzipped=False))
+    assert plain and plain.profileable is True, plain
+    debug = build(_installed_answer(pkg, _binary_manifest(debuggable=True)))
+    assert debug and debug.debuggable and not debug.profileable and debug.traceable, debug
+    neither = build(_installed_answer(pkg, _binary_manifest()))
+    assert neither and neither.traceable is False, neither
+    off = build(_installed_answer(pkg, _binary_manifest(profileable=True, enabled=False)))
+    assert off and off.traceable is False, off
+    absent = build(_installed_answer(pkg, None))
+    assert absent and not absent.installed and absent.traceable is None, absent
+    garbled = build(f"echolot-apk /data/app/{pkg}/base.apk\nbm90IGEgbWFuaWZlc3Q=\n\necholot-end\n")
+    assert garbled and garbled.installed and garbled.traceable is None, garbled
+    assert build("") is None
+
+    facts = scan_mod.Facts(root=".", app={"manifest": "app/src/main/AndroidManifest.xml", "profileable": False},
+                           variants=[{"name": "benchmark", "build_type": "benchmark", "application_id": pkg,
+                                     "debuggable": False}])
+    line = ready.app(None, facts, {}, seen)
+    assert line["tone"] == ready.GREEN and "can be measured" in line["text"], line
+    assert any(where == "the phone" and "profileable by the shell" in said for where, said in line["behind"]), line
+    assert ready.app(None, facts, {}, debug)["tone"] == ready.GREEN
+    red = ready.app(None, facts, {}, neither)
+    assert red["tone"] == ready.RED and "installed on the phone is neither profileable nor debuggable" in red["text"] \
+        and "app/src/main/AndroidManifest.xml" in red["text"], red
+    for unknown in (None, absent, garbled):
+        line = ready.app(None, facts, {}, unknown)
+        assert line["tone"] == ready.RED and "a release-like build of it shows nothing" in line["text"], line
+    tagged = scan_mod.Facts(root=".", app={**facts.app, "profileable": True}, variants=facts.variants)
+    assert ready.app(None, tagged, {}, neither)["tone"] == ready.RED, "an old build on the phone lacks the tag"
+    assert ready.app(None, tagged, {}, absent)["tone"] == ready.GREEN
+
+
 @logic("ui: the time limit is set in an echolot.yml the page did not write: a press changes "
        "the number on its line, or adds the line, and every other byte stays")
 def _(report):

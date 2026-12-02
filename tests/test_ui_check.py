@@ -40,7 +40,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from echolot import check as check_mod  # noqa: E402
-from echolot import job, recorder, state, ui  # noqa: E402
+from echolot import job, recorder, selftest, state, ui  # noqa: E402
 from echolot import main as main_mod  # noqa: E402
 from echolot.pages import kit  # noqa: E402
 from tests import answer_fixture as fx  # noqa: E402
@@ -48,8 +48,8 @@ from tests import support  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_report_page import known, read  # noqa: E402
 from tests.test_ui import (  # noqa: E402
-    ANCHORS, APP, BENCHMARK, DEBUG_ONLY, EMULATOR, LAUNCH, LOCKED, ONE, SEVERAL, Adb, Project, get, running, setting,
-    site_of,
+    ANCHORS, APP, BENCHMARK, DEBUG_ONLY, EMULATOR, LAUNCH, LOCKED, ONE, SEVERAL, Adb, Project, get, lines, running,
+    setting, site_of,
 )
 
 SLOW = LAUNCH + "\nrunner:\n  mode: launch\n  iterations: 5\n  duration_ms: 20000\n"
@@ -474,6 +474,62 @@ def test_a_recording_started_elsewhere(project):
         "Not now: a recording of coldStart is already running, started from a terminal or by an agent: "
         "1 of 5 recorded so far. Wait for it to end, then press Refresh."), why)
     check("no Stop: it is not the page's to stop", not [b for b in page_of(site_of(project)).all("button") if b.text == "Stop"])
+
+
+def test_a_profileable_build_on_the_phone_is_checked_though_no_source_manifest_has_the_tag(project, adb):
+    """A plugin puts `<profileable>` into the merged manifest of the build
+    type it makes, and no source manifest has it (#1281). The page measures
+    what is installed, and asks the phone about it."""
+    adb.builds[APP] = selftest._binary_manifest(profileable=True)
+    site, echolot = serving(project.app(profileable=False).config().agents().doctor())
+    page = page_of(site)
+    check("the button is ready", "disabled" not in button(page).attrs, hint(page))
+    tone, text = lines(page)["The app"]
+    check("the app's line is green", tone == "green" and "can be measured" in text, text)
+    check("the phone was asked about the build of the config's package",
+          any("echolot-apk" in a[-1] and f"pm path {APP}" in a[-1] for a in adb.asked), adb.asked)
+    check("and a press is taken", press(site, fields={"what": "record:coldStart"}).status == 303 and echolot.ran)
+
+
+def test_a_debuggable_build_on_the_phone_can_be_traced_too(project, adb):
+    adb.builds[APP] = selftest._binary_manifest(debuggable=True)
+    site, _ = serving(project.app(profileable=False).config().agents().doctor())
+    check("the button is ready", "disabled" not in button(page_of(site)).attrs)
+
+
+def test_a_build_on_the_phone_that_cannot_be_traced_is_named(project, adb):
+    """Neither profileable nor debuggable: red, though the sources have the
+    tag, since the build installed is the one a recording shows."""
+    adb.builds[APP] = selftest._binary_manifest()
+    why = blocked(project.app(profileable=True).config().agents().doctor())
+    check("it names the build on the phone, and what to add where", why == (
+        f"{APP} cannot be measured yet: the build of it installed on the phone is neither profileable nor "
+        "debuggable, and a recording of it shows nothing of the app. Add <profileable android:shell=\"true\" /> "
+        "inside <application> in app/src/main/AndroidManifest.xml, then build and install it again."), why)
+
+
+def test_with_no_build_on_the_phone_the_sources_decide(project, adb):
+    why = blocked(project.app(profileable=False).config().agents().doctor())
+    check("as before: the source manifest lacks the tag", why.startswith(
+        f"{APP} cannot be measured yet: a release-like build of it shows nothing of the app in a recording."), why)
+    check("the phone was asked, and had none", any("echolot-apk" in a[-1] for a in adb.asked), adb.asked)
+    site, _ = serving(project.app(profileable=True))
+    check("and a source manifest with the tag is ready", "disabled" not in button(page_of(site)).attrs)
+
+
+def test_with_no_phone_the_phone_is_not_asked_about_the_build(project, adb):
+    adb.listing = ""
+    adb.builds[APP] = selftest._binary_manifest()
+    page = page_of(serving(project.app(profileable=True).config().agents().doctor())[0])
+    check("the app's line is the sources'", lines(page)["The app"][0] == "green", lines(page))
+    check("nothing but the list of devices was asked", all(a[:2] == ["adb", "devices"] for a in adb.asked), adb.asked)
+
+
+def test_while_a_recording_runs_the_phone_is_not_asked_about_the_build(project, adb):
+    """A read of the APK on the phone would run beside the launches it measures."""
+    a_run(project.ready(), "collect", done=1)
+    page_of(site_of(project))
+    check("only the list of devices", adb.asked and all(a[:2] == ["adb", "devices"] for a in adb.asked), adb.asked)
 
 
 def test_a_grey_line_stops_nothing(project):
