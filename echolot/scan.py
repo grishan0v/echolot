@@ -4253,7 +4253,8 @@ def _defined(text: str, name: str) -> str | None:
 
 def _value_of(expr: str, where: _Where, depth: int = 0) -> tuple[str, str]:
     """What a string expression comes to: ("value", the string), ("gone",
-    where it comes from, which is not here), or ("unread", "")."""
+    where it comes from, which is not here), ("unset", the Gradle property
+    it is, with no default, that nothing read here sets), or ("unread", "")."""
     expr = _bare(expr)
     if depth > 4:
         return "unread", ""
@@ -4286,8 +4287,9 @@ def _value_of(expr: str, where: _Where, depth: int = 0) -> tuple[str, str]:
     if name:
         if name in where.properties:
             return "value", where.properties[name]
-        return ("value", default) if default is not None else \
-            ("gone", f"by the Gradle property `{name}`, which is not set here")
+        # Set nowhere read here, and with no default: Gradle's command line
+        # may set it (`-Pname=…`, on CI), so whether it is set is not known.
+        return ("value", default) if default is not None else ("unset", name)
     m = re.fullmatch(r"(\w+)\s*(?:\[\s*[\"']([\w.-]+)[\"']\s*\]|\.\s*(?:getProperty|get)\s*\(\s*[\"']([\w.-]+)[\"']\s*\))",
                      expr)
     if m:
@@ -4386,14 +4388,43 @@ def _shown(path: Path, root: Path) -> str:
         return str(path)
 
 
+# What a signingConfig names besides its keystore, and the words for each.
+_SECRETS = (("storePassword", "store password"), ("keyAlias", "key alias"), ("keyPassword", "key password"))
+
+
+def _secrets(name: str, found: list[tuple[str, str]], text: str) -> list[tuple[str, str, str]]:
+    """The passwords and the alias the config `name` sets, as (words,
+    expression, statement): in its blocks among `found`, and on a variable
+    the text takes it into (`config.storePassword = …`), which comes later."""
+    out = []
+    for gradle, what in _SECRETS:
+        got = None
+        for each, inner in found:
+            if each == name:
+                got = _assignment(inner, gradle) or got
+        for var in _CONFIG_VAR.finditer(text):
+            m = re.search(rf"\b{re.escape(var.group(1))}\s*\.\s*{gradle}\s*=(?!=)\s*([^\n;]+)", text) \
+                if var.group(2) == name else None
+            if m:
+                got = (m.group(1).strip(), m.group(0).strip())
+        if got:
+            out.append((what, *got))
+    return out
+
+
 def signing_configs(scan_root: Path, gradle: Path, module: Path,
                     texts: list[tuple[str, str]]) -> dict[str, dict[str, Any]]:
     """The signingConfigs of the app's script and the build code it runs,
     `texts` as (file, text): for each, the file it is in, its `storeFile`
-    as written, and whether that keystore is on this computer
-    (`keystore`: `here`, `gone` with `missing` saying what is not here, or
-    `unread`). A config with no `storeFile` is left out: the debug one is
-    the computer's debug key, which the first debug build makes.
+    as written, and whether it signs on this computer (`keystore`: `here`;
+    `gone`, with `missing` saying what is not here; `unset`, with
+    `property` the Gradle property that names it, set nowhere read here and
+    with no default, which Gradle's command line may set; or `unread`).
+    `what` is what that says of: the `keystore`, or a password or the
+    alias the config names, whose value is not here (`gone`) or not known
+    (`unset`), since signing stops without either. A keystore not here is
+    said before them. A config with no `storeFile` is left out: the debug
+    one is the computer's debug key, which the first debug build makes.
 
     A `storeFile` inside an `if` in the debug config is left out as well:
     where the `if` does not hold, the debug key signs."""
@@ -4421,7 +4452,8 @@ def signing_configs(scan_root: Path, gradle: Path, module: Path,
             if name == "debug" and pos >= 0 and inner[:pos].count("{") > inner[:pos].count("}"):
                 continue
             kind, value = _path_of(expr, where)
-            entry: dict[str, Any] = {"name": name, "file": file, "written": written, "keystore": kind}
+            entry: dict[str, Any] = {"name": name, "file": file, "written": written, "keystore": kind,
+                                     "what": "keystore"}
             if kind == "value":
                 entry["store"] = _shown(Path(value), scan_root)
                 entry["keystore"] = "here" if Path(value).is_file() else "gone"
@@ -4429,6 +4461,19 @@ def signing_configs(scan_root: Path, gradle: Path, module: Path,
                     entry["missing"] = f"`{entry['store']}` is not on this computer"
             elif kind == "gone":
                 entry["missing"] = f"is named {value}"
+            elif kind == "unset":
+                entry["property"] = value
+            if entry["keystore"] != "gone":
+                said = [(what, w, *_value_of(e, where)) for what, e, w in _secrets(name, found, text)]
+                worse = next((s for s in said if s[2] == "gone"), None) or (
+                    None if kind == "unset" else next((s for s in said if s[2] == "unset"), None))
+                if worse:
+                    what, w, k, v = worse
+                    entry.update(what=what, written=w, keystore=k)
+                    if k == "gone":
+                        entry["missing"] = f"is named {v}"
+                    else:
+                        entry["property"] = v
             out[name] = entry
     return out
 
@@ -4532,27 +4577,38 @@ def _keystore(variant: dict, facts: Facts) -> dict | None:
 
 
 def _keystore_words(config: dict, draft: bool = False) -> str:
-    """That a variant's keystore is not on this computer: in the output, or
-    for the draft's evidence."""
+    """That a variant's keystore, or a password or the alias its config
+    names, is not on this computer: in the output, or for the draft's
+    evidence."""
+    what = config.get("what", "keystore")
     if draft:
-        what = (config["missing"].removesuffix(" is not on this computer").strip("`")
-                if config.get("store") else config["missing"])
-        return (f"signingConfigs.{config['name']} of {config['file']} signs it with a keystore "
-                + (f"that is not on this computer, {what}" if config.get("store") else f"that {what}")
+        path = what == "keystore" and config.get("store")
+        missing = (config["missing"].removesuffix(" is not on this computer").strip("`")
+                   if path else config["missing"])
+        return (f"signingConfigs.{config['name']} of {config['file']} signs it with a {what} "
+                + (f"that is not on this computer, {missing}" if path else f"that {missing}")
                 + ": the build stops at signing")
-    return (f"It is signed with `{config['name']}`, whose keystore {config['missing']} (`{config['written']}` in "
+    return (f"It is signed with `{config['name']}`, whose {what} {config['missing']} (`{config['written']}` in "
             f"signingConfigs.{config['name']} of {config['file']}): the build stops at signing.")
 
 
 def keystore_unread(variant: dict | None, facts: Facts) -> str | None:
-    """That a variant is signed with a keystore set in a form not read here:
-    whether it is on this computer is not known, and nothing is guessed."""
+    """That a variant is signed with a keystore set in a form not read here,
+    or with a keystore, a password or an alias named by a Gradle property
+    that nothing read here sets, which Gradle's command line may: whether it
+    signs on this computer is not known, and nothing is guessed."""
     config = _keystore(variant, facts) if variant else None
-    if not config or config["keystore"] != "unread":
+    if not config or config["keystore"] not in ("unread", "unset"):
         return None
-    return (f"It is signed with `{config['name']}`, whose keystore is set by `{config['written']}` in "
-            f"signingConfigs.{config['name']} of {config['file']}, which this does not read: whether it is on "
-            "this computer is not known.")
+    where = f"`{config['written']}` in signingConfigs.{config['name']} of {config['file']}"
+    if config["keystore"] == "unset":
+        p = config["property"]
+        return (f"It is signed with `{config['name']}`, whose {config.get('what', 'keystore')} is named by the Gradle "
+                f"property `{p}`, which no gradle.properties here or `ORG_GRADLE_PROJECT_{p}` sets, so it may come "
+                f"with `-P{p}=…` on Gradle's command line ({where}): whether the build signs on this computer is "
+                "not known.")
+    return (f"It is signed with `{config['name']}`, whose keystore is set by {where}, which this does not read: "
+            "whether it is on this computer is not known.")
 
 
 # --- the rest -----------------------------------------------------------------

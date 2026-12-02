@@ -515,9 +515,18 @@ the common forms: a string, `$rootDir/…`, a Gradle property with a default
 and from `ORG_GRADLE_PROJECT_…`. A keystore that is there, ignored by git or
 not, changes nothing. One that is not is said in the output, the draft and
 the setup page, and the install line carries the four arguments. A form not
-read is said as such, and nothing is guessed. The build types
-`androidx.baselineprofile` adds sign with the keystore of the build type they
-start from.
+read is said as such, and nothing is guessed. The store password, the key
+alias and the key password the config names are read the same way, since
+signing stops without them as well: one named by a variable that is not set
+here, or by a key a `.properties` file here does not have, is said with the
+same four arguments, after a keystore that is not here. A Gradle property
+with no default that no `gradle.properties` here and no
+`ORG_GRADLE_PROJECT_…` sets may come on Gradle's command line, as a CI
+computer passes `-PreleaseStoreFile=…`: the keystore, or the password, it
+names is said as not known, and the install line is left as it is. A property
+with a default that is not set here is its default, as in the build echolot
+runs. The build types `androidx.baselineprofile` adds sign with the keystore
+of the build type they start from.
 
 The connected test task uninstalls the app it tested when it ends, passed or
 failed, and an install that was on the phone before the round goes with it,

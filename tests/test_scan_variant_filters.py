@@ -223,6 +223,8 @@ def test_how_a_build_type_signs(tmp_path: Path) -> None:
           scan._signing('proguardFiles(getDefaultProguardFile("x"))\nsigningConfig = null') == "null")
     check("null after a statement on the line is outright",
           scan._signing("isMinifyEnabled = true; signingConfig = null") == "null")
+    check("null after a parenthesis this did not see open is outright",
+          scan._signing("x)\nsigningConfig = null") == "null")
     check("Kotlin's if-expression",
           scan._signing("signingConfig = if (keys) signingConfigs.getByName(\"r\") else null")
           == "null in a branch")
