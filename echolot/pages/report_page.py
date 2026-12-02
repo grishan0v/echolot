@@ -23,7 +23,6 @@ is read and nothing is numbered at random.
 
 from __future__ import annotations
 
-import functools
 import re
 from typing import Any, Sequence
 
@@ -121,10 +120,13 @@ def _checks(report: dict[str, Any]) -> list[dict[str, Any]]:
 # A check of that shape which `calibrate` leaves alone is named here instead:
 # `main_thread_block`'s bar is a frame, and a bar from a healthy tail
 # silenced 100 ms blocks (#509). Its line is still drawn.
+#
+# Read from the files at each call, not kept: a threshold calibrated anew under
+# a running `echolot ui` is on the next page it draws (#1156). `load_detectors`
+# keeps each file's parse while its text stays the same.
 _UNCALIBRATED_FLOORS = {"main_thread_block": ("min_slice_ms", "self_ms")}
 
 
-@functools.lru_cache(maxsize=1)
 def _floors() -> dict[str, tuple[str, str]]:
     out = dict(_UNCALIBRATED_FLOORS)
     for d in load_detectors(plain.DETECTOR_DIR):

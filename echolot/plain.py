@@ -46,7 +46,6 @@ terminal, `echolot report --plain`.
 from __future__ import annotations
 
 import copy
-import functools
 import math
 import re
 import shutil
@@ -125,20 +124,30 @@ _COULD_NOT = "It could not run on these recordings."
 # the fixed texts
 
 
-@functools.lru_cache(maxsize=1)
-def _shipped() -> dict[str, tuple[str, str, str]]:
+def shipped_texts() -> dict[str, tuple[str, str, str]]:
+    """Each shipped detector's three texts, by id, as its file says them now.
+
+    Read again at every call, not kept: `load_detectors` keeps each file's
+    parse while its text stays the same and costs about a millisecond, so a
+    detector edited under a running `echolot ui` is on the next page it
+    draws (#1156). A caller that asks for many detectors' texts at once
+    reads them once and hands them to `fixed_texts`.
+    """
     return {d.id: (d.plain_title, d.plain_why, d.plain_clean)
             for d in load_detectors(DETECTOR_DIR)}
 
 
-def fixed_texts(det_id: str, title: str = "") -> tuple[str, str, str]:
+def fixed_texts(det_id: str, title: str = "",
+                shipped: dict[str, tuple[str, str, str]] | None = None) -> tuple[str, str, str]:
     """What was checked, how it touches the app, what a clean result says.
 
     From the .sql header of a shipped detector. A detector this version does
     not ship (a report from a newer one) gets its own title, no second text
-    and a generic third: nothing here guesses what it means.
+    and a generic third: nothing here guesses what it means. `shipped` is
+    what `shipped_texts` gave, for a caller asking about every detector of
+    a report; without it the files are read for this one.
     """
-    texts = _shipped().get(det_id)
+    texts = (shipped_texts() if shipped is None else shipped).get(det_id)
     if texts and all(texts):
         return texts
     return (title or det_id, "", _CLEAN)
@@ -1186,9 +1195,10 @@ def annotate(report: dict[str, Any]) -> dict[str, Any]:
     `verdict`. Reads only what a report already holds, so it can run again,
     and again after something else has changed an entry (`checked`)."""
     ctx = _Ctx(report)
+    shipped = shipped_texts()
     for det in report.get("detectors") or []:
         level = attention(det, report, ctx)
-        title, why, clean = fixed_texts(det.get("id", ""), det.get("title", ""))
+        title, why, clean = fixed_texts(det.get("id", ""), det.get("title", ""), shipped)
         reason = _reason(det) if level == NOT_CHECKED else None
         try:
             text = found(det, report, ctx)

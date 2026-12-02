@@ -13542,6 +13542,60 @@ def _(report):
 # --- the report as a page --------------------------------------------------
 
 
+@logic("report page: a detector's plain title and the threshold its line is drawn at "
+       "are what its file says now, not what it said at the first page")
+def _(report):
+    """`echolot ui` kept the plain texts and the threshold lines of its first
+    page until it was restarted (#1156): `plain._shipped()` and
+    `report_page._floors()` each read the detectors once a process. Both now
+    read them through `load_detectors` at every call, which parses a file
+    again when its text changed. Here a copy of the shipped detectors is
+    edited under one process: a `@plain_title`, the column a threshold is
+    calibrated from, and which threshold is calibrated."""
+    import shutil
+
+    from . import plain
+    from .pages import report_page
+    shipped = plain.DETECTOR_DIR
+
+    def edit(name: str, old: str, new: str) -> None:
+        path = plain.DETECTOR_DIR / f"{name}.sql"
+        text = path.read_text(encoding="utf-8")
+        assert text.count(old) == 1, (name, old)
+        path.write_text(text.replace(old, new), encoding="utf-8")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        plain.DETECTOR_DIR = Path(tmp) / "detectors"
+        try:
+            shutil.copytree(shipped, plain.DETECTOR_DIR)
+            assert plain.fixed_texts("main_thread_block")[0] == "Heavy work on the main thread", \
+                plain.fixed_texts("main_thread_block")
+            edit("main_thread_block", "-- @plain_title: Heavy work on the main thread",
+                 "-- @plain_title: An edited title")
+            assert plain.fixed_texts("main_thread_block")[0] == "An edited title", \
+                plain.fixed_texts("main_thread_block")
+            annotated = plain.annotate({"detectors": [{"id": "main_thread_block", "rows": []}]})
+            assert annotated["detectors"][0]["plain"]["title"] == "An edited title", annotated
+
+            composables = {"id": "composables", "params": {"min_self_ms": 8}}
+            self_rows, total_rows = [{"self_ms": 20.0}], [{"total_ms": 20.0}]
+            assert report_page._fires_at(composables, self_rows) == ("min_self_ms", 8.0, "self_ms")
+            edit("composables", "@calibrate: min_self_ms = top10(self_ms)",
+                 "@calibrate: min_self_ms = top10(total_ms)")
+            assert report_page._fires_at(composables, self_rows) is None, \
+                "calibrated from total_ms now: no line on rows drawn by self time"
+            assert report_page._fires_at(composables, total_rows) == ("min_self_ms", 8.0, "total_ms")
+
+            binder = {"id": "binder_txn", "params": {"min_txn_ms": 30, "max_total_ms": 200}}
+            assert report_page._fires_at(binder, total_rows) is None, "two calibrated thresholds: no line"
+            edit("binder_txn", "-- @calibrate: min_txn_ms = top10(max_ms) * 1.5\n", "")
+            assert report_page._fires_at(binder, total_rows) == ("max_total_ms", 200.0, "total_ms"), \
+                report_page._fires_at(binder, total_rows)
+        finally:
+            plain.DETECTOR_DIR = shipped
+    assert plain.fixed_texts("main_thread_block")[0] == "Heavy work on the main thread"
+
+
 @logic("report page: where to start is never more checks than Dig deeper takes without "
        "saying to tick fewer")
 def _(report):
