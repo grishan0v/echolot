@@ -797,6 +797,44 @@ def test_several_phones(project, adb):
     tone, text = lines(start(project.ready()))["The phone"]
     check("red, with both named and how to pick", tone == "red" and "several devices connected: EXAMPLE0001, emulator-5554" in text
           and "runner.device in local.yml" in text, text)
+    check("and not by a flag the page does not have (#1282)", "--device" not in text, text)
+
+
+def test_several_phones_before_the_setup_and_local_yml_names_one(project, adb):
+    """With two devices and no echolot.yml yet, the line asked for
+    `runner.device` in `local.yml` and did not read it until **Set it up**
+    had written echolot.yml; it also named `--device`, which `echolot ui`
+    has not (#1282). The page reads local.yml alone before the setup."""
+    adb.listing = ONE + EMULATOR
+    project.app().agents().doctor()
+    site = site_of(project)
+    tone, text = lines(read(get(site).body))["The phone"]
+    check("red, with both named", tone == "red" and "several devices connected: EXAMPLE0001, emulator-5554" in text, text)
+    check("and only what works from the page: runner.device in local.yml, then Refresh",
+          "runner.device in local.yml" in text and "Refresh" in text and "--device" not in text, text)
+    (project.root / "local.yml").write_text("runner:\n  device: EXAMPLE0001\n", encoding="utf-8")
+    check("Refresh", get(site, "anew").status == 303)
+    tone, text = lines(read(get(site).body))["The phone"]
+    check("green, the one local.yml names", (tone, text) == ("green", "ready: The phone is connected: Pixel_8."), text)
+    check("and still no echolot.yml", not (project.root / "echolot.yml").exists())
+
+
+def test_a_local_yml_that_does_not_load_before_the_setup_is_no_device_named(project, adb):
+    adb.listing = ONE + EMULATOR
+    project.app().agents().doctor()
+    (project.root / "local.yml").write_text("runner:\n  device: [EXAMPLE0001\n", encoding="utf-8")
+    tone, text = lines(start(project))["The phone"]
+    check("the page is drawn, and says how to pick", tone == "red" and "runner.device in local.yml" in text, text)
+
+
+def test_collect_with_several_phones_still_names_its_flag(adb):
+    """`collect` has `--device`: its sentence keeps it (#1282)."""
+    adb.listing = ONE + EMULATOR
+    with pytest.raises(runner.RunnerError) as e:
+        runner.pick_device(None)
+    check("--device and runner.device", str(e.value) == (
+        "several devices connected: EXAMPLE0001, emulator-5554. "
+        "Pick one with --device <serial>, or runner.device in local.yml."), str(e.value))
 
 
 def test_several_phones_and_the_config_names_one(project, adb):
