@@ -422,16 +422,20 @@ def constants(texts: dict[Path, str]) -> dict[str, str | None]:
     """
     out: dict[str, str | None] = {}
     for path, text in texts.items():
-        kotlin = _kotlin(path)
-        for pattern in (_CONST, _JAVA_CONST):
-            for m in pattern.finditer(text):
-                name, raw = m.group(1), m.group(2)
-                value = None if kotlin and _templated(raw) else _unescape(raw)
-                if name in out and out[name] != value:
-                    out[name] = None
-                elif name not in out:
-                    out[name] = value
+        for _, name, value in declared_constants(path, text):
+            if name in out and out[name] != value:
+                out[name] = None
+            elif name not in out:
+                out[name] = value
     return out
+
+
+def declared_constants(path: Path, text: str) -> list[tuple[int, str, str | None]]:
+    """Each string constant a file declares: (where, name, the string it
+    holds), None for a Kotlin template."""
+    kotlin = _kotlin(path)
+    return [(m.start(), m.group(1), None if kotlin and _templated(m.group(2)) else _unescape(m.group(2)))
+            for pattern in (_CONST, _JAVA_CONST) for m in pattern.finditer(text)]
 
 
 def scan(root: Path) -> tuple[list[Site], dict[str, ModuleStat]]:

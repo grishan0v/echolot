@@ -80,7 +80,11 @@ in a test is not where the app opens its database.
   application's ids, and the ambiguity lists the applications, each with the
   library its launcher comes from. The Application class is read from the
   merged manifest: the application's own first, then the library's. A
-  `--module` that names the library says so and lists the applications
+  `--module` that names the library says so and lists the applications.
+  A module is an application or a library by the Android plugin its script
+  applies: by id, by version catalog alias, by a constant of the build code
+  (`id(SomePlugins.Library.android)`, the constant read by the objects it is
+  nested in), or through a convention plugin of the build
 - two launcher activities in one manifest — the same stop, since `--module`
   chooses between modules and not between the entry points of one; the
   proposals are for the first, to mark by hand. An `<activity-alias>` is its

@@ -28,7 +28,7 @@ from . import benchmodes, mark
 from .config import DEFAULT_PREFIX
 from .runner import KEEP_INSTALLED, signing_args
 from .sets import CLASS_ARG
-from .domains import SKIP_DIRS, constants, gradle_module, source_files, submodules
+from .domains import SKIP_DIRS, constants, declared_constants, gradle_module, source_files, submodules
 
 # --- reading a build script as text -------------------------------------------
 
@@ -305,11 +305,10 @@ def module_kind(whole: str, code: BuildCode | None) -> str | None:
     """`application` or `library`: what a module's script applies, itself or
     through the build code it runs, a convention plugin of the build (#1034).
     None where neither or both are read."""
-    catalog = code.catalog if code else {}
-    applied = set(_applied(whole, catalog))
+    applied = set(_applied(whole, code))
     if not applied & (_APPLICATION_PLUGINS | _LIBRARY_PLUGINS) and code:
         for _, body, _ in reached(whole, code):
-            applied.update(_applied(body, catalog))
+            applied.update(_applied(body, code))
     app, lib = bool(applied & _APPLICATION_PLUGINS), bool(applied & _LIBRARY_PLUGINS)
     return "application" if app and not lib else "library" if lib and not app else None
 
@@ -1037,7 +1036,11 @@ _APPLIED = re.compile(
     r"""(?<![\w.])id\s*\(?\s*["']([\w.-]+)["']"""
     r"""|\bapply\s*\(?\s*plugin\s*(?::|=)\s*["']([\w.-]+)["']"""
     r"""|\bapply\s*\(\s*["']([\w.-]+)["']\s*\)"""
-    r"""|\balias\s*\(\s*(\w+\.plugins\.[\w.]+?)(?:\.asProvider\(\))?\s*\)""")
+    r"""|\balias\s*\(\s*(\w+\.plugins\.[\w.]+?)(?:\.asProvider\(\))?\s*\)"""
+    # A constant of the build code: `id(SomePlugins.Library.android)`,
+    # `apply(plugin = Plugins.APP)`, `pluginManager.apply(Plugins.APP)` (#1250).
+    r"""|(?:(?<![\w.])id\s*\(|\bapply\s*\(\s*plugin\s*=|\b(?:pluginManager|plugins)\s*\.\s*apply\s*\()"""
+    r"""\s*([A-Za-z_]\w*(?:\s*\.\s*[A-Za-z_]\w*)*)\s*\)""")
 _REGISTERED_ID = re.compile(r"\bid\s*=\s*(\w+\.plugins\.[\w.]+?)(?:\.asProvider\(\))?\.get\(\)\.pluginId")
 _NO_DEFAULT = ("none", None)
 _GRADLE_KEY = {"application_id": "applicationId", "application_id_suffix": "applicationIdSuffix"}
@@ -1053,6 +1056,9 @@ class BuildCode:
     catalog: dict[str, str] = field(default_factory=dict)
     enums: dict[str, dict | None] = field(default_factory=dict)
     consts: dict[str, str | None] = field(default_factory=dict)
+    # The same constants by the names a script reaches them with, through the
+    # objects they are nested in (`qualified_constants`, #1250).
+    qualified: dict[str, str | None] = field(default_factory=dict)
     # The strings the root build script keeps in `ext` (`extra_values`), and
     # that script, from the root (#1004).
     extra: dict[str, str | None] = field(default_factory=dict)
@@ -1100,10 +1106,73 @@ def build_code(root: Path, gradle: Path | None = None) -> BuildCode:
     code = BuildCode(texts=texts, catalog=plugin_catalog(gradle))
     code.enums = enums_of(texts)
     code.consts = constants({Path(k): v for k, v in texts.items()})
+    code.qualified = qualified_constants(texts)
     script, text = _build_script(gradle)
     if script:
         code.extra, code.extra_file = extra_values(_strip(text)), mark._rel(script, root)
     return code
+
+
+# A holder of constants: `object Plugins {`, `class Holder {`, Java's `public
+# final class Plugins {`, and a `companion object`, whose constants Kotlin
+# reaches by the class's name.
+_HOLDER = re.compile(r"(?<![\w.])(companion[ \t]+)?(?:object|class|interface)[ \t]+([A-Za-z_]\w*)?")
+_PACKAGE = re.compile(r"^[ \t]*package[ \t]+([\w.]+)", re.MULTILINE)
+# What may follow a class's header on the next line before its body.
+_HEADER_GOES_ON = re.compile(r"\s*(?:[{:,(<]|extends\b|implements\b|where\b)")
+
+
+def _holder_body(text: str, k: int) -> int | None:
+    """Where the body of the holder whose header ends at `k` opens, the `{`,
+    past a constructor and supertypes; None where it has none."""
+    depth = 0
+    while k < len(text):
+        ch = text[k]
+        if ch in "\"'":
+            s = _STRING.match(text, k)
+            if s:
+                k = s.end()
+                continue
+        if ch in "(<[":
+            depth += 1
+        elif ch in ")>]" and depth and not (ch == ">" and text[k - 1] == "-"):
+            depth -= 1
+        elif not depth:
+            if ch == "{":
+                return k
+            if ch in ";=}" or (ch == "\n" and not _HEADER_GOES_ON.match(text, k)):
+                return None
+        k += 1
+    return None
+
+
+def qualified_constants(texts: dict[str, str]) -> dict[str, str | None]:
+    """Each string constant of the build code by every name a script reaches
+    it with: the objects it is nested in and its own name, from the outermost
+    in (`SomePlugins.Library.androidCompose`), each shorter tail of that down
+    to one object (`Library.androidCompose`, after an import), and the whole
+    name after the file's package. Two constants of one simple name in two
+    objects are two names; a name two constants that differ end with is
+    neither, None, as `constants` has it (#1250)."""
+    out: dict[str, str | None] = {}
+    for rel, text in texts.items():
+        holders: list[tuple[int, int, str | None]] = []
+        for m in _HOLDER.finditer(text):
+            if not m.group(1) and not m.group(2):
+                continue
+            brace = _holder_body(text, m.end())
+            body = _balanced(text, brace + 1) if brace is not None else None
+            if body is not None:
+                holders.append((brace, brace + 1 + len(body), None if m.group(1) else m.group(2)))
+        package = _PACKAGE.search(text)
+        for at, name, value in declared_constants(Path(rel), text):
+            path = [h[2] for h in sorted(holders) if h[0] < at < h[1] and h[2]] + [name]
+            names = [".".join(path[i:]) for i in range(len(path) - 1)]
+            if package:
+                names.append(package.group(1) + "." + ".".join(path))
+            for n in names:
+                out[n] = value if n not in out or out[n] == value else None
+    return out
 
 
 # --- what a build script keeps in `ext` ----------------------------------------
@@ -1406,13 +1475,21 @@ def settle(d: dict[str, Any], key: str, code: BuildCode | None, script: str, whe
     d[key + "_from"] = f"`{expr}`" + (f" in {found[1]}" if found[1] else "")
 
 
-def _applied(text: str, catalog: dict[str, str]) -> list[str]:
+def _applied(text: str, code: BuildCode | None) -> list[str]:
     """The plugins a script or a plugin applies, by id: an alias of a version
-    catalog, `alias(libs.plugins.app.flavors)`, by the id the catalog gives it."""
+    catalog, `alias(libs.plugins.app.flavors)`, by the id the catalog gives it,
+    and a constant of the build code, `id(SomePlugins.Library.android)`, by the
+    id it holds (#1250). A constant not found applies nothing read here."""
     out = []
     for m in _APPLIED.finditer(text):
-        pid = m.group(1) or m.group(2) or m.group(3) or catalog.get(m.group(4), m.group(4))
-        if pid not in out:
+        if m.group(5):
+            name = re.sub(r"\s+", "", m.group(5))
+            held = (code.qualified if "." in name else code.consts).get(name) if code else None
+            pid = held if held and re.fullmatch(r"[\w.-]+", held) else None
+        else:
+            catalog = code.catalog if code else {}
+            pid = m.group(1) or m.group(2) or m.group(3) or catalog.get(m.group(4), m.group(4))
+        if pid and pid not in out:
             out.append(pid)
     return out
 
@@ -1515,7 +1592,7 @@ def reached(script: str, code: BuildCode,
         text, via, depth = todo.pop(0)
         if depth > 4:
             continue
-        found = [(pid, *plugins[pid]) for pid in _applied(text, code.catalog) if pid in plugins]
+        found = [(pid, *plugins[pid]) for pid in _applied(text, code) if pid in plugins]
         found += [(cls, *classes[cls]) for m in _APPLIED_CLASS.finditer(text)
                   for cls in [m.group(1) or m.group(2) or m.group(3)] if cls in classes]
         called = set(_CALL.findall(text))
