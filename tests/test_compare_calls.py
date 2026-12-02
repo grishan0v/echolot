@@ -14,6 +14,14 @@ in N and no verdict. Pinned here:
   - the Calls column is in the table only when a row's calls moved;
   - where the frame count moved (#566), calls that followed it are said as
     that, and get no verdict.
+
+And since #1287, the Calls column and the page's note say a row's calls
+only where their move holds, or followed the frames: N already gives each
+side's calls, and a verdict that the runs do not back, or none at all, only
+repeated it. On a real pair of cold starts five rows whose calls moved by
+one, none of it holding, brought the column in. A row whose time is steady
+and whose calls moved and hold is listed in the table, as a marker is; a
+marker is held to the same rule.
 """
 
 from __future__ import annotations
@@ -124,7 +132,9 @@ def test_an_older_report_is_read_by_its_medians():
     calls = the(cmp, "inflate")["calls"]
     check("1 → 3 by the medians, no verdict", calls["moved"] is True and calls["shift"] is None
           and calls["holds"] is None, calls)
-    check("said without a range", "| 1 → 3 |" in compare_mod.to_markdown(cmp))
+    md = compare_mod.to_markdown(cmp)
+    check("N says it, and no Calls column repeats it without a verdict (#1287)",
+          "| 1 → 3 |" in md and "Calls" not in md, md)
 
 
 @pytest.mark.parametrize("det_id", ["frame_jank", "uninstrumented_cpu", "main_thread_outlier"])
@@ -193,3 +203,87 @@ def test_the_page_says_the_calls_beside_a_rows_bars():
     cmp = build(before, after)
     page = read(compare_page.render(moves.annotate(cmp, before, after)))
     check("under the row's figure", "1 → 2 calls a run" in page.text)
+
+
+# --- only calls that hold (#1287) -------------------------------------------------
+
+STEADY = [100.0, 102.0, 98.0, 101.0], [101.0, 99.0, 100.0, 103.0]
+# One call more by the medians, 1 → 2, and runs of both sides with one and two.
+LOOSE = [1, 1, 1, 2], [1, 2, 2, 2]
+
+
+def _page(before, after):
+    return read(compare_page.render(moves.annotate(build(before, after), before, after))).text
+
+
+def test_calls_that_moved_and_do_not_hold_say_nothing_beside_the_row():
+    before = side({"main_thread_block": [row("inflate", SLOW[0], LOOSE[0])]})
+    after = side({"main_thread_block": [row("inflate", SLOW[1], LOOSE[1])]})
+    cmp = build(before, after)
+    calls = the(cmp, "inflate")["calls"]
+    check("moved by the medians, and the runs do not back it", calls["moved"] is True
+          and calls["holds"] is False, calls)
+    md = compare_mod.to_markdown(cmp)
+    check("the row is in the table by its time, with its calls in N", "| inflate |" in md
+          and "| 1 → 2 |" in md, md)
+    check("and no Calls column", "Calls" not in md, md)
+    check("nor a word on calls in the legend", "calls per run moved" not in md, md)
+    check("nor a note on the page", "calls a run" not in _page(before, after))
+
+
+def test_the_column_says_the_calls_that_hold_and_a_dash_beside_the_rest():
+    before = side({"main_thread_block": [row("inflate", SLOW[0], [1] * 4), row("measure", SLOW[0], LOOSE[0])]})
+    after = side({"main_thread_block": [row("inflate", SLOW[1], [2] * 4), row("measure", SLOW[1], LOOSE[1])]})
+    md = compare_mod.to_markdown(build(before, after))
+    lines = {line.split(" | ")[0].strip("| "): line for line in md.splitlines() if line.startswith("| ")}
+    check("the column is there", "| Calls |" in md, md)
+    check("the calls that hold, with their range", lines["inflate"].endswith("| 1 → 2, yes, +1 … +1 |"),
+          lines["inflate"])
+    check("a dash beside the ones that do not", lines["measure"].endswith("| — |"), lines["measure"])
+    page = _page(before, after)
+    check("the page notes the one that holds", "1 → 2 calls a run" in page, page)
+    check("and nothing of the other", "do not back" not in page, page)
+
+
+def test_a_row_whose_time_is_steady_and_whose_calls_hold_is_listed():
+    """As a marker's is: twice the calls in the same time is news of its own."""
+    before = side({"main_thread_block": [row("inflate", STEADY[0], [1] * 4)]})
+    after = side({"main_thread_block": [row("inflate", STEADY[1], [2] * 4)]})
+    cmp = build(before, after)
+    r = the(cmp, "inflate")
+    check("steady by its time, and its calls hold", r["change"] == compare_mod.STEADY
+          and r["calls"]["holds"] is True, r)
+    check("counted apart from the rows that moved", cmp["summary"]["moved"] == 0
+          and cmp["summary"]["calls_moved"] == 1, cmp["summary"])
+    md = compare_mod.to_markdown(cmp)
+    check("listed under What moved, with its calls", "## What moved" in md and "## Nothing moved" not in md
+          and "| 1 → 2, yes, +1 … +1 |" in md and "| inflate |" in md, md)
+    check("the summary line says it", "calls moved **1**" in md, md)
+    check("and the legend why it is listed", "or when its calls per run moved and that holds" in md, md)
+    check("the page notes it", "1 → 2 calls a run" in _page(before, after))
+
+
+def test_a_row_whose_time_is_steady_and_whose_calls_do_not_hold_is_not_listed():
+    before = side({"main_thread_block": [row("inflate", STEADY[0], LOOSE[0])]})
+    after = side({"main_thread_block": [row("inflate", STEADY[1], LOOSE[1])]})
+    cmp = build(before, after)
+    check("moved, does not hold", the(cmp, "inflate")["calls"]["holds"] is False, the(cmp, "inflate"))
+    check("nothing to count", cmp["summary"]["calls_moved"] == 0, cmp["summary"])
+    md = compare_mod.to_markdown(cmp)
+    check("nothing moved", "## Nothing moved" in md and "| inflate |" not in md and "calls moved" not in md, md)
+
+
+def test_a_marker_is_listed_by_its_calls_only_where_they_hold():
+    from tests.test_compare_markers import _marker, _side
+    from tests.test_compare import compare as compare_reports
+    steady = [40.0, 41.0, 39.0, 40.0, 40.5]
+    held = compare_reports(_side(_marker("loadCollection", steady, [1] * 5)),
+                           _side(_marker("loadCollection", steady, [2] * 5)))
+    check("held: listed", held["summary"]["markers_moved"] == 1
+          and "## Markers" in compare_mod.to_markdown(held), held["markers"])
+    loose = compare_reports(_side(_marker("loadCollection", steady, [1, 1, 1, 2, 2])),
+                            _side(_marker("loadCollection", steady, [1, 1, 2, 2, 2])))
+    calls = loose["markers"][0]["calls"]
+    check("moved, does not hold", calls["moved"] is True and calls["holds"] is False, calls)
+    check("not listed", loose["summary"]["markers_moved"] == 0
+          and "## Markers" not in compare_mod.to_markdown(loose), loose["summary"])

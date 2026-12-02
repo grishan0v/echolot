@@ -136,8 +136,11 @@ table's own row, and it is what the change did there.
 inside". `inflate` at 12 → 31 occurrences and `loadAll` growing 73× at one
 occurrence are different bugs in different places. `calls` on a row judges that count:
 `before`, `after` (median calls per run), `moved`, and `holds` with a range
-read from each run's count — the column **Calls** in `comparison.md`, there
-only when some row's calls moved. Only on rows of detectors whose count is
+read from each run's count. The column **Calls** in `comparison.md`, and the
+note under a row's bars on the page, say only calls that moved and hold, or
+followed the frame count: `N` has each side's calls, so a call move that is
+not said there did not hold, or had no range. A row whose time is steady and
+whose calls hold is listed all the same (`summary.calls_moved`). Only on rows of detectors whose count is
 the row's own calls, slices or waits (`main_thread_block`, `binder_txn`,
 `composables`, `app_init`, `gc_pressure`, `io_wait`, `monitor_contention`,
 `main_thread_waits`, `main_thread_kernel_waits`, `repeated_work`, and a
@@ -152,7 +155,8 @@ the shape of `rows` with `detector: "markers"`: the project's own sections,
 async ones included, which no detector reads. `calls` judges a marker's calls
 per run on their own — `before`, `after`, `moved`, `holds` — so a load that ran
 twice per run instead of once is a finding even when no detector row moved.
-`summary.markers_moved` counts the ones that moved by time or calls; in
+`summary.markers_moved` counts the ones that moved by time or by calls that
+hold; in
 `comparison.md` they are the **Markers** section.
 
 **`names`** is the slice names of the window that are in every run of one

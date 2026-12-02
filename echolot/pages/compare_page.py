@@ -355,7 +355,7 @@ def _mark(row: dict[str, Any], noun: str, plural: str, subs: list[Any]) -> tuple
     notes = [_BECAME.get(row.get("change"), "")]
     if row.get("matched_by") == "family":
         notes.append("one thing under two names")
-    notes.append(_calls_note(row.get("calls"), noun, plural))
+    notes.append(_calls_note(row.get("calls"), noun))
     seen = [v for lane in (before, after) if lane for v in (lane["value"], *lane["dots"])]
     mark = {"name": name, "mono": name != plain.MAIN_SAID, "subs": subs, "before": before, "after": after,
             "figure": figure, "notes": notes,
@@ -364,19 +364,18 @@ def _mark(row: dict[str, Any], noun: str, plural: str, subs: list[Any]) -> tuple
     return mark, seen
 
 
-def _calls_note(calls: Any, noun: str, plural: str) -> str:
-    """A row's calls a launch or a run, where they moved, and what the
-    comparison said of the move: nothing where it holds, that the frame
-    count moved them, or that the runs do not back it."""
-    if not isinstance(calls, dict) or not calls.get("moved"):
+def _calls_note(calls: Any, noun: str) -> str:
+    """A row's calls a launch or a run, where the comparison says them
+    (`compare.calls_said`): moved and held, or moved with the frame count,
+    which the note says. A move the runs do not back is said by no note, as
+    the Calls column of the technical comparison leaves it out (#1287)."""
+    if not compare_mod.calls_said(calls):
         return ""
     if not (_is_number(calls.get("before")) and _is_number(calls.get("after"))):
         return ""
     text = f"{calls['before']:g} → {calls['after']:g} calls a {noun}"
     if calls.get("with_frames"):
         return f"{text}, as the frame count moved"
-    if calls.get("holds") is False:
-        return f"{text}, which the {plural} do not back"
     return text
 
 

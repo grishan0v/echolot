@@ -275,8 +275,11 @@ def build(before: dict[str, Any], after: dict[str, Any], *,
             # why, from each side that could not (null where it could).
             "not_compared": not_compared,
             "silent_both": _silent_both(before, after),
-            # Rows of the markers table that moved, by time or by calls.
-            "markers_moved": sum(1 for r in markers if _marker_moved(r)),
+            # Rows of the markers table that moved, by time or by calls that hold.
+            "markers_moved": sum(1 for r in markers if _listed(r)),
+            # Rows whose time is steady and whose calls moved and hold: in the
+            # table all the same, as a marker is (#1287).
+            "calls_moved": sum(1 for r in rows if r["change"] == STEADY and calls_said(r.get("calls"))),
             # Slice names in every run of one side and in none of the other.
             "only_after": len((names or {}).get("after") or []),
             "only_before": len((names or {}).get("before") or []),
@@ -581,9 +584,25 @@ def _counts_calls(det_id: str, db: dict | None, da: dict | None,
     return bool((db or {}).get("calls") or (da or {}).get("calls")) or det_id in shipped
 
 
-def _marker_moved(r: dict[str, Any]) -> bool:
-    """A markers row worth listing: its time moved, or its calls did."""
-    return r["change"] != STEADY or bool((r.get("calls") or {}).get("moved"))
+def calls_said(calls: Any) -> bool:
+    """Whether a row's calls are said beside it, in the Calls column and on
+    the page (#1287): they moved, and the runs back the move, or the frame
+    count moved them (`with_frames`, which says why).
+
+    N gives each side's calls already. A verdict the runs do not back, or
+    none at all, from too few runs or an older report's medians, only
+    repeated it: on a real pair of cold starts, five rows whose calls moved
+    by one and did not hold brought the column into the table, each cell a
+    "no". `calls` keeps every move in comparison.json, with `holds`."""
+    return (isinstance(calls, dict) and bool(calls.get("moved"))
+            and (calls.get("holds") is True or bool(calls.get("with_frames"))))
+
+
+def _listed(r: dict[str, Any]) -> bool:
+    """A row of the table, or of the markers table: its time moved, or its
+    calls did and that is said (`calls_said`). Twice the calls in the same
+    time is news of its own, of a detector's row as of a marker (#1287)."""
+    return r["change"] != STEADY or calls_said(r.get("calls"))
 
 
 def _not_compared_warnings(before: dict, after: dict) -> list[dict[str, str]]:
@@ -2526,6 +2545,7 @@ def to_markdown(cmp: dict[str, Any]) -> str:
     out.append(
         f"Moved **{s['moved']}** · appeared **{s['appeared']}** · "
         f"gone **{s['vanished']}** · steady {s['steady']}"
+        + (f" · calls moved **{s['calls_moved']}**" if s.get("calls_moved") else "")
         + (f" · markers moved **{s['markers_moved']}**" if s.get("markers_moved") else "")
         + (f" · names only after **{s['only_after']}**" if s.get("only_after") else "")
         + (f" · only before **{s['only_before']}**" if s.get("only_before") else "")
@@ -2542,8 +2562,8 @@ def to_markdown(cmp: dict[str, Any]) -> str:
         out.append(f"> ⚠️ {warning['text']}")
         out.append("")
 
-    moved = [r for r in cmp["rows"] if r["change"] != STEADY]
-    marked = [r for r in cmp.get("markers") or [] if _marker_moved(r)]
+    moved = [r for r in cmp["rows"] if _listed(r)]
+    marked = [r for r in cmp.get("markers") or [] if _listed(r)]
     if not moved and not marked:
         out.append("## Nothing moved")
         out.append("")
@@ -2560,7 +2580,10 @@ def to_markdown(cmp: dict[str, Any]) -> str:
         out.append(
             f"_by each detector's own measure; a row is listed when it moves by "
             f"more than {cmp['noise_floor']['abs_ms']} ms or "
-            f"{_pct(cmp['noise_floor']['ratio'])}, whichever is larger. "
+            f"{_pct(cmp['noise_floor']['ratio'])}, whichever is larger"
+            + (", or when its calls per run moved and that holds"
+               if any(r["change"] == STEADY for r in moved) else "")
+            + ". "
             f"± is the furthest a repeat got from the median. Holds gives the "
             f"range the move lies in, {stats.CONFIDENCE_PCT}% sure: yes when it "
             f"stays past that floor on one side, and a no whose range clears "
@@ -2736,9 +2759,9 @@ def _table(rows: list[dict[str, Any]]) -> str:
         "delta": _delta(r),
         "count": _counts(r),
         "holds": _holds(r),
-        # Only where the calls moved: `table.columns` leaves the column out
-        # when no row has it.
-        **({"calls": _calls_text(r["calls"])} if (r.get("calls") or {}).get("moved") else {}),
+        # Only where the calls are said: `table.columns` leaves the column
+        # out when no row has it.
+        **({"calls": _calls_text(r["calls"])} if calls_said(r.get("calls")) else {}),
     } for r in rows], order=MOVED_COLUMNS, headers=MOVED_HEADERS)
 
 
@@ -2920,18 +2943,16 @@ def names_view(cmp: dict[str, Any]) -> str:
     return "No slice name is in every run of one side and in no run of the other.\n"
 
 
-def _calls_text(calls: dict[str, Any] | None) -> str:
-    """The verdict on a row's calls per run, when they moved."""
-    if not calls or not calls.get("moved"):
+def _calls_text(calls: Any) -> str:
+    """A row's calls per run where they are said (`calls_said`): moved with
+    the frames, or moved and held, with the range; a dash otherwise."""
+    if not calls_said(calls):
         return "—"
     text = f"{_int(calls['before'])} → {_int(calls['after'])}"
     if calls.get("with_frames"):
         return f"{text}, with the frames"
-    shift = calls.get("shift")
-    if shift is None:
-        return text
-    word = "yes" if calls["holds"] else "no"
-    return f"{text}, {word}, {shift['low']:+g} … {shift['high']:+g}"
+    shift = calls["shift"]
+    return f"{text}, yes, {shift['low']:+g} … {shift['high']:+g}"
 
 
 def _holds(r: dict[str, Any]) -> str:

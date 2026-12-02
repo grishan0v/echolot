@@ -87,8 +87,14 @@ places, and the millisecond column alone cannot tell them apart.
 **`Calls` judges `N`.** `inflate`'s time did not hold, and its calls did:
 12 → 31 a run, with a range read from each run's count, the way a marker's
 calls are judged ([Markers](#markers)). The calls moved when the medians are a
-whole call apart and more than the relative floor; the column is in the table
-only when some row's calls moved, and `—` on the rest. Only for a detector
+whole call apart and more than the relative floor, and the column says them
+only where that move holds, or followed the frame count: `N` gives each
+side's calls already, and a verdict the runs do not back, or none at all,
+only repeated it (#1287). The column is in the table only when some row's
+calls are said, and `—` on the rest. A row whose time is steady and whose
+calls moved and hold is listed all the same, as a marker is: twice the calls
+in the same time is news of its own. The summary line counts such rows as
+`calls moved`. Only for a detector
 whose `count` counts the row's own occurrences, its calls, slices or waits,
 which its header says with `-- @calls: count`
 ([Detectors](detectors.md)): `main_thread_block`,
@@ -100,7 +106,7 @@ which its header says with `-- @calls: count`
 counts are occurrences out of line, the stretches the scheduler left a thread
 waiting, and records. A report written before the merge kept each run's
 count has the medians alone: the calls are compared by them, with no range
-and no verdict. Where the frame count moved, calls that followed it say
+and no verdict, and said in `N` alone. Where the frame count moved, calls that followed it say
 `with the frames` and get no verdict ([Frame-paced
 scenarios](#frame-paced-scenarios)).
 
@@ -182,9 +188,10 @@ They matter most for an async section (`Trace.beginAsyncSection`): no detector
 reads one, since it has no thread to answer for, so the markers table is the
 only place it is measured. **Calls** judges the calls per run on their own: a
 load that ran twice per run instead of once is work done twice, and is listed
-when the medians are a whole call apart and more than the relative floor, with
-its range read from each run's count. The section lists the markers that moved
-by time or by calls; the header counts them as `markers moved`. A report
+when the medians are a whole call apart and more than the relative floor and
+that move holds, read from each run's count, as a detector's row is. The
+section lists the markers that moved by time, or by calls that hold; the
+header counts them as `markers moved`. A report
 written before the table existed is compared without it.
 
 ### Names on one side only
@@ -1683,7 +1690,11 @@ frame's: the rule [the order](#the-order) puts such a row first by.
 both sides found, is that row's calls per run in the shape a marker's has
 (below): `before`, `after`, `delta`, `moved`, `shift` and `holds`, and
 `with_frames: true` where they followed the frame count, with `shift` and
-`holds` null. Not on a row of any other detector.
+`holds` null. Not on a row of any other detector. It keeps every move, held
+or not; the table's Calls and the page's note under a row's bars say only
+the ones that hold or followed the frame count. `summary.calls_moved` counts
+the rows whose time is steady and whose calls moved and hold, which the table
+lists all the same.
 
 `window` and `startup` carry a row's `change`, `shift` and `holds`
 ([the window and the startup](#the-window-and-the-startup)). `shift` and
@@ -1714,7 +1725,8 @@ with each side's reason, `null` for a side that could. Their rows are not in
 row in the shape of `rows` with `detector: "markers"`, and, where both sides
 found it, `calls`: `before` and `after` (median calls per run), `delta`,
 `moved`, and `shift` (`low`, `high`) with `holds`, read from each run's count.
-`summary.markers_moved` counts the rows that moved by time or by calls.
+`summary.markers_moved` counts the rows that moved by time or by calls that
+hold.
 
 `names` holds [the names on one side only](#names-on-one-side-only): `after`
 and `before`, each a list of `name`, `runs` on its side and `other`, the
