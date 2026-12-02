@@ -1,0 +1,294 @@
+"""The words of the pages, in the reader's language (#1368).
+
+Every sentence a page writes is a message of a catalog, one file per
+language in `locales/`: `en.json` is the source, and the fallback of every
+other. A catalog is one flat object of dotted keys, a message being a string
+or, for a sentence that counts something, its plural forms:
+
+    "@name":   the language's name, in itself, for the switch
+    "@plural": its plural rule, an ordered list of [category, condition], the
+               last with no condition: CLDR's syntax for whole numbers
+               (`n`, `%`, `=`, `!=`, `a..b`, lists, `and`, `or`)
+    "start.reports.title": "Reports"
+    "start.recorded": {"one": "{n} launch recorded", "other": "{n} launches recorded"}
+
+A message names its placeholders, `{n}`, `{app}`; a name in backticks is
+code, as `kit.prose` writes it. Which plural form is read is the language's
+business: a call passes `n`, and the rule picks the form.
+
+The language a page is drawn in is a `ContextVar`: `echolot ui` sets it for
+the one request it answers (`use`), and a page written to disk is drawn in
+the default (`default`). The scripts of a page take no copy of the words:
+`kit.document` writes the messages they ask for into the page (`for_scripts`),
+and `i18n.js` reads them there.
+
+A new language is a new file in `locales/`, and nothing else: it is found,
+offered by the switch, and checked against `en.json` by the self-check.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import functools
+import html
+import json
+import os
+import re
+from contextvars import ContextVar
+from pathlib import Path
+from typing import Any, Iterable, Iterator, Mapping
+
+LOCALES = Path(__file__).parent / "locales"
+SOURCE = "en"
+# The setting that names the language where the reader has chosen none: for
+# `echolot ui` before the switch is pressed, and for a page written to disk.
+ENV = "ECHOLOT_LANG"
+# The one cookie of `echolot ui`: the language chosen with the switch. It is
+# no secret, and is read only as the name of a catalog there is.
+COOKIE = "echolot-lang"
+# What a catalog's file may be called: `ru`, `pt-BR`.
+_CODE = re.compile(r"[a-z]{2,3}(?:-[A-Z]{2})?")
+_PLACE = re.compile(r"\{(\w+)\}")
+_TICKS = re.compile(r"`([^`]+)`")
+
+
+class Html(str):
+    """A value of a placeholder that is markup already, built by the page: a
+    link, a bold name, a `<time>`. Everything else is escaped."""
+
+
+# ---------------------------------------------------------------------------
+# the catalogs
+
+
+def languages() -> list[str]:
+    """The languages there is a catalog for, the source first."""
+    found = sorted(p.stem for p in LOCALES.glob("*.json") if _CODE.fullmatch(p.stem))
+    return [SOURCE] + [code for code in found if code != SOURCE]
+
+
+@functools.lru_cache(maxsize=None)
+def catalog(code: str) -> dict[str, Any]:
+    """A language's catalog as its file holds it."""
+    if not _CODE.fullmatch(code):
+        raise KeyError(code)
+    return json.loads((LOCALES / f"{code}.json").read_text(encoding="utf-8"))
+
+
+def name(code: str) -> str:
+    """The language's name, in itself."""
+    return str(catalog(code).get("@name") or code)
+
+
+def known(code: Any) -> str | None:
+    """`code` when there is a catalog for it, else None."""
+    return code if isinstance(code, str) and code in languages() else None
+
+
+# ---------------------------------------------------------------------------
+# a plural rule: data in the catalog, the same evaluator here and in `i18n.js`
+
+
+def parse_rule(condition: str) -> list[list[list[Any]]]:
+    """A condition as the scripts get it too: a list of alternatives (`or`),
+    each a list of relations (`and`), each `[mod, negated, [[lo, hi], ...]]`.
+    An empty condition is an empty list: it always holds. Raises ValueError
+    on what is not the syntax."""
+    if not condition.strip():
+        return []
+    out = []
+    for alternative in re.split(r"\s+or\s+", condition.strip()):
+        relations = []
+        for relation in re.split(r"\s+and\s+", alternative):
+            m = re.fullmatch(r"\s*n\s*(?:%\s*(\d+)\s*)?(!=|=)\s*([0-9.,\s]+?)\s*", relation)
+            if m is None:
+                raise ValueError(f"not a plural condition: {relation!r}")
+            ranges = []
+            for part in m.group(3).split(","):
+                lo, dots, hi = part.strip().partition("..")
+                if not lo.isdigit() or (dots and not hi.isdigit()):
+                    raise ValueError(f"not a range: {part!r}")
+                ranges.append([int(lo), int(hi) if dots else int(lo)])
+            relations.append([int(m.group(1)) if m.group(1) else 0, m.group(2) == "!=", ranges])
+        out.append(relations)
+    return out
+
+
+@functools.lru_cache(maxsize=None)
+def rules(code: str) -> list[tuple[str, list]]:
+    """A language's plural rule, parsed: `[(category, condition)]`, in order."""
+    return [(str(cat), parse_rule(str(cond))) for cat, cond in catalog(code).get("@plural") or [["other", ""]]]
+
+
+def _holds(condition: list, n: int) -> bool:
+    if not condition:
+        return True
+    for relations in condition:
+        if all((any(lo <= (n % mod if mod else n) <= hi for lo, hi in ranges)) != negated
+               for mod, negated, ranges in relations):
+            return True
+    return False
+
+
+def category(code: str, n: Any) -> str:
+    """The plural category of `n` in a language. A number that is not whole
+    takes the last category."""
+    parsed = rules(code)
+    try:
+        whole = float(n).is_integer()
+    except (TypeError, ValueError):
+        whole = False
+    if whole:
+        for cat, condition in parsed:
+            if _holds(condition, abs(int(float(n)))):
+                return cat
+    return parsed[-1][0]
+
+
+# ---------------------------------------------------------------------------
+# the language of this page
+
+_active: ContextVar[str | None] = ContextVar("echolot_language", default=None)
+# Where the switch sends its form, for a page `echolot ui` serves. None for
+# a page written to disk, which has no switch.
+_serving: ContextVar[dict[str, str] | None] = ContextVar("echolot_language_switch", default=None)
+
+
+def default() -> str:
+    """The language where the reader has chosen none: `ECHOLOT_LANG`, where
+    it names a catalog there is, else English."""
+    return known(os.environ.get(ENV, "").strip()) or SOURCE
+
+
+def active() -> str:
+    return _active.get() or default()
+
+
+def switch() -> dict[str, str] | None:
+    """The switch's form for the page being drawn, or None."""
+    return _serving.get()
+
+
+@contextlib.contextmanager
+def use(code: str | None, serving: dict[str, str] | None = None) -> Iterator[None]:
+    """Draw in `code` (the default for None), and, for a served page, with
+    the switch's form: `{"action": …}`."""
+    a, s = _active.set(known(code)), _serving.set(serving)
+    try:
+        yield
+    finally:
+        _active.reset(a)
+        _serving.reset(s)
+
+
+def chosen(cookie: str | None, accept: str | None) -> str:
+    """The language of a request: the switch's cookie, else `ECHOLOT_LANG`,
+    else the browser's `Accept-Language` by weight, else English."""
+    for part in (cookie or "").split(";"):
+        key, _, value = part.strip().partition("=")
+        if key == COOKIE and known(value.strip()):
+            return value.strip()
+    if known(os.environ.get(ENV, "").strip()):
+        return default()
+    return accepted(accept) or SOURCE
+
+
+def accepted(accept: str | None) -> str | None:
+    """The first language of `Accept-Language` there is a catalog for."""
+    weighed = []
+    for i, item in enumerate((accept or "").split(",")):
+        tag, *params = [p.strip() for p in item.split(";")]
+        q = 1.0
+        for p in params:
+            if p.startswith("q="):
+                try:
+                    q = float(p[2:])
+                except ValueError:
+                    q = 0.0
+        if tag and tag != "*" and q > 0:
+            weighed.append((-q, i, tag))
+    have = languages()
+    for _, _, tag in sorted(weighed):
+        lang, _, region = tag.partition("-")
+        for code in (f"{lang.lower()}-{region.upper()}" if region else None, lang.lower()):
+            if code and code in have:
+                return code
+    return None
+
+
+# ---------------------------------------------------------------------------
+# a message
+
+
+def message(key: str, code: str | None = None) -> tuple[Any, str]:
+    """A message as its catalog holds it, and the language it was found in:
+    the active one, else the source. A key the source lacks is a fault of
+    the page, and raises KeyError."""
+    code = code or active()
+    for lang in (code, SOURCE):
+        held = catalog(lang).get(key) if lang == SOURCE or known(lang) else None
+        if held is not None:
+            return held, lang
+    raise KeyError(key)
+
+
+def _text(key: str, params: Mapping[str, Any]) -> str:
+    held, lang = message(key)
+    if isinstance(held, dict):
+        cat = category(active(), params.get("n"))
+        if cat not in held:
+            cat = category(lang, params.get("n"))
+        held = held.get(cat) or next(iter(held.values()))
+    return str(held)
+
+
+def t(key: str, **params: Any) -> str:
+    """A message as text, its placeholders filled: for an attribute, a title,
+    anything `kit.e` escapes after."""
+    def fill(m: re.Match[str]) -> str:
+        return str(params[m.group(1)])
+    return _PLACE.sub(fill, _text(key, params))
+
+
+def markup(key: str, **params: Any) -> str:
+    """A message as markup, for an element's text and never an attribute's:
+    its words escaped, a name in backticks as <code>, a value that is `Html`
+    as it is and any other escaped."""
+    def piece(part: str, code: bool) -> str:
+        out = []
+        for i, bit in enumerate(_PLACE.split(part)):
+            if i % 2 == 0:
+                out.append(html.escape(bit, quote=False))
+            else:
+                value = params[bit]
+                out.append(str(value) if isinstance(value, Html) and not code else html.escape(str(value), quote=False))
+        return "".join(out)
+    return "".join(f"<code>{piece(p, True)}</code>" if i % 2 else piece(p, False)
+                   for i, p in enumerate(_TICKS.split(_text(key, params))))
+
+
+# ---------------------------------------------------------------------------
+# what a page's scripts get
+
+# A message a script asks for: `W('key'` or `W("key"`, the key written out.
+SCRIPT_CALL = re.compile(r"""\bW\(\s*(['"])([\w.]+)\1""")
+
+
+def script_keys(sources: Iterable[str]) -> list[str]:
+    """The keys the scripts ask for, in the order they first do."""
+    seen: dict[str, None] = {}
+    for text in sources:
+        for m in SCRIPT_CALL.finditer(text):
+            seen.setdefault(m.group(2), None)
+    return list(seen)
+
+
+def for_scripts(keys: Iterable[str]) -> str:
+    """The words a page's scripts use, as the object `kit.document` writes
+    into `i18n.js`: the language, its plural rule and the source's (for a
+    message that fell back to it), and each message. JSON, which is a
+    literal of JS too, and safe inside <script>: no `<` is left in it."""
+    code = active()
+    data = {"lang": code, "plural": rules(code), "fallback": rules(SOURCE),
+            "messages": {key: message(key, code)[0] for key in keys}}
+    return json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":")).replace("<", "\\u003c")

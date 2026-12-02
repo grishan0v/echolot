@@ -225,6 +225,8 @@ echolot = [
     # with the licence it ships under.
     "pages/*.css",
     "pages/*.js",
+    # The words of the pages, one catalog per language (#1368).
+    "pages/locales/*.json",
     "pages/fonts/*.woff2",
     "pages/fonts/OFL.txt",
 ]

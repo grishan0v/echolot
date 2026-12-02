@@ -126,6 +126,8 @@ from . import dig
 from .pages import dig_page
 from .pages import elsewhere_page
 from .pages import timeline_page
+from .pages import i18n
+from .pages.i18n import t
 
 HOST = "127.0.0.1"
 READS = ("GET", "HEAD")
@@ -215,6 +217,7 @@ class Visit:
     """One request: the site, and what is read of the project once for it."""
     site: Site
     form: dict[str, str] = field(default_factory=dict)   # what a request that is no read sent
+    referrer: str = ""                                    # the page a form was sent from, as the browser says
     _st: dict | None = None
     _last: Any = _UNREAD
 
@@ -236,7 +239,7 @@ class Visit:
         visit on. One that has something to show leads to its page; one that
         has nothing yet is said quietly, with no address, so the way ahead
         can be seen before it is taken."""
-        return [(r.step, (self.site.url(r.name) or "") if r.there(self) else None, r.name == here)
+        return [(t(r.step), (self.site.url(r.name) or "") if r.there(self) else None, r.name == here)
                 for r in ROUTES if r.step and r.method == "GET"]
 
 
@@ -247,6 +250,7 @@ class Page:
     location: str | None = None     # where the browser is sent instead, after a form
     policy: str | None = None       # a content policy other than `kit.SERVED`, sent as the header
     file: Path | None = None        # a recording sent as it is, in place of a page (#132)
+    headers: tuple[tuple[str, str], ...] = ()   # beside the location: the language's cookie
 
 
 # ---------------------------------------------------------------------------
@@ -300,6 +304,32 @@ def _anew(visit: Visit, params: dict[str, str]) -> Page:
 
 def _nothing(visit: Visit, title: str, text: str, status: int = 404) -> Page:
     return Page(start_page.notice(title, text, visit.site.url("start"), visit.steps(None)), status)
+
+
+# How long the language chosen with the switch is remembered, in seconds: a year.
+LANG_KEPT_S = 365 * 24 * 3600
+
+
+def _language(visit: Visit, params: dict[str, str]) -> Page:
+    """The switch between the languages (#1368): remember the one chosen,
+    in a cookie, and send the browser back to the page it was chosen on. The
+    cookie holds the name of a catalog there is and nothing else. The page
+    is the one the browser names as the form's referrer, which the policy
+    `same-origin` has it send to this server and to no other; one that is
+    not an address of this server under its token is the start page."""
+    site = visit.site
+    code = i18n.known(visit.form.get("lang"))
+    back = visit.referrer
+    mine = f"{site.origin}/{site.token}/"
+    if (not back.startswith(mine) or len(back) > 2048 or any(c in back for c in "\r\n\\")
+            or "//" in back[len(mine) - 1:]):
+        back = site.url("start") or f"/{site.token}/"
+    else:
+        back = back[len(site.origin):].split("#", 1)[0]
+    if code is None:
+        return Page("", 303, back)
+    cookie = f"{i18n.COOKIE}={code}; Path=/; Max-Age={LANG_KEPT_S}; SameSite=Strict; HttpOnly"
+    return Page("", 303, back, headers=(("Set-Cookie", cookie),))
 
 
 def _has_report(visit: Visit) -> bool:
@@ -1103,14 +1133,14 @@ def _agent_home(visit: Visit, params: dict[str, str]) -> str | None:
 
 
 ROUTES: list[Route] = [
-    Route("start", "", _start, step="Start"),
+    Route("start", "", _start, step="nav.start"),
     Route("anew", "anew", _anew),
-    Route("report", "report", _report, step="Report", there=_has_report),
+    Route("report", "report", _report, step="nav.report", there=_has_report),
     Route("report-of", "report/{scenario}", _report),
     Route("hunt-report", "hunt/{n}/report/{k}", _hunt_report),
-    Route("answer", "answer", _answer, step="Agent's answer", there=_has_hunt),
+    Route("answer", "answer", _answer, step="nav.answer", there=_has_hunt),
     Route("answer-of", "hunt/{n}/answer", _answer),
-    Route("after", "after", _after, step="Comparison", there=_has_after),
+    Route("after", "after", _after, step="nav.after", there=_has_after),
     Route("after-of", "after/{scenario}", _after),
     Route("check", "check", _press, method="POST"),
     Route("check-stop", "check/stop", _stop, method="POST"),
@@ -1148,6 +1178,8 @@ ROUTES: list[Route] = [
     Route("dig-ask-with-of", "dig/with/{client}/ask/{scenario}", _dig_ask, method="POST", home=_dig_from),
     Route("dig-with", "dig/with/{client}/start", _dig_start, method="POST", home=_dig_from),
     Route("dig-with-of", "dig/with/{client}/start/{scenario}", _dig_start, method="POST", home=_dig_from),
+    # The switch between the languages (#1368).
+    Route("lang", "lang", _language, method="POST"),
 ]
 
 # A part of an address that names something. Numbers are digits; a name is
@@ -1242,7 +1274,17 @@ def answer(site: Site, method: str, target: str, headers: Mapping[str, str], bod
     fields = {} if method in READS else _form(headers, body or b"")
     if fields is None:
         return Reply(400, "echolot ui: refused. That is no form this server reads.\n", "text/plain; charset=utf-8")
-    visit = Visit(site, fields)
+    visit = Visit(site, fields, headers.get("Referer") or "")
+    # The language the page is drawn in, and the switch's form on it (#1368).
+    lang = i18n.chosen(headers.get("Cookie"), headers.get("Accept-Language"))
+    with i18n.use(lang, {"action": site.url("lang") or ""} if site.url("lang") else None):
+        return _drawn(site, method, rest, route, params, known, visit)
+
+
+def _drawn(site: Site, method: str, rest: str, route: Route | None, params: dict[str, str], known: bool,
+           visit: Visit) -> Reply:
+    """The answer to a request that passed every check, drawn in the
+    language of the request."""
     if route is None:
         if known and method in READS:
             # The address of a press, read: a reload of the page a press drew
@@ -1277,7 +1319,7 @@ def answer(site: Site, method: str, target: str, headers: Mapping[str, str], bod
                                      "whether a check is running.", site.url("start"))
         return Reply(500, html)
     if page.location:
-        return Reply(page.status, "", "text/plain; charset=utf-8", (("Location", page.location),))
+        return Reply(page.status, "", "text/plain; charset=utf-8", (("Location", page.location),) + page.headers)
     if page.file is not None:
         return Reply(page.status, "", "application/octet-stream", file=page.file)
     if page.policy:

@@ -660,6 +660,27 @@ spreads from it over the page. Until it is pressed, a page follows the
 system's theme; once pressed, the choice holds for the pages of that browser
 tab.
 
+**The language.** Before the theme's switch, a second one says which language
+the pages speak, `EN` or `RU`, and opens a list of every language there is,
+each by its own name. A choice is a form to the server, which the browser
+remembers for the pages of `echolot ui` on this computer, across reloads and
+restarts, and the page comes back in that language as you left it: where it
+was scrolled, the folds you opened, what you ticked, chose and typed. Until a
+language is chosen, a page speaks the one `ECHOLOT_LANG` names (`en`, `ru`),
+else the first of your browser's languages there is one for, else English.
+A page answered to a press (the screen before an agent starts) cannot be
+drawn again by its address, so a switch there goes to the page the press was
+made on, as a reload of it does. A page written to disk by `analyze --html`,
+`compare --html` or `hunt --show --html` has no switch: it is in
+`ECHOLOT_LANG`'s language, else in English.
+
+The words a page writes itself are translated. What echolot's analysis says
+and a page only shows stays in English, as the CLI does: a report's verdict
+and readings, the lines behind **All settings**, what a run's steps say, a
+duration such as `1 min 5 s`. So far the bar every page shares and the start
+page speak Russian; the other pages follow. A new language is one file,
+`echolot/pages/locales/<code>.json`, and `CONTRIBUTING.md` says how.
+
 **How the pages move.** A page arrives the way an echo comes back: the mark's
 arcs light up, the tiles come in reading order, the launch time rolls up to
 its value and the bars grow to theirs. It is over in under a second, and
@@ -1067,11 +1088,14 @@ the page it opened and by nothing else:
   it is refused. The token is in the address and in no cookie: a browser sends
   a cookie along with any request to the address, whichever page asks, and
   shares it among all ports of `127.0.0.1`. An address has to be known. When
-  the server stops, the token means nothing.
+  the server stops, the token means nothing. The one cookie is the language
+  the switch chose, `echolot-lang`: it is no secret, it is read only as the
+  name of a language there is a catalog for, and that it is shared among the
+  ports is what lets a server started again keep it.
 - Anything other than reading a page also has to come from the server's own
   pages: the browser says where a request comes from, and one from anywhere
   else is refused. Such requests are each a form of the start page, the
-  report's page or the answer's page: the press of the button, Stop,
+  report's page or the answer's page: the switch of the language, the press of the button, Stop,
   **Set it up**, **Set the limit**, **Measure the build on the phone**,
   **Look in this folder** and **Read them**, and those of **Dig deeper**: the screen
   before it starts, for either client, Start, its Stop, **Take the markers
@@ -1115,7 +1139,9 @@ the page it opened and by nothing else:
 - An address a form is sent to is no page. Read, by a reload of what a press
   drew or by a step back to it in the history, it starts nothing and sends
   the browser where that press is made: the screen before an agent starts
-  goes back to its report, where **Dig deeper** is pressed again; **Stop**,
+  goes back to its report, where **Dig deeper** is pressed again; the
+  switch of the language to the page it was pressed on, which the browser
+  names and which has to be one of this server's; **Stop**,
   **Take the markers out** and **Close the investigation** to the agent's
   answer; **Measure the build on the phone** to its screen; the rest to the
   start page.

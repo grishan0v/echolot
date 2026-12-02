@@ -87,6 +87,34 @@ shipped detectors that differs from `echolot/sql/detectors/`.
 Files that do not follow this yet get it when a pull request touches them,
 not in one sweep over the tree.
 
+### The words of the pages
+
+Every sentence a page of `echolot ui` writes itself is a message of a
+catalog: `echolot/pages/locales/<code>.json`, one per language, and
+`en.json` is the source. A page asks for one by its key, `t("start.refresh")`
+or `markup(...)` for a sentence with a name in backticks (`echolot/pages/i18n.py`);
+a script asks with `W('kit.copied')`, and `kit.document` writes the messages
+it asks for into the page. A new sentence goes into `en.json` and into every
+other catalog in the same commit.
+
+A message names its placeholders, `{n}`, `{app}`. One that counts is an
+object of plural forms, and passes `n`: the forms are the ones the
+language's `@plural` rule names (English `one` and `other`, Russian `one`,
+`few` and `many`), and the rule picks one, so the code never knows which
+forms a language has. Commands, flags, file names, config keys and the
+names of checks stay as they are, in backticks, in every language.
+
+A new language is one file and nothing else: copy `en.json` to
+`locales/<code>.json`, set `@name` to the language's name in itself and
+`@plural` to its rule (CLDR's conditions for whole numbers: `n`, `%`, `=`,
+`!=`, `a..b`, `and`, `or`, the last category with none), and translate every
+message. The switch on the pages lists it from then on. `pytest` holds it to
+`en.json`: the same keys, the same placeholders, the forms its rule names
+(`selftest.catalog_faults`). It also draws the pages that are translated in
+a marked language and fails on any word they write past the catalog, and on
+a sentence a script writes as a string of its own
+(`tests/test_ui_language.py`).
+
 ## The documentation site
 
 `docs/` is also published as a site, with search, a tab for each group and a sidebar, to GitHub

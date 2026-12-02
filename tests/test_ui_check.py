@@ -499,8 +499,8 @@ def test_beside_a_macrobenchmark_its_card_says_the_number_is_not_its_own(project
     check("the field is there for the other card", page.one("form", id="check-form").all("input", id="launches"))
     cards = {c.one("span", "opt-t").text: c.one("span", "opt-d").text for c in page.one("div", "opts").all("label", "opt")}
     check("the macrobenchmark's card says its test decides how many launches it takes",
-          cards["startup"].endswith(" " + start_page.OWN_COUNT), cards)
-    check("the other card does not", start_page.OWN_COUNT not in cards["coldStart"], cards)
+          cards["startup"].endswith(" " + start_page.own_count()), cards)
+    check("the other card does not", start_page.own_count() not in cards["coldStart"], cards)
     offers = json.loads(page.one("form", id="check-form").attrs["data-offers"])
     check("with script, the field is hidden for it", {k: v["asks"] for k, v in offers.items()}
           == {"record:coldStart": True, "record:startup": False}, offers)
@@ -513,7 +513,7 @@ def test_beside_a_macrobenchmark_its_card_says_the_number_is_not_its_own(project
 def test_scenarios_with_no_macrobenchmark_say_nothing_of_one(project):
     site, _ = serving(several(project))
     cards = page_of(site).one("div", "opts").all("label", "opt")
-    check("no card says the number is not its own", not any(start_page.OWN_COUNT in c.text for c in cards))
+    check("no card says the number is not its own", not any(start_page.own_count() in c.text for c in cards))
 
 
 def test_with_several_scenarios_each_says_its_own_number(project):
@@ -1882,7 +1882,8 @@ def test_without_the_addresses_of_a_press_the_page_reads_only(project, monkeypat
     project.ready()
     monkeypatch.setattr(ui, "ROUTES", [r for r in ui.ROUTES if not r.name.startswith(("check", "limit"))])
     page = page_of(site_of(project))
-    check("no button, no form, no field", not page.all("form") and not page.all("button", id="check-go") and not page.all("input"))
+    main = page.one("main")
+    check("no button, no form, no field", not main.all("form") and not main.all("button", id="check-go") and not main.all("input"))
     check("the step is a command to copy again", page.one("code", id="next-cmd").text == "echolot collect -c echolot.yml -n 5")
 
 

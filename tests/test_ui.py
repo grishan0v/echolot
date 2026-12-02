@@ -54,7 +54,7 @@ from echolot import main as main_mod  # noqa: E402
 from echolot import ready, recorder, runner, selftest, ui  # noqa: E402
 from echolot import scan as scan_mod  # noqa: E402
 from echolot import when as when_mod  # noqa: E402
-from echolot.pages import answer_page, kit, start_page  # noqa: E402
+from echolot.pages import answer_page, i18n, kit, start_page  # noqa: E402
 from tests import answer_fixture as fx  # noqa: E402
 from tests import support  # noqa: E402
 from tests.support import check  # noqa: E402
@@ -717,7 +717,9 @@ def test_a_page_is_one_entry_and_its_link_appears_with_it(project, monkeypatch):
     check("and no page", get(site, "answer").status == 404 and get(site, "hunt/1/answer").status == 404)
     # This is all the server needs for a page to come.
     monkeypatch.setattr(ui, "ROUTES", [*ui.ROUTES, ui.Route(
-        "next", "next", lambda visit, params: ui.Page("<p>the next page</p>"), step="The next page")])
+        "next", "next", lambda visit, params: ui.Page("<p>the next page</p>"), step="nav.next")])
+    # and its name in the catalog (#1368)
+    monkeypatch.setitem(i18n.catalog("en"), "nav.next", "The next page")
     page = read(get(site).body)
     check("a page to come is one entry: its step", [a.text for a in page.one("nav", "steps").all("a")]
           == ["Start", "Report", "The next page"])
@@ -1495,7 +1497,8 @@ STATES = {
     "open-empty": ("Investigation in progress", "The rounds so far"),
     "left": ("Investigation left unfinished", "Its rounds"),
 }
-STEPS_NAV = re.compile(r'<nav class="steps".*?</nav>', re.S)
+# The path to the other pages, and the switch between the languages: a page on disk has neither (#1368).
+STEPS_NAV = re.compile(r'<nav class="steps".*?</nav>|<details class="lang".*?</details>', re.S)
 # The place the answer's page keeps for a button, with whatever the server put there.
 BUTTON = re.compile(r'(<div class="rowf" id="check-again-action">).*?(</div>)', re.S)
 

@@ -23,6 +23,8 @@ from typing import Any, Iterable, Sequence
 
 from ..plain import (FINE, MOVE_MARKER, NEEDS_ATTENTION, NO_LIMIT, NOT_CHECKED, WORTH_A_LOOK,
                      verdict_word)
+from . import i18n
+from .i18n import t
 
 HERE = Path(__file__).parent
 
@@ -72,7 +74,7 @@ def command(cid: str, text: str, said: str) -> str:
     letter."""
     words = " ".join(f'<span class="w">{e(word)}</span>' for word in text.split(" "))
     return (f'<div class="command"><code id="{e(cid)}" tabindex="0">{words}</code>'
-            f'<button type="button" class="btn line needs-js" data-copy="{e(cid)}">Copy</button>'
+            f'<button type="button" class="btn line needs-js" data-copy="{e(cid)}">{e(t("kit.copy"))}</button>'
             f'<span class="vh" role="status" id="{e(said)}"></span></div>')
 
 
@@ -198,11 +200,20 @@ def document(title: str, body_html: str, *, css: Iterable[str], js: Iterable[str
     served page names `SERVED`. `head_html` is markup for the head, for the
     one page that needs it: a run in progress that refreshes itself where
     script is off.
+
+    The page is in the language being drawn (`i18n.active`). Where its
+    scripts ask for words (`W('key')`), `i18n.js` goes first among them,
+    with the messages they ask for written into it from the catalog: a
+    script holds no sentence of its own.
     """
     style = "\n".join([fonts(), *(asset(name) for name in css)])
-    script = "\n".join(asset(name) for name in js)
+    sources = [asset(name) for name in js]
+    keys = i18n.script_keys(sources)
+    if keys:
+        sources.insert(0, asset("i18n.js").replace("/* words */{}", i18n.for_scripts(keys)))
+    script = "\n".join(sources)
     return (
-        '<!doctype html>\n<html lang="en" class="no-js">\n<head>\n<meta charset="utf-8">\n'
+        f'<!doctype html>\n<html lang="{e(i18n.active())}" class="no-js">\n<head>\n<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n'
         f'<meta http-equiv="Content-Security-Policy" content="{policy or _POLICY}">\n'
         '<meta name="color-scheme" content="light dark">\n'
@@ -221,11 +232,37 @@ MARK = ('<span class="mark"><svg viewBox="0 0 20 20" aria-hidden="true"><path d=
 # The switch between the light and the dark theme: a sun in the light one, a
 # moon in the dark one. The system's theme until the reader picks one; the new
 # theme spreads from the switch. It needs script, as every switch does.
-THEME = ('<button type="button" class="theme needs-js" id="theme" aria-label="Switch the theme">'
+_THEME = ('<button type="button" class="theme needs-js" id="theme" aria-label="{said}">'
          '<svg class="i sun" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13.4a3.4 3.4 0 1 0 0-6.8 3.4 3.4 0 0 0 0 6.8Z'
          'M10 2.4v1.6M10 16v1.6M2.4 10H4M16 10h1.6M4.6 4.6l1.1 1.1M14.3 14.3l1.1 1.1M4.6 15.4l1.1-1.1M14.3 5.7l1.1-1.1"/></svg>'
          '<svg class="i moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.2 12.6A6.6 6.6 0 0 1 7.4 3.8a6.6 6.6 0 1 0 '
          '8.8 8.8Z"/></svg></button>')
+
+
+def theme() -> str:
+    return _THEME.replace("{said}", e(t("top.theme")))
+
+
+def languages() -> str:
+    """The switch between the languages, on a page `echolot ui` serves and
+    where there is more than one catalog: the active one's code, which opens
+    a list of every language by its own name. Each is a button of a form to
+    the server, which remembers the choice and brings the reader back to the
+    page the form was sent from (`ui.py`, "lang"): the page itself does not
+    write its address, so two addresses of one page draw the same bytes. A fold and a form: it works with script switched
+    off, and with script on, what the reader did on the page goes along
+    (`base.js`). Nothing for a page written to disk."""
+    form = i18n.switch()
+    have = i18n.languages()
+    if not form or len(have) < 2:
+        return ""
+    now = i18n.active()
+    items = "".join(
+        f'<button type="submit" name="lang" value="{e(code)}" lang="{e(code)}"'
+        + (' aria-current="true"' if code == now else "") + f'>{e(i18n.name(code))}</button>' for code in have)
+    return (f'<details class="lang" id="lang"><summary aria-label="{e(t("top.language", name=i18n.name(now)))}">'
+            f'<span aria-hidden="true">{e(now.split("-")[0].upper())}</span>{drawn("chev")}</summary>'
+            f'<form method="post" action="{e(form["action"])}" class="lang-m">{items}</form></details>')
 
 
 def arrive(i: int) -> str:
@@ -248,9 +285,9 @@ def topbar(crumbs: Sequence[str], steps: Sequence[tuple[str, str | None, bool]] 
         links = "".join(f'<a href="{e(href)}"{here_attr if here else ""}>{e(label)}</a>' if href
                         else f'<span class="later">{e(label)}</span>'
                         for label, href, here in steps)
-        path = f'<nav class="steps" aria-label="Steps">{links}</nav>'
+        path = f'<nav class="steps" aria-label="{e(t("top.steps"))}">{links}</nav>'
     return (f'<header class="top"><span class="brand">{MARK}<span>echolot</span></span>'
-            + (f'<span class="crumb">{crumb}</span>' if crumb else "") + path + THEME + "</header>")
+            + (f'<span class="crumb">{crumb}</span>' if crumb else "") + path + languages() + theme() + "</header>")
 
 
 # ---------------------------------------------------------------------------

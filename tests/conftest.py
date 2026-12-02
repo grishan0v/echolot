@@ -62,6 +62,14 @@ def no_record(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def pages_in_english(monkeypatch):
+    """A page is drawn in `ECHOLOT_LANG`'s language where nobody chose one
+    (#1368): a machine that sets it would turn every page a test reads. A
+    test that wants another language sets it, or draws under `i18n.use`."""
+    monkeypatch.delenv("ECHOLOT_LANG", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def no_agent_session(monkeypatch):
     """A run-log line names the agent session whose command it is, read off
     the environment (#543). Run from inside an agent, every line a test

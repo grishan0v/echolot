@@ -16,13 +16,13 @@
       select(src);
       var done = false;
       try { done = document.execCommand('copy'); } catch (err) { done = false; }
-      if (done) say('Copied', 'Copied'); else say('Selected: copy it now', 'Selected');
+      if (done) say(W('kit.copied'), W('kit.copied')); else say(W('kit.selected_copy'), W('kit.selected'));
     }
     btn.addEventListener('click', function () {
       if (!src) return;
       var text = src.textContent;
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(function () { say('Copied', 'Copied'); }, byHand);
+        navigator.clipboard.writeText(text).then(function () { say(W('kit.copied'), W('kit.copied')); }, byHand);
       } else byHand();
     });
   });
@@ -72,8 +72,8 @@
       }
       go.textContent = offer.label;
       go.disabled = !!offer.why;
-      say(hint, offer.why || (wrong ? 'The number of launches has to be a whole number from ' + count.min + ' to '
-        + count.max + '.' : (offer.hints && offer.hints[n]) || offer.hint));
+      say(hint, offer.why || (wrong ? W('start.count.wrong', { min: count.min, max: count.max })
+        : (offer.hints && offer.hints[n]) || offer.hint));
       // What a press runs says the number a press would send.
       if (n && offer.hints && offer.hints[n]) {
         E.all('pre[data-n]').forEach(function (pre) { pre.textContent = pre.textContent.replace(/ -n [0-9]+/, ' -n ' + n); });

@@ -947,7 +947,7 @@ def test_a_setup_under_way_shows_both_rows_and_keeps_itself_current(project):
           and run.attrs["data-poll"] == f"/{site.token}/setup/state")
     check("how long, and that the page moves on by itself", "This takes about a minute" in page.one("p", id="run-note").text)
     check("with script off it loads itself again", '<noscript><meta http-equiv="refresh"' in reply.body)
-    check("no button of either kind meanwhile", not page.all("form"))
+    check("no button of either kind meanwhile", not page.one("main").all("form"))
     state_now = read(get(site, "setup/state").body).one("div", id="run-now")
     check("what it asks for is the rows as they stand", state_now.attrs["data-state"] == "running"
           and [li.one("b").text for li in state_now.all("li")] == [name for _, name, _ in rows(page)])

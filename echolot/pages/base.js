@@ -512,7 +512,7 @@
   // the theme: the system's until the reader picks one, then theirs for the rest of this tab
   function themeLabel() {
     var dark = root.dataset.theme ? root.dataset.theme === 'dark' : !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
-    E.all('.theme').forEach(function (b) { b.setAttribute('aria-label', dark ? 'Switch to the light theme' : 'Switch to the dark theme'); });
+    E.all('.theme').forEach(function (b) { b.setAttribute('aria-label', dark ? W('top.theme_light') : W('top.theme_dark')); });
     return dark;
   }
   themeLabel();
@@ -544,7 +544,7 @@
   }
   E.all('details').forEach(function (d) {
     var s = d.querySelector(':scope > summary');
-    if (!s) return;
+    if (!s || d.classList.contains('lang')) return;
     s.addEventListener('click', function (ev) {
       if (!M.on() || ev.defaultPrevented) return;
       // a link or a button inside the summary does what it does
@@ -572,6 +572,48 @@
       var t = document.getElementById((a.getAttribute('href') || '').slice(1));
       if (t) M.reach(t);
     });
+  });
+
+  // The languages: a list that opens over the page, closed by a press anywhere else or by Escape. A choice is a form
+  // to the server, which brings the reader back to this page in the other language; what they did on it goes along
+  // in this tab's storage and is put back once the page is here again: the scroll, the open folds, what is ticked,
+  // chosen and typed. The page is drawn from the same pieces in either language, so the n-th fold is the same fold.
+  var KEEP = 'echolot-keep', here = location.pathname + location.search;
+  function kept(sel) { return E.all(sel).filter(function (el) { return !el.closest('.lang'); }); }
+  E.all('details.lang').forEach(function (d) {
+    document.addEventListener('click', function (ev) { if (d.open && !d.contains(ev.target)) d.open = false; });
+    d.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && d.open) { d.open = false; d.querySelector('summary').focus(); } });
+    var form = d.querySelector('form');
+    if (form) form.addEventListener('submit', function () {
+      var keep = { at: here, y: window.scrollY, open: [], fields: [] };
+      kept('details').forEach(function (x, i) { if (x.open) keep.open.push(i); });
+      kept('input, select, textarea').forEach(function (x, i) {
+        if (x.type === 'hidden' || x.type === 'submit') return;
+        keep.fields.push([i, x.type === 'checkbox' || x.type === 'radio' ? x.checked : x.value]);
+      });
+      try { sessionStorage.setItem(KEEP, JSON.stringify(keep)); } catch (err) { /* the page comes back as it is drawn */ }
+    });
+  });
+  // put back once every script of the page has wired what it wires, so that a tick put back counts
+  document.addEventListener('DOMContentLoaded', function () {
+    var keep = null;
+    try { keep = JSON.parse(sessionStorage.getItem(KEEP) || 'null'); sessionStorage.removeItem(KEEP); } catch (err) { return; }
+    if (!keep || keep.at !== here) return;
+    var folds = kept('details'), fields = kept('input, select, textarea');
+    keep.open.forEach(function (i) { if (folds[i]) folds[i].open = true; });
+    keep.fields.forEach(function (f) {
+      var x = fields[f[0]];
+      if (!x || x.disabled) return;
+      var on = x.type === 'checkbox' || x.type === 'radio';
+      if (on ? x.checked === f[1] : x.value === f[1]) return;
+      if (on) x.checked = f[1]; else x.value = f[1];
+      x.dispatchEvent(new Event(on ? 'change' : 'input', { bubbles: true }));
+      if (!on) x.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    // at once and not smoothly, and again once the page has its face, which may change its height
+    var back = function () { window.scrollTo({ top: keep.y, behavior: 'instant' }); };
+    back();
+    window.addEventListener('load', back);
   });
 
   // the page's own arrival

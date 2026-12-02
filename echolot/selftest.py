@@ -14802,6 +14802,79 @@ def _(report):
     assert kit.keep_units("<p>the 5 traces, 3 sittings</p>") == "<p>the 5 traces, 3 sittings</p>"
 
 
+def catalog_faults() -> list[str]:
+    """What the catalogs of the pages' words get wrong against `en.json`
+    (#1368), one line each, or nothing: a key English has that a catalog
+    lacks, or one English does not have; a message whose placeholders are
+    not English's; a count whose forms are not the ones its language's rule
+    names, or a rule that does not read; a word a script asks for that
+    English lacks."""
+    from .pages import i18n
+    faults: list[str] = []
+
+    def names(message: object) -> set[str]:
+        held = message.values() if isinstance(message, dict) else [message]
+        return {n for m in held for n in re.findall(r"\{(\w+)\}", str(m))}
+
+    en = i18n.catalog(i18n.SOURCE)
+    for code in i18n.languages():
+        held = i18n.catalog(code)
+        if not held.get("@name"):
+            faults.append(f"{code}: no @name")
+        try:
+            forms = {cat for cat, _ in i18n.rules(code)}
+        except ValueError as err:
+            faults.append(f"{code}: the plural rule does not read: {err}")
+            continue
+        if any(cond for _, cond in i18n.rules(code)[-1:]):
+            faults.append(f"{code}: the last plural category has a condition, so some numbers have no form")
+        faults += [f"{code}: no {key}" for key in en if not key.startswith("@") and key not in held]
+        faults += [f"{code}: {key} is no key of en" for key in held if not key.startswith("@") and key not in en]
+        for key, message in held.items():
+            if key.startswith("@") or key not in en:
+                continue
+            if isinstance(message, dict) != isinstance(en[key], dict):
+                faults.append(f"{code}: {key} counts where en does not, or the other way round")
+            elif isinstance(message, dict) and set(message) != forms:
+                faults.append(f"{code}: {key} has the forms {', '.join(sorted(message))} where its rule names "
+                              f"{', '.join(sorted(forms))}")
+            if names(message) != names(en[key]):
+                faults.append(f"{code}: {key} has {', '.join('{' + n + '}' for n in sorted(names(message)))} where en "
+                              f"has {', '.join('{' + n + '}' for n in sorted(names(en[key])))}")
+    pages = Path(i18n.__file__).parent
+    asked = i18n.script_keys(p.read_text(encoding="utf-8") for p in sorted(pages.glob("*.js")))
+    faults += [f"a script asks for {key}, which en lacks" for key in asked if key not in en]
+    return faults
+
+
+@logic("pages: every catalog of the pages' words has every key of English and no other, the same "
+       "placeholders, the plural forms its own rule names, and every word a script asks for")
+def _(report):
+    """A page in another language reads its words from that language's
+    catalog and falls back to English for a key it lacks (#1368): a missing
+    key is a sentence in English on a Russian page, a placeholder spelled
+    otherwise is a `{n}` left in the text, a form the rule does not name is
+    a count that reads in the wrong case."""
+    from .pages import i18n
+    faults = catalog_faults()
+    assert not faults, "\n".join(faults)
+    assert i18n.category("ru", 21) == "one" and i18n.category("ru", 3) == "few" and i18n.category("ru", 11) == "many"
+    with i18n.use("ru"):
+        assert i18n.t("start.head.recorded", n=5) == "из 5 запусков записано", i18n.t("start.head.recorded", n=5)
+
+
+@check("pages: the catalogs of the pages' words are installed, English among them",
+       environment="the files the package installed here carries: the catalogs of the words of "
+                   "`echolot ui`'s pages, which an install that left out its package-data lacks")
+def _(report):
+    from .pages import i18n
+    have = i18n.languages()
+    assert i18n.SOURCE in have and (i18n.LOCALES / "en.json").is_file(), \
+        f"no en.json under {i18n.LOCALES}: the pages cannot say a word"
+    for code in have:
+        assert i18n.catalog(code).get("@name"), f"{code}.json does not read"
+
+
 # --- echolot ui ------------------------------------------------------------
 
 

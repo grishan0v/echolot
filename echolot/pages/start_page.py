@@ -21,6 +21,7 @@ from typing import Any, Callable, Sequence
 
 from ..words import lasted
 from . import kit
+from .i18n import Html, markup, t
 from .kit import e
 
 CSS = ("base.css", "start.css")
@@ -51,9 +52,9 @@ def _ready(view: dict[str, Any], again: str, lead: bool = True) -> str:
         f'<li>{kit.icon(line["tone"])}<span><span class="vh">{e(line["state"])}: </span>'
         f'<b>{e(line["lead"])}</b> {kit.prose(line["text"])}</span></li>' for line in lines)
     blocked = lead and any(line["tone"] == "red" for line in lines)
-    button = (f'<a class="btn {"primary" if blocked else "line"}" href="{e(again)}">Refresh</a>')
-    return (f'<div class="start-ready stack gap-3"><ul class="ready" aria-label="Is everything ready">{items}</ul>'
-            f'<div class="rowf">{button}<span class="small sub">Reads everything anew.</span></div></div>')
+    button = (f'<a class="btn {"primary" if blocked else "line"}" href="{e(again)}">{e(t("start.refresh"))}</a>')
+    return (f'<div class="start-ready stack gap-3"><ul class="ready" aria-label="{e(t("start.ready_label"))}">{items}</ul>'
+            f'<div class="rowf">{button}<span class="small sub">{e(t("start.refresh_hint"))}</span></div></div>')
 
 
 def _next(step: dict[str, Any], red: bool = True) -> str:
@@ -64,7 +65,7 @@ def _next(step: dict[str, Any], red: bool = True) -> str:
     if step.get("command"):
         command = kit.command("next-cmd", step["command"], "next-said")
     how = f'<p class="small sub measure">{kit.prose(step["how"])}</p>' if step.get("how") and command else ""
-    return (f'<section class="stack gap-3" aria-labelledby="next-h"><h2 class="h2" id="next-h">What to do next</h2>'
+    return (f'<section class="stack gap-3" aria-labelledby="next-h"><h2 class="h2" id="next-h">{e(t("start.next"))}</h2>'
             f'{note}<p class="measure">{kit.prose(step["text"])}</p>{command}{how}</section>')
 
 
@@ -107,11 +108,12 @@ def bar(rows: Sequence[dict[str, str]]) -> str:
 # a recording under way: the launches at a glance, the stages of the one under
 # way, and a wait for the phone in numbers
 
-_CELL_SAID = {"done": "recorded", "now": "under way", "wait": "to come", "failed": "did not finish",
-              "stopped": "stopped", "cut": "cut short"}
+_CELL_SAID = {"done": "start.cell.done", "now": "start.cell.now", "wait": "start.cell.wait",
+              "failed": "start.cell.failed", "stopped": "start.cell.stopped", "cut": "start.cell.cut"}
 _TICK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.6 8.4 2.9 2.9 5.9-6.5"/></svg>'
 # The sensors `runner.cooldown` reads, as the page names them.
-_SENSOR = {"cpu": "CPU sensor", "gpu": "GPU sensor", "skin": "Skin sensor", "battery": "Battery sensor"}
+_SENSOR = {"cpu": "start.sensor.cpu", "gpu": "start.sensor.gpu", "skin": "start.sensor.skin",
+           "battery": "start.sensor.battery"}
 
 
 def _since(seconds: Any, cls: str = "run-for") -> str:
@@ -156,25 +158,25 @@ def _cells(rows: Sequence[dict[str, Any]], gradle: dict[str, Any] | None) -> str
     out = []
     for i, how, part, warm in cells:
         mark = _TICK if how == "done" else "<b>!</b>" if how == "failed" else ""
-        said = _CELL_SAID.get(how, "")
+        said = t(_CELL_SAID[how]) if how in _CELL_SAID else ""
         dot = ""
         if warm:
             dot = '<u class="warm"></u>'
-            said += f", at {_c(warm['c'])} °C, warmer than its target of {_c(warm['target_c'])} °C"
+            said = t("start.cell.warm", said=said, c=_c(warm["c"]), target=_c(warm["target_c"]))
         out.append(f'<li class="{e(how)}" data-k="cell-{i}"><i style="transform:scaleY({part:.4f})"></i>{mark}{dot}'
-                   f'<span class="vh">Launch {i}: {e(said)}</span></li>')
+                   f'<span class="vh">{e(t("start.cell.launch", i=i, said=said))}</span></li>')
     many = " lx-many" if len(cells) > 12 else ""
-    return f'<ol class="lx-cells{many}" aria-label="Launches">{"".join(out)}</ol>'
+    return f'<ol class="lx-cells{many}" aria-label="{e(t("start.cells_label"))}">{"".join(out)}</ol>'
 
 
 def _left(window: dict[str, Any]) -> str:
     left = max(1, int(math.ceil(window["of"] - window["at"])))
-    return f"{lasted(left)} left of the {lasted(int(round(window['of'])))} trace; perfetto ends it on time"
+    return t("start.left", left=lasted(left), of=lasted(int(round(window["of"]))))
 
 
 # A stage's state as a reader hears it after its name.
-_STAGE_SAID = {"done": "done", "now": "under way", "wait": "to come", "failed": "did not finish",
-               "stopped": "stopped", "cut": "cut short"}
+_STAGE_SAID = {"done": "start.stage.done", "now": "start.cell.now", "wait": "start.cell.wait",
+               "failed": "start.cell.failed", "stopped": "start.cell.stopped", "cut": "start.cell.cut"}
 
 
 def _ladder(row: dict[str, Any], who: str, key: str) -> str:
@@ -194,24 +196,26 @@ def _ladder(row: dict[str, Any], who: str, key: str) -> str:
                 sub = (f'<span class="ld-m" aria-hidden="true"><i style="transform:scaleX({min(w["at"] / w["of"], 1):.4f})">'
                        f'</i></span><span class="ld-s">{e(_left(w))}</span>')
             elif st["id"] == "launches" and row.get("cells"):
-                sub = f'<span class="ld-s">{row["cells"]["done"]} of {row["cells"]["of"]} written on the phone</span>'
+                sub = (f'<span class="ld-s">{e(t("start.ladder.written", done=row["cells"]["done"], n=row["cells"]["of"]))}'
+                       '</span>')
             elif st["id"] == "cool" and row.get("cool"):
                 c = row["cool"]
-                sub = f'<span class="ld-s">{_c(c["c"])} °C, waiting for {_c(c["target_c"])} °C</span>'
+                sub = f'<span class="ld-s">{e(t("start.ladder.cooling", c=_c(c["c"]), target=_c(c["target_c"])))}</span>'
             elif st.get("slow"):
                 sub = f'<span class="ld-s slow">{e(st["slow"])}</span>'
         time_cls = "ld-t took" if how == "done" else "ld-t"
         took = _since(st.get("elapsed"), time_cls) if how != "wait" else ""
         if st["id"] == "cool" and how == "done" and st.get("elapsed") == 0:
-            took = f'<span class="{time_cls}">no wait</span>'
+            took = f'<span class="{time_cls}">{e(t("start.ladder.no_wait"))}</span>'
         current = ' aria-current="step"' if how == "now" else ""
-        state = _STAGE_SAID[how]
+        state = e(t(_STAGE_SAID[how]))
         items.append(f'<li class="{how}"{current}><span class="ld-i">{mark}</span><span class="ld-c">'
                      f'<span class="ld-n">{e(st["name"])}<span class="vh">: {state}</span></span>'
                      f' {took} {sub}</span></li>')
     here = next((i for i, st in enumerate(stages, 1) if st["state"] not in ("done", "wait")), 1)
-    return (f'<p class="ld-k" aria-hidden="true">Stage {here} of {len(stages)}</p>'
-            f'<ol class="ladder" aria-label="{e(who)}, stage by stage" data-k="ladder-{e(key)}">{"".join(items)}</ol>')
+    return (f'<p class="ld-k" aria-hidden="true">{e(t("start.ladder.stage", here=here, n=len(stages)))}</p>'
+            f'<ol class="ladder" aria-label="{e(t("start.ladder.label", who=who))}" data-k="ladder-{e(key)}">'
+            f'{"".join(items)}</ol>')
 
 
 # A wait for the phone has hardly moved when it fell less than this over the
@@ -234,18 +238,19 @@ def _chart(cool: dict[str, Any], gradle: bool) -> str:
     def y(c: float) -> float:
         return 100.0 * (hi - c) / (hi - lo)
 
-    points = " ".join(f"{x(t) * 10:.1f},{y(c):.2f}" for t, c in seen)
+    points = " ".join(f"{x(at) * 10:.1f},{y(c):.2f}" for at, c in seen)
     rest = cool.get("rest_c")
     lines = (f'<line class="cool-tl" x1="0" x2="1000" y1="{y(cool["target_c"]):.2f}" y2="{y(cool["target_c"]):.2f}"/>'
              + (f'<line class="cool-rl" x1="0" x2="1000" y1="{y(rest):.2f}" y2="{y(rest):.2f}"/>' if rest is not None else ""))
-    end = "starts anyway" if gradle else "records anyway"
+    end = t("start.cool.end_round") if gradle else t("start.cool.end_launch")
     last_t, last_c = seen[-1]
     return (f'<div class="cool-g" aria-hidden="true"><svg viewBox="0 0 1000 100" preserveAspectRatio="none">{lines}'
             f'<polyline class="cool-ln" points="{points}"/></svg>'
             f'<span class="cool-tg" style="top:{y(cool["target_c"]):.2f}%">{_c(cool["target_c"])} °C</span>'
-            + (f'<span class="cool-rg" style="top:{y(rest):.2f}%">before the check: {_c(rest)} °C</span>' if rest is not None else "")
+            + (f'<span class="cool-rg" style="top:{y(rest):.2f}%">{e(t("start.cool.rest_tag", c=_c(rest)))}</span>'
+               if rest is not None else "")
             + f'<em class="cool-dot" style="transform:translate({x(last_t):.2f}cqw,{y(last_c):.2f}cqh)"></em>'
-            f'<span class="cool-end">{end}</span></div>'
+            f'<span class="cool-end">{e(end)}</span></div>'
             f'<div class="cool-ax" aria-hidden="true"><span>0</span><span>{e(lasted(limit // 2))}</span>'
             f'<span>{e(lasted(limit))}</span></div>')
 
@@ -254,39 +259,36 @@ def _cool(cool: dict[str, Any], gradle: bool, later: int) -> str:
     """A wait for the phone to cool, in numbers (#1300): the reading against
     the target, the readings so far, how long it has waited and what happens
     at its limit, and why it waits."""
-    source = _SENSOR.get(cool.get("sensor") or "", "Sensor")
+    source = t(_SENSOR.get(cool.get("sensor") or "", "start.sensor.other"))
     limit = cool.get("limit_s")
-    then = ("the macrobenchmark starts anyway, and runs its launches back to back" if gradle else
-            "this launch is recorded anyway, and the report says how hot it ran")
-    bound = f", at most {lasted(limit)}, or sooner once it stops cooling" if limit else ", or until it stops cooling"
+    then = t("start.cool.then_round") if gradle else t("start.cool.then_launch")
+    bound = t("start.cool.bound", limit=lasted(limit)) if limit else t("start.cool.bound_none")
     seen = cool.get("seen") or []
     flat = ""
     last_t, last_c = seen[-1] if seen else (cool["waited"], cool["c"])
-    then_c = next((c for t, c in reversed(seen) if t <= last_t - _LEVEL_S), None)
+    then_c = next((c for at, c in reversed(seen) if at <= last_t - _LEVEL_S), None)
     if then_c is not None and then_c - last_c < _LEVEL_C:
-        flat = (f'<p class="cool-flat">It has hardly cooled over the last minute ({_c(then_c)} → {_c(last_c)} °C): once '
-                f'it stops falling, echolot stops waiting and {"starts the macrobenchmark" if gradle else "records this launch"} '
-                f'as the phone is.</p>')
+        flat = t("start.cool.flat_round" if gradle else "start.cool.flat_launch", then=_c(then_c), now=_c(last_c))
+        flat = f'<p class="cool-flat">{e(flat)}</p>'
     rest = cool.get("rest_c")
     rest_line = ""
     if rest is not None:
-        plus = "; the target is that + 2 °C" if abs(cool["target_c"] - (rest + 2.0)) < 0.05 else ""
-        rest_line = f'<p class="cool-rest">Before the check it read {_c(rest)} °C at rest{plus}.</p>'
+        plus = abs(cool["target_c"] - (rest + 2.0)) < 0.05
+        rest_line = f'<p class="cool-rest">{e(t("start.cool.rest_plus" if plus else "start.cool.rest", c=_c(rest)))}</p>'
     ahead = ""
     if later > 0 and limit:
-        ahead = (" The last launch may wait too, up to " + lasted(limit) + "." if later == 1 else
-                 f" The {later} launches after this one may wait too, up to {lasted(limit)} each.")
-    why = ("so the round starts from a known temperature" if gradle else
-           "so every launch starts from about the same temperature")
-    return (f'<div class="cool" role="group" aria-label="Waiting for the phone to cool down">'
+        ahead = (" " + t("start.cool.ahead_last", limit=lasted(limit)) if later == 1 else
+                 " " + t("start.cool.ahead", n=later, limit=lasted(limit)))
+    why = t("start.cool.why_round") if gradle else t("start.cool.why_launch")
+    target = Html(f'<b>{_c(cool["target_c"])} °C</b>')
+    return (f'<div class="cool" role="group" aria-label="{e(t("start.cool.label"))}">'
             f'<p class="cool-fig"><span class="cool-c"><b>{_c(cool["c"])}</b> °C</span>'
-            f'<span class="cool-to">now, waiting for <b>{_c(cool["target_c"])} °C</b></span>'
-            f'<span class="cool-src">{e(source)}, read every 10 s</span></p>'
+            f'<span class="cool-to">{markup("start.cool.now", target=target)}</span>'
+            f'<span class="cool-src">{e(t("start.cool.source", source=source))}</span></p>'
             f'{_chart(cool, gradle)}'
-            f'<p class="cool-t">{_since(cool["waited"], "cool-w")} so far{e(bound)}: then {e(then)}.</p>'
+            f'<p class="cool-t">{markup("start.cool.so_far", since=Html(_since(cool["waited"], "cool-w")), bound=bound, then=then)}</p>'
             f'{flat}{rest_line}'
-            f'<p class="cool-why">Why: a hot phone starts apps slower and less evenly, {why}. '
-            f'<code>runner.cooldown</code> in the config asks for this.{e(ahead)}</p></div>')
+            f'<p class="cool-why">{markup("start.cool.why", why=why)}{e(ahead)}</p></div>')
 
 
 def _head(launches: Sequence[dict[str, Any]], round_: dict[str, Any] | None,
@@ -296,12 +298,13 @@ def _head(launches: Sequence[dict[str, Any]], round_: dict[str, Any] | None,
     with where it is and the time since the press. Once the run ended, the
     launch that did not finish, or the round, says how it ended instead."""
     if round_ is not None:
-        fig = '<span class="lx-t">The macrobenchmark</span>'
+        fig = f'<span class="lx-t">{e(t("start.head.round"))}</span>'
     elif under is not None:
-        fig = f'<span>Launch</span> <b data-count>{under["launch"]}</b> <span>of {len(launches)}</span>'
+        fig = (f'<span>{e(t("start.head.launch"))}</span> <b data-count>{under["launch"]}</b> '
+               f'<span>{e(t("start.head.of", n=len(launches)))}</span>')
     else:
         done = sum(1 for r in launches if r["state"] == "done")
-        fig = f'<b data-count>{done}</b> <span>of {len(launches)} launches recorded</span>'
+        fig = f'<b data-count>{done}</b> <span>{e(t("start.head.recorded", n=len(launches)))}</span>'
     now = ""
     if under is not None and under["state"] == "now":
         # A round says where it is in its own words, its launches counted
@@ -329,7 +332,7 @@ def live(rows: Sequence[dict[str, Any]]) -> str:
     round_ = next((r for r in rows if r.get("round")), None)
     rest = [r for r in rows if not r.get("launch") and not r.get("round")]
     if not launches and round_ is None:
-        return (bar(rows) + '<ol class="run" id="run-rows" aria-label="The check, step by step">'
+        return (bar(rows) + f'<ol class="run" id="run-rows" aria-label="{e(t("start.run_label"))}">'
                 f'{run_rows(rows)}</ol>')
     under = round_ if round_ is not None else next(
         (r for r in launches if r["state"] in ("now", "failed", "stopped", "cut")), None)
@@ -337,12 +340,12 @@ def live(rows: Sequence[dict[str, Any]]) -> str:
     if launches or (round_ is not None and (round_.get("cells") or {}).get("of")):
         parts.append(_cells(launches, round_))
     if under is not None and under.get("stages"):
-        who = "The macrobenchmark" if round_ is not None else f"Launch {under['launch']}"
+        who = t("start.head.round") if round_ is not None else t("start.who_launch", i=under["launch"])
         parts.append(_ladder(under, who, "round" if round_ is not None else str(under["launch"])))
     if under is not None and under.get("cool"):
         later = sum(1 for r in launches if r["state"] == "wait")
         parts.append(_cool(under["cool"], round_ is not None, later))
-    then = (f'<ol class="run" id="run-rows" aria-label="Then">{run_rows(rest)}</ol>' if rest else "")
+    then = (f'<ol class="run" id="run-rows" aria-label="{e(t("start.then_label"))}">{run_rows(rest)}</ol>' if rest else "")
     return f'<div class="lx">{"".join(parts)}</div>{then}'
 
 
@@ -366,12 +369,13 @@ def _said(said: dict[str, Any] | None) -> str:
     everything a macrobenchmark's task printed."""
     if not said:
         return ""
-    lines = said.get("lines") or ["(it printed nothing)"]
-    gradle = (f', and everything gradle printed in <code>{e(said["gradle"])}</code>' if said.get("gradle")
-              else "")
-    where = (f'<p class="small sub">Everything it printed is in <code>{e(said["log"])}</code>{gradle}.</p>'
-             if said.get("log") else "")
-    return (f'<div class="stack gap-2"><p class="small"><code>{e(said["who"])}</code> said:</p>'
+    lines = said.get("lines") or [t("start.said.nothing")]
+    where = ""
+    if said.get("log"):
+        where = (markup("start.said.log_gradle", log=said["log"], gradle=said["gradle"]) if said.get("gradle")
+                 else markup("start.said.log", log=said["log"]))
+        where = f'<p class="small sub">{where}</p>'
+    return (f'<div class="stack gap-2"><p class="small">{markup("start.said.who", who=said["who"])}</p>'
             f'<pre class="printed" tabindex="0">{e(chr(10).join(lines))}</pre>{where}</div>')
 
 
@@ -382,15 +386,14 @@ def _kept(kept: dict[str, Any], far: bool) -> str:
     recordings of each test that failed say of the scenario's end, as
     `collect` said it, named by test where there are several."""
     n = kept["n"]
-    said = (f'The {"recording" if n == 1 else f"{n} recordings"} the round made before it failed '
-            f'{"is" if n == 1 else "are"} kept in <code>{e(kept["folder"])}</code>.')
+    said = markup("start.kept.where", n=n, folder=kept["folder"])
     reached = kept.get("reached") or []
     for one in reached:
         line = one["said"][:1].upper() + one["said"][1:] if len(reached) == 1 else f'{one["test"]}: {one["said"]}'
         said += f" {kit.prose(line)}."
     if far:
-        said += (f' <a class="lnk" href="#elsewhere">Analyse trace files</a>, below, reads '
-                 f'{"it" if n == 1 else "them"}: the folder is filled in.')
+        link = Html(f'<a class="lnk" href="#elsewhere">{e(t("elsewhere.title"))}</a>')
+        said += " " + markup("start.kept.far", n=n, link=link)
     return f'<p class="small sub measure" id="run-kept">{said}</p>'
 
 
@@ -404,7 +407,7 @@ def _run(run: dict[str, Any], link: Link) -> str:
         rows = f'<div id="run-live" class="stack gap-3">{rows}</div>'
         stop = link("check-stop")
         button = (f'<form method="post" action="{e(stop)}" class="rowf"><button type="submit" class="btn line press"'
-                  f'{" disabled" if run["stopping"] else ""}>Stop</button></form>' if stop else "")
+                  f'{" disabled" if run["stopping"] else ""}>{e(t("start.run.stop"))}</button></form>' if stop else "")
         poll = link("check-state")
         note = f'<p class="small sub measure" id="run-note">{kit.prose(run["note"])}</p>'
         return ('<div class="stack gap-3" id="run" data-state="running"'
@@ -418,14 +421,15 @@ def _run(run: dict[str, Any], link: Link) -> str:
         parts.append(_counts(run["counts"]))
     if run["compare"]:
         after = link("after-of", scenario=run["compared_of"]) if run.get("compared_of") else link("after")
-        more = (f' <a class="lnk" href="{e(after)}">See what changed</a>' if after else
-                " The whole comparison is in <code>comparison.md</code>, beside the report.")
+        more = (f' <a class="lnk" href="{e(after)}">{e(t("start.run.see_changes"))}</a>' if after else
+                " " + markup("start.run.whole_comparison"))
         # The comparison's own plain reading, where it carries one: a sentence
         # for a person. Without one, the two lines `compare` printed.
         said = (kit.prose(run["compare"]) if run.get("compared") == "reading" else
-                f'<code>echolot compare</code> says: {e(run["compare"])}.')
-        parts.append(f'<p class="small sub measure" id="run-compare">It was compared with '
-                     f'{e(run.get("against") or "the report before it")}. {said}{more}</p>')
+                markup("start.run.compare_says", said=run["compare"]))
+        against = run.get("against") or t("start.run.report_before")
+        parts.append(f'<p class="small sub measure" id="run-compare">'
+                     f'{markup("start.run.compared", against=against, said=Html(said), more=Html(more))}</p>')
     parts.append(_said(run["said"]))
     if run["todo"]:
         parts.append(f'<p class="small sub measure">{kit.prose(run["todo"])}</p>')
@@ -439,18 +443,16 @@ def _switch(href: str) -> str:
     which builds nothing (#1173): a sentence, and the screen that shows what
     it changes in `echolot.yml` before anything is changed."""
     return (f'<div class="callout" id="run-switch">{kit.icon("grey")}<div class="stack gap-2">'
-            '<p class="small measure"><b>Or measure the build that is on the phone.</b> echolot can open the app '
-            'installed there itself, as it does in a project with no macrobenchmark: nothing is built, signed or '
-            'installed on this computer. The next screen shows what that changes in <code>echolot.yml</code> before '
-            'anything does.</p>'
-            f'<div class="rowf"><a class="btn line" href="{e(href)}" id="run-switch-go">Measure the build on the phone '
-            'instead</a></div></div></div>')
+            f'<p class="small measure"><b>{e(t("start.switch.lead"))}</b> {markup("start.switch.text")}</p>'
+            f'<div class="rowf"><a class="btn line" href="{e(href)}" id="run-switch-go">{e(t("start.switch.go"))}'
+            '</a></div></div></div>')
 
 
-# On a macrobenchmark's card while the form has the field of the number of
-# launches: with script off the field stays beside the button whichever card
-# is chosen, and a press of this card does not use it.
-OWN_COUNT = "Its macrobenchmark decides how many launches it takes: the number beside the button is not used for it."
+def own_count() -> str:
+    """On a macrobenchmark's card while the form has the field of the
+    number of launches: with script off the field stays beside the button
+    whichever card is chosen, and a press of this card does not use it."""
+    return t("start.card.own_count")
 
 
 def _card(c: dict[str, Any], frozen: bool, field: bool = False) -> str:
@@ -458,10 +460,10 @@ def _card(c: dict[str, Any], frozen: bool, field: bool = False) -> str:
     name under that; the mark of the one to start with; and the sentence
     that says what it measures and where it stands. A macrobenchmark's card
     says, while the form has the field of the number (`field`), that a press
-    of it does not use that number (`OWN_COUNT`)."""
-    start = ' <span class="opt-start">Start here</span>' if c.get("start") else ""
+    of it does not use that number (`own_count`)."""
+    start = f' <span class="opt-start">{e(t("start.card.start_here"))}</span>' if c.get("start") else ""
     named = f'<span class="opt-n"><code>{e(c["name"])}</code></span>' if c.get("title") else ""
-    text = f'{c["text"]} {OWN_COUNT}' if field and c.get("mode") == "gradle" else c["text"]
+    text = f'{c["text"]} {own_count()}' if field and c.get("mode") == "gradle" else c["text"]
     return (f'<label class="opt"><input type="radio" name="what" form="check-form" value="{e(c["do"] + ":" + c["name"])}"'
             f'{" checked" if c["chosen"] else ""}{" disabled" if frozen else ""}><span class="rd"></span>'
             f'<span class="opt-t">{e(c.get("title") or c["name"])}{start}</span>{named}'
@@ -473,7 +475,7 @@ def _choices(offer: dict[str, Any], frozen: bool) -> str:
     the one the page is about is chosen."""
     field = any(c.get("asks") for c in offer["choices"])
     cards = "".join(_card(c, frozen, field) for c in offer["choices"])
-    return ('<div class="stack gap-3"><h2 class="h2" id="q-what">What do you want to check?</h2>'
+    return (f'<div class="stack gap-3"><h2 class="h2" id="q-what">{e(t("start.choices"))}</h2>'
             f'<div class="opts" role="radiogroup" aria-labelledby="q-what">{cards}</div></div>')
 
 
@@ -491,15 +493,15 @@ def _form(offer: dict[str, Any], run: dict[str, Any] | None, link: Link, report:
     several = len(choices) > 1
     choice = next((c for c in choices if c["chosen"]), choices[0] if choices else None)
     why = _why(offer, choice)
-    label = choice["label"] if choice else "Check the app"
+    label = choice["label"] if choice else t("start.form.check")
     # With several scenarios and script off, the button cannot follow the
     # choice: it says what holds for every card. "Check the app" is the label
     # of a press that records, and a card may read instead (#556).
     if several and len({c["label"] for c in choices}) > 1:
-        label = "Start"
+        label = t("start.form.start")
     said = why or (choice["hint"] if choice else "")
     if several and not why and len({c["hint"] for c in choices}) > 1:
-        said = "Each choice says where it stands. Nothing in your code changes."
+        said = t("start.form.each")
     seen = bool(run and run.get("report") and report)
     look = "line" if seen else "primary press"
     # What the script needs to follow the choice and the number of launches:
@@ -513,8 +515,8 @@ def _form(offer: dict[str, Any], run: dict[str, Any] | None, link: Link, report:
     anew = ""
     if choice and not offer.get("why") and any(c["do"] == "read" and not c.get("no_record") for c in choices):
         anew = (f'<button type="submit" name="anew" value="1" class="btn line{"" if seen else " press"}" id="check-anew"'
-                f'{"" if choice["do"] == "read" else " hidden"}>Record again</button>')
-    see = f'<a class="btn primary" href="{e(report)}">See the report</a>' if seen else ""
+                f'{"" if choice["do"] == "read" else " hidden"}>{e(t("start.form.record_again"))}</button>')
+    see = f'<a class="btn primary" href="{e(report)}">{e(t("start.see_report"))}</a>' if seen else ""
     # The line says what a press does, and while the number beside it is
     # wrong, what is wrong with it: a reader in the field hears it change.
     status = ' role="status"' if why else ' aria-live="polite"'
@@ -533,10 +535,10 @@ def _count(offer: dict[str, Any], choice: dict[str, Any] | None) -> str:
     of the choices records launches echolot counts (a macrobenchmark's test
     decides how many it takes): no field. With several, the script hides it
     for a choice that takes none, and the server ignores it there; with
-    script off, a macrobenchmark's card says so (`OWN_COUNT`)."""
+    script off, a macrobenchmark's card says so (`own_count`)."""
     if choice is None or not any(c.get("asks") for c in offer["choices"]):
         return ""
-    return (f'<div class="go-n" id="launches-f"><label class="go-l" for="launches">Launches</label>'
+    return (f'<div class="go-n" id="launches-f"><label class="go-l" for="launches">{e(t("start.count.label"))}</label>'
             f'<input type="number" id="launches" name="launches" min="1" max="{offer["most"]}" step="1" required '
             f'inputmode="numeric" autocomplete="off" value="{choice["launches"]}" aria-describedby="check-hint"></div>')
 
@@ -566,7 +568,7 @@ def _check(found: dict[str, Any], step: dict[str, Any], link: Link, far_html: st
             report = link("elsewhere-report")
         parts.append(_form(offer, run, link, report))
     parts.append(far_html)
-    return f'<section class="stack gap-5" id="check" aria-label="Check the app">{"".join(parts)}</section>'
+    return f'<section class="stack gap-5" id="check" aria-label="{e(t("start.form.check"))}">{"".join(parts)}</section>'
 
 
 def _launches(offer: dict[str, Any]) -> tuple[str, str] | None:
@@ -574,14 +576,9 @@ def _launches(offer: dict[str, Any]) -> tuple[str, str] | None:
     needs of it. The field is the form's own, beside the button (#1331)."""
     if not any(c.get("asks") for c in offer["choices"]):
         return None
-    return "Launches in one check", (
-        f'<p>Set beside the button, from 1 to {offer["most"]}. It starts at the number of the last check of the same '
-        'scenario started here, and otherwise at <code>runner.iterations</code> in the config, the number '
-        '<code>echolot collect</code> takes in a terminal.</p>'
-        '<p class="small sub">Three is quick and already shows how much the launches differ. To be sure which changes '
-        'hold, a comparison needs four a side, or three against five. Nothing writes it to <code>echolot.yml</code> '
-        'or <code>local.yml</code>: to change it for every check, a terminal\'s too, set '
-        '<code>runner.iterations</code> there.</p>')
+    return t("start.launches.label"), (
+        f'<p>{markup("start.launches.where", most=offer["most"])}</p>'
+        f'<p class="small sub">{markup("start.launches.how")}</p>')
 
 
 def _commands(offer: dict[str, Any]) -> tuple[str, str] | None:
@@ -595,10 +592,8 @@ def _commands(offer: dict[str, Any]) -> tuple[str, str] | None:
     # start page's script puts the number typed in place of its `-n` (#825).
     lines = "".join(f'<pre class="yaml" tabindex="0"{" data-n" if " -n " in line else ""}>{e(line)}</pre>'
                     for line in choice["runs"])
-    whose = f" for <code>{e(choice['name'])}</code>" if several else ""
-    return "What a press runs", (
-        f"<p>The button runs these{whose}, one after another, in the project's folder: the commands you would "
-        f"type in a terminal, so the report is the same one.</p>{lines}")
+    said = markup("start.commands.text_for", name=choice["name"]) if several else markup("start.commands.text")
+    return t("start.commands.label"), f"<p>{said}</p>{lines}"
 
 
 def _reports(view: dict[str, Any], link: Link, far_card: str = "") -> str:
@@ -627,23 +622,23 @@ def _reports(view: dict[str, Any], link: Link, far_card: str = "") -> str:
             f'<li class="rep"><div class="rowf">{kit.verdict_pill(verdict.get("level"))}{name}</div>{warned}'
             f'<p class="measure">{e(verdict.get("text") or "")}</p>'
             f'<p class="small sub measure">{kit.prose(rep["plain"])}</p>'
-            f'<div class="rowf"><a class="btn primary" href="{e(href)}">See the report</a></div></li>')
+            f'<div class="rowf"><a class="btn primary" href="{e(href)}">{e(t("start.see_report"))}</a></div></li>')
     cards.append(far_card)
     past = "".join(_investigation(inv, link) for inv in view["investigations"])
     damaged = view.get("hunt_unreadable")
     lost = f'<p class="small measure">{kit.prose(damaged)}.</p>' if damaged else ""
     listed = f'<ul class="invs">{past}</ul>' if past else ""
-    earlier = (f'<div class="stack gap-3"><h3 class="h3">Investigations</h3>'
-               f'<p class="small sub measure">What an agent was asked to find, newest first, with the reports '
-               f'each one filed.</p>{lost}{listed}</div>' if past or lost else "")
+    earlier = (f'<div class="stack gap-3"><h3 class="h3">{e(t("start.invs.title"))}</h3>'
+               f'<p class="small sub measure">{e(t("start.invs.lead"))}</p>{lost}{listed}</div>' if past or lost else "")
     return (f'<section class="stack gap-5" aria-labelledby="reps-h"><div class="stack gap-3">'
-            f'<h2 class="h2" id="reps-h">Reports</h2><ul class="reps">{"".join(cards)}</ul></div>{earlier}</section>')
+            f'<h2 class="h2" id="reps-h">{e(t("start.reports.title"))}</h2><ul class="reps">{"".join(cards)}</ul></div>'
+            f'{earlier}</section>')
 
 
 def _investigation(inv: dict[str, Any], link: Link) -> str:
     n = inv.get("n")
-    state = "open now" if inv["current"] and inv["status"] == "open" else inv["status"]
-    head = (f'<p class="inv-h"><b>{e("#" + str(n) if n else "An earlier one")}</b>'
+    state = t("start.inv.open_now") if inv["current"] and inv["status"] == "open" else inv["status"]
+    head = (f'<p class="inv-h"><b>{e("#" + str(n) if n else t("start.inv.earlier"))}</b>'
             f'<span class="small sub">{e(inv["when"])} · {e(state)}</span></p>')
     question = f'<p>{e(inv["question"])}</p>' if inv["question"] else ""
     did = f'<p class="small sub">{kit.prose(inv["plain"])}</p>'
@@ -652,17 +647,19 @@ def _investigation(inv: dict[str, Any], link: Link) -> str:
     # Its own page first: the agent's answer, or the rounds of one without.
     own = link("answer-of", n=n) if n else None
     if own:
-        opens.append(f'<a href="{e(own)}" aria-label="Investigation {e(n)}: {e(inv["page"])}">{e(inv["page"])}</a>')
+        opens.append(f'<a href="{e(own)}" aria-label="{e(t("start.inv.page_label", n=n, page=inv["page"]))}">'
+                     f'{e(inv["page"])}</a>')
     for k in inv["reports"] if n else ():
         href = link("hunt-report", n=n, k=k)
         if href:
-            opens.append(f'<a href="{e(href)}" aria-label="Investigation {e(n)}, report {k}">Report {k}</a>')
+            opens.append(f'<a href="{e(href)}" aria-label="{e(t("start.inv.report_label", n=n, k=k))}">'
+                         f'{e(t("start.inv.report", k=k))}</a>')
     filed = f'<p class="inv-r small">{"".join(opens)}</p>' if opens else ""
     lost = ""
     if inv["unread"]:
         which = ", ".join(str(k) for k in inv["unread"])
-        lost = (f'<p class="small sub">Report {e(which)} is there and does not read.</p>' if len(inv["unread"]) == 1
-                else f'<p class="small sub">Reports {e(which)} are there and do not read.</p>')
+        said = t("start.inv.unread_one" if len(inv["unread"]) == 1 else "start.inv.unread_some", which=which)
+        lost = f'<p class="small sub">{e(said)}</p>'
     return f'<li class="inv">{head}{question}{did}{came}{filed}{lost}</li>'
 
 
@@ -696,21 +693,17 @@ def _settings(view: dict[str, Any], launches: Sequence[tuple[str, str]] = (),
         each = ""
         if row.get("each"):
             items = "".join(
-                "<li>" + (f'<b>{e(t["title"])}</b> ' if t.get("title") else "") + f'<code>{e(t["id"])}</code> '
-                + (f'<span>{e(t["numbers"])}</span> ' if t.get("numbers") else "")
-                + f'<span class="sub">{e(t["source"])}</span></li>' for t in row["each"])
-            each = kit.fold("Each threshold", f'<ul class="each">{items}</ul>')
+                "<li>" + (f'<b>{e(th["title"])}</b> ' if th.get("title") else "") + f'<code>{e(th["id"])}</code> '
+                + (f'<span>{e(th["numbers"])}</span> ' if th.get("numbers") else "")
+                + f'<span class="sub">{e(th["source"])}</span></li>' for th in row["each"])
+            each = kit.fold(t("start.settings.each"), f'<ul class="each">{items}</ul>')
         said = f'<p>{kit.prose(row["text"])}</p>' if row.get("text") else ""
         rows.append((row["label"], f'{said}{more}{each}{_behind(row.get("behind") or ())}'))
-    one = ""
-    if limit and not limit.get("keep"):
-        one = " but the time limit, in the one line of <code>echolot.yml</code> that holds it"
-    intro = ('<p class="small sub measure">What this page reads, and what <code>echolot</code> and '
-             f'<code>echolot scan</code> say behind each line. Nothing here is changed from the page{one}: '
-             'the values live in <code>echolot.yml</code>.</p>')
-    folder = f'<p class="small sub">Read from <code>{e(view["project"])}</code>.{_repo_read(view)}</p>'
+    intro = markup("start.settings.intro_limit" if limit and not limit.get("keep") else "start.settings.intro")
+    intro = f'<p class="small sub measure">{intro}</p>'
+    folder = f'<p class="small sub">{markup("start.settings.read_from", project=view["project"])}{_repo_read(view)}</p>'
     return ('<div class="start-set"><details class="tg big" id="settings"><summary>' + kit.TW
-            + f'<span>All settings</span></summary><div class="tg-b">{intro}{kit.pairs(rows, "props settings")}'
+            + f'<span>{e(t("start.settings.title"))}</span></summary><div class="tg-b">{intro}{kit.pairs(rows, "props settings")}'
             f'{folder}</div></details></div>')
 
 
@@ -741,9 +734,9 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     """
     name = view.get("name")
     step = view["next"]
-    head = (f'<div class="start-head stack gap-3"><h1 class="h1">Let\'s see how fast {kit.heading(name or "your app")} is</h1>'
-            '<p class="lead">echolot opens the app on your phone a few times, records what happens inside and '
-            'tells you in plain words what is fine and what needs attention. Nothing in your code changes.</p></div>')
+    app = Html(kit.heading(name or t("start.your_app")))
+    head = (f'<div class="start-head stack gap-3"><h1 class="h1">{markup("start.title", app=app)}</h1>'
+            f'<p class="lead">{e(t("start.lead"))}</p></div>')
     launches: list[tuple[str, str]] = []
     going = False
     if check is not None and link("check"):
@@ -789,14 +782,14 @@ def again(choice: dict[str, Any] | None, why: str | None, hint: str, link: Link,
     if not action or choice is None:
         return ""
     if running:
-        where = f'<a class="btn line" href="{e(home)}">See how far it is</a>' if home else ""
+        where = f'<a class="btn line" href="{e(home)}">{e(t("start.again.how_far"))}</a>' if home else ""
         return f'<p class="small sub" role="status">{kit.prose(running)}</p>{where}'
     said = why or hint
     against = f'<input type="hidden" name="hunt" value="{e(hunt)}">' if hunt is not None else ""
     return (f'<form method="post" action="{e(action)}" class="rowf go">'
             f'<input type="hidden" name="what" value="{e("record:" + choice["name"])}">{against}'
             f'<button type="submit" class="btn {"primary" if primary else "line"}"{" disabled" if why else ""}>'
-            "Check again</button>"
+            f'{e(t("start.again.button"))}</button>'
             f'<p class="small sub go-hint">{kit.prose(said)}</p></form>')
 
 
@@ -804,7 +797,7 @@ def notice(title: str, text: str, back: str | None = None, steps: Steps = ()) ->
     """A page that has one thing to say: there is no such page, nothing to
     show on it yet, or a press that started nothing. `text` is prose, with
     names in backticks."""
-    way = f'<div class="rowf"><a class="btn line" href="{e(back)}">Back to the start</a></div>' if back else ""
+    way = f'<div class="rowf"><a class="btn line" href="{e(back)}">{e(t("notice.back"))}</a></div>' if back else ""
     main = (f'<main><div class="col"><div class="tile stack gap-5"><div class="stack gap-3"><h1 class="h1">{kit.heading(title)}</h1>'
             f'<p class="lead">{kit.prose(text)}</p></div>{way}</div></div></main>')
     return kit.document(f"echolot: {title}", f'<div class="page no-dock">{kit.topbar([], steps)}{main}</div>',

@@ -1,0 +1,484 @@
+#!/usr/bin/env python3
+"""The pages in the reader's language (#1368).
+
+What is pinned here:
+
+  - the catalogs: every one has every key of `en.json` and no other, the
+    same placeholders in each message, the plural forms its rule names, and
+    a rule that reads; every word a script asks for is in `en.json`;
+  - the lookup: placeholders, escaping, a name in backticks, plural forms in
+    English and in Russian;
+  - the language of a request: the switch's cookie, then `ECHOLOT_LANG`,
+    then `Accept-Language`, then English; and of a page written to disk;
+  - the switch: on every page the server draws, a form that sets the cookie
+    and goes back to the page it was sent from, and to no other address;
+  - that nothing a page writes reaches the reader past the catalog. Each
+    page this covers is drawn in a pseudo-language whose every message is
+    marked, and whatever text is left unmarked must be the data the page
+    was given. The pages covered grow with each part of #1368.
+"""
+
+from __future__ import annotations
+
+import html
+import json
+import re
+import shutil
+import sys
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import Any, Iterable
+from urllib.parse import urlencode
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from echolot import selftest, ui  # noqa: E402
+from echolot.pages import i18n, kit, start_page  # noqa: E402
+from tests.support import check  # noqa: E402
+from tests.test_report_page import read  # noqa: E402
+from tests.test_ui import Adb, Project, get, site_of  # noqa: E402
+from tests.test_ui_check import a_run  # noqa: E402
+
+PAGES = Path(i18n.__file__).resolve().parent
+ROOT = PAGES.parent.parent
+
+
+@pytest.fixture
+def adb(monkeypatch):
+    return Adb(monkeypatch)
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch, adb) -> Project:
+    monkeypatch.chdir(tmp_path)
+    return Project(tmp_path)
+
+
+def press(site: ui.Site, path: str, fields: dict, **headers: str) -> ui.Reply:
+    sent = {"Host": site.host, "Origin": site.origin, "Sec-Fetch-Site": "same-origin", "Content-Type": ui.FORM, **headers}
+    return ui.answer(site, "POST", f"/{site.token}/{path}", sent, urlencode(fields).encode())
+
+
+def header(reply: ui.Reply, name: str) -> str | None:
+    return next((v for k, v in reply.headers if k == name), None)
+
+
+# --- the catalogs ----------------------------------------------------------------------------
+
+def test_every_catalog_has_every_key_of_english_with_its_placeholders_and_plural_forms():
+    check("there are two at least, English first", i18n.languages()[:1] == ["en"] and "ru" in i18n.languages(),
+          i18n.languages())
+    check("and the self-check holds them to it", not selftest.catalog_faults(), selftest.catalog_faults())
+
+
+def test_the_self_check_names_what_a_catalog_gets_wrong(tmp_path, monkeypatch):
+    shutil.copy(PAGES / "locales" / "en.json", tmp_path / "en.json")
+    ru = json.loads((PAGES / "locales" / "ru.json").read_text(encoding="utf-8"))
+    ru.pop("start.refresh")
+    ru["start.extra"] = "лишний"
+    ru["start.cell.launch"] = "Запуск {n}: {said}"
+    ru["start.head.recorded"] = {"one": "из {n} запуска записано", "other": "из {n} запусков записано"}
+    (tmp_path / "ru.json").write_text(json.dumps(ru, ensure_ascii=False), encoding="utf-8")
+    (tmp_path / "xx.json").write_text(json.dumps({"@name": "X", "@plural": [["one", "n is 1"], ["other", ""]]}),
+                                      encoding="utf-8")
+    monkeypatch.setattr(i18n, "LOCALES", tmp_path)
+    i18n.catalog.cache_clear(), i18n.rules.cache_clear()
+    try:
+        faults = "\n".join(selftest.catalog_faults())
+    finally:
+        i18n.catalog.cache_clear(), i18n.rules.cache_clear()
+    for said in ("ru: no start.refresh", "ru: start.extra is no key of en", "ru: start.cell.launch has {n}, {said}",
+                 "ru: start.head.recorded has the forms one, other", "xx: the plural rule does not read"):
+        check(f"it says {said!r}", said in faults, faults)
+
+
+def test_every_word_a_script_asks_for_is_in_english():
+    scripts = {p.name: p.read_text(encoding="utf-8") for p in PAGES.glob("*.js")}
+    asked = i18n.script_keys(scripts.values())
+    check("the scripts ask for words", "kit.copied" in asked and "top.theme_dark" in asked, asked)
+    check("each of them is in en.json", all(k in i18n.catalog("en") for k in asked),
+          [k for k in asked if k not in i18n.catalog("en")])
+    loose = [f"{name}: {k}" for name, text in scripts.items() if name != "i18n.js"
+             for k in re.findall(r"\bW\(\s*([^'\")\s][^,)]*)", text)]
+    check("and by its name written out, so that it can be found", not loose, loose)
+
+
+# What a script writes that no reader sees: an API's name, a key's, an event's, what it says to Perfetto UI.
+NOT_WORDS = {"use strict", "IntersectionObserver", "Escape", "DOMContentLoaded", "DETAILS", "PONG", "PING"}
+STRING = re.compile(r"'((?:[^'\\]|\\.)*)'" + r'|"((?:[^"\\]|\\.)*)"')
+
+
+def sentences(text: str) -> list[str]:
+    """The string literals of a script that read as a word or a sentence: a
+    capital and a small letter, or two words. A selector and a piece of code
+    (`.tile`, `[data-n]`, `translateY(10px)`) do not, nor a key `W` is asked
+    for."""
+    text = re.sub(r"//[^\n]*|/\*.*?\*/", "", text, flags=re.S)
+    out = []
+    for m in STRING.finditer(text):
+        word = m.group(1) if m.group(1) is not None else m.group(2)
+        if word in NOT_WORDS or text[max(0, m.start() - 2):m.start()] == "W(":
+            continue
+        if re.match(r"[.#\[:]", word) or re.search(r"[\[\]=>{}()]", word):
+            continue
+        if re.search(r"[A-Z][a-z]", word) or re.search(r"[A-Za-z]{2,} [A-Za-z]{2,}", word):
+            out.append(word)
+    return out
+
+
+# The scripts of the pages that later parts of #1368 translate: each leaves this list with its page.
+NOT_YET = {"answer.js", "dig.js", "picks.js", "setup.js", "timeline.js"}
+
+
+def test_no_script_writes_a_sentence_of_its_own():
+    """A script's words come from the page (`W`) or from the markup it was
+    given: a string literal that reads as a word or a sentence is one the
+    catalog does not have."""
+    found = {p.name: sentences(p.read_text(encoding="utf-8")) for p in sorted(PAGES.glob("*.js")) if p.name != "i18n.js"}
+    check("the check sees one", sentences("say('Copied'); go.textContent = 'Setting up…'; x('.tile'); W('kit.copied')")
+          == ["Copied", "Setting up…"])
+    left = {name: said for name, said in found.items() if said and name not in NOT_YET}
+    check("no script of a translated page writes a sentence", not left, left)
+    check("and each script not translated yet still has one, or leaves the list", all(found[n] for n in NOT_YET),
+          {n: found[n] for n in NOT_YET})
+
+
+# --- the lookup -------------------------------------------------------------------------------
+
+def test_a_message_fills_its_placeholders_and_escapes_what_it_is_given():
+    with i18n.use("en"):
+        check("text, filled", i18n.t("start.inv.report", k=3) == "Report 3")
+        check("markup: the words escaped, the value too", i18n.markup("start.said.who", who="<b>x</b>")
+              == "<code>&lt;b&gt;x&lt;/b&gt;</code> said:", i18n.markup("start.said.who", who="<b>x</b>"))
+        built = i18n.Html('<a href="#x">here</a>')
+        check("a piece the page built goes in as it is", i18n.markup("start.kept.far", n=2, link=built)
+              == '<a href="#x">here</a>, below, reads them: the folder is filled in.')
+        check("an apostrophe of the words stays one", "Let's" in i18n.markup("start.title", app="it"))
+
+
+@pytest.mark.parametrize("n, en, ru", [
+    (1, "one", "one"), (2, "other", "few"), (4, "other", "few"), (5, "other", "many"), (11, "other", "many"),
+    (12, "other", "many"), (21, "other", "one"), (22, "other", "few"), (25, "other", "many"), (111, "other", "many"),
+    (0, "other", "many"), (1.5, "other", "many")])
+def test_the_plural_form_is_the_languages_own(n, en, ru):
+    check(f"{n} in English", i18n.category("en", n) == en, i18n.category("en", n))
+    check(f"{n} in Russian", i18n.category("ru", n) == ru, i18n.category("ru", n))
+
+
+def test_russian_counts_launches_in_its_own_forms():
+    with i18n.use("ru"):
+        said = [i18n.t("start.head.recorded", n=n) for n in (1, 3, 5, 21)]
+    check("из 1 запуска, из 3 запусков, из 5 запусков, из 21 запуска", said == [
+        "из 1 запуска записано", "из 3 запусков записано", "из 5 запусков записано", "из 21 запуска записано"], said)
+
+
+def test_a_key_another_language_lacks_reads_in_english(monkeypatch):
+    held = dict(i18n.catalog("ru"))
+    del held["start.refresh"], held["start.head.recorded"]
+    monkeypatch.setattr(i18n, "catalog", lambda code: held if code == "ru" else _real_catalog(code))
+    with i18n.use("ru"):
+        check("a word, in English", i18n.t("start.refresh") == "Refresh")
+        check("a count, in English with English forms", i18n.t("start.head.recorded", n=3) == "of 3 launches recorded")
+
+
+_real_catalog = i18n.catalog
+
+
+# --- the language of a request -----------------------------------------------------------------
+
+@pytest.mark.parametrize("cookie, env, accept, lang", [
+    (None, None, None, "en"),
+    (None, None, "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7", "ru"),
+    (None, None, "de-DE,de;q=0.9,ru;q=0.5", "ru"),
+    (None, None, "de-DE,fr;q=0.9", "en"),
+    (None, None, "ru;q=0, en", "en"),
+    (None, None, "en;q=0.5, ru;q=0.8", "ru"),
+    (None, "ru", "en", "ru"),
+    (None, "xx", "en", "en"),
+    ("echolot-lang=en", "ru", "ru", "en"),
+    ("theme=dark; echolot-lang=ru", None, "en", "ru"),
+    ("echolot-lang=../../etc", None, "ru", "ru"),
+])
+def test_the_language_is_the_choice_then_the_setting_then_the_browser(monkeypatch, cookie, env, accept, lang):
+    if env:
+        monkeypatch.setenv(i18n.ENV, env)
+    check(f"{cookie} / {env} / {accept}", i18n.chosen(cookie, accept) == lang, i18n.chosen(cookie, accept))
+
+
+def test_a_page_written_to_disk_is_in_the_setting_and_has_no_switch(monkeypatch):
+    page = start_page.notice("Nothing here", "Nothing to show.")
+    check("English, with no switch", '<html lang="en"' in page and 'class="lang"' not in page)
+    monkeypatch.setenv(i18n.ENV, "ru")
+    page = start_page.notice("Nothing here", "Nothing to show.")
+    check("ECHOLOT_LANG's language, with no switch", '<html lang="ru"' in page and "На стартовую страницу" not in page
+          and 'class="lang"' not in page)
+
+
+# --- the switch ----------------------------------------------------------------------------------
+
+def test_every_page_the_server_draws_has_the_switch_in_its_language(project):
+    site = site_of(project.ready().traces().report())
+    for path in ("", "report", "nowhere"):
+        for accept, lang, back in (("en", "en", "Back to the start"), ("ru", "ru", "На стартовую страницу")):
+            reply = get(site, path, **{"Accept-Language": accept})
+            page = read(reply.body)
+            switch = page.one("details", "lang")
+            form = switch.one("form")
+            check(f"/{path} in {lang}: the page says so", f'<html lang="{lang}"' in reply.body)
+            check(f"/{path} in {lang}: a form to the server", form.attrs["action"] == f"/{site.token}/lang"
+                  and form.attrs["method"] == "post")
+            choices = [(b.attrs["value"], b.text, b.attrs.get("aria-current")) for b in form.all("button")]
+            check(f"/{path} in {lang}: each language by its own name, this one marked", choices == [
+                ("en", "English", "true" if lang == "en" else None), ("ru", "Русский", "true" if lang == "ru" else None)],
+                  choices)
+            if path == "nowhere":
+                check("and the page of no address speaks it", back in page.text, page.text)
+
+
+def test_the_start_page_in_russian(project):
+    site = site_of(project.ready().traces().report())
+    page = read(get(site, **{"Cookie": "echolot-lang=ru"}).body)
+    steps = [a.text for a in page.one("nav", "steps").all("a")]
+    check("the path", steps == ["Старт", "Отчёт"], steps)
+    check("the headline", page.one("h1").text.startswith("Посмотрим, как быстро работает"), page.one("h1").text)
+    check("the reports", "Отчёты" in [h.text for h in page.all("h2")], [h.text for h in page.all("h2")])
+    check("the part that checks the app", page.one("section", id="check").attrs["aria-label"] == "Проверить приложение")
+
+
+def test_a_choice_is_kept_in_a_cookie_and_the_reader_goes_back_to_the_page(project):
+    site = site_of(project.ready().traces().report())
+    reply = press(site, "lang", {"lang": "ru"}, Referer=f"{site.origin}/{site.token}/report?x=1")
+    cookie = header(reply, "Set-Cookie") or ""
+    check("back to the page it was chosen on", reply.status == 303 and header(reply, "Location") == f"/{site.token}/report?x=1",
+          (reply.status, reply.headers))
+    check("the language, for a year, for this host's pages and for no script", cookie.startswith("echolot-lang=ru;")
+          and "Path=/" in cookie and "Max-Age=31536000" in cookie and "HttpOnly" in cookie and "SameSite=Strict" in cookie,
+          cookie)
+    check("and the next page is drawn in it", '<html lang="ru"' in get(site, "report", Cookie="echolot-lang=ru").body)
+
+
+@pytest.mark.parametrize("referrer", [
+    "", "http://elsewhere.example/the-token-of-a-test/report", "http://127.0.0.1:4321/another-token/report",
+    "http://127.0.0.1:4321/the-token-of-a-test//elsewhere.example", "http://127.0.0.1:4321/the-token-of-a-test/a\\b"])
+def test_the_switch_goes_back_to_this_servers_pages_only(project, referrer):
+    site = site_of(project.ready())
+    reply = press(site, "lang", {"lang": "ru"}, Referer=referrer)
+    check("to the start page", reply.status == 303 and header(reply, "Location") == f"/{site.token}/", reply.headers)
+
+
+def test_a_language_there_is_no_catalog_for_sets_nothing(project):
+    site = site_of(project.ready())
+    reply = press(site, "lang", {"lang": "../en"}, Referer=f"{site.origin}/{site.token}/")
+    check("back, with no cookie", reply.status == 303 and header(reply, "Set-Cookie") is None, reply.headers)
+
+
+def test_the_switch_is_a_form_of_the_servers_own_pages(project):
+    site = site_of(project.ready())
+    reply = press(site, "lang", {"lang": "ru"}, Origin="http://elsewhere.example")
+    check("from another page, refused", reply.status == 403 and header(reply, "Set-Cookie") is None)
+    check("read, it is no page", get(site, "lang").status == 303)
+
+
+# --- nothing past the catalog ---------------------------------------------------------------------
+
+OPEN, CLOSE = "⟦", "⟧"
+# Elements whose text no reader reads as the page's words: code is a name to the letter, and scripts and styles are
+# not text. `title` is the tab's name.
+NOT_TEXT = {"script", "style", "code", "pre", "svg", "textarea"}
+# Attributes a reader reads: a screen reader's name, a tooltip's.
+READ_ATTRS = {"aria-label", "title", "placeholder", "alt", "data-tip"}
+# What is not a sentence: a figure, its unit, a time, the brand.
+FIGURES = re.compile(r"[\s\d.,:;·()\[\]+−\-–—/%°×→!?…#'\"]*(?:\d+(?:[.,]\d+)?\s*(?:ns|µs|ms|s|min|h|KB|MB|GB|°C|C|%)?"
+                     r"[\s\d.,:;·()\[\]+−\-–—/%°×→!?…#'\"]*)*")
+
+
+class _Text(HTMLParser):
+    """The text of a page as a reader meets it: a piece per text node and per
+    attribute a reader reads, with the code and the scripts left out."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.pieces: list[str] = []
+        self.skip = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.pieces += [v for k, v in attrs if k in READ_ATTRS and v]
+        if tag in NOT_TEXT:
+            self.skip += 1
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in NOT_TEXT and self.skip:
+            self.skip -= 1
+
+    def handle_data(self, data: str) -> None:
+        if not self.skip:
+            self.pieces.append(data)
+
+
+def _unmarked(pieces: Iterable[str]) -> list[str]:
+    """What is left of the pieces outside the marks. A message may hold
+    another (a placeholder filled with a message), and a mark may open in
+    one text node and close in another: the depth goes across them. An
+    attribute is a piece of its own and starts at no depth."""
+    out, depth = [], 0
+    for piece in pieces:
+        kept = []
+        for ch in piece:
+            if ch == OPEN:
+                depth += 1
+            elif ch == CLOSE:
+                depth = max(0, depth - 1)
+            elif depth == 0:
+                kept.append(ch)
+        out.append("".join(kept))
+    return out
+
+
+def _strings(value: Any) -> Iterable[str]:
+    """Every string in what a page was given, and the text of any markup in it."""
+    if isinstance(value, str):
+        yield value
+        if "<" in value:
+            parser = _Text()
+            parser.feed(value)
+            yield from parser.pieces
+    elif isinstance(value, dict):
+        for k, v in value.items():
+            yield from _strings(k)
+            yield from _strings(v)
+    elif isinstance(value, (list, tuple, set)):
+        for v in value:
+            yield from _strings(v)
+
+
+def past_the_catalog(page: str, given: Iterable[str]) -> list[str]:
+    """The text of a page drawn in the marked language that is neither a
+    message nor something the page was given."""
+    parser = _Text()
+    parser.feed(page)
+    title = re.search(r"<title>(.*?)</title>", page, re.S)
+    pieces = [p for p in parser.pieces if not (title and p == html.unescape(title.group(1)))]
+    data = [html.unescape(s).replace("\xa0", " ") for s in given] + [i18n.name(c) for c in i18n.languages()]
+    data += [s.replace("`", "") for s in data if "`" in s]
+    data += [c.split("-")[0].upper() for c in i18n.languages()] + ["echolot"]
+    out = []
+    for left in _unmarked(pieces):
+        for part in re.split(r"\s{2,}|\n", left.replace("\xa0", " ")):
+            part = part.strip(" \t.,:;")
+            if not re.search(r"[^\W\d_]{2,}", part) or FIGURES.fullmatch(part):
+                continue
+            if any(part in s for s in data):
+                continue
+            out.append(part)
+    return out
+
+
+@pytest.fixture
+def marked(tmp_path, monkeypatch):
+    """A language `qps` whose every message is English between marks, with
+    English's plural rule: a page drawn in it shows what came from the
+    catalog."""
+    en = json.loads((PAGES / "locales" / "en.json").read_text(encoding="utf-8"))
+    def mark(v: Any) -> Any:
+        return {k: mark(x) for k, x in v.items()} if isinstance(v, dict) else f"{OPEN}{v}{CLOSE}"
+    qps = {k: (v if k.startswith("@") else mark(v)) for k, v in en.items()}
+    qps["@name"] = "Marked"
+    for code in i18n.languages():
+        shutil.copy(PAGES / "locales" / f"{code}.json", tmp_path / f"{code}.json")
+    (tmp_path / "qps.json").write_text(json.dumps(qps, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(i18n, "LOCALES", tmp_path)
+    i18n.catalog.cache_clear(), i18n.rules.cache_clear()
+    yield "qps"
+    i18n.catalog.cache_clear(), i18n.rules.cache_clear()
+
+
+class Given:
+    """What a page function was given, recorded as it is called, and what
+    a function of the engine the page calls returned: the engine's words
+    (`plain.verdict_word`), which are not the page's to translate yet."""
+
+    def __init__(self, monkeypatch, module, *names: str) -> None:
+        self.seen: list[str] = []
+        for name in names:
+            real = getattr(module, name)
+            monkeypatch.setattr(module, name, self._spy(real))
+        monkeypatch.setattr(kit, "verdict_word", self._said(kit.verdict_word))
+
+    def _spy(self, real):
+        def spy(*args, **kwargs):
+            self.seen += list(_strings([args, kwargs]))
+            return real(*args, **kwargs)
+        return spy
+
+    def _said(self, real):
+        def said(*args, **kwargs):
+            out = real(*args, **kwargs)
+            self.seen.append(str(out))
+            return out
+        return said
+
+
+def _drawn(site: ui.Site, path: str = "") -> str:
+    reply = get(site, path, Cookie="echolot-lang=qps")
+    check(f"/{path} is drawn", reply.status in (200, 404), reply.body[:300])
+    return reply.body
+
+
+def test_the_marked_language_is_seen_as_such(marked):
+    """The check below sees a sentence a page writes past the catalog: a
+    page with one is caught."""
+    with i18n.use(marked):
+        page = kit.document("t", kit.topbar(["com.example.app"]) + "<main><p>Not in the catalog.</p>"
+                            f"<p>{i18n.markup('start.run.compared', against=i18n.t('start.run.report_before'), said='', more='')}"
+                            "</p></main>", css=(), js=())
+    check("the sentence is found, and the message holding a message is not",
+          past_the_catalog(page, ["com.example.app"]) == ["Not in the catalog"], past_the_catalog(page, ["com.example.app"]))
+
+
+START_STATES = {
+    "nothing set up": lambda p: p,
+    "ready, no report": lambda p: p.ready(),
+    "a report": lambda p: p.ready().traces().report(),
+    "a run under way": lambda p: a_run(p.ready(), "collect", done=1) and p,
+    "a run that failed": lambda p: a_run(p.ready(), "analyze", done=3, end="failed") and p,
+    "a run that is done": lambda p: a_run(p.ready().traces().report(), "analyze", done=3, end="done") and p,
+}
+
+
+@pytest.mark.parametrize("state", list(START_STATES))
+def test_the_start_page_writes_nothing_past_the_catalog(project, monkeypatch, marked, state):
+    START_STATES[state](project)
+    given = Given(monkeypatch, start_page, "render", "notice")
+    page = _drawn(site_of(project))
+    left = past_the_catalog(page, given.seen)
+    check("every word is a message, or the project's and the engine's", not left, left)
+
+
+def test_a_page_of_no_address_writes_nothing_past_the_catalog(project, monkeypatch, marked):
+    given = Given(monkeypatch, start_page, "notice")
+    left = past_the_catalog(_drawn(site_of(project.ready()), "nowhere"), given.seen)
+    check("every word is a message, or what the server said", not left, left)
+
+
+def _launch(i: int, state: str, **more: Any) -> dict[str, Any]:
+    return {"launch": i, "state": state, "name": f"Launch {i}", "note": "", **more}
+
+
+def test_a_launch_under_way_writes_nothing_past_the_catalog(marked):
+    """The run as `start.js` puts it in place: the launches, the stages of the
+    one under way, a wait for the phone in numbers."""
+    stages = [{"id": "cool", "name": "Cool down", "state": "now", "elapsed": 40},
+              {"id": "record", "name": "Record", "state": "wait"}]
+    cool = {"c": 41.2, "target_c": 38.0, "rest_c": 36.0, "waited": 120, "limit_s": 300, "sensor": "battery",
+            "seen": [(0, 42.0), (60, 41.5), (120, 41.2)]}
+    rows = [_launch(1, "done", cooled={"end": "limit", "c": 39.5, "s": 300, "target_c": 38.0}),
+            _launch(2, "now", stages=stages, cool=cool, elapsed=40, note="waiting for the phone to cool down…"),
+            _launch(3, "wait"), {"name": "Reading the recordings", "note": "", "state": "wait"}]
+    recording = [_launch(1, "done"), _launch(2, "now", elapsed=12, note="recording…", window={"at": 3.0, "of": 10.0},
+                                              stages=[{"id": "record", "name": "Record", "state": "now", "elapsed": 3}])]
+    with i18n.use(marked):
+        for drawn in (start_page.live(rows), start_page.live(recording)):
+            left = past_the_catalog(drawn, _strings([rows, recording]))
+            check("every word is a message, or the run's", not left, left)

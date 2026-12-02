@@ -1301,6 +1301,8 @@ def test_the_pieces_ship_with_the_package():
     for info in pkgutil.iter_modules([str(PAGES)]):
         module = importlib.import_module(f"echolot.pages.{info.name}")
         used |= set(getattr(module, "CSS", ())) | set(getattr(module, "JS", ()))
+    # The words of a page's scripts: `kit.document` puts it first where they ask for any (#1368).
+    used.add("i18n.js")
     check("and nothing lies there unused by every page", {p.name for p in PAGES.iterdir() if p.suffix in (".css", ".js")} == used,
           {p.name for p in PAGES.iterdir() if p.suffix in (".css", ".js")} ^ used)
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
