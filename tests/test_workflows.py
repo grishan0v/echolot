@@ -114,3 +114,18 @@ def test_no_workflow_runs_on_a_trigger_that_hands_a_pull_request_a_writing_token
     ignored = [path.name for path in [*FILES, ROOT / "action.yml"]
                if "zizmor: ignore" in path.read_text(encoding="utf-8")]
     assert ignored == [], f"a finding set aside in {ignored}"
+
+
+def test_the_package_job_runs_every_check_against_the_installed_artefacts():
+    """`doctor` alone runs only the checks that read a trace here (#491).
+
+    The checks of the CLI's own logic read what `[tool.setuptools.package-data]`
+    decides — the layer, the guide, the pages' styles, scripts and fonts — and
+    pytest runs them on an editable install, where the checkout answers for a
+    pattern the build left out. The `package` job is the one place they run
+    against the wheel and the sdist as built, so its doctor is `--full` (#1136).
+    """
+    steps = _load(WORKFLOWS / "checks.yml")["jobs"]["package"]["steps"]
+    runs = "\n".join(step.get("run", "") for step in steps)
+    doctors = re.findall(r'"\$venv/bin/echolot" doctor[^)\n]*', runs)
+    assert doctors == ['"$venv/bin/echolot" doctor -q --full '], doctors

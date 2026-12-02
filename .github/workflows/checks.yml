@@ -507,7 +507,14 @@ jobs:
             # is the same three lines and the same exit code an agent or a
             # user's CI routes on, built on a synthetic trace rather than one
             # that would have to ship inside the package.
-            ( cd "$run_dir" && "$venv/bin/echolot" doctor -q )
+            #
+            # `--full`, because plain `doctor` runs only the checks that read
+            # a trace on this machine (#491). The checks of the CLI's own logic
+            # run in pytest on an editable install, where the checkout answers
+            # for package-data; here they read the files the build carried:
+            # the layer `init` installs, the pages `guide` prints, the CSS, JS
+            # and fonts written into every report.html (#1136).
+            ( cd "$run_dir" && "$venv/bin/echolot" doctor -q --full )
             # The README's one line for Cursor, from the installed artefact,
             # into a home of its own: the copy Cursor would load (#399).
             ( cd "$run_dir" && HOME="$home" "$venv/bin/echolot" plugin cursor )

@@ -65,7 +65,7 @@ What it checks, and why each is separate:
 | `readme_renderer` over README.md | image addresses the sanitiser strips, arriving as empty boxes |
 | no relative links in README.md | hrefs that resolve against `pypi.org` and 404 |
 | `python -m build` and `twine check` | broken packaging metadata |
-| the sdist and the wheel, each installed into a clean environment and run from outside the checkout: the shipped files counted, then `echolot --help` and `doctor -q` | a package without its detectors, its guide or its `.claude/` layer — package-data an editable install never reads, so nothing else would notice it missing |
+| the sdist and the wheel, each installed into a clean environment and run from outside the checkout: the shipped files counted, then `echolot --help` and `doctor -q --full` | a package without its detectors, its guide, its `.claude/` layer or the styles, scripts and fonts of its pages — package-data an editable install never reads, so nothing else would notice it missing |
 
 **`twine check` is not the render.** For a Markdown README it never opens the
 file: its `_RENDERERS` table maps `text/markdown` to `None` with the comment
