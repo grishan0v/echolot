@@ -451,10 +451,9 @@ def progress_of(project: Path) -> dict:
 def the_row(site) -> tuple[str, str, str, str | None]:
     """The macrobenchmark's row as the page's question once a second gets it:
     its state, its name, what it says, and the time it has run for."""
-    piece = read(get(site, "check/state").body).one("div", id="run-now")
-    li = piece.all("li")[0]
-    times = li.all("time")
-    return li.attrs["class"], li.one("b").text, li.all("span")[-1].text, times[0].text if times else None
+    head = read(get(site, "check/state").body).one("div", id="run-now").one("div", "lx-h")
+    label, times = head.one("p", "lx-now").one("span").text, head.all("time")
+    return "now", head.one("span", "lx-t").text, label[:1].lower() + label[1:] + "…", times[0].text if times else None
 
 
 def test_the_start_page_follows_a_macrobenchmark_round_as_it_goes(tmp_path, monkeypatch, quick):
@@ -492,7 +491,7 @@ def test_the_start_page_follows_a_macrobenchmark_round_as_it_goes(tmp_path, monk
                                                                                "building the app…")
               and row[3] == "4 min 10 s", row)
         page = read(get(site).body)
-        when = page.one("ol", "run").all("time")
+        when = page.one("div", "lx-h").all("time")
         check("the start page draws the same, the time as a duration", len(when) == 1
               and when[0].attrs["datetime"] == "PT250S" and when[0].attrs["class"] == "run-for", when)
 
@@ -628,7 +627,8 @@ def test_a_step_under_way_says_how_long_it_has_run_and_a_step_that_waits_does_no
     collect = {"started": run["started"] + 1, "phase": "phone", "written": 6}
     rows = check_mod.rows(run, collect, now=run["started"] + 250)
     check("the macrobenchmark, under way for 250 s", rows[0] == {
-        "state": "now", "name": "The macrobenchmark", "note": "on the phone, launch 7 of 20…", "elapsed": 250}, rows)
+        "state": "now", "name": "The macrobenchmark", "note": "on the phone, launch 7 of 20…", "elapsed": 250,
+        "round": True}, rows)
     check("reading waits, with no time", rows[1] == {"state": "wait", "name": "Reading the recordings", "note": ""},
           rows)
     # Read at the moment the run was written: a second passed between the two

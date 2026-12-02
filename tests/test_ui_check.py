@@ -211,8 +211,26 @@ def page_of(site: ui.Site):
 
 
 def rows(page) -> list[tuple[str, str, str]]:
-    """The list of a run: each row's state, its name and what is said after it."""
-    return [(li.attrs["class"], li.one("b").text, li.all("span")[-1].text) for li in page.one("ol", "run").all("li")]
+    """A run as a list: each step's state, its name and what is said after
+    it. While it runs, the launches are cells and the stage under way is said
+    beside "Launch k of n" (a macrobenchmark's, beside its name), each read
+    back here as the row it stands for; the steps after them, and every step
+    of a run that ended, are the list itself."""
+    run = page.one("div", id="run")
+    out = []
+    head = run.all("p", "lx-now")
+    label = head[0].one("span").text if head else ""
+    note = label[:1].lower() + label[1:] + "…" if label else ""
+    if run.all("span", "lx-t"):
+        out.append(("now", run.one("span", "lx-t").text, note))
+    else:
+        for cells in run.all("ol", "lx-cells"):
+            launches = cells.all("li")
+            out += [(li.attrs["class"], f"Launch {i} of {len(launches)}",
+                     {"done": "recorded", "now": note}.get(li.attrs["class"], "")) for i, li in enumerate(launches, 1)]
+    for ol in run.all("ol", "run"):
+        out += [(li.attrs["class"], li.one("b").text, li.all("span")[-1].text) for li in ol.all("li")]
+    return out
 
 
 def button(page):
@@ -719,9 +737,13 @@ def test_a_run_ticks_its_launches_off_from_collects_own_file(project, done, expe
     page = page_of(site)
     check("every row is there from the start, and the launches are ticked off as collect counts them",
           rows(page) == expected, rows(page))
-    check("the row in progress has a dot that breathes, the waiting ones are rings, a done one has its tick",
-          [("beat" if li.all("i", "beat") else "ring" if li.all("i", "ring") else "icon") for li in page.one("ol", "run").all("li")]
-          == [{"now": "beat", "wait": "ring", "done": "icon"}[state] for state, _, _ in expected])
+    cells = page.one("ol", "lx-cells").all("li")
+    check("a launch recorded has its tick, the one under way and those to come have none, and each says so to a reader",
+          [bool(li.all("svg")) for li in cells] == [state == "done" for state, _, _ in expected[:3]]
+          and [li.one("span", "vh").text for li in cells][done] == f"Launch {done + 1}: under way", cells)
+    check("which launch is under way, in a figure, and the steps after the launches wait, as rings",
+          page.one("p", "lx-fig").text == f"Launch {done + 1} of 3"
+          and all(li.all("i", "ring") for li in page.one("ol", "run").all("li")))
     check("the phone may be watched", note in page.one("p", id="run-note").text)
     stop = [f for f in page.all("form") if f.attrs["action"] == f"/{site.token}/check/stop"]
     check("the button gave way to Stop", len(stop) == 1 and stop[0].one("button").text == "Stop"
@@ -807,13 +829,12 @@ def test_what_the_page_of_a_run_asks_for_while_it_runs(project):
     site = site_of(project)
     reply = get(site, "check/state")
     piece = read(reply.body).one("div", id="run-now")
-    check("the rows as they stand, and that it runs", reply.status == 200 and piece.attrs["data-state"] == "running"
-          and [(li.attrs["class"], li.one("b").text) for li in piece.all("li")][:2] == [
-              ("done", "Launch 1 of 3"), ("now", "Launch 2 of 3")], reply.body[:300])
+    check("the run as it stands, and that it runs", reply.status == 200 and piece.attrs["data-state"] == "running"
+          and [li.attrs["class"] for li in piece.one("ol", "lx-cells").all("li")] == ["done", "now", "wait"]
+          and piece.one("p", "lx-fig").text == "Launch 2 of 3", reply.body[:300])
     check("with the sentence for a reader who does not see it", piece.attrs["data-said"]
           == "A check of coldStart is running: launch 2 of 3, recording.")
-    check("the same rows the page was drawn with", [li.text for li in piece.all("li")]
-          == [li.text for li in page_of(site).one("ol", "run").all("li")])
+    check("the same run the page was drawn with", piece.raw() == page_of(site).one("div", id="run-live").raw())
     a_run(project, "analyze", done=3, end="done")
     check("once it ended it says so, and the page draws itself anew",
           read(get(site, "check/state").body).one("div", id="run-now").attrs["data-state"] == "done")

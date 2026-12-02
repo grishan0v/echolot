@@ -28,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from echolot import check as check_mod  # noqa: E402
 from echolot import files, runner  # noqa: E402
+from echolot.pages import start_page  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_collect_fake_adb import PACKAGE, FakeAdb  # noqa: E402
 
@@ -218,13 +219,13 @@ def test_a_launch_never_reaches_the_end_of_the_stage_under_way_and_the_bar_never
 def test_a_file_of_an_older_collect_reads_as_it_did():
     older = own(done=1)
     rows = check_mod.rows(a_run(), older, now=T0 + 30)
-    check("the rows of before: a name, a state and a note, nothing more", [sorted(r) for r in rows[:3]]
-          == [["name", "note", "state"]] * 3, rows)
+    check("the rows of before: a launch's number, its name, its state and a note, nothing more",
+          [sorted(r) for r in rows[:3]] == [["launch", "name", "note", "state"]] * 3, rows)
     check("the launch under way is recording, as it was", rows[1]["note"] == "recording…")
     check("and its share is none: the bar moves when a launch ends", check_mod.share(rows) == pytest.approx(1 / 4))
     cooling = check_mod.rows(a_run(), own(done=1, cooling="battery 41.2 °C, waiting for 38"), now=T0 + 30)
     check("a wait an older collect wrote in words alone is a wait, as it was", cooling[1] == {
-        "state": "now", "name": "Launch 2 of 3", "note": "waiting for the phone to cool down…"}, cooling[1])
+        "state": "now", "name": "Launch 2 of 3", "note": "waiting for the phone to cool down…", "launch": 2}, cooling[1])
 
 
 @pytest.mark.parametrize("broken", [
@@ -265,3 +266,105 @@ def test_a_round_lists_its_stages_and_counts_its_launches_as_the_phone_writes_th
     check("its share grows with the launches the phone wrote", phone["part"] > building["part"], phone["part"])
     check("after the task, the traces are collected", runner.round_words({"phase": "collect"})
           == "collecting the traces")
+
+
+# --- the start page draws them ------------------------------------------------
+
+
+def page_of(rows) -> "Node":  # noqa: F821
+    from tests.test_report_page import read
+    return read(f"<div>{start_page.live(rows)}</div>")
+
+
+COOLING = dict(stages=LAUNCH_STAGES, stage="cool", stage_at=T0 + 31, spent={"stop": 1.0},
+               cooling="cpu 36.2 °C, waiting for 34", cooling_sensor="cpu", cooling_c=36.2, cooling_target_c=34.0,
+               cooling_rest_c=32.0, cooling_since=T0 + 31, cooling_limit_s=180)
+
+
+def test_the_page_draws_a_cell_for_each_launch_and_the_stages_of_the_one_under_way():
+    now = T0 + 40
+    file = own(done=1, stages=LAUNCH_STAGES, stage="record", stage_at=now - 3, traced_at=now - 5, trace_s=12.0,
+               spent={"stop": 1.0, "cool": 0.0, "trace": 1.6, "open": 1.9},
+               took=[{"s": {"stop": 1.0, "cool": 0.0, "trace": 1.5, "open": 2.0, "record": 10.0, "save": 4.0}}])
+    page = page_of(check_mod.rows(a_run(), file, now=now))
+    check("which launch, and its stage with the time in it", page.one("p", "lx-fig").text == "Launch 2 of 3"
+          and page.one("p", "lx-now").text == "Recording 3 s", page.one("div", "lx-h").raw())
+    cells = page.one("ol", "lx-cells").all("li")
+    check("a cell a launch, each saying what it is to a reader who does not see it",
+          [li.one("span", "vh").text for li in cells] == ["Launch 1: recorded", "Launch 2: under way", "Launch 3: to come"])
+    fill = float(cells[1].one("i").attrs["style"].split("(")[1].rstrip(")"))
+    # The stages weigh what launch 1 took for them: 4.5 s done before the recording, 10 s of it, 4 s after.
+    check("the launch under way filled past the stages done, short of the end of the recording",
+          4.5 / 18.5 < fill < 14.5 / 18.5, fill)
+    ladder = page.one("ol", "ladder")
+    check("its stages, the one under way named as the step", [li.attrs["class"] for li in ladder.all("li")]
+          == ["done", "done", "done", "done", "now", "wait"]
+          and ladder.one("li", aria_current="step").one("span", "ld-n").text == "Recording: under way", ladder.raw())
+    check("a stage with no wait says so", ladder.all("li")[1].one("span", "ld-t").text == "no wait")
+    check("the trace's own clock under the recording", "7 s left of the 12 s trace" in ladder.text, ladder.text)
+    check("how many stages there are, for a phone that shows two of them",
+          page.one("p", "ld-k").text == "Stage 5 of 6")
+    check("the steps after the launches are the list", [li.one("b").text for li in page.one("ol", "run").all("li")]
+          == ["Reading the recordings"])
+
+
+def test_a_wait_for_the_phone_is_drawn_in_numbers_with_why_and_until_when():
+    rows = check_mod.rows(a_run(), own(done=1, **COOLING), now=T0 + 101)
+    panel = page_of(rows).one("div", "cool")
+    text = panel.text
+    check("the reading, the target and the sensor", panel.one("span", "cool-c").text == "36.2 °C"
+          and "waiting for 34.0 °C" in text and "CPU sensor, read every 10 s" in text, text)
+    check("how long, the limit and what happens at it", "1 min 10 s so far, at most 3 min, or sooner once it stops "
+          "cooling: then this launch is recorded anyway, and the report says how hot it ran." in text, text)
+    check("the reading before the set the target comes from", "Before the check it read 32.0 °C at rest; the target is "
+          "that + 2 °C." in text, text)
+    check("why it waits, and that the next launch may wait too",
+          "a hot phone starts apps slower and less evenly" in text and "The last launch may wait too, up to 3 min." in text,
+          text)
+    check("a group a screen reader can find, not words it hears every ten seconds",
+          panel.attrs["role"] == "group" and "aria-live" not in panel.attrs)
+
+
+def test_the_readings_the_server_was_given_draw_the_wait_and_say_when_it_stops_falling(tmp_path):
+    project = tmp_path / "project"
+    seen = []
+    for i, c in enumerate([38.0, 37.0, 36.4, 36.3, 36.25, 36.2, 36.2, 36.15, 36.1]):
+        rows = check_mod.remember(project, check_mod.rows(a_run(), own(done=1, **{**COOLING, "cooling_c": c}),
+                                                          now=T0 + 31 + 10 * i))
+        seen = rows[1]["cool"]["seen"]
+    check("a point a reading, at its time in the wait", [c for _, c in seen] == [
+        38.0, 37.0, 36.4, 36.3, 36.25, 36.2, 36.2, 36.15, 36.1] and seen[-1][0] == 80.0, seen)
+    panel = page_of(rows).one("div", "cool")
+    check("drawn as a line on a chart as long as the limit", len(panel.one("polyline").attrs["points"].split()) == 9)
+    check("and a line that stopped falling is said: the wait ends then", panel.one("p", "cool-flat").text
+          == "It has hardly cooled over the last minute (36.3 → 36.1 °C): once it stops falling, echolot stops "
+             "waiting and records this launch as the phone is.", panel.one("p", "cool-flat").text)
+    again = check_mod.remember(project, check_mod.rows(a_run(), own(done=2, **{**COOLING, "cooling_since": T0 + 500}),
+                                                       now=T0 + 505))
+    check("the next wait starts its own line", [c for _, c in again[2]["cool"]["seen"]] == [36.2])
+
+
+def test_a_launch_recorded_warmer_than_its_target_carries_a_mark():
+    took = [{"s": {"stop": 1.0, "cool": 180.0}, "cooled": {"s": 180.0, "c": 36.4, "target_c": 34.0, "end": "limit"}}]
+    page = page_of(check_mod.rows(a_run(), own(done=1, stages=LAUNCH_STAGES, stage="stop", stage_at=T0 + 300,
+                                                took=took), now=T0 + 301))
+    first = page.one("ol", "lx-cells").all("li")[0]
+    check("an amber dot, and what it means in words", first.all("u", "warm")
+          and first.one("span", "vh").text == "Launch 1: recorded, at 36.4 °C, warmer than its target of 34.0 °C")
+
+
+def test_a_file_of_an_older_collect_draws_the_launches_without_their_stages():
+    page = page_of(check_mod.rows(a_run(), own(done=1), now=T0 + 30))
+    check("the cells and the launch, as collect counts them", page.one("p", "lx-fig").text == "Launch 2 of 3"
+          and [li.attrs["class"] for li in page.one("ol", "lx-cells").all("li")] == ["done", "now", "wait"])
+    check("the launch says what it always said, and no stages", page.one("p", "lx-now").text == "Recording"
+          and not page.all("ol", "ladder"))
+
+
+def test_a_run_with_no_launches_to_count_is_the_list_it_was():
+    run = a_run()
+    run["what"].update(do="elsewhere", launches=None)
+    run["steps"] = [{"id": "analyze", "status": "running", "started": T0}]
+    page = page_of(check_mod.rows(run, None, now=T0 + 5))
+    check("the bar and the list, and no cells", page.all("div", "run-bar") and not page.all("ol", "lx-cells")
+          and page.one("ol", "run").one("b").text == "Reading the recordings")

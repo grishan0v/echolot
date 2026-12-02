@@ -1619,11 +1619,11 @@ def test_the_start_pages_own_styles_keep_to_the_tokens_and_to_themselves():
     shared = "".join(kit.asset(n) for n in ("base.css", "tiles.css", "picks.css", "report.css", "answer.css"))
     theirs = set(re.findall(r"\.([a-z][a-z0-9-]*)", re.sub(r"/\*.*?\*/", "", shared, flags=re.S)))
     # A class the start page styles and another sheet styles too is one it
-    # means to build on (`mo` is the page's motion, on the root); any other
-    # meeting of the two is an accident. The answer's own sheet is never in
-    # the same page, and is held to the same: a name means one thing in the
-    # package.
-    meant = {"page", "ico", "rowf", "mo"} & mine
+    # means to build on (`mo` is the page's motion, on the root, and `beating`
+    # the loop of a page that waits); any other meeting of the two is an
+    # accident. The answer's own sheet is never in the same page, and is held
+    # to the same: a name means one thing in the package.
+    meant = {"page", "ico", "rowf", "mo", "beating"} & mine
     check("no class of it is another sheet's by accident", not (mine & theirs) - meant, sorted((mine & theirs) - meant))
     check("the tokens are the shared ones", not _blocks(css, ":root {"))
 

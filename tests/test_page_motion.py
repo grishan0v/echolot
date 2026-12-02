@@ -21,7 +21,11 @@ and, in a headless Chrome where one is found (`tests/browser.py`):
     is where motion is reduced;
   - with script off, nothing outside what needs script is hidden or moved;
   - a tick moves no tile and changes no tile's size, at the widths of a phone,
-    a tablet and a laptop.
+    a tablet and a laptop;
+  - the start page under a recording puts each answer of its question in
+    place, the launch's cells, its stages and a wait for the phone, and ends
+    as the server drew the last of them, at a phone's width and a laptop's,
+    with and without motion.
 
 What it looks like is looked at in a browser, as the demo of #1141 was: frame
 by frame, and in DevTools for its frame rate.
@@ -40,7 +44,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import echolot  # noqa: E402
-from echolot.pages import kit, report_page  # noqa: E402
+from echolot import check as check_mod  # noqa: E402
+from echolot.pages import kit, report_page, start_page  # noqa: E402
 from tests import browser  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_report_page import read  # noqa: E402
@@ -373,3 +378,98 @@ def test_a_page_that_came_in_under_a_transition_given_up_says_nothing_in_the_con
     check("both given-up transitions are held, and the script goes on", done.returncode == 0
           and done.stdout.strip() == "pagereveal held: js" and done.stderr == "",
           (done.returncode, done.stdout, done.stderr))
+
+
+# --- the start page while a recording runs ------------------------------------------------------
+
+T0 = 1_796_200_000.0
+STAGES = ["stop", "cool", "trace", "open", "record", "save"]
+TOOK = {"s": {"stop": 1.0, "cool": 40.0, "trace": 1.5, "open": 1.2, "record": 10.8, "save": 4.5},
+        "cooled": {"s": 40.0, "c": 33.9, "target_c": 34.0, "end": "target"}}
+RUN = {"job": "check", "status": "running", "started": T0,
+       "what": {"do": "record", "scenario": "coldStart", "mode": "launch", "launches": 3},
+       "steps": [{"id": "collect", "status": "running", "started": T0}, {"id": "analyze", "status": "waiting"}]}
+# What collect.json says at five moments of the run, and when the page asks: a launch opening the app, then
+# recording, then saving; the next launch waiting for the phone, a reading later, and then starting its trace.
+MOMENTS = [
+    (T0 + 30, {"done": 1, "took": [TOOK], "stage": "open", "stage_at": T0 + 29, "traced_at": T0 + 29, "trace_s": 12.0,
+               "spent": {"stop": 1.0, "cool": 0.0, "trace": 1.6}}),
+    (T0 + 35, {"done": 1, "took": [TOOK], "stage": "record", "stage_at": T0 + 31, "traced_at": T0 + 29, "trace_s": 12.0,
+               "spent": {"stop": 1.0, "cool": 0.0, "trace": 1.6, "open": 1.9}}),
+    (T0 + 43, {"done": 1, "took": [TOOK], "stage": "save", "stage_at": T0 + 42,
+               "spent": {"stop": 1.0, "cool": 0.0, "trace": 1.6, "open": 1.9, "record": 11.0}}),
+    (T0 + 60, {"done": 2, "took": [TOOK, TOOK], "stage": "cool", "stage_at": T0 + 48, "spent": {"stop": 1.0},
+               "cooling_sensor": "cpu", "cooling_c": 36.4, "cooling_target_c": 34.0, "cooling_rest_c": 32.0,
+               "cooling_since": T0 + 48, "cooling_limit_s": 180}),
+    (T0 + 70, {"done": 2, "took": [TOOK, TOOK], "stage": "cool", "stage_at": T0 + 48, "spent": {"stop": 1.0},
+               "cooling_sensor": "cpu", "cooling_c": 35.9, "cooling_target_c": 34.0, "cooling_rest_c": 32.0,
+               "cooling_since": T0 + 48, "cooling_limit_s": 180}),
+    (T0 + 75, {"done": 2, "took": [TOOK, TOOK], "stage": "trace", "stage_at": T0 + 74,
+               "spent": {"stop": 1.0, "cool": 26.0}}),
+]
+
+
+def _found(now: float, fields: dict) -> dict:
+    collect = {"scenario": "coldStart", "mode": "launch", "started": T0 + 1, "pid": 1, "iterations": 3,
+               "stages": STAGES, **fields}
+    return {"status": "running", "rows": check_mod.rows(RUN, collect, now=now),
+            "words": check_mod.running_words(RUN, collect)}
+
+
+@pytest.fixture(scope="module")
+def running_page(tmp_path_factory) -> tuple[str, list[str]]:
+    """A start page drawn at the first moment, as a file, and what the server answers its question with at each
+    moment after it."""
+    first = _found(*MOMENTS[0])
+    view = {**first, "stopping": False, "note": "You can watch the phone: the app opens and closes by itself."}
+    links = {"check-state": "/the-token/check/state", "check-stop": "/the-token/check/stop"}
+    body = (f'<div class="page no-dock"><main><div class="wide"><section id="check">'
+            f'{start_page._run(view, lambda name, **kw: links.get(name))}</section></div></main></div>')
+    page = kit.document("echolot: a recording", body, css=start_page.CSS, js=start_page.JS, policy=kit.SERVED)
+    path = tmp_path_factory.mktemp("running") / "start.html"
+    path.write_text(page, encoding="utf-8")
+    return path.as_uri(), [start_page.progress(_found(now, fields)) for now, fields in MOMENTS[1:]]
+
+
+# A fetch in place of the server's: each question is answered with the next of the answers, the last one again
+# and again, and the page counts the questions.
+FAKE_FETCH = """window.__answers = %s; window.__asked = 0;
+window.fetch = function () { var a = window.__answers, text = a.length > 1 ? a.shift() : a[0]; window.__asked++;
+  return Promise.resolve({ ok: true, text: function () { return Promise.resolve(text); } }); };"""
+# How the run on show reads, and how the last answer does, drawn the same: the cells, the stages and the words.
+SHOWN = """(() => { const look = el => el ? [...el.querySelectorAll('.lx-cells li, .ladder li')].map(li => li.className)
+  .concat([el.textContent.replace(/\\s+/g, ' ').trim()]) : null;
+  const last = new DOMParser().parseFromString(window.__answers[0], 'text/html').getElementById('run-now');
+  return [look(document.getElementById('run-live')), look(last)]; })()"""
+
+
+@needs_chrome
+@pytest.mark.parametrize("width, height, reduce", [(1280, 900, False), (1280, 900, True), (375, 812, False),
+                                                   (375, 812, True)])
+def test_a_recording_under_way_is_put_in_place_answer_by_answer(chrome, running_page, width, height, reduce):
+    """The page asks once a second and puts each answer in place piece by piece, in the page's motion: a
+    stage that ends lands its mark, a launch recorded rings once, the stage's name changes over, the launch's
+    number rolls, a reading's dot glides. Once the answers stop changing, the run on show is the server's
+    last drawing of it, to the word, and nothing went wrong on the way."""
+    url, answers = running_page
+    tab = chrome.page(width, height, reduce=reduce)
+    try:
+        tab.send("Page.addScriptToEvaluateOnNewDocument", {"source": FAKE_FETCH % json.dumps(answers)})
+        tab.goto(url)
+        check("the page that moves moves, and the one asked for less does not",
+              ("mo" in tab.eval("document.documentElement.className").split()) is not reduce)
+        asked = tab.eval("""new Promise(done => { let n = 0; (function wait() {
+          if (window.__asked > %d || n++ > 200) return setTimeout(() => done(window.__asked), 1200);
+          setTimeout(wait, 100); })(); })""" % len(answers))
+        check("every answer was asked for, a second apart", asked > len(answers), asked)
+        shown, last = tab.eval(SHOWN)
+        check("the run on show is the last answer: its cells, its stages and its words", shown == last, (shown, last))
+        check("the launch under way is the third", tab.eval(
+            "document.querySelector('.lx-fig b').textContent") == "3", tab.eval("document.querySelector('.lx-fig').outerHTML"))
+        check("the sentence for a reader who does not see it says the same",
+              tab.eval("document.getElementById('run-said').textContent")
+              == "A check of coldStart is running: launch 3 of 3, starting the trace.")
+        check("nothing went wrong in the page", not [e for e in tab.chrome.events
+                                                     if e.get("method") == "Runtime.exceptionThrown"])
+    finally:
+        tab.close()

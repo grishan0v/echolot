@@ -73,45 +73,89 @@
     show();
   }
 
-  var run = E.$('run'), url = run && run.getAttribute('data-poll'), rows = E.$('run-rows'), said = E.$('run-said');
-  var M = E.motion, bar = E.$('run-bar');
-  // While the phone works, the mark in the top bar pings slowly and the step
-  // in progress breathes, as long as someone can see them (`motion.loop`).
+  var run = E.$('run'), url = run && run.getAttribute('data-poll'), live = E.$('run-live'), said = E.$('run-said');
+  var M = E.motion;
+  // While the phone works, the mark in the top bar pings slowly and what is
+  // under way breathes, as long as someone can see them (`motion.loop`).
   if (run && run.getAttribute('data-state') === 'running' && M) {
     var mark = document.querySelector('.top .mark');
     if (mark) M.loop(mark, 'ping');
     M.loop(run, 'beating');
   }
-  if (!url || !rows || !window.fetch || !window.DOMParser) return;
+  if (!url || !live || !window.fetch || !window.DOMParser) return;
   var last = null;
   function later() { setTimeout(ask, 1000); }
-  // A row is put in place only when it changed, so a step in progress keeps
-  // breathing; a step that ends lands its mark, and the bar moves on. How
-  // long a step has run moves on in place, every time the page asks.
-  function words(li) {
-    var t = li.querySelector('time');
-    return t ? li.textContent.slice(0, li.textContent.length - t.textContent.length) : li.textContent;
-  }
-  function since(was, li) {
-    var a = was.querySelector('time'), b = li.querySelector('time');
-    if (!a || !b) return a === b;
-    if (a.textContent !== b.textContent) { a.textContent = b.textContent; a.setAttribute('datetime', b.getAttribute('datetime')); }
-    return true;
-  }
-  function redraw(list) {
-    var old = [].slice.call(rows.children), fresh = [].slice.call(document.importNode(list, true).children), done = 0;
-    fresh.forEach(function (li, i) {
-      var was = old[i];
-      if (li.className === 'done') done++;
-      if (was && was.className === li.className && words(was) === words(li) && since(was, li)) return;
-      if (was) rows.replaceChild(li, was); else rows.appendChild(li);
-      var mark = li.querySelector('.run-i > *');
-      if (was && was.className !== li.className && li.className !== 'wait' && mark && M && M.on()) {
-        M.anim(mark, [{ opacity: 0, transform: 'scale(.45)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: M.E.out });
-      }
+
+  // The run as the server drew it is put in place piece by piece, and only
+  // what changed: a step under way keeps breathing, a time moves on in
+  // place, a fill glides. `data-k` names a piece that is new when its name
+  // is: the stages of the next launch come in one after another. What
+  // changed says so in the page's motion: a stage or a launch that ends
+  // lands its mark, a launch recorded rings once, the stage's name changes
+  // over, the launch's number rolls.
+  function kids(el) {
+    return [].slice.call(el.childNodes).filter(function (n) {
+      return !(n.nodeType === 1 && (n.classList.contains('m-ghost') || n.classList.contains('m-ring')));
     });
-    old.slice(fresh.length).forEach(function (li) { li.remove(); });
-    if (bar && fresh.length) bar.firstElementChild.style.transform = 'scaleX(' + (done / fresh.length).toFixed(4) + ')';
+  }
+  function land(el) {
+    if (!M || !document.documentElement.animate) return;
+    if (!M.on()) { M.anim(el, [{ opacity: 0 }, { opacity: 1 }], { duration: M.T.quick, easing: M.E.out }); return; }
+    M.anim(el, [{ opacity: 0, transform: 'scale(.45)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: M.E.out });
+  }
+  function enter(n) {
+    if (n.nodeType !== 1 || !M || !document.documentElement.animate) return;
+    var items = n.matches('.ladder') ? [].slice.call(n.children) : [n];
+    items.forEach(function (li, i) {
+      M.anim(li, M.on() ? [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }] : [{ opacity: 0 }, { opacity: 1 }],
+        { duration: M.on() ? M.T.state : M.T.quick, delay: M.on() ? i * M.T.step : 0, easing: M.E.out, fill: 'backwards' });
+    });
+  }
+  function changed(el, was) {
+    var now = el.className, mark = el.querySelector(':scope > .ld-i > *, :scope > .run-i > *');
+    if (mark && now !== 'wait') land(mark);
+    if (el.parentNode && el.parentNode.classList && el.parentNode.classList.contains('lx-cells')) {
+      var glyph = el.querySelector(':scope > svg, :scope > b');
+      if (glyph) land(glyph);
+      if (/\bdone\b/.test(now) && !/\bdone\b/.test(was) && M && M.on()) M.ping(el);
+    }
+  }
+  // A fill that moved a little moved within a step: it glides at an even
+  // pace to the next answer. One that jumped (a step ended) settles on the
+  // page's spring.
+  function amount(style) { var m = /\(([-0-9.]+)/.exec(style || ''); return m ? +m[1] : 0; }
+  function steady(el, style) {
+    var d = Math.abs(amount(style) - amount(el.getAttribute('style')));
+    el.classList.toggle('steady', d < (/cq/.test(style) ? 6 : 0.06));
+  }
+  function morph(a, b) {
+    if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName
+        || (a.nodeType === 1 && a.getAttribute('data-k') !== b.getAttribute('data-k'))) {
+      var n = b.cloneNode(true); a.parentNode.replaceChild(n, a); enter(n); return;
+    }
+    if (a.nodeType === 3) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; return; }
+    if (a.nodeType !== 1) return;
+    if (b.hasAttribute('data-say')) { if (a.textContent !== b.textContent && M) M.say(a, b.textContent); return; }
+    if (b.hasAttribute('data-count')) {
+      var to = b.textContent;
+      if ((a.dataset.n != null ? a.dataset.n : a.textContent.trim()) !== to && M) M.count(a, to);
+      return;
+    }
+    // The class the server gave, beside the one this script keeps on a fill.
+    var was = (a.getAttribute('class') || '').replace(/\s*\bsteady\b/g, '').trim(), keep = a.classList.contains('steady');
+    [].slice.call(b.attributes).forEach(function (at) {
+      if (at.name === 'class') return;
+      if (at.name === 'style' && a.getAttribute('style') !== at.value) { steady(a, at.value); keep = a.classList.contains('steady'); }
+      if (a.getAttribute(at.name) !== at.value) a.setAttribute(at.name, at.value);
+    });
+    [].slice.call(a.attributes).forEach(function (at) { if (at.name !== 'class' && !b.hasAttribute(at.name)) a.removeAttribute(at.name); });
+    var cls = b.getAttribute('class') || '';
+    if (cls !== was) { if (cls) a.setAttribute('class', cls); else a.removeAttribute('class'); }
+    if (keep) a.classList.add('steady');
+    var ac = kids(a), bc = [].slice.call(b.childNodes);
+    bc.forEach(function (n, i) { if (ac[i]) morph(ac[i], n); else { var c = n.cloneNode(true); a.appendChild(c); enter(c); } });
+    ac.slice(bc.length).forEach(function (n) { n.remove(); });
+    if (cls !== was) changed(a, was);
   }
   function ask() {
     fetch(url, { cache: 'no-store', credentials: 'same-origin' }).then(function (reply) {
@@ -121,9 +165,10 @@
       var now = new DOMParser().parseFromString(text, 'text/html').getElementById('run-now');
       // It ended, one way or another: the page that says how is this one, drawn anew.
       if (!now || now.getAttribute('data-state') !== 'running') { location.replace(location.pathname); return; }
-      var list = now.querySelector('ol');
-      if (list && text !== last) {
-        redraw(list);
+      if (text !== last) {
+        var ac = kids(live), bc = [].slice.call(document.importNode(now, true).childNodes);
+        bc.forEach(function (n, i) { if (ac[i]) morph(ac[i], n); else { var c = n.cloneNode(true); live.appendChild(c); enter(c); } });
+        ac.slice(bc.length).forEach(function (n) { n.remove(); });
         last = text;
       }
       var words = now.getAttribute('data-said') || '';

@@ -276,16 +276,33 @@ phone whether the app is there (`pm path`), and only while nothing runs.
 A press that reaches the server all the same is held against the project as
 it stands at that moment, and refused with the same sentence.
 
-**A run in progress** takes the button's place: **Stop**, a bar of how far
-it is, and a list with a row per launch, one for reading the recordings and,
-when a comparison follows, one for that. Every row is there from the start, so
-what is left can be seen. A row is waiting, in progress or done, by its icon
-and by its words; the one in progress has a dot that breathes. A row that
-stands for a whole step, as reading the recordings does, says how long that
-step has run, to the second; the first step's is the time since the press.
-The bar is the share of the rows done, and moves on only when one is: it never
-runs ahead of the run. While it runs, the mark in the top bar pings slowly.
-You can watch the phone meanwhile: the app opens and closes by itself.
+**A run in progress** takes the button's place: **Stop**, which launch it is
+("Launch 2 of 5") with the stage it is in and how long it has been in it, a
+cell for each launch, the stages of the launch under way, and a list with a
+row for reading the recordings and, when a comparison follows, one for that.
+A launch goes through its stages in order: closing the app, cooling down
+(with `runner.cooldown`), starting the trace, opening the app (or running the
+scenario), recording, and saving the trace. Each says what it took, and the
+one under way breathes; on a phone the page shows that one and the next. A
+cell fills as its launch goes on and never further than the run is: a stage
+weighs what it took in the launches before; the recording moves by the
+trace's own clock, the window perfetto ends it at (`runner.duration_ms`);
+any other stage moves
+towards most of its share and stops short of its end until it ends, so a
+stage that hangs holds the cell still while its time goes on, and one that
+took more than twice as long as before says so. A recorded launch gets its
+tick and rings once. A row that stands for a whole step, as reading the
+recordings does, says how long that step has run, to the second. While it
+runs, the mark in the top bar pings slowly. You can watch the phone meanwhile:
+the app opens and closes by itself.
+
+**A wait for the phone to cool** (`runner.cooldown`) is said in numbers: the
+reading, the target and the sensor; the readings so far on a chart as wide as
+the wait's limit; how long it has waited, and that it waits at most
+`timeout_s` (3 min), or less once the reading stops falling, and then records
+the launch as the phone is; the reading before the set the target comes from;
+and why it waits. A launch recorded warmer than its target keeps an amber dot
+on its cell.
 
 A macrobenchmark's round is one row, and it says where the round is:
 **building the app** until the connected test task begins, then **on the
@@ -297,12 +314,14 @@ without a round before, it reads **7 launches recorded**. A round that hangs
 in its build stops there while its time goes on, and one that runs well moves
 on a launch at a time ([how `collect` knows](collecting.md#while-it-runs-and-when-it-fails)).
 
-The page learns how far a run is from two files, and from nothing kept in the
-server: the run's own (`.echolot/log/check.json`) and the one `collect` writes
-after every launch, and as a macrobenchmark's round goes
+The page learns how far a run is from two files: the run's own
+(`.echolot/log/check.json`) and the one `collect` writes as each stage of a
+launch begins, and as a macrobenchmark's round goes
 (`.echolot/log/collect.json`, the file `echolot` reads its `collect` line
 from). A page loaded again, a second tab and an `echolot ui`
-started again all show the same run.
+started again all show the same run. The one thing the server keeps is the
+readings of a wait for the phone, for its chart: the file holds the last one,
+so a server started during a wait draws its line from then on.
 
 **Stop** ends the recording, keeps the recordings already finished and
 analyses nothing. The command in progress is asked to end the way Ctrl-C asks,

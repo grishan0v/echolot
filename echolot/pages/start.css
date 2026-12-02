@@ -126,3 +126,96 @@
 .counts b { color: var(--ink); font-weight: 600; font-size: 22px; font-stretch: 112.5%; }
 .printed { margin: 0; padding: 10px 14px; border-radius: 14px; background: var(--well); font: 400 var(--t-xs)/1.6 var(--mono);
   white-space: pre-wrap; overflow-wrap: anywhere; max-width: var(--col); }
+
+/* a recording under way: the launch and its stage, a cell for each launch,
+   the stages of the one under way, a wait for the phone in numbers */
+.lx { display: grid; gap: 14px; max-width: var(--col); container-type: inline-size; }
+.lx-h { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
+.lx-fig { display: flex; align-items: baseline; gap: 7px; color: var(--ink-2); font-size: var(--t-sm); }
+.lx-fig b { color: var(--ink); font-size: 34px; line-height: 1; font-weight: 600; font-stretch: 112.5%;
+  letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.lx-now { color: var(--ink-2); font-size: var(--t-sm); position: relative; }
+.lx-now > span { display: inline-block; color: var(--accent-ink); font-weight: 600; }
+.lx-now .run-for::before { margin-left: 6px; }
+.lx-cells { display: flex; flex-wrap: wrap; gap: 6px; --cell: 40px; }
+.lx-cells.lx-many { --cell: 26px; gap: 5px; }
+.lx-cells li { position: relative; width: var(--cell); height: var(--cell); border-radius: 11px; background: var(--well);
+  box-shadow: inset 0 0 0 1.5px var(--hair-2); overflow: hidden; display: grid; place-items: center; }
+.lx-cells.lx-many li { border-radius: 8px; }
+.lx-cells li > i { position: absolute; inset: 0; background: var(--accent); transform-origin: 50% 100%; }
+.lx-cells li > svg { position: relative; width: 60%; height: 60%; fill: none; stroke: var(--on-accent); stroke-width: 2.2;
+  stroke-linecap: round; stroke-linejoin: round; }
+.lx-cells li > b { position: relative; color: var(--glyph); font-weight: 700; }
+.lx-cells li.now { box-shadow: inset 0 0 0 2px var(--accent); }
+.lx-cells li.now > i { opacity: .55; }
+.lx-cells li.done { box-shadow: none; }
+.lx-cells li.failed { box-shadow: none; background: var(--red); }
+.lx-cells li:is(.failed, .stopped, .cut) > i { display: none; }
+.lx-cells li > u.warm { position: absolute; top: 4px; right: 4px; width: 9px; height: 9px; border-radius: 50%;
+  background: var(--amber); box-shadow: 0 0 0 1.5px var(--accent); }
+/* the stages: a list where the column is narrow, a line of steps where it is wide */
+.ld-k { display: none; color: var(--ink-3); font-size: var(--t-xs); margin-bottom: -8px; }
+.ladder { display: grid; gap: 2px; padding: 12px 14px; border-radius: var(--r-well); background: var(--well); }
+.ladder li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 0 10px; align-items: start; min-height: 30px; padding: 3px 0; }
+.ld-i { display: grid; place-items: center; height: 24px; }
+.ld-c { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; font-size: var(--t-sm); line-height: 24px; min-width: 0; }
+.ld-n { font-weight: 600; }
+.ladder li.wait .ld-n { font-weight: 400; color: var(--ink-2); }
+.ladder li.done .ld-n { font-weight: 400; }
+.ld-t { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.ld-s { flex-basis: 100%; font-size: var(--t-xs); line-height: 1.45; color: var(--ink-3); }
+.ld-s.slow { color: var(--ink-2); }
+.ld-m { flex-basis: 100%; display: block; height: 4px; margin: 4px 0 2px; border-radius: 99px; background: var(--hair);
+  overflow: hidden; max-width: 260px; }
+.ld-m i { display: block; height: 100%; background: var(--accent); transform-origin: 0 50%; border-radius: 99px; }
+@container (min-width: 560px) {
+  .ladder { grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 0; padding: 14px 10px 12px; }
+  .ladder li { position: relative; grid-template-columns: none; justify-items: center; text-align: center; padding: 0 4px; }
+  .ladder li::before, .ladder li::after { content: ""; position: absolute; top: 11px; left: calc(-50% + 14px); right: calc(50% + 14px);
+    height: 2px; border-radius: 2px; background: var(--hair-2); }
+  .ladder li::after { background: var(--accent); transform-origin: 0 50%; transform: scaleX(0); }
+  .ladder li:first-child::before, .ladder li:first-child::after { display: none; }
+  .ladder li:is(.done, .now)::after { transform: scaleX(1); }
+  .ld-c { display: grid; justify-items: center; gap: 0; line-height: 1.35; padding-top: 6px; }
+  .ld-n { font-size: 13px; }
+  .ld-s { flex-basis: auto; max-width: 18ch; }
+  .ld-m { width: 100%; max-width: 110px; }
+}
+/* on a phone, the stage under way and the next one, and how many there are */
+@media (max-width: 699px) {
+  .ld-k { display: block; }
+  .ladder li.done, .ladder li.now ~ li.wait ~ li.wait { display: none; }
+  .lx-fig b { font-size: 30px; }
+}
+/* a wait for the phone: the reading against the target, and the readings so far */
+.cool { display: grid; gap: 8px; padding: 14px 16px; border-radius: var(--r-well); background: var(--well);
+  font-size: var(--t-sm); line-height: 1.45; }
+.cool-fig { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.cool-c { font-size: 17px; font-weight: 600; }
+.cool-c b { font-size: 30px; line-height: 1.1; font-weight: 600; font-stretch: 112.5%; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.cool-to { color: var(--ink-2); }
+.cool-to b { color: var(--green-ink); }
+.cool-src { flex-basis: 100%; color: var(--ink-3); font-size: var(--t-xs); }
+.cool-g { position: relative; height: 72px; container-type: size; margin-top: 22px; border-right: 1.5px dashed var(--hair-2); }
+.cool-g svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.cool-tl { stroke: var(--green); stroke-width: 1.5; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; }
+.cool-rl { stroke: var(--ink-3); stroke-width: 1; stroke-dasharray: 1 4; vector-effect: non-scaling-stroke; }
+.cool-ln { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.cool-tg { position: absolute; right: 6px; transform: translateY(-120%); color: var(--green-ink); font-size: 11.5px; font-weight: 600; }
+.cool-rg { position: absolute; left: 4px; transform: translateY(3px); color: var(--ink-3); font-size: 11.5px; white-space: nowrap; }
+.cool-end { position: absolute; right: 6px; top: -18px; color: var(--ink-3); font-size: 11.5px; }
+.cool-dot { position: absolute; left: 0; top: 0; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%;
+  background: var(--tile); box-shadow: inset 0 0 0 2px var(--accent); }
+.cool-dot::before { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--accent); }
+.cool-ax { display: flex; justify-content: space-between; color: var(--ink-3); font-size: 11.5px; margin-top: -2px; }
+.cool-w { font-weight: 600; font-variant-numeric: tabular-nums; }
+.cool-flat { padding-left: 10px; box-shadow: inset 2px 0 0 var(--amber); }
+.cool-rest, .cool-why { color: var(--ink-2); font-size: var(--t-xs); }
+/* While the phone works, the launch under way and the stage under way breathe; a fill moves on as far as the run got,
+   gliding at an even pace within a step and settling when a step ends; a reading's dot glides to the next (`start.js`). */
+@media (prefers-reduced-motion: no-preference) {
+  .mo .lx-cells li > i, .mo .ld-m i, .mo .ladder li::after, .mo .cool-dot { transition: transform var(--t-move) var(--e-move); }
+  .mo .lx-cells li > i.steady, .mo .ld-m i.steady { transition: transform 1000ms linear; }
+  .mo .beating .lx-cells li.now > i { animation: m-breath 1600ms ease-in-out infinite alternate; }
+  .mo .beating .cool-dot::before { animation: m-breath 1600ms ease-in-out infinite alternate; }
+}

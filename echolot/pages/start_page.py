@@ -16,6 +16,7 @@ in place and the line beside the button follows the choices (`start.js`).
 from __future__ import annotations
 
 import json
+import math
 from typing import Any, Callable, Sequence
 
 from ..words import lasted
@@ -102,14 +103,244 @@ def bar(rows: Sequence[dict[str, str]]) -> str:
     return f'<div class="run-bar" id="run-bar" aria-hidden="true"><i style="transform:scaleX({share:.4f})"></i></div>'
 
 
+# ---------------------------------------------------------------------------
+# a recording under way: the launches at a glance, the stages of the one under
+# way, and a wait for the phone in numbers
+
+_CELL_SAID = {"done": "recorded", "now": "under way", "wait": "to come", "failed": "did not finish",
+              "stopped": "stopped", "cut": "cut short"}
+_TICK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.6 8.4 2.9 2.9 5.9-6.5"/></svg>'
+# The sensors `runner.cooldown` reads, as the page names them.
+_SENSOR = {"cpu": "CPU sensor", "gpu": "GPU sensor", "skin": "Skin sensor", "battery": "Battery sensor"}
+
+
+def _since(seconds: Any, cls: str = "run-for") -> str:
+    """How long something has run or took, as a `<time>` the page's script moves on."""
+    if not isinstance(seconds, int) or isinstance(seconds, bool):
+        return ""
+    return f'<time class="{cls}" datetime="PT{seconds}S">{e(lasted(seconds))}</time>'
+
+
+def _c(value: float) -> str:
+    return f"{value:.1f}"
+
+
+def _cooled_words(cooled: dict[str, Any]) -> str:
+    """How a kept launch's wait for the phone ended, after "recorded"."""
+    took, c = lasted(int(round(cooled["s"]))), _c(cooled["c"])
+    if cooled["end"] == "target":
+        return f"after {took} cooling to {c} °C"
+    if cooled["end"] == "limit":
+        return f"at {c} °C, after the {took} cooling limit"
+    return f"at {c} °C, after {took}: it had stopped cooling"
+
+
+def _cells(rows: Sequence[dict[str, Any]], gradle: dict[str, Any] | None) -> str:
+    """A cell for each launch, filled as far as the launch is (`part`), with a
+    tick once it is recorded; a round's as many as it is expected to make,
+    filled as the phone writes them. A launch recorded warmer than its target
+    carries an amber dot."""
+    cells = []
+    if gradle is not None:
+        of, done = gradle["cells"]["of"], gradle["cells"]["done"]
+        going = gradle.get("stage") == "launches"
+        for i in range(1, of + 1):
+            how = "done" if i <= done else "now" if i == done + 1 and going else "wait"
+            cells.append((i, how, 1.0 if how == "done" else 0.0, None))
+    else:
+        for i, row in enumerate(rows, 1):
+            part = 1.0 if row["state"] == "done" else float(row.get("part") or 0.0) if row["state"] == "now" else 0.0
+            cooled = row.get("cooled")
+            warm = cooled if cooled and cooled["end"] != "target" else None
+            cells.append((i, row["state"], part, warm))
+    out = []
+    for i, how, part, warm in cells:
+        mark = _TICK if how == "done" else "<b>!</b>" if how == "failed" else ""
+        said = _CELL_SAID.get(how, "")
+        dot = ""
+        if warm:
+            dot = '<u class="warm"></u>'
+            said += f", at {_c(warm['c'])} °C, warmer than its target of {_c(warm['target_c'])} °C"
+        out.append(f'<li class="{e(how)}" data-k="cell-{i}"><i style="transform:scaleY({part:.4f})"></i>{mark}{dot}'
+                   f'<span class="vh">Launch {i}: {e(said)}</span></li>')
+    many = " lx-many" if len(cells) > 12 else ""
+    return f'<ol class="lx-cells{many}" aria-label="Launches">{"".join(out)}</ol>'
+
+
+def _left(window: dict[str, Any]) -> str:
+    left = max(1, int(math.ceil(window["of"] - window["at"])))
+    return f"{lasted(left)} left of the {lasted(int(round(window['of'])))} trace; perfetto ends it on time"
+
+
+def _ladder(row: dict[str, Any], who: str, key: str) -> str:
+    """The stages of the launch under way: each one's mark, its name, what it
+    took or has taken, and a line under the one under way."""
+    items = []
+    stages = row["stages"]
+    for st in stages:
+        how = st["state"]
+        mark = {"done": kit.icon("green"), "now": _NOW}.get(how, _RING)
+        sub = ""
+        if how == "now":
+            if st["id"] == "record" and row.get("window"):
+                w = row["window"]
+                sub = (f'<span class="ld-m" aria-hidden="true"><i style="transform:scaleX({min(w["at"] / w["of"], 1):.4f})">'
+                       f'</i></span><span class="ld-s">{e(_left(w))}</span>')
+            elif st["id"] == "launches" and row.get("cells"):
+                sub = f'<span class="ld-s">{row["cells"]["done"]} of {row["cells"]["of"]} written on the phone</span>'
+            elif st["id"] == "cool" and row.get("cool"):
+                c = row["cool"]
+                sub = f'<span class="ld-s">{_c(c["c"])} °C, waiting for {_c(c["target_c"])} °C</span>'
+            elif st.get("slow"):
+                sub = f'<span class="ld-s slow">{e(st["slow"])}</span>'
+        time_cls = "ld-t took" if how == "done" else "ld-t"
+        took = _since(st.get("elapsed"), time_cls) if how != "wait" else ""
+        if st["id"] == "cool" and how == "done" and st.get("elapsed") == 0:
+            took = f'<span class="{time_cls}">no wait</span>'
+        current = ' aria-current="step"' if how == "now" else ""
+        state = {"done": "done", "now": "under way", "wait": "to come"}[how]
+        items.append(f'<li class="{how}"{current}><span class="ld-i">{mark}</span><span class="ld-c">'
+                     f'<span class="ld-n">{e(st["name"])}<span class="vh">: {state}</span></span>'
+                     f' {took} {sub}</span></li>')
+    here = next((i for i, st in enumerate(stages, 1) if st["state"] == "now"), 1)
+    return (f'<p class="ld-k" aria-hidden="true">Stage {here} of {len(stages)}</p>'
+            f'<ol class="ladder" aria-label="{e(who)}, stage by stage" data-k="ladder-{e(key)}">{"".join(items)}</ol>')
+
+
+# A wait for the phone has hardly moved when it fell less than this over the
+# last minute: `stabilize` ends such a wait (LEVEL_C over LEVEL_S).
+_LEVEL_C, _LEVEL_S = 0.3, 50
+
+
+def _chart(cool: dict[str, Any], gradle: bool) -> str:
+    """The readings of the wait so far on a chart as wide as its limit: the
+    target as a dashed line, the reading before the set as a dotted one, a
+    dot on the last reading. Every point is a reading the server was given."""
+    seen = cool.get("seen") or [(cool["waited"], cool["c"])]
+    limit = cool.get("limit_s") or max(60, int(seen[-1][0]) + 60)
+    values = [c for _, c in seen] + [cool["target_c"]] + ([cool["rest_c"]] if cool.get("rest_c") is not None else [])
+    lo, hi = min(values) - 1.5, max(max(values), cool["target_c"] + 2) + 0.5
+
+    def x(t: float) -> float:
+        return 100.0 * min(max(t, 0.0), limit) / limit
+
+    def y(c: float) -> float:
+        return 100.0 * (hi - c) / (hi - lo)
+
+    points = " ".join(f"{x(t) * 10:.1f},{y(c):.2f}" for t, c in seen)
+    rest = cool.get("rest_c")
+    lines = (f'<line class="cool-tl" x1="0" x2="1000" y1="{y(cool["target_c"]):.2f}" y2="{y(cool["target_c"]):.2f}"/>'
+             + (f'<line class="cool-rl" x1="0" x2="1000" y1="{y(rest):.2f}" y2="{y(rest):.2f}"/>' if rest is not None else ""))
+    end = "starts anyway" if gradle else "records anyway"
+    last_t, last_c = seen[-1]
+    return (f'<div class="cool-g" aria-hidden="true"><svg viewBox="0 0 1000 100" preserveAspectRatio="none">{lines}'
+            f'<polyline class="cool-ln" points="{points}"/></svg>'
+            f'<span class="cool-tg" style="top:{y(cool["target_c"]):.2f}%">{_c(cool["target_c"])} °C</span>'
+            + (f'<span class="cool-rg" style="top:{y(rest):.2f}%">before the check: {_c(rest)} °C</span>' if rest is not None else "")
+            + f'<em class="cool-dot" style="transform:translate({x(last_t):.2f}cqw,{y(last_c):.2f}cqh)"></em>'
+            f'<span class="cool-end">{end}</span></div>'
+            f'<div class="cool-ax" aria-hidden="true"><span>0</span><span>{e(lasted(limit // 2))}</span>'
+            f'<span>{e(lasted(limit))}</span></div>')
+
+
+def _cool(cool: dict[str, Any], gradle: bool, later: int) -> str:
+    """A wait for the phone to cool, in numbers (#1300): the reading against
+    the target, the readings so far, how long it has waited and what happens
+    at its limit, and why it waits."""
+    source = _SENSOR.get(cool.get("sensor") or "", "Sensor")
+    limit = cool.get("limit_s")
+    then = ("the macrobenchmark starts anyway, and runs its launches back to back" if gradle else
+            "this launch is recorded anyway, and the report says how hot it ran")
+    bound = f", at most {lasted(limit)}, or sooner once it stops cooling" if limit else ", or until it stops cooling"
+    seen = cool.get("seen") or []
+    flat = ""
+    last_t, last_c = seen[-1] if seen else (cool["waited"], cool["c"])
+    then_c = next((c for t, c in reversed(seen) if t <= last_t - _LEVEL_S), None)
+    if then_c is not None and then_c - last_c < _LEVEL_C:
+        flat = (f'<p class="cool-flat">It has hardly cooled over the last minute ({_c(then_c)} → {_c(last_c)} °C): once '
+                f'it stops falling, echolot stops waiting and {"starts the macrobenchmark" if gradle else "records this launch"} '
+                f'as the phone is.</p>')
+    rest = cool.get("rest_c")
+    rest_line = ""
+    if rest is not None:
+        plus = "; the target is that + 2 °C" if abs(cool["target_c"] - (rest + 2.0)) < 0.05 else ""
+        rest_line = f'<p class="cool-rest">Before the check it read {_c(rest)} °C at rest{plus}.</p>'
+    ahead = ""
+    if later > 0 and limit:
+        ahead = (" The last launch may wait too, up to " + lasted(limit) + "." if later == 1 else
+                 f" The {later} launches after this one may wait too, up to {lasted(limit)} each.")
+    why = ("so the round starts from a known temperature" if gradle else
+           "so every launch starts from about the same temperature")
+    return (f'<div class="cool" role="group" aria-label="Waiting for the phone to cool down">'
+            f'<p class="cool-fig"><span class="cool-c"><b>{_c(cool["c"])}</b> °C</span>'
+            f'<span class="cool-to">now, waiting for <b>{_c(cool["target_c"])} °C</b></span>'
+            f'<span class="cool-src">{e(source)}, read every 10 s</span></p>'
+            f'{_chart(cool, gradle)}'
+            f'<p class="cool-t">{_since(cool["waited"], "cool-w")} so far{e(bound)}: then {e(then)}.</p>'
+            f'{flat}{rest_line}'
+            f'<p class="cool-why">Why: a hot phone starts apps slower and less evenly, {why}. '
+            f'<code>runner.cooldown</code> in the config asks for this.{e(ahead)}</p></div>')
+
+
+def _head(launches: Sequence[dict[str, Any]], round_: dict[str, Any] | None,
+          under: dict[str, Any] | None) -> str:
+    """Which launch, in a figure that rolls, and the stage it is in with the
+    time in it: a name that changes over as the stage does. A round is named,
+    with where it is and the time since the press."""
+    if round_ is not None:
+        fig = '<span class="lx-t">The macrobenchmark</span>'
+    elif under is not None:
+        fig = f'<span>Launch</span> <b data-count>{under["launch"]}</b> <span>of {len(launches)}</span>'
+    else:
+        done = sum(1 for r in launches if r["state"] == "done")
+        fig = f'<b data-count>{done}</b> <span>of {len(launches)} launches recorded</span>'
+    now = ""
+    if under is not None and under["state"] == "now":
+        # A round says where it is in its own words, its launches counted
+        # in them; a launch, by the name of its stage.
+        stage = next((s for s in under.get("stages") or () if s["state"] == "now"), None)
+        label = stage["name"] if stage and round_ is None else under["note"].rstrip("…")
+        label = label[:1].upper() + label[1:]
+        now = f'<p class="lx-now"><span data-say>{e(label)}</span> {_since(under.get("elapsed"))}</p>'
+    return f'<div class="lx-h"><p class="lx-fig">{fig}</p>{now}</div>'
+
+
+def live(rows: Sequence[dict[str, Any]]) -> str:
+    """A run under way as the page draws it, and as `start.js` puts it in
+    place every second: a cell for each launch, filled as far as it is
+    and never further (`check.share`'s parts); the stages of the launch
+    under way, each done, under way or to come; a wait for the phone in
+    numbers; and the steps after the launches as a list. A run of no
+    launches to count (recordings read from a folder, a count that is no
+    number) is the bar and the list it always was."""
+    launches = [r for r in rows if r.get("launch")]
+    round_ = next((r for r in rows if r.get("round")), None)
+    rest = [r for r in rows if not r.get("launch") and not r.get("round")]
+    if not launches and round_ is None:
+        return (bar(rows) + '<ol class="run" id="run-rows" aria-label="The check, step by step">'
+                f'{run_rows(rows)}</ol>')
+    under = round_ if round_ is not None and round_["state"] == "now" else next(
+        (r for r in launches if r["state"] in ("now", "failed", "stopped", "cut")), None)
+    parts = [_head(launches, round_, under)]
+    if launches or (round_ is not None and (round_.get("cells") or {}).get("of")):
+        parts.append(_cells(launches, round_))
+    if under is not None and under["state"] == "now" and under.get("stages"):
+        who = "The macrobenchmark" if round_ is not None else f"Launch {under['launch']}"
+        parts.append(_ladder(under, who, "round" if round_ is not None else str(under["launch"])))
+    if under is not None and under.get("cool"):
+        later = sum(1 for r in launches if r["state"] == "wait")
+        parts.append(_cool(under["cool"], round_ is not None, later))
+    then = (f'<ol class="run" id="run-rows" aria-label="Then">{run_rows(rest)}</ol>' if rest else "")
+    return f'<div class="lx">{"".join(parts)}</div>{then}'
+
+
 def progress(found: dict[str, Any] | None) -> str:
-    """What a page that shows a run asks for while it runs: the rows as they
-    stand now, and whether it is still running. A piece of markup, not a page:
-    `start.js` puts the rows where the old ones are."""
+    """What a page that shows a run asks for while it runs: the run as it
+    stands now (`live`), and whether it is still running. A piece of markup,
+    not a page: `start.js` puts it in place of the one on show."""
     status = (found or {}).get("status") or "none"
-    rows = run_rows((found or {}).get("rows") or ())
     return (f'<div id="run-now" data-state="{e(status)}" data-said="{e(_plain((found or {}).get("words")))}">'
-            f'<ol>{rows}</ol></div>')
+            f'{live((found or {}).get("rows") or ())}</div>')
 
 
 def _counts(tally: Sequence[tuple[str, int, str]]) -> str:
@@ -151,13 +382,14 @@ def _run(run: dict[str, Any], link: Link) -> str:
     going = run["status"] == "running"
     rows = f'<ol class="run" id="run-rows" aria-label="The check, step by step">{run_rows(run["rows"])}</ol>'
     if going:
+        rows = f'<div id="run-live" class="stack gap-3">{live(run["rows"])}</div>'
         stop = link("check-stop")
         button = (f'<form method="post" action="{e(stop)}" class="rowf"><button type="submit" class="btn line press"'
                   f'{" disabled" if run["stopping"] else ""}>Stop</button></form>' if stop else "")
         poll = link("check-state")
         note = f'<p class="small sub measure" id="run-note">{kit.prose(run["note"])}</p>'
         return ('<div class="stack gap-3" id="run" data-state="running"'
-                + (f' data-poll="{e(poll)}"' if poll else "") + f'>{button}{bar(run["rows"])}{rows}{note}'
+                + (f' data-poll="{e(poll)}"' if poll else "") + f'>{button}{rows}{note}'
                 f'<p class="vh" role="status" id="run-said">{e(_plain(run["words"]))}</p></div>')
     parts = [rows]
     if run["title"] or run["text"]:

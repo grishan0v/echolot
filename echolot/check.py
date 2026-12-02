@@ -40,13 +40,14 @@ import shlex
 import shutil
 import statistics
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, NamedTuple
 
 from . import compare as compare_mod
 from . import files as files_mod
-from . import benchmodes, job, ready, recorder, runner, state, stats, when
+from . import benchmodes, job, ready, recorder, runner, stabilize, state, stats, when
 from .config import LAUNCH, NO_ANCHOR, PACKAGE, Config, ConfigError
 from .runner import DURATION_MS, GRADLE_LOG, ITERATIONS, MODE
 from .stabilize import COOLDOWN
@@ -877,6 +878,36 @@ def _cooled(took: Any, i: int) -> dict[str, Any] | None:
     return None
 
 
+# The readings of a wait for the phone the server was given, by project: the
+# progress file holds the last one alone (#1300), and the page draws them all.
+# A wait is told apart by when it began; a server started in the middle of one
+# has its readings from then on. At most SEEN_KEPT of them, one a POLL_S.
+SEEN_KEPT = 120
+_seen: dict[str, tuple[float, list[tuple[float, float]]]] = {}
+_seen_lock = threading.Lock()
+
+
+def remember(project: Path, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """`rows` with the readings of the wait under way so far (`cool.seen`:
+    seconds into the wait and °C), from what this server was given before:
+    a reading is kept when it changed, or when a new reading of the same
+    value is due."""
+    for row in rows:
+        cool = row.get("cool")
+        if not cool:
+            continue
+        with _seen_lock:
+            since, seen = _seen.get(str(project), (None, []))
+            if since != cool["since"]:
+                seen = []
+            point = (float(cool["waited"]), cool["c"])
+            if not seen or seen[-1][1] != point[1] or point[0] - seen[-1][0] >= stabilize.POLL_S - 0.5:
+                seen = [*seen, point][-SEEN_KEPT:]
+            _seen[str(project)] = (cool["since"], seen)
+            cool["seen"] = list(seen)
+    return rows
+
+
 def share(rows: list[dict[str, Any]]) -> float:
     """How far a run is, 0 to 1: every row one step, each done one whole, the
     one under way by its own share, which never reaches its end before it
@@ -919,6 +950,8 @@ def rows(run: dict[str, Any], collect: dict[str, Any] | None, now: float | None 
                     "done": f"{_counted(got, 'recording', 'recordings')} gathered" if got else "done"}
             name = "The macrobenchmark" if gradle else "The recording"
             row = _row(how, name, note.get(how) or _ENDED.get(how, ""), step, now)
+            if gradle:
+                row["round"] = True
             where = stages_of(own, now, gradle=True, expect=expect) if gradle and how == "now" else None
             if where:
                 written = own.get("written") if _whole(own.get("written")) else 0
@@ -931,7 +964,7 @@ def rows(run: dict[str, Any], collect: dict[str, Any] | None, now: float | None 
             for i in range(1, total + 1):
                 name = f"{one} {i} of {total}"
                 if i <= done:
-                    row = {"state": "done", "name": name, "note": "recorded"}
+                    row = {"state": "done", "name": name, "note": "recorded", "launch": i}
                     spent = _taken(took)
                     if i <= len(spent) and spent[i - 1]:
                         row["took"] = int(round(sum(spent[i - 1].values())))
@@ -943,16 +976,17 @@ def rows(run: dict[str, Any], collect: dict[str, Any] | None, now: float | None 
                     where = stages_of(own, now) if how == "now" else None
                     if where:
                         words = STAGE_WORDS[where["stage"]][1]
-                        row = {"state": how, "name": name, "note": f"{words}…", **where}
+                        row = {"state": how, "name": name, "note": f"{words}…", "launch": i, **where}
                         now_stage = where["stages"][[s["id"] for s in where["stages"]].index(where["stage"])]
                         if "elapsed" in now_stage:
                             row["elapsed"] = now_stage["elapsed"]
                     else:
                         note = "waiting for the phone to cool down…" if cooling else "recording…"
-                        row = {"state": how, "name": name, "note": note if how == "now" else _ENDED.get(how, "")}
+                        row = {"state": how, "name": name, "note": note if how == "now" else _ENDED.get(how, ""),
+                               "launch": i}
                     out.append(row)
                 else:
-                    out.append({"state": "wait", "name": name, "note": ""})
+                    out.append({"state": "wait", "name": name, "note": "", "launch": i})
     for ident, name, going in (("analyze", "Reading the recordings", "reading…"),
                                ("compare", f"Comparing with {against(run)}", "comparing…")):
         step = _step(run, ident)
@@ -1146,7 +1180,7 @@ def reading(project: Path, st: dict[str, Any], run: dict[str, Any] | None,
         return None
     what = run.get("what") or {}
     view: dict[str, Any] = {"status": status, "scenario": what.get("scenario"), "do": what.get("do"),
-                            "rows": rows(run, collect), "words": "", "title": "", "text": "", "said": None,
+                            "rows": remember(project, rows(run, collect)) if status == job.RUNNING else rows(run, collect), "words": "", "title": "", "text": "", "said": None,
                             "todo": "", "counts": None, "report": False, "compare": None, "stopping": False,
                             "note": "", "switch": False, "kept": None}
     if status == job.RUNNING:
@@ -1317,6 +1351,6 @@ def progress(project: Path) -> dict[str, Any] | None:
     run = job.read(project, JOB)
     if run is None:
         return None
-    return {"status": run["status"], "rows": rows(run, state.collect_state(project)),
+    return {"status": run["status"], "rows": remember(project, rows(run, state.collect_state(project))),
             "words": running_words(run, state.collect_state(project)) if run["status"] == job.RUNNING else ""}
 
