@@ -238,6 +238,9 @@ def _mark(row: dict[str, Any], ctx: Any, subs: list[str], several: bool,
 # The same under a name another page can call: the answer draws the rows a
 # cause cites the way the report draws its own.
 chart_row = _mark
+# And the words around them: what a share is of, in the language's own words
+# for the report's noun (`_of`); and `chart_unit`, what a chart's axis is in.
+noun_said = _of
 
 
 def _measurements(c: dict[str, Any], ctx: Any, several: bool) -> str:
@@ -257,7 +260,7 @@ def _measurements(c: dict[str, Any], ctx: Any, several: bool) -> str:
                            several, c["id"])
         marks.append(mark)
         values += seen
-    out.append(kit.chart(marks, kit.nice_top(max(values)), mark=fires[1] if fires else None, unit=_unit(several)))
+    out.append(kit.chart(marks, kit.nice_top(max(values)), mark=fires[1] if fires else None, unit=chart_unit(several)))
     out.append(kit.chart_key(t("report.key.median") if several else _of("report.key.this", ctx),
                              _of("report.key.each", ctx) if several else None,
                              t("report.key.fires") if fires else None))
@@ -270,7 +273,7 @@ def _measurements(c: dict[str, Any], ctx: Any, several: bool) -> str:
     return "".join(out)
 
 
-def _unit(several: bool) -> str:
+def chart_unit(several: bool) -> str:
     """What a chart's axis is in: the median over the recordings, or one."""
     return t("report.unit.median") if several else "ms"
 
@@ -954,7 +957,7 @@ def _technical(report: dict[str, Any], ctx: Any, several: bool,
     every detector on one axis, and report.md as it is written. `links` sends
     its links to Perfetto UI to a served page's timeline instead (`md.inline`)."""
     parts = []
-    unit = _unit(several)
+    unit = chart_unit(several)
     budget = (report.get("window") or {}).get("main_thread") or {}
     window = budget.get("window_ms") or 0
     if window:

@@ -788,9 +788,9 @@ def place(text: Any) -> str:
 MOVE_TONE = {"better": "green", "gone": "green", "worse": "red", "new": "red", "no_change": "grey",
              "fine_both": "green", "not_checked": "grey", "not_compared": "grey",
              "slower": "grey", "faster": "grey"}
-MOVE_WORD = {"better": "Better", "gone": "Gone", "worse": "Worse", "new": "New", "no_change": "No change",
-             "fine_both": "Fine both times", "not_checked": "Not checked", "not_compared": "Not compared",
-             "slower": "Slower", "faster": "Faster"}
+# A movement's word, by its key in the catalog.
+MOVE_WORD = {m: f"move.{m}" for m in ("better", "gone", "worse", "new", "no_change", "fine_both", "not_checked",
+                                      "not_compared", "slower", "faster")}
 _ARROW = 'stroke="var(--glyph)" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"'
 _MOVE = {
     # an arrow down: less time
@@ -825,7 +825,7 @@ def move_pill(movement: Any, large: bool = False) -> str:
     """Which way something moved, as a level is shown: the icon, the word and
     the tint together. A movement this version does not know is grey."""
     kind = MOVE_TONE.get(movement, "grey")
-    said = MOVE_WORD.get(movement) or str(movement or "unknown").replace("_", " ").capitalize()
+    said = t(MOVE_WORD[movement]) if movement in MOVE_WORD else str(movement or "unknown").replace("_", " ").capitalize()
     return f'<span class="st {kind}{" lg" if large else ""}">{move_icon(movement)}{e(said)}</span>'
 
 
@@ -871,7 +871,8 @@ def chart2(rows: Sequence[dict[str, Any]], top: float, *, unit: str = "ms, media
     return f'<div class="chart">{"".join(out)}</div>'
 
 
-def chart2_key(dot: str | None = None, before: str = "before", after: str = "after") -> str:
+def chart2_key(dot: str | None = None, before: str | None = None, after: str | None = None) -> str:
     """What the marks of a two-lane chart are, under it."""
+    before, after = before or t("cmp.side.before"), after or t("cmp.side.after")
     return (f'<p class="key"><span><i class="k-bar b"></i>{e(before)}</span><span><i class="k-bar"></i>{e(after)}</span>'
             + (f'<span><i class="k-dot"></i>{e(dot)}</span>' if dot else "") + "</p>")

@@ -38,7 +38,11 @@ from echolot import plain, selftest, ui  # noqa: E402
 from echolot import render as render_mod  # noqa: E402
 from echolot import timeline as timeline_mod  # noqa: E402
 from echolot.pages import elsewhere_page, i18n, kit, limit_page, md, report_page, setup_page, start_page  # noqa: E402
-from echolot.pages import switch_page, timeline_page  # noqa: E402
+from echolot.pages import answer_page, compare_page, switch_page, timeline_page  # noqa: E402
+from echolot import verdict as verdict_mod  # noqa: E402
+from tests import answer_fixture as fx  # noqa: E402
+from tests.test_compare_page import comparison  # noqa: E402
+from tests.test_moves import known as moves_known  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_report_page import entry, known, make, read, row  # noqa: E402
 from tests.test_ui import Adb, Project, get, site_of  # noqa: E402
@@ -133,7 +137,7 @@ def sentences(text: str) -> list[str]:
 
 
 # The scripts of the pages that later parts of #1368 translate: each leaves this list with its page.
-NOT_YET = {"answer.js", "dig.js"}
+NOT_YET = {"dig.js"}
 
 
 def test_no_script_writes_a_sentence_of_its_own():
@@ -295,8 +299,8 @@ NOT_TEXT = {"script", "style", "code", "pre", "svg", "textarea"}
 NAMES = ["echolot", "Perfetto UI", "Claude Code", "Codex", "Cursor"]
 # Attributes a reader reads: a screen reader's name, a tooltip's.
 READ_ATTRS = {"aria-label", "title", "placeholder", "alt", "data-tip"}
-# What is not a sentence: a figure, its unit, a time, the brand.
-FIGURES = re.compile(r"[\s\d.,:;·()\[\]+−\-–—/%°×→!?…#'\"]*(?:\d+(?:[.,]\d+)?\s*(?:ns|µs|ms|s|min|h|KB|MB|GB|°C|C|%)?"
+# What is not a sentence: a figure, its unit, a moment as a file says it (in UTC).
+FIGURES = re.compile(r"[\s\d.,:;·()\[\]+−\-–—/%°×→!?…#'\"]*(?:\d+(?:[.,]\d+)?\s*(?:ns|µs|ms|s|min|h|KB|MB|GB|°C|C|%|UTC)?"
                      r"[\s\d.,:;·()\[\]+−\-–—/%°×→!?…#'\"]*)*")
 
 
@@ -603,6 +607,32 @@ def test_a_moment_in_perfetto_ui_writes_nothing_past_the_catalog(monkeypatch, ma
         drawn = timeline_page.render(moment, "/t/trace")
     left = past_the_catalog(drawn, given.seen + [moment.detector or ""])
     check("every word is a message, or the moment's", not left, left)
+
+
+@pytest.mark.parametrize("state", ["many", "one", "nothing", "long", "text", "open", "open-empty", "left", "gone"])
+def test_the_agents_answer_writes_nothing_past_the_catalog(monkeypatch, marked, demo_report, state):
+    """The answer in each state a page can be in: its causes, the trust, the
+    rounds, what was ruled out, a text, an open or an abandoned one."""
+    hunt, reports = fx.states(demo_report)[state]
+    given = Given(monkeypatch)
+    monkeypatch.setattr(verdict_mod, "unresolved_text", given._said(verdict_mod.unresolved_text))
+    monkeypatch.setattr(verdict_mod, "places", given._said(verdict_mod.places))
+    with i18n.use(marked):
+        drawn = answer_page.render(hunt, reports, again=fx.AGAIN)
+    left = past_the_catalog(drawn, list(_strings([hunt, reports])) + given.seen)
+    check("every word is a message, or the investigation's", not left, left)
+
+
+def test_the_comparison_writes_nothing_past_the_catalog(monkeypatch, marked):
+    """The comparison of two reports where checks moved every way."""
+    cmp = comparison(*moves_known())
+    given = Given(monkeypatch)
+    with i18n.use(marked):
+        drawn = compare_page.render(cmp, again={"at": "2026-03-02T10:00:00+00:00", "hunt": 3},
+                                    ahead={"report": "/t/report", "check": "",
+                                           "dig": {"action": "/t/dig", "fields": "", "titles": ["A check"]}})
+    left = past_the_catalog(drawn, list(_strings(cmp)) + given.seen + ["A check"])
+    check("every word is a message, or the comparison's", not left, left)
 
 
 def test_a_page_of_no_address_writes_nothing_past_the_catalog(project, monkeypatch, marked):

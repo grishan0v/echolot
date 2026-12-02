@@ -41,11 +41,11 @@ from .. import render as render_mod
 from .. import verdict as verdict_mod
 from .. import when as when_mod
 from . import kit, report_page
+from .i18n import Html, markup, message, t
 from .kit import e
 from ..files import runs as _runs
 from ..words import as_dict as _dict
 from ..words import as_list as _list
-from ..words import counted as _count
 from ..words import is_ms as _ms
 from ..words import lasted as _lasted
 
@@ -61,7 +61,22 @@ PANEL_DETAIL = 160
 ROUND_NAMES = 6
 
 _FIRST_SENTENCE = re.compile(r"(.+?[.!?])\s+(.+)", re.S)
-_CONFIDENCE = {"high": "High", "medium": "Medium", "low": "Low"}
+_CONFIDENCE = {"high": "answer.confidence.high", "medium": "answer.confidence.medium", "low": "answer.confidence.low"}
+
+
+def _count(n: int, what: str) -> str:
+    """`3 rounds`, `1 row`: a number of things, in the page's language."""
+    return t(f"answer.count.{what}", n=n)
+
+
+def _kind(base: str, kind: str, **params: Any) -> str:
+    """A message that names what a round recorded, a launch or a run, in
+    the words the language has for it; a run's where the catalog has no other."""
+    try:
+        message(f"{base}.{kind}")
+    except KeyError:
+        kind = "run"
+    return t(f"{base}.{kind}", **params)
 
 
 # ---------------------------------------------------------------------------
@@ -95,14 +110,14 @@ def _hum(span: tuple[float, float]) -> str:
     else:
         said = [f"{v:.0f}" if v >= 10 or v == int(v) else f"{v:.1f}" for v in (low, high)]
         unit = "ms"
-    return f"{said[0]} {unit}" if said[0] == said[1] else f"{said[0]} to {said[1]} {unit}"
+    return f"{said[0]} {unit}" if said[0] == said[1] else t("answer.range", low=said[0], high=said[1], unit=unit)
 
 
 def _expected(span: tuple[float, float] | None) -> str:
     """What a change should win back is the agent's estimate, and reads as one."""
     if span is None:
         return ""
-    return _hum(span) if span[0] != span[1] else f"about {_hum(span)}"
+    return _hum(span) if span[0] != span[1] else t("answer.about", figure=_hum(span))
 
 
 def _said(text: str) -> str:
@@ -163,10 +178,6 @@ def _none_recorded(hunt: dict[str, Any], rounds: int) -> bool:
     return bool(rounds) and isinstance(collects, int) and not isinstance(collects, bool) and collects == 0
 
 
-def _its(rounds: int) -> str:
-    return "its round" if rounds == 1 else f"its {rounds} rounds"
-
-
 def _causes(verdict: dict[str, Any]) -> list[dict[str, Any]]:
     out = []
     for c in _list(verdict.get("causes")):
@@ -175,14 +186,14 @@ def _causes(verdict: dict[str, Any]) -> list[dict[str, Any]]:
         confidence = c.get("confidence") if isinstance(c.get("confidence"), str) else ""
         out.append({
             "key": f"cause-{len(out) + 1}",
-            "title": _str(c.get("title")) or "(no title)",
+            "title": _str(c.get("title")) or t("answer.no_title"),
             "where": [str(p).strip() for p in _list(c.get("where")) if _str(p)],
             "mechanism": _str(c.get("mechanism")),
             "fix": _str(c.get("fix")),
             "cost": _span(c.get("cost_ms")),
             "cost_of": _str(c.get("cost_of")),
             "expected": _span(c.get("expected_ms")),
-            "confidence": _CONFIDENCE.get(confidence, confidence.strip()),
+            "confidence": t(_CONFIDENCE[confidence]) if confidence in _CONFIDENCE else confidence.strip(),
             "why": _str(c.get("confidence_why")),
             "evidence": _list(c.get("evidence")),
         })
@@ -193,7 +204,7 @@ def _suggestions(verdict: dict[str, Any]) -> list[dict[str, Any]]:
     """Changes that belong to no one cause. Each is a row after the causes."""
     found = [s for s in _list(verdict.get("suggestions")) if isinstance(s, dict) and _str(s.get("fix"))]
     return [{"key": f"more-{i}", "fix": _str(s["fix"]), "expected": _span(s.get("expected_ms")),
-             "title": "A change not tied to one cause" + (f" ({i} of {len(found)})" if len(found) > 1 else "")}
+             "title": t("answer.free.title_of", i=i, n=len(found)) if len(found) > 1 else t("answer.free.title")}
             for i, s in enumerate(found, 1)]
 
 
@@ -227,11 +238,11 @@ def _source(report: dict[str, Any], det_id: str | None, location: str) -> str:
     if det_id is None:
         prefix = _dict(report.get("markers")).get("prefix")
         temporary = isinstance(prefix, str) and prefix and location.startswith(prefix)
-        return "a temporary marker" if temporary else "one of the project's own markers"
+        return t("answer.source.temporary") if temporary else t("answer.source.own")
     for det in _list(report.get("detectors")):
         if isinstance(det, dict) and det.get("id") == det_id:
             title = _dict(det.get("plain")).get("title") or plain.fixed_texts(det_id, str(det.get("title") or ""))[0]
-            return f'the check "{title}"'
+            return t("answer.source.check", title=title)
     return det_id
 
 
@@ -249,7 +260,7 @@ def _evidence(c: dict[str, Any], cited: _Cited) -> str:
         ctx = _ctx(report)
         many = _runs(report) > 1
         for det_id, row in rows:
-            subs = [f"round {n} · {_source(report, det_id, entry['location'])}",
+            subs = [t("answer.round_source", n=n, source=_source(report, det_id, entry["location"])),
                     render_mod.clip_evidence(row.get("detail"), PANEL_DETAIL)]
             # A marker is drawn by the time between its two ends, which is the
             # number an agent reads off it; a detector's row by the column
@@ -260,30 +271,30 @@ def _evidence(c: dict[str, Any], cited: _Cited) -> str:
             try:
                 mark, seen = report_page.chart_row(row, ctx, subs, many)
             except (TypeError, ValueError, AttributeError, KeyError):
-                gone.append((entry, "the row is in the report and its figures do not read"))
+                gone.append((entry, t("answer.gone_unread")))
                 continue
             if _ms(own):
-                mark["tip"].append(f"of that, its own work: {kit.exact(own)} ms")
+                mark["tip"].append(t("answer.tip.own", value=kit.exact(own)))
             marks.append(mark)
             values += seen
             several.append(many)
             nouns.append(ctx.noun)
     out = []
     if marks:
-        noun = nouns[0] if len(set(nouns)) == 1 else "recording"
-        out.append(kit.chart(marks, kit.nice_top(max(values)), unit="ms, median" if all(several) else "ms",
-                             title="The measurements behind it"))
-        out.append(kit.chart_key("median" if any(several) else f"this {noun}",
-                                 f"each {noun}" if any(several) else None))
+        ctx = plain._Ctx({"window": {}})
+        ctx.noun = nouns[0] if len(set(nouns)) == 1 else "recording"
+        out.append(kit.chart(marks, kit.nice_top(max(values)), unit=report_page.chart_unit(all(several)),
+                             title=t("answer.behind")))
+        out.append(kit.chart_key(t("report.key.median") if any(several) else report_page.noun_said("report.key.this", ctx),
+                                 report_page.noun_said("report.key.each", ctx) if any(several) else None))
     elif not gone:
-        out.append('<p class="small sub">The answer cites no measurement for this cause.</p>')
+        out.append(f'<p class="small sub">{e(t("answer.cites_none"))}</p>')
     for entry, why in gone:
         if isinstance(entry, dict) and _str(entry.get("location")):
-            what = (f"Cited from round {e(entry.get('report'))}, <code>{e(entry['location'])}</code>, "
-                    "and it cannot be shown any more")
+            what = markup("answer.gone_at", n=entry.get("report"), location=entry["location"], why=why)
         else:
-            what = "A measurement this cause cites cannot be shown"
-        out.append(f'<p class="small sub gone">{what}: {e(why)}.</p>')
+            what = markup("answer.gone", why=why)
+        out.append(f'<p class="small sub gone">{what}</p>')
     return "".join(out)
 
 
@@ -296,14 +307,11 @@ def _measured(c: dict[str, Any]) -> str:
     what it measures beside it. Nothing when the verdict gives none."""
     if c["cost"] is None:
         return ""
-    return kit.figure(_hum(c["cost"]), "measured" + (f": {kit.prose(c['cost_of'])}" if c["cost_of"] else ""))
+    return kit.figure(_hum(c["cost"]), e(t("answer.measured")) + (f": {kit.prose(c['cost_of'])}" if c["cost_of"] else ""))
 
 
 def _places(c: dict[str, Any]) -> str:
     return "".join(f'<span class="at-l">{kit.place(p)}</span>' for p in c["where"])
-
-
-_ESTIMATE = "The agent's estimate, not a measurement."
 
 
 def _do_block(where: str, fix: str, expected: str) -> str:
@@ -311,11 +319,12 @@ def _do_block(where: str, fix: str, expected: str) -> str:
     in a chip of its own, so that it never looks like a figure measured."""
     rows = []
     if where:
-        rows.append(("Where", where))
+        rows.append((t("answer.do.where"), where))
     if fix:
-        rows.append(("What to do", fix))
+        rows.append((t("answer.do.what"), fix))
     if expected:
-        rows.append(("Expected back", f'<span class="est">{e(expected)}</span><span class="small sub">{_ESTIMATE}</span>'))
+        rows.append((t("answer.do.back"),
+                     f'<span class="est">{e(expected)}</span><span class="small sub">{e(t("answer.do.estimate"))}</span>'))
     return kit.pairs(rows, "do") if rows else ""
 
 
@@ -326,7 +335,7 @@ def _cause_tile(c: dict[str, Any], cited: _Cited) -> str:
     key = c["key"]
     sure = ""
     if c["confidence"]:
-        sure = (f'<div><h4 class="more-k">How sure</h4><p><b>{e(c["confidence"])}.</b>'
+        sure = (f'<div><h4 class="more-k">{e(t("answer.how_sure"))}</h4><p><b>{e(c["confidence"])}.</b>'
                 + (f" {_said(c['why'])}" if c["why"] else "") + "</p></div>")
     left = (f'<h3 class="t-title" id="t-{e(key)}">{e(c["title"])}</h3>{_measured(c)}'
             + (f'<p class="c-said">{_said(c["mechanism"])}</p>' if c["mechanism"] else ""))
@@ -338,31 +347,25 @@ def _cause_tile(c: dict[str, Any], cited: _Cited) -> str:
             + "</article>")
 
 
-_NO_CAUSE = "It belongs to no single cause above."
-
-
 def _more_tile(s: dict[str, Any]) -> str:
     """A change tied to no one cause: what to do and what it wins back, and
     that it cites no measurement of its own. There is nothing more to open."""
     key = s["key"]
     return (f'<article class="tile cause free" id="{e(key)}" aria-labelledby="t-{e(key)}">'
             f'<div class="cause-top"><div class="cause-l"><h3 class="t-title" id="t-{e(key)}">{e(s["title"])}</h3>'
-            f'<p class="c-said">{_NO_CAUSE} One change like this can answer several of them at once.</p>'
-            '<p class="small sub">It cites no measurement of its own.</p></div>'
+            f'<p class="c-said">{e(t("answer.free.said"))}</p>'
+            f'<p class="small sub">{e(t("answer.free.no_measure"))}</p></div>'
             f'<div class="cause-r">{_do_block("", _said(s["fix"]), _expected(s["expected"]))}</div></div></article>')
 
 
 def _found(causes: list[dict[str, Any]], more: list[dict[str, Any]], tiles: str) -> str:
     """What it found, and what to do: a sentence on the ground, the tiles."""
-    said = ("One cause." if len(causes) == 1 else f"{len(causes)} causes, in the order the agent gave them.") \
-        if causes else ""
+    said = (t("answer.found.one") if len(causes) == 1 else t("answer.found.many", n=len(causes))) if causes else ""
     if more:
-        last = "The last tile is a change" if len(more) == 1 else f"The last {len(more)} tiles are changes"
-        said += f" {last} that {'is' if len(more) == 1 else 'are'} not tied to one cause."
-    said += (' A figure in large type was measured. "Expected back" is the agent\'s estimate of what the change '
-             "wins.")
+        said += " " + (t("answer.found.free_one") if len(more) == 1 else t("answer.found.free_many", n=len(more)))
+    said += " " + t("answer.found.legend", back=t("answer.do.back"))
     return ('<section class="found" id="causes" aria-labelledby="causes-h"><div class="sec-h">'
-            '<h2 class="h2" id="causes-h">What it found, and what to do</h2>'
+            f'<h2 class="h2" id="causes-h">{e(t("answer.found.title"))}</h2>'
             f'<p class="sub measure">{e(said.strip())}</p></div><div class="causes">{tiles}</div></section>')
 
 
@@ -375,11 +378,11 @@ def _how_long(hunt: dict[str, Any], rounds: int, is_open: bool) -> str:
     recordings made outside it are no work of its own, and are not counted
     as that (#823)."""
     if not rounds:
-        said = "no round yet"
+        said = t("answer.rounds.none")
     elif _none_recorded(hunt, rounds):
-        said = "no new recording" + (" yet" if is_open else "")
+        said = t("answer.rounds.no_new_yet" if is_open else "answer.rounds.no_new")
     else:
-        said = _count(rounds, "round") + (" so far" if is_open else "")
+        said = t("answer.rounds.so_far", n=rounds) if is_open else _count(rounds, "round")
     took = _between(hunt.get("opened_at"), hunt.get("closed_at")) if not is_open else None
     return said + (f" · {_lasted(took)}" if took else "")
 
@@ -426,15 +429,16 @@ def _piece(verdict: dict[str, Any], cited: _Cited) -> str:
     runs = _runs(report)
     rest = window - value
     share = value / window * 100
-    measured = f"median of {runs} {ctx.plural}" if runs > 1 else f"one {ctx.noun}"
+    measured = report_page.noun_said("answer.piece.median", ctx, n=runs) if runs > 1 else report_page.noun_said("report.one", ctx)
     parts = [
         {"value": value, "figure": plain.hum(value), "name_html": f"<code>{e(location)}</code>",
-         "tip": [location, f"{kit.exact(value)} ms", f"{share:.1f}% of the {ctx.noun}", f"{measured}, round {n}"]},
-        {"value": rest, "figure": plain.hum(rest), "name_html": f"the rest of the {ctx.noun}",
-         "tip": [f"Everything else in the {ctx.noun}", f"{kit.exact(rest)} ms",
-                 f"{100 - share:.1f}% of {kit.exact(window)} ms"]},
+         "tip": [location, f"{kit.exact(value)} ms", report_page.noun_said("answer.piece.share", ctx, share=f"{share:.1f}"),
+                 t("answer.piece.round", measured=measured, n=n)]},
+        {"value": rest, "figure": plain.hum(rest), "name_html": e(report_page.noun_said("answer.piece.rest", ctx)),
+         "tip": [report_page.noun_said("answer.piece.else", ctx), f"{kit.exact(rest)} ms",
+                 t("report.tip.share_of", share=f"{100 - share:.1f}", of=kit.exact(window))]},
     ]
-    return f'<div class="piece">{kit.split(parts, f"measured in round {n}, {measured}")}</div>'
+    return f'<div class="piece">{kit.split(parts, t("answer.piece.note", n=n, measured=measured))}</div>'
 
 
 def _against(verdict: dict[str, Any], kind: str | None) -> str:
@@ -447,12 +451,10 @@ def _against(verdict: dict[str, Any], kind: str | None) -> str:
     entry = verdict.get("against")
     if kind == "regression" and isinstance(entry, dict):
         what = _str(entry.get("what"))
-        return (f'<p class="measure"><b>Set against report {e(str(entry.get("report")))}</b>'
-                + (f", {_said(what)}" if what else "") + ": the causes are what changed since it.</p>")
+        return (f'<p class="measure"><b>{e(t("answer.against.title", n=entry.get("report")))}</b>'
+                + (f", {_said(what)}" if what else "") + f'{e(t("answer.against.since"))}</p>')
     if kind == "hotspots":
-        return ('<p class="measure"><b>No reference.</b> Nothing was recorded before the change to set '
-                "this build against, so the causes are where it spends its time. None of them is shown to "
-                "be what changed: a set of an earlier build, recorded under the investigation, would.</p>")
+        return (f'<p class="measure"><b>{e(t("answer.against.none_title"))}</b> {e(t("answer.against.none"))}</p>')
     return ""
 
 
@@ -460,23 +462,21 @@ def _nothing(verdict: dict[str, Any]) -> str:
     """A verdict with no cause: said plainly, with what was looked at shown
     at once, because that is what this answer holds."""
     lists = _lists(verdict)
-    return ('<section class="tile stack gap-3"><h2 class="h2">No cause found</h2>'
-            '<p class="measure">The investigation ran to its end and did not find one thing that makes this slow. '
-            "That is a result, not a failure: what was looked at is on record, so the next look can start "
-            "somewhere else.</p>" + lists + "</section>")
+    return (f'<section class="tile stack gap-3"><h2 class="h2">{e(t("answer.nothing.title"))}</h2>'
+            f'<p class="measure">{e(t("answer.nothing.text"))}</p>' + lists + "</section>")
 
 
 def _lists(verdict: dict[str, Any]) -> str:
     out = []
-    for key, name in (("ruled_out", "Ruled out"), ("also_measured", "Also measured")):
+    for key, name in (("ruled_out", t("answer.lists.ruled_out")), ("also_measured", t("answer.lists.also"))):
         items = [_str(s) for s in _list(verdict.get(key)) if _str(s)]
         if items:
-            out.append(f'<div class="stack gap-2"><h3 class="more-k">{name}</h3><ul class="said">'
+            out.append(f'<div class="stack gap-2"><h3 class="more-k">{e(name)}</h3><ul class="said">'
                        + "".join(f"<li>{_said(s)}</li>" for s in items) + "</ul></div>")
     left = [verdict_mod.unresolved_text(u) for u in _list(verdict.get("unresolved_alternatives"))
             if isinstance(u, dict) and _str(u.get("what"))]
     if left:
-        out.append('<div class="stack gap-2"><h3 class="more-k">Unresolved</h3><ul class="said">'
+        out.append(f'<div class="stack gap-2"><h3 class="more-k">{e(t("answer.lists.unresolved"))}</h3><ul class="said">'
                    + "".join(f"<li>{_said(s)}</li>" for s in left) + "</ul></div>")
     return "".join(out)
 
@@ -485,14 +485,14 @@ def _again(again: str | None, action_html: str) -> str:
     """What to do once the code is changed. A file on disk cannot record the
     app, so it gives the command; `check-again-action` is the one place a
     page that is served puts a button that can."""
-    said = ("<b>Changed the code?</b> Check the app again: this records it once more and shows what moved "
-            "since the first round." if again else
-            "<b>Changed the code?</b> Check the app again: record it once more and compare it with the first round.")
+    said = (f'<b>{e(t("answer.again.lead"))}</b> '
+            f'{e(t("answer.again.command" if again else "answer.again.file"))}')
     command = ""
     if again:
         command = (f'<div class="cmd"><pre class="cmd-t" id="again-cmd" tabindex="0">{e(again)}</pre>'
                    '<button type="button" class="btn line needs-js" id="again-copy" data-copy="again-cmd" '
-                   'data-said="again-said">Copy</button><span class="vh" id="again-said" role="status"></span></div>')
+                   f'data-said="again-said">{e(t("kit.copy"))}</button><span class="vh" id="again-said" role="status"></span>'
+                   '</div>')
     return (f'<div class="tile stack gap-3" id="check-again"><p class="measure">{said}</p>{command}'
             f'<div class="rowf" id="check-again-action">{action_html}</div></div>')
 
@@ -512,42 +512,37 @@ def _trust(causes: list[dict[str, Any]], check: dict[str, Any], cited: _Cited,
         items = []
         for c in causes:
             said = (f"<b>{e(c['confidence'])}.</b>" + (f" {_said(c['why'])}" if c["why"] else "")) \
-                if c["confidence"] else "The agent did not say."
+                if c["confidence"] else e(t("answer.trust.unsaid"))
             if kind == "hotspots":
                 end = "." if c["confidence"] and c["why"] and not c["why"].rstrip().endswith((".", "!", "?")) \
                     else ""
-                said = (f"That it costs this: {said}{end} That it is what changed: <b>not measured</b>, "
-                        "with nothing recorded to set it against.")
+                said = (f'{e(t("answer.trust.costs"))} {said}{end} {e(t("answer.trust.changed"))} '
+                        f'<b>{e(t("answer.trust.not_measured"))}</b>{e(t("answer.trust.nothing_against"))}')
             items.append(f"<li><b>{e(c['title'])}</b><p>{said}</p></li>")
         out.append(f'<ul class="sure">{"".join(items)}</ul>')
     elif causes:
-        out.append('<p class="small sub">The agent did not say how sure it is of what it found.</p>')
+        out.append(f'<p class="small sub">{e(t("answer.trust.unsaid_all"))}</p>')
     seen = []
     if cited.asked:
         if cited.held == cited.asked:
-            seen.append(("green", "Every measurement it cites is in the reports",
-                         f"The answer points at {_count(cited.asked, 'row')} of this investigation's reports, and "
-                         f"{'it is' if cited.asked == 1 else 'all of them are'} there."))
+            seen.append(("green", t("answer.trust.there_title"), t("answer.trust.there", n=cited.asked)))
         else:
             lost = cited.asked - cited.held
-            seen.append(("yellow", "Some measurements it cites cannot be shown",
-                         f"The answer points at {_count(cited.asked, 'row')} of this investigation's reports. "
-                         f"{lost} of them {'is' if lost == 1 else 'are'} not in the reports on disk any more. "
-                         "They were there when the investigation closed: the answer was checked against them then."))
+            seen.append(("yellow", t("answer.trust.lost_title"),
+                         t("answer.trust.points", rows=_count(cited.asked, "row")) + " "
+                         + t("answer.trust.lost", n=lost) + " " + t("answer.trust.lost_then")))
     left = _markers_left(check)
     if left:
         seen.append(left)
     if seen:
-        out.append(('<p class="small sub">What echolot looked at itself:</p>' if causes else "") + kit.quiet_list(seen))
+        out.append((f'<p class="small sub">{e(t("answer.trust.looked_k"))}</p>' if causes else "") + kit.quiet_list(seen))
     # With no cause there is nothing for an agent to be sure of: the fold is
     # then what echolot looked at, and is named so.
-    name = "How sure the agent is" if causes else "What echolot looked at itself"
+    name = t("answer.trust.title") if causes else t("answer.trust.looked")
     return kit.closed_tile("agent", name, "".join(out)) if out else ""
 
 
-_CLAIM = {"removed": "The agent says it removed its temporary markers",
-          "none_added": "The agent says it added no temporary markers",
-          "left": "The agent says it left temporary markers in the code"}
+_CLAIM = {"removed": "answer.claim.removed", "none_added": "answer.claim.none_added", "left": "answer.claim.left"}
 
 
 def _markers_left(check: dict[str, Any]) -> tuple[str, str, str] | None:
@@ -558,40 +553,33 @@ def _markers_left(check: dict[str, Any]) -> tuple[str, str, str] | None:
     found = _dict(cleanup.get("found"))
     if not found:
         return None
-    claim = _CLAIM.get(cleanup.get("claimed"))
+    claim = t(_CLAIM[cleanup.get("claimed")]) if cleanup.get("claimed") in _CLAIM else None
     markers = found.get("markers") if isinstance(found.get("markers"), int) else 0
     lines = found.get("lines") if isinstance(found.get("lines"), int) else 0
     kept = _list(found.get("kept"))
-    them = "it" if len(kept) == 1 else "them"
     files = _count(len(_list(found.get("files"))), "file")
     if markers:
-        seen = (f"echolot found {_count(markers, 'marker')} named {found.get('prefix') or ''}… in {files} when the "
-                "investigation closed")
+        seen = t("answer.mk.found_markers", markers=_count(markers, "marker"), prefix=found.get("prefix") or "",
+                 files=files)
     elif lines:
-        seen = (f"echolot found {_count(lines, 'line')} tagged echolot:mark in {files} when the investigation "
-                "closed")
+        seen = t("answer.mk.found_lines", lines=_count(lines, "line"), files=files)
     elif kept:
-        seen = (f"echolot found {_count(len(kept), 'line')} tagged echolot:mark when the investigation closed, with "
-                f"more on {them} than the marker")
+        seen = t("answer.mk.found_kept", n=len(kept))
     else:
         if cleanup.get("claimed") == "left":
-            return "yellow", "The agent and echolot disagree about the markers", \
-                f"{claim}, and echolot found none in the sources when the investigation closed."
-        return "green", "Nothing was left in the code", \
-            (f"{claim}, and echolot found none" if claim else "echolot found no temporary markers") \
-            + " in the sources when the investigation closed."
+            return "yellow", t("answer.mk.disagree_title"), t("answer.mk.disagree", claim=claim)
+        return "green", t("answer.mk.clean_title"), \
+            t("answer.mk.clean_claim", claim=claim) if claim else t("answer.mk.clean")
     removable = found.get("removable")
-    how = (f" The command echolot mark --remove takes out {removable} of them."
+    how = (" " + t("answer.mk.removable", n=removable)
            if markers and isinstance(removable, int) and removable > 0 else "")
     where = verdict_mod.places(kept)
     if kept and (markers or lines):
-        how += (f" {_count(len(kept), 'line')} tagged echolot:mark {'has' if len(kept) == 1 else 'have'} more on "
-                f"{them} than the marker, and echolot mark --remove leaves {them}: take the marker out by hand, at "
-                f"{where}.")
+        how += " " + t("answer.mk.kept_more", n=len(kept), where=where)
     elif kept:
-        how += f" The command echolot mark --remove leaves {them}: take the marker out by hand, at {where}."
-    return "yellow", "Temporary markers are still in the code", \
-        (f"{claim}, and {seen}." if claim else seen[0].upper() + seen[1:] + ".") + how
+        how += " " + t("answer.mk.kept_only", n=len(kept), where=where)
+    return "yellow", t("answer.mk.left_title"), \
+        (t("answer.mk.claim_and", claim=claim, seen=seen) if claim else seen[0].upper() + seen[1:] + ".") + how
 
 
 def _round(n: int, report: dict[str, Any] | None, opened: Any, cited: _Cited | None) -> str:
@@ -599,10 +587,10 @@ def _round(n: int, report: dict[str, Any] | None, opened: Any, cited: _Cited | N
     something, how much of the main thread's time its rows name, how many of
     the agent's markers were in the app."""
     if report is None:
-        return (f'<li><span class="when"></span><div><b>Round {n}</b>'
-                '<p class="small sub">Its report is on disk and does not read as a report.</p></div></li>')
+        return (f'<li><span class="when"></span><div><b>{e(t("answer.round", n=n))}</b>'
+                f'<p class="small sub">{e(t("answer.round_unread"))}</p></div></li>')
     since = _between(opened, report.get("generated_at"))
-    when = f"after {_lasted(since)}" if since is not None else ""
+    when = t("answer.after", took=_lasted(since)) if since is not None else ""
     ctx = _ctx(report)
     runs = _runs(report)
     facts = []
@@ -610,16 +598,16 @@ def _round(n: int, report: dict[str, Any] | None, opened: Any, cited: _Cited | N
     # never closed, is not the scenario's: the report page gives it no time
     # (#557), and nor does its round here. What was recorded is counted with
     # the scenario's own word, as for a round with no miss.
-    kind, kinds = ctx.kind, ctx.kind + ("es" if ctx.kind == "launch" else "s")
+    kind = ctx.kind
     if plain.window_warning({"window": _dict(report.get("window"))}):
-        facts.append(f"no measured {kind}")
+        facts.append(_kind("answer.fact.no_measured", kind))
     elif ctx.window_ms:
-        facts.append(f"the {kind} takes {plain.hum(ctx.window_ms)}")
-    facts.append(f"{_count(runs, kind, kinds)} recorded")
+        facts.append(_kind("answer.fact.takes", kind, took=plain.hum(ctx.window_ms)))
+    facts.append(_kind("answer.fact.recorded", kind, n=runs))
     summary = _dict(report.get("summary"))
     ran, fired = summary.get("detectors_run"), summary.get("detectors_fired")
     if isinstance(ran, int) and isinstance(fired, int) and ran:
-        facts.append(f"{fired} of {_count(ran, 'check')} found something")
+        facts.append(t("answer.fact.fired", fired=fired, n=ran))
     markers = _dict(report.get("markers"))
     prefix = markers.get("prefix")
     if isinstance(prefix, str) and prefix:
@@ -627,33 +615,30 @@ def _round(n: int, report: dict[str, Any] | None, opened: Any, cited: _Cited | N
         if not isinstance(names, list):
             names = [r.get("location") for r in _list(markers.get("rows"))
                      if isinstance(r, dict) and str(r.get("location") or "").startswith(prefix)]
-        facts.append(f"{_count(len(names), 'temporary marker')} in the app" if names
-                     else "no temporary markers in the app")
+        facts.append(t("answer.fact.markers", n=len(names)) if names else t("answer.fact.no_markers"))
     line = " · ".join(facts)
     card = [f"<p>{e(line[0].upper() + line[1:])}</p>"]
     share = _dict(_dict(report.get("window")).get("main_thread")).get("in_rows_pct")
     if _ms(share):
         share = min(float(share), 100.0)
-        card.append('<div class="rowf meter-h"><span class="sub">Rows name this much of the main thread\'s window</span>'
+        card.append(f'<div class="rowf meter-h"><span class="sub">{e(t("answer.meter"))}</span>'
                     f'<b class="num">{share:.0f}%</b></div><div class="meter"><i style="width:{share:.1f}%"></i></div>')
     names = cited.by_round.get(n) if cited else None
     if names:
-        shown = ", ".join(f"<code>{e(name)}</code>" for name in names[:ROUND_NAMES])
-        more = f" and {len(names) - ROUND_NAMES} more" if len(names) > ROUND_NAMES else ""
-        card.append(f'<p class="sub">The answer cites {_count(len(names), "row")} of this round: {shown}{more}.</p>')
-    return (f'<li><span class="when">{e(when)}</span><div><b>Round {n}</b>'
+        shown = Html(", ".join(f"<code>{e(name)}</code>" for name in names[:ROUND_NAMES]))
+        more = " " + t("answer.round_more", n=len(names) - ROUND_NAMES) if len(names) > ROUND_NAMES else ""
+        card.append(f'<p class="sub">{markup("answer.round_cites", rows=_count(len(names), "row"), shown=shown, more=more)}</p>')
+    return (f'<li><span class="when">{e(when)}</span><div><b>{e(t("answer.round", n=n))}</b>'
             f'<div class="repcard">{"".join(card)}</div></div></li>')
 
 
 def _timeline(rounds: list[tuple[int, dict[str, Any] | None]], hunt: dict[str, Any], cited: _Cited | None) -> str:
     if not rounds:
-        return ('<p class="small sub measure">No round is on record yet. The first one appears here once the app '
-                "has been recorded and the recordings analysed.</p>")
-    loop = ("One round is one pass of the same loop: record the app, read the report, decide where to look next.")
+        return f'<p class="small sub measure">{e(t("answer.loop.empty"))}</p>'
+    loop = t("answer.loop.one")
     if _none_recorded(hunt, len(rounds)):
-        loop = (f"Nothing was recorded in this investigation: {_its(len(rounds))} read recordings made before it "
-                "opened, or outside it.")
-    return (f'<p class="small sub measure">{loop} While an agent works, this list is what fills in.</p>'
+        loop = t("answer.loop.none_one") if len(rounds) == 1 else t("answer.loop.none_many", n=len(rounds))
+    return (f'<p class="small sub measure">{e(loop)} {e(t("answer.loop.fills"))}</p>'
             '<ol class="timeline">'
             + "".join(_round(n, report, hunt.get("opened_at"), cited) for n, report in rounds) + "</ol>")
 
@@ -662,35 +647,35 @@ def _about(hunt: dict[str, Any], rounds: list[tuple[int, dict[str, Any] | None]]
            local: bool = False) -> str:
     rows = []
     if _str(hunt.get("question")):
-        rows.append(("Asked", e(_str(hunt["question"]))))
+        rows.append((t("answer.about.asked"), e(_str(hunt["question"]))))
     if _str(hunt.get("since")):
-        rows.append(("After which change", e(_str(hunt["since"]))))
+        rows.append((t("answer.about.since"), e(_str(hunt["since"]))))
     if _str(hunt.get("scenario")):
-        rows.append(("Scenario", f"<code>{e(_str(hunt['scenario']))}</code>"))
+        rows.append((t("answer.about.scenario"), f"<code>{e(_str(hunt['scenario']))}</code>"))
     if hunt.get("opened_at"):
-        rows.append(("Opened", e(_stamp(hunt["opened_at"], local))))
+        rows.append((t("answer.about.opened"), e(_stamp(hunt["opened_at"], local))))
     if is_open and hunt.get("touched_at"):
-        rows.append(("Last worked on", e(_stamp(hunt["touched_at"], local))))
+        rows.append((t("answer.about.touched"), e(_stamp(hunt["touched_at"], local))))
     if not is_open and hunt.get("closed_at"):
         took = _between(hunt.get("opened_at"), hunt["closed_at"])
-        rows.append(("Closed", e(_stamp(hunt["closed_at"], local)) + (f", after {e(_lasted(took))}" if took else "")))
+        rows.append((t("answer.about.closed"), e(_stamp(hunt["closed_at"], local))
+                     + (e(t("answer.about.closed_after", took=_lasted(took))) if took else "")))
     recordings = sum(_runs(report) for _, report in rounds if report is not None)
-    work = _count(len(rounds), "round") + (f", {_count(recordings, 'recording')} in all" if recordings else "")
+    work = _count(len(rounds), "round") + (t("answer.about.in_all", recordings=_count(recordings, "recording"))
+                                           if recordings else "")
     if _none_recorded(hunt, len(rounds)):
-        work += (", none of them recorded in this investigation: they were made before it opened, or outside it"
-                 if recordings else ", nothing recorded in this investigation")
+        work += t("answer.about.none_recorded") if recordings else t("answer.about.nothing_recorded")
     filed = hunt.get("reports")
     if isinstance(filed, int) and not isinstance(filed, bool) and filed > len(rounds):
         gone = filed - len(rounds)
-        work += f". {_count(filed, 'report')} were filed, and {gone} of them {'is' if gone == 1 else 'are'} no longer on disk"
-    rows.append(("Rounds", e(work)))
+        work += t("answer.about.gone", n=gone, filed=_count(filed, "report"))
+    rows.append((t("answer.about.rounds"), e(work)))
     n = hunt.get("n")
-    files = "The reports of the rounds are in the folder <code>reports</code> beside this page."
+    files = markup("answer.about.files")
     if isinstance(n, int) and not isinstance(n, bool):
-        files += (f" <code>echolot hunt --show {n}</code> prints this investigation as text, and "
-                  f"<code>echolot reflect --hunt {n}</code> reports how the agent that worked in it went.")
-    rows.append(("Files", files))
-    return kit.closed_tile("info", "About this investigation", kit.pairs(rows))
+        files += " " + markup("answer.about.files_n", n=n)
+    rows.append((t("answer.about.files_k"), files))
+    return kit.closed_tile("info", t("answer.about.title"), kit.pairs(rows))
 
 
 def _process(rounds: list[tuple[int, dict[str, Any] | None]]) -> Any:
@@ -743,7 +728,7 @@ def render(hunt: dict[str, Any], reports: verdict_mod.Reports, again: str | None
     if verdict is not None:
         causes, more = _causes(verdict), _suggestions(verdict)
         rows = bool(causes or more)
-        headline, rest = _headline(_str(verdict.get("summary")), "What the investigation found")
+        headline, rest = _headline(_str(verdict.get("summary")), t("answer.head.found"))
         # The summary is the agent's and stands alone: a sentence of the
         # page's after it said again what a summary says already.
         lead = _said(rest)
@@ -757,41 +742,37 @@ def render(hunt: dict[str, Any], reports: verdict_mod.Reports, again: str | None
         # from that.
         piece = _piece(verdict, cited)
         tiles = "".join(_cause_tile(c, cited) for c in causes) + "".join(_more_tile(s) for s in more)
-        parts.append(_head(kit.state("Investigation finished", "found", large=True), beside, headline, lead,
+        parts.append(_head(kit.state(t("answer.state.finished"), "found", large=True), beside, headline, lead,
                            words + piece))
         if rows:
             parts += [_found(causes, more, tiles), _again(again, action_html)]
         else:
             parts.append(_nothing(verdict))
         folds.append(_trust(causes, _dict(hunt.get("verdict_check")), cited, kind))
-        folds.append(kit.closed_tile("checks", "How it got there, round by round", _timeline(rounds, hunt, cited)))
+        folds.append(kit.closed_tile("checks", t("answer.folds.rounds"), _timeline(rounds, hunt, cited)))
         if rows and _lists(verdict):
-            folds.append(kit.closed_tile("doc", "What was ruled out, and what else was measured", _lists(verdict)))
+            folds.append(kit.closed_tile("doc", t("answer.folds.ruled_out"), _lists(verdict)))
     elif is_open:
-        parts.append(_head(kit.state("Investigation in progress", "open", large=True), beside,
-                           question or "An investigation is open",
-                           (agent or {}).get("lead") or
-                           "No answer yet. Each round the agent records appears below, and the answer takes "
-                           "this page's place when the investigation closes."))
-        parts.append('<section class="tile stack gap-3"><h2 class="h2">The rounds so far</h2>'
+        parts.append(_head(kit.state(t("answer.state.open"), "open", large=True), beside,
+                           question or t("answer.head.open"),
+                           (agent or {}).get("lead") or e(t("answer.head.open_lead"))))
+        parts.append(f'<section class="tile stack gap-3"><h2 class="h2">{e(t("answer.rounds_so_far"))}</h2>'
                      + _timeline(rounds, hunt, None) + "</section>")
     elif status == "concluded":
-        headline, rest = _headline(conclusion, "What the investigation came to")
+        headline, rest = _headline(conclusion, t("answer.head.came_to"))
         paragraphs = [p for p in re.split(r"\n\s*\n", rest) if p.strip()]
         lead = _said(paragraphs[0]) if paragraphs else ""
         text = "".join(f'<p class="measure">{_said(p)}</p>' for p in paragraphs[1:])
-        note = ('<p class="small sub measure">This investigation was closed with a text and no structured answer, '
-                "so there is no table of causes to show: the text stands as it was written.</p>")
-        parts.append(_head(kit.state("Investigation finished", "found", large=True), beside, headline, lead,
+        note = f'<p class="small sub measure">{e(t("answer.text_only"))}</p>'
+        parts.append(_head(kit.state(t("answer.state.finished"), "found", large=True), beside, headline, lead,
                            text + note))
         parts.append(_again(again, action_html))
-        folds.append(kit.closed_tile("checks", "How it got there, round by round", _timeline(rounds, hunt, None)))
+        folds.append(kit.closed_tile("checks", t("answer.folds.rounds"), _timeline(rounds, hunt, None)))
     else:
-        left = ("It was left without an answer: the next question was opened before this one was closed."
-                if status == "abandoned" else "It has no answer on record.")
-        parts.append(_head(kit.state("Investigation left unfinished", "left", large=True), beside,
-                           question or "An investigation with no answer", left))
-        parts.append('<section class="tile stack gap-3"><h2 class="h2">The rounds it went through</h2>'
+        left = t("answer.left.abandoned") if status == "abandoned" else t("answer.left.none")
+        parts.append(_head(kit.state(t("answer.state.left"), "left", large=True), beside,
+                           question or t("answer.head.left"), e(left)))
+        parts.append(f'<section class="tile stack gap-3"><h2 class="h2">{e(t("answer.rounds_went"))}</h2>'
                      + _timeline(rounds, hunt, None) + "</section>")
     folds.append(_about(hunt, rounds, is_open, local_time))
     if agent and agent.get("html"):
@@ -802,7 +783,7 @@ def render(hunt: dict[str, Any], reports: verdict_mod.Reports, again: str | None
     crumbs = [_process(rounds), hunt.get("scenario")] if crumb is None else \
         [crumb] if isinstance(crumb, str) else list(crumb)
     body = f'<div class="page">{kit.topbar(crumbs, steps)}{main}</div>'
-    title = "echolot answer" + (f": {render_mod.clip(question, 80)}" if question else "")
+    title = t("answer.doc_title_of", question=render_mod.clip(question, 80)) if question else t("answer.doc_title")
     extra = agent or {}
     return kit.document(title, body, css=CSS + tuple(extra.get("css") or ()), js=JS + tuple(extra.get("js") or ()),
                         policy=policy, head_html=extra.get("head") or "")

@@ -34,7 +34,8 @@ from .. import files, moves, plain
 from .. import merge as merge_mod
 from .. import render as render_mod
 from .. import when as when_mod
-from . import kit, md
+from . import kit, md, report_page
+from .i18n import markup, t
 from .kit import e
 from ..words import is_number as _is_number
 
@@ -55,8 +56,9 @@ _QUIET = (moves.FINE_BOTH, moves.NOT_CHECKED)
 
 _SAFE_ID = re.compile(r"[A-Za-z0-9_-]+")
 # What became of one row, as the bars say it beside the figures.
-_BECAME = {compare_mod.VANISHED: "gone", compare_mod.APPEARED: "new", compare_mod.GREW: "larger",
-           compare_mod.SHRANK: "smaller", compare_mod.STEADY: "about the same"}
+_BECAME = {compare_mod.VANISHED: "cmp.became.gone", compare_mod.APPEARED: "cmp.became.new",
+           compare_mod.GREW: "cmp.became.larger", compare_mod.SHRANK: "cmp.became.smaller",
+           compare_mod.STEADY: "cmp.became.same"}
 
 
 def has_reading(cmp: Any) -> bool:
@@ -82,6 +84,12 @@ def _words(noun: Any) -> tuple[str, str]:
     return noun, noun + ("es" if noun == "launch" else "s")
 
 
+def _n(base: str, noun: str, **params: Any) -> str:
+    """A message that names what the window is, a launch or a run, in the
+    words the language has for it (the catalog has one for each)."""
+    return t(f"{base}.{noun if noun in ('launch', 'run') else 'launch'}", **params)
+
+
 # ---------------------------------------------------------------------------
 # the verdict, its notes, and the window before and after
 
@@ -90,9 +98,7 @@ def _colours(noted: bool) -> str:
     """What a colour means here, said once: a direction. The notes under the
     verdict, where there are any, carry a level of attention as the report
     does, so the sentence names them."""
-    where = "On the report, and beside the notes above," if noted else "On the report"
-    return ("A colour on this page says which way something moved: green got better, red got worse, grey "
-            f"was not called a change. {where} a colour says how much attention something needs.")
+    return t("cmp.colours_noted" if noted else "cmp.colours")
 
 
 def _again(again: dict[str, Any] | None, made: Any) -> str:
@@ -103,15 +109,14 @@ def _again(again: dict[str, Any] | None, made: Any) -> str:
     if not again:
         return ""
     at = when_mod.local(again.get("at"), seconds=False)
-    head = f"Read again at {at}." if at else "Read again since."
-    who = (f'The agent of investigation #{again["hunt"]} read the recordings of "After" again'
-           if again.get("hunt") else 'The recordings of "After" were read again')
+    head = t("cmp.again.at", at=at) if at else t("cmp.again.since")
+    who = t("cmp.again.who_hunt", n=again["hunt"]) if again.get("hunt") else t("cmp.again.who")
     then = when_mod.local(made, seconds=False)
     if at and then[:11] == at[:11]:
         then = then[11:]   # the same day: its date is said once
-    return (f'<p class="small sub measure" id="cmp-again"><b>{e(head)}</b> {e(who)} with the same config, and the '
-            f"latest report comes from that reading. This comparison{e(f', made at {then},' if then else '')} "
-            "still holds.</p>")
+    holds = t("cmp.again.holds_made", then=then) if then else t("cmp.again.holds")
+    return (f'<p class="small sub measure" id="cmp-again"><b>{e(head)}</b> {e(t("cmp.again.read", who=who))} '
+            f"{e(holds)}</p>")
 
 
 def _one_side(names: Any, noun: str) -> str | None:
@@ -126,16 +131,16 @@ def _one_side(names: Any, noun: str) -> str | None:
     n = sum(len(rows) for rows in sides.values())
     if not n:
         return None
-    kinds = "1 kind of work" if n == 1 else f"{n} kinds of work"
+    kinds = t("cmp.side.kinds", n=n)
     if sides["after"] and sides["before"]:
-        where = f"on one side only: {len(sides['after'])} after and {len(sides['before'])} before"
+        where = t("cmp.side.both", after=len(sides["after"]), before=len(sides["before"]))
     else:
-        where = "after only" if sides["after"] else "before only"
+        where = t("cmp.side.after_only") if sides["after"] else t("cmp.side.before_only")
     longest = max((float(r["total_ms"]) for rows in sides.values() for r in rows if _is_number(r.get("total_ms"))),
                   default=None)
-    each = "" if longest is None else (f", {plain.hum(longest)} a {noun}" if n == 1
-                                       else f", none of them more than {plain.hum(longest)} a {noun}")
-    return f"{kinds} ran {where}{each}.{moves.NAMES_TAIL}"
+    each = "" if longest is None else (_n("cmp.side.each_one", noun, took=plain.hum(longest)) if n == 1
+                                       else _n("cmp.side.each_most", noun, took=plain.hum(longest)))
+    return t("cmp.side.ran", kinds=kinds, where=where, each=each) + moves.NAMES_TAIL
 
 
 def _notes(reading: dict[str, Any], names: Any = None) -> str:
@@ -148,7 +153,7 @@ def _notes(reading: dict[str, Any], names: Any = None) -> str:
         tone, title, text = kit.tone(n.get("attention")), str(n.get("title") or ""), str(n.get("text") or "")
         short = _one_side(names, noun) if n.get("id") == "names" else None
         listed = text.removesuffix(moves.NAMES_TAIL)
-        items.append((tone, title, short, kit.fold("The names", f'<p class="small">{kit.prose(listed)}</p>'))
+        items.append((tone, title, short, kit.fold(t("cmp.names"), f'<p class="small">{kit.prose(listed)}</p>'))
                      if short else (tone, title, text))
     return kit.notes(items)
 
@@ -173,7 +178,6 @@ def _verdict(reading: dict[str, Any], again: str = "", go: str = "", names: Any 
 # what to do next, on a served page
 
 
-DIG_WORSE = "Dig deeper into what got worse"
 
 
 def worse(cmp: Any) -> list[dict[str, Any]]:
@@ -188,7 +192,7 @@ def _dig(dig: dict[str, Any], ident: str) -> str:
     """Dig deeper into what got worse: the checks of the report that got
     worse, ticked, sent to the screen before an agent starts."""
     return (f'<form method="post" action="{e(dig["action"])}" class="rowf" id="{ident}">{dig["fields"]}'
-            f'<button type="submit" class="btn primary">{e(DIG_WORSE)}</button></form>')
+            f'<button type="submit" class="btn primary">{e(t("cmp.dig_worse"))}</button></form>')
 
 
 def _ahead(ahead: dict[str, Any]) -> str:
@@ -198,20 +202,21 @@ def _ahead(ahead: dict[str, Any]) -> str:
     parts = []
     dig = ahead.get("dig")
     if dig:
-        them = "it" if len(dig["titles"]) == 1 else "them"
-        parts.append(f'<div class="stack gap-2"><p class="measure"><b>What got worse:</b> {e("; ".join(dig["titles"]))}'
-                     f". An agent can take {them} into your code and come back with the exact places and what "
-                     f'to change.</p>{_dig(dig, "next-dig")}</div>')
+        parts.append(f'<div class="stack gap-2"><p class="measure"><b>{e(t("cmp.ahead.worse"))}</b> '
+                     f'{e("; ".join(dig["titles"]))}{e(t("cmp.ahead.agent", n=len(dig["titles"])))}</p>'
+                     f'{_dig(dig, "next-dig")}</div>')
     if ahead.get("report"):
-        parts.append('<div class="stack gap-2"><p class="measure"><b>The report.</b> Every check as it stands after, '
-                     "with what it found and why that matters.</p>"
-                     f'<div class="rowf"><a class="btn line" href="{e(ahead["report"])}">See the report</a></div></div>')
+        parts.append(f'<div class="stack gap-2"><p class="measure"><b>{e(t("cmp.ahead.report"))}</b> '
+                     f'{e(t("cmp.ahead.report_said"))}</p>'
+                     f'<div class="rowf"><a class="btn line" href="{e(ahead["report"])}">{e(t("start.see_report"))}</a>'
+                     '</div></div>')
     if ahead.get("check"):
-        parts.append(f'<div class="stack gap-2"><p class="measure"><b>Changed the code?</b> Check the app again.</p>'
-                     f'{ahead["check"]}</div>')
+        parts.append(f'<div class="stack gap-2"><p class="measure"><b>{e(t("answer.again.lead"))}</b> '
+                     f'{e(t("cmp.ahead.check"))}</p>{ahead["check"]}</div>')
     if not parts:
         return ""
-    return ('<section class="tile stack" id="next" aria-labelledby="next-h"><h2 class="h2" id="next-h">What next</h2>'
+    return ('<section class="tile stack" id="next" aria-labelledby="next-h">'
+            f'<h2 class="h2" id="next-h">{e(t("cmp.ahead.title"))}</h2>'
             + "".join(parts) + "</section>")
 
 
@@ -221,15 +226,15 @@ def _window_row(name: str, side: dict[str, Any], noun: str, plural: str, quiet: 
     them, with more they are the two ends."""
     ms, low, high, runs = float(side["ms"]), float(side["low_ms"]), float(side["high_ms"]), side.get("runs") or 1
     if runs == 1:
-        dots, notes = [ms], [f"one {noun}"]
+        dots, notes = [ms], [_n("report.one", noun)]
         tip = [name, f"{kit.exact(ms)} ms"]
     else:
         dots = [low, ms, high] if runs == 3 else [low, high]
         notes = [f"{plain.hum(low)} – {plain.hum(high)}"] if low != high else []
-        notes.append(f"{runs} {plural}")
-        tip = [name, f"median: {kit.exact(ms)} ms",
-               (f"each {noun}: " + " · ".join(kit.exact(v) for v in dots)) if runs == 3 else
-               f"fastest {kit.exact(low)} ms, slowest {kit.exact(high)} ms, of {runs} {plural}"]
+        notes.append(_n("cmp.runs", noun, n=runs))
+        tip = [name, t("report.tip.median", value=kit.exact(ms)),
+               _n("report.tip.each", noun, values=" · ".join(kit.exact(v) for v in dots)) if runs == 3 else
+               _n("cmp.tip.ends", noun, low=kit.exact(low), high=kit.exact(high), n=runs)]
     return ({"name": name, "mono": False, "value": ms, "dots": dots, "figure": plain.hum(ms),
              "notes": notes, "tip": tip, "quiet": quiet}, [ms, low, high])
 
@@ -251,12 +256,11 @@ def _window(reading: dict[str, Any]) -> str:
     first = w.get("startup") if isinstance(w.get("startup"), dict) else {}
     fb, fa = first.get("before") or {}, first.get("after") or {}
     two = isinstance(fb, dict) and isinstance(fa, dict) and _measured(fb, fa)
-    whole = f"Whole {noun}, " if two else ""
-    before, seen_b = _window_row(f"{whole}before".capitalize(), b, noun, plural, quiet=True)
-    after, seen_a = _window_row(f"{whole}after".capitalize(), a, noun, plural, quiet=False)
+    before, seen_b = _window_row(_n("cmp.win.whole_before", noun) if two else t("cmp.before"), b, noun, plural, quiet=True)
+    after, seen_a = _window_row(_n("cmp.win.whole_after", noun) if two else t("cmp.after"), a, noun, plural, quiet=False)
     rows, seen = [before, after], seen_b + seen_a
     if two:
-        for name, side, quiet in (("First frame, before", fb, True), ("First frame, after", fa, False)):
+        for name, side, quiet in ((t("cmp.win.first_before"), fb, True), (t("cmp.win.first_after"), fa, False)):
             row, values = _window_row(name, side, noun, plural, quiet=quiet)
             rows.append({**row, "unmarked": True})
             seen += values
@@ -264,12 +268,13 @@ def _window(reading: dict[str, Any]) -> str:
     top = kit.nice_top(max(seen + ([budget] if budget else [])))
     exact = b.get("runs") == 3 and a.get("runs") == 3
     several = (b.get("runs") or 1) > 1 or (a.get("runs") or 1) > 1
-    dot = (f"each {noun}" if exact else f"the fastest and the slowest {noun}") if several else None
-    limit = f"your limit, {plain.hum_limit(budget)}" + (f", on the whole {noun}" if two else "") if budget else None
-    key = kit.chart_key("median" if several else f"the {noun}", dot, limit)
-    title = f"The whole {noun} and its first frame, before and after" if two else f"The whole {noun}, before and after"
+    dot = (_n("report.key.each", noun) if exact else _n("cmp.key.ends", noun)) if several else None
+    limit = ((_n("cmp.key.limit_whole", noun, limit=plain.hum_limit(budget)) if two else
+              t("cmp.key.limit", limit=plain.hum_limit(budget))) if budget else None)
+    key = kit.chart_key(t("report.key.median") if several else _n("cmp.key.the", noun), dot, limit)
+    title = _n("cmp.win.title_first", noun) if two else _n("cmp.win.title", noun)
     return ('<div class="cmp-fig">'
-            + kit.chart(rows, top, mark=budget, unit="ms, median" if several else "ms", title=title) + key + "</div>")
+            + kit.chart(rows, top, mark=budget, unit=report_page.chart_unit(several), title=title) + key + "</div>")
 
 
 # ---------------------------------------------------------------------------
@@ -303,18 +308,19 @@ def _figure(c: dict[str, Any], side: dict[str, Any]) -> str:
         return "–"
     ms = side.get("ms")
     if ms is None:
-        return "–" if c["movement"] == moves.NOT_CHECKED else "nothing"
+        return "–" if c["movement"] == moves.NOT_CHECKED else t("cmp.fig.nothing")
     if not _is_number(ms):
         return "–"
-    return plain.hum(ms) if ms > 0 else "at times"
+    return plain.hum(ms) if ms > 0 else t("cmp.fig.at_times")
 
 
 def _figures(c: dict[str, Any]) -> str:
     """What a check found, added up, before and after, the after large. The
     arrow is a picture: a screen reader hears which figure is which."""
-    return (f'<div class="ba"><span class="vh">Before: </span><span class="ba-b">{kit.fig(_figure(c, c["before"]))}</span>'
+    return (f'<div class="ba"><span class="vh">{e(t("cmp.vh.before"))} </span>'
+            f'<span class="ba-b">{kit.fig(_figure(c, c["before"]))}</span>'
             f'<span class="ba-to" aria-hidden="true">{kit.drawn("arrow")}</span>'
-            f'<span class="vh">, after: </span><span class="ba-a">{kit.fig(_figure(c, c["after"]))}</span></div>')
+            f'<span class="vh">{e(t("cmp.vh.after"))} </span><span class="ba-a">{kit.fig(_figure(c, c["after"]))}</span></div>')
 
 
 def _side_face(face: Any, metric: str) -> dict[str, Any] | None:
@@ -327,14 +333,15 @@ def _side_face(face: Any, metric: str) -> dict[str, Any] | None:
 
 def _said(face: Any, lane: dict[str, Any] | None, when: str, noun: str, plural: str) -> str:
     """One side's exact figures, for the tooltip."""
+    side = t(f"cmp.side.{when}")
     if lane is None:
-        return f"{when}: not found"
-    text = f"{when}: {kit.exact(lane['value'])} ms"
+        return t("cmp.tip.not_found", side=side)
+    text = t("cmp.tip.value", side=side, value=kit.exact(lane["value"]))
     if len(lane["dots"]) > 1:
-        text += f" · each {noun}: " + " · ".join(kit.exact(v) for v in lane["dots"])
+        text += " · " + _n("report.tip.each", noun, values=" · ".join(kit.exact(v) for v in lane["dots"]))
     runs = merge_mod.short_runs(face.get("runs")) if isinstance(face, dict) else None
     if runs:
-        text += f" · in {runs[0]} of {runs[1]} {plural}"
+        text += " · " + _n("report.in_k_of_n", noun, k=runs[0], n=runs[1])
     return text
 
 
@@ -347,14 +354,14 @@ def _mark(row: dict[str, Any], noun: str, plural: str, subs: list[Any]) -> tuple
     if before and after:
         figure = f"{kit.ms(before['value'])} → {kit.ms(after['value'])} ms"
     elif before:
-        figure = f"{kit.ms(before['value'])} ms → none"
+        figure = t("cmp.fig.gone", value=kit.ms(before["value"]))
     elif after:
-        figure = f"none → {kit.ms(after['value'])} ms"
+        figure = t("cmp.fig.came", value=kit.ms(after["value"]))
     else:
         figure = "–"
-    notes = [_BECAME.get(row.get("change"), "")]
+    notes = [t(_BECAME[row.get("change")]) if row.get("change") in _BECAME else ""]
     if row.get("matched_by") == "family":
-        notes.append("one thing under two names")
+        notes.append(t("cmp.family"))
     notes.append(_calls_note(row.get("calls"), noun))
     seen = [v for lane in (before, after) if lane for v in (lane["value"], *lane["dots"])]
     mark = {"name": name, "mono": name != plain.MAIN_SAID, "subs": subs, "before": before, "after": after,
@@ -375,11 +382,11 @@ def _calls_note(calls: Any, noun: str) -> str:
         return ""
     if not (_is_number(calls.get("before")) and _is_number(calls.get("after"))):
         return ""
-    text = f"{calls['before']:g} → {calls['after']:g} calls a {noun}"
+    text = _n("cmp.calls", noun, before=f"{calls['before']:g}", after=f"{calls['after']:g}")
     if calls.get("with_frames"):
-        text += ", as the frame count moved"
+        text += t("cmp.calls_frames")
     if calls.get("shares"):
-        text += f", a {noun} without it counted as 0"
+        text += _n("cmp.calls_zero", noun)
     return text
 
 
@@ -405,22 +412,21 @@ def _bars(rows: list[dict[str, Any]], noun: str, plural: str, several: bool, by_
         values += seen
     if not marks or not values:
         return ""
-    return (kit.chart2(marks, kit.nice_top(max(values)), unit="ms, median" if several else "ms", title=title)
-            + kit.chart2_key(f"each {noun}" if several else None))
+    return (kit.chart2(marks, kit.nice_top(max(values)), unit=report_page.chart_unit(several), title=title)
+            + kit.chart2_key(_n("report.key.each", noun) if several else None))
 
 
 def _measurements(c: dict[str, Any], rows: list[dict[str, Any]], noun: str, plural: str, several: bool) -> str:
     """The technical layer of one check: its name in echolot, and its rows
     before and after as bars. For a check with no rows, that it has none."""
-    out = [f'<p class="small sub"><code>{e(c["id"])}</code> is this check\'s name in the technical comparison.</p>']
+    out = [f'<p class="small sub">{markup("cmp.name", id=c["id"])}</p>']
     bars = _bars(rows, noun, plural, several)
     if bars:
         out.append(bars)
     elif c["movement"] == moves.NOT_CHECKED:
-        out.append('<p class="small sub">No rows to compare: the check could not look on one side or on both, '
-                   "so the comparison leaves its rows out.</p>")
+        out.append(f'<p class="small sub">{e(t("cmp.norows.unchecked"))}</p>')
     else:
-        out.append('<p class="small sub">No rows: the check found nothing on either side.</p>')
+        out.append(f'<p class="small sub">{e(t("cmp.norows.none"))}</p>')
     return "".join(out)
 
 
@@ -429,17 +435,17 @@ def _side(side: dict[str, Any]) -> str:
     is the report's, and has no colour on this page."""
     level = side.get("attention")
     said = side.get("found") or (side.get("reason") if level == plain.NOT_CHECKED else None) or (
-        "It found nothing above its limit." if level == plain.FINE else "")
-    words = f'<span class="small sub">Its level in that report: {e(kit.word(level).lower())}.</span>' if level else ""
+        t("cmp.side.fine") if level == plain.FINE else "")
+    words = f'<span class="small sub">{e(t("cmp.side.level", level=kit.word(level).lower()))}</span>' if level else ""
     return f'<div class="side"><span>{kit.prose(said)}</span>{words}</div>'
 
 
 def _sides(c: dict[str, Any]) -> str:
-    return kit.pairs([("Before", _side(c["before"])), ("After", _side(c["after"]))])
+    return kit.pairs([(t("cmp.before"), _side(c["before"])), (t("cmp.after"), _side(c["after"]))])
 
 
 def _why(c: dict[str, Any]) -> str:
-    return f'<div><h4 class="more-k">Why it matters</h4><p class="c-why">{e(c["why"])}</p></div>' if c["why"] else ""
+    return f'<div><h4 class="more-k">{e(t("report.why"))}</h4><p class="c-why">{e(c["why"])}</p></div>' if c["why"] else ""
 
 
 # A direction as a tile's tint: green got better, red got worse, grey was not
@@ -463,8 +469,8 @@ def _check_tile(c: dict[str, Any], rows: list[dict[str, Any]], noun: str, plural
             + "</article>")
 
 
-_QUIET_TILE = {"fine": ("fine", "Fine both times", "{n} {checks} ran both times and found nothing above {their} limit"),
-               "unchecked": ("not_checked", "Not checked", "{n} {checks} with nothing to compare")}
+_QUIET_TILE = {"fine": ("fine", "move.fine_both", "cmp.quiet.fine"),
+               "unchecked": ("not_checked", "move.not_checked", "cmp.quiet.unchecked")}
 # The movement each of those tiles is named after: a row says its own only
 # where it is another.
 _OWN = {"fine": moves.FINE_BOTH, "unchecked": moves.NOT_CHECKED}
@@ -479,7 +485,7 @@ def _quiet(group: str, items: list[dict[str, Any]], by_check: dict[str, list[dic
         return ""
     icon, word, sub = _QUIET_TILE[group]
     n = len(items)
-    sub = sub.format(n=n, checks="check" if n == 1 else "checks", their="its" if n == 1 else "their")
+    word, sub = t(word), t(sub, n=n)
     out = []
     for c in items:
         chip = "" if c["movement"] == _OWN[group] else f'<span class="grp-w">{kit.move_pill(c["movement"])}</span>'
@@ -505,13 +511,13 @@ def _overview(checks: list[dict[str, Any]], rule: str) -> str:
     for c in checks:
         count[c["group"]] = count.get(c["group"], 0) + 1
         first.setdefault(c["group"], f'check-{c["key"]}')
-    items = [("better", kit.move_icon(moves.BETTER), "Got better"),
-             ("same", kit.move_icon(moves.NO_CHANGE), "Did not change")]
+    items = [("better", kit.move_icon(moves.BETTER), t("cmp.ov.better")),
+             ("same", kit.move_icon(moves.NO_CHANGE), t("cmp.ov.same"))]
     if count.get("worse"):
-        items.append(("worse", kit.move_icon(moves.WORSE), "Got worse"))
+        items.append(("worse", kit.move_icon(moves.WORSE), t("cmp.ov.worse")))
     if count.get("uncompared"):
-        items.append(("uncompared", kit.move_icon(moves.NOT_COMPARED), "Not compared"))
-    items += [("fine", kit.icon("green"), "Fine both times"), ("unchecked", kit.icon("grey"), "Not checked")]
+        items.append(("uncompared", kit.move_icon(moves.NOT_COMPARED), t("move.not_compared")))
+    items += [("fine", kit.icon("green"), t("move.fine_both")), ("unchecked", kit.icon("grey"), t("move.not_checked"))]
     rows = []
     for group, icon, word in items:
         n = count.get(group, 0)
@@ -520,44 +526,26 @@ def _overview(checks: list[dict[str, Any]], rule: str) -> str:
                     else f'<span class="lgd zero" data-view="{group}">{inner}</span>')
     total = len(checks)
     return ('<aside class="tile ov" aria-labelledby="ov-h">'
-            + kit.tile_head("checks", e(f"{total} {'check' if total == 1 else 'checks'}"), title_id="ov-h")
-            + f'<nav class="legend" aria-label="Checks by which way they moved">{"".join(rows)}</nav>{rule}</aside>')
+            + kit.tile_head("checks", e(t("report.checks_n", n=total)), title_id="ov-h")
+            + f'<nav class="legend" aria-label="{e(t("cmp.ov.label"))}">{"".join(rows)}</nav>{rule}</aside>')
 
 
 def _rule(noun: str, plural: str) -> str:
     """How a movement is decided, in a sentence each, with the numbers `moves` holds."""
     share, launch = f"{moves.SHARE:.0%}", f"{moves.LAUNCH_SHARE:.0%}"
     rows = [
-        (moves.BETTER, "Better, worse",
-         f"What the check found, added up, changed by at least {share} and by at least {launch} of the {noun}, "
-         f"and every {noun} of one side is beyond every {noun} of the other. It takes {moves.LEAST_RUNS} {plural} a side."),
-        (moves.GONE, "Gone, new", "The same, where one of the two sides found nothing at all."),
-        (moves.NO_CHANGE, "No change",
-         f"The check found something on a side, and the change is smaller than that, or single {plural} of the two "
-         f"sides overlap, or the {plural} are too few. Its sentence says which."),
-        (moves.NOT_COMPARED, "Not compared",
-         "The check ran both times, but not by one measure: its thresholds changed, the version of echolot "
-         "that read it did, or both sides are the same recordings. Its sentence says which."),
-        (moves.FINE_BOTH, "Fine both times", "The check ran both times and found nothing above its limit."),
-        (moves.NOT_CHECKED, "Not checked",
-         "The check could not run on one side or on both, so there is nothing to compare."),
+        (moves.BETTER, t("cmp.rule.better_k"), _n("cmp.rule.better", noun, share=share, launch=launch,
+                                                   least=moves.LEAST_RUNS)),
+        (moves.GONE, t("cmp.rule.gone_k"), t("cmp.rule.gone")),
+        (moves.NO_CHANGE, t("move.no_change"), _n("cmp.rule.same", noun)),
+        (moves.NOT_COMPARED, t("move.not_compared"), t("cmp.rule.uncompared")),
+        (moves.FINE_BOTH, t("move.fine_both"), t("report.rule.fine")),
+        (moves.NOT_CHECKED, t("move.not_checked"), t("cmp.rule.unchecked")),
     ]
     listed = '<ul class="quiet-list">' + "".join(
         f"<li>{kit.move_icon(m)}<div><b>{e(name)}</b><p>{e(said)}</p></div></li>" for m, name, said in rows) + "</ul>"
-    tail = (f'<p class="small sub measure">What a check found is added up as a typical {noun} has it: something '
-            f"seen in one {noun} of three adds nothing. The verdict at the top is decided the same way, by the "
-            f"whole {noun}: a change of at least {share}, with more than half of the faster side's {plural} "
-            f"beating the fastest {noun} of the slower side, and, where both reports keep each {noun}'s window, a "
-            f"move that holds as the technical comparison's rows do, 95% sure. A move that holds past "
-            f"{launch} of the {noun}, 95% sure, and is not called a change, under {share} or with single "
-            f"{plural} of the two sides overlapping, is slower or faster. A launch that runs past its first frame, "
-            "to the app's reportFullyDrawn, is judged to that first frame as well, the same way: the verdict is "
-            "the one of the two that moved, and two that moved opposite ways are not called a change. "
-            f"A window that runs to the end of "
-            f"the recording is as "
-            f"long as the recording, and is judged by the share of frames the app made late instead, the same way "
-            f"and by at least one frame in a hundred.</p>")
-    return kit.fold("How a movement is decided", listed + tail)
+    tail = f'<p class="small sub measure">{e(_n("cmp.rule.tail", noun, share=share, launch=launch))}</p>'
+    return kit.fold(t("cmp.rule.title"), listed + tail)
 
 
 def _section(checks: list[dict[str, Any]], by_check: dict[str, list[dict[str, Any]]], noun: str, plural: str,
@@ -566,14 +554,14 @@ def _section(checks: list[dict[str, Any]], by_check: dict[str, list[dict[str, An
     found something, in the reading's order, then the ones fine both times
     and the ones not checked."""
     total = len(checks)
-    said = (f"{total} {'check' if total == 1 else 'checks'}, the ones that got worse first. Each says what it "
-            "looked at and what changed between the two.")
+    said = t("cmp.section.said", n=total)
     tiles = "".join(_check_tile(c, by_check.get(c["id"], []), noun, plural, several) for c in checks if not c["quiet"])
     fine = [c for c in checks if c["quiet"] and c["group"] == "fine"]
     unchecked = [c for c in checks if c["quiet"] and c["group"] != "fine"]
     tiles += (_quiet("fine", fine, by_check, noun, plural, several)
               + _quiet("unchecked", unchecked, by_check, noun, plural, several))
-    return ('<section aria-labelledby="mv-h"><div class="sec-h"><h2 class="h2" id="mv-h">What changed, check by check</h2>'
+    return ('<section aria-labelledby="mv-h"><div class="sec-h">'
+            f'<h2 class="h2" id="mv-h">{e(t("cmp.section.title"))}</h2>'
             f'<p class="sub measure">{e(said)}</p></div><div class="checks"><div class="c-side">'
             f'{_overview(checks, _rule(noun, plural))}</div><div class="grid">{tiles}</div></div></section>')
 
@@ -586,10 +574,8 @@ def _every_row(cmp: dict[str, Any], noun: str, plural: str, several: bool) -> st
     if not bars:
         return ""
     more = len(rows) - len(shown)
-    said = (f"The {len(shown)} rows that moved most, of {len(rows)}. The others are in the table of the technical "
-            "comparison below." if more > 0 else
-            f"{len(rows)} {'row' if len(rows) == 1 else 'rows'}, the ones that moved most first.")
-    return kit.closed_tile("checks", "Every row, before and after", f'<p class="small sub measure">{e(said)}</p><div>{bars}</div>')
+    said = t("cmp.rows.some", k=len(shown), n=len(rows)) if more > 0 else t("cmp.rows.all", n=len(rows))
+    return kit.closed_tile("checks", t("cmp.rows.title"), f'<p class="small sub measure">{e(said)}</p><div>{bars}</div>')
 
 
 def _technical(cmp: dict[str, Any]) -> str:
@@ -598,9 +584,8 @@ def _technical(cmp: dict[str, Any]) -> str:
         written = md.to_html(compare_mod.to_markdown(cmp))
     except (KeyError, TypeError, AttributeError, ValueError) as err:
         # A file that is a comparison by its reading and holds little else.
-        written = (f'<p class="sub">The technical comparison cannot be written out: this comparison.json lacks '
-                   f'what it is written from ({e(type(err).__name__)}: {e(err)}).</p>')
-    return kit.closed_tile("doc", "The full technical comparison", f'<div class="md">{written}</div>')
+        written = f'<p class="sub">{e(t("cmp.tech.unwritten", why=f"{type(err).__name__}: {err}"))}</p>'
+    return kit.closed_tile("doc", t("cmp.tech.title"), f'<div class="md">{written}</div>')
 
 
 def render(cmp: dict[str, Any], *, steps: Sequence[tuple[str, str | None, bool]] = (),
@@ -649,5 +634,5 @@ def render(cmp: dict[str, Any], *, steps: Sequence[tuple[str, str | None, bool]]
             + f'<div class="stack folds">{_every_row(cmp, noun, plural, several)}{_technical(cmp)}</div>'
             + "</div></main>")
     body = f'<div class="page">{kit.topbar([reading.get("process"), reading.get("scenario")], steps)}{main}</div>'
-    title = "echolot comparison" + (f": {reading['scenario']}" if reading.get("scenario") else "")
+    title = t("cmp.doc_title_of", scenario=reading["scenario"]) if reading.get("scenario") else t("cmp.doc_title")
     return kit.document(title, body, css=CSS, js=JS, policy=policy)

@@ -679,9 +679,9 @@ and a page only shows stays in English, as the CLI does: a report's verdict
 and readings, the lines behind **All settings**, what a run's steps say, a
 duration such as `1 min 5 s`. So far the bar every page shares, the start
 page with setting a project up and the time limit, the screen that switches
-to the build on the phone, the one for recordings in a folder, the report and
-the page that opens a moment in Perfetto UI speak Russian; the agent's answer,
-the comparison and Dig deeper follow. The request a report hands an agent
+to the build on the phone, the one for recordings in a folder, the report, the
+page that opens a moment in Perfetto UI, the agent's answer and the comparison
+speak Russian; Dig deeper and the server's own notices follow. The request a report hands an agent
 stays in English in every language: it is written for the agent, and the
 server hands its own agent the same text. A new language is one file,
 `echolot/pages/locales/<code>.json`, and `CONTRIBUTING.md` says how.
