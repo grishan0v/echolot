@@ -479,6 +479,14 @@ would take are read from those. A row found in 1 of 5 repeats before and in
 all 5 after, at the same milliseconds, now happens on every run, and is listed
 as grew rather than steady.
 
+Before and After still print the median of the runs that found the row, so
+beside them such a Δ need not be After minus Before: `75.68 (3/5)` before,
+`187.11 (2/5)` after, and Δ −46.2, the median of three runs and two zeros
+against the median of two runs and three zeros. The Δ says so: it carries
+*(missing runs as 0)*, and the table's legend has a line for it. Where both
+sides found the row in the same share of runs nothing is counted as 0 and
+nothing is marked.
+
 "Found" means the thing happened, over the detector's threshold or under it.
 A detector measures every row, and its thresholds only mark which rows to
 show (#832). So a row that cleared the bar in 3 of 8 repeats and was there

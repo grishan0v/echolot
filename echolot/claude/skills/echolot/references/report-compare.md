@@ -221,5 +221,7 @@ A row is listed as moved when it changes by more than 5 ms or 10 %, whichever
 is larger — `--floor-ms` and `--floor-pct` change that. A row whose share of
 repeats differs between the sides — `120.0 (1/5)` before, `(5/5)` after —
 counts each repeat without it as zero, so work that now happens on every run
-is listed as grew. The exit code is 0
+is listed as grew. Before and After stay the medians of the runs that found
+the row, so that Δ is marked *(missing runs as 0)* and need not be After minus
+Before. The exit code is 0
 whatever the comparison finds.

@@ -97,6 +97,23 @@ def test_a_row_found_in_every_repeat_after_one_is_not_steady() -> None:
           same["change"] == "steady" and "shares" not in same, same)
 
 
+def test_a_delta_counted_with_zeros_says_so_beside_columns_that_are_not() -> None:
+    """3 of 5 before, 2 of 5 after, larger after: the columns are the medians
+    of the runs that found it, the Δ of the runs with zeros (#1127)."""
+    before = _set([46.2, 75.68, 330.0, None, None])
+    after = _set([137.0, 237.22, None, None, None])
+    md = compare_mod.to_markdown(_compare(before, after))
+    check("the Δ carries its mark beside the two medians",
+          "| 75.68 ±254 (3/5) | 187.11 ±50 (2/5) | -46.2 *(missing runs as 0)* |" in md, md)
+    check("and the legend says what the mark means",
+          "A Δ marked (missing runs as 0)" in md, md)
+
+    same = compare_mod.to_markdown(_compare(_set([100.0, 101.0, 99.0, None, None]),
+                                            _set([300.0, 302.0, 298.0, None, None])))
+    check("equal shares: no mark and no legend line",
+          "**+200.0 ×3.0** |" in same and "missing runs as 0" not in same, same)
+
+
 def test_an_end_anchor_that_never_matched_is_warned_about() -> None:
     good = one([])
     good["window"].update(start_anchor={"glob": "AppStart", "matches": 1},

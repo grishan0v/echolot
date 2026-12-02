@@ -2508,7 +2508,7 @@ def to_markdown(cmp: dict[str, Any]) -> str:
             f"± is the furthest a repeat got from the median. Holds gives the "
             f"range the move lies in, {stats.CONFIDENCE_PCT}% sure: yes when it "
             f"stays past that floor on one side, and a no whose range clears "
-            f"zero alone names the floor._"
+            f"zero alone names the floor.{_zero_legend(moved)}_"
         )
         out.append("")
         out.append(_table(moved))
@@ -2522,7 +2522,8 @@ def to_markdown(cmp: dict[str, Any]) -> str:
         out.append(
             "_the report's markers table — the project's own sections, async "
             "ones included — paired by name: self time judged as a detector's "
-            "rows are, and the calls per run (N) judged on their own in Calls._")
+            "rows are, and the calls per run (N) judged on their own in Calls."
+            f"{_zero_legend(marked)}_")
         out.append("")
         out.append(_markers_table(marked))
         out.append("")
@@ -2945,7 +2946,27 @@ def _delta(r: dict[str, Any]) -> str:
     text = f"{r['delta_ms']:+.1f}"
     if r["ratio"] and (r["ratio"] >= 1.5 or r["ratio"] <= 0.67):
         text += f" ×{r['ratio']}"
-    return f"**{text}**" if r["change"] == GREW and abs(r["delta_ms"]) >= 100 else text
+    text = f"**{text}**" if r["change"] == GREW and abs(r["delta_ms"]) >= 100 else text
+    return text + (ZERO_MARK if r.get("shares") else "")
+
+
+# Where the two sides found a row in different shares of their runs, Before
+# and After are each the median of the runs that found it, with the share
+# beside it, and Δ is the move of the median per run with a run that lacked
+# the row counted as 0 (`_row`). Each is right by its own rule; side by side,
+# `75.68 (3/5) | 187.11 (2/5) | -46.2` read as a sum that does not add up
+# (#1127). The Δ says how it was counted, and the legend says what that means,
+# only in a table that has such a row.
+ZERO_MARK = " *(missing runs as 0)*"
+ZERO_LEGEND = (" A Δ marked (missing runs as 0): the two sides found the row in "
+               "different shares of runs, so Δ counts a run without it as 0 and "
+               "is the move of that median, not After minus Before.")
+
+
+def _zero_legend(rows: list[dict[str, Any]]) -> str:
+    """The legend's sentence on `ZERO_MARK`, where a row in `rows` carries it."""
+    return ZERO_LEGEND if any(r.get("shares") and r["change"] not in CHANGE_LABEL
+                              for r in rows) else ""
 
 
 def _counts(r: dict[str, Any]) -> str:

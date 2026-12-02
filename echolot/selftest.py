@@ -5700,6 +5700,52 @@ def _(report):
         "version", ""), cmp["warnings"]
 
 
+def _found_in(values: list[float | None]) -> dict:
+    """A merged report of len(values) repeats of one row; None is a repeat
+    the row was not found in."""
+    from . import report as report_mod
+    reps = []
+    for v in values:
+        found = [] if v is None else [{"location": "work", "count": 1, "self_ms": v,
+                                       "total_ms": v, "max_ms": v, "detail": "main"}]
+        reps.append({"schema": 1, "generated_at": "2026-08-19T10:00:00+00:00",
+                     "trace": "t.perfetto-trace", "toolchain": {},
+                     "window": {"process": "com.example.app", "duration_ms": 1000.0},
+                     "environment": {},
+                     "summary": {"detectors_run": 1, "fired_ids": ["d"] if found else []},
+                     "detectors": [{"id": "d", "title": "d", "why": "", "params": {},
+                                    "params_source": "default", "error": None,
+                                    "rows": found}]})
+    return report_mod.aggregate(reps)
+
+
+@logic("compare marks a Δ counted with a run without the row as 0, where the sides "
+       "found it in different shares of runs, and says so in the legend")
+def _(report):
+    """Before and After are the median of the runs that found a row, with the
+    share beside them; Δ, where the shares differ, is the move of the median
+    with a run that lacked the row as 0, so that a row in 1 of 5 runs and then
+    in 5 of 5 is not steady. Side by side the two read as a sum that does not
+    add up: `75.68 (3/5) | 187.11 (2/5) | -46.2` (#1127). The Δ says how it
+    was counted, and the legend what that means; equal shares are read and
+    printed as before."""
+    from . import compare as compare_mod
+    cmp = compare_mod.build(_found_in([46.2, 75.68, 330.0, None, None]),
+                            _found_in([137.0, 237.22, None, None, None]),
+                            before_path="a.json", after_path="b.json")
+    page = compare_mod.to_markdown(cmp)
+    line = next(ln for ln in page.splitlines() if ln.startswith("| work"))
+    assert "75.68 ±254 (3/5) | 187.11 ±50 (2/5) | -46.2 *(missing runs as 0)* |" in line, line
+    assert "A Δ marked (missing runs as 0): the two sides found the row in different " \
+           "shares of runs" in page, page
+    cmp = compare_mod.build(_found_in([100.0, 101.0, 99.0, None, None]),
+                            _found_in([300.0, 302.0, 298.0, None, None]),
+                            before_path="a.json", after_path="b.json")
+    page = compare_mod.to_markdown(cmp)
+    assert "| 100.0 ±1 (3/5) | 300.0 ±2 (3/5) | **+200.0 ×3.0** |" in page, page
+    assert "missing runs as 0" not in page, page
+
+
 PINNED_TP = {"source": "pinned", "trace_processor": "v59.1", "perfetto_package": "0.59.1",
              "binary": None}
 MAIN_TP = {"source": "--tp-binary", "binary": "/opt/perfetto/main/trace_processor_shell",
