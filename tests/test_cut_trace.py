@@ -46,16 +46,22 @@ def test_a_cut_anywhere_but_a_packet_s_end_is_found(tmp_path: Path, removed: int
           and f"ends at byte {len(WHOLE) - removed:,}" in said, said)
 
 
-@pytest.mark.parametrize("name, body", [
+# The ids are the names: an id made from the bytes would carry the gzip
+# header's time, and xdist workers collecting in different seconds would
+# disagree on it. `mtime=0` keeps the body itself the same on every run.
+NOT_CUT = [
     ("whole", WHOLE),
-    ("gzip", gzip.compress(WHOLE)),
+    ("gzip", gzip.compress(WHOLE, mtime=0)),
     ("empty", b""),
     ("text", b"this is a build log that was saved under the wrong name\n" * 20),
     ("json", b'{"schema": 1}'),
     # The first packet unfinished: no packet was whole, and trace_processor
     # refuses such a file by itself.
     ("first packet", WHOLE[:40]),
-])
+]
+
+
+@pytest.mark.parametrize("name, body", NOT_CUT, ids=[name for name, _ in NOT_CUT])
 def test_what_is_whole_or_not_walked_says_nothing(tmp_path: Path, name: str,
                                                   body: bytes) -> None:
     check(name, cut_short(_file(tmp_path, "t.perfetto-trace", body)) is None)
