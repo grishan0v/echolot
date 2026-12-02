@@ -21,6 +21,8 @@ the child it is told to leave.
     "child_pipe": a pipe a child it leaves running says its pid into, and
                   holds open while it runs
     "seen": a file it writes what it was handed into
+    "against": the report its verdict is set against, as the request names
+               it; its causes then cite the last report filed
 """
 
 from __future__ import annotations
@@ -90,6 +92,12 @@ def _round(project: Path, n: int, recorded: bool = True) -> None:
         hunt.touch(project, collect=True)
     hunt.record_report(project, out)
     hunt.touch(project, analyze=True)
+
+
+def _last(project: Path) -> int:
+    """The number of the last report the open investigation filed."""
+    from echolot import hunt
+    return max(hunt.archived_reports(project, hunt.load(project)), default=1)
 
 
 def _echolot(project: Path, *args: str) -> int:
@@ -180,10 +188,13 @@ def act(ns: argparse.Namespace, project: Path, plan: dict[str, Any], out: Any) -
     if do == "verdict":
         verdict = {"summary": "The launch waits for the store to be read.",
                    "causes": [{"title": "The store is read on the main thread", "where": [WHERE],
-                               "evidence": [{"report": 1, "detector": "main_thread_waits", "location": "worker_pool_#"}],
+                               "evidence": [{"report": _last(project) if plan.get("against") else 1,
+                                             "detector": "main_thread_waits", "location": "worker_pool_#"}],
                                "cost_ms": 700, "cost_of": "the main thread waiting", "fix": "Read it in the background.",
                                "confidence": "medium"}],
                    "cleanup": "removed"}
+        if plan.get("against"):
+            verdict["against"] = {"report": plan["against"], "what": "the report before it"}
         (project / VERDICT).write_text(json.dumps(verdict), encoding="utf-8")
         code = _echolot(project, "hunt", "--done", "--verdict", VERDICT)
         _said(out, result="Done: the verdict is recorded." if code == 0 else f"hunt --done said {code}",

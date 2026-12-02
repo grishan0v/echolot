@@ -462,7 +462,7 @@ def record_report(project: Path, out_dir: Path, n: int | None = None,
         # the round before it. Silently, and these copies exist because the
         # working report is overwritten every run.
         before = sorted(dest.glob("*.json"))
-        seq = max((int(p.stem) for p in before if p.stem.isdigit()), default=0) + 1
+        seq = _next_report(before)
         for ext in ("json", "md"):
             src_file = out_dir / f"report.{ext}"
             if src_file.exists():
@@ -484,6 +484,37 @@ def record_report(project: Path, out_dir: Path, n: int | None = None,
     with contextlib.suppress(OSError):
         save(project, hunt)
     return dest / f"{seq:03d}.json"
+
+
+def _next_report(filed: list[Path]) -> int:
+    return max((int(p.stem) for p in filed if p.stem.isdigit()), default=0) + 1
+
+
+@_one_writer()
+def file_report(project: Path, report: Path, n: int | None = None) -> Path | None:
+    """File a report written before the investigation opened, as it is, into
+    the open one, the one numbered `n` when it is given, under the next
+    number, as `record_report` files one: a set of another build, which a
+    verdict names in `against`. The file alone is copied, and nothing marks
+    it a round or a look: `rounds` tells it from the report. None where
+    nothing is open or the copy cannot be made."""
+    hunt = load(project)
+    if not _still(hunt, n):
+        return None
+    dest = home(project, hunt)
+    if dest is None:
+        return None
+    dest = dest / "reports"
+    try:
+        dest.mkdir(parents=True, exist_ok=True)
+        filed = dest / f"{_next_report(sorted(dest.glob('*.json'))):03d}.json"
+        shutil.copy2(report, filed)
+    except OSError:
+        return None
+    hunt["reports"] = int(hunt.get("reports") or 0) + 1
+    with contextlib.suppress(OSError):
+        save(project, hunt)
+    return filed
 
 
 def recording_ids(paths: Iterable[str | Path]) -> list[str] | None:

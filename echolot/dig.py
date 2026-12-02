@@ -4,7 +4,7 @@ window on the checks they ticked, and read back from the files it leaves.
 echolot has no model and starts none of its own. A press runs what a person
 would run by hand in a terminal:
 
-    echolot hunt "<the question>" --since unknown       the investigation
+    echolot hunt "<the question>" --since <the change>  the investigation
     claude -p "<the request>" --output-format json …    their own Claude Code
 
 The first is run by the server, before anything else, and the second as a job
@@ -53,7 +53,7 @@ import shutil
 import subprocess
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
@@ -62,13 +62,14 @@ from . import check as check_mod
 from . import compare as compare_mod
 from . import files as files_mod
 from . import hunt as hunt_mod
-from . import job, state
+from . import job, moves, plain, state
 from . import render as render_mod
 from . import when as when_mod
 from .check import Refusal, _stops_recording
 from .config import DEFAULT_PREFIX, Config, ConfigError
 from .mark import allowed_entry
 from .pages import compare_page, report_page
+from .words import is_ms
 
 JOB = "dig"
 STEP = "agent"
@@ -583,11 +584,65 @@ def changed(project: Path, report: dict[str, Any], where: str) -> bool:
     scenario's last comparison is of it (`check.compared`) and found checks
     worse. A press from that comparison's page asks it; a report checked
     again since leaves the question to the report alone."""
+    return _worse_beside(project, report, where) is not None
+
+
+def _worse_beside(project: Path, report: dict[str, Any], where: str) -> dict[str, Any] | None:
+    """The scenario's last comparison, where it is of this report and found
+    checks worse in it; None otherwise."""
     base = Path(where)
     base = base if base.is_absolute() else project / base
     found = check_mod.compared(base.parent)
-    return (found is not None and compare_mod.side_of(found.comparison["after"], report) is not None
-            and bool(compare_page.worse(found.comparison)))
+    if (found is None or compare_mod.side_of(found.comparison["after"], report) is None
+            or not compare_page.worse(found.comparison)):
+        return None
+    return found.comparison
+
+
+@dataclass(frozen=True)
+class Reference:
+    """The report a comparison found this one worse than, which the
+    investigation a press opens is set against: `path` on disk, `shown` as
+    the request names it, `written` when, in local time ("" where it does
+    not say), `slower_ms`, how much slower this report's window is where the
+    comparison's reading calls it slower (None where it does not), and
+    `report`, the number the investigation filed it under once it has."""
+
+    path: Path
+    shown: str
+    written: str
+    slower_ms: float | None = None
+    report: int | None = None
+
+
+def reference(project: Path, report: dict[str, Any], where: str) -> Reference | None:
+    """What an investigation of this report is set against: the older side
+    of the scenario's last comparison, where `changed` holds (the comparison
+    is of this report and found checks worse in it) and that side is on disk
+    as the report it compared (`compare.side_of`). None for anything else,
+    and the investigation is then one build's, with no reference."""
+    cmp = _worse_beside(project, report, where)
+    if cmp is None:
+        return None
+    named = (cmp.get("before") or {}).get("path")
+    path = Path(named) if isinstance(named, str) and named else None
+    if path is None:
+        return None
+    path = path if path.is_absolute() else project / path
+    before = files_mod.read_report(path)
+    if isinstance(before, files_mod.Refusal) or compare_mod.side_of(cmp["before"], before) is None:
+        return None
+    verdict = (cmp.get("plain") or {}).get("verdict") or {}
+    b, a = verdict.get("before_ms"), verdict.get("after_ms")
+    slower = (a - b if verdict.get("movement") in (moves.WORSE, moves.SLOWER) and verdict.get("by") == "window"
+              and is_ms(b) and is_ms(a) and a > b else None)
+    return Reference(path, _rel(path, project), when_mod.local(before.get("generated_at"), seconds=False), slower)
+
+
+def since(ref: Reference) -> str:
+    """After which change an investigation set against `ref` is, as
+    `--since` records it."""
+    return "what changed since the report before it" + (f", written {ref.written}" if ref.written else "")
 
 
 # ---------------------------------------------------------------------------
@@ -662,15 +717,20 @@ def shown(grant: Sequence[str]) -> str:
 # the question and the request
 
 
-def hunt_question(report: dict[str, Any], change: bool = False) -> str:
+def hunt_question(report: dict[str, Any], change: bool = False, ref: Reference | None = None) -> str:
     """The investigation's question as its record keeps it, and as its page
     says it in its headline: the request's question, asked in one line.
-    With `change`, a press from the comparison's page: what got worse since
-    the report before it (`changed`)."""
+    Set against `ref`, the report a comparison found this one worse than,
+    or with `change`, a press from the comparison's page, it is the change:
+    what made the window that much slower than the report before it, where
+    the comparison calls it slower, else what got worse since that report
+    (`changed`)."""
     data = report_page._read(report)
     window = (data.get("window") or {}).get("duration_ms")
     name = data.get("scenario") or "the window"
-    if change:
+    if ref is not None and ref.slower_ms:
+        return f"What made {name} {plain.hum(ref.slower_ms)} slower than the report before it?"
+    if change or ref is not None:
         return f"What got worse in {name} since the report before it?"
     budget = (data.get("verdict") or {}).get("budget_ms")
     missed = report_page.not_found(data, name)
@@ -693,14 +753,18 @@ def _listed(items: Sequence[str]) -> str:
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
-def facts(n: int, aside: tuple[str, int] | None) -> list[str]:
+def facts(n: int, aside: tuple[str, int] | None, ref: Reference | None = None) -> list[str]:
     """The three facts of the hunt as every client started from the page is
     told them: the investigation open for it and how to file a round in it,
-    its first evidence, and after which change, with no reference.
+    its first evidence, and after which change, with the report it is set
+    against where the page filed one (`ref`), and none otherwise.
 
-    The evidence is round 1, and every later round records anew: told only
-    not to record the recordings set aside again, a live Codex recorded
-    nothing at all, and closed the investigation on round 1 alone."""
+    The evidence is the round after the reference, round 1 with none, and
+    every later round records anew: told only not to record the recordings
+    set aside again, a live Codex recorded nothing at all, and closed the
+    investigation on round 1 alone."""
+    against = ref.report if ref is not None else None
+    first = (against or 0) + 1
     if aside:
         folder, count = aside
         one = count == 1
@@ -709,32 +773,49 @@ def facts(n: int, aside: tuple[str, int] | None) -> list[str]:
         filing = (f"file it with `echolot analyze --hunt {n}` and the trace file there" if one else
                   f"file them as one round, with a single `echolot analyze --hunt {n}` that names all {count} trace "
                   "files there")
-        evidence = (f"- Round 1's evidence is the {'recording' if one else f'{count} recordings'} behind the report, "
+        evidence = (f"- Round {first}'s evidence is the {'recording' if one else f'{count} recordings'} behind the "
+                    "report, "
                     f"moved aside when it opened, into `{folder}/`: {filing} (it takes files, not a folder), and do "
                     f"not record {'it' if one else 'them'} again. Every later round records anew, once markers are "
                     f"in: build and install the app, then `echolot collect --hunt {n}` and "
                     f"`echolot analyze --hunt {n}`.")
     else:
-        evidence = (f"- No recordings were set aside when it opened: round 1 records them, with "
+        evidence = (f"- No recordings were set aside when it opened: round {first} records them, with "
                     f"`echolot collect --hunt {n}` and then `echolot analyze --hunt {n}`, and every later round "
                     "records anew, once markers are in: build and install the app, then the same two.")
+    if ref is not None and against:
+        # The comparison's older side, filed as the investigation opened:
+        # what a reference is to the loop and to the verdict alike.
+        what = "the report before it" + (f", written {ref.written}" if ref.written else "")
+        change = (f"- After which change: {since(ref)}. Reference: report {against} of this investigation, filed "
+                  f"by the page when it opened: the report before it, `{ref.shown}`, which `echolot compare` found "
+                  "this one worse than. It is the build before the change, filed already: do not analyse or record "
+                  f"it again. The build measured is filed from round {first} on: `echolot compare`, once round "
+                  f"{first} is filed, sets it against report {against}. "
+                  "Name it in the brief's `Reference:` line, and in your verdict as "
+                  + json.dumps({"against": {"report": against, "what": what}})[1:-1].join("``")
+                  + ", every cause citing a row of the build measured.")
+    else:
+        # With no comparison that found this report worse, the page opens it
+        # with `--since unknown` and has no earlier build to name, so the hunt
+        # is one build's: its answer is where that build spends its time, and
+        # its verdict names no reference (#538).
+        change = ("- After which change: unknown. Reference: none — no earlier build was recorded to set this one "
+                  "against, so the answer is where this build spends its time, not what changed.")
     return [
         f"- The investigation is open: #{n}, opened for this question by the page. Carry on in it, do not open "
         f"another, and close it at the end. Run every `collect` and `analyze` in it with `--hunt {n}`: without "
         "it nothing is filed under it.",
         evidence,
-        # The page opens it with `--since unknown` and has no earlier build to
-        # name, so the hunt is one build's: its answer is where that build
-        # spends its time, and its verdict names no reference (#538).
-        "- After which change: unknown. Reference: none — no earlier build was recorded to set this one against, "
-        "so the answer is where this build spends its time, not what changed.",
+        change,
     ]
 
 
-def unattended(n: int, aside: tuple[str, int] | None, paths: Sequence[str]) -> str:
+def unattended(n: int, aside: tuple[str, int] | None, paths: Sequence[str], ref: Reference | None = None) -> str:
     """What an agent started from the page is told beyond the request a
     person would copy: that nobody can answer it, which investigation it
-    works in and on which recordings, what it may do, and how it ends."""
+    works in, on which recordings and against which report, what it may do,
+    and how it ends."""
     where = _listed([p or "." for p in paths])
     return "\n".join([
         "This run was started from echolot ui, and nobody is at the keyboard. Nothing you ask can be answered: "
@@ -742,7 +823,7 @@ def unattended(n: int, aside: tuple[str, int] | None, paths: Sequence[str]) -> s
         "Decide with what you have, and say in your answer what you would have asked.",
         # The facts come from one place for every client: Codex's request once
         # kept a copy of its own, and it missed `--hunt` when that came in here.
-        *facts(n, aside),
+        *facts(n, aside, ref),
         f"- You may run `echolot`, `./gradlew` and `adb` without asking, and edit files under {where}, and "
         f"`{VERDICT}`. Everything else is refused: git, any other program, any other file. Do not commit "
         "anything.",
@@ -866,16 +947,19 @@ def worse(project: Path, report: dict[str, Any], where: str, prefix: str | None 
 
 
 def request_text(project: Path, report: dict[str, Any], picks: Sequence[dict[str, Any]], where: str,
-                 prefix: str | None = None, change: bool = False) -> str:
+                 prefix: str | None = None, change: bool = False, ref: Reference | None = None) -> str:
     """The request a person copies, from the report's dialog or from the
     screen before the start, and the first part of the one the agent is
     handed: the report's (`report_page.request_text`, its question about
     the change with `change`), with what the last comparison found worse
     (`worse`) after the question and the report's warnings, before its
-    rows. The served report's dialog holds the same blocks (`compared`), so
+    rows, and in its last line after which change: what changed since the
+    report before it, where it is set against that report (`ref`). The
+    served report's dialog holds the same blocks (`compared`, `since`), so
     its copy is this (#1124)."""
     return report_page.request_text(report, picks, where, last=True, change=change,
-                                    compared=worse(project, report, where, prefix))
+                                    compared=worse(project, report, where, prefix),
+                                    since=since(ref) if ref is not None else None)
 
 
 def request(report: dict[str, Any], picks: Sequence[dict[str, Any]], where: str, n: int,
@@ -1036,10 +1120,11 @@ def start(project: Path, st: dict[str, Any], lines: list[dict[str, Any]], report
     paths = allowed(cfg)
     name = report.get("scenario") or cfg.scenario_name
     several = len(cfg.scenarios) > 1
-    question = hunt_question(report, change)
+    ref = reference(project, report, where)
+    question = hunt_question(report, change, ref)
     echolot = [sys.executable, "-m", "echolot"]
-    opening = [*echolot, "hunt", question, "--since", "unknown", "-c", str(known["path"]),
-               *(["--scenario", name] if several else [])]
+    opening = [*echolot, "hunt", question, "--since", since(ref) if ref is not None else "unknown",
+               "-c", str(known["path"]), *(["--scenario", name] if several else [])]
     began = time.time()
     try:
         done = run(opening, cwd=str(project), env=job.own_env(), capture_output=True, text=True, timeout=120,
@@ -1051,9 +1136,26 @@ def start(project: Path, st: dict[str, Any], lines: list[dict[str, Any]], report
         said = _last_line(done.stderr) or _last_line(done.stdout) or "it said nothing"
         raise Refusal("The investigation could not be opened", f"`echolot hunt` said: {said}", 500)
     n = int(opened["n"])
+
+    def close(why: str) -> None:
+        # Nobody will work in the investigation just opened: it is closed,
+        # with that said, so that it holds nothing back.
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            run([*echolot, "hunt", "--done", f"Not started: {why}", "-c", str(known["path"])], cwd=str(project),
+                env=job.own_env(), capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL,
+                errors="replace")
+
+    if ref is not None:
+        filed = hunt_mod.file_report(project, ref.path, n)
+        if filed is None:
+            close(f"echolot ui could not file the report before it, {ref.shown}, as its reference.")
+            raise Refusal("The investigation could not be opened", f"The report before it, `{ref.shown}`, could "
+                          "not be filed in it as what this one is set against. The investigation was closed "
+                          "again.", 500)
+        ref = replace(ref, report=int(filed.stem))
     aside = _aside(project, name, began)
-    text = (request_text(project, report, picks, where, cfg.temp_prefix, change) + "\n\n"
-            + agent.unattended(n, aside, paths))
+    text = (request_text(project, report, picks, where, cfg.temp_prefix, change, ref) + "\n\n"
+            + agent.unattended(n, aside, paths, ref))
     # The page's own folder first in its PATH: the `echolot` it runs is the
     # page's, as far as its shell keeps that order (`runs_own`).
     step = {"id": STEP, "argv": agent.argv(str(client.program), text, paths, project),
@@ -1070,12 +1172,7 @@ def start(project: Path, st: dict[str, Any], lines: list[dict[str, Any]], report
     try:
         return job.start(project, JOB, [step], what, spawn=spawn)
     except job.Refused as e:
-        # Nobody will work in the investigation just opened: it is closed,
-        # with that said, so that it holds nothing back.
-        with contextlib.suppress(OSError, subprocess.SubprocessError):
-            run([*echolot, "hunt", "--done", f"Not started: echolot ui could not start {agent.name} ({e}).",
-                 "-c", str(known["path"])], cwd=str(project), env=job.own_env(), capture_output=True, text=True,
-                timeout=120, stdin=subprocess.DEVNULL, errors="replace")
+        close(f"echolot ui could not start {agent.name} ({e}).")
         raise Refusal(f"{agent.name} did not start", f"echolot could not start it: {e}. The investigation it was "
                       "to work in was closed again.", 500) from None
 
@@ -1488,8 +1585,9 @@ class ClaudeCode:
     def shown(self, paths: Sequence[str], project: Path) -> str:
         return shown(rules(paths))
 
-    def unattended(self, n: int, aside: tuple[str, int] | None, paths: Sequence[str]) -> str:
-        return unattended(n, aside, paths)
+    def unattended(self, n: int, aside: tuple[str, int] | None, paths: Sequence[str],
+                   ref: Reference | None = None) -> str:
+        return unattended(n, aside, paths, ref)
 
     def idle(self, n: int) -> dict[str, Any] | None:
         return None
