@@ -143,7 +143,7 @@ def _cells(rows: Sequence[dict[str, Any]], gradle: dict[str, Any] | None) -> str
     cells = []
     if gradle is not None:
         of, done = gradle["cells"]["of"], gradle["cells"]["done"]
-        going = gradle.get("stage") == "launches"
+        going = gradle["state"] == "now" and gradle.get("stage") == "launches"
         for i in range(1, of + 1):
             how = "done" if i <= done else "now" if i == done + 1 and going else "wait"
             cells.append((i, how, 1.0 if how == "done" else 0.0, None))
@@ -172,14 +172,21 @@ def _left(window: dict[str, Any]) -> str:
     return f"{lasted(left)} left of the {lasted(int(round(window['of'])))} trace; perfetto ends it on time"
 
 
+# A stage's state as a reader hears it after its name.
+_STAGE_SAID = {"done": "done", "now": "under way", "wait": "to come", "failed": "did not finish",
+               "stopped": "stopped", "cut": "cut short"}
+
+
 def _ladder(row: dict[str, Any], who: str, key: str) -> str:
-    """The stages of the launch under way: each one's mark, its name, what it
-    took or has taken, and a line under the one under way."""
+    """The stages of the launch under way, or of the one that did not finish
+    as they stood when it ended: each one's mark, its name, what it took or
+    has taken, and a line under the one under way."""
     items = []
     stages = row["stages"]
     for st in stages:
         how = st["state"]
-        mark = {"done": kit.icon("green"), "now": _NOW}.get(how, _RING)
+        mark = {"done": kit.icon("green"), "now": _NOW}.get(how) or (
+            kit.icon(_ROW_ICON[how]) if how in _ROW_ICON else _RING)
         sub = ""
         if how == "now":
             if st["id"] == "record" and row.get("window"):
@@ -198,11 +205,11 @@ def _ladder(row: dict[str, Any], who: str, key: str) -> str:
         if st["id"] == "cool" and how == "done" and st.get("elapsed") == 0:
             took = f'<span class="{time_cls}">no wait</span>'
         current = ' aria-current="step"' if how == "now" else ""
-        state = {"done": "done", "now": "under way", "wait": "to come"}[how]
+        state = _STAGE_SAID[how]
         items.append(f'<li class="{how}"{current}><span class="ld-i">{mark}</span><span class="ld-c">'
                      f'<span class="ld-n">{e(st["name"])}<span class="vh">: {state}</span></span>'
                      f' {took} {sub}</span></li>')
-    here = next((i for i, st in enumerate(stages, 1) if st["state"] == "now"), 1)
+    here = next((i for i, st in enumerate(stages, 1) if st["state"] not in ("done", "wait")), 1)
     return (f'<p class="ld-k" aria-hidden="true">Stage {here} of {len(stages)}</p>'
             f'<ol class="ladder" aria-label="{e(who)}, stage by stage" data-k="ladder-{e(key)}">{"".join(items)}</ol>')
 
@@ -286,7 +293,8 @@ def _head(launches: Sequence[dict[str, Any]], round_: dict[str, Any] | None,
           under: dict[str, Any] | None) -> str:
     """Which launch, in a figure that rolls, and the stage it is in with the
     time in it: a name that changes over as the stage does. A round is named,
-    with where it is and the time since the press."""
+    with where it is and the time since the press. Once the run ended, the
+    launch that did not finish, or the round, says how it ended instead."""
     if round_ is not None:
         fig = '<span class="lx-t">The macrobenchmark</span>'
     elif under is not None:
@@ -302,29 +310,33 @@ def _head(launches: Sequence[dict[str, Any]], round_: dict[str, Any] | None,
         label = stage["name"] if stage and round_ is None else under["note"].rstrip("…")
         label = label[:1].upper() + label[1:]
         now = f'<p class="lx-now"><span data-say>{e(label)}</span> {_since(under.get("elapsed"))}</p>'
+    elif under is not None and under["note"]:
+        said = under["note"][:1].upper() + under["note"][1:]
+        now = f'<p class="lx-now {e(under["state"])}"><span>{e(said)}</span></p>'
     return f'<div class="lx-h"><p class="lx-fig">{fig}</p>{now}</div>'
 
 
 def live(rows: Sequence[dict[str, Any]]) -> str:
-    """A run under way as the page draws it, and as `start.js` puts it in
-    place every second: a cell for each launch, filled as far as it is
-    and never further (`check.share`'s parts); the stages of the launch
-    under way, each done, under way or to come; a wait for the phone in
-    numbers; and the steps after the launches as a list. A run of no
-    launches to count (recordings read from a folder, a count that is no
-    number) is the bar and the list it always was."""
+    """A run as the page draws it, under way and once it ended, and as
+    `start.js` puts it in place every second while it runs: a cell for each
+    launch, filled as far as it is and never further (`check.share`'s
+    parts); the stages of the launch under way, each done, under way or to
+    come, and of the one that did not finish, as they stood when it ended;
+    a wait for the phone in numbers; and the steps after the launches as a
+    list. A run of no launches to count (recordings read from a folder, a
+    count that is no number) is the bar and the list it always was."""
     launches = [r for r in rows if r.get("launch")]
     round_ = next((r for r in rows if r.get("round")), None)
     rest = [r for r in rows if not r.get("launch") and not r.get("round")]
     if not launches and round_ is None:
         return (bar(rows) + '<ol class="run" id="run-rows" aria-label="The check, step by step">'
                 f'{run_rows(rows)}</ol>')
-    under = round_ if round_ is not None and round_["state"] == "now" else next(
+    under = round_ if round_ is not None else next(
         (r for r in launches if r["state"] in ("now", "failed", "stopped", "cut")), None)
     parts = [_head(launches, round_, under)]
     if launches or (round_ is not None and (round_.get("cells") or {}).get("of")):
         parts.append(_cells(launches, round_))
-    if under is not None and under["state"] == "now" and under.get("stages"):
+    if under is not None and under.get("stages"):
         who = "The macrobenchmark" if round_ is not None else f"Launch {under['launch']}"
         parts.append(_ladder(under, who, "round" if round_ is not None else str(under["launch"])))
     if under is not None and under.get("cool"):
@@ -383,12 +395,13 @@ def _kept(kept: dict[str, Any], far: bool) -> str:
 
 
 def _run(run: dict[str, Any], link: Link) -> str:
-    """The last run: while it goes, Stop and the list that ticks itself; once
-    it ended, the list as it stood and what the page says of the end."""
+    """The last run, drawn the same way from its start to its end (`live`):
+    while it goes, Stop and the run that moves on by itself; once it ended,
+    the run as it stood and what the page says of the end."""
     going = run["status"] == "running"
-    rows = f'<ol class="run" id="run-rows" aria-label="The check, step by step">{run_rows(run["rows"])}</ol>'
+    rows = live(run["rows"])
     if going:
-        rows = f'<div id="run-live" class="stack gap-3">{live(run["rows"])}</div>'
+        rows = f'<div id="run-live" class="stack gap-3">{rows}</div>'
         stop = link("check-stop")
         button = (f'<form method="post" action="{e(stop)}" class="rowf"><button type="submit" class="btn line press"'
                   f'{" disabled" if run["stopping"] else ""}>Stop</button></form>' if stop else "")

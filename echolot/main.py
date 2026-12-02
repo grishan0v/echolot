@@ -3902,6 +3902,7 @@ def cmd_collect(args) -> int:
         print(f"\n{_interrupted_line(progress.state, out_dir, project, aside)}",
               file=sys.stderr)
         recorder.failed("interrupted")
+        _note_cooled(progress.state)
         return 130
     except runner.RunnerError as e:
         print(f"collection error: {e}", file=sys.stderr)
@@ -3930,11 +3931,7 @@ def cmd_collect(args) -> int:
     aside = [r for r in results if r.get("aside")]
     results = [r for r in results if not r.get("aside")]
     progress.update(finished=time.time(), exit=0, traces=len(results))
-    # What each kept launch waited for the phone to cool, in seconds, 0 where
-    # it did not need to: what the start page says the next set may wait.
-    if runner.COOL in (progress.state.get("stages") or ()):
-        recorder.note(cooled_s=[round(float((t.get("cooled") or {}).get("s") or 0.0), 1)
-                                for t in progress.state.get("took") or () if isinstance(t, dict)])
+    _note_cooled(progress.state)
 
     # `TotalTime: 0` is the system saying it timed no start — the activity
     # was already in front, and nothing was launched. It used to go into the
@@ -3985,6 +3982,17 @@ def cmd_collect(args) -> int:
     if n is not None:
         hunt_mod.touch(project, collect=True, n=n)
     return 0
+
+
+def _note_cooled(stood: dict[str, Any]) -> None:
+    """What each kept launch of a set that ended well or was stopped waited
+    for the phone to cool, in seconds, 0 where it did not need to, noted in
+    the run log as `cooled_s` where the set's launches wait: what the start
+    page says the next set may wait (`check.cool_s`)."""
+    from . import runner
+    if runner.COOL in (stood.get("stages") or ()):
+        recorder.note(cooled_s=[round(float((t.get("cooled") or {}).get("s") or 0.0), 1)
+                                for t in stood.get("took") or () if isinstance(t, dict)])
 
 
 def first_since_install(reports: list[dict[str, Any]]) -> list[dict[str, Any]]:

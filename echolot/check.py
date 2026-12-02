@@ -203,15 +203,20 @@ def round_s(project: Path, scenario: str | None = None) -> float | None:
     return took
 
 
+# The exit a `collect` stopped by Ctrl-C, or by Stop on the start page, leaves in the run log.
+STOPPED_EXIT = 130
+
+
 def cool_s(project: Path, scenario: str | None = None) -> float | None:
     """What a launch of this scenario waited for the phone to cool, most
-    often, in seconds: the median over every launch of the last `READS_KEPT`
-    `collect`s of the run log that ended well and waited where the config
-    asked (`cooled_s`), of this scenario or of one that names none. 0 where
-    none of them needed to wait; None where the log has no such run."""
+    often, in seconds: the median over every kept launch of the last
+    `READS_KEPT` `collect`s of the run log that ended well or were stopped
+    (`STOPPED_EXIT`) and waited where the config asked (`cooled_s`), of this
+    scenario or of one that names none. 0 where none of them needed to wait;
+    None where the log has no such run."""
     waits: list[list[float]] = []
     for run in recorder.read(project / recorder.LOG_FILE):
-        if not isinstance(run, dict) or run.get("cmd") != "collect" or run.get("exit") != 0:
+        if not isinstance(run, dict) or run.get("cmd") != "collect" or run.get("exit") not in (0, STOPPED_EXIT):
             continue
         facts = run.get("facts") if isinstance(run.get("facts"), dict) else {}
         named, cooled = facts.get("scenario"), facts.get("cooled_s")
@@ -265,9 +270,10 @@ def hint(do: str, mode: str, n: int | None, section: dict[str, Any], *, unread: 
 
     With `runner.cooldown`, the phone may wait to cool before each launch (a
     macrobenchmark's round, once before its task, where `max_c` is set), up
-    to its `timeout_s` each. `cooled` is what a launch most often waited the
-    last times (`cool_s`): counted in the time and said, else the most it
-    can add."""
+    to its `timeout_s` each, and less once the reading stops falling.
+    `cooled` is what a launch most often waited the last times (`cool_s`):
+    counted in the time and said, else the most the waits can add, said as
+    the bound it is."""
     then = ", then a comparison with the report before it" if before else ""
     try:
         cooldown = stabilize.cooldown_of(section) if COOLDOWN.read(section) else None
@@ -307,8 +313,9 @@ def hint(do: str, mode: str, n: int | None, section: dict[str, Any], *, unread: 
             text += (f" The phone may wait to cool down before each {one}, up to {limit}; the last times it did not "
                      f"need to.")
         else:
-            text += (f" The phone may also wait to cool down before each {one}, up to {limit} each: up to "
-                     f"{about(n * cooldown.timeout_s).removeprefix('about ')} more.")
+            text += (f" The phone may also wait to cool down before each {one}: at most {limit} each, or less "
+                     f"once it stops cooling, so at most {about(n * cooldown.timeout_s).removeprefix('about ')} "
+                     f"more.")
     if before and stats.cut(before, n) is None:
         # `compare`'s own rule: too few a side to be sure of any move.
         text += " To tell a change from chance it takes four launches a side: All settings has the number."
@@ -956,6 +963,32 @@ def stages_of(own: dict[str, Any], now: float, *, gradle: bool = False, expect: 
     return found
 
 
+def ended_in(own: dict[str, Any], how: str, end: float | None, *, gradle: bool = False,
+             expect: int | None = None) -> dict[str, Any] | None:
+    """Where a launch or a round that did not finish stood when it ended
+    (`how`: `failed`, `stopped`, `cut`): its stages as `stages_of` reads them
+    at `end`, the one it was in carrying `how` for its state, and what that
+    one took where `end` is known. No share, no wait for the phone and no
+    window: nothing is under way. None where `stages_of` reads none."""
+    where = stages_of(own, end if end is not None else _secs(own.get("stage_at")) or 0.0, gradle=gradle,
+                      expect=expect)
+    if where is None:
+        return None
+    for stage in where["stages"]:
+        if stage["state"] == "now":
+            stage["state"] = how
+            stage.pop("slow", None)
+            if end is None:
+                stage.pop("elapsed", None)
+    return {"stages": where["stages"], "stage": where["stage"]}
+
+
+def _end_of(own: dict[str, Any], step: dict[str, Any]) -> float | None:
+    """When a recording that did not finish ended: its own file's word, else
+    its step's; None for one cut short, which said nothing."""
+    return _secs(own.get("finished")) or _secs(step.get("finished"))
+
+
 def _cooled(took: Any, i: int) -> dict[str, Any] | None:
     """How kept launch `i`'s wait for the phone ended, where it waited."""
     entries = took if isinstance(took, list) else []
@@ -1041,7 +1074,11 @@ def rows(run: dict[str, Any], collect: dict[str, Any] | None, now: float | None 
             row = _row(how, name, note.get(how) or _ENDED.get(how, ""), step, now)
             if gradle:
                 row["round"] = True
-            where = stages_of(own, now, gradle=True, expect=expect) if gradle and how == "now" else None
+            where = None
+            if gradle and how == "now":
+                where = stages_of(own, now, gradle=True, expect=expect)
+            elif gradle and how in _ENDED:
+                where = ended_in(own, how, _end_of(own, step), gradle=True, expect=expect)
             if where:
                 written = own.get("written") if _whole(own.get("written")) else 0
                 row.update(where, cells={"of": expect, "done": written})
@@ -1063,7 +1100,10 @@ def rows(run: dict[str, Any], collect: dict[str, Any] | None, now: float | None 
                     out.append(row)
                 elif i == done + 1 and how != "wait":
                     where = stages_of(own, now) if how == "now" else None
-                    if where:
+                    ended = ended_in(own, how, _end_of(own, step)) if how in _ENDED else None
+                    if ended:
+                        row = {"state": how, "name": name, "note": _ENDED[how], "launch": i, **ended}
+                    elif where:
                         words = STAGE_WORDS[where["stage"]][1]
                         row = {"state": how, "name": name, "note": f"{words}…", "launch": i, **where}
                         now_stage = where["stages"][[s["id"] for s in where["stages"]].index(where["stage"])]
