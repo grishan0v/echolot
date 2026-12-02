@@ -126,7 +126,8 @@ def test_flavours_of_a_script_applied_from_the_module_are_read(tmp_path: Path) -
           facts.flavors)
     text = scan.render(facts)
     check("the output says where they come from",
-          "flavors.gradle, run by `apply from:` in app/build.gradle" in text, text)
+          "`free`, `play` are not in app/build.gradle: a script it applies registers them, in flavors.gradle."
+          in text, text)
     check("the applied scripts are kept, for the page to watch",
           facts.app.get("applied") == ["shared.gradle", "flavors.gradle"], facts.app)
 

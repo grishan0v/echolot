@@ -1573,9 +1573,10 @@ _IN_STRING = re.compile(rf"\$(?:\{{\s*({_ROOT_DIR}|{_MODULE_DIR})\s*\}}|({_ROOT_
 _URL = re.compile(r"[A-Za-z][\w+.-]*:(?://|[^\\/])")
 
 
-def _apply_froms(text: str) -> list[tuple[str, str]]:
+def _apply_froms(text: str) -> list[tuple[str, str, int]]:
     """Each `apply from:` of a script, `apply(from = …)` and `apply { from(…) }`
-    of the Kotlin DSL: (the statement as written, the expression it names)."""
+    of the Kotlin DSL: (the statement as written, the expression it names,
+    where it starts)."""
     out = []
     for m in _APPLY_FROM.finditer(text):
         depth, k = 0, m.end()
@@ -1596,7 +1597,7 @@ def _apply_froms(text: str) -> list[tuple[str, str]]:
         expr = text[m.end():k].strip()
         if expr:
             written = text[m.start():k].strip()
-            out.append((written + (")" if written.count("(") > written.count(")") else ""), expr))
+            out.append((written + (")" if written.count("(") > written.count(")") else ""), expr, m.start()))
     return out
 
 
@@ -1624,13 +1625,15 @@ def _applied_path(expr: str, mdir: Path, gradle: Path) -> Path | str:
     return "a path built in a way not read here"
 
 
-def applied_scripts(root: Path, gradle: Path, script: Path | None,
-                    text: str) -> tuple[list[tuple[str, str]], list[str]]:
+def applied_scripts(root: Path, gradle: Path, script: Path | None, text: str,
+                    at: dict[str, int] | None = None) -> tuple[list[tuple[str, str]], list[str]]:
     """The scripts a module's build script, `script` with `text`, applies with
     `apply from:`, and those they apply, in the order Gradle runs them: (file
     from the root, text with its comments out). Each once, never the module's
     own script, and only a file of the repository. Each `apply from:` that is
-    not read, in words, with why."""
+    not read, in words, with why. `at`, where given, gets for each file where
+    in `text` the `apply from:` stands that runs it: what the module's own
+    script sets after that, it sets after the file does (#1226)."""
     if script is None:
         return [], []
     top, mdir = root.resolve(), script.parent
@@ -1638,10 +1641,12 @@ def applied_scripts(root: Path, gradle: Path, script: Path | None,
     out: list[tuple[str, str]] = []
     unread: list[str] = []
 
-    def follow(body: str, where: str, depth: int) -> None:
-        for written, expr in _apply_froms(body):
+    def follow(body: str, where: str, depth: int, pos: int = 0) -> None:
+        for written, expr, start in _apply_froms(body):
             if depth > 8 or len(out) >= _APPLIED_MAX:
                 return
+            if not depth:
+                pos = start
             found = _applied_path(expr, mdir, gradle)
             if isinstance(found, str):
                 unread.append(f"`{written}` in {where}, {found}")
@@ -1660,7 +1665,9 @@ def applied_scripts(root: Path, gradle: Path, script: Path | None,
                 continue
             rel = path.relative_to(top).as_posix()
             out.append((rel, applied))
-            follow(applied, rel, depth + 1)
+            if at is not None:
+                at[rel] = pos
+            follow(applied, rel, depth + 1, pos)
 
     follow(text, mark._rel(script, root), 0)
     return out, list(dict.fromkeys(unread))
@@ -3482,7 +3489,7 @@ def benchmarks_of(root: Path, build: BuildCode | None = None,
         entry["target"] = _value(s, "targetProjectPath")
         entry["missing_dimensions"] = dict(_MISSING_DIMENSION.findall(s))
         if variants is not None and spath:
-            _module_filters(entry, whole, srel, runs, variants, build)
+            _module_filters(entry, whole, srel, runs, variants, build, applied)
         out.append(entry)
     return out
 
@@ -3575,7 +3582,7 @@ def _take(by_module: dict[str, dict], path: Path, text: str, code: str, simple: 
 
 def _module_filters(bench: dict, whole: str, script: str,
                     runs: list[tuple[str, str, str | None]], variants: list[dict],
-                    code: BuildCode | None = None) -> None:
+                    code: BuildCode | None = None, applied: list[tuple[str, str]] | tuple[()] = ()) -> None:
     """Which of a benchmark module's variants its script turns off (`off`),
     and which a condition not read decides (`unsure`), with the filter
     that does (`filtered_by`) and those conditions (`filter_unread`).
@@ -3589,12 +3596,14 @@ def _module_filters(bench: dict, whole: str, script: str,
     The variants one turns off where the property is not passed exist with
     it: `needs` says which, and the draft passes it. Then a filter that runs
     only where it is passed runs too, and one on another property runs where
-    that is not passed, as a build from the command line has it."""
+    that is not passed, as a build from the command line has it.
+
+    A filter in a script it applies with `apply from:` is its own (#1226)."""
     keys = ("enable",) if _TEST_PLUGIN.search(whole) else ("enable", "android_test")
-    texts = [whole, *(code.texts.values() if code else ())]
-    found_in = [(whole, script, f, f"{f['kind']} in {script}") for f in variant_filters(whole)
-                if _touched(f["stmts"]) & set(keys)]
-    for rel, body, via in runs:
+    texts = [whole, *(t for _, t in applied), *(code.texts.values() if code else ())]
+    found_in = [(text, where, f, f"{f['kind']} in {where}")
+                for text, where, f in _own_filters(whole, script, applied, keys)]
+    for rel, body, via in _not_applied(runs, applied):
         how = _how(via, script)
         text = _strip(body)
         found_in += [(text, rel, f, f"{f['kind']} in {rel}, which {how} runs") for f in variant_filters(text)
@@ -3603,7 +3612,10 @@ def _module_filters(bench: dict, whole: str, script: str,
     gated = [(text, f, where) for k, (text, _, f, where) in enumerate(found_in) if k in cut_by]
     left = {(rel, f["at"]) for k, (_, rel, f, _) in enumerate(found_in) if k in stopped}
     # The rest run, those in an `if` not read perhaps (#1147).
-    own = _guarded(whole, [f for f in variant_filters(whole) if (script, f["at"]) not in left], texts)
+    mine_in = [(text, where, g) for text, where in [(whole, script), *((t, rel) for rel, t in applied)]
+               for f in variant_filters(text) if (where, f["at"]) not in left
+               for g in _guarded(text, [f], texts)]
+    own = [f for _, _, f in mine_in]
     # `debug` and `release` the module has whether or not it declares them,
     # and its build types leave out unless declared. One the filter names
     # and keeps is one its tasks run: `variant.buildType in ["release", …]`.
@@ -3618,9 +3630,9 @@ def _module_filters(bench: dict, whole: str, script: str,
     found = turned_off(whole, mine, keys, own)
     bench["off"], bench["unsure"] = found["off"], found["unsure"]
     if found["by"]:
-        bench["filtered_by"] = " and ".join(found["by"]) + f" in {script}"
+        bench["filtered_by"] = _filters_in([m for m in mine_in if _touched(m[2]["stmts"]) & set(keys)])
     bench["filter_unread"] = [f"`{u}` of {bench['filtered_by']}" for u in found["unread"]]
-    coded = _coded_filters(runs, script, keys, left)
+    coded = _coded_filters(_not_applied(runs, applied), script, keys, left)
     if coded:
         # Every task is unsure then, the module's own turned off aside.
         bench["filter_unread"] += coded
@@ -4050,14 +4062,15 @@ def _app_and_variants(root: Path, facts: Facts, chosen: dict[str, Any] | None = 
     stext = android_block(whole)
     code = modules.code(gradle)
     script = (facts.app or {}).get("build_script") or "build.gradle"
-    applied, unread_applied = applied_scripts(root, gradle, root / script if whole else None, whole)
+    applied_at: dict[str, int] = {}
+    applied, unread_applied = applied_scripts(root, gradle, root / script if whole else None, whole, applied_at)
     if applied and facts.app:
         # For the page to read the repository again when one changes.
         facts.app["applied"] = [rel for rel, _ in applied]
     if unread_applied:
         facts.notes.append(f"{script} applies scripts this does not read: " + "; ".join(unread_applied)
                            + ". What they set of flavours and build types is not in the variants below")
-    flavors, dims = module_flavors(whole, stext, code, script, facts.notes, applied)
+    flavors, dims = module_flavors(whole, stext, code, script, facts.notes, applied, applied_at)
     facts.flavors = flavors
     runs = reached(whole, code, applied) if whole else []
     # In its script, or in the build code it runs: a convention plugin, or a
@@ -4071,7 +4084,8 @@ def _app_and_variants(root: Path, facts: Facts, chosen: dict[str, Any] | None = 
     coded, unread_types = coded_build_types(runs, script)
     facts.build_types = build_types_of(stext, plugin, coded)
     if facts.app:
-        settle(facts.app, "application_id", code, whole, f"defaultConfig of {script}")
+        id_text, id_where = applied_application_id(facts.app, whole, applied, applied_at) or (whole, script)
+        settle(facts.app, "application_id", code, id_text, f"defaultConfig of {id_where}")
         default_application_id(facts.app, whole, script, runs)
     for bt in facts.build_types:
         where = (bt.get("set_in") or {}).get("application_id_suffix_expr") or script
@@ -4096,7 +4110,7 @@ def _app_and_variants(root: Path, facts: Facts, chosen: dict[str, Any] | None = 
         if bt["name"] in manifests:
             bt["profileable_manifest"] = manifests[bt["name"]]
     facts.variants = variants_of(facts.app, facts.flavors, facts.build_types, dims, manifests)
-    _variants_built(facts, whole, script, runs, code)
+    _variants_built(facts, whole, script, runs, code, applied)
     if facts.flavors and flavor_combinations(facts.flavors, dims) is None:
         facts.notes.append("the flavours span several dimensions and flavorDimensions could "
                            "not be read, so no variant is named: `./gradlew :app:tasks --all` "
@@ -4147,12 +4161,41 @@ def _several_apps(root: Path, facts: Facts, chosen: dict[str, Any], others: list
               f"{chosen['rel']}/ paths to its folder")
 
 
+def _own_filters(whole: str, script: str, applied: list[tuple[str, str]] | tuple[()],
+                 keys: tuple[str, ...]) -> list[tuple[str, str, dict[str, Any]]]:
+    """The variant filters of a module's script that set one of `keys`, and
+    those of the scripts it applies with `apply from:`, which Gradle runs
+    against the module as if they were written in it (#1226): (the text it
+    is in, its file, the filter)."""
+    return [(text, where, f) for text, where in [(whole, script), *((t, rel) for rel, t in applied)]
+            for f in variant_filters(text) if _touched(f["stmts"]) & set(keys)]
+
+
+def _filters_in(found: list[tuple[str, str, dict[str, Any]]]) -> str:
+    """Filters in words, by the file each is in: `beforeVariants in
+    app/build.gradle and variantFilter in variants.gradle`."""
+    by: dict[str, list[str]] = {}
+    for _, where, f in found:
+        by.setdefault(where, []).append(f["kind"])
+    return " and ".join(" and ".join(dict.fromkeys(kinds)) + f" in {where}" for where, kinds in by.items())
+
+
+def _not_applied(runs: list[tuple[str, str, str | None]],
+                 applied: list[tuple[str, str]] | tuple[()]) -> list[tuple[str, str, str | None]]:
+    """The build code a module's script runs less the scripts it applies with
+    `apply from:`, which are read as its own: what those apply or call stays."""
+    own = set(applied)
+    return [r for r in runs if not (r[2] == APPLY_FROM and (r[0], r[1]) in own)]
+
+
 def _variants_built(facts: Facts, whole: str, script: str,
-                    runs: list[tuple[str, str, str | None]], code: BuildCode | None = None) -> None:
+                    runs: list[tuple[str, str, str | None]], code: BuildCode | None = None,
+                    applied: list[tuple[str, str]] | tuple[()] = ()) -> None:
     """The app's variants less those its script turns off, which gradle
     does not build (#1074). A variant a condition not read decides stays,
     and the note says so; so does a filter in the build code the script
-    runs, which is not read, and one in an `if` not read (#1147).
+    runs, which is not read, and one in an `if` not read (#1147). A filter
+    in a script it applies with `apply from:` is its own (#1226).
 
     A filter in an `if` on a Gradle property is read as in the benchmark
     module's script (`_module_filters`, #1104): one that runs only where the
@@ -4162,29 +4205,31 @@ def _variants_built(facts: Facts, whole: str, script: str,
     app = facts.app
     if not app:
         return
-    texts = [whole, *(code.texts.values() if code else ())]
-    filters = [f for f in variant_filters(whole) if _touched(f["stmts"]) & {"enable"}]
-    first, cut_by, stopped = _gated_off([(whole, f) for f in filters], texts)
-    found = turned_off(whole, facts.variants,
-                       filters=_guarded(whole, [f for k, f in enumerate(filters) if k not in stopped], texts))
+    texts = [whole, *(t for _, t in applied), *(code.texts.values() if code else ())]
+    found_in = _own_filters(whole, script, applied, ("enable",))
+    first, cut_by, stopped = _gated_off([(text, f) for text, _, f in found_in], texts)
+    running = [(text, where, g) for k, (text, where, f) in enumerate(found_in) if k not in stopped
+               for g in _guarded(text, [f], texts)]
+    found = turned_off(whole, facts.variants, filters=[f for _, _, f in running])
+    by = _filters_in(running)
     cut: set[str] = set()
     for k in cut_by:
-        alone = turned_off(whole, facts.variants, filters=[filters[k]])
+        alone = turned_off(whole, facts.variants, filters=[found_in[k][2]])
         cut |= set(alone["off"]) | set(alone["unsure"])
     if cut and first:
         app["needs"] = {"property": first["property"], "value": first["value"], "if": first["if"],
-                        "by": " and ".join(dict.fromkeys(f"{filters[k]['kind']} in {script}" for k in cut_by)),
+                        "by": _filters_in([found_in[k] for k in cut_by]),
                         "variants": [v["name"] for v in facts.variants if v["name"] in cut]}
     tasks = f"`./gradlew {'' if app['module'] == ':' else app['module']}:tasks --all` lists those that are"
     if found["off"]:
-        app["variants_off"] = {"names": found["off"], "by": " and ".join(found["by"]) + f" in {script}"}
+        app["variants_off"] = {"names": found["off"], "by": by}
         facts.variants = [v for v in facts.variants if v["name"] not in found["off"]]
     if found["unsure"]:
-        facts.notes.append(" and ".join(found["by"]) + f" in {script} turns variants off by a condition not "
+        facts.notes.append(f"{by} turns variants off by a condition not "
                            "read here, " + "; ".join(f"`{u}`" for u in found["unread"]) + ": "
                            + ", ".join(found["unsure"][:6]) + (" …" if len(found["unsure"]) > 6 else "")
                            + f" may not be built — {tasks}")
-    coded = _coded_filters(runs, script, ("enable",))
+    coded = _coded_filters(_not_applied(runs, applied), script, ("enable",))
     if coded:
         facts.notes.append("; ".join(coded) + ", decides which variants are built in a way not read "
                            f"here: the variants below may include some that are not — {tasks}")
@@ -4213,14 +4258,16 @@ def _run_by(rel: str, via: str | None, script: str) -> str:
 
 
 def module_flavors(whole: str, stext: str, code: BuildCode, script: str, notes: list[str],
-                   applied: list[tuple[str, str]] | tuple[()] = ()) -> tuple[list[dict[str, Any]], list[str]]:
-    """A module's flavours and their dimensions: those its script declares,
-    else those the build code it runs registers for it, a script it applies
-    with `apply from:` among it (`applied`, #1103).
+                   applied: list[tuple[str, str]] | tuple[()] = (),
+                   at: dict[str, int] | None = None) -> tuple[list[dict[str, Any]], list[str]]:
+    """A module's flavours and their dimensions: those its script declares
+    and those the scripts it applies with `apply from:` declare (`applied`),
+    merged as Gradle runs them, where the `apply from:` stands (`at`, #1226);
+    else those the build code it runs registers for it.
 
-    A flavour from the build code says where (`from`) and how the script
-    reaches it (`via`, the plugin it applies, `APPLY_FROM` for an applied
-    script, None for a call of its own).
+    A flavour from the build code or an applied script says where (`from`)
+    and how the script reaches it (`via`, the plugin it applies,
+    `APPLY_FROM` for an applied script, None for a call of its own).
     Flavours registered in a way not read are said in `notes`, and the
     variants have none: a guess would be a variant no build has.
     """
@@ -4230,9 +4277,25 @@ def module_flavors(whole: str, stext: str, code: BuildCode, script: str, notes: 
         notes.append(f"productFlavors in {script} registers its flavours in a loop this does not "
                      f"read, so the variants below have none: `./gradlew :app:tasks --all` lists them")
         return [], dims
+    own = re.search(r"\b(?:productFlavors|flavorDimensions)\b", whole)
+    parts: list[tuple[int, str | None, list[dict[str, Any]], list[str]]] = \
+        [(own.start() if own else -1, None, flavors, dims)]
+    for rel, text in applied:
+        body = android_block(text)
+        if block(body, "productFlavors") is None and not flavor_dimensions(body):
+            continue
+        found = flavors_of(body, code)
+        if found is None:
+            notes.append(f"productFlavors in {rel}, which `apply from:` in {script} runs, registers its "
+                         "flavours in a loop this does not read, so the variants below may lack flavours: "
+                         "`./gradlew :app:tasks --all` lists them")
+            continue
+        parts.append(((at or {}).get(rel, 0), rel, found, flavor_dimensions(body) or _enum_names(body, code) or []))
+    if len(parts) > 1:
+        return _merged_flavors(sorted(parts, key=lambda p: p[0]), script)
     if flavors or block(stext, "productFlavors") is not None:
         return flavors, dims
-    for rel, body, via in reached(whole, code, applied):
+    for rel, body, via in _not_applied(reached(whole, code, applied), applied):
         if block(body, "productFlavors") is None:
             continue
         found = flavors_of(body, code)
@@ -4247,6 +4310,41 @@ def module_flavors(whole: str, stext: str, code: BuildCode, script: str, notes: 
             f["via"] = how
         return found, flavor_dimensions(body) or _enum_names(body, code) or dims
     return [], dims
+
+
+def _merged_flavors(parts: list[tuple[int, str | None, list[dict[str, Any]], list[str]]],
+                    script: str) -> tuple[list[dict[str, Any]], list[str]]:
+    """The flavours and dimensions of a module's script (file None) and of
+    the scripts it applies, as one. A flavour the module's script declares
+    is its own, first; one only an applied script declares says the file.
+    What two of them set of one flavour, and the dimensions, are taken in
+    the order Gradle runs them, `parts`' order: the later sets over the
+    earlier."""
+    flavors: dict[str, dict[str, Any]] = {}
+    for _, rel, found, _ in sorted(parts, key=lambda p: p[1] is not None):
+        for f in found:
+            if f["name"] not in flavors:
+                flavors[f["name"]] = {"name": f["name"]} | (
+                    {"from": f"in {rel}", "file": rel, "via": _how(APPLY_FROM, script)} if rel else {})
+    dims: list[str] = []
+    for _, rel, found, found_dims in parts:
+        dims += [d for d in found_dims if d not in dims]
+        for f in found:
+            had = flavors[f["name"]]
+            for key, value in f.items():
+                if key not in had or (value is not None and value is not False):
+                    had[key] = value
+            for key in _GRADLE_KEY:
+                if f.get(key) is None and not f.get(key + "_expr"):
+                    continue
+                if f.get(key) is not None:
+                    for gone in ("_expr", "_written"):
+                        had.pop(key + gone, None)
+                if rel and had.get("file") != rel:
+                    had[key + "_from"] = f"set in {rel}"
+                else:
+                    had.pop(key + "_from", None)
+    return list(flavors.values()), dims
 
 
 # More tasks than this is a list nobody picks from: a large Kotlin app whose
@@ -4384,6 +4482,42 @@ _SETS_ID = re.compile(
 _ID_BY = {"namespace": "the namespace: no applicationId is set, and AGP installs the app as its namespace",
           "manifest": "the manifest's package: no applicationId or namespace is set, and AGP installs "
                       "the app as the package its manifest names"}
+
+
+# `applicationId "…"`, `applicationId = "…"`, `applicationId("…")`, or set to an expression.
+_ID_SET = re.compile(r"(?<![.\w])applicationId\b(?!\s*\.)\s*(?:=(?!=)|\(|[ \t]+[\w\"'])")
+
+
+def applied_application_id(app: dict[str, Any], whole: str, applied: list[tuple[str, str]] | tuple[()],
+                           at: dict[str, int]) -> tuple[str, str] | None:
+    """The applicationId `defaultConfig` of a script the module applies with
+    `apply from:` sets, as the module's own (#1226): Gradle runs that script
+    where the `apply from:` stands, so of it and the module's own the one
+    that runs last is the app's. A string is taken, with the file it is set
+    in (`application_id_from`); an expression is kept for `settle`, which is
+    handed back the applied text and its file to read it from."""
+    own = _ID_SET.search(android_block(whole)) if app.get("application_id") or app.get(
+        "application_id_expr") else None
+    own_at = whole.find(android_block(whole)) + own.start() if own else -1
+    last = None
+    for rel, text in applied:
+        config = block(android_block(text), "defaultConfig")
+        if config is None or not _ID_SET.search(config) or at.get(rel, 0) < own_at:
+            continue
+        last = (rel, text, config)
+    if last is None:
+        return None
+    rel, text, config = last
+    for key in ("application_id_expr", "application_id_written", "application_id_from"):
+        app.pop(key, None)
+    app["application_id"] = _value(config, "applicationId")
+    if app["application_id"] is not None:
+        app["application_id_from"] = f"set in {rel}"
+        return None
+    found = _assignment(config, "applicationId")
+    if found:
+        app["application_id_expr"], app["application_id_written"] = found
+    return text, rel
 
 
 def default_application_id(app: dict[str, Any], whole: str, script: str,
@@ -4980,9 +5114,13 @@ def _build_code_words(facts: Facts) -> list[str]:
     out: list[str] = []
     coded = [f for f in facts.flavors if f.get("via")]
     if coded:
+        # A script it applies with `apply from:` is no build code of the
+        # project's: it is the module's, kept in a file of its own (#1226).
+        by = "a script it applies" if coded[0]["via"] == _how(APPLY_FROM, script) else "the project's build code"
         out += ["", ", ".join(f"`{f['name']}`" for f in coded)
-                + f" {'is' if len(coded) == 1 else 'are'} not in {script}: the project's build code "
-                f"registers {'it' if len(coded) == 1 else 'them'}, {coded[0]['from']}, run by {coded[0]['via']}."]
+                + f" {'is' if len(coded) == 1 else 'are'} not in {script}: {by} "
+                f"registers {'it' if len(coded) == 1 else 'them'}, {coded[0]['from']}"
+                + ("." if by.startswith("a script") else f", run by {coded[0]['via']}.")]
     said = []
     for where, d in ([("defaultConfig", app)] + [(f"buildTypes.{b['name']}", b) for b in facts.build_types]
                      + [(f"productFlavors.{f['name']}", f) for f in facts.flavors]):

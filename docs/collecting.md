@@ -625,7 +625,11 @@ runs against, its package and mapping with it, and the output says what to let
 the script build to measure the other. A condition on anything else, a
 property or a file, is not read: the tasks stay listed, and the output and the
 runner's `_evidence` say which may not exist. A filter in the build code the
-script runs is not read either, and a note says where it is. The app's own
+script runs is not read either, and a note says where it is: a convention
+plugin is applied to modules of every kind, and which of them its filter is
+for is not in its text. A filter in a script the module's script applies with
+`apply from:` is the module's own, read as one in its script is, with the
+file named. The app's own
 filter leaves its variants out of the table the same way. Where the build to
 start from sets `signingConfig = null`, outright or in one branch of an `if`,
 the output and the draft say it is, or may be, built unsigned: an unsigned APK
@@ -1586,7 +1590,12 @@ the one measured, `app/build/outputs/mapping/freeRelease/mapping.txt`. The
 path is taken from the module's folder, as Gradle takes it, or from the root
 of the build where it starts with `$rootDir` or is `rootProject.file(…)`. Only
 a file of the repository is read: a URL, a file outside it, and a path built
-from another variable are named in a note. The
+from another variable are named in a note. Gradle runs such a script against
+the module where the `apply from:` stands, so what it declares is read as the
+module's own: a literal `applicationId` in its `defaultConfig` is the app's,
+the module's own where that is set after the `apply from:`; flavours declared
+partly in the module and partly in the script are merged, a flavour both
+configure being one, and every dimension of either counts. The
 `benchmarkRelease` that the `androidx.baselineprofile` plugin
 adds, which no build script names, is minified as `release` is, and `scan`
 takes it as the variant to measure: it is profileable whatever the manifest
