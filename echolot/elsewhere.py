@@ -11,25 +11,33 @@ page takes them in three steps:
    megabytes each: the field is text.
 2. The page says what it found there (`look`), before anything is read: how
    many recordings, of which scenario or test where their names say, how
-   large and how recent, and whether the names repeat, which is several
-   sittings in one folder.
+   large and when they were made, and whether the names repeat, which is
+   several sittings in one folder.
 3. A press of Read them (`start`) runs `analyze` over the recordings chosen,
    as the button runs it, so the report is the one the terminal gives. A
    macrobenchmark's test goes as its folder and `--test`, which `analyze`
    reads as the test's latest sitting (sets.py, #1090).
 
-Three things decided here:
+Four things decided here:
 
 - **What a named folder can give.** The folder is the first path a request
   to the server names. The server lists it, one level deep, and takes in
   only files whose names end in `.perfetto-trace`, `.pftrace` or `.trace`:
-  their names, sizes and times. It opens none of them. The files of the
+  their names, sizes and times, and the head of each, where the tracing
+  service writes the wall clock it began at (`made`): no more of a file is
+  read, and nothing of it is served. The files of the
   recordings chosen go to `analyze` by their paths, and the report is
   written under the project's `.echolot/`, never in the folder named. A
   folder inside is only counted, so that a folder of sets can say which set
   to name. A path is text of at most `PATH_CAP` characters with no control
   character in it, absolute, from the home folder (`~`), or from the
   project's folder.
+- **When a recording was made.** By its own clock: the date a
+  macrobenchmark writes into its names, else the wall clock at the trace's
+  head. A file's time is when it came to this computer, and a set copied or
+  downloaded this morning read as made minutes ago when it was six weeks
+  old (#1111): the files' time dates a group only where none of its
+  recordings says, and the page then says so.
 - **Whose report it is.** Someone else's recordings read as the report of
   this project's scenario would stand beside this phone's runs in the next
   comparison. They become a report of their own, in `.echolot/out/elsewhere`
@@ -47,12 +55,14 @@ import os
 import re
 import shlex
 import sys
+import time
 from dataclasses import dataclass, field
+from datetime import datetime
 from itertools import islice
 from pathlib import Path
 from typing import Any, Callable
 
-from . import check, job, project_setup, ready, sets, state, when
+from . import check, job, project_setup, ready, sets, state, tp, when
 from .config import ConfigError
 from .words import counted_in_words as _counted
 
@@ -67,6 +77,9 @@ PATH_CAP = 512
 # counted: a home folder named by mistake is answered at once.
 LISTED = 5000
 INSIDE = 40
+# The most recordings one look opens, to read when each was made from its
+# head (`made`): a folder of thousands is dated by the first of them.
+OPENED = 200
 
 # The names `collect` gives (`coldStart_iter002.perfetto-trace`): what is
 # before `_iter` names the scenario. A macrobenchmark's
@@ -133,12 +146,15 @@ class Group:
     """Recordings of one folder whose names say the same scenario or test:
     `name` is what comes before `_iter`, None for names that say none.
     `test` is a macrobenchmark's (its names carry a date), and `repeats`
-    the iteration numbers that are there more than once."""
+    the iteration numbers that are there more than once. `newest` is when the
+    newest of them was made, by the recordings' own clock (`made`), and
+    `by_files` says it is by the files' time, where none of them says."""
     name: str | None
     test: bool = False
     files: list[Path] = field(default_factory=list)
     size: int = 0
     newest: float = 0.0
+    by_files: bool = True
     repeats: list[int] = field(default_factory=list)
 
     @property
@@ -164,10 +180,41 @@ class Found:
         return sum(len(g.files) for g in self.groups)
 
 
+def named_at(name: str) -> float | None:
+    """When a macrobenchmark's file name says its recording was made, in
+    epoch seconds: the date it writes there is the phone's own, read here as
+    this computer's local time. None for a name that says no date."""
+    m = sets.MACRO_NAME.match(name)
+    if not m:
+        return None
+    try:
+        return datetime.strptime(m["when"], "%Y-%m-%d-%H-%M-%S").timestamp()
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def made(path: Path, opened: list[int]) -> float | None:
+    """When a recording was made by its own clock: the date in a
+    macrobenchmark's name, else the wall clock the tracing service wrote at
+    the trace's head (`tp.wall_start`). None where neither says, or once
+    `OPENED` heads have been read in this look (`opened` counts them)."""
+    at = named_at(path.name)
+    if at is not None or opened[0] >= OPENED:
+        return at
+    opened[0] += 1
+    return tp.wall_start(path)
+
+
 def _groups(files: list[tuple[Path, int, float]]) -> list[Group]:
-    """The recordings by what their names say, the newest group first."""
+    """The recordings by what their names say, the newest group first. A
+    group is dated by its recordings' own clock where any of them says one,
+    and by the files' time only where none does: a file's time is when it
+    was copied or downloaded here, which says nothing of when it was made
+    (#1111)."""
     by: dict[str, Group] = {}
     seen: dict[str, list[int]] = {}
+    file_times: dict[str, float] = {}
+    opened = [0]
     for path, size, mtime in sorted(files, key=lambda f: f[0].name):
         test = sets.MACRO_NAME.match(path.name)
         m = _NAME.match(path.name)
@@ -177,9 +224,16 @@ def _groups(files: list[tuple[Path, int, float]]) -> list[Group]:
         group.test = group.test or bool(test)
         group.files.append(path)
         group.size += size
-        group.newest = max(group.newest, mtime)
+        own = made(path, opened)
+        if own is not None:
+            group.newest = max(group.newest, own)
+            group.by_files = False
+        file_times[name or ""] = max(file_times.get(name or "", 0.0), mtime)
         if i is not None:
             seen.setdefault(name or "", []).append(i)
+    for key, group in by.items():
+        if group.by_files:
+            group.newest = file_times[key]
     for key, numbers in seen.items():
         by[key].repeats = sorted({i for i in numbers if numbers.count(i) > 1})
     # Named ones before the ones whose names say nothing, the newest first.
@@ -207,7 +261,8 @@ def _recordings_in(folder: Path) -> tuple[list[tuple[Path, int, float]], list[Pa
 
 def look(project: Path, path: Path) -> Found:
     """What a folder holds, one level deep, by the names, sizes and times of
-    its files: nothing is opened. A recording named by itself is a folder of
+    its files, and when each was made, from its name or the head of the
+    file (`made`): nothing more is read. A recording named by itself is a folder of
     one. Where the folder holds none, the folders in it that do are counted,
     so that the page can offer them."""
     out = Found(path=path, shown=shown(project, path), state="found")
@@ -259,9 +314,11 @@ def group_text(group: Group, scenarios: list[str], each_s: float | None = None,
     press reads of a macrobenchmark's test (`sitting`), where that is not
     every file of it."""
     n = len(group.files)
-    made = ready._ago(group.newest)
+    ago = ready._ago(min(group.newest, time.time()))
+    if ago and group.by_files:
+        ago += " by the files' time"
     count = _counted(n, "recording", "recordings")
-    head = f"{count[0].upper() + count[1:]}, {_size(group.size)}" + (f", the newest made {made}" if made
+    head = f"{count[0].upper() + count[1:]}, {_size(group.size)}" + (f", the newest made {ago}" if ago
                                                                       else "") + "."
     if group.name is None:
         what = "Their names do not say which scenario they are."

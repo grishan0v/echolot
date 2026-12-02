@@ -1427,6 +1427,94 @@ def cut_short(path: Path) -> str | None:
     return None
 
 
+# How far into a recording `wall_start` looks: the tracing service writes its
+# clock snapshot among the first packets of a trace, before the data, so a
+# few dozen packets is plenty, and a packet larger than the cap is data and
+# is stepped over unread.
+HEAD_PACKETS = 64
+HEAD_PACKET_CAP = 64 * 1024
+# The ids of the clocks a clock snapshot names (`BuiltinClock`).
+_REALTIME = 1
+
+
+def wall_start(path: Path) -> float | None:
+    """When a recording began, by the phone's wall clock, in epoch seconds;
+    None when its head carries no clock snapshot, or this cannot tell.
+
+    The tracing service writes a `ClockSnapshot` (field 6 of `TracePacket`)
+    among the first packets of every trace: each clock it keeps, `REALTIME`
+    among them, read at one moment as tracing began. `analyze` reads the
+    same moment with trace_processor (`TO_REALTIME(trace_start())`, #848);
+    this reads it from at most `HEAD_PACKETS` packets at the head of the
+    file and no further, so a folder of recordings can be dated without
+    reading them (#1111). A gzip, a JSON trace or a systrace starts
+    otherwise and is None.
+    """
+    try:
+        f = path.open("rb")
+    except OSError:
+        return None
+    with f:
+        try:
+            for _ in range(HEAD_PACKETS):
+                head = f.read(11)
+                if len(head) < 2 or head[0] != 0x0A:
+                    return None
+                length, used = _varint(head, 1)
+                if used is None:
+                    return None
+                f.seek(used - len(head), os.SEEK_CUR)
+                if length > HEAD_PACKET_CAP:
+                    f.seek(length, os.SEEK_CUR)
+                    continue
+                body = f.read(length)
+                if len(body) < length:
+                    return None
+                for field, snapshot in _fields(body):
+                    if field != 6 or not isinstance(snapshot, bytes):
+                        continue
+                    for kind, clock in _fields(snapshot):
+                        if kind != 1 or not isinstance(clock, bytes):
+                            continue
+                        said = dict(_fields(clock))
+                        ns = said.get(2)
+                        if said.get(1) == _REALTIME and isinstance(ns, int) and ns > 0:
+                            return ns / 1e9
+        except (OSError, ValueError):
+            return None
+    return None
+
+
+def _fields(buf: bytes) -> list[tuple[int, int | bytes]]:
+    """The fields of one protobuf message, in order: a varint as a number, a
+    length-delimited field as its bytes. Fixed-width fields are stepped
+    over; a group, or a field that runs past the end, ends the reading."""
+    out: list[tuple[int, int | bytes]] = []
+    at = 0
+    while at < len(buf):
+        tag, at_ = _varint(buf, at)
+        if at_ is None:
+            break
+        field, kind = tag >> 3, tag & 7
+        if kind == 0:
+            value, end = _varint(buf, at_)
+            if end is None:
+                break
+            out.append((field, value))
+        elif kind == 2:
+            length, start = _varint(buf, at_)
+            if start is None or start + length > len(buf):
+                break
+            end = start + length
+            out.append((field, buf[start:end]))
+        elif kind in (1, 5):
+            end = at_ + (8 if kind == 1 else 4)
+        else:
+            break
+        at = end
+    return out
+
+
 def _varint(buf: bytes, at: int) -> tuple[int, int | None]:
     """The varint at `at` and the bytes up to its end; None for the second
     when `buf` ends before it does."""

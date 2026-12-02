@@ -14230,7 +14230,7 @@ def _(report):
 
 
 @logic("ui: a folder named on the start page is listed by the names of its recordings, and nothing in it "
-       "is opened")
+       "is read but their heads")
 def _(report):
     """Recordings made elsewhere had no way in from the page (#479). A look
     lists the folder one level deep and takes in only files whose names end
@@ -14271,6 +14271,58 @@ def _(report):
                 assert e.status == 400, e.status
             else:
                 raise AssertionError(f"{text[:20]!r} was taken for a path")
+
+
+@logic("ui: recordings from elsewhere are dated by their own clock, the date in a macrobenchmark's names or "
+       "the wall clock at the trace's head, and by the files' time only where neither says, said as such")
+def _(report):
+    """A set copied this morning read as made 27 minutes ago when it was six
+    weeks old (#1111): a look dated a group by its files' time, which is
+    when a file came to this computer. A group is dated by its recordings'
+    own clock: a macrobenchmark's names carry the date, and a trace carries
+    the wall clock its tracing service started at in the clock snapshot at
+    its head. The files' time is left for a group where none of them says,
+    and the page says it is that."""
+    import gzip
+    from datetime import datetime
+    from . import elsewhere, ready, tp
+    weeks = time.time() - 42 * 86400
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        copied = root / "copied"
+        copied.mkdir()
+        for i in range(2):
+            (copied / f"coldStart_iter{i:03d}.perfetto-trace").write_bytes(
+                fixture.build(realtime_ns=int((weeks + i * 60) * 1e9)))
+        group = elsewhere.look(root, copied).groups[0]
+        assert not group.by_files and abs(group.newest - (weeks + 60)) < 1, (group.newest, weeks)
+        said = elsewhere.group_text(group, ["coldStart"])
+        assert "the newest made 42 days ago." in said and "files' time" not in said, said
+
+        stamp = datetime.fromtimestamp(time.time() - 20 * 86400).strftime("%Y-%m-%d-%H-%M-%S")
+        macro = root / "macro"
+        macro.mkdir()
+        (macro / f"Startup_cold_iter000_{stamp}.perfetto-trace").write_bytes(b"x")
+        group = elsewhere.look(root, macro).groups[0]
+        assert group.test and not group.by_files, group
+        said = elsewhere.group_text(group, [])
+        assert "the newest made 20 days ago." in said, said
+
+        plain = root / "plain"
+        plain.mkdir()
+        (plain / "coldStart_iter000.perfetto-trace").write_bytes(b"x")
+        gz = plain / "sent.pftrace"
+        gz.write_bytes(gzip.compress(fixture.build(realtime_ns=int(weeks * 1e9))))
+        os.utime(gz, (weeks, weeks))
+        found = elsewhere.look(root, plain)
+        by = {g.key: g for g in found.groups}
+        assert by["coldStart"].by_files and by[""].by_files, found.groups
+        said = elsewhere.group_text(by["coldStart"], ["coldStart"])
+        assert f"the newest made {ready._ago(by['coldStart'].newest)} by the files' time." in said, said
+        assert "42 days ago by the files' time" in elsewhere.group_text(by[""], []), "a gzip is not opened up"
+        assert tp.wall_start(root / "missing.perfetto-trace") is None
+        assert tp.wall_start(plain / "coldStart_iter000.perfetto-trace") is None
+        assert abs(tp.wall_start(copied / "coldStart_iter000.perfetto-trace") - weeks) < 1e-3
 
 
 @logic("ui: recordings read from a folder become a report of their own, by `analyze` alone, and the "

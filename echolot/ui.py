@@ -52,7 +52,8 @@ What it will and will not answer:
   and its body is a form of at most `BODY_CAP` bytes. One field of one form
   is a path: the folder Analyse trace files looks in (`echolot/elsewhere.py`).
   It is listed one level deep, by the names, sizes and times of the
-  recordings in it, nothing in it is opened or served, and the recordings
+  recordings in it and the wall clock at the head of each, nothing in it is
+  served, and the recordings
   chosen go to `analyze` by their paths, which writes its report under
   `.echolot/`, never in that folder. Nothing else in a form is
   used as a path or as a command: a scenario is one the config names, a
@@ -597,9 +598,9 @@ def _setup_progress(visit: Visit, params: dict[str, str]) -> Page:
 
 def _look(visit: Visit, params: dict[str, str]) -> Page:
     """What a folder named on the start page holds (`echolot/elsewhere.py`):
-    its recordings by what their names say, how many and how large, and the
-    press that reads them; or why there is nothing to read. The folder is
-    listed and nothing in it is opened."""
+    its recordings by what their names say, how many, how large and when
+    made, and the press that reads them; or why there is nothing to read.
+    The folder is listed, and of a recording no more than its head is read."""
     site = visit.site
     try:
         path = elsewhere.asked(site.project, visit.form)

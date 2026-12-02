@@ -397,12 +397,12 @@ path to a local server through a file field, only the bytes, so the field is
 text. While a check runs, the field and its button wait, and a line beside
 them says so.
 
-Nothing is read by looking. The next screen says what the folder holds, by
+Looking analyses nothing. The next screen says what the folder holds, by
 the names of its files:
 
 | what is there | the screen says |
 |---|---|
-| recordings `collect` named, `coldStart_iter002.perfetto-trace` | how many of the scenario `coldStart`, how large, how recent, and whether your config names that scenario |
+| recordings `collect` named, `coldStart_iter002.perfetto-trace` | how many of the scenario `coldStart`, how large, when the newest was made, and whether your config names that scenario |
 | a macrobenchmark's, `StartupBenchmark_startup_iter002_2026-11-20-14-02-12.perfetto-trace` (or `.trace`) | the same, of the test `StartupBenchmark_startup`; a folder of several sittings is said, and how many recordings the latest holds: that one is read, as [`analyze` reads such a folder](analysing.md#a-sets-directory) |
 | names that say no scenario | how many, under **Names that say no scenario** |
 | several of these | a card each, to choose one: a report is of one scenario |
@@ -411,6 +411,14 @@ the names of its files:
 
 A recording is a file whose name ends in `.perfetto-trace`, `.pftrace` or
 `.trace`, in the folder itself; a single recording can be named by itself.
+
+When a recording was made is by its own clock, not by when the file came to
+this computer: the date a macrobenchmark writes into its names, read as this
+computer's local time, else the wall clock the phone's tracing service
+writes at the head of every trace. A set copied or downloaded this morning
+gives the day it was recorded. Only where none of a group's recordings
+carries either is it dated by the files' time, and the screen says so: *the
+newest made 27 minutes ago by the files' time*.
 After a macrobenchmark round that failed, the start page says where the
 recordings it made are kept, and the fold opens with that folder filled in.
 
@@ -947,7 +955,8 @@ the page it opened and by nothing else:
   and what it can give a page is no file. The server lists that folder one
   level deep and takes in only the names, sizes and times of files whose
   names end in `.perfetto-trace`, `.pftrace` or `.trace`, and how many such
-  files each folder inside it holds. It opens none of them: the recordings
+  files each folder inside it holds. Of each recording it reads the head, for
+  the wall clock the tracing service wrote there, and no more: the recordings
   chosen go to `analyze` by their paths, and its report is written under the
   project's `.echolot/out/elsewhere`, never into the folder named. The path
   is text of at most 512 characters with no control character in it; `~` is
