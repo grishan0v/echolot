@@ -677,12 +677,10 @@ made on, as a reload of it does. A page written to disk by `analyze --html`,
 The words a page writes itself are translated. What echolot's analysis says
 and a page only shows stays in English, as the CLI does: a report's verdict
 and readings, the lines behind **All settings**, what a run's steps say, a
-duration such as `1 min 5 s`. So far the bar every page shares, the start
-page with setting a project up and the time limit, the screen that switches
-to the build on the phone, the one for recordings in a folder, the report, the
-page that opens a moment in Perfetto UI, the agent's answer, the comparison
-and Dig deeper speak Russian; the server's own notices (a page that could
-not be drawn, a press that was refused) follow. The request a report hands an agent
+duration such as `1 min 5 s`, what the agent wrote. Every page `echolot ui`
+serves speaks Russian in its own words, and so does what the server says of
+a page it cannot draw or a request it refuses; what the server prints in the
+terminal stays English, as the CLI does. The request a report hands an agent
 stays in English in every language: it is written for the agent, and the
 server hands its own agent the same text. A new language is one file,
 `echolot/pages/locales/<code>.json`, and `CONTRIBUTING.md` says how.

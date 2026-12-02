@@ -346,15 +346,14 @@ def _report(visit: Visit, params: dict[str, str]) -> Page:
         name = unquote(params["scenario"])
         found = next((sc for sc in st.get("scenarios") or [] if sc["name"] == name), None)
         if found is None:
-            return _nothing(visit, "No such scenario", "The config names no scenario by that name.")
+            return _nothing(visit, t("ui.no_scenario.title"), t("ui.no_scenario.text"))
         rep, mine = found["report"], bool(found.get("focus"))
     if not rep:
-        return _nothing(visit, "No report yet", "It appears here once the first recordings are read. "
-                        "The start page says what to do next.")
+        return _nothing(visit, t("ui.no_report.title"), t("ui.no_report.text"))
     try:
         data = cli._load_report(rep["path"])
     except ConfigError as e:
-        return _nothing(visit, "The report does not read", f"{e}. Run `echolot analyze` again to write it anew.")
+        return _nothing(visit, t("ui.unread.title"), t("ui.unread.analyze", error=e))
     where = cli._shown_path(rep["path"], visit.site.project)
     # The time limit beside the verdict: this is a scenario's last report,
     # read with the limit the config had then.
@@ -401,10 +400,10 @@ def _hunt_report(visit: Visit, params: dict[str, str]) -> Page:
     n, k = int(params["n"]), int(params["k"])
     found = ready.archived(visit.site.project, n, k)
     if found is None:
-        return _nothing(visit, "No such report", f"Investigation {n} filed no report {k} that reads.")
+        return _nothing(visit, t("ui.no_such_report.title"), t("ui.no_such_report.filed", n=n, k=k))
     data, path = found
     return Page(report_page.render(data, where=cli._shown_path(path, visit.site.project), last=False,
-                                   steps=visit.steps(None), crumb=f"investigation {n}, report {k}",
+                                   steps=visit.steps(None), crumb=t("ui.crumb.hunt", n=n, k=k),
                                    policy=kit.SERVED,
                                    timeline=_timeline_href(visit, data, path, "hunt-timeline", n=n, k=k)))
 
@@ -427,11 +426,10 @@ def _answer(visit: Visit, params: dict[str, str]) -> Page:
     if "n" in params:
         found = state.investigation(site.project, params["n"])
         if found is None:
-            return _nothing(visit, "No such investigation", f"This project has had no investigation {int(params['n'])}.")
+            return _nothing(visit, t("ui.no_investigation.title"), t("ui.no_investigation.text", n=int(params["n"])))
     else:
         if last is None:
-            return _nothing(visit, "No investigation yet", "One opens when an agent is asked to dig deeper. "
-                            "Its rounds, and then its answer, appear here.")
+            return _nothing(visit, t("ui.no_hunt.title"), t("ui.no_hunt.text"))
         found = state.investigation_of(site.project, last)
     hunt, reports = found["hunt"], found["reports"]
     again = cli._check_again_line(site.project, site.config, hunt, reports)
@@ -466,20 +464,15 @@ def _after(visit: Visit, params: dict[str, str]) -> Page:
         name = unquote(params["scenario"])
         found = next((sc for sc in visit.st.get("scenarios") or [] if sc["name"] == name), None)
         if found is None:
-            return _nothing(visit, "No such scenario", "The config names no scenario by that name.")
+            return _nothing(visit, t("ui.no_scenario.title"), t("ui.no_scenario.text"))
         rep, mine = found["report"], bool(found.get("focus"))
     both = check.compared(Path(rep["path"]).parent) if rep and not rep.get("error") else None
     found = both.comparison if both else None
     fault = check.comparison_fault(Path(rep["path"]).parent) if found is None and rep and not rep.get("error") else None
     if fault:
-        return _nothing(visit, "The comparison does not read",
-                        f"The comparison beside the last report does not hold what `echolot compare` writes: {fault}. "
-                        "It was edited by hand or written by another tool. Running `echolot compare --html` "
-                        "again writes it anew.")
+        return _nothing(visit, t("ui.cmp_unread.title"), t("ui.cmp_unread.text", fault=fault))
     if found is None:
-        return _nothing(visit, "No comparison yet", "It appears here once the app has been checked a second time: "
-                        "the new report is then compared with the one before it. A comparison made in a terminal "
-                        "shows here when it is of the last report and was written with `echolot compare --html`.")
+        return _nothing(visit, t("ui.no_cmp.title"), t("ui.no_cmp.text"))
     # The investigation whose agent read them again: the last one, where
     # it filed that report.
     again = ({"at": both.again.get("generated_at"),
@@ -567,8 +560,7 @@ def _press(visit: Visit, params: dict[str, str]) -> Page:
     start page, where the run is."""
     site = visit.site
     if project_setup.busy(site.project):
-        return _nothing(visit, "Setting up is still under way", "echolot is checking this computer, which takes "
-                        "about a minute. The start page shows how far it is, and the button once it is done.", 409)
+        return _nothing(visit, t("ui.busy.title"), t("ui.busy.check"), 409)
     try:
         press = check.asked(visit.form)
         lines = ready.lines(site.project, site.config, site.src, visit.st)
@@ -658,21 +650,20 @@ def _look(visit: Visit, params: dict[str, str]) -> Page:
     scenarios, focus = elsewhere.scenarios_of(visit.st)
     view: dict[str, Any] = {"typed": typed, "look": site.url("look"), "scenarios": scenarios, "groups": []}
     if path is None:
-        view["summary"] = ("Name the folder the recordings are in: a path on this computer, from your home folder "
-                           "(`~/Downloads/…`) or whole.")
+        view["summary"] = t("ui.look.name")
         return Page(elsewhere_page.look(view, site.url, visit.steps(None)), 400)
     found = elsewhere.look(site.project, path)
     view.update(summary=elsewhere.summary(found), path=str(found.path), typed=typed or found.shown,
-                inside=[(name, str(sub), f"{n} recording{'' if n == 1 else 's'}") for name, sub, n in found.inside])
+                inside=[(name, str(sub), t("elsewhere.recordings", n=n)) for name, sub, n in found.inside])
     if found.state != "found":
         return Page(elsewhere_page.look(view, site.url, visit.steps(None)))
     group = elsewhere.chosen_group(found, scenarios)
     scenario = elsewhere.chosen_scenario(scenarios, focus, group)
     run = job.read(site.project, check.JOB)
-    why = (check.running_words(run, visit.st.get("collect")) + " One thing runs at a time."
+    why = (check.running_words(run, visit.st.get("collect")) + " " + t("ui.look.one_at_a_time")
            if run is not None and run["status"] == job.RUNNING else check._stops_all(visit.st, run))
     if not scenarios:
-        why = why or "Not yet: echolot does not know this app. The start page says what to do next."
+        why = why or t("ui.look.unknown")
     step = (elsewhere.command(site.project, _config_path(visit), found, group, scenario, len(scenarios) > 1)
             if group else None)
     each_s = check.read_s(site.project, scenario)
@@ -681,9 +672,8 @@ def _look(visit: Visit, params: dict[str, str]) -> Page:
         groups=[{"key": g.key, "title": elsewhere.group_title(g),
                  "text": elsewhere.group_text(g, scenarios, each_s, elsewhere.sitting(found, g))}
                 for g in found.groups],
-        hint="The phone is not needed, nothing in your code changes, and nothing in the folder is written.",
-        whose=(f"They become a report of their own, in `{elsewhere.OUT.as_posix()}`: the reports of your scenarios, "
-               "and what Check again compares with, stay as they were. The next folder read takes its place."),
+        hint=t("ui.look.hint"),
+        whose=t("ui.look.whose", out=elsewhere.OUT.as_posix()),
         command=step["shown"] if step else "")
     return Page(elsewhere_page.look(view, site.url, visit.steps(None)))
 
@@ -705,14 +695,13 @@ def _far_report(visit: Visit, params: dict[str, str]) -> Page:
     """The report of recordings from elsewhere, drawn from its report.json now."""
     path = elsewhere.report_path(visit.site.project)
     if not path.is_file():
-        return _nothing(visit, "No such report yet", "It appears here once recordings from a folder are read: "
-                        "Analyse trace files, under the button on the start page.")
+        return _nothing(visit, t("ui.no_far.title"), t("ui.no_far.text", far=t("elsewhere.title")))
     try:
         data = cli._load_report(path)
     except ConfigError as e:
-        return _nothing(visit, "The report does not read", f"{e}. Read the folder again to write it anew.")
+        return _nothing(visit, t("ui.unread.title"), t("ui.unread.far", error=e))
     return Page(report_page.render(data, where=cli._shown_path(path, visit.site.project), last=False,
-                                   steps=visit.steps(None), crumb="recordings from elsewhere", policy=kit.SERVED,
+                                   steps=visit.steps(None), crumb=t("ui.crumb.far"), policy=kit.SERVED,
                                    timeline=_timeline_href(visit, data, path, "far-timeline")))
 
 
@@ -814,17 +803,15 @@ def _moment(visit: Visit, params: dict[str, str], far: bool) -> tuple["timeline_
     there is none."""
     found = _report_at(visit, params, far)
     if found is None:
-        return _nothing(visit, "No such report", "There is no report at this address that reads.")
+        return _nothing(visit, t("ui.no_such_report.title"), t("ui.no_such_report.here"))
     report, path = found
     moments = timeline_mod.moments(report)
     i = int(params["m"])
     if i >= len(moments):
-        return _nothing(visit, "No such moment", "This report has no such place on the timeline.")
+        return _nothing(visit, t("ui.no_moment.title"), t("ui.no_moment.text"))
     trace = _trace_file(visit, report, path, moments[i].run)
     if trace is None:
-        return _nothing(visit, "The recording is not here",
-                        f"The report names `{moments[i].trace}`, and no Perfetto trace is there. "
-                        "report.md's link opens Perfetto UI on the same moment, for the trace opened by hand.")
+        return _nothing(visit, t("ui.no_trace.title"), t("ui.no_trace.text", trace=moments[i].trace))
     return moments[i], trace
 
 
@@ -897,16 +884,14 @@ def _dig_report(visit: Visit, params: dict[str, str]) -> tuple[dict[str, Any], s
         named = unquote(params["scenario"])
         found = next((sc for sc in st.get("scenarios") or [] if sc["name"] == named), None)
         if found is None:
-            raise check.Refusal("No such scenario", "The config names no scenario by that name.", 404)
+            raise check.Refusal(t("ui.no_scenario.title"), t("ui.no_scenario.text"), 404)
         rep = found["report"]
     if not rep or rep.get("error"):
-        raise check.Refusal("No report to dig into", "There is no report that reads. The start page says what to do "
-                            "next.", 409)
+        raise check.Refusal(t("ui.no_dig_report.title"), t("ui.no_dig_report.text"), 409)
     try:
         data = cli._load_report(rep["path"])
     except ConfigError as e:
-        raise check.Refusal("The report does not read", f"{e}. Run `echolot analyze` again to write it anew.",
-                            409) from None
+        raise check.Refusal(t("ui.unread.title"), t("ui.unread.analyze", error=e), 409) from None
     return data, cli._shown_path(rep["path"], visit.site.project), named
 
 
@@ -973,8 +958,7 @@ def _dig_ask(visit: Visit, params: dict[str, str]) -> Page:
     offered = dig.offer(site.project, _clients(site), visit.st, lines, shell=True)
     chosen = dig.pick(offered, params.get("client"))
     if chosen is None:
-        return _nothing(visit, "No such agent", "The page starts Claude Code or Codex, and this address names "
-                        "neither.")
+        return _nothing(visit, t("ui.no_agent.title"), t("ui.no_agent.text"))
     client, why = chosen
     if why and not any(w is None for _, w in offered):
         # None can start: every reason, once each. A folder none of them may
@@ -1026,8 +1010,7 @@ def _dig_start(visit: Visit, params: dict[str, str]) -> Page:
     change asks what got worse, as the screen before it did."""
     site = visit.site
     if project_setup.busy(site.project):
-        return _nothing(visit, "Setting up is still under way", "echolot is checking this computer, which takes "
-                        "about a minute. Dig deeper once it is done.", 409)
+        return _nothing(visit, t("ui.busy.title"), t("ui.busy.dig", dig=t("kit.dig")), 409)
     try:
         data, where, _ = _dig_report(visit, params)
         picks = dig.picked(data, dig.asked(visit.form))
@@ -1038,8 +1021,7 @@ def _dig_start(visit: Visit, params: dict[str, str]) -> Page:
         key = params.get("client") or dig.PROGRAM
         client = next((c for c in _clients(site) if c.key == key), None)
         if client is None:
-            raise check.Refusal("No such agent", "The page starts Claude Code or Codex, and this address names "
-                                "neither.", 404)
+            raise check.Refusal(t("ui.no_agent.title"), t("ui.no_agent.text"), 404)
         started = dig.start(site.project, visit.st, lines, data, picks, where, client, change=change,
                             run=site.run, spawn=site.spawn)
     except check.Refusal as e:
@@ -1233,7 +1215,7 @@ class Reply:
 
 def _refused(why: str) -> Reply:
     """A refusal says nothing a stranger could use: no address, no token."""
-    return Reply(403, f"echolot ui: refused. {why}\n", "text/plain; charset=utf-8")
+    return Reply(403, t("ui.refused", why=why) + "\n", "text/plain; charset=utf-8")
 
 
 def _form(headers: Mapping[str, str], body: bytes) -> dict[str, str] | None:
@@ -1252,33 +1234,38 @@ def answer(site: Site, method: str, target: str, headers: Mapping[str, str], bod
     """What the server says to one request. Every check that guards the pages
     is here, in the order a request has to pass them. `body` is what the
     request carried, or None when that was more than `BODY_CAP` bytes or of
-    no stated length: it was not read then."""
+    no stated length: it was not read then. All of it, a refusal too, is in
+    the language of the request (#1368), and every page carries the switch's
+    form."""
+    lang = i18n.chosen(headers.get("Cookie"), headers.get("Accept-Language"))
+    with i18n.use(lang, {"action": site.url("lang") or ""} if site.url("lang") else None):
+        return _answer(site, method, target, headers, body)
+
+
+def _answer(site: Site, method: str, target: str, headers: Mapping[str, str], body: bytes | None) -> Reply:
     # 1. The request names this server and no other: a name that resolves
     #    here by somebody else's doing is not the server's own address.
     if headers.get("Host") != site.host:
-        return _refused("This address is not the one echolot printed.")
+        return _refused(t("ui.refused.host"))
     # 2. The token, the first part of the path.
     path = target.split("?", 1)[0].split("#", 1)[0]
     token, _, rest = path[1:].partition("/") if path.startswith("/") else ("", "", "")
     if not secrets.compare_digest(token.encode("utf-8", "backslashreplace"), site.token.encode()):
-        return _refused("Open the address echolot printed when it started: it carries the token.")
+        return _refused(t("ui.refused.token"))
     # 3. Whatever is not a read comes from the server's own pages.
     if method not in READS:
         if headers.get("Origin") != site.origin or headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
-            return _refused("Only a page of echolot ui may ask for this.")
+            return _refused(t("ui.refused.origin"))
         # 4. And carries a small form, or nothing.
         if body is None:
-            return Reply(413, f"echolot ui: refused. A request may carry {BODY_CAP} bytes at most, "
-                         "and has to say how many it carries and carry them.\n", "text/plain; charset=utf-8")
+            return Reply(413, t("ui.refused", why=t("ui.refused.size", cap=BODY_CAP)) + "\n",
+                         "text/plain; charset=utf-8")
     route, params, known = find("GET" if method in READS else method, rest)
     fields = {} if method in READS else _form(headers, body or b"")
     if fields is None:
-        return Reply(400, "echolot ui: refused. That is no form this server reads.\n", "text/plain; charset=utf-8")
+        return Reply(400, t("ui.refused", why=t("ui.refused.form")) + "\n", "text/plain; charset=utf-8")
     visit = Visit(site, fields, headers.get("Referer") or "")
-    # The language the page is drawn in, and the switch's form on it (#1368).
-    lang = i18n.chosen(headers.get("Cookie"), headers.get("Accept-Language"))
-    with i18n.use(lang, {"action": site.url("lang") or ""} if site.url("lang") else None):
-        return _drawn(site, method, rest, route, params, known, visit)
+    return _drawn(site, method, rest, route, params, known, visit)
 
 
 def _drawn(site: Site, method: str, rest: str, route: Route | None, params: dict[str, str], known: bool,
@@ -1295,28 +1282,26 @@ def _drawn(site: Site, method: str, rest: str, route: Route | None, params: dict
             return Reply(303, "", "text/plain; charset=utf-8", (("Location", _home(visit, rest) or "/"),))
         if known:
             allowed = sorted({r.method for r in ROUTES if _pattern(r.path).fullmatch(rest)})
-            return Reply(405, "echolot ui: this address takes no such request.\n", "text/plain; charset=utf-8",
+            return Reply(405, t("ui.no_request") + "\n", "text/plain; charset=utf-8",
                          (("Allow", ", ".join(allowed)),))
         if method not in READS:
-            return Reply(404, "echolot ui: no such address.\n", "text/plain; charset=utf-8")
+            return Reply(404, t("ui.no_address") + "\n", "text/plain; charset=utf-8")
     name = route.name if route else "no such page"
     try:
         with site.drawing:
             page = (route.draw(visit, params) if route else
-                    _nothing(visit, "No such page", "This address is no page of `echolot ui`."))
+                    _nothing(visit, t("ui.no_page.title"), t("ui.no_page.text")))
     except Exception as e:  # a page that fails says so, and the server goes on
         if method in READS:
             print(f"echolot ui: could not draw the page `{name}`: {type(e).__name__}: {e}", file=sys.stderr)
-            html = start_page.notice("This page could not be drawn",
-                                     f"echolot ran into an error while reading the project: {type(e).__name__}: {e}",
+            html = start_page.notice(t("ui.error.page.title"), t("ui.error.page.text", error=f"{type(e).__name__}: {e}"),
                                      site.url("start"))
         else:
             # A press that fell over may or may not have started something:
             # the start page reads it from the files, and says.
             print(f"echolot ui: could not answer `{name}`: {type(e).__name__}: {e}", file=sys.stderr)
-            html = start_page.notice("That did not work",
-                                     f"echolot ran into an error: {type(e).__name__}: {e}. The start page shows "
-                                     "whether a check is running.", site.url("start"))
+            html = start_page.notice(t("ui.error.press.title"), t("ui.error.press.text", error=f"{type(e).__name__}: {e}"),
+                                     site.url("start"))
         return Reply(500, html)
     if page.location:
         return Reply(page.status, "", "text/plain; charset=utf-8", (("Location", page.location),) + page.headers)
@@ -1368,7 +1353,9 @@ class _Handler(BaseHTTPRequestHandler):
             try:
                 source = reply.file.open("rb")
             except OSError:
-                reply = Reply(404, "echolot ui: the recording could not be read.\n", "text/plain; charset=utf-8")
+                with i18n.use(i18n.chosen(self.headers.get("Cookie"), self.headers.get("Accept-Language"))):
+                    said = t("ui.unreadable_trace")
+                reply = Reply(404, said + "\n", "text/plain; charset=utf-8")
                 body = reply.body.encode("utf-8")
         try:
             size = os.fstat(source.fileno()).st_size if source else len(body)

@@ -15,7 +15,8 @@ What is pinned here:
   - that nothing a page writes reaches the reader past the catalog. Each
     page this covers is drawn in a pseudo-language whose every message is
     marked, and whatever text is left unmarked must be the data the page
-    was given. The pages covered grow with each part of #1368.
+    was given. Every page `echolot ui` serves is covered, and the
+    server's own notices and refusals.
 """
 
 from __future__ import annotations
@@ -492,7 +493,7 @@ START_STATES = {
 @pytest.mark.parametrize("state", list(START_STATES))
 def test_the_start_page_writes_nothing_past_the_catalog(project, monkeypatch, marked, state):
     START_STATES[state](project)
-    given = Given(monkeypatch, start_page, "render", "notice")
+    given = Given(monkeypatch, start_page, "render")
     page = _drawn(site_of(project))
     left = past_the_catalog(page, given.seen)
     check("every word is a message, or the project's and the engine's", not left, left)
@@ -501,7 +502,7 @@ def test_the_start_page_writes_nothing_past_the_catalog(project, monkeypatch, ma
 @pytest.mark.parametrize("state", list(SETUP_STATES))
 def test_setting_a_project_up_writes_nothing_past_the_catalog(project, monkeypatch, marked, state):
     SETUP_STATES[state](project)
-    given = Given(monkeypatch, start_page, "render", "notice")
+    given = Given(monkeypatch, start_page, "render")
     left = past_the_catalog(_drawn(site_of(project)), given.seen)
     check("every word is a message, or the project's and the engine's", not left, left)
 
@@ -711,10 +712,37 @@ def test_what_an_agent_left_writes_nothing_past_the_catalog(marked):
         check("every word is a message, or the run's", not left, left)
 
 
-def test_a_page_of_no_address_writes_nothing_past_the_catalog(project, monkeypatch, marked):
-    given = Given(monkeypatch, start_page, "notice")
-    left = past_the_catalog(_drawn(site_of(project.ready()), "nowhere"), given.seen)
-    check("every word is a message, or what the server said", not left, left)
+@pytest.mark.parametrize("path", ["nowhere", "answer", "after", "hunt/7/answer", "report/nowhere", "timeline/9",
+                                  "hunt/1/report/1", "elsewhere"])
+def test_the_servers_own_notices_write_nothing_past_the_catalog(project, monkeypatch, marked, path):
+    """A page of no address, and each page with nothing to show yet: what
+    the server says is its own words, from the catalog."""
+    given = Given(monkeypatch)
+    left = past_the_catalog(_drawn(site_of(project.ready()), path), given.seen)
+    check("every word is a message", not left, left)
+
+
+def test_a_press_with_nothing_to_go_on_is_answered_in_the_language_of_the_request(project):
+    """A look with no folder named, and an agent no page starts."""
+    site = site_of(project.ready().traces().report())
+    look = press(site, "elsewhere/look", {"folder": ""}, Cookie="echolot-lang=ru")
+    check("a folder to name, in Russian", look.status == 400 and "Укажите папку с записями" in look.body)
+    agent = press(site, "dig/with/nobody/ask", {"pick.main_thread_waits": "1"}, Cookie="echolot-lang=ru")
+    check("no such agent, in Russian", "Такого агента нет" in agent.body, agent.body[-400:])
+
+
+@pytest.mark.parametrize("why, sent", [
+    ("another name", {"Host": "elsewhere.example"}),
+    ("no token", None),
+    ("another page", {"Origin": "http://elsewhere.example"}),
+])
+def test_a_refusal_is_in_the_language_of_the_request(project, why, sent):
+    site = site_of(project.ready())
+    headers = {"Host": site.host, "Accept-Language": "ru", **(sent or {})}
+    method = "POST" if why == "another page" else "GET"
+    target = "/wrong-token/" if sent is None else f"/{site.token}/check"
+    reply = ui.answer(site, method, target, headers, b"")
+    check(f"{why}: refused, in Russian", reply.status == 403 and reply.body.startswith("echolot ui: отказано."), reply.body)
 
 
 def _launch(i: int, state: str, **more: Any) -> dict[str, Any]:

@@ -110,10 +110,10 @@ A new language is one file and nothing else: copy `en.json` to
 `!=`, `a..b`, `and`, `or`, the last category with none), and translate every
 message. The switch on the pages lists it from then on. `pytest` holds it to
 `en.json`: the same keys, the same placeholders, the forms its rule names
-(`selftest.catalog_faults`). It also draws the pages that are translated in
-a marked language and fails on any word they write past the catalog, and on
-a sentence a script writes as a string of its own
-(`tests/test_ui_language.py`).
+(`selftest.catalog_faults`). It also draws every page in a marked language
+and fails on any word it writes past the catalog, and on a sentence a script
+writes as a string of its own (`tests/test_ui_language.py`): a new page, or a
+new state of one, gets a case there.
 
 ## The documentation site
 
