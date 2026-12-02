@@ -30,6 +30,11 @@ what the query GROUP BYs, as it reaches the report. It defaults to `location`
 and only needs saying when a detector groups by something else as well; see
 Detector.identity for what goes wrong when it is left unsaid.
 
+@calls says that the rows' `count` counts the row's own occurrences, its
+calls, slices or waits, so that `compare` judges it as a marker's calls:
+`-- @calls: count`. Not for a count of something else, the frames of a
+verdict or the slices on a pool of threads. Its only value is `count`.
+
 @needs names what the trace has to hold for the detector's silence to mean
 anything: `-- @needs: platform_state`, straight after `@why`. A detector that
 reads only what every recording `collect` makes holds says nothing. See
@@ -277,6 +282,16 @@ def parse_header(text: str) -> Header:
     return h
 
 
+def _calls(value: str | None, name: str) -> bool:
+    """Whether `@calls` says the rows' count is calls: `count`, the one
+    column `compare` reads calls from, or nothing."""
+    if value is None:
+        return False
+    if value != "count":
+        raise ValueError(f"{name}: @calls names the column that counts calls, `count`; got: {value}")
+    return True
+
+
 # Which columns name a row when nothing says otherwise.
 DEFAULT_IDENTITY = ("location",)
 
@@ -327,6 +342,11 @@ class Detector:
     # changes the rows themselves. Every other numeric parameter of a
     # detector with `@fires` appears in the predicate.
     shape: tuple[str, ...] = ()
+    # `@calls`: the rows' `count` counts each row's own occurrences, its
+    # calls, slices or waits. The merge of repeats keeps each run's count
+    # then, and `compare` judges the calls per run beside the time. A count
+    # of something else, frames or the slices of a pool, is not calls.
+    calls: bool = False
     # The header in words (#494): what each parameter is counted in and
     # means, and what each column of the rows means, in the query's order.
     # Read by `explain`; a test refuses a shipped detector that leaves one
@@ -409,6 +429,7 @@ class Detector:
             needs=needs,
             fires=meta.get("fires", ""),
             shape=tuple(p.strip() for p in meta.get("shape", "").split(",") if p.strip()),
+            calls=_calls(meta.get("calls"), path.name),
             plain_title=meta.get("plain_title", ""),
             plain_why=meta.get("plain_why", ""),
             plain_clean=meta.get("plain_clean", ""),

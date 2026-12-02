@@ -13,6 +13,7 @@
 -- @fires: self_ms >= {{min_self_ms}}
 -- @calibrate: min_self_ms = top10(self_ms) * 1.5
 -- @identity: location
+-- @calls: count
 -- @column: location — the composable, as runtime-tracing names it: its
 --       qualified name and the file and line it is declared at
 -- @column: count — its calls in the window; not recompositions, since seven

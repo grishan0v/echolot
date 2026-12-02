@@ -6104,6 +6104,46 @@ def _(report):
         "version", ""), cmp["warnings"]
 
 
+@check("calls: a detector whose count is calls says so, a set keeps each run's count, "
+       "and compare judges it there alone")
+def _(report):
+    """`main_thread_block` counts its slices, calls of the code under them;
+    `frame_jank` counts frames. Four repeats of the fixture against four with
+    every count of the main thread's rows doubled: the set keeps each run's
+    count where the entry says `calls`, `compare` says the calls doubled and
+    the move holds, and no row of a count that is not calls is judged as
+    calls."""
+    import copy
+    from . import compare as compare_mod
+    from . import report as report_mod
+    ran = {d["id"] for d in report["detectors"] if not d.get("error")}
+    said = {d["id"] for d in report["detectors"] if d.get("calls")}
+    want = compare_mod._shipped_calls() & ran
+    assert said == want, sorted(said ^ want)
+
+    def runs(times: int) -> dict:
+        out = [copy.deepcopy(report) for _ in range(4)]
+        for i, run in enumerate(out):
+            # Other recordings on each side: the same ones read twice give no verdict.
+            run["trace"] = f"side{times}-run{i}.perfetto-trace"
+            for row in next(d for d in run["detectors"] if d["id"] == "main_thread_block")["rows"]:
+                row["count"] *= times
+        return report_mod.aggregate(out)
+    before, after = runs(1), runs(2)
+    for det in before["detectors"]:
+        kept = [r for r in det["rows"] if "count" in (r.get("spread") or {})]
+        if det.get("calls"):
+            assert det["rows"] and len(kept) == len(det["rows"]), det["id"]
+            assert all(r["spread"]["count"]["values"] == [r["count"]] * 4 for r in kept), det["id"]
+        else:
+            assert not kept, det["id"]
+    cmp = compare_mod.build(before, after, before_path="a.json", after_path="b.json")
+    block = [r for r in cmp["rows"] if r["detector"] == "main_thread_block" and r["change"] != "vanished"]
+    assert block and all(r["calls"]["after"] == 2 * r["calls"]["before"] and r["calls"]["moved"]
+                         and r["calls"]["holds"] for r in block if r["calls"]["before"] >= 1), block
+    assert not [r["detector"] for r in cmp["rows"] if "calls" in r and r["detector"] not in want]
+
+
 def _found_in(values: list[float | None]) -> dict:
     """A merged report of len(values) repeats of one row; None is a repeat
     the row was not found in."""

@@ -9,6 +9,7 @@
 -- @fires: total_ms >= {{min_total_ms}}
 -- @calibrate: min_total_ms = top10(total_ms) * 1.5
 -- @identity: location
+-- @calls: count
 -- @column: location — the thread of the app that ended the sleeps, with
 --       the numbers the runtime chose folded: `arch_disk_io_#`
 -- @column: count — the main thread's sleeps in the kernel, not on the disk,

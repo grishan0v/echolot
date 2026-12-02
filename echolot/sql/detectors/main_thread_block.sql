@@ -8,6 +8,7 @@
 --       not calibrated
 -- @fires: self_ms >= {{min_slice_ms}}
 -- @identity: location, detail
+-- @calls: count
 -- @column: location — the slice name
 -- @column: count — its slices on the main thread in the window
 -- @column: total_ms — their time with their children, summed

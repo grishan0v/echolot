@@ -11,6 +11,7 @@
 -- @fires: total_ms >= {{min_io_wait_ms}}
 -- @calibrate: min_io_wait_ms = top10(total_ms) * 1.5
 -- @identity: location, thread
+-- @calls: count
 -- @column: location — the thread's name
 -- @column: threads — how many threads of that name the row adds up: the
 --       kernel cuts a name to fifteen characters, and a pool's workers

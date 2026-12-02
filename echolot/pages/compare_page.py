@@ -355,12 +355,29 @@ def _mark(row: dict[str, Any], noun: str, plural: str, subs: list[Any]) -> tuple
     notes = [_BECAME.get(row.get("change"), "")]
     if row.get("matched_by") == "family":
         notes.append("one thing under two names")
+    notes.append(_calls_note(row.get("calls"), noun, plural))
     seen = [v for lane in (before, after) if lane for v in (lane["value"], *lane["dots"])]
     mark = {"name": name, "mono": name != plain.MAIN_SAID, "subs": subs, "before": before, "after": after,
             "figure": figure, "notes": notes,
             "tip": [name, _said(row.get("before"), before, "before", noun, plural),
                     _said(row.get("after"), after, "after", noun, plural)]}
     return mark, seen
+
+
+def _calls_note(calls: Any, noun: str, plural: str) -> str:
+    """A row's calls a launch or a run, where they moved, and what the
+    comparison said of the move: nothing where it holds, that the frame
+    count moved them, or that the runs do not back it."""
+    if not isinstance(calls, dict) or not calls.get("moved"):
+        return ""
+    if not (_is_number(calls.get("before")) and _is_number(calls.get("after"))):
+        return ""
+    text = f"{calls['before']:g} → {calls['after']:g} calls a {noun}"
+    if calls.get("with_frames"):
+        return f"{text}, as the frame count moved"
+    if calls.get("holds") is False:
+        return f"{text}, which the {plural} do not back"
+    return text
 
 
 def _evidence(row: dict[str, Any]) -> str | None:

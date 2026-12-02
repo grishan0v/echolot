@@ -100,6 +100,7 @@ def build(before: dict[str, Any], after: dict[str, Any], *,
 
     by_id_before = {d["id"]: _upgraded(d, before) for d in before.get("detectors", [])}
     by_id_after = {d["id"]: _upgraded(d, after) for d in after.get("detectors", [])}
+    shipped_calls = _shipped_calls()
 
     for det_id in [*by_id_before, *(k for k in by_id_after if k not in by_id_before)]:
         db = by_id_before.get(det_id)
@@ -151,11 +152,15 @@ def build(before: dict[str, Any], after: dict[str, Any], *,
             })
 
         identity = _identity(db, da)
+        counts_calls = _counts_calls(det_id, db, da, shipped_calls)
         pairs = _under_bar(_match(rows_b, rows_a, identity, temp_prefix),
                            db, da, identity, temp_prefix)
         for rb, ra, how, under in pairs:
             row = _judged(det_id, identity, rb, ra, how, floor_ms,
                           floor_ratio, temp_prefix, moved_into)
+            calls = _calls(rb, ra, floor_ratio) if counts_calls else None
+            if calls is not None:
+                row["calls"] = calls
             row["on_main"] = plain._on_main(det_id, ra if ra is not None else rb, whose)
             if stacks_said["compared"] and row["change"] in (GREW, SHRANK):
                 inside = _functions_moved((rb or {}).get("functions"),
@@ -404,7 +409,8 @@ def _per_frame(rows: list[dict[str, Any]], ratio: float, floor_ratio: float) -> 
     about the work, so `holds` is cleared, and the time per occurrence on
     each side, medians over counts, says which way the work itself went. A
     row without a count on both sides cannot be told apart and keeps its
-    verdict.
+    verdict. Its calls, where it has them, moved with the frames too: said
+    as that (`with_frames`), and with no verdict of their own.
     """
     for r in rows:
         b, a = r["before"] or {}, r["after"] or {}
@@ -417,6 +423,12 @@ def _per_frame(rows: list[dict[str, Any]], ratio: float, floor_ratio: float) -> 
             continue
         r["per_occurrence"] = {"before": round(vb / cb, 2), "after": round(va / ca, 2)}
         r["shift"], r["holds"] = None, None
+        # The calls moved with the frames by the same token: the frame count
+        # is what moved them, and a verdict on them would say it again.
+        calls = r.get("calls")
+        if calls and calls.get("moved"):
+            calls["with_frames"] = True
+            calls["shift"], calls["holds"] = None, None
 
 
 def _news_ms(before: dict, after: dict) -> float:
@@ -523,7 +535,8 @@ def _markers(before: dict, after: dict, floor_ms: float, floor_ratio: float,
 
 def _calls(rb: dict | None, ra: dict | None,
            floor_ratio: float) -> dict[str, Any] | None:
-    """A marker's calls per run on both sides, and whether the move holds.
+    """A row's calls per run on both sides, and whether the move holds: a
+    marker's, and a detector's whose `count` is calls (`_counts_calls`).
 
     Moved when the medians are a whole call apart and more than the relative
     floor: 1 → 2 is the shape of work done twice, 400 → 404 is not news. The
@@ -547,6 +560,25 @@ def _calls(rb: dict | None, ra: dict | None,
         "holds": None if shift is None else (
             shift["low_ms"] > 0 or shift["high_ms"] < 0),
     }
+
+
+def _shipped_calls() -> frozenset[str]:
+    """The shipped detectors whose `count` is calls, as their files say now
+    (`@calls`)."""
+    return frozenset(d.id for d in plain.load_detectors(plain.DETECTOR_DIR) if d.calls)
+
+
+def _counts_calls(det_id: str, db: dict | None, da: dict | None,
+                  shipped: frozenset[str]) -> bool:
+    """Whether a detector's `count` is calls, for `compare` to judge them.
+
+    Its entry says so on either side (`calls`, from the header's `@calls`),
+    which is how a detector a project wrote opts in. A report written before
+    entries said it is read by the shipped detector of that id. A count of
+    something else, `frame_jank`'s frames or `uninstrumented_cpu`'s slices
+    on a pool of threads, gets no verdict as calls.
+    """
+    return bool((db or {}).get("calls") or (da or {}).get("calls")) or det_id in shipped
 
 
 def _marker_moved(r: dict[str, Any]) -> bool:
@@ -2469,10 +2501,11 @@ CHANGE_LABEL = {APPEARED: "**new**", VANISHED: "**gone**"}
 # rows of every other detector, and `table.columns` leaves out a column no row
 # carries — so the table grows this one exactly where it is needed.
 MOVED_COLUMNS = ["location", "detail", "detector", "before", "after", "delta",
-                 "count", "holds"]
+                 "count", "holds", "calls"]
 MOVED_HEADERS = {"location": "Where", "detail": "Evidence",
                  "detector": "Detector", "before": "Before",
-                 "after": "After", "delta": "Δ", "count": "N", "holds": "Holds"}
+                 "after": "After", "delta": "Δ", "count": "N", "holds": "Holds",
+                 "calls": "Calls"}
 STATE_HEADERS = {"id": "detector", "before": "before", "after": "after"}
 
 
@@ -2703,6 +2736,9 @@ def _table(rows: list[dict[str, Any]]) -> str:
         "delta": _delta(r),
         "count": _counts(r),
         "holds": _holds(r),
+        # Only where the calls moved: `table.columns` leaves the column out
+        # when no row has it.
+        **({"calls": _calls_text(r["calls"])} if (r.get("calls") or {}).get("moved") else {}),
     } for r in rows], order=MOVED_COLUMNS, headers=MOVED_HEADERS)
 
 
@@ -2802,7 +2838,7 @@ def _under(r: dict[str, Any], side: str) -> str:
 
 
 MARKER_COLUMNS = ["location", "before", "after", "delta", "count", "holds", "calls"]
-MARKER_HEADERS = {**MOVED_HEADERS, "calls": "Calls"}
+MARKER_HEADERS = MOVED_HEADERS
 
 
 def _markers_table(rows: list[dict[str, Any]]) -> str:
@@ -2885,10 +2921,12 @@ def names_view(cmp: dict[str, Any]) -> str:
 
 
 def _calls_text(calls: dict[str, Any] | None) -> str:
-    """The verdict on a marker's calls per run, when they moved."""
+    """The verdict on a row's calls per run, when they moved."""
     if not calls or not calls.get("moved"):
         return "—"
     text = f"{_int(calls['before'])} → {_int(calls['after'])}"
+    if calls.get("with_frames"):
+        return f"{text}, with the frames"
     shift = calls.get("shift")
     if shift is None:
         return text

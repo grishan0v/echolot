@@ -65,11 +65,11 @@ on stderr, with the reason when the config is there and does not load.
 
 ## What the table says
 
-| Where | Evidence | Detector | Before | After | Δ | N | Holds |
-|---|---|---|---|---|---|---|---|
-| SyncAdapterThre | — | uninstrumented_cpu | — | 1402.0 ±61 | **new** | — → 0 | — |
-| TeamRepository.loadAll | com.example.app | main_thread_block | 12.1 ±2 | 883.4 ±40 | **+871.3 ×73.01** | 1 → 1 | yes, +831.3 … +911.3 |
-| inflate | com.example.app | main_thread_block | 47.3 ±31 | 121.9 ±88 | +74.6 ×2.58 | 12 → 31 | no, -13.4 … +162.6 · ~8 runs a side |
+| Where | Evidence | Detector | Before | After | Δ | N | Holds | Calls |
+|---|---|---|---|---|---|---|---|---|
+| SyncAdapterThre | — | uninstrumented_cpu | — | 1402.0 ±61 | **new** | — → 0 | — | — |
+| TeamRepository.loadAll | com.example.app | main_thread_block | 12.1 ±2 | 883.4 ±40 | **+871.3 ×73.01** | 1 → 1 | yes, +831.3 … +911.3 | — |
+| inflate | com.example.app | main_thread_block | 47.3 ±31 | 121.9 ±88 | +74.6 ×2.58 | 12 → 31 | no, -13.4 … +162.6 · ~8 runs a side | 12 → 31, yes, +15 … +23 |
 
 **One table, not one section per detector.** The Marker Report is grouped by detector
 because each answers a different question. A comparison has one question, so
@@ -83,6 +83,26 @@ in the Δ column is the number the report ranked on.
 is being called more often. `TeamRepository.loadAll` growing 73× at one
 occurrence means it became slower inside. Those are different bugs in different
 places, and the millisecond column alone cannot tell them apart.
+
+**`Calls` judges `N`.** `inflate`'s time did not hold, and its calls did:
+12 → 31 a run, with a range read from each run's count, the way a marker's
+calls are judged ([Markers](#markers)). The calls moved when the medians are a
+whole call apart and more than the relative floor; the column is in the table
+only when some row's calls moved, and `—` on the rest. Only for a detector
+whose `count` counts the row's own occurrences, its calls, slices or waits,
+which its header says with `-- @calls: count`
+([Detectors](detectors.md)): `main_thread_block`,
+`binder_txn`, `composables`, `app_init`, `gc_pressure`, `io_wait`,
+`monitor_contention`, `main_thread_waits`, `main_thread_kernel_waits` and
+`repeated_work`. Not `frame_jank`, whose count is frames, nor
+`uninstrumented_cpu`, whose count is the slices on a pool of threads, nor
+`main_thread_outlier`, `runnable_starvation`, `anr` or `anr_risk`, whose
+counts are occurrences out of line, the stretches the scheduler left a thread
+waiting, and records. A report written before the merge kept each run's
+count has the medians alone: the calls are compared by them, with no range
+and no verdict. Where the frame count moved, calls that followed it say
+`with the frames` and get no verdict ([Frame-paced
+scenarios](#frame-paced-scenarios)).
 
 **`±` is the furthest a repeat strayed from the median**, not a standard
 deviation. Exact bounds and the per-run values are in `comparison.json`.
@@ -613,7 +633,10 @@ the floor, gets its time per occurrence beside its count — `670 → 161.5 · 1
 that grew while the frames fell, such as the frames the app itself made late,
 is what the frame count does not explain. A row without a count on both sides
 keeps its verdict, so read rows like `uninstrumented_cpu` with the warning in
-mind. Inside each half the rows keep [the order](#the-order).
+mind. Inside each half the rows keep [the order](#the-order). A count that
+moved with the frames is the same effect told in calls: such a row's Calls
+says `670 → 161.5, with the frames`, `with_frames` in the JSON, and its
+calls get no verdict either.
 
 `analyze` also keeps how many of those frames the app made late
 (`window.frames.late`, each run's in `late_values`): the frames `frame_jank`'s
@@ -1639,6 +1662,12 @@ an investigation's agent does on its first step
 
 `on_main` says whether a row is time the main thread spent or lost, or a
 frame's: the rule [the order](#the-order) puts such a row first by.
+
+`calls`, on a row of a detector whose `count` is calls (`@calls`) and that
+both sides found, is that row's calls per run in the shape a marker's has
+(below): `before`, `after`, `delta`, `moved`, `shift` and `holds`, and
+`with_frames: true` where they followed the frame count, with `shift` and
+`holds` null. Not on a row of any other detector.
 
 `window` and `startup` carry a row's `change`, `shift` and `holds`
 ([the window and the startup](#the-window-and-the-startup)). `shift` and

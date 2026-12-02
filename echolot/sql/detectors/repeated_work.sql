@@ -17,6 +17,7 @@
 -- @shape: max_callers, max_spread
 -- @calibrate: min_total_ms = top5(total_ms) * 1.5
 -- @identity: location, detail
+-- @calls: count
 -- @column: location — the slice name
 -- @column: count — its occurrences on that thread, an occurrence inside one
 --       of its own name not counted

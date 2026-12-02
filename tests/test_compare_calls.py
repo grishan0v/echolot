@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Calls per run on a detector's rows, as the markers table has them.
+
+A row whose time doubled says nothing, by its time alone, of whether each
+call got twice as slow or there were twice as many. `compare` judged the
+calls of a marker on their own; a detector's row printed its count's medians
+in N and no verdict. Pinned here:
+
+  - a detector whose header says its `count` is calls (`-- @calls: count`)
+    gets a `calls` verdict on each row, from each run's count where the
+    merge kept them, from the medians where an older report has only those;
+  - a detector whose `count` is something else, frames or slices on a pool
+    of threads, gets none;
+  - the Calls column is in the table only when a row's calls moved;
+  - where the frame count moved (#566), calls that followed it are said as
+    that, and get no verdict.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from echolot import compare as compare_mod  # noqa: E402
+from echolot import moves, tp  # noqa: E402
+from echolot.analyze import DETECTOR_DIR  # noqa: E402
+from echolot import report as report_mod  # noqa: E402
+from echolot.pages import compare_page  # noqa: E402
+from tests.support import check  # noqa: E402
+from tests.test_report_page import read  # noqa: E402
+
+# The shipped detectors whose `count` counts the row's own occurrences.
+CALLS = {"app_init", "binder_txn", "composables", "gc_pressure", "io_wait", "main_thread_block",
+         "main_thread_kernel_waits", "main_thread_waits", "monitor_contention", "repeated_work"}
+
+
+def row(location, times, counts=None, *, metric="self_ms"):
+    """A merged row of four runs: these times, and these counts per run, or
+    one call a run kept as a median alone, as a report before the counts."""
+    times = [float(t) for t in times]
+    mid = sorted(times)[len(times) // 2]
+    spread = {metric: {"min": min(times), "max": max(times), "values": times}}
+    count = 1
+    if counts is not None:
+        count = sorted(counts)[len(counts) // 2]
+        spread["count"] = {"min": min(counts), "max": max(counts), "values": list(counts)}
+    return {"location": location, "runs": f"{len(times)}/{len(times)}", "count": count,
+            metric: mid, "spread": spread}
+
+
+def side(entries, *, frames=None, **window):
+    """A merged report of four runs: `entries` maps a detector to its rows,
+    or to (rows, extra keys of its entry)."""
+    dets = []
+    for det_id, rows in entries.items():
+        rows, extra = rows if isinstance(rows, tuple) else (rows, {})
+        dets.append({"id": det_id, "title": det_id, "why": "", "params": {}, "params_source": "default",
+                     "error": None, "sha": "a" * 12, "identity": ["location"], "rows": rows, **extra})
+    win = {"process": "com.example.app", "duration_ms": 1000.0, **window}
+    if frames is not None:
+        win["frames"] = {"count": frames}
+    return {"schema": 1, "runs": 4, "traces": [f"run{i}.perfetto-trace" for i in range(4)],
+            "toolchain": {"echolot": "1.0.0"}, "window": win, "config": {"sha": "aaaa"},
+            "environment": {}, "summary": {"fired_ids": list(entries)}, "detectors": dets}
+
+
+def build(before, after):
+    return compare_mod.build(before, after, before_path="a.json", after_path="b.json")
+
+
+def the(cmp, location):
+    return next(r for r in cmp["rows"] if r["location"] == location)
+
+
+SLOW = [100.0, 102.0, 98.0, 101.0], [200.0, 204.0, 196.0, 202.0]
+
+
+def test_a_shipped_detector_says_in_its_header_whether_its_count_is_calls():
+    """A decision per detector, pinned: `frame_jank` counts frames,
+    `uninstrumented_cpu` slices on a pool of threads, `main_thread_outlier`
+    the occurrences out of line, `runnable_starvation` the stretches the
+    scheduler left a thread waiting, `anr` and `anr_risk` records and
+    stretches named by something else."""
+    said = {d.id for d in tp.load_detectors(DETECTOR_DIR) if d.calls}
+    check("these ten", said == CALLS, sorted(said ^ CALLS))
+
+
+def test_the_header_names_count_or_is_refused():
+    header = "-- @id: mine\n-- @title: t\n-- @why: w\n-- @calls: {}\nSELECT 1 AS location"
+    check("count", tp.Detector.from_text(Path("mine.sql"), header.format("count")).calls is True)
+    with pytest.raises(ValueError, match="@calls"):
+        tp.Detector.from_text(Path("mine.sql"), header.format("frames"))
+
+
+def test_a_row_whose_calls_doubled_says_so_and_holds():
+    cmp = build(side({"main_thread_block": [row("inflate", SLOW[0], [1, 1, 1, 1])]}),
+                side({"main_thread_block": [row("inflate", SLOW[1], [2, 2, 2, 2])]}))
+    calls = the(cmp, "inflate")["calls"]
+    check("one call a run became two, and the runs back it",
+          calls == {"before": 1, "after": 2, "delta": 1, "moved": True,
+                    "shift": {"low": 1.0, "high": 1.0}, "holds": True}, calls)
+    md = compare_mod.to_markdown(cmp)
+    check("the table has the column, and says it", "| Calls |" in md and "| 1 → 2, yes, +1 … +1 |" in md, md)
+
+
+def test_a_row_whose_calls_held_still_says_none_moved():
+    """Each call twice as slow: the calls are judged, and did not move."""
+    cmp = build(side({"main_thread_block": [row("inflate", SLOW[0], [3, 3, 3, 3])]}),
+                side({"main_thread_block": [row("inflate", SLOW[1], [3, 3, 3, 3])]}))
+    calls = the(cmp, "inflate")["calls"]
+    check("not moved", calls["moved"] is False and calls["delta"] == 0, calls)
+    check("and no column in the table", "Calls" not in compare_mod.to_markdown(cmp))
+
+
+def test_an_older_report_is_read_by_its_medians():
+    """Before the merge kept each run's count, a row has its median alone:
+    the calls are compared without a range, as an older marker's are."""
+    cmp = build(side({"main_thread_block": [row("inflate", SLOW[0])]}),
+                side({"main_thread_block": [{**row("inflate", SLOW[1]), "count": 3}]}))
+    calls = the(cmp, "inflate")["calls"]
+    check("1 → 3 by the medians, no verdict", calls["moved"] is True and calls["shift"] is None
+          and calls["holds"] is None, calls)
+    check("said without a range", "| 1 → 3 |" in compare_mod.to_markdown(cmp))
+
+
+@pytest.mark.parametrize("det_id", ["frame_jank", "uninstrumented_cpu", "main_thread_outlier"])
+def test_a_count_that_is_not_calls_gets_no_verdict(det_id):
+    cmp = build(side({det_id: [row("App Deadline Missed", SLOW[0], [10, 10, 10, 10])]}),
+                side({det_id: [row("App Deadline Missed", SLOW[1], [40, 40, 40, 40])]}))
+    check("no calls on the row", "calls" not in the(cmp, "App Deadline Missed"), cmp["rows"])
+
+
+def test_a_detector_a_project_wrote_opts_in_by_its_entry():
+    """Its header says `@calls`, and `analyze` writes that into its entry:
+    `compare` reads the report, not the project's files."""
+    def rows(counts, times):
+        return [row("parse", times, counts)]
+    said = build(side({"my_parse": (rows([1] * 4, SLOW[0]), {"calls": True})}),
+                 side({"my_parse": (rows([2] * 4, SLOW[1]), {"calls": True})}))
+    check("judged", the(said, "parse")["calls"]["holds"] is True, said["rows"])
+    unsaid = build(side({"my_parse": rows([1] * 4, SLOW[0])}), side({"my_parse": rows([2] * 4, SLOW[1])}))
+    check("and not without it", "calls" not in the(unsaid, "parse"), unsaid["rows"])
+
+
+def test_calls_that_followed_the_frames_are_said_as_that():
+    """Work done once a frame: five times the frames, five times the calls.
+    The time per call is what says which way the work went, and the calls
+    get no verdict of their own (#566)."""
+    cmp = build(side({"main_thread_block": [row("postAndWait", [400.0, 404.0, 396.0, 402.0], [118] * 4)]},
+                     frames=118),
+                side({"main_thread_block": [row("postAndWait", [894.0, 900.0, 890.0, 896.0], [657] * 4)]},
+                     frames=657))
+    r = the(cmp, "postAndWait")
+    check("per occurrence, as before", "per_occurrence" in r, r)
+    check("the calls moved with the frames, no verdict", r["calls"]["moved"] is True
+          and r["calls"]["with_frames"] is True and r["calls"]["shift"] is None
+          and r["calls"]["holds"] is None, r["calls"])
+    check("and the table says so", "| 118 → 657, with the frames |" in compare_mod.to_markdown(cmp))
+
+
+def test_calls_against_the_frames_keep_their_verdict():
+    cmp = build(side({"main_thread_block": [row("load", SLOW[0], [1] * 4)]}, frames=600),
+                side({"main_thread_block": [row("load", SLOW[1], [2] * 4)]}, frames=300))
+    calls = the(cmp, "load")["calls"]
+    check("held, and not put down to the frames", calls["holds"] is True and "with_frames" not in calls, calls)
+
+
+def test_a_merge_keeps_each_runs_count_where_the_entry_says_calls():
+    def run(n, calls):
+        entry = {"id": "main_thread_block", "title": "t", "why": "", "params": {}, "params_source": "default",
+                 "identity": ["location"], "error": None, "checked": True,
+                 "rows": [{"location": "inflate", "count": n, "self_ms": 10.0 * n}]}
+        if calls:
+            entry["calls"] = True
+        return {"schema": 1, "trace": f"t{n}", "window": {"process": "com.example.app", "duration_ms": 1000.0},
+                "summary": {"fired_ids": ["main_thread_block"], "absent_ids": []}, "detectors": [entry]}
+    merged = report_mod.aggregate([run(1, True), run(2, True), run(3, True)])
+    got = merged["detectors"][0]
+    check("kept, in report order", got["calls"] is True
+          and got["rows"][0]["spread"]["count"] == {"min": 1, "max": 3, "values": [1, 2, 3]}, got)
+    plain_merge = report_mod.aggregate([run(1, False), run(2, False), run(3, False)])
+    check("and not for a detector without it", "count" not in plain_merge["detectors"][0]["rows"][0]["spread"],
+          plain_merge["detectors"][0])
+
+
+def test_the_page_says_the_calls_beside_a_rows_bars():
+    before = side({"main_thread_block": [row("inflate", SLOW[0], [1] * 4)]})
+    after = side({"main_thread_block": [row("inflate", SLOW[1], [2] * 4)]})
+    cmp = build(before, after)
+    page = read(compare_page.render(moves.annotate(cmp, before, after)))
+    check("under the row's figure", "1 → 2 calls a run" in page.text)

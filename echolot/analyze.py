@@ -323,6 +323,11 @@ def _read_trace(trace, cfg: Config, plan: list[tuple], tp_binary: str | None,
                 # Did it look: `checked`, and `reason` when it did not.
                 **needs_mod.verdict(d.needs, held, err),
             }
+            if d.calls:
+                # Its `count` is calls (`@calls`): the merge keeps each run's,
+                # and `compare` judges them, for a detector a project wrote
+                # as for a shipped one.
+                entry["calls"] = True
             if under is not None:
                 entry[report_mod.UNDER_ROWS] = under
             if source != "default":

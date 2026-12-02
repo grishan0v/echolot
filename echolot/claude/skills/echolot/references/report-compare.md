@@ -134,7 +134,18 @@ table's own row, and it is what the change did there.
 
 **`count` before and after** separates "called more often" from "became slower
 inside". `inflate` at 12 → 31 occurrences and `loadAll` growing 73× at one
-occurrence are different bugs in different places.
+occurrence are different bugs in different places. `calls` on a row judges that count:
+`before`, `after` (median calls per run), `moved`, and `holds` with a range
+read from each run's count — the column **Calls** in `comparison.md`, there
+only when some row's calls moved. Only on rows of detectors whose count is
+the row's own calls, slices or waits (`main_thread_block`, `binder_txn`,
+`composables`, `app_init`, `gc_pressure`, `io_wait`, `monitor_contention`,
+`main_thread_waits`, `main_thread_kernel_waits`, `repeated_work`, and a
+project's detector whose header says `-- @calls: count`); never on
+`frame_jank` (frames) or `uninstrumented_cpu` (slices on a pool). `holds:
+null` with no `shift` is an older report's medians. `with_frames: true`
+means the count followed the frame count (the `frames` warning): the same
+effect as the time, not more calls per frame — read `per_occurrence`.
 
 **`markers`** is the report's markers table paired across the two sides, in
 the shape of `rows` with `detector: "markers"`: the project's own sections,
@@ -210,7 +221,7 @@ that pass: `AGENTTMP_fill_v4` is never taken for `AGENTTMP_fill_v6`.
 | `window` | the two windows were not defined the same way: anchors against a launch window, a launch closed at its end against one that ran on to `reportFullyDrawn()`, or a side whose repeats did not agree. `comparable: false`. The command refuses the pair before any table is made; the warning is what another caller of the comparison sees |
 | `defaults` / `config` | one side used `--defaults` and that changed a threshold or which checks ran (not said when the config sets no thresholds), or the config's hash changed; what the reports show changed (an anchor's glob, the config's path) is named |
 | `anchor-before` / `anchor-after` | that side's start or end anchor never matched in any repeat: its window runs to the edge of the trace, `comparable: false` and every `holds` is `null`. With no launch in those traces either, the runner (`runner.reset_policy`) is named rather than the config. Missed in some repeats only (`not found in 1 of 15 after repeats`): still comparable, and the remedy is to leave those traces out — the warm ones, when the set mixes cold and warm starts |
-| `frames` | one side drew fewer frames in the window, by the relative floor or more. Rows whose count followed the frames carry `per_occurrence` (time per occurrence each side) and `holds: null`: their total moved with the frames, not with the work. The rows that moved against the frames come first. Read `per_occurrence`, and the app's own late frames, before calling anything faster or slower |
+| `frames` | one side drew fewer frames in the window, by the relative floor or more. Rows whose count followed the frames carry `per_occurrence` (time per occurrence each side) and `holds: null`, and their `calls` `with_frames: true` and no verdict: their total and their count moved with the frames, not with the work. The rows that moved against the frames come first. Read `per_occurrence`, and the app's own late frames, before calling anything faster or slower |
 | `runs` / `single` | different repeat counts, or a single trace with no spread to test against |
 | `left-out-before` / `left-out-after` | that side's set is smaller than what it was given: the report left recordings out of its medians (`not_cold`, `ended_elsewhere`, `unfinished`, `crashed`, `no_window`), and the warning names each with why. `runs` counts what was kept; the rows and verdicts stand |
 | `few` | too few repeats to be 95% sure of any move — four a side is always enough — so every `holds` is `null`. Record another round rather than read the moves as settled |

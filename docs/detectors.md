@@ -116,6 +116,23 @@ thresholds are every row measured, filtered by them. Every shipped
 detector has `@fires`. One a project writes without it shows every row its
 query returns, and has nothing under the bar.
 
+`@calls` says that `count` counts the row's own occurrences, its calls,
+slices or waits, and stands before the `@column` lines:
+
+```sql
+-- @calls: count
+```
+
+The merge of repeats then keeps each run's count, and `compare` judges the
+calls per run beside the time, as it judges a marker's
+([Calls](compare.md#what-the-table-says)): a row whose time doubled says
+whether there were twice as many calls or each got slower. Leave it out
+where `count` is something else: `frame_jank` counts frames, and
+`uninstrumented_cpu` the slices on a pool of threads, and a move of either
+is no call made more often. Its only value is `count`; `analyze` writes it
+into the report's entry as `calls: true`, so a comparison of a project's
+detector reads it from the reports.
+
 `@needs` names what the trace has to hold for the detector's silence to mean
 anything, and stands straight after the `@why` block:
 
@@ -1086,6 +1103,10 @@ writes a config.
   repeat, so the evidence and the list it quotes agree. A column the detector
   invents is rendered in a report of one trace and is gone from a report of
   five, so what a reader needs goes into `detail`.
+- **Whether its count is calls.** `-- @calls: count` in the header when
+  `count` counts the row's own occurrences, its calls, slices or waits, and
+  not otherwise ([above](#detectors)). `tests/test_compare_calls.py` pins
+  which shipped detectors say it, so a new one is a decision somebody made.
 - **A threshold keeps the kind of its default.** An override from
   `echolot.yml` or from `--set` must be what the `@param` default is — a
   number for a number, a string for a string, and a bool is neither — and a

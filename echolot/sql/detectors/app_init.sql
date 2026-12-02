@@ -10,6 +10,7 @@
 --       its rows to be reported. One bar for the whole result, not per row
 -- @fires: stretch_ms >= {{min_stretch_ms}}
 -- @identity: location
+-- @calls: count
 -- @column: location — a section in the stretch by its name, an androidx.startup
 --       Initializer opened out of `Startup`; `class initialization (ART)` for
 --       ART's section per class; `(no section)` for the time no section holds

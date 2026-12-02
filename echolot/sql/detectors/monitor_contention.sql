@@ -14,6 +14,7 @@
 -- @fires: max_ms >= {{min_block_ms}} OR total_ms >= {{max_total_ms}}
 -- @calibrate: min_block_ms = top10(max_ms) * 1.5
 -- @calibrate: max_total_ms = top10(total_ms) * 1.5
+-- @calls: count
 -- @column: location — the thread that waited for the lock; `main` for the
 --       main thread, told apart by its tid
 -- @column: threads — how many threads of that name the row adds up: the

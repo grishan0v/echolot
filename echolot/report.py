@@ -637,7 +637,7 @@ def _placed(det: dict[str, Any], run: int) -> dict[str, Any]:
 
 
 def _merge_detector(runs: list[dict[str, Any]], identity: tuple[str, ...],
-                    total: int) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+                    total: int, *, counts: bool = False) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
     """One detector's rows over its repeats, and its `below`.
 
     A detector with `@fires` handed every row it measured, shown or not
@@ -646,6 +646,9 @@ def _merge_detector(runs: list[dict[str, Any]], identity: tuple[str, ...],
     every row of it at least `FLOOR_MS`, for `compare` to look a row up in
     that the other side shows (#715). A detector without `@fires`, one a
     project wrote itself, shows every row its query returns and has none.
+
+    `counts` keeps each run's `count` beside the times, for a detector whose
+    count is calls (`@calls`), as the markers table keeps it.
     """
     if any(UNDER_ROWS in run for run in runs):
         per_run = [[{**r, _OVER: True} for r in run.get("rows") or []]
@@ -653,7 +656,7 @@ def _merge_detector(runs: list[dict[str, Any]], identity: tuple[str, ...],
                    for run in runs]
         shown: list[dict[str, Any]] = []
         under: list[dict[str, Any]] = []
-        for row in merge_rows(per_run, identity, total):
+        for row in merge_rows(per_run, identity, total, counts=counts):
             if not row.pop(_OVER, False):
                 # A row under the bar is looked up by `compare`, and opened
                 # from no link (#132).
@@ -662,7 +665,7 @@ def _merge_detector(runs: list[dict[str, Any]], identity: tuple[str, ...],
             else:
                 shown.append(row)
         return shown, {"floor_ms": FLOOR_MS, "rows": under}
-    return merge_rows([run.get("rows") or [] for run in runs], identity, total), None
+    return merge_rows([run.get("rows") or [] for run in runs], identity, total, counts=counts), None
 
 
 # What an open marker's number is raised to, to see whether a merged number
@@ -1063,7 +1066,8 @@ def _merge_runs(reports: list[dict[str, Any]]) -> dict[str, Any]:
         # `1/3` when it had failed in the other two, and `1/3` means caught
         # once. How many failed is said beside the rows instead.
         ran = [run for run in runs if not run["error"]]
-        head["rows"], below = (_merge_detector(ran, identity_of(head), len(ran))
+        head["rows"], below = (_merge_detector(ran, identity_of(head), len(ran),
+                                               counts=bool(head.get("calls")))
                                if ran else ([], None))
         head.pop(UNDER_ROWS, None)
         if below is not None:

@@ -16,6 +16,7 @@
 -- @calibrate: max_events = top10(count) * 1.5
 -- @calibrate: max_total_ms = top10(total_ms) * 1.5
 -- @identity: location, thread
+-- @calls: count
 -- @column: location — the slice name: the kind of collection, or the
 --       allocation wait
 -- @column: count — its slices on that thread in the window
