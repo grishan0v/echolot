@@ -278,6 +278,50 @@ def crashed(tp, upid: int) -> dict[str, Any] | None:
             "canceled": bool(life["canceled"])}
 
 
+def failed(tp) -> dict[str, Any] | None:
+    """The launch the platform recorded as failed inside the recording (#1157),
+    or None when it holds none.
+
+    `am start -W` of an activity the system could not start, before any
+    process of the app existed: the platform opens `launchingActivity#<id>`
+    at the intent and ends it with the instant `launchingActivity#<id>:failed`,
+    which names no package. On a test app, 11 of 48 launches ended so, each
+    0.6–5.2 ms after the intent, with no process of the app in the trace.
+    The trace does not say why it failed.
+
+    The first such launch: `name`, the instant's, and `after_ms`, how long
+    after the intent it failed, None when the section's start is not in the
+    trace.
+    """
+    rows = tp.query("""
+        SELECT f.name AS name, f.ts AS ts,
+               (SELECT l.ts FROM slice l
+                 WHERE l.name = substr(f.name, 1, length(f.name) - length(':failed'))
+                   AND l.ts <= f.ts
+                 ORDER BY l.ts DESC LIMIT 1) AS began
+        FROM slice f
+        WHERE f.name GLOB 'launchingActivity#*:failed'
+        ORDER BY f.ts LIMIT 1
+    """)
+    if not rows:
+        return None
+    row = rows[0]
+    began = row.get("began")
+    return {"name": row["name"],
+            "after_ms": None if began is None else round((row["ts"] - began) / 1e6, 1)}
+
+
+def failed_said(start: dict[str, Any]) -> str:
+    """`failed`'s reading in words, said in place of advice about the mask:
+    the config was right, and the app never ran."""
+    after = ("" if start.get("after_ms") is None
+             else f" {start['after_ms']:g} ms after the intent")
+    return (f"The platform's start of an activity failed{after} (`{start['name']}`), "
+            f"before any process of the app existed, so the trace holds nothing of the "
+            f"app to read. The trace does not say why: the output of `am start -W` and "
+            f"`adb logcat` on the phone do. Record again once the app starts.")
+
+
 def crash_facts(died: dict[str, Any]) -> str:
     """`crashed`'s reading in words: when the process started and ended, and
     where its main thread was."""

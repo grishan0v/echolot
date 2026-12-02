@@ -2911,6 +2911,36 @@ def crashed(died: bool = True, launched: bool = True) -> bytes:
     return builder.serialize()
 
 
+# `failed_start()` (#1157): `am start -W` inside the recording, and the
+# platform's start of the activity fails before any process of the app
+# exists. system_server opens `launchingActivity#1` at the intent, 40 ms,
+# and closes it 3 ms later with the instant `launchingActivity#1:failed`,
+# which names no package. Zygote starts nothing.
+FAILED_LAUNCH_MS = (40, 43)
+
+
+def failed_start(beside: str | None = None) -> bytes:
+    """The scene above: zygote and system_server, and no process of the app.
+    `beside` adds a process of that name, alive through the recording: an
+    app's process under a name cut to comm's fifteen characters."""
+    builder = TraceProtoBuilder()
+    config(builder, frames=False)
+    others = [(APP_PID, ZYGOTE_PID, [beside], {APP_PID: beside})] if beside else []
+    _listed(builder, 0, [(ZYGOTE_PID, 1, ["zygote64"], {ZYGOTE_PID: "main"}),
+                         (SS_PID, 1, [SS_NAME], SS_THREADS), *others])
+    seq = iter(range(10**6))
+    began, failed = FAILED_LAUNCH_MS
+    name = f"launchingActivity#{LAUNCH_ID}"
+    marks = [(began, f"S|{SS_PID}|{name}|{LAUNCH_ID}"),
+             (failed, f"F|{SS_PID}|{name}|{LAUNCH_ID}"),
+             (failed, f"B|{SS_PID}|{name}:failed"), (failed, f"E|{SS_PID}"),
+             # The recording runs on: `am start -W` returned, nothing started.
+             (1000, f"B|{SS_PID}|idle"), (1001, f"E|{SS_PID}")]
+    ftrace(builder, {0: [(ms(at), next(seq), "print", SS_PID, buf + "\n")
+                         for at, buf in marks]})
+    return builder.serialize()
+
+
 # --- the recording's own account of itself ---------------------------------------
 #
 # The tracing service writes the config a recording ran with at the head of

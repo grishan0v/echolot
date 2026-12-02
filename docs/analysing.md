@@ -1542,6 +1542,18 @@ the same under the process's threads. A process that ended with no launch of
 the app under way is not called a crash, and `probe` says only when it
 started and ended.
 
+A start can fail before the app runs at all: `am start -W` inside the
+recording, and the platform ends its `launchingActivity#<id>` a few
+milliseconds after the intent with `launchingActivity#<id>:failed`, while no
+process of the app ever starts. Such a trace was told that no process matched
+and to try a mask of the name's last fifteen characters, which cannot find a
+process that never ran (#1157). `analyze` now says the platform's start failed,
+how long after the intent, and that the trace holds nothing of the app; the
+trace does not say why, the output of `am start -W` and `adb logcat` do. Under
+`window: launch` and an anchored window alike, and in a set's `Left out` line.
+A process that carries the name's last fifteen characters is the app's under a
+cut name, and keeps the advice about the mask.
+
 A launch the recording stopped in the middle of is in the trace with no end,
 and Perfetto's startup table leaves it out: a debug build of a large app that
 cold-starts in about 11 s, recorded with the default `runner.duration_ms` of

@@ -6436,6 +6436,58 @@ def _(report):
         assert "holds no process with a name" in str(e), e
 
 
+@check("process: a start the platform recorded as failed, before any process of the app, "
+       "is said as that, with no mask to try, under any window (#1157)")
+def _(report):
+    """`fixture.failed_start`: `am start -W` inside the recording, and the
+    platform's `launchingActivity#1` failed 3 ms after the intent, with no
+    process of the app ever started. The sentence was the one for a name cut
+    to comm's fifteen characters, with a mask of the name's last fifteen to
+    try: following it changed nothing, and the config was right. It names the
+    failed start now, and where to read why, under `window: launch` and an
+    anchored window alike. A process that carries the name's last fifteen
+    characters is the app's under a cut name, and keeps that advice; a trace
+    with no launch at all keeps its sentence."""
+    from . import render
+    from .config import NoWindow
+    app = "com.example.longername.app"
+    tail = f"project.process = '*{app[-15:]}'"
+
+    def said(scene: bytes, window: dict) -> str:
+        with tempfile.TemporaryDirectory() as tmp:
+            trace = Path(tmp) / "coldStart_iter000.perfetto-trace"
+            trace.write_bytes(scene)
+            try:
+                _analyze(trace, Config({"project": {"package": app, "process": app},
+                                        "scenario": {"name": "coldStart", **window}}))
+            except NoWindow as e:
+                return str(e)
+        raise AssertionError("a trace with no process of the app gave a window")
+
+    failed = (f"no process in trace coldStart_iter000.perfetto-trace matches "
+              f"project.process = '{app}'. The platform's start of an activity failed "
+              f"3 ms after the intent (`launchingActivity#1:failed`), before any process "
+              f"of the app existed, so the trace holds nothing of the app to read. The "
+              f"trace does not say why: the output of `am start -W` and `adb logcat` on "
+              f"the phone do.")
+    for window in ({"window": "launch"}, {"start": "a", "end": "b"}):
+        got = said(fixture.failed_start(), window)
+        assert got.startswith(failed) and "*" not in got and "probe" not in got, (window, got)
+    # In a set, the left-out line says the same.
+    line = render.no_window_said([{"trace": "/t/coldStart_iter000.perfetto-trace",
+                                   "said": said(fixture.failed_start(), {"window": "launch"})}],
+                                 14)
+    assert line.startswith("Left out: `coldStart_iter000.perfetto-trace`. It gives no window "
+                           f"to read: no process matches project.process = '{app}'. The "
+                           f"platform's start of an activity failed 3 ms after the intent"), line
+    # The app's process under its last fifteen characters: the mask helps.
+    got = said(fixture.failed_start(beside=app[-15:]), {"window": "launch"})
+    assert tail in got and "failed" not in got, got
+    # No launch at all: as before.
+    got = said(fixture.debug_beside(), {"window": "launch"})
+    assert tail in got and "failed" not in got, got
+
+
 def _candidates(scene: bytes, mask: str) -> tuple[list[dict], str]:
     """`_resolve_process` on a scene, with what it said on stderr."""
     import io

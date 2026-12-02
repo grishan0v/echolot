@@ -650,6 +650,14 @@ def _resolve_process(tp, glob: str, trace: str | None = None, *,
         # either. Seen on one trace out of fifteen from a single
         # macrobenchmark round, where the other fourteen carried the full name.
         tail = glob.rstrip("*")[-15:]
+        # The platform's start failed before any process of the app existed
+        # (#1157): the config is right, and no mask finds a process that
+        # never ran. Not when a process carries the name's last fifteen
+        # characters, which is the app's under a cut name.
+        start = None if getattr(tp, "cut", None) else launch_mod.failed(tp)
+        if start and tail and tp.query(
+                f"SELECT 1 FROM process WHERE name GLOB '*{sql_value(tail)}' LIMIT 1"):
+            start = None
         if getattr(tp, "cut", None):
             # The process list sits at the end of a launch recording, and a
             # cut takes it first: what is left are comm's fifteen characters,
@@ -657,6 +665,9 @@ def _resolve_process(tp, glob: str, trace: str | None = None, *,
             message += (f" The file is cut short, and the process list it "
                         f"held at its end went with the tail: pull or copy it "
                         f"again rather than change {source}.")
+        elif start:
+            message = (f"no process in trace{where} matches {said}. "
+                       f"{launch_mod.failed_said(start)}")
         elif tail and source != "default":
             again = (f"--process '*{tail}'" if source == "--process"
                      else f"project.process = '*{tail}'")
