@@ -1463,7 +1463,7 @@ def plan(root: Path, package: str | None = None, allowed: list[str] | None = Non
     out = Plan(root=str(root), module=None, package=package)
 
     # 1. the app module: an application whose merged manifest has a launcher
-    candidates, found = _app_candidates(root, package, module)
+    candidates, found, tied = _app_candidates(root, package, module)
     if not candidates and found:
         # A mistyped --module: the launchers are there.
         out.ambiguity.append(f"--module {module} matches none of: "
@@ -1486,6 +1486,8 @@ def plan(root: Path, package: str | None = None, allowed: list[str] | None = Non
     app = candidates[0]
     if module and (said := _library_said(module, candidates, root)):
         out.notes.append(said)
+    if tied and package:
+        out.notes.append(_tie_said(tied, package, root))
     out.module = module_name(app.module, root)
     out.package = out.package or app.package
     if len(app.launchers) > 1:
@@ -1533,6 +1535,7 @@ class AppCandidate(NamedTuple):
     launcher_module: Path   # the folder of the module that declares the launcher
     launcher_from: str | None   # that module's path, where it is a library's
     name: str               # the module's path in its Gradle build, as `scan` names it
+    found: dict[str, Any]   # `scan`'s candidate, for its rank and its words
 
     def named(self, module: str, root: Path) -> bool:
         """Whether `--module` names this one: by its path from the root, its
@@ -1547,10 +1550,12 @@ class AppCandidate(NamedTuple):
 
 
 def _app_candidates(root: Path, package: str | None, module: str | None
-                    ) -> tuple[list[AppCandidate], list[AppCandidate]]:
+                    ) -> tuple[list[AppCandidate], list[AppCandidate], list[AppCandidate]]:
     """The modules that can be the app, narrowed by `--module`, and by the
-    package when that leaves exactly one; and every candidate before
-    `--module`, for saying what it matched none of.
+    package when that leaves exactly one; every candidate before
+    `--module`, for saying what it matched none of; and, where several
+    modules known by different ids install as the package, those, the one
+    read first.
 
     `scan`'s candidates, in its order (#1106): a library's launcher counts
     for the applications that depend on it, and the package is matched
@@ -1567,7 +1572,7 @@ def _app_candidates(root: Path, package: str | None, module: str | None
         own_text = c["text"] if own == c["manifest"] else _read_or_empty(own)
         found.append(AppCandidate(c["manifest"], c["dir"], c["text"], c["launchers"],
                                   module_package(c["dir"], own_text), frozenset(module_ids(c["dir"], own_text)),
-                                  own_text, lib or c["dir"], c.get("launcher_from"), c["module"]))
+                                  own_text, lib or c["dir"], c.get("launcher_from"), c["module"], c))
     candidates = found
     if module:
         # A library's name stands for the applications that merge its
@@ -1577,12 +1582,32 @@ def _app_candidates(root: Path, package: str | None, module: str | None
     if len(candidates) > 1 and package:
         # Exact first: an installed id that is a module's own beats one that
         # merely starts with it.
+        tied: list[AppCandidate] = []
         for exact in (True, False):
             narrowed = [c for c in candidates if _installs_as(package, c.ids, exact)]
             if len(narrowed) == 1:
-                candidates = narrowed
-                break
-    return candidates, found
+                return narrowed, found, []
+            tied = tied or (narrowed if len(narrowed) > 1 else [])
+        # Several install as it: a Wear OS app with the phone app's
+        # applicationId (#1105). The one `scan` reads is the one the setup
+        # page wrote the package for. Two copies of one module, known by the
+        # same ids, are left to --module.
+        if tied and len({c.ids for c in tied}) == len(tied):
+            return tied[:1], found, tied
+    return candidates, found, []
+
+
+def _tie_said(tied: list[AppCandidate], package: str, root: Path) -> str:
+    """Why the module read is read where several install as `project.package`:
+    `scan`'s reason, in `scan`'s words, and how to read another (#1105)."""
+    from . import scan
+    chosen, *others = tied
+    names = [module_name(c.module, root) for c in tied]
+    both = " and ".join(names) if len(names) == 2 else ", ".join(names[:-1]) + " and " + names[-1]
+    return (f"{both} all install as {package}" if len(names) > 2 else f"{both} both install as {package}") + (
+        f" (project.package): {names[0]} is read, as scan reads it: "
+        f"{scan._why_read(chosen.found, others[0].found, root)}. "
+        + " or ".join(f"--module {n}" for n in names[1:]) + " reads the other")
 
 
 def _read_or_empty(path: Path | None) -> str:

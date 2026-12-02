@@ -64,7 +64,12 @@ in a test is not where the app opens its database.
   one: an older Android Studio project keeps it beside the build script.
   Else it is `src/main/AndroidManifest.xml`
 - two modules with a launcher (an app and a wear app) — an ambiguity that
-  stops the command until `--module` or `project.package` settles it
+  stops the command until `--module` or `project.package` settles it. Where
+  `project.package` is the id of both, as a Wear OS app that sets the phone
+  app's `applicationId`, the module `scan` reads is read, by `scan`'s rule,
+  and a note says that both install as the package, why that one is read,
+  and the `--module` that reads the other. Two copies of one module, known
+  by the same ids, still stop for `--module`
 - the launcher declared by a library — the modules are the ones `scan` reads
   as the app: an application module, with the launcher of a library it
   depends on, where the library's manifest declares it and the application's
