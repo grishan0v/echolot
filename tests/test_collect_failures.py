@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from echolot import recorder, runner  # noqa: E402
 from echolot.main import main  # noqa: E402
+from tests import support  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_collect_fake_adb import (  # noqa: E402,F401
     CONFIG,
@@ -96,18 +97,16 @@ def test_an_interrupted_collect_takes_its_command_with_it(tmp_path: Path, how: s
     # forked while the group is being killed.
     command = (f"(echo $$ > {shlex.quote(str(ready))} && mv {shlex.quote(str(ready))} {shlex.quote(str(started))}; "
                f"sleep 30; echo survived > {shlex.quote(str(marker))})")
-    # Ctrl-C as a terminal delivers it: a suite started in the background of
-    # a shell (`pytest &`) passes SIGINT on ignored, and Python then never
-    # raises KeyboardInterrupt.
-    code = ("import signal, subprocess, sys; sys.path.insert(0, %r)\n"
-            "signal.signal(signal.SIGINT, signal.default_int_handler)\n"
-            "from echolot import runner\n"
-            "real = subprocess.Popen.communicate\n"
-            "def waits(self, *args, **kw):\n"
-            "    open(%r, 'w').close()\n"
-            "    return real(self, *args, **kw)\n"
-            "subprocess.Popen.communicate = waits\n"
-            "runner.run_command(%r, timeout=600)\n"
+    # Ctrl-C as a terminal delivers it (`support.CTRL_C`).
+    code = (("import signal, subprocess, sys; sys.path.insert(0, %r)\n"
+             + support.CTRL_C + "\n"
+             "from echolot import runner\n"
+             "real = subprocess.Popen.communicate\n"
+             "def waits(self, *args, **kw):\n"
+             "    open(%r, 'w').close()\n"
+             "    return real(self, *args, **kw)\n"
+             "subprocess.Popen.communicate = waits\n"
+             "runner.run_command(%r, timeout=600)\n")
             % (str(ROOT), str(waiting), command))
     proc = subprocess.Popen([sys.executable, "-c", code], start_new_session=True)
     until = time.monotonic() + 120

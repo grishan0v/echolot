@@ -29,6 +29,7 @@ sys.path.insert(0, str(ROOT))
 from echolot import fixture, orphans, parallel, recorder, tp  # noqa: E402
 from echolot.config import ConfigError  # noqa: E402
 from echolot.main import main, run_order  # noqa: E402
+from tests import support  # noqa: E402
 from tests.support import check  # noqa: E402
 
 CONFIG = """\
@@ -276,7 +277,7 @@ pytestmark_posix = pytest.mark.skipif(os.name != "posix", reason="POSIX signals"
 # Three traces read side by side, each worker querying until it is closed;
 # each child's pid written once all three are open. Straight to the file
 # descriptor: a worker's print is kept for its turn, which never comes here.
-HOLDER = """
+HOLDER = support.CTRL_C + """
 import os, sys, threading, time
 from echolot import orphans, parallel
 from echolot.tp import TraceSession
@@ -324,6 +325,7 @@ def test_a_signal_during_a_parallel_run_ends_every_child(tmp_path: Path, signame
         line = holder.stdout.readline().strip() if ready else ""
         check("three sessions opened", len(line.split()) == 3, line)
         pids = [int(p) for p in line.split()]
+        support.started_by_this_test(*pids)
         check("their children are running", all(_alive(p) for p in pids), pids)
         sig = getattr(signal, signame)
         holder.send_signal(sig)
@@ -335,6 +337,8 @@ def test_a_signal_during_a_parallel_run_ends_every_child(tmp_path: Path, signame
         if holder.poll() is None:
             holder.kill()
             holder.wait()
+        # Only those still running: once one is gone, its pid may be another's.
         for pid in pids:
-            with contextlib.suppress(OSError):
-                os.killpg(pid, signal.SIGKILL)
+            if _alive(pid):
+                with contextlib.suppress(OSError):
+                    os.killpg(pid, signal.SIGKILL)

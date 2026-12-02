@@ -44,6 +44,7 @@ from echolot import job, recorder, state, ui  # noqa: E402
 from echolot import main as main_mod  # noqa: E402
 from echolot.pages import kit  # noqa: E402
 from tests import answer_fixture as fx  # noqa: E402
+from tests import support  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_report_page import known, read  # noqa: E402
 from tests.test_ui import (  # noqa: E402
@@ -75,12 +76,8 @@ def project(tmp_path, monkeypatch, adb) -> Project:
 
 # --- the commands a press starts, as doubles ---------------------------------------------------
 
-# Where the doubles' pids start: past every pid a process can have, 2**22 on
-# Linux and under 100000 on macOS. A double is no process, and the page asks
-# whether `collect.json`'s pid is alive (`state.collect_state`): under 5001,
-# as it was, a real process that happened to hold it made a stopped run's
-# recording read as still running, and its Record again went missing (#1116).
-NO_PROCESS = 2 ** 22
+# Where the doubles' pids start: past every pid a process can have (#1116).
+NO_PROCESS = support.NO_PROCESS
 
 class Ran:
     """A command that did its work the moment it was started."""

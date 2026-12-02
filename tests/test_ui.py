@@ -55,6 +55,7 @@ from echolot import scan as scan_mod  # noqa: E402
 from echolot import when as when_mod  # noqa: E402
 from echolot.pages import answer_page, kit, start_page  # noqa: E402
 from tests import answer_fixture as fx  # noqa: E402
+from tests import support  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_report_page import SCHEME, _blocks, entry, known, level_of, make, outside, own_face, read, row, rows_of  # noqa: E402
 
@@ -1744,7 +1745,9 @@ def test_ctrl_c_ends_the_real_process_with_exit_0(project):
     """The whole command as a process: it prints its address, answers, and
     leaves on Ctrl-C with exit 0 while a connection is still held open."""
     project.app().config().agents().doctor()
-    proc = subprocess.Popen([sys.executable, "-m", "echolot", "ui", "--no-open"], cwd=project.root,
+    # `python -m echolot ui`, with Ctrl-C as a terminal delivers it (`support.CTRL_C`).
+    run = f"{support.CTRL_C}; import runpy; runpy.run_module('echolot', run_name='__main__', alter_sys=True)"
+    proc = subprocess.Popen([sys.executable, "-c", run, "ui", "--no-open"], cwd=project.root,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                             env={**os.environ, "ECHOLOT_NO_RECORD": "1", "PYTHONPATH": str(ROOT)})
     try:

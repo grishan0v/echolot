@@ -9,6 +9,7 @@ put it.
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from hypothesis import settings
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from echolot import recorder, selftest  # noqa: E402
+from tests import support  # noqa: E402
 
 # Property-based tests (test_*_hypothesis.py) generate their own input, and a
 # generated-but-random input in CI is the one kind of flake this project
@@ -301,3 +303,42 @@ def demo_changed_report():
     from echolot import demo
     with recorder.isolated():
         return demo.report(changed=True)
+
+
+@pytest.fixture(autouse=True)
+def signals_only_what_it_started(monkeypatch):
+    """A test sends a signal only to a process it started (#1231): one a
+    `subprocess.Popen` of its own started, one under it, one it names with
+    `support.started_by_this_test`, or a pid past `support.NO_PROCESS`,
+    which no process holds. A made-up pid under that, handed to the real
+    `os.kill` (`job.run` reaps a `tree` step's group with it when no `kill=`
+    stands in), signals whatever process holds it on the machine running
+    the suite: another worker, another program. Such a call is not sent, and
+    the test fails, naming it.
+
+    A probe (signal 0) asks and sends nothing, and is let through."""
+    seen = support.Signals()
+    support.current_signals = seen
+    real_init = subprocess.Popen.__init__
+
+    def init(self, *args, **kwargs):
+        real_init(self, *args, **kwargs)
+        seen.started.add(self.pid)
+
+    def guarded(real, group):
+        def send(pid, signum):
+            if signum != 0 and not seen.ours(-pid if group else pid):
+                seen.refuse(real.__name__, pid, signum)
+                return None
+            return real(pid, signum)
+        return send
+
+    monkeypatch.setattr(subprocess.Popen, "__init__", init)
+    monkeypatch.setattr(os, "kill", guarded(os.kill, False))
+    if hasattr(os, "killpg"):
+        monkeypatch.setattr(os, "killpg", guarded(os.killpg, True))
+    yield seen
+    support.current_signals = None
+    if seen.refused:
+        pytest.fail("signalled a process this test did not start (#1231): pass `kill=` or a pid past "
+                    "`support.NO_PROCESS`\n" + "\n".join(seen.refused), pytrace=False)

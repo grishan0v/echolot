@@ -18,6 +18,9 @@ test, and `-k` runs one.
 
 from __future__ import annotations
 
+import os
+import subprocess
+import traceback
 from typing import Any
 
 
@@ -27,3 +30,71 @@ def check(name: str, ok: Any, why: Any = "") -> None:
         return
     detail = str(why).strip()
     raise AssertionError(f"{name}\n          {detail}" if detail else name)
+
+
+# The first line of a Python child that a test sends Ctrl-C (SIGINT) to: a
+# suite started in the background of a shell (`pytest … &`) hands SIGINT on
+# ignored, Python then never raises KeyboardInterrupt, and the child sat out
+# the test's wait (#1231). A terminal's Ctrl-C reaches a foreground program,
+# and this puts the child back in front.
+CTRL_C = "import signal; signal.signal(signal.SIGINT, signal.default_int_handler)"
+
+
+# Past every pid a process can have: 2**22 is Linux's highest `pid_max`, and
+# macOS stays under 100000. A double's pid starts here, so that nothing on
+# the machine holds it: under 5001, as it was, a real process that happened
+# to hold it made a stopped run's recording read as still running (#1116),
+# and a signal sent to it would reach that process (#1231).
+NO_PROCESS = 2 ** 22
+
+
+class Signals:
+    """The processes the running test may signal, and the signals the guard
+    in conftest.py kept from others (`signals_only_what_it_started`)."""
+
+    def __init__(self) -> None:
+        self.started: set[int] = set()
+        self.named: set[int] = set()
+        self.refused: list[str] = []
+
+    def ours(self, pid: int) -> bool:
+        """Whether `pid` (a group where it is negative) is the test's own
+        process, one it started, or one no process holds. 0, 1 and -1 are the
+        test's own group, init and every process: never."""
+        target = abs(pid)
+        if target in (0, 1):
+            return False
+        if target >= NO_PROCESS or target == os.getpid() or target in self.started or target in self.named:
+            return True
+        return any(p in self.started for p in _ancestors(target))
+
+    def refuse(self, how: str, pid: int, signum: int) -> None:
+        where = next((f"{f.filename}:{f.lineno} in {f.name}" for f in reversed(traceback.extract_stack()[:-2])
+                      if "/echolot/" in f.filename or "/tests/" in f.filename), "?")
+        self.refused.append(f"  {how}({pid}, {signum}) from {where}")
+
+
+# The guard of the test running now, for `started_by_this_test`.
+current_signals: Signals | None = None
+
+
+def started_by_this_test(*pids: int) -> None:
+    """Pids the running test caused to be started, by a process of its own
+    it could not ask: a trace processor a child of the test opened. The
+    guard lets them be signalled once their parent has gone."""
+    if current_signals is not None:
+        current_signals.named.update(pids)
+
+
+def _ancestors(pid: int) -> list[int]:
+    """`pid`'s parent, its parent's, and so on up, as `ps` says now."""
+    found: list[int] = []
+    while pid > 1 and len(found) < 64:
+        try:
+            out = subprocess.run(["ps", "-o", "ppid=", "-p", str(pid)], capture_output=True, text=True,
+                                 timeout=10).stdout.strip()
+            pid = int(out)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            break
+        found.append(pid)
+    return found

@@ -26,6 +26,7 @@ sys.path.insert(0, str(ROOT))
 
 from echolot import fixture, orphans  # noqa: E402
 from echolot.tp import TraceSession  # noqa: E402
+from tests import support  # noqa: E402
 from tests.support import check  # noqa: E402
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="POSIX signals")
@@ -98,6 +99,7 @@ def test_a_signal_ends_the_child_too(trace: Path, signame: str, to_group: bool) 
         line = holder.stdout.readline().strip()
         check("the session opened", line.isdigit(), line)
         child = int(line)
+        support.started_by_this_test(child)
         check("its child is running", _alive(child))
         sig = getattr(signal, signame)
         if to_group:
@@ -112,7 +114,8 @@ def test_a_signal_ends_the_child_too(trace: Path, signame: str, to_group: bool) 
         if holder.poll() is None:
             holder.kill()
             holder.wait()
-        if child:
+        # Only while it runs: once it is gone, its pid may be another's.
+        if child and _alive(child):
             _kill_left(child)
 
 
