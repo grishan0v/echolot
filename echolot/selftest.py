@@ -8601,7 +8601,8 @@ def _android_repo(root: Path) -> None:
     (app / "build.gradle").write_text(
         "publishing { defaultConfig { other = true } }\n"
         "android {\n"
-        "  defaultConfig { applicationId = \"com.example.app\" }\n"
+        "  defaultConfig { applicationId = \"com.example.app\"\n"
+        "    signingConfig signingConfigs.debug }\n"
         "  productFlavors { beta { applicationIdSuffix = \".beta\" }\n prod { } }\n"
         "  buildTypes { debug { debuggable = true }\n"
         "    benchmark { initWith release; debuggable = false; profileable = true } }\n"

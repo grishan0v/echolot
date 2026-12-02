@@ -35,6 +35,7 @@ android {
   defaultConfig { applicationId = "com.example.app" }
   buildTypes {
     debug { applicationIdSuffix ".debug" }
+    release { signingConfig signingConfigs.debug }
   }
 }
 """
