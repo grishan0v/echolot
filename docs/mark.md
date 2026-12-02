@@ -94,7 +94,19 @@ in a test is not where the app opens its database.
   out). The Activity it starts, one a manifest declares, is proposed beside
   the launcher: its `onCreate` and its `setContent` or `setContentView`,
   with markers that carry its name (`AGENTTMP_activity_oncreate_MainActivity`),
-  and a note says the launcher forwards to it. A launcher that opens another
+  and a note says the launcher forwards to it; its rows come after the
+  launcher's. The Intent may name the class by a class literal or by a
+  string — `setClassName(this, "com.example.app.MainActivity")`,
+  `ComponentName(this, MAIN)` — written in place or kept in a constant of
+  the launcher's file or one it imports. At most the first three places
+  that start an Activity are proposed, where one call that picks between
+  two (`if (tv) TV_MAIN else MAIN`) is one place; the note names the rest.
+  A place in a branch that tests the Intent's action for a value other
+  than `ACTION_MAIN` (`if (Intent.ACTION_SEARCH == intent.action)`, a
+  `when (intent.action)` branch) is left out, and a note names the test: a
+  launch from the icon comes with `ACTION_MAIN` and does not take that
+  branch. A branch on anything else — a build flag, `if (tv)`, an extra —
+  stays. A launcher that opens another
   screen on a click and stays has no `finish()`, and is read as before
 - the Application class is not in the manifest, or neither it nor a base
   class of this project's own overrides `onCreate` — said, with what runs at

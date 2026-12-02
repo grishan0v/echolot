@@ -67,7 +67,7 @@ import os
 import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Any, NamedTuple
+from typing import Any, Callable, NamedTuple
 
 from .config import DEFAULT_PREFIX, ConfigError
 from .domains import (NATIVE_EXT, files_ending, files_named, gradle_module, in_test_set,
@@ -1245,37 +1245,238 @@ def find_on_create(text: str, cls: str | None = None
 
 
 # What a launcher that hands over does: starts an Activity named by its class
-# (`Intent(this, Main::class.java)`, `new Intent(this, Main.class)`) and
-# finishes.
+# (`Intent(this, Main::class.java)`, `new Intent(this, Main.class)`) or by a
+# string (`setClassName(this, "com.example.app.Main")`, `ComponentName(this,
+# MAIN)`), and finishes.
 _START_ACTIVITY = re.compile(r"\bstartActivit(?:y|ies)(?:ForResult)?\s*\(")
 _FINISH = re.compile(r"\bfinish(?:Affinity|AndRemoveTask)?\s*\(\s*\)")
 _INTENT = re.compile(r"\bIntent\s*\(")
 _CLASS_LITERAL = re.compile(r"\b([A-Z]\w*)\s*(?:::\s*class\s*\.\s*java|\.\s*class)\b")
+# The calls whose second argument names the class an Intent starts: a string,
+# a constant that holds one, or a class literal. `setComponent` takes a
+# `ComponentName`, read where it is built.
+_NAMES_CLASS = re.compile(r"\b(?:setClassName|setClass|ComponentName)\s*\(")
+# In that argument, in the order written: a string literal, a class literal,
+# a name that may be a constant.
+_CLASS_ARG_TOKEN = re.compile(r'"((?:[^"\\\n]|\\.)*)"'
+                              r"|\b([A-Z]\w*)\s*(?:::\s*class\s*\.\s*java|\.\s*class)\b"
+                              r"|\b([A-Za-z_]\w*)\b")
+# A string constant of the file: Kotlin's `const val`, a companion's included,
+# and Java's `static final String`.
+_STRING_CONSTANT = re.compile(r'\b(?:const\s+val\s+(\w+)\s*(?::\s*String\s*)?'
+                              r"|(?:static\s+final|final\s+static)\s+String\s+(\w+)\s*)"
+                              r'=\s*"([^"\\\n]*)"')
+_CLASS_NAME = re.compile(r"\.?[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*")
+_SOURCE_PACKAGE = re.compile(r"^\s*package\s+([\w.]+)", re.M)
+# A test of the Intent's action for one value: `ACTION_SEARCH == action`,
+# `action == "x.y.share"`, `Intent.ACTION_SEND.equals(getIntent().getAction())`,
+# `action.startsWith("x.y:")`. `!=` is no such test.
+_ACTION_TEST = re.compile(
+    r"(?:\baction\b|\bgetAction\s*\(\s*\)|\bACTION_\w+)\s*(?:==|\??\.\s*(?:equals|startsWith|contentEquals)\s*\()"
+    r"|==\s*[\w.]*?(?:\baction\b|\bACTION_\w+|\bgetAction\s*\(\s*\))")
+_ACTION_NAMED = re.compile(r"\baction\b|\bgetAction\s*\(")
 _FORWARDS_SHOWN = 3
 
 
-def forwards_to(text: str, cls: str) -> list[str]:
+class Forward(NamedTuple):
+    """One place a launcher starts an Activity: the classes it names there,
+    in the order written — two when it picks one by a condition, `if (tv)
+    TV_MAIN else MAIN` — and, when the place sits in a branch that tests the
+    Intent's action, that test as written."""
+    names: list[str]
+    action: str | None = None
+
+
+def forwards_to(text: str, cls: str, imported: Callable[[str], str | None] | None = None) -> list[Forward]:
     """The Activities `cls` hands over to: the classes its body starts with
     an `Intent` naming them, where it also finishes. A splash that draws
     nothing and starts the main Activity, a trampoline, a gate that starts
     the sign-in screen when signed out (#1109). A launcher that opens
     another screen on a click and stays has no `finish()`, and nothing it
-    starts is listed. In the order written, each once, `cls` left out."""
+    starts is listed. Each place an Intent is built, in the order written,
+    with the names it holds by simple name, `cls` left out.
+
+    An Intent names its class by a class literal inside `Intent(…)`, or in
+    the second argument of `setClassName`, `setClass` or `ComponentName`:
+    there also by a string, or by a string constant — of this file, or one
+    `imported` finds by its name — where a launcher that picks the screen
+    for a TV or a phone keeps the two names (#1252). Every place is listed:
+    the caller keeps the names a manifest declares as Activities, then the
+    first few places, so a Service or a string that names no class takes
+    no place, and two names one call picks between take one.
+
+    A place inside a branch that tests the Intent's action — search, share,
+    a link — carries the test: a launch from the icon comes with
+    `ACTION_MAIN` and does not take that branch. See `_action_test`."""
     clean = strip_noise(text)
     head = class_header(clean, cls)
     if head is None or head.open_at is None:
         return []
     close = match_brace(clean, head.open_at)
-    body = clean[head.open_at:close if close is not None else len(clean)]
+    start, end = head.open_at, close if close is not None else len(clean)
+    body = clean[start:end]
     if not _START_ACTIVITY.search(body) or not _FINISH.search(body):
         return []
-    out: list[str] = []
+    found: list[tuple[int, list[str]]] = []
     for m in _INTENT.finditer(body):
-        call = body[m.end() - 1:_call_end(body, m.end() - 1)]
-        for lit in _CLASS_LITERAL.finditer(call):
-            if lit.group(1) not in out and lit.group(1) != cls:
-                out.append(lit.group(1))
-    return out[:_FORWARDS_SHOWN]
+        end_at = _call_end(body, m.end() - 1)
+        found.append((m.start(), [lit.group(1) for lit in _CLASS_LITERAL.finditer(body, m.end(), end_at)]))
+    # The strings are read where the code has them, the comments blanked.
+    kept = strip_noise(text, strings=False)
+    constants: dict[str, str] | None = None
+    for m in _NAMES_CLASS.finditer(body):
+        arg = _second_arg(body, m.end() - 1)
+        if arg is None:
+            continue
+        names: list[str] = []
+        for tok in _CLASS_ARG_TOKEN.finditer(kept, start + arg[0], start + arg[1]):
+            string, literal, word = tok.groups()
+            if word is not None:
+                if constants is None:
+                    constants = {(c.group(1) or c.group(2)): c.group(3) for c in _STRING_CONSTANT.finditer(kept)}
+                string = constants.get(word) or (imported(word) if imported else None)
+            name = literal or (simple_name(string) if string and _CLASS_NAME.fullmatch(string) else None)
+            if name:
+                names.append(name)
+        found.append((m.start(), names))
+    out: list[Forward] = []
+    for at, names in sorted(found, key=lambda f: f[0]):
+        names = list(dict.fromkeys(n for n in names if n != cls))
+        if names:
+            out.append(Forward(names, _action_test(body, kept[start:end], at)))
+    return out
+
+
+def _action_test(clean: str, kept: str, at: int) -> str | None:
+    """The test of the Intent's action that the branch around `at` stands
+    on, as written, or None. A branch of `if (…) {` whose condition tests
+    the action for a value other than `ACTION_MAIN` — every part of it an
+    `||` joins, none of it negated — or a branch of `when (action) {` or
+    `when {` whose label does the same. Anything else, and anything not
+    read with confidence — a branch without braces, a build flag, `if (tv)`,
+    an extra — is None: a launch from the icon may take it, and the screen
+    it opens stays proposed. `clean` has the strings blanked, `kept` has them."""
+    depth, i = 0, at
+    while i > 0:
+        i -= 1
+        c = clean[i]
+        if c == "}":
+            depth += 1
+        elif c == "{":
+            if depth:
+                depth -= 1
+                continue
+            before = clean[:i].rstrip()
+            if before.endswith(")"):
+                close = len(before) - 1
+                open_at = _opening(clean, close)
+                if open_at is not None and _word_before(clean, open_at) == "if" \
+                        and _tests_action(clean[open_at + 1:close]):
+                    return " ".join(kept[open_at + 1:close].split())
+            elif before.endswith("->"):
+                label_at = max(before.rfind("\n"), before.rfind(";"), before.rfind("{")) + 1
+                label = clean[label_at:len(before) - 2]
+                subject = _when_subject(clean, label_at)
+                if subject is not None and label.strip() != "else" and "ACTION_MAIN" not in label \
+                        and (_tests_action(label) if subject == "" else bool(_ACTION_NAMED.search(subject))):
+                    shown = " ".join(kept[label_at:len(before) - 2].split())
+                    return f"{' '.join(subject.split())} == {shown}" if subject else shown
+    return None
+
+
+def _tests_action(cond: str) -> bool:
+    """Whether a condition holds only when the Intent's action is one value
+    other than `ACTION_MAIN`. See `_action_test`."""
+    if "ACTION_MAIN" in cond or re.search(r"!\s*\(", cond):
+        return False
+    parts = cond.split("||")
+    for part in parts:
+        tests = list(_ACTION_TEST.finditer(part))
+        # `!Intent.ACTION_X.equals(action)`: the `!` stands before the name.
+        if not any(re.sub(r"[\w.]*$", "", part[:t.start()]).rstrip()[-1:] != "!" for t in tests):
+            return False
+    return True
+
+
+def _opening(clean: str, close: int) -> int | None:
+    """Where the `(` that the `)` at `close` closes is, within 600 characters."""
+    depth = 0
+    for i in range(close, max(-1, close - 600), -1):
+        if clean[i] == ")":
+            depth += 1
+        elif clean[i] == "(":
+            depth -= 1
+            if depth == 0:
+                return i
+    return None
+
+
+def _word_before(clean: str, at: int) -> str:
+    m = re.search(r"(\w+)\s*$", clean[:at])
+    return m.group(1) if m else ""
+
+
+def _when_subject(clean: str, at: int) -> str | None:
+    """The subject of the `when` whose branch starts at `at`: "" for a
+    `when {` without one, None when the block around `at` is no `when`."""
+    depth, i = 0, at
+    while i > 0:
+        i -= 1
+        if clean[i] == "}":
+            depth += 1
+        elif clean[i] == "{":
+            if depth:
+                depth -= 1
+                continue
+            before = clean[:i].rstrip()
+            if before.endswith("when"):
+                return ""
+            if before.endswith(")"):
+                open_at = _opening(clean, len(before) - 1)
+                if open_at is not None and _word_before(clean, open_at) == "when":
+                    return clean[open_at + 1:len(before) - 1]
+            return None
+    return None
+
+
+def imported_constant(text: str, name: str, sources: dict[Path, str]) -> str | None:
+    """The string a constant holds that `text` imports by its own name,
+    `import com.example.app.MAIN` or `import com.example.app.Names.MAIN`:
+    the `const val` or `static final String` of that name in a source of
+    the package the import names, or of the one above it for a constant
+    an object holds. None when `text` imports no such name or no source
+    declares it."""
+    m = re.search(r"^\s*import\s+(?:static\s+)?([\w.]+)\.(" + re.escape(name) + r")\b\s*;?\s*$", text, re.M)
+    if m is None:
+        return None
+    owner = m.group(1)
+    packages = {owner, owner.rsplit(".", 1)[0]}
+    for other in sources.values():
+        pkg = _SOURCE_PACKAGE.search(other)
+        if pkg is None or pkg.group(1) not in packages or name not in other:
+            continue
+        for c in _STRING_CONSTANT.finditer(strip_noise(other, strings=False)):
+            if (c.group(1) or c.group(2)) == name:
+                return c.group(3)
+    return None
+
+
+def _second_arg(clean: str, open_paren: int) -> tuple[int, int] | None:
+    """(start, end) in `clean` of a call's second argument at its own level,
+    None for a call of fewer."""
+    end = _call_end(clean, open_paren) - 1
+    depth, commas = 0, []
+    for i in range(open_paren + 1, end):
+        c = clean[i]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+        elif c == "," and depth == 0:
+            commas.append(i)
+    if not commas:
+        return None
+    return commas[0] + 1, commas[1] if len(commas) > 1 else end
 
 
 def called(clean: str, rx: re.Pattern) -> re.Match | None:
@@ -1607,10 +1808,11 @@ def plan(root: Path, package: str | None = None, allowed: list[str] | None = Non
         if note:
             out.notes.append(note)
 
-    # deterministic order: by kind rank, then path, then line; then the cap
+    # deterministic order: by kind rank, the launcher's before the Activities
+    # it forwards to, then path, then line; then the cap
     rank = {k: i for i, k in enumerate(("app_oncreate", "activity_oncreate", "set_content",
                                         "set_content_view", "compose_root", "room_open", "di_koin"))}
-    out.proposals.sort(key=lambda p: (rank.get(p.kind, 99), p.file, p.line))
+    out.proposals.sort(key=lambda p: (rank.get(p.kind, 99), p.file in planner.forwarded, p.file, p.line))
     if len(out.proposals) > CAP:
         out.hidden = len(out.proposals) - CAP
         out.proposals = out.proposals[:CAP]
@@ -1760,6 +1962,9 @@ class _Planner:
     prefix: str
     allowed: list[str]
     out: Plan
+    # The files of the Activities the launcher forwards to: their rows sort
+    # after the launcher's (#1252).
+    forwarded: set[str] = field(default_factory=set)
 
     @property
     def looked(self) -> str:
@@ -1841,15 +2046,48 @@ class _Planner:
         # (#1109).
         # Activities a manifest declares: an Intent for a Service is not a
         # screen.
+        # The first few places, where two names one call picks between
+        # take one (#1252); a place in a branch on the Intent's action is a
+        # screen a launch from the icon does not open, and is said and left.
         declared = activity_names(root)
-        targets = [(n, tf) for n in forwards_to(t, name) if n in declared
-                   and (tf := find_class_file(root, mdir, n, self.sources)) is not None]
+        files: dict[str, Path | None] = {}
+
+        def found(n: str) -> bool:
+            if n not in files:
+                files[n] = find_class_file(root, mdir, n, self.sources) if n in declared else None
+            return files[n] is not None
+
+        sites = forwards_to(t, name, lambda w: imported_constant(t, w, self.sources))
+        places: list[list[str]] = []
+        for site in sites:
+            names = [n for n in site.names if found(n) and not any(n in p for p in places)]
+            if names and site.action is None:
+                places.append(names)
+        shown = [n for p in places[:_FORWARDS_SHOWN] for n in p]
+        more = [n for p in places[_FORWARDS_SHOWN:] for n in p if n not in shown]
+        skipped: dict[str, str] = {}
+        for site in sites:
+            for n in site.names:
+                if site.action is not None and found(n) and n not in shown and n not in more:
+                    skipped.setdefault(n, site.action)
+        targets = [(n, files[n]) for n in shown]
+        rel = _rel(f, root)
+        if skipped:
+            self.out.notes.append(
+                f"{rel}: the launcher {name} also starts "
+                + "; ".join(f"{n} where it tests the Intent's action ({a})" for n, a in skipped.items())
+                + " — a launch from the icon comes with ACTION_MAIN and does not take "
+                + ("that branch, so it is not proposed" if len(skipped) == 1 else
+                   "those branches, so they are not proposed"))
         if not targets:
             return
         said = " or ".join(n for n, _ in targets)
-        self.out.notes.append(f"{_rel(f, root)}: the launcher {name} forwards to {said}: it starts "
+        self.out.notes.append(f"{rel}: the launcher {name} forwards to {said}: it starts "
                               f"{'it' if len(targets) == 1 else 'one'} and finishes, so the screen after the "
-                              f"launch is built in {said}.onCreate, proposed beside {name}.onCreate")
+                              f"launch is built in {said}.onCreate, proposed beside {name}.onCreate"
+                              + (f"; it also starts {' or '.join(more)}, not proposed: only the first "
+                                 f"{_FORWARDS_SHOWN} places where it starts an Activity are" if more else ""))
+        self.forwarded |= {_rel(tf, root) for _, tf in targets} - {_rel(f, root)}
         for n, tf in targets:
             self.screen(tf, self.sources[tf], n, launcher=name)
 
