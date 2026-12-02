@@ -462,8 +462,11 @@ def _rel(path: Path, root: Path) -> str:
 
 # --- discovery -----------------------------------------------------------------
 
-def source_files(root: Path) -> list[Path]:
-    """This module's half of the walk: what sits under a `src/`, tests left out.
+def source_files(root: Path, folders: list[Path] | None = None) -> list[Path]:
+    """This module's half of the walk: what sits under a `src/`, and in the
+    folders the modules' scripts name for their `main` sources
+    (`named_source_folders`, or `folders` where the caller read them),
+    tests left out.
 
     The walk itself is `domains.source_files`, which prunes as it goes
     instead of reading the whole tree and discarding afterwards. A test
@@ -471,9 +474,35 @@ def source_files(root: Path) -> list[Path]:
     file that builds the Room database was proposed as where it opens, and
     then listed outside `instrumentation.allowed` (#814). What looks for
     markers already planted walks the whole tree, tests included.
+
+    A module whose script says `java.srcDirs("java")` keeps its code beside
+    the script, in no `src/`: `scan` drafted that folder into `allowed`
+    (#1101), and `mark` proposed nothing there and said the Application
+    class had no source (#1162).
     """
-    return [p for p in domains_source_files(root, under_src=True)
-            if not in_test_set(p, root)]
+    found = set(domains_source_files(root, under_src=True))
+    for folder in named_source_folders(root) if folders is None else folders:
+        found.update(domains_source_files(folder))
+    return sorted(p for p in found if not in_test_set(p, root))
+
+
+def named_source_folders(root: Path) -> list[Path]:
+    """The folders the modules' build scripts name for their `main` sources
+    with `java.srcDirs` or `kotlin.srcDirs` (`source_sets`) that lie in no
+    `src/` folder and inside the root: what `source_files` walks besides
+    every `src/`. A test set's are not read (#814)."""
+    out: set[Path] = set()
+    for script in build_scripts(root):
+        for folder in source_sets(script).get("main", SourceSet()).sources:
+            if folder.is_dir() and _inside(folder, root) and "src" not in Path(os.path.relpath(folder, root)).parts:
+                out.add(folder)
+    # The outer first, and one inside another once: the walk of the outer
+    # reads it.
+    kept: list[Path] = []
+    for folder in sorted(out, key=lambda p: (len(p.parts), p)):
+        if not any(k in folder.parents for k in kept):
+            kept.append(folder)
+    return kept
 
 
 class Manifest(NamedTuple):
@@ -1459,7 +1488,8 @@ def plan(root: Path, package: str | None = None, allowed: list[str] | None = Non
     root = root.resolve()
     allowed = list(allowed or [])
     # Read once, searched many times. See `read_sources`.
-    sources = read_sources(source_files(root))
+    folders = named_source_folders(root)
+    sources = read_sources(source_files(root, folders))
     out = Plan(root=str(root), module=None, package=package)
 
     # 1. the app module: the manifest with a launcher activity
@@ -1496,7 +1526,7 @@ def plan(root: Path, package: str | None = None, allowed: list[str] | None = Non
             + ", ".join(launchers) + " — the proposals below are for the first, and "
             "--apply will not choose between two entry points: mark by hand")
 
-    planner = _Planner(root, sources, prefix, allowed, out)
+    planner = _Planner(root, sources, prefix, allowed, out, _looked_in(folders, root))
     planner.application(mdir, mtext)
     planner.activity(mdir, launchers[0])
     planner.apis()
@@ -1515,6 +1545,15 @@ def plan(root: Path, package: str | None = None, allowed: list[str] | None = Non
         out.hidden = len(out.proposals) - CAP
         out.proposals = out.proposals[:CAP]
     return out
+
+
+def _looked_in(folders: list[Path], root: Path) -> str:
+    """Where `mark` read sources, in words: every `src/`, and the folders
+    the scripts name (#1162)."""
+    if not folders:
+        return "under src/"
+    names = [_rel(f, root) for f in folders]
+    return "under src/ or in " + ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
 
 
 def _app_candidates(root: Path, package: str | None, module: str | None
@@ -1555,6 +1594,8 @@ class _Planner:
     prefix: str
     allowed: list[str]
     out: Plan
+    # Where the sources were read, for the notes that found none.
+    looked: str = "under src/"
 
     def add(self, p: Proposal) -> None:
         _refuse_outside(p, self.allowed)
@@ -1573,7 +1614,7 @@ class _Planner:
         f = find_class_file(root, mdir, simple_name(app_cls), self.sources)
         if f is None:
             out.notes.append(f"Application class {app_cls} is declared in the manifest but no "
-                             f"source declares it under src/ (generated, or in a dependency)")
+                             f"source declares it {self.looked} (generated, or in a dependency)")
             return
         t = self.sources[f]
         app = owner = simple_name(app_cls)
@@ -1608,7 +1649,7 @@ class _Planner:
         f = find_class_file(root, mdir, simple_name(act), self.sources)
         if f is None:
             self.out.notes.append(f"launcher Activity {act} is declared in the manifest but no "
-                                  f"source declares it under src/ (generated, or in a dependency)")
+                                  f"source declares it {self.looked} (generated, or in a dependency)")
             return
         t = self.sources[f]
         oc = find_on_create(t, simple_name(act))
