@@ -209,7 +209,10 @@ analyse them first, `echolot analyze <those traces> -c echolot.yml --hunt <n>`,
 so they are filed as a report of their own, then the traces of the build
 measured. `echolot compare` then sets the second against the first, and a row
 that moved and holds is a change. Your verdict names the reference's report
-in `against`, and every cause cites a row of the build measured.
+in `against`, and every cause cites a row of the build measured. A reference
+the brief names as a report this investigation filed already (Dig deeper in
+`echolot ui` files the report a comparison found this one worse than) is not
+analysed again: the traces of the build measured are the next round.
 
 **`Reference: none`** — one build. Five blind hunts with no build from before
 the change all named the same place, a long-standing cost of the app, and a
