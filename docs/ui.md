@@ -538,7 +538,8 @@ and more than a minute on a busy one. So the server keeps what it read, with a
 stamp of the files, and reads the repository again on the next page after:
 
 - a build script, a `settings.gradle(.kts)`, a version catalog, a manifest or
-  `.gitmodules` changed, came or went;
+  `.gitmodules` changed, came or went; a manifest is an `AndroidManifest.xml`,
+  or the file a build script names with `manifest.srcFile`, whatever its name;
 - a file of the build code changed (`buildSrc`, the builds the settings
   include, and a script the app's or a benchmark's script applies with
   `apply from:`);

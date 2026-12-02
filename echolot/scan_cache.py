@@ -18,7 +18,9 @@ reading is kept together with a stamp of the tree, and taken again when the
 stamp differs:
 
 - a build script, a settings file, a version catalog, a manifest or
-  `.gitmodules` changed (its time or its size), or one came or went;
+  `.gitmodules` changed (its time or its size), or one came or went; a
+  manifest is one by its name, or by a build script that names it with
+  `manifest.srcFile`, whatever its name (#1160);
 - a file under the build code changed;
 - a source of a benchmark module changed;
 - a source came or went anywhere.
@@ -49,6 +51,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from . import mark
 from . import scan as scan_mod
 from .domains import SKIP_DIRS, _is_worktree
 
@@ -79,10 +82,12 @@ def _stat(path: str) -> tuple[int, int] | None:
     return st.st_mtime_ns, st.st_size
 
 
-def stamp(root: Path, counts: Callable[[str], bool]) -> Stamp:
+def stamp(root: Path, counts: Callable[[str], bool], named: frozenset[str] = frozenset()) -> Stamp:
     """Every file of the tree `scan` could read, pruned as `scan` prunes
     it, with the time and size of each that `counts` by its contents. The
-    rest are only listed: a `stat` of every source doubled the time."""
+    rest are only listed: a `stat` of every source doubled the time. The
+    manifests a build script `named` count by their contents whatever their
+    name, and by not being there where they are not (`named_manifests`)."""
     out: Stamp = {}
     top = str(root)
     for base, dirs, names in os.walk(top):
@@ -95,7 +100,25 @@ def stamp(root: Path, counts: Callable[[str], bool]) -> Stamp:
             if _wanted(name):
                 key = prefix + name
                 out[key] = _stat(os.path.join(base, name)) if counts(key) else None
+    for rel in named:
+        out[rel] = _stat(os.path.join(top, rel))
     return out
+
+
+def named_manifests(root: Path) -> frozenset[str]:
+    """The manifests the build scripts name with `manifest.srcFile`, for
+    any source set, by their path from the root. `scan` reads the file a
+    script names whatever its name (#1101): `AppManifest.xml` was read, and
+    an edit to it went unseen until Refresh, since the stamp took manifests
+    in by the name `AndroidManifest.xml` (#1160). The scripts count by their
+    contents, so a script that names another file starts a new reading, and
+    this is read again with it."""
+    out = set()
+    for script in mark.build_scripts(root):
+        for sources in mark.source_sets(script).values():
+            if sources.manifest is not None and mark._inside(sources.manifest, root):
+                out.add(os.path.relpath(sources.manifest, root).replace(os.sep, "/"))
+    return frozenset(out)
 
 
 def _under(rel: str, dirs: tuple[str, ...]) -> bool:
@@ -141,12 +164,14 @@ class Kept:
     _root: Path | None = None
     _facts: scan_mod.Facts | None = None
     _stamp: Stamp = field(default_factory=dict)
+    # The manifests the kept reading's scripts name (`named_manifests`).
+    _named: frozenset[str] = frozenset()
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
     def __call__(self, root: Path) -> scan_mod.Facts:
         with self._lock:
             kept = self._facts if self._root == root else None
-            now = stamp(root, watched(root, kept))
+            now = stamp(root, watched(root, kept), self._named if kept is not None else frozenset())
             if kept is None or now != self._stamp:
                 # The stamp is taken before the reading: a file changed while
                 # `scan` reads differs from it, and the next page reads again.
@@ -158,7 +183,14 @@ class Kept:
                 for rel, seen in now.items():
                     if seen is None and counts(rel):
                         now[rel] = _stat(str(root / rel))
-                self._root, self._facts, self._stamp = root, kept, now
+                # And so does a manifest its scripts name; one they named
+                # before and name no more is only a file.
+                named = named_manifests(root)
+                now = {rel: seen for rel, seen in now.items()
+                       if rel in named or _wanted(rel.rsplit("/", 1)[-1])}
+                for rel in named - now.keys():
+                    now[rel] = _stat(str(root / rel))
+                self._root, self._facts, self._stamp, self._named = root, kept, now, named
                 self.read_at = self.clock()
                 self.reads += 1
             facts = copy.deepcopy(kept)
@@ -169,3 +201,4 @@ class Kept:
         """Drop the reading: the next page reads the repository anew."""
         with self._lock:
             self._root, self._facts, self._stamp, self.read_at = None, None, {}, None
+            self._named = frozenset()
