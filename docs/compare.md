@@ -1256,7 +1256,7 @@ much it needs you. Here it has a movement: which way it went.
 | gone | it found something before and finds nothing now, and what it found was more than a small or occasional thing |
 | new | the same the other way round |
 | no change | it found something on a side, and no move can be called: the sentence says why, and in a window that runs to the end of the recording names the findings in it that moved for sure ([below](#a-finding-that-moved-in-a-window-of-the-recording)) |
-| not compared | it looked both times, but not by one measure: its thresholds changed between the two (named, from what to what), the echolot that read it did (`version`, `detector-changed`), or the trace_processor (`trace-processor`), or both sides are the same recordings (`same-traces`). Whatever moved is the config's or the tool's, so it is called neither better nor worse. With the same recordings the verdict at the top says that too, as `not_compared`. So does a pair whose app was compiled differently (`compile`: another filter, or a profile from another reason): every check is not compared, and the verdict is "Can't tell: the app was compiled differently", since the same code runs a cold launch 30% or more faster or slower compiled another way |
+| not compared | it looked both times, but not by one measure: its thresholds changed between the two (named, from what to what), the echolot that read it did (`version`, `detector-changed`), or the trace_processor (`trace-processor`), or both sides are the same recordings (`same-traces`). Whatever moved is the config's or the tool's, so it is called neither better nor worse. With the same recordings the verdict at the top says that too, as `not_compared`. So does a pair whose app was compiled differently (`compile`: another filter, or a profile from another reason): every check is not compared, and the verdict is "Can't tell: the app was compiled differently", since the same code runs a cold launch 30% or more faster or slower compiled another way. And `frame_jank` when the app drew none of its frames in the window on one side and drew on the other (`window.frames.count` of 0 there, #1212): that side had nothing to judge, so its silence is no fix and the other side's is not fine both times. The sentence says which side drew none and what the other side's report said, "After, the app drew no frames in the window, so there was nothing to judge. Before: Hardly any frame came late."; when both drew none, the check is fine both times in the report's own sentence (#1271) |
 | fine both times | it looked both times and found nothing |
 | not checked | it could not look on one side or on both, or one of the reports is too old to say (it says why); `compare` leaves such a check out of its table too |
 
@@ -1477,8 +1477,9 @@ frames over the median frames drawn: those are two other runs, and late 4, 3,
 A window that does move — a UI test that waits for the app takes longer when
 the app does — keeps its verdict, with the late frames in its sentence, and
 when the two disagree neither is called a change. Without a frame timeline,
-or with a report written before the late frames were counted, the verdict
-says why the window says nothing and what to do. A window that ends where
+with none of the app's frames in the window on a side (#1271), or with a
+report written before the late frames were counted, the verdict says why the
+window says nothing and what to do. A window that ends where
 the scenario does, on an end anchor or a launch, is judged by its length as
 before. The floor is `FRAMES_FLOOR` in `echolot/moves.py`.
 

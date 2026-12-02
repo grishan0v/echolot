@@ -541,14 +541,21 @@ def _late_side(report: dict[str, Any]) -> dict[str, Any] | None:
 
 def _no_frames(before: dict[str, Any], after: dict[str, Any]) -> str:
     """Why a window that runs to the end of the recording cannot be judged by
-    its late frames either."""
+    its late frames either: no frame timeline, none of the app's frames in
+    it (#1271), or a report too old to count them."""
     def has(report: dict[str, Any], key: str) -> bool:
         return key in ((report.get("window") or {}).get("frames") or {})
-    timeline = [side for side, rep in (("before", before), ("after", after))
-                if "frames" in (rep.get("window") or {}) and not has(rep, "count")]
+    sides = (("before", before), ("after", after))
+    timeline = [side for side, rep in sides if "frames" in (rep.get("window") or {}) and not has(rep, "count")]
     if timeline:
         where = "either side" if len(timeline) == 2 else f"the {timeline[0]} side"
         return f"There is no frame timeline on {where}, so no late frames to judge it by: read the checks below."
+    none = [side for side, rep in sides
+            if has(rep, "count") and _number(rep["window"]["frames"]["count"]) == 0]
+    if none:
+        where = "either side" if len(none) == 2 else f"the {none[0]} side"
+        return (f"The app drew no frames in the window on {where}, so there are no late frames to judge it "
+                "by: read the checks below.")
     return ("The frames the app made late, which judge such a window, are counted only in reports written by "
             "a newer echolot: analyse the recordings again.")
 
@@ -1200,6 +1207,32 @@ def _sentence(movement: str, why: str, b: dict[str, Any], a: dict[str, Any],
     return lead + said + _turnover(found) + _at_times(b, a, ctx)
 
 
+def _drawn_on_one_side(before: dict[str, Any], after: dict[str, Any]) -> str | None:
+    """The side whose app drew none of its frames in the window, when the
+    other side drew (`plain.none_drawn`); None when both drew, or neither.
+
+    `frame_jank` on that side had nothing to judge, so it cannot be held
+    against the other: its silence there is no fix, and the other side's
+    silence is not "fine both times" (#1271). Two sides that both drew none
+    say the report's own sentence once, as fine both times. The `frames`
+    warning of a frame-paced window (#566) needs frames on both sides, so
+    it says nothing of such a pair, and this is said once, here."""
+    b, a = plain.none_drawn(before), plain.none_drawn(after)
+    if b == a:
+        return None
+    return "before" if b else "after"
+
+
+def _drew_none(side: str, b: dict[str, Any], a: dict[str, Any], db: dict[str, Any] | None,
+               da: dict[str, Any] | None) -> str:
+    """`frame_jank` where `side` drew none of the app's frames: that side's
+    sentence, and what the other side's report said of its frames."""
+    other, face, det = ("before", b, db) if side == "after" else ("after", a, da)
+    said = face["found"] if face["findings"] and face["found"] else _texts(det)[2]
+    lead = plain.NONE_DRAWN[0].lower() + plain.NONE_DRAWN[1:]
+    return f"{side.capitalize()}, {lead} {other.capitalize()}: {said}"
+
+
 def _few(ctx: _Ctx) -> str:
     if max(ctx.nb, ctx.na) == 1:
         return f"One {ctx.noun} a side is too few"
@@ -1207,8 +1240,11 @@ def _few(ctx: _Ctx) -> str:
 
 
 def _check(did: str, db: dict[str, Any] | None, da: dict[str, Any] | None,
-           rows: list[dict[str, Any]], ctx: _Ctx, held: str | None = None) -> dict[str, Any]:
-    """`held` is why the check is not compared, though it looked both times."""
+           rows: list[dict[str, Any]], ctx: _Ctx, held: str | None = None,
+           drew_none: str | None = None) -> dict[str, Any]:
+    """`held` is why the check is not compared, though it looked both times;
+    `drew_none`, the side where the app drew no frames for `frame_jank` to
+    judge (`_drawn_on_one_side`)."""
     under = (_under(rows, "before"), _under(rows, "after"))
     b, a = _side(db, ctx.nb, under[0]), _side(da, ctx.na, under[1])
     title, why_it_matters, clean = _texts(da if da is not None else db)
@@ -1216,6 +1252,8 @@ def _check(did: str, db: dict[str, Any] | None, da: dict[str, Any] | None,
     why = ""
     if b["blind"] or a["blind"]:
         movement = NOT_CHECKED
+    elif drew_none:
+        movement = NOT_COMPARED
     elif b["ms"] is None and a["ms"] is None:
         movement = FINE_BOTH
     elif held:
@@ -1228,7 +1266,8 @@ def _check(did: str, db: dict[str, Any] | None, da: dict[str, Any] | None,
             movement = GONE if a["ms"] is None else BETTER
         else:
             movement = NEW if b["ms"] is None else WORSE
-    text = _sentence(movement, why, b, a, found, clean, ctx)
+    text = (_drew_none(drew_none, b, a, db, da) if movement == NOT_COMPARED and drew_none
+            else _sentence(movement, why, b, a, found, clean, ctx))
     main = None
     parts = _threads(did, db, da, ctx, under) if movement not in (NOT_CHECKED, FINE_BOTH, NOT_COMPARED) else None
     if parts:
@@ -1312,10 +1351,12 @@ def read(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any]) -> 
     for row in cmp.get("rows") or []:
         by_check.setdefault(row.get("detector"), []).append(row)
     held = _held(before, after, cmp)
+    drew_none = _drawn_on_one_side(before, after)
     checks = []
     for place, did in enumerate([*by_before, *(k for k in by_after if k not in by_before)]):
         why = held if isinstance(held, str) or held is None else held.get(str(did))
-        check = _check(str(did), by_before.get(did), by_after.get(did), by_check.get(did, []), ctx, why)
+        check = _check(str(did), by_before.get(did), by_after.get(did), by_check.get(did, []), ctx, why,
+                       drew_none if did == "frame_jank" else None)
         checks.append((_order(check, place), check))
     out["checks"] = [check for _, check in sorted(checks, key=lambda pair: pair[0])]
     _with_checks(verdict, out["checks"], ctx)

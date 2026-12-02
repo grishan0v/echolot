@@ -131,6 +131,11 @@ the findings that moved for sure inside checks that did not,
 150 ms or more in each; never a row of `frame_jank` or
 `main_thread_outlier`. Report such a finding with its range: it is the
 table's own row, and it is what the change did there.
+`frame_jank` is `not_compared` in `plain.checks` when the app drew none of
+its frames in the window on one side only (`window.frames.count` of 0
+there): that side had nothing to judge, so do not report its late frames
+as fixed, or the other side's silence as smooth. The sentence names the
+side that drew none.
 
 **`count` before and after** separates "called more often" from "became slower
 inside". `inflate` at 12 → 31 occurrences and `loadAll` growing 73× at one
