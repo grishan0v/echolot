@@ -1193,9 +1193,6 @@ echolot report path/to/003.json --html              # of another one: 003.html, 
 ```text
 /echolot-hunt `coldStart` takes 1,136 ms, the median of 5 launches, and has no time limit set. Find what is behind the rows below, and where that is in the code.
 
-The report warns, and these come first:
-- 1 detector(s) could not run, because the trace does not hold what they read. Their silence says nothing about the app. `composables` — The recording does not carry the names of composables, which have to be switched on when recording. A recording that holds what they read lets them look; until then those checks are open.
-
 The rows of the report it stands on:
 - App Deadline Missed · frame_jank · 427.51 ms, 5/5 runs · Self Jank · 4 of 19 frames · longest 188.7 ms
 - inflate · main_thread_block · 222.68 ms, 5/5 runs · com.example.app

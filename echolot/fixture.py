@@ -1193,6 +1193,17 @@ def _without_composables(slices):
             and not fnmatch.fnmatchcase(name, COMPOSABLE_MASK)]
 
 
+def _without_compose(slices):
+    """The slice tree of a build with no Compose in it: no section of the
+    Compose runtime's (`COMPOSE_SECTIONS`, needs.py's) and nothing under one,
+    and no composable's call either."""
+    from .needs import COMPOSE_SECTIONS
+    return [(name, start, dur, _without_compose(children))
+            for name, start, dur, children in slices
+            if not any(fnmatch.fnmatchcase(name, g) for g in COMPOSE_SECTIONS)
+            and not fnmatch.fnmatchcase(name, COMPOSABLE_MASK)]
+
+
 # The mask `composables` reads a composable's call by.
 COMPOSABLE_MASK = "* ([A-Za-z]*.kt:[0-9]*)"
 
@@ -2976,12 +2987,17 @@ STATE_EVENTS = ("power/cpu_frequency", "sched/sched_blocked_reason",
 
 def config(builder, *, categories=RECORDED_CATEGORIES, environment: bool = True,
            frames: bool = True, names: bool = False, sampling: bool = False,
-           package: str = APP_NAME, topology: bool = True) -> None:
+           package: str = APP_NAME, topology: bool = True,
+           app_sections: bool = True) -> None:
     """The config a recording like this one ran with, as one packet.
 
     One, because trace_processor keeps the last it meets: a second packet
     for the sampler, or for the track_event source, replaced the first and
     left the recording saying less than it asked for.
+
+    `app_sections=False` leaves the package out of `atrace_apps`: a
+    recording that did not ask for the app's own sections, `Trace.beginSection`
+    and what androidx writes through it.
     """
     asked = builder.add_packet().trace_config
     ftrace_source = asked.data_sources.add().config
@@ -2989,7 +3005,8 @@ def config(builder, *, categories=RECORDED_CATEGORIES, environment: bool = True,
     ftrace_source.ftrace_config.ftrace_events.extend(
         [*SCHED_EVENTS, *(STATE_EVENTS if environment else ())])
     ftrace_source.ftrace_config.atrace_categories.extend(categories)
-    ftrace_source.ftrace_config.atrace_apps.append(package)
+    if app_sections:
+        ftrace_source.ftrace_config.atrace_apps.append(package)
     stats = asked.data_sources.add().config
     stats.name = "linux.process_stats"
     stats.process_stats_config.scan_all_processes_on_start = True
@@ -3013,6 +3030,7 @@ def config(builder, *, categories=RECORDED_CATEGORIES, environment: bool = True,
 def build(frames: bool = True, environment: bool = True,
           sampling: str | None = None, names: bool = False,
           crowded: bool = False, categories=None, composables: bool = True,
+          compose: bool = True, app_sections: bool = True,
           fully_drawn: str | None = None, stuffed: bool = False,
           smooth: bool = False, dropped: bool = False,
           answered: bool = True, heap: bool = True,
@@ -3048,6 +3066,13 @@ def build(frames: bool = True, environment: bool = True,
     are in the trace either way: they are slices like any other. Unless
     `composables=False`, a recording of an app that writes none, or whose
     names nobody switched on.
+
+    `compose=False` is an app with no Compose at all, one that draws with
+    Views: the composables go and so does every section the Compose runtime
+    writes whatever runtime-tracing does — `Compose:recompose`,
+    `Recomposer:recompose`, `AndroidOwner:onMeasure` — with what is under
+    them (#1309). `app_sections=False` writes the config of a recording that
+    did not ask for the app's own sections (see `config`); the slices stay.
 
     `categories` is the atrace categories the recording's config asks for,
     `RECORDED_CATEGORIES` — what `collect` records — by default. Only the
@@ -3136,7 +3161,7 @@ def build(frames: bool = True, environment: bool = True,
     builder = TraceProtoBuilder()
     config(builder, categories=RECORDED_CATEGORIES if categories is None else categories,
            environment=environment, frames=frames, names=names, sampling=bool(sampling),
-           topology=topology)
+           topology=topology, app_sections=app_sections)
     if topology:
         cpu_info(builder, TOPOLOGY)
     if realtime_ns is not None:
@@ -3194,6 +3219,8 @@ def build(frames: bool = True, environment: bool = True,
     all_slices = dict(SLICES)
     if not composables:
         all_slices = {tid: _without_composables(tree) for tid, tree in all_slices.items()}
+    if not compose:
+        all_slices = {tid: _without_compose(tree) for tid, tree in all_slices.items()}
     all_slices.update(OTHER_SLICES)
     drawn_app, drawn_seen = _fully_drawn(fully_drawn) if fully_drawn else ([], [])
     created = [(f"performCreate:{cls}", at, CREATED_MS, [])

@@ -6059,6 +6059,35 @@ def _(report):
     _not_checked(asked, {"composables"}, "asked for the names of composables")
 
 
+@check("needs: an app that composed nothing is told the composables check does not apply")
+def _(report):
+    """A build with no Compose writes no composable names however it is
+    recorded, and "switch them on when recording" sent a person to record
+    again for the other sentence (#1309). The Compose runtime's own sections
+    tell it apart: a Compose app writes `Compose:recompose` with the names
+    off. Not checked all the same, as `app_init` on a warm start is, and
+    said in report.md's line for a window that holds nothing to read, not
+    under the warning that asks for another recording."""
+    from . import report as report_mod
+    views = _recorded(compose=False)
+    _not_checked(views, {"composables"}, "the check does not apply")
+    md = report_mod.to_markdown(views)
+    assert "could not run" not in md, md
+    said = next(ln for ln in md.splitlines() if "did not look" in ln)
+    assert "`composables` — Nothing in the app was composed" in said, said
+    # Asking for the names changes nothing: there are none to ask for.
+    _not_checked(_recorded(compose=False, names=True), {"composables"},
+                 "the check does not apply")
+    # A Compose app with the names off is still told to switch them on: its
+    # runtime wrote `Recomposer:recompose` and `AndroidOwner:onMeasure`.
+    _not_checked(_recorded(composables=False), {"composables"},
+                 "have to be switched on when recording")
+    # A recording that did not ask for the app's own sections cannot tell
+    # an app with no Compose from one whose sections nobody asked for.
+    _not_checked(_recorded(compose=False, app_sections=False), {"composables"},
+                 "have to be switched on when recording")
+
+
 @check("needs: a recording that did not ask for the activity manager could not look at freezes")
 def _(report):
     _not_checked(_recorded(categories=_categories_without("am")),

@@ -55,7 +55,10 @@
 -- trace's names do not: `_compose_own` is filled before the detectors run,
 -- from the project's package and the files the config's directory holds
 -- (`place.own_composables`). A trace without runtime-tracing has no
--- composable in it, and this detector says nothing.
+-- composable in it, and this detector says nothing. Its `@needs` says why:
+-- the names were not switched on, or, when the app's process wrote none of
+-- the Compose runtime's own sections, that the app composed nothing and the
+-- check does not apply (#1309, needs.py).
 --
 -- `detail` says what composed the calls, read off the parent of the
 -- `Compose:recompose` around each:

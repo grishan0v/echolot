@@ -156,7 +156,11 @@ from the others, and their `runs` counts those.
 
 **`detectors[].checked: false`** — that detector could not look: the trace
 does not hold what it reads (the platform state, a frame timeline, composable
-names, an atrace category), and `reason` says which, in one sentence. Its empty
+names, an atrace category), and `reason` says which, in one sentence. Two
+reasons are not the recording's: a window that holds no start of the app's
+process (`app_init` on a warm start, a scroll, a tap) and an app that composed
+nothing (`composables` on a build that draws with Views). No other recording
+lets those look, and report.md says them without the warning sign. Its empty
 `rows` are not silence, and not good news. report.md names it in a line beside
 the one for `absent_ids`, never under `Silent`; `echolot report` says `not
 checked`; `compare` leaves it out of its table on both sides, and

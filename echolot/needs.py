@@ -37,6 +37,13 @@ checked either, and the report says it in a line of its own: nothing is
 wrong with the recording, and no other recording of the same window would
 let it look.
 
+An app that composed nothing is said the same way (#1309). Its recording
+holds no composable names however it was made, and "switch them on" sent a
+person to record again for nothing. The Compose runtime writes sections of
+its own whether or not the names were asked for, so a recording that asked
+for the app's own sections and holds none of the runtime's is of an app that
+composed nothing: one that draws with Views, and the check does not apply.
+
 Presence is positive evidence only. Where the trace itself cannot say — a
 recording with no composable names might be one nobody asked for, or an app
 that has none — the recording's own account of itself is used: the config the
@@ -48,6 +55,7 @@ re-recording, and one marked fine that never looked costs the answer.
 
 from __future__ import annotations
 
+import fnmatch
 import re
 import sys
 from dataclasses import dataclass
@@ -102,6 +110,22 @@ class Probe:
             return None
         return set(re.findall(r'atrace_categories:\s*"([^"]+)"', text))
 
+    def apps(self) -> set[str] | None:
+        """The apps whose own sections the recording asked for, None when it does not say."""
+        text = self.config()
+        if text is None:
+            return None
+        return set(re.findall(r'atrace_apps:\s*"([^"]+)"', text))
+
+    def process(self) -> str | None:
+        """The name of the app's process the report reads, None when it cannot be read."""
+        try:
+            rows = self.tp.query("SELECT name FROM _proc")
+        except Exception as e:  # no process picked yet
+            print(f"[!] needs: {e}", file=sys.stderr)
+            return None
+        return (rows[0].get("name") if rows else None) or None
+
 
 @dataclass(frozen=True)
 class Source:
@@ -154,7 +178,46 @@ def _composable_names(p: Probe) -> bool:
     return bool((p.environment.get("compose_names") or {}).get("calls"))
 
 
+# The sections the Compose runtime writes through `android.os.Trace`, whatever
+# runtime-tracing does: `Compose:recompose` around every composition, the first
+# one included, `Recomposer:*` around a frame's recompositions, `AndroidOwner:*`
+# around a `ComposeView`'s measure and layout. They are the app's own sections,
+# in a recording that asked for those (`atrace_apps`), and R8 keeps them.
+COMPOSE_SECTIONS = ("Compose:*", "Recomposer:*", "AndroidOwner:*")
+
+NO_COMPOSITION = ("Nothing in the app was composed while this recorded: its "
+                  "process wrote none of the sections the Compose runtime "
+                  "writes, so there are no composables for this check to name. "
+                  "An app that draws with Views has none, and the check does "
+                  "not apply to it.")
+
+
+def _composed_nothing(p: Probe) -> bool:
+    """The recording asked for the app's own sections and holds none of Compose's (#1309).
+
+    What tells an app with no Compose from a recording that did not ask for
+    the names: the runtime writes its own sections whether or not anybody
+    asked for the names, so a Compose app that composed anything while it
+    recorded wrote one. The whole recording and not the window, and the
+    process's every thread: a window of a Compose app that recomposed
+    nothing still has the first composition before it. Positive evidence
+    only, like the rest: a recording that does not say it asked for the
+    app's sections, or a query the trace cannot answer, is not "nothing".
+    """
+    apps, name = p.apps(), p.process()
+    if not apps or not name:
+        return False
+    base = name.split(":", 1)[0]
+    if not any(a == "*" or fnmatch.fnmatchcase(name, a) or fnmatch.fnmatchcase(base, a)
+               for a in apps):
+        return False
+    globs = " OR ".join(f"name GLOB '{g}'" for g in COMPOSE_SECTIONS)
+    return p.any(f"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM _slice WHERE {globs})")
+
+
 def _no_composable_names(p: Probe) -> str:
+    if _composed_nothing(p):
+        return NO_COMPOSITION
     if (p.environment.get("compose_names") or {}).get("asked"):
         return ("The recording asked for the names of composables and none "
                 "arrived: the app is not set up to write them, or it has no "
@@ -214,7 +277,9 @@ SOURCES: dict[str, Source] = {s.id: s for s in (
            "took: Android 12 or newer, and `collect` asks for it"),
     Source("composable_names", _composable_names, _no_composable_names,
            "the names `runtime-tracing` writes for every composable call: "
-           "`runner.compose_names: true`, for an app that carries it"),
+           "`runner.compose_names: true`, for an app that carries it. An app "
+           "that composed nothing while it recorded has none to name, and "
+           "the check does not apply to it"),
     Source("process_start", _process_start, lambda p: NO_PROCESS_START,
            "the app's process starting inside the window, its "
            "`bindApplication`: a cold start the window covers, as a launch "
@@ -327,11 +392,15 @@ def of_window(reason: str | None) -> bool:
     """Whether a detector's reason is the window's alone: what it reads is in
     no recording of this window, and nothing is wrong with the recording.
 
+    A window of an app that composed nothing is one too (#1309): no
+    recording of it holds a composable to name, however it asks.
+
     Told by the sentence itself, which leads the reason when the recording
     held everything else (`verdict` keeps the header's order) and keeps its
     words through a merge, which only adds how many recordings.
     """
     said = [s.missing(Probe(None)) for s in SOURCES.values() if s.window]
+    said.append(NO_COMPOSITION)
     return bool(reason) and any(reason.startswith(w.rstrip(".")) for w in said)
 
 

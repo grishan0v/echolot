@@ -179,7 +179,7 @@ Startup: cold, **1174 ms** from the launch to the first frame: 42% sleeping · 1
 That is the platform's measure rather than the window: the startup began 38 ms before the window opened, and ended with it.
 Device: clock **1478 MHz** (from 1325 to 1574 across repeats), peak 54 °C, 1514 MB free at the low point
 Detectors fired: **5 of 16**
-> ⚠️ 1 detector(s) could not run, because the trace does not hold what they read. Their silence says nothing about the app. `composables` — The recording does not carry the names of composables, which have to be switched on when recording. A recording that holds what they read lets them look; until then those checks are open.
+> 1 detector(s) did not look, because what they read is not in this window. Their silence says nothing about the app. `composables` — Nothing in the app was composed while this recorded: its process wrote none of the sections the Compose runtime writes, so there are no composables for this check to name. An app that draws with Views has none, and the check does not apply to it.
 Config: `/home/you/my-app/echolot.yml` (sha ce502af692b8) · thresholds: built-in defaults
 
 ## Markers

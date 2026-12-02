@@ -974,7 +974,7 @@ the config the tracing service writes into the trace, or what the report's
 |---|---|---|---|
 | `platform_state` | why a thread went to sleep in the kernel: the `sched/sched_blocked_reason` event, which fills `io_wait` | a thread state with `io_wait` set, anywhere in the trace | `runner.environment: true`, which is the default |
 | `frame_timeline` | SurfaceFlinger's record of every frame, its deadline and what it took | a row of the frame timeline, the app's or SurfaceFlinger's own | Android 12 or newer; `collect` asks for it |
-| `composable_names` | the names `runtime-tracing` writes, with the Perfetto SDK switched on | `environment.compose_names.calls`: composable calls on the main thread in the window | `runner.compose_names: true`, for an app that carries `runtime-tracing` |
+| `composable_names` | the names `runtime-tracing` writes, with the Perfetto SDK switched on | `environment.compose_names.calls`: composable calls on the main thread in the window | `runner.compose_names: true`, for an app that carries `runtime-tracing`; none, for an app that composed nothing (below) |
 | `atrace:am` | the activity manager's category: the ANR records, `bindApplication` | the recording's own config lists it | `am` in `runner.atrace_categories`, which is in the default list |
 | `atrace:dalvik` | ART's category: collections and lock waits | the config lists it | `dalvik`, likewise |
 | `atrace:binder_driver` | calls between processes | the config lists it | `binder_driver`, likewise |
@@ -998,6 +998,22 @@ window holds no start of the app's process, and `report.md` says it in a line
 of its own, without the warning sign: nothing is wrong with the recording,
 and no other recording of the same window would let it look. A recording
 without `am` has no `bindApplication` either, and says that first.
+
+An app that composed nothing is said the same way (#1309). A build with no
+Compose in it, one that draws with Views, has no composable to name however
+it is recorded, and `composables` used to tell it to switch the names on: a
+person who did recorded again to be told none arrived. The Compose runtime
+writes sections of its own whether or not the names were asked for —
+`Compose:recompose` around every composition, the first one included,
+`Recomposer:*` around a frame's recompositions, `AndroidOwner:*` around a
+`ComposeView`'s measure and layout — so a recording that asked for the app's
+own sections (`atrace_apps`, which `collect` and a macrobenchmark fill with
+the package) and holds none of them anywhere in the app's process is of an
+app that composed nothing while it recorded. The reason says so, and that
+the check does not apply; `report.md` puts it in the line without the warning
+sign, beside `app_init`'s. A recording that does not say it asked for the
+app's sections keeps the old sentence: it cannot tell an app with no Compose
+from one whose sections nobody asked for.
 
 ### A cold start's first two seconds run no collection
 

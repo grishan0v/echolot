@@ -76,8 +76,11 @@ def _cut(text: str) -> dict:
         "labels": [line.split(":", 1)[0] for line in header
                    if line.strip() and not line.startswith(">")],
         "fired": next((line for line in header if line.startswith("Detectors fired:")), ""),
-        # The line about detectors the trace did not give what they read (#441).
-        "unseen": next((line for line in header if "could not run" in line), ""),
+        # The lines about detectors the trace did not give what they read
+        # (#441): the recording's, and the window's or the app's, which an
+        # app that composed nothing is (#1309).
+        "unseen": " ".join(line for line in header
+                           if "could not run" in line or "did not look" in line),
         "sections": sections,
         "silent": next((line for line in lines if line.startswith("**Silent:**")), None),
         "last": lines[-1],
@@ -120,11 +123,10 @@ def test_the_readme_sample_accounts_for_every_detector():
     # A detector that could not run is neither fired nor silent: the sample
     # says so in a line of its own, naming each, and counts them.
     unseen = [d.id for d in detectors if f"`{d.id}`" in sample["unseen"]]
-    counted = re.search(r"(\d+) detector\(s\) could not run", sample["unseen"])
-    check("the line about detectors that could not run counts the ones it names",
-          (counted is None and not unseen)
-          or (counted is not None and int(counted.group(1)) == len(unseen)),
-          f"{sample['unseen']!r} over {unseen}")
+    counted = sum(int(n) for n in re.findall(
+        r"(\d+) detector\(s\) (?:could not run|did not look)", sample["unseen"]))
+    check("the lines about detectors that could not run count the ones they name",
+          counted == len(unseen), f"{sample['unseen']!r} over {unseen}")
     check("and none of them fired", not set(unseen) & set(fired), (unseen, fired))
 
     silent = [d.id for d in detectors if d.id not in fired and d.id not in unseen]
