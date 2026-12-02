@@ -199,6 +199,34 @@ def round_s(project: Path, scenario: str | None = None) -> float | None:
     return took
 
 
+def cool_s(project: Path, scenario: str | None = None) -> float | None:
+    """What a launch of this scenario waited for the phone to cool, most
+    often, in seconds: the median over every launch of the last `READS_KEPT`
+    `collect`s of the run log that ended well and waited where the config
+    asked (`cooled_s`), of this scenario or of one that names none. 0 where
+    none of them needed to wait; None where the log has no such run."""
+    waits: list[list[float]] = []
+    for run in recorder.read(project / recorder.LOG_FILE):
+        if not isinstance(run, dict) or run.get("cmd") != "collect" or run.get("exit") != 0:
+            continue
+        facts = run.get("facts") if isinstance(run.get("facts"), dict) else {}
+        named, cooled = facts.get("scenario"), facts.get("cooled_s")
+        if (scenario and named and named != scenario) or not isinstance(cooled, list):
+            continue
+        each = [float(w) for w in cooled if _ms(w) and not isinstance(w, bool) and w >= 0]
+        if each:
+            waits.append(each)
+    every = [w for run in waits[-READS_KEPT:] for w in run]
+    return statistics.median(every) if every else None
+
+
+def _span(seconds: int) -> str:
+    """A limit in seconds as a person says it: "3 minutes", "90 seconds"."""
+    if seconds % 60 == 0:
+        return f"{seconds // 60} minute{'' if seconds == 60 else 's'}"
+    return f"{seconds} seconds"
+
+
 def phone_words(package: str | None, installed: bool | None, keeps: bool) -> str:
     """What a macrobenchmark's round does to the app on the phone, said
     before the press. Its connected test task installs its own build of the
@@ -220,7 +248,8 @@ def phone_words(package: str | None, installed: bool | None, keeps: bool) -> str
 
 def hint(do: str, mode: str, n: int | None, section: dict[str, Any], *, unread: int = 0,
          before: int | None = None, each_s: float = READ_S, package: str | None = None,
-         installed: bool | None = None, took: float | None = None, gathered: int = 0) -> str:
+         installed: bool | None = None, took: float | None = None, gathered: int = 0,
+         cooled: float | None = None) -> str:
     """The line beside the button: how many launches, about how long, and that
     the code is not touched. `before` is how many launches the report before
     it was made from, when a comparison follows. `each_s` is what reading one
@@ -228,8 +257,20 @@ def hint(do: str, mode: str, n: int | None, section: dict[str, Any], *, unread: 
     to `package` on the phone (`phone_words`); `installed` is whether the
     phone has it now. How long it takes is the last round's time (`took`,
     `round_s`) with the reading of the `gathered` recordings it left, where
-    the project has one."""
+    the project has one.
+
+    With `runner.cooldown`, the phone may wait to cool before each launch (a
+    macrobenchmark's round, once before its task, where `max_c` is set), up
+    to its `timeout_s` each. `cooled` is what a launch most often waited the
+    last times (`cool_s`): counted in the time and said, else the most it
+    can add."""
     then = ", then a comparison with the report before it" if before else ""
+    try:
+        cooldown = stabilize.cooldown_of(section) if COOLDOWN.read(section) else None
+    except runner.RunnerError:
+        # A cooldown that does not read stops `collect` before anything is
+        # touched, and says why: there is no wait to count.
+        cooldown = None
     if do == READ:
         return (f"{_counted(unread, 'recording is', 'recordings are')} already here. Reading "
                 f"{'it' if unread == 1 else 'them'} takes {about(unread * each_s)}{then}. The phone is not needed.")
@@ -240,16 +281,30 @@ def hint(do: str, mode: str, n: int | None, section: dict[str, Any], *, unread: 
             long = f"{about(took)} the last time"
         else:
             long = "often a few minutes"
+        first = (f" The phone may first wait up to {_span(cooldown.timeout_s)} to cool down."
+                 if cooldown is not None and cooldown.max_c is not None else "")
         return (f"This runs the project's macrobenchmark, which decides how many launches it takes: {long}{then}. "
-                f"{phone_words(package, installed, runner.keeps_installed(section))} Nothing in your code changes.")
+                f"{phone_words(package, installed, runner.keeps_installed(section))} Nothing in your code changes."
+                f"{first}")
     one, many = _noun(mode)
     if not n:
         # No number to count with: the config's own does not read as one,
         # and `collect` says so the moment it is started.
         return f"As many {many} as `runner.iterations` in the config says{then}. Nothing in your code changes."
-    text = f"{_counted(n, one, many)}, {about(_record_s(section, n) + n * each_s)}{then}. Nothing in your code changes."
-    if COOLDOWN.read(section):
-        text += f" The phone may wait to cool down between {many}."
+    waits = n * cooled if cooldown is not None and cooled else 0.0
+    text = (f"{_counted(n, one, many)}, {about(_record_s(section, n) + n * each_s + waits)}{then}. "
+            f"Nothing in your code changes.")
+    if cooldown is not None:
+        limit = _span(cooldown.timeout_s)
+        if cooled:
+            text += (f" That counts the phone cooling down before each {one}: {about(cooled)} each the last times, "
+                     f"and a wait can take up to {limit}.")
+        elif cooled == 0:
+            text += (f" The phone may wait to cool down before each {one}, up to {limit}; the last times it did not "
+                     f"need to.")
+        else:
+            text += (f" The phone may also wait to cool down before each {one}, up to {limit} each: up to "
+                     f"{about(n * cooldown.timeout_s).removeprefix('about ')} more.")
     if before and stats.cut(before, n) is None:
         # `compare`'s own rule: too few a side to be sure of any move.
         text += " To tell a change from chance it takes four launches a side: All settings has the number."
@@ -427,7 +482,9 @@ def offer(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
         iterations = None if mode == "gradle" else _whole(ITERATIONS.read(section))
         n = iterations or LAUNCHES
         each_s = read_s(project, name)
-        hints = ({str(n): hint(do, mode, n, section, before=before, each_s=each_s) for n in range(1, MOST + 1)}
+        cooled = cool_s(project, name) if do == RECORD else None
+        hints = ({str(n): hint(do, mode, n, section, before=before, each_s=each_s, cooled=cooled)
+                  for n in range(1, MOST + 1)}
                  if counted else {})
         report_dir = project / cfg.report_dir
         choice = {"name": name, "mode": mode}

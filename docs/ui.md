@@ -261,6 +261,15 @@ Where the phone has the app now, the line names it: "It takes
 build there, which stays installed after it." For that line the page asks the
 phone whether the app is there (`pm path`), and only while nothing runs.
 
+With `runner.cooldown`, the phone may wait to cool down before each launch, up
+to `timeout_s` (3 minutes) each. Where the scenario's last sets waited, the
+line counts what a launch most often waited then (the median of their
+launches, from the run log's `cooled_s`) and says so: "That counts the phone
+cooling down before each launch: about 40 seconds each the last times, and a
+wait can take up to 3 minutes." Before any set waited, it says the most the
+waits can add: "up to 3 minutes each: up to 15 minutes more". A
+macrobenchmark's round waits once, before its task, where `max_c` is set.
+
 **When it cannot run** the button is disabled and the line says why:
 
 | what is in the way | the line says |

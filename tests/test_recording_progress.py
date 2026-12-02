@@ -368,3 +368,25 @@ def test_a_run_with_no_launches_to_count_is_the_list_it_was():
     page = page_of(check_mod.rows(run, None, now=T0 + 5))
     check("the bar and the list, and no cells", page.all("div", "run-bar") and not page.all("ol", "lx-cells")
           and page.one("ol", "run").one("b").text == "Reading the recordings")
+
+
+def test_collect_notes_what_each_launch_waited_for_the_phone_in_the_run_log(tmp_path, adb, monkeypatch):
+    """The run log keeps what each kept launch of a set waited, 0 where it needed not to: the start page counts
+    the next set's waits from it (`check.cool_s`)."""
+    from echolot import main as main_mod
+    from echolot import recorder
+    took = [{"s": {"stop": 1.0}}, {"s": {"stop": 1.0, "cool": 41.0},
+                                   "cooled": {"s": 41.0, "c": 33.8, "target_c": 34.0, "end": "target"}}]
+
+    def collect(*args, progress=None, **kw):
+        progress(stages=["stop", "cool", "trace", "open", "record", "save"], took=took)
+        return []
+
+    monkeypatch.setattr(runner, "collect", collect)
+    noted: dict = {}
+    monkeypatch.setattr(recorder, "note", lambda **facts: noted.update(facts))
+    from tests.test_ui import LAUNCH
+    (tmp_path / "echolot.yml").write_text(LAUNCH + "runner:\n  cooldown: true\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    main_mod.main(["collect", "-c", str(tmp_path / "echolot.yml"), "-n", "2"])
+    check("a wait a launch", noted.get("cooled_s") == [0.0, 41.0], noted)

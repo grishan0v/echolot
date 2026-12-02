@@ -321,9 +321,45 @@ def test_how_long_it_takes_comes_from_the_config(project):
     check("a command of the project runs it: runs, and its own length",
           hint(page_of(site_of(project))) == "3 runs, about 45 seconds. Nothing in your code changes.")
     project.config(COOLING)
-    check("a phone that is held cool may wait, and the line says so", hint(page_of(site_of(project))) == (
-        "5 launches, about a minute and a half. Nothing in your code changes. The phone may wait to cool down between "
-        "launches."))
+    check("a phone that is held cool may wait before each launch, and the line says for how long at most",
+          hint(page_of(site_of(project))) == (
+              "5 launches, about a minute and a half. Nothing in your code changes. The phone may also wait to cool "
+              "down before each launch, up to 3 minutes each: up to 15 minutes more."), hint(page_of(site_of(project))))
+
+
+def _collected(cooled_s, scenario="coldStart", exit_=0):
+    return {"cmd": "collect", "argv": ["collect"], "exit": exit_, "ms": 60000,
+            "facts": {"scenario": scenario, "cooled_s": cooled_s}}
+
+
+def test_a_typical_wait_for_the_phone_is_what_the_last_sets_waited(project):
+    project.ready().config(COOLING)
+    _log(project, _collected([0, 60.0, 50.0]), _collected([40.0, 45.0, 0, 30.0, 42.0]),
+         _collected([600.0, 600.0], exit_=2), _collected([900.0], scenario="warmStart"))
+    check("the median of every launch of the sets that ended well, of this scenario",
+          check_mod.cool_s(project.root, "coldStart") == 41.0, check_mod.cool_s(project.root, "coldStart"))
+    check("counted in the time, and said with the most a wait can take", hint(page_of(site_of(project))) == (
+        "5 launches, about 5 minutes. Nothing in your code changes. That counts the phone cooling down before each "
+        "launch: about 40 seconds each the last times, and a wait can take up to 3 minutes."),
+          hint(page_of(site_of(project))))
+
+
+def test_a_phone_that_never_had_to_wait_says_so(project):
+    project.ready().config(COOLING)
+    _log(project, _collected([0, 0, 0]))
+    check("nothing counted, and the line says the last times needed no wait", hint(page_of(site_of(project))).endswith(
+        "The phone may wait to cool down before each launch, up to 3 minutes; the last times it did not need to."),
+          hint(page_of(site_of(project))))
+
+
+def test_a_macrobenchmark_may_wait_once_before_its_task_where_max_c_is_set():
+    gradle = {"mode": "gradle", "cooldown": {"max_c": 36, "timeout_s": 120}}
+    check("once, before the task", check_mod.hint("record", "gradle", None, gradle).endswith(
+        "The phone may first wait up to 2 minutes to cool down."))
+    check("without max_c it does not wait at all", "cool" not in check_mod.hint(
+        "record", "gradle", None, {**gradle, "cooldown": True}))
+    check("a cooldown that does not read counts no wait: collect stops on it and says why", "cool" not in check_mod.hint(
+        "record", "launch", 3, {"cooldown": {"max_c": "hot"}}))
 
 
 @pytest.mark.parametrize("seconds, said", [

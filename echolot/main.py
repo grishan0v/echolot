@@ -3917,6 +3917,11 @@ def cmd_collect(args) -> int:
     aside = [r for r in results if r.get("aside")]
     results = [r for r in results if not r.get("aside")]
     progress.update(finished=time.time(), exit=0, traces=len(results))
+    # What each kept launch waited for the phone to cool, in seconds, 0 where
+    # it did not need to: what the start page says the next set may wait.
+    if runner.COOL in (progress.state.get("stages") or ()):
+        recorder.note(cooled_s=[round(float((t.get("cooled") or {}).get("s") or 0.0), 1)
+                                for t in progress.state.get("took") or () if isinstance(t, dict)])
 
     # `TotalTime: 0` is the system saying it timed no start — the activity
     # was already in front, and nothing was launched. It used to go into the
