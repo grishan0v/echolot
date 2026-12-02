@@ -628,7 +628,14 @@ function of the build code with no parameters that returns one. A side of
 `||` that reads only a property Android Studio passes on a sync
 (`android.injected.…`) counts for nothing: a build from the command line never
 has it. A filter in an `if` that runs only where a property is passed is in no
-build without it, and is left out.
+build without it, and is left out. The app module's script is read the same
+way: its variants that exist only with a property stay in the table, and the
+draft passes the property where it runs a benchmark.
+
+A filter in an `if` on anything else, `if (System.getenv("CI") != null)`, a
+local `val`, `gradle.startParameter.taskNames`, is a filter that may not run.
+The variants it would turn off stay, in the benchmark module and in the app
+module alike, and the output quotes the `if` as the condition not read.
 
 The class filter in `gradle_args` runs every test of the class. A test that
 starts no launch inside its recording writes a trace with no launch in it,

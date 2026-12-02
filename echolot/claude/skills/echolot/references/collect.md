@@ -209,8 +209,9 @@ is one it does not read. A
 benchmark kept in an abstract class of a shared library runs in each test
 module that extends it: `echolot scan` drafts that module, with a filter on
 the class that runs. A variant built only with a Gradle property (`if
-(!isBenchmarkEnabled()) { beforeVariants { … } }`) is drafted with the
-property in `gradle_args`.
+(!isBenchmarkEnabled()) { beforeVariants { … } }`), in the benchmark module
+or the app module, is drafted with the property in `gradle_args`. A filter in
+an `if` on anything else may not run: its variants stay, said as unsure.
 
 A Compose app that ships `androidx.compose.runtime:runtime-tracing` names its
 composables in the trace only when the run switches its Perfetto SDK on:

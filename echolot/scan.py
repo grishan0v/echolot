@@ -2716,26 +2716,43 @@ def switches(filters: list[dict[str, Any]], v: dict[str, Any]) -> tuple[dict[str
     state: dict[str, bool | None] = {"enable": True, "android_test": True, "unit_test": True}
     unread: list[str] = []
     for f in filters:
-        try:
-            chosen = f["select"] is not None and _selects(f["select"], v)
-        except _Unread:
-            chosen = None
-        if f["select"] is None or chosen is None:
-            touched = _touched(f["stmts"])
-            if touched:
-                unread.append(f"{f['kind']}({f['selector']})")
-                for key in touched:
-                    state[key] = None
+        if not f.get("guard"):
+            _apply_filter(f, v, state, unread)
             continue
-        if not chosen:
-            continue
-        names = [n for n in (f["param"], "it", "this") if n]
-        seen = _Variant(v, state)
-        env: dict[str, Any] = dict.fromkeys(names, seen)
-        receiver = re.compile(rf"^\s*(?:\(\s*(?:{'|'.join(names)})\s+as\s+[\w.<>?]+\s*\)|(?:{'|'.join(names)}))"
-                              rf"\s*[?!]*\.\s*")
-        _run(f["stmts"], env, state, unread, receiver)
+        # In an `if` not read (#1147): the filter may run or not, so what it
+        # changes is decided by that `if`, quoted as written.
+        ran, why = dict(state), []
+        _apply_filter(f, v, ran, why)
+        changed = [k for k in state if ran[k] != state[k]]
+        for key in changed:
+            state[key] = None
+        if changed:
+            unread += [*why, f["guard"]]
     return state, list(dict.fromkeys(unread))
+
+
+def _apply_filter(f: dict[str, Any], v: dict[str, Any], state: dict[str, bool | None], unread: list[str]) -> None:
+    """What one filter does to one variant, in `state`, the conditions it
+    does not read added to `unread`."""
+    try:
+        chosen = f["select"] is not None and _selects(f["select"], v)
+    except _Unread:
+        chosen = None
+    if f["select"] is None or chosen is None:
+        touched = _touched(f["stmts"])
+        if touched:
+            unread.append(f"{f['kind']}({f['selector']})")
+            for key in touched:
+                state[key] = None
+        return
+    if not chosen:
+        return
+    names = [n for n in (f["param"], "it", "this") if n]
+    seen = _Variant(v, state)
+    env: dict[str, Any] = dict.fromkeys(names, seen)
+    receiver = re.compile(rf"^\s*(?:\(\s*(?:{'|'.join(names)})\s+as\s+[\w.<>?]+\s*\)|(?:{'|'.join(names)}))"
+                          rf"\s*[?!]*\.\s*")
+    _run(f["stmts"], env, state, unread, receiver)
 
 
 def turned_off(text: str, variants: list[dict[str, Any]],
@@ -2944,6 +2961,40 @@ def _gate(text: str, at: int, texts: list[str]) -> dict[str, Any] | None:
     name, value, holds = found
     return {"property": name, "value": value or "true", "default": holds == other,
             "if": f"if ({' '.join(cond.split())})"}
+
+
+def _guarded(text: str, filters: list[dict[str, Any]], texts: list[str]) -> list[dict[str, Any]]:
+    """`filters` of `text`, each inside an `if` not read (`_gate` decides
+    none) with that `if` as written, `guard`: a filter that may not run.
+    The `if` is not part of a filter's statements, and a filter on CI only,
+    `if (System.getenv("CI") != null)`, was read as one that always runs: the
+    variants it turns off were dropped, on a machine where they are built
+    (#1147)."""
+    out = []
+    for f in filters:
+        guards = _guards(text, f["at"])
+        if guards and _gate(text, f["at"], texts) is None:
+            f = {**f, "guard": " { ".join(f"if ({' '.join(c.split())})" + (" … else" if other else "")
+                                          for c, other in guards)}
+        out.append(f)
+    return out
+
+
+def _gated_off(found: list[tuple[str, dict[str, Any]]], texts: list[str]
+               ) -> tuple[dict[str, Any] | None, list[int], set[int]]:
+    """Of filters (each with the text it is in), those an `if` on a Gradle
+    property decides (#1104): the first that runs in a build without the
+    property, which the draft then passes; the filters that property keeps
+    from running, by index, `cut`, whose variants exist with it; and those
+    that do not run in the drafted build, by index, `left`: of a property it
+    does not pass that run only where it is, and those it stops by passing
+    it."""
+    gates = [_gate(text, f["at"], texts) for text, f in found]
+    first = next((g for g in gates if g and g["default"]), None)
+    passed = (first["property"], first["value"]) if first else None
+    cut = [k for k, g in enumerate(gates) if g and (g["property"], g["value"]) == passed and g["default"]]
+    left = {k for k, g in enumerate(gates) if g and ((g["property"], g["value"]) == passed) == g["default"]}
+    return first, cut, left
 
 
 # --- the benchmark ------------------------------------------------------------
@@ -3548,16 +3599,11 @@ def _module_filters(bench: dict, whole: str, script: str,
         text = _strip(body)
         found_in += [(text, rel, f, f"{f['kind']} in {rel}, which {how} runs") for f in variant_filters(text)
                      if _touched(f["stmts"]) & set(keys)]
-    gates = [_gate(text, f["at"], texts) for text, _, f, _ in found_in]
-    first = next((g for g in gates if g and g["default"]), None)
-    passed = (first["property"], first["value"]) if first else None
-    gated = [(text, f, where) for (text, _, f, where), g in zip(found_in, gates, strict=True)
-             if g and (g["property"], g["value"]) == passed and g["default"]]
-    # Filters that do not run in that build: those of a property it does not
-    # pass that run only where it is, and those it turns off by passing it.
-    left = {(rel, f["at"]) for (_, rel, f, _), g in zip(found_in, gates, strict=True)
-            if g and ((g["property"], g["value"]) == passed) == g["default"]}
-    own = [f for f in variant_filters(whole) if (script, f["at"]) not in left]
+    first, cut_by, stopped = _gated_off([(text, f) for text, _, f, _ in found_in], texts)
+    gated = [(text, f, where) for k, (text, _, f, where) in enumerate(found_in) if k in cut_by]
+    left = {(rel, f["at"]) for k, (_, rel, f, _) in enumerate(found_in) if k in stopped}
+    # The rest run, those in an `if` not read perhaps (#1147).
+    own = _guarded(whole, [f for f in variant_filters(whole) if (script, f["at"]) not in left], texts)
     # `debug` and `release` the module has whether or not it declares them,
     # and its build types leave out unless declared. One the filter names
     # and keeps is one its tasks run: `variant.buildType in ["release", …]`.
@@ -4042,7 +4088,7 @@ def _app_and_variants(root: Path, facts: Facts, chosen: dict[str, Any] | None = 
         if bt["name"] in manifests:
             bt["profileable_manifest"] = manifests[bt["name"]]
     facts.variants = variants_of(facts.app, facts.flavors, facts.build_types, dims, manifests)
-    _variants_built(facts, whole, script, runs)
+    _variants_built(facts, whole, script, runs, code)
     if facts.flavors and flavor_combinations(facts.flavors, dims) is None:
         facts.notes.append("the flavours span several dimensions and flavorDimensions could "
                            "not be read, so no variant is named: `./gradlew :app:tasks --all` "
@@ -4094,15 +4140,33 @@ def _several_apps(root: Path, facts: Facts, chosen: dict[str, Any], others: list
 
 
 def _variants_built(facts: Facts, whole: str, script: str,
-                    runs: list[tuple[str, str, str | None]]) -> None:
+                    runs: list[tuple[str, str, str | None]], code: BuildCode | None = None) -> None:
     """The app's variants less those its script turns off, which gradle
     does not build (#1074). A variant a condition not read decides stays,
     and the note says so; so does a filter in the build code the script
-    runs, which is not read."""
+    runs, which is not read, and one in an `if` not read (#1147).
+
+    A filter in an `if` on a Gradle property is read as in the benchmark
+    module's script (`_module_filters`, #1104): one that runs only where the
+    property is passed runs in no build the draft starts, and the variants
+    one turns off where it is not passed exist with it: `needs` says which,
+    and the draft passes it."""
     app = facts.app
     if not app:
         return
-    found = turned_off(whole, facts.variants)
+    texts = [whole, *(code.texts.values() if code else ())]
+    filters = [f for f in variant_filters(whole) if _touched(f["stmts"]) & {"enable"}]
+    first, cut_by, stopped = _gated_off([(whole, f) for f in filters], texts)
+    found = turned_off(whole, facts.variants,
+                       filters=_guarded(whole, [f for k, f in enumerate(filters) if k not in stopped], texts))
+    cut: set[str] = set()
+    for k in cut_by:
+        alone = turned_off(whole, facts.variants, filters=[filters[k]])
+        cut |= set(alone["off"]) | set(alone["unsure"])
+    if cut and first:
+        app["needs"] = {"property": first["property"], "value": first["value"], "if": first["if"],
+                        "by": " and ".join(dict.fromkeys(f"{filters[k]['kind']} in {script}" for k in cut_by)),
+                        "variants": [v["name"] for v in facts.variants if v["name"] in cut]}
     tasks = f"`./gradlew {'' if app['module'] == ':' else app['module']}:tasks --all` lists those that are"
     if found["off"]:
         app["variants_off"] = {"names": found["off"], "by": " and ".join(found["by"]) + f" in {script}"}
@@ -4706,7 +4770,9 @@ def skeleton(facts: Facts, *, own_runner: bool = False) -> list[str]:
     # The Gradle property the module's variants exist only with, which each
     # list of gradle_args below passes (#1104).
     needs = (bench or {}).get("needs")
-    flag = [f'"-P{needs["property"]}={needs["value"]}"'] if needs else []
+    # And the one the app's own variants exist only with (#1147).
+    app_needs = app.get("needs") if bench else None
+    flag = list(dict.fromkeys(f'"-P{n["property"]}={n["value"]}"' for n in (needs, app_needs) if n))
     # A minified variant's frames come back as R8 named them, and the first
     # round would go on reading `a.b.c`. So its mapping is named, built or
     # not: AGP writes the file when the variant is built, which in gradle
@@ -4822,6 +4888,10 @@ def skeleton(facts: Facts, *, own_runner: bool = False) -> list[str]:
         if needs:
             whose += (f"; gradle_args pass -P{needs['property']}={needs['value']}: without it, {needs['by']}, turns "
                       f"the module's variants off ({needs['if']})").replace('"', "'")
+        if app_needs:
+            whose += (f"; gradle_args pass -P{app_needs['property']}={app_needs['value']}: without it, "
+                      f"{app_needs['by']} turns the app's " + ", ".join(app_needs["variants"][:6])
+                      + f" off ({app_needs['if']})").replace('"', "'")
         if app.get("gradle_root"):
             whose += f"; the Gradle build is in {app['gradle_root']}/, where gradle mode runs"
         whose += (f"; -P{KEEP_INSTALLED}=true in gradle_args keeps the build the round measured on the phone "
@@ -5031,6 +5101,18 @@ def render(facts: Facts) -> str:
             out.append(", ".join(f"`{n}`" for n in names[:6]) + (" …" if len(names) > 6 else "")
                        + f" {'is' if len(names) == 1 else 'are'} not built: {gone['by']} turns "
                        + f"{'it' if len(names) == 1 else 'them'} off.")
+        needs = (app or {}).get("needs")
+        if needs:
+            # In the table: they exist with the property (#1147).
+            names = needs["variants"]
+            one = len(names) == 1
+            out.append("")
+            out.append(", ".join(f"`{n}`" for n in names[:6]) + (" …" if len(names) > 6 else "")
+                       + f" {'exists' if one else 'exist'} only with `-P{needs['property']}={needs['value']}`: "
+                       f"without it, {needs['by']} turns {'it' if one else 'them'} off (`{needs['if']}`)"
+                       + (", and the draft's gradle_args pass it." if facts.benchmarks
+                          else ": a build without it has none of them." if not one
+                          else ": a build without it does not have it."))
         chosen = preferred(facts.variants)
         if chosen:
             out.append("")
