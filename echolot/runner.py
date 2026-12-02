@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
 from . import files, recording, sandbox
+from . import when as when_mod
 from .config import FLAG, INTEGER, NUMBER, SHAPES, TEXT, TEXTS, Key, key
 
 if TYPE_CHECKING:
@@ -1679,7 +1680,7 @@ def harvest(search_root: Path, since: float, out_dir: Path,
     copy lands: `collect` makes room there, by setting the previous set
     aside. A run that found nothing leaves that set where it was.
     """
-    found = _written_since(search_root, since)
+    found = _written_since(search_root, since, out_dir)
     if found and before_copy is not None:
         before_copy()
 
@@ -1704,9 +1705,12 @@ def harvest(search_root: Path, since: float, out_dir: Path,
 TRACE_SUFFIXES = (".perfetto-trace", ".pftrace")
 
 
-def _written_since(search_root: Path, since: float) -> list[tuple[float, Path]]:
-    """The traces under `search_root` written at `since` or after, oldest
-    first, each with its modification time.
+def _written_since(search_root: Path, since: float, out_dir: Path) -> list[tuple[float, Path]]:
+    """The traces under `search_root` written at `since` or after, as
+    `when.since` reads it, oldest first, each with its modification time.
+    None of those under `out_dir`, where `collect` keeps its copies: the
+    project's folder holds `.echolot/traces`, and the copies of a round that
+    ended a moment before `since` are no trace of this one's.
 
     The time is read once and carried, rather than read again in a sort
     key. Gradle is still tidying up while this walks its output directory,
@@ -1714,14 +1718,21 @@ def _written_since(search_root: Path, since: float) -> list[tuple[float, Path]]:
     `collect` with it — an OSError from a lambda, past the `except
     RunnerError` that exists to turn a device problem into a sentence.
     """
+    try:
+        kept = out_dir.resolve()
+        ours = kept != search_root.resolve() and kept not in search_root.resolve().parents
+    except OSError:
+        ours = False
     found = []
     for suffix in TRACE_SUFFIXES:
         for path in search_root.rglob(f"*{suffix}"):
             try:
+                if ours and path.resolve().is_relative_to(kept):
+                    continue
                 when = path.stat().st_mtime
             except OSError:
                 continue
-            if when >= since:
+            if when_mod.since(when, since):
                 found.append((when, path))
     found.sort()
     return found
@@ -1740,7 +1751,7 @@ def keep_failed(search_root: Path, since: float, out_dir: Path, name: str,
     """
     import time
 
-    found = _written_since(search_root, since)
+    found = _written_since(search_root, since, out_dir)
     if not found:
         return None, []
     stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -2301,7 +2312,7 @@ def _with_log(error: RunnerError, gradle_log: Path | None, since: float) -> Runn
     wrote the file, since `since`: a task that never started leaves the last
     round's."""
     try:
-        if gradle_log is None or gradle_log.stat().st_mtime < since - 1:
+        if gradle_log is None or not when_mod.since(gradle_log.stat().st_mtime, since):
             return error
     except OSError:
         return error

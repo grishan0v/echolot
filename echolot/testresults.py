@@ -19,6 +19,8 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import when as when_mod
+
 RESULTS_DIR = "androidTest-results"
 
 # A trace Macrobenchmark wrote, `StartupBenchmark_startupCold_iter003_<when>`:
@@ -85,7 +87,7 @@ def _case(element: ET.Element) -> Case:
 
 def read(root: Path, since: float) -> Results:
     """Every test in the result files under `root` written at `since` or
-    after. A file that does not parse, or goes away while it is read, is
+    after, as `when.since` reads it. A file that does not parse, or goes away while it is read, is
     left out: a run that failed may have left half of one."""
     files: list[tuple[float, Path]] = []
     for path in root.rglob("TEST-*.xml"):
@@ -95,7 +97,7 @@ def read(root: Path, since: float) -> Results:
             when = path.stat().st_mtime
         except OSError:
             continue
-        if when >= since:
+        if when_mod.since(when, since):
             files.append((when, path))
     files.sort()
     read_: list[Path] = []

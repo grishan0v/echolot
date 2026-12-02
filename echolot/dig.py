@@ -798,7 +798,7 @@ def _aside(project: Path, scenario: str | None, since: float) -> tuple[str, int]
         for d in root.iterdir():
             if d.is_dir() and d.name.startswith(f"{scenario}-"):
                 with contextlib.suppress(OSError):
-                    if d.stat().st_mtime + 2 >= since:
+                    if when_mod.since(d.stat().st_mtime, since):
                         found.append((d.stat().st_mtime, d))
     if not found:
         return None

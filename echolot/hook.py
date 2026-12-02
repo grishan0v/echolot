@@ -409,7 +409,7 @@ def subagent_stop(found) -> tuple[str, str, str] | None:
     from . import verdict as verdict_mod
     from .config import Config, ConfigError
     from .mark import Markers
-    from .when import iso_epoch
+    from .when import iso_epoch, since
     folder = found.folder
     last = hunt_mod.load(folder)
     if not last or last.get("status", "open") != "open":
@@ -423,7 +423,7 @@ def subagent_stop(found) -> tuple[str, str, str] | None:
         mtime = path.stat().st_mtime if path.is_file() else None
     except OSError:
         mtime = None
-    if mtime is None or (opened and mtime < opened):
+    if mtime is None or (opened and not since(mtime, opened)):
         said = "is not there" if mtime is None else "was written before it opened"
         return RULE_VERDICT, (
             f"investigation #{n} is open and `{shown}` {said}. Write your answer "
