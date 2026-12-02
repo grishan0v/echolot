@@ -649,6 +649,10 @@ echolot analyze benchmark/build/outputs/connected_android_test_additional_output
   -c echolot.yml --test StartupBenchmark_cold
 ```
 
+Каталог выше, например `benchmark/build/outputs`, отвергается, и отказ
+называет каждый каталог `<device>` под ним, в котором есть трейсы: назовите
+один из них, чтобы его прочитать.
+
 Он читает из него последний заход одного теста. Тест — тот, что назван в
 `--test`: так, как его перечисляет `analyze` (`StartupBenchmark_cold`,
 `StartupBenchmark_startup[mode=COLD]`), или так, как его называет фильтр

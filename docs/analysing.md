@@ -649,7 +649,10 @@ names of the files decide how a directory is read:
 Only the directory itself is read. A round `collect --hunt` and `hunt` set
 aside, `.echolot/traces/<scenario>-<stamp>/`, is read by naming its directory,
 and a directory with no trace of its own is refused, with the ones under it
-that hold some. A trace file the set does not take, such as a probe saved
+that hold some. Where no directory directly under it holds a trace, the
+refusal names the ones further down that do, up to six levels, as
+`analyze benchmark/build/outputs` names each device's directory of a
+Macrobenchmark; none of them is read. A trace file the set does not take, such as a probe saved
 beside it, is left out. What was read and what was left out is a line on
 stderr, under the report's header, in the overview a pipe is printed and on
 the page, and `directories` in `report.json`:

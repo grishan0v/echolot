@@ -21,8 +21,12 @@ benchmark rewrites on every run, or else the run of iteration numbers that
 ends last. A directory whose names say neither is the set as it stands.
 
 Nothing deeper is read: a directory under the one named is another set, and
-naming it is how it is read. What was left out, and why, is said on stderr
-and in the report (`directories` in report.json, a line under the header).
+naming it is how it is read. A directory with no trace of its own is refused
+with the directories under it that hold some, and where none directly under
+it does, with the ones further down that do, as a Macrobenchmark's device
+directory is four below `build/outputs/`; none of them is read. What was left
+out, and why, is said on stderr and in the report (`directories` in
+report.json, a line under the header).
 """
 
 from __future__ import annotations
@@ -35,6 +39,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import ConfigError
+from .domains import SKIP_DIRS
 
 # What a trace file is called: what Perfetto writes, what its UI saves, and
 # what Macrobenchmark releases before 1.1 wrote.
@@ -53,6 +58,15 @@ MACRO_NAME = re.compile(r"^(?P<test>.+)_iter(?P<iter>\d+)_"
 CLASS_ARG = "-Pandroid.testInstrumentationRunnerArguments.class="
 
 COLLECT, MACRO, TRACES = "collect", "macrobenchmark", "traces"
+
+# How far down a directory with no trace of its own, and none in a directory
+# directly under it, is looked into for the ones that hold some: four is where
+# a connected test keeps its files below `build/outputs/`, six below the
+# benchmark module's own directory. What is not looked into: the directories `domains`' source walk
+# skips, but `build` itself, and what a build keeps of its own work.
+DEEPER = 6
+LOOKED_INTO = 2000
+PRUNED = (SKIP_DIRS - {"build"}) | {"intermediates", "tmp", "kotlin", "classes"}
 
 # The line between sittings of one test.
 BY_DATA, BY_NAMES = "benchmarkData.json", "names"
@@ -108,9 +122,14 @@ def read(path: str) -> Folder | None:
     except OSError:
         below = []
     if not files:
-        named = ", ".join(str(here / d) for d in below)
-        under = (f". The directories under it hold traces: {named}; name one to read it"
-                 if below else "")
+        if below:
+            named = ", ".join(str(here / d) for d in below)
+            under = f". The directories under it hold traces: {named}; name one to read it"
+        else:
+            deeper = _deeper(here)
+            named = ", ".join(str(d) for d in deeper)
+            under = (f". The directories further down that hold traces: {named}; "
+                     f"name one to read it" if deeper else "")
         raise ConfigError(
             f"no trace in {path}: analyze takes trace files, or a directory of them "
             f"(`*.perfetto-trace`, `*.pftrace`, `*.trace`){under}")
@@ -130,6 +149,41 @@ def read(path: str) -> Folder | None:
     if tests:
         return Folder(path, MACRO, tests, _rest(files, tests), below, _listed(here))
     return Folder(path, TRACES, {"": files}, [], below)
+
+
+def _deeper(here: Path) -> list[Path]:
+    """The directories further down than one under `here` that hold traces,
+    a branch's first only: what a refusal names when `here` and every
+    directory directly under it hold none. Nothing of them is read.
+
+    The Android Gradle plugin keeps a connected test's files four down from
+    the folder a build log points at, `build/outputs/`:
+    `connected_android_test_additional_output/<variant>/connected/<device>/`.
+    The walk is as `domains`' source walk prunes it, hidden directories and a
+    build's own work left alone, and stops at `DEEPER` levels and at
+    `LOOKED_INTO` directories, so that a checkout named by mistake costs
+    little."""
+    found: list[Path] = []
+    seen = 0
+    level = [here]
+    for depth in range(1, DEEPER + 1):
+        nxt: list[Path] = []
+        for d in level:
+            try:
+                subs = sorted(s for s in d.iterdir() if s.is_dir()
+                              and not s.name.startswith(".") and s.name not in PRUNED)
+            except OSError:
+                continue
+            for s in subs:
+                seen += 1
+                if seen > LOOKED_INTO:
+                    return found
+                if depth > 1 and _traces_in(s):
+                    found.append(s)
+                else:
+                    nxt.append(s)
+        level = nxt
+    return sorted(found)
 
 
 def _rest(files: list[Path], groups: dict[str, list[Path]]) -> list[Path]:

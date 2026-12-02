@@ -634,6 +634,10 @@ echolot analyze benchmark/build/outputs/connected_android_test_additional_output
   -c echolot.yml --test StartupBenchmark_cold
 ```
 
+Named higher up, as `benchmark/build/outputs`, the directory is refused, and
+the refusal names each `<device>` directory under it that holds traces: name
+one to read it.
+
 It reads one test's latest sitting out of it. The test is the one `--test`
 names, as `analyze` lists it (`StartupBenchmark_cold`,
 `StartupBenchmark_startup[mode=COLD]`) or as a class filter does

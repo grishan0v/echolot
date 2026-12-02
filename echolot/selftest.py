@@ -7007,7 +7007,55 @@ def _(report):
         "and none was named" in said_flag, said_flag[-600:]
 
 
-# --- the whole trace (#519) ------------------------------------------------
+@logic("analyze build/outputs, with no trace in it or directly under it, is refused naming "
+       "each device's directory four down that holds a Macrobenchmark's traces, and reads "
+       "none of them; a directory with none further down is refused as before")
+def _(report):
+    """A person handed `analyze` the folder a build log points at,
+    `benchmark/build/outputs`, and was told only that it holds no trace: the
+    Android Gradle plugin keeps a connected test's files four down, in
+    `connected_android_test_additional_output/<variant>/connected/<device>/`
+    (#1164). Named one level above the device's directory, the refusal said
+    where they were; from here it said nothing.
+
+    Each directory further down that holds traces is named, so that two
+    devices or two variants are both said, and none is read: a directory
+    under the one named is another set. A build's own work
+    (`intermediates/`) is not looked into, and a directory with nothing
+    holding traces under it is refused as it was.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        project = Path(tmp).resolve()
+        (project / "echolot.yml").write_text(_STARTUP, encoding="utf-8")
+        outputs = Path("benchmark", "build", "outputs")
+        connected = outputs / "connected_android_test_additional_output" / \
+            "benchmarkRelease" / "connected"
+        trace = "StartupBenchmark_startup_iter000_2026-11-30-10-00-00.perfetto-trace"
+        _files(project / connected / "device-a", [trace, "com.example.benchmark-benchmarkData.json"])
+        _files(project / "benchmark" / "build" / "intermediates" / "x" / "y", [trace])
+        (project / "nothing" / "a" / "b").mkdir(parents=True)
+        here = Path.cwd()
+        try:
+            os.chdir(project)
+            one = _quietly(["analyze", str(outputs)])
+            _files(project / connected / "device-b", [trace])
+            two = _quietly(["analyze", str(outputs)])
+            none = _quietly(["analyze", "nothing"])
+        finally:
+            os.chdir(here)
+    head = (f"error: no trace in {outputs}: analyze takes trace files, or a directory of them "
+            "(`*.perfetto-trace`, `*.pftrace`, `*.trace`)")
+    assert one[0] == 2 and (f"{head}. The directories further down that hold traces: "
+                            f"{connected / 'device-a'}; name one to read it") in one[1], one
+    assert two[0] == 2 and (f"traces: {connected / 'device-a'}, {connected / 'device-b'}; "
+                            "name one to read it") in two[1], two
+    assert "intermediates" not in two[1], two
+    assert none[0] == 2 and none[1].strip().endswith(
+        "error: no trace in nothing: analyze takes trace files, or a directory of them "
+        "(`*.perfetto-trace`, `*.pftrace`, `*.trace`)"), none
+
+
+# --- the whole trace (#519)------------------------------------------------
 #
 # `analyze --whole-trace`, and a scenario with `window: whole`: a recording
 # made outside the config's scenarios, measured without letting its anchors
