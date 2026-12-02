@@ -765,11 +765,29 @@ same screen before the start, with the checks that got worse ticked: the
 ones the report can take, since a check that found nothing above its limit
 there cannot be ticked. Its question is about the change: "`coldStart` got
 worse since the report before it, in the checks below, as `echolot compare`
-found them", and the investigation it opens asks "What got worse in
-coldStart since the report before it?". It asks that while the comparison is
-of this report and finds something worse in it; once the app was checked
-again, the question is the report's own. Dig deeper on the report asks the
-report's question, as before.
+found them". It asks that while the comparison is of this report and finds
+something worse in it; once the app was checked again, the question is the
+report's own. Dig deeper on the report asks the report's question in the
+request, as before.
+
+**Set against the report before it.** While that comparison is of this
+report and finds something worse in it, the investigation Dig deeper opens,
+from the report's page as from the comparison's, has a reference: the
+comparison's older side, the report before it on disk (`before.json` beside
+the report, after **Check again**), filed in the investigation as its
+report 1 before the agent starts. The investigation's question names the
+change: "What made coldStart 0.5 s slower than the report before it?" where
+the comparison calls the window slower, "What got worse in coldStart since
+the report before it?" where it does not. `--since` says "what changed since
+the report before it, written <when>", and so does the request's last line.
+The agent is told that report 1 is the reference, the build before the
+change, that the recordings behind the report are round 2, and how its
+verdict names report 1 in `against`; so the answer's page says "Set against
+report 1" and its causes are what changed
+([A hunt with no reference](agent-layer.md#a-hunt-with-no-reference) says
+what one build alone answers). A report with no comparison beside it, or one
+whose comparison found nothing worse, opens with `--since unknown` and
+`Reference: none`, as before.
 
 The dialog has **Copy the request**, for an agent of your own, and, where
 the page can start one, **Start it from here**. echolot has no model of its
@@ -860,8 +878,10 @@ echolot hunt "<the question>" --since unknown
 claude -p "<the request>" --output-format json --permission-mode dontAsk --permission-prompts none --setting-sources project --max-budget-usd 10 --allowedTools "Bash(echolot *)" "Bash(./gradlew *)" "Bash(adb *)" "Edit(/app/src/main/**)" "Edit(/.echolot/verdict.json)"
 ```
 
-The server builds both from the config and the report on disk, never from
-what the browser sent: a press names ticked checks, and they are matched
+Where a comparison found the report worse, `--since` names the change since
+the report before it instead, and that report is filed in the investigation
+between the two ([above](#dig-deeper-from-the-page)). The server builds both
+from the config and the report on disk, never from what the browser sent: a press names ticked checks, and they are matched
 against the report as it is at that moment. There is one `Edit(…)` rule per
 entry of `instrumentation.allowed`, and with none listed the page starts
 nothing. No permission is bypassed: `dontAsk` refuses what no rule allows,
