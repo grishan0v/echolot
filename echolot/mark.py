@@ -462,11 +462,10 @@ def _rel(path: Path, root: Path) -> str:
 
 # --- discovery -----------------------------------------------------------------
 
-def source_files(root: Path, folders: list[Path] | None = None) -> list[Path]:
+def source_files(root: Path) -> list[Path]:
     """This module's half of the walk: what sits under a `src/`, and in the
     folders the modules' scripts name for their `main` sources
-    (`named_source_folders`, or `folders` where the caller read them),
-    tests left out.
+    (`named_source_folders`), tests left out.
 
     The walk itself is `domains.source_files`, which prunes as it goes
     instead of reading the whole tree and discarding afterwards. A test
@@ -481,7 +480,7 @@ def source_files(root: Path, folders: list[Path] | None = None) -> list[Path]:
     class had no source (#1162).
     """
     found = set(domains_source_files(root, under_src=True))
-    for folder in named_source_folders(root) if folders is None else folders:
+    for folder in named_source_folders(root):
         found.update(domains_source_files(folder))
     return sorted(p for p in found if not in_test_set(p, root))
 
@@ -1488,8 +1487,7 @@ def plan(root: Path, package: str | None = None, allowed: list[str] | None = Non
     root = root.resolve()
     allowed = list(allowed or [])
     # Read once, searched many times. See `read_sources`.
-    folders = named_source_folders(root)
-    sources = read_sources(source_files(root, folders))
+    sources = read_sources(source_files(root))
     out = Plan(root=str(root), module=None, package=package)
 
     # 1. the app module: the manifest with a launcher activity
@@ -1526,7 +1524,7 @@ def plan(root: Path, package: str | None = None, allowed: list[str] | None = Non
             + ", ".join(launchers) + " — the proposals below are for the first, and "
             "--apply will not choose between two entry points: mark by hand")
 
-    planner = _Planner(root, sources, prefix, allowed, out, _looked_in(folders, root))
+    planner = _Planner(root, sources, prefix, allowed, out)
     planner.application(mdir, mtext)
     planner.activity(mdir, launchers[0])
     planner.apis()
@@ -1545,15 +1543,6 @@ def plan(root: Path, package: str | None = None, allowed: list[str] | None = Non
         out.hidden = len(out.proposals) - CAP
         out.proposals = out.proposals[:CAP]
     return out
-
-
-def _looked_in(folders: list[Path], root: Path) -> str:
-    """Where `mark` read sources, in words: every `src/`, and the folders
-    the scripts name (#1162)."""
-    if not folders:
-        return "under src/"
-    names = [_rel(f, root) for f in folders]
-    return "under src/ or in " + ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
 
 
 def _app_candidates(root: Path, package: str | None, module: str | None
@@ -1594,8 +1583,16 @@ class _Planner:
     prefix: str
     allowed: list[str]
     out: Plan
-    # Where the sources were read, for the notes that found none.
-    looked: str = "under src/"
+
+    @property
+    def looked(self) -> str:
+        """Where the sources were read, in words, for the notes that found
+        none: every `src/`, and the folders the scripts name (#1162). Read
+        again here, since a note is rare."""
+        names = [_rel(f, self.root) for f in named_source_folders(self.root)]
+        if not names:
+            return "under src/"
+        return "under src/ or in " + ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
 
     def add(self, p: Proposal) -> None:
         _refuse_outside(p, self.allowed)
