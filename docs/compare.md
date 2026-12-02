@@ -105,7 +105,9 @@ and new on the other.
 Rows are sorted by how far they moved, in three parts:
 
 1. a move of the main thread's own time, or of the frames, that holds and is a
-   twentieth of the window or more: time the scenario itself spent;
+   twentieth of the window or more: time the scenario itself spent; in a
+   window that runs to the end of the recording, the findings the plain
+   reading names instead ([below](#the-first-part-in-a-window-of-the-recording));
 2. every other row;
 3. a move the runs do not back: Holds is no.
 
@@ -127,6 +129,23 @@ hold, and those would bury it: under a twentieth of the window they stay where
 their size puts them. In the same set the burning threads came fifth rather
 than seventh. With too few runs for Holds nothing holds, and the order is by
 size alone. Each row says whose time it is in `comparison.json` (`on_main`).
+
+#### The first part in a window of the recording
+
+A window that runs to the end of the recording on either side is as long as
+the recording, and a twentieth of it, 713 ms of a 14.3 s journey, is more
+than any one screen takes. There the plain reading names the findings that
+moved for sure by 150 ms instead
+([A finding that moved, in a window of the recording](#a-finding-that-moved-in-a-window-of-the-recording)),
+and the first part of the table holds exactly those rows, by the same rule:
+the main thread's own time, three runs a side or more, a move that holds by
+150 ms or more, or a row on one side only, in every run of it, 150 ms or
+more in each. Not `frame_jank`'s or `main_thread_outlier`'s rows, which the
+reading leaves out, however they hold. A block that grew one screen's row
+by +372 ms, holding, is first, above a sum over a pool that moved further;
+a row of the main thread that held by +110 ms stays where its size puts
+it. A window that closes, on an end anchor or a launch, keeps the twentieth
+of the window, and its order.
 
 ### Markers
 

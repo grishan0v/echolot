@@ -240,3 +240,69 @@ def test_the_page_says_it_in_the_headline_and_on_the_checks_tile():
           and [c.text for c in lead.all("code")] == ["Compose:insertMovableContent"], lead.text)
     check("and the check's tile", "But one finding moved for sure: Compose:insertMovableContent went from 137 ms "
           "to 509 ms" in page.text, page.text)
+
+
+# --- the table's first part names what the reading names (#1150) --------------------------
+
+
+def pool(ms):
+    """A larger move that holds, summed over a pool of threads: no time the
+    scenario spent, so never first (#595)."""
+    return entry("uninstrumented_cpu", [
+        row("DefaultDispatcher-worker-#", *(ms + 10 * i for i in range(5)), threads=4)])
+
+
+def first(cmp, n=1):
+    return [(r["detector"], r["location"]) for r in cmp["rows"] if r["change"] != "steady"][:n]
+
+
+def test_in_a_window_of_the_recording_the_row_the_reading_names_leads_the_table():
+    """+372 ms, held: under a twentieth of 14.3 s, and named by the reading.
+    A pool row that moved further and held went first by size."""
+    before, after = journey([OTHER, CLEAN], extra=(pool(1000),)), journey([OTHER, SLOW], extra=(pool(1700),))
+    cmp = compare_mod.build(before, after, before_path="b", after_path="a")
+    named = [f["location"] for f in reading(before, after)["verdict"]["findings_moved"]]
+    check("the reading names the block", named == ["Compose:insertMovableContent"], named)
+    check("and the table lists it first, above the pool's larger move",
+          first(cmp, 2) == [("main_thread_block", "Compose:insertMovableContent"),
+                            ("uninstrumented_cpu", "DefaultDispatcher-worker-#")], cmp["rows"])
+
+
+def test_a_row_new_in_every_run_of_a_window_of_the_recording_leads_the_table():
+    """No range to hold, and named: on one side only, in every run of it."""
+    new = row("buildQuestSearchIndex", 400, 405, 412, 420, 430)
+    cmp = compare_mod.build(journey([OTHER], extra=(pool(1000),)), journey([OTHER, new], extra=(pool(1700),)),
+                            before_path="b", after_path="a")
+    check("first, above the pool", first(cmp) == [("main_thread_block", "buildQuestSearchIndex")], cmp["rows"])
+
+
+def test_late_frames_and_single_moments_do_not_lead_a_window_of_the_recording():
+    """They hold, on the main thread, by 600 ms, and the reading leaves them
+    out (`moves._TALLIES`): the table's first part does too."""
+    def side(ms, block):
+        return journey([OTHER, block], extra=(
+            entry("frame_jank", [row("App Deadline Missed, Buffer Stuffing", *(ms + 10 * i for i in range(5)))]),
+            entry("main_thread_outlier", [row("animation", *(ms + 10 * i for i in range(5)))])))
+    cmp = compare_mod.build(side(600, CLEAN), side(1200, SLOW), before_path="b", after_path="a")
+    check("the block the reading names first, then the rest by size",
+          first(cmp) == [("main_thread_block", "Compose:insertMovableContent")], cmp["rows"])
+
+
+def test_a_row_the_reading_does_not_name_does_not_lead_a_window_of_the_recording():
+    """+110 ms, held, on the main thread: under the bar, so by size, under the pool."""
+    small_b = row("Compose:insertMovableContent", 40, 45, 50, 55, 60)
+    small_a = row("Compose:insertMovableContent", 150, 155, 160, 165, 170)
+    cmp = compare_mod.build(journey([OTHER, small_b], extra=(pool(1000),)),
+                            journey([OTHER, small_a], extra=(pool(1700),)), before_path="b", after_path="a")
+    check("the pool first, by size", first(cmp) == [("uninstrumented_cpu", "DefaultDispatcher-worker-#")],
+          cmp["rows"])
+
+
+def test_a_window_that_ends_where_the_scenario_does_keeps_its_order():
+    """A twentieth of 14.3 s is the bar there, as before: the block's +372 ms
+    is under it, and the pool's larger move goes first."""
+    closed = {"end_anchor": {"glob": "Screen.loaded", "matches": 1}}
+    cmp = compare_mod.build(journey([OTHER, CLEAN], extra=(pool(1000),), window=closed),
+                            journey([OTHER, SLOW], extra=(pool(1700),), window=closed),
+                            before_path="b", after_path="a")
+    check("by size", first(cmp) == [("uninstrumented_cpu", "DefaultDispatcher-worker-#")], cmp["rows"])

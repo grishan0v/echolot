@@ -2,9 +2,11 @@
 
 Two Marker Reports in, one table out, sorted by how far each row moved — a
 move of the main thread's own time (or the frames') that holds and is a
-twentieth of the window or more first, a move that does not hold last; each
-row's `on_main` says whose time it is, and a pool's sum is not the scenario's
-time. Written
+twentieth of the window or more first (in a window that runs to the end of
+the recording, the findings the plain reading names as moved for sure
+instead: 150 ms or more, not `frame_jank` or `main_thread_outlier`), a move
+that does not hold last; each row's `on_main` says whose time it is, and a
+pool's sum is not the scenario's time. Written
 to `comparison.json` and `comparison.md` beside the report when `echolot.yml`
 is found; run from a folder without one, it prints the table and writes
 nothing. `echolot compare --plain` prints the same comparison in plain words

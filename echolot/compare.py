@@ -48,7 +48,7 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median
-from typing import Any
+from typing import Any, Callable
 
 from . import drift as drift_mod
 from . import launch as launch_mod
@@ -204,7 +204,7 @@ def build(before: dict[str, Any], after: dict[str, Any], *,
     # Stable, so the size order holds inside each part. With the frames
     # warning the rows that moved against the frames come first: they are
     # the ones the frame count does not explain (#566). Inside that, `_rank`.
-    news = _news_ms(before, after)
+    news = _news(before, after)
     rows.sort(key=lambda r: (
         frames is not None and (r["delta_ms"] or 0.0) * (frames["ratio"] - 1) >= 0,
         _rank(r, news)))
@@ -430,11 +430,34 @@ def _news_ms(before: dict, after: dict) -> float:
     return LAUNCH_SHARE * longest
 
 
-def _rank(r: dict[str, Any], news_ms: float) -> int:
+def _news(before: dict, after: dict) -> Callable[[dict[str, Any]], bool]:
+    """Whether a row's move is news, the first part of the table.
+
+    In a window that closes, a move of the main thread's own time that holds
+    and is `_news_ms` or more. In one that runs to the end of the recording
+    on either side, a twentieth of it is a twentieth of the recording, longer
+    than any one screen takes, and the plain reading names the findings that
+    moved for sure by `moves.ROW_MS` instead. There the table reads news by
+    the reading's own rule, `moves._for_sure`, so its first part and the
+    reading name the same rows: a row new in every run of its side among
+    them, and not the late frames or single moments the reading leaves out.
+    """
+    from . import moves  # moves imports this module
+
+    ctx = moves._Ctx(before, after)
+    if ctx.opened:
+        return lambda r: moves._for_sure(r, ctx) is not None
+    bar = _news_ms(before, after)
+    return lambda r: bool(r.get("on_main") and r.get("holds")
+                          and abs(r["delta_ms"] or 0.0) >= bar)
+
+
+def _rank(r: dict[str, Any], news: Callable[[dict[str, Any]], bool]) -> int:
     """Which part of the table a row is listed in, before its size counts.
 
     0  a move of the main thread's own time, or of the frames, that holds
-       and is news: at least `_news_ms`;
+       and is news: at least `_news_ms`; in a window of the recording, a
+       finding the plain reading names (`_news`);
     1  every other row;
     2  a move the runs do not back: Holds is no.
 
@@ -462,7 +485,7 @@ def _rank(r: dict[str, Any], news_ms: float) -> int:
         return 1
     if r.get("holds") is False:
         return 2
-    if r.get("on_main") and r.get("holds") and abs(r["delta_ms"] or 0.0) >= news_ms:
+    if news(r):
         return 0
     return 1
 
