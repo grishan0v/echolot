@@ -1357,7 +1357,7 @@ def alias_target(device: str, started: str | None, root: Path | None) -> str | N
     from . import domains, mark
     for mf in domains.files_named(root, "AndroidManifest.xml"):
         text = mf.read_text(encoding="utf-8", errors="replace")
-        target = manifest_aliases(text, mark.module_package(mark.module_dir_of(mf), text)).get(cls)
+        target = manifest_aliases(text, mark.module_package(mark.module_dir_of(mf, root), text)).get(cls)
         if target:
             return f"{package}/{target}"
     return None

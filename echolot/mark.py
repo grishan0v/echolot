@@ -538,7 +538,7 @@ def manifests(root: Path) -> list[Manifest]:
     replaced = {m / "src" / "main" / "AndroidManifest.xml" for m in named}
     # Relative to the root: a checkout inside a directory named `main` let
     # every `src/debug` manifest through.
-    found = {Manifest(p, module_dir_of(p)) for p in files_named(root, "AndroidManifest.xml")
+    found = {Manifest(p, module_dir_of(p, root)) for p in files_named(root, "AndroidManifest.xml")
              if "main" in p.relative_to(root).parts and p not in replaced}
     return sorted(found | {Manifest(mf, m) for m, mf in named.items()})
 
@@ -799,12 +799,29 @@ def application_class(text: str) -> str | None:
     return n.group(1) if n else None
 
 
-def module_dir_of(manifest: Path) -> Path:
-    # <module>/src/main/AndroidManifest.xml
+def module_dir_of(manifest: Path, root: Path) -> Path:
+    """The folder of the module a manifest is of, inside `root`: the one
+    above the nearest `src` (`<module>/src/main/AndroidManifest.xml`), else
+    the nearest with a build script (a manifest beside its module's script,
+    `manifest.srcFile("AndroidManifest.xml")`, #1101), else the manifest's
+    own.
+
+    Both climbs stop at the root. The one to `src` went on to the file
+    system's root: in a checkout at `~/src/proj`, a manifest with no `src`
+    of its own above it took the folder above `~/src` for its module, which
+    has no namespace, and a launcher alias written `.Launcher` was left
+    unresolved (#1163)."""
     p = manifest.parent
-    while p.name != "src" and p.parent != p:
+    while p != root and p.parent != p:
+        if p.name == "src":
+            return p.parent
         p = p.parent
-    return p.parent if p.name == "src" else manifest.parent
+    p = manifest.parent
+    while not any((p / name).is_file() for name in ("build.gradle.kts", "build.gradle")):
+        if p == root or p.parent == p:
+            return manifest.parent
+        p = p.parent
+    return p
 
 
 def module_package(module_dir: Path, manifest_text: str) -> str | None:
