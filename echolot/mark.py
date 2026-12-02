@@ -747,6 +747,22 @@ def launcher_elements(text: str) -> list[tuple[str, str]]:
     return out
 
 
+def activity_names(root: Path) -> set[str]:
+    """The simple names of the Activities the modules' manifests declare,
+    an alias by its target."""
+    out: set[str] = set()
+    for mf, _ in manifests(root):
+        try:
+            text = _XML_COMMENT.sub("", mf.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            continue
+        for m in _ACTIVITY_OPEN.finditer(text):
+            named = _TARGET_ACTIVITY.search(m.group("attrs")) or _ANDROID_NAME.search(m.group("attrs"))
+            if named:
+                out.add(simple_name(named.group(1)))
+    return out
+
+
 def application_class(text: str) -> str | None:
     m = _APPLICATION_TAG.search(text)
     if not m:
@@ -1183,6 +1199,40 @@ def find_on_create(text: str, cls: str | None = None
     return (line_of(text, m.start()), j, k, has_return)
 
 
+# What a launcher that hands over does: starts an Activity named by its class
+# (`Intent(this, Main::class.java)`, `new Intent(this, Main.class)`) and
+# finishes.
+_START_ACTIVITY = re.compile(r"\bstartActivit(?:y|ies)(?:ForResult)?\s*\(")
+_FINISH = re.compile(r"\bfinish(?:Affinity|AndRemoveTask)?\s*\(\s*\)")
+_INTENT = re.compile(r"\bIntent\s*\(")
+_CLASS_LITERAL = re.compile(r"\b([A-Z]\w*)\s*(?:::\s*class\s*\.\s*java|\.\s*class)\b")
+_FORWARDS_SHOWN = 3
+
+
+def forwards_to(text: str, cls: str) -> list[str]:
+    """The Activities `cls` hands over to: the classes its body starts with
+    an `Intent` naming them, where it also finishes. A splash that draws
+    nothing and starts the main Activity, a trampoline, a gate that starts
+    the sign-in screen when signed out (#1109). A launcher that opens
+    another screen on a click and stays has no `finish()`, and nothing it
+    starts is listed. In the order written, each once, `cls` left out."""
+    clean = strip_noise(text)
+    head = class_header(clean, cls)
+    if head is None or head.open_at is None:
+        return []
+    close = match_brace(clean, head.open_at)
+    body = clean[head.open_at:close if close is not None else len(clean)]
+    if not _START_ACTIVITY.search(body) or not _FINISH.search(body):
+        return []
+    out: list[str] = []
+    for m in _INTENT.finditer(body):
+        call = body[m.end() - 1:_call_end(body, m.end() - 1)]
+        for lit in _CLASS_LITERAL.finditer(call):
+            if lit.group(1) not in out and lit.group(1) != cls:
+                out.append(lit.group(1))
+    return out[:_FORWARDS_SHOWN]
+
+
 def called(clean: str, rx: re.Pattern) -> re.Match | None:
     """The first match of rx that calls its name, not one that declares it.
 
@@ -1610,20 +1660,48 @@ class _Planner:
             self.out.notes.append(f"launcher Activity {act} is declared in the manifest but no "
                                   f"source declares it under src/ (generated, or in a dependency)")
             return
+        name = simple_name(act)
         t = self.sources[f]
-        oc = find_on_create(t, simple_name(act))
+        self.screen(f, t, name)
+        # A launcher that starts another Activity of the app and finishes
+        # hands the first screen over: a splash, a trampoline, a sign-in gate.
+        # Its onCreate brackets the hand-over and none of that screen's work
+        # (#1109).
+        # Activities a manifest declares: an Intent for a Service is not a
+        # screen.
+        declared = activity_names(root)
+        targets = [(n, tf) for n in forwards_to(t, name) if n in declared
+                   and (tf := find_class_file(root, mdir, n, self.sources)) is not None]
+        if not targets:
+            return
+        said = " or ".join(n for n, _ in targets)
+        self.out.notes.append(f"{_rel(f, root)}: the launcher {name} forwards to {said}: it starts "
+                              f"{'it' if len(targets) == 1 else 'one'} and finishes, so the screen after the "
+                              f"launch is built in {said}.onCreate, proposed beside {name}.onCreate")
+        for n, tf in targets:
+            self.screen(tf, self.sources[tf], n, launcher=name)
+
+    def screen(self, f: Path, t: str, name: str, launcher: str | None = None) -> None:
+        """An Activity's onCreate and what builds its screen, setContent or
+        setContentView: the launcher's, or with `launcher`, the one it
+        forwards to, whose markers carry its name beside the launcher's."""
+        root = self.root
+        tail = f"_{name}" if launcher else ""
+        oc = find_on_create(t, name)
         if oc is None:
-            bases = base_classes(t, simple_name(act))
+            bases = base_classes(t, name)
             self.out.notes.append(
-                f"{_rel(f, root)}: {simple_name(act)} does not override onCreate"
+                f"{_rel(f, root)}: {name} does not override onCreate"
                 + (f" — it inherits from {'one of ' if len(bases) > 1 else ''}"
                    f"{', '.join(bases)}; the override, if any, is there" if bases else ""))
         else:
             line, o, c, _ = oc
             why = _why_not(o, False, one_line_body(t, o, c), c, t)
             self.add(Proposal("activity_oncreate", _rel(f, root), line,
-                              f"{simple_name(act)}.onCreate — the launcher Activity, what runs inside activityStart",
-                              self.prefix + "activity_oncreate", "manifest+lifecycle",
+                              (f"{name}.onCreate — the Activity the launcher {launcher} starts, where the screen "
+                               f"after the launch is built" if launcher else
+                               f"{name}.onCreate — the launcher Activity, what runs inside activityStart"),
+                              self.prefix + "activity_oncreate" + tail, "manifest+lifecycle",
                               gradle_module(f, root),
                               applicable=not why, reason=why,
                               open_at=o, close_at=c))
@@ -1635,7 +1713,7 @@ class _Planner:
             why = _why_not(o, ret, one_line_body(t, o, c), c, t)
             self.add(Proposal("set_content", _rel(f, root), line,
                               "setContent { } — the root of the Compose tree; recomposition re-enters it",
-                              self.prefix + "set_content", "api", gradle_module(f, root),
+                              self.prefix + "set_content" + tail, "api", gradle_module(f, root),
                               applicable=not why, reason=why,
                               open_at=o, close_at=c, lambda_body=True, composable=True))
             if o is not None and c is not None:
@@ -1645,7 +1723,7 @@ class _Planner:
         if m:
             self.add(Proposal("set_content_view", _rel(f, root), line_of(t, m.start()),
                               "setContentView(…) — the View hierarchy is inflated here",
-                              self.prefix + "set_content_view", "api", gradle_module(f, root),
+                              self.prefix + "set_content_view" + tail, "api", gradle_module(f, root),
                               applicable=False, reason="a call, not a block — mark the "
                               "surrounding onCreate instead (proposed above)"))
 

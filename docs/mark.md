@@ -72,6 +72,14 @@ in a test is not where the app opens its database.
   closes itself has no intent-filter to be the launcher with
 - the launcher Activity does not override `onCreate` — said, with the base
   class it inherits from, because the override may live there
+- a launcher that only forwards — a splash or a trampoline that starts
+  another Activity with an `Intent` naming its class and calls `finish()`,
+  or a gate that does so on a condition (the sign-in screen when signed
+  out). The Activity it starts, one a manifest declares, is proposed beside
+  the launcher: its `onCreate` and its `setContent` or `setContentView`,
+  with markers that carry its name (`AGENTTMP_activity_oncreate_MainActivity`),
+  and a note says the launcher forwards to it. A launcher that opens another
+  screen on a click and stays has no `finish()`, and is read as before
 - the Application class is not in the manifest, or neither it nor a base
   class of this project's own overrides `onCreate` — said, with what runs at
   `bindApplication` all the same: the Application's constructor, the
