@@ -1019,6 +1019,22 @@ def test_a_config_that_does_not_load(project):
     check("and status's line is behind the step", "fix echolot.yml" in setting(page, "The next step").text)
 
 
+def test_the_lines_behind_a_config_that_does_not_load_name_it_as_the_project_has_it(project):
+    """The step `next_step` builds behind the sentence is drawn under All
+    settings, as `next` says it, and like the Config row it names the file
+    from the project's folder: the whole path was the one thing on the page
+    that named it otherwise."""
+    gone = LAUNCH.replace("  process:", "  source_root: src\n  process:")
+    page = start(project.app().config(gone).agents().doctor())
+    behind, config = setting(page, "The next step").text, setting(page, "Config").text
+    check("the step's own line, as `next` says it",
+          "next: fix echolot.yml — it does not load: echolot.yml, line 3: project.source_root" in behind, behind)
+    for name, text in (("The next step", behind), ("Config", config)):
+        check(f"{name}: no folder before the file",
+              str(project.root / "echolot.yml") not in text
+              and str(project.root.resolve() / "echolot.yml") not in text, text)
+
+
 def test_nothing_recorded_yet_then_recorded(project, reads_only):
     project.ready()
     text, command = next_of(start(project))

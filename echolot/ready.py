@@ -29,7 +29,6 @@ from __future__ import annotations
 import argparse
 import contextlib
 import io
-import os
 import re
 import threading
 from dataclasses import dataclass
@@ -416,12 +415,11 @@ def next_step(st: dict, says: dict[str, list[str]], cfg: Config | None) -> dict[
                          "writes it from the repository and one trial recording.",
                     command=ask if ask != "echolot guide" else "echolot guide setup", how=how_agent)
     elif kind == "fix-config":
-        # The reason in the step itself. It pointed at "the line below", and
-        # the page draws no line there: the reason was only under All
-        # settings, folded away (#1248). Its own backticks are taken off, so
-        # none of them pairs with the sentence's; the project's folder too,
-        # as `echolot` run in it names the file.
-        said = str(st["config"]["error"]).replace(f"{st['project']}{os.sep}", "").replace("`", "'")
+        # The reason in the step itself: under All settings alone it is
+        # folded away. Its own backticks are taken off, so none of them
+        # pairs with the sentence's; `project_state` already names the file
+        # as it is in the project.
+        said = str(st["config"]["error"]).replace("`", "'")
         step.update(text="`echolot.yml` is there and does not load, so nothing can be read from it. "
                          f"Fix what this names, then press Refresh: {said}",
                     how=None)

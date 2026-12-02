@@ -671,3 +671,68 @@ def test_the_page_reads_a_config_that_does_not_load(tmp_path: Path, monkeypatch,
           reason in step["text"] and "line below" not in step["text"]
           and "Refresh: echolot.yml" in step["text"] and str(tmp_path) not in step["text"],
           step["text"])
+
+
+def _named_in_the_project(said: str, tmp_path: Path, kind: str) -> bool:
+    """The reason names the config as the project has it, the way `doctor`
+    run in it does: `echolot.yml, line 3: …`, with no folder before it."""
+    shown = "echolot.yml, line 3: " if kind == "gone" else "echolot.yml: does not parse"
+    return (f"does not load: {shown}" in said
+            and str(tmp_path.resolve() / "echolot.yml") not in said
+            and str(tmp_path / "echolot.yml") not in said)
+
+
+@pytest.mark.parametrize("kind", sorted(REFUSED))
+def test_status_and_init_name_the_config_as_the_project_has_it(tmp_path: Path, monkeypatch,
+                                                                kind: str) -> None:
+    """`status`'s config line and `init`'s `next` line name the file from
+    the project's folder, as `doctor` does, not by its whole path."""
+    _refused_project(tmp_path, kind)
+    monkeypatch.chdir(tmp_path)
+    _, said = _run("status")
+    check("status", _named_in_the_project(said, tmp_path, kind), said[-800:])
+    for argv in (["init", "--no-input"], ["init", "--no-input", "--no-doctor"]):
+        _, said = _printed(*argv)
+        last = _last_lines(said, 1)
+        check(" ".join(argv), _named_in_the_project(last, tmp_path, kind), last)
+
+
+@pytest.mark.parametrize("doctor", [True, False], ids=["doctor", "no-doctor"])
+@pytest.mark.parametrize("kind", sorted(REFUSED))
+def test_init_says_the_reason_once(tmp_path: Path, monkeypatch, kind: str, doctor: bool) -> None:
+    """`init` ends on the reason; the `[!]` line about the trace_processor
+    the self-check takes says the config does not load and leaves the
+    reason to that last line. Both streams together say it once."""
+    reason = _refused_project(tmp_path, kind)
+    monkeypatch.chdir(tmp_path)
+    code, said = _run("init", "--no-input", *([] if doctor else ["--no-doctor"]))
+    check("exit 2, the reason once", code == 2 and said.count(reason) == 1,
+          f"{code}\n{said[-1200:]}")
+    if doctor:
+        check("the [!] line is still there, pointing at the end",
+              "[!] the config does not load" in said and "the last line says why" in said,
+              said[-1200:])
+
+
+def test_init_whose_self_check_fails_says_the_reason_once(tmp_path: Path,
+                                                          monkeypatch) -> None:
+    from echolot import selftest
+    reason = _refused_project(tmp_path, "gone")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(selftest, "run", lambda tp_binary=None: [("a check", "it failed")])
+    code, said = _run("init", "--no-input")
+    check("exit 1, the reason once, on the `then` line",
+          code == 1 and said.count(reason) == 1 and f"then  fix echolot.yml — it does not load: "
+          f"echolot.yml, line 3: {reason}" in said, f"{code}\n{said[-1200:]}")
+
+
+def test_the_project_folder_is_taken_off_paths_alone(tmp_path: Path) -> None:
+    from echolot.state import in_project
+    project = tmp_path / "app"
+    said = (f"{project / 'echolot.yml'}, line 3: see '{project / 'local.yml'}' "
+            f"and {tmp_path}/my{project.name}/x")
+    check("each path of the project, and nothing else",
+          in_project(said, project) == f"echolot.yml, line 3: see 'local.yml' and {tmp_path}/my{project.name}/x",
+          in_project(said, project))
+    check("a project named as the working directory: as said",
+          in_project("echolot.yml: ../x/y", Path(".")) == "echolot.yml: ../x/y")

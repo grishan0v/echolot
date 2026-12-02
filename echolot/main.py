@@ -150,10 +150,11 @@ def cmd_probe(args) -> int:
         return 2
 
 
-def _binary_config(args, then: str, strict: bool = False) -> tuple[Config | None, str | None]:
-    """The config `analyze` would read — the project's (#830) — for the
+def _binary_config(args, then: str, strict: bool = False,
+                   said_last: bool = False) -> tuple[Config | None, str | None]:
+    """The config `analyze` would read — the project's — for the
     trace_processor it names, and why it does not load when it is there and
-    does not: `doctor` ends on that too (#1248).
+    does not: `doctor` ends on that too.
 
     doctor used to read none. With `toolchain.tp_binary` in a local.yml,
     `analyze` ran on that binary while doctor self-checked the pinned one:
@@ -164,7 +165,9 @@ def _binary_config(args, then: str, strict: bool = False) -> tuple[Config | None
     that names no file. One that is there and does not load is said, and
     the command goes on without it, on the flag or on the pin — `then` says
     what it does instead. `analyze` stops on the same error; a look at a
-    trace, or the self-check, has no reason to.
+    trace, or the self-check, has no reason to. With `said_last` the caller
+    ends its run on the reason, and the line here only points at it: the
+    reason is said once.
     """
     found = _where(args)
     if not found.set_up:
@@ -179,8 +182,9 @@ def _binary_config(args, then: str, strict: bool = False) -> tuple[Config | None
     except ConfigError as e:
         instead = ("the one --tp-binary names" if getattr(args, "tp_binary", None)
                    else "the pinned one")
+        why = "; the last line says why" if said_last else f": {e}"
         print(f"[!] the config does not load, so a trace_processor it names "
-              f"cannot be followed — {then} {instead}: {e}", file=sys.stderr)
+              f"cannot be followed — {then} {instead}{why}", file=sys.stderr)
         return None, str(e)
 
 
@@ -4828,7 +4832,7 @@ def _init_finish(args, target: Path, chosen: list, rule: str | None) -> int:
         print()
         cfg, _ = _binary_config(argparse.Namespace(
             config=str(target / "echolot.yml"), local=None,
-            tp_binary=getattr(args, "tp_binary", None)), "doctor checks")
+            tp_binary=getattr(args, "tp_binary", None)), "doctor checks", said_last=True)
         tp_binary, source = _tp_binary_source(args, cfg)
         code, ran = _doctor_quiet(args, toolchain_info(tp_binary, source),
                                   project=target, origin=_binary_origin(source, cfg))

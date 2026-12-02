@@ -14,6 +14,7 @@ building a project on disk for every case.
 from __future__ import annotations
 
 import os
+import re
 import shlex
 from pathlib import Path, PurePath
 
@@ -122,7 +123,7 @@ def project_state(project: Path, config: str = "echolot.yml",
                  if glob.strip() == UNPICKED])
             report_dir = cfg.report_dir
         except ConfigError as e:
-            st["config"] = {"path": cfg_path, "error": str(e)}
+            st["config"] = {"path": cfg_path, "error": in_project(str(e), project)}
             loaded = None
 
     traces_dir = project / ".echolot" / "traces"
@@ -843,6 +844,18 @@ def refused_by_analyze(cfg: Config) -> None:
         one = Config(cfg.raw, cfg.path, cfg.local_path).select(name)
         _ = one.process, one.scenario_start, one.scenario_end, one.scenario_budget_ms
         plan_detectors(one, detectors=shipped)
+
+
+def in_project(said: str, project: Path) -> str:
+    """`said` with `project`'s folder taken off each path in it that starts
+    there: a file of the project is named as it is in the project
+    (`echolot.yml, line 3: …`), the way `doctor` run in it names it. A path
+    is taken where the text or a space, a quote or a bracket comes before
+    it, so a word that merely ends in the folder's name keeps it."""
+    base = str(project)
+    if base in ("", "."):
+        return said
+    return re.sub(r"(?<![^\s'\"`(])" + re.escape(base + os.sep), "", said)
 
 
 def shown_from(project: Path, config: str = "echolot.yml",
