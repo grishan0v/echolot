@@ -21,6 +21,7 @@ check reads it, which is what `doctor` does too.
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -135,7 +136,9 @@ def test_selfcheck(claim, marker_report, monkeypatch):
     # Several checks run commands of their own — `init` into a temp directory.
     # Their notes must not land in the run log of whatever hosts them, which is
     # the same reason `doctor` wraps the whole loop.
-    with recorder.isolated():
+    # And without what the person's environment names that a stand-in must
+    # not hear, as `doctor` runs them (#1120).
+    with recorder.isolated(), selftest.own_environment():
         fn(_Watched(marker_report, read) if doctors else marker_report)
     if doctors and claim not in selftest.ENVIRONMENT:
         assert read, (
@@ -145,6 +148,19 @@ def test_selfcheck(claim, marker_report, monkeypatch):
             "`doctor --full` run, and nobody pays for on every doctor, init and hunt "
             "(#491); one that holds something else of this machine says what, in "
             "`@check(..., environment=...)`.")
+
+
+def test_a_device_the_environment_names_changes_no_check(marker_report, monkeypatch):
+    """`ANDROID_SERIAL` is adb's own variable, exported by anyone with two
+    devices attached. A check that fakes `adb devices` and drives a round
+    that picks its device as gradle would got the real phone instead, and
+    failed whenever the variable was set (#1120). The run clears it for its
+    checks and puts it back after."""
+    monkeypatch.setenv("ANDROID_SERIAL", "0123456789ABCDEF")
+    name = ("collect: a gradle round that uninstalled the app it measured says so, "
+            "passed or failed")
+    assert selftest.run_checks(marker_report, [(name, dict(EVERY)[name])]) == [(name, None)]
+    assert os.environ["ANDROID_SERIAL"] == "0123456789ABCDEF"
 
 
 def test_every_check_has_a_name_of_its_own_and_one_kind():

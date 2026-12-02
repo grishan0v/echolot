@@ -4760,8 +4760,9 @@ def _failed_gradle_round(tmp: Path) -> tuple[Exception, Path]:
     out = tmp / "traces"
     out.mkdir()
     (out / "run_iter000.perfetto-trace").write_bytes(b"the set before")
-    saved, serial = runner._run, os.environ.pop("ANDROID_SERIAL", None)
-    # No device adb can name: the round asks the phone nothing.
+    saved = runner._run
+    # No device adb can name: the round asks the phone nothing. Nor does
+    # ANDROID_SERIAL name one: the run clears it (`own_environment`).
     runner._run = lambda args, stdin=None, timeout=120: "List of devices attached\n\n"
     try:
         runner.collect("com.example.app", out, 1, name="run", log=lambda m: None,
@@ -4772,8 +4773,6 @@ def _failed_gradle_round(tmp: Path) -> tuple[Exception, Path]:
         return e, out
     finally:
         runner._run = saved
-        if serial is not None:
-            os.environ["ANDROID_SERIAL"] = serial
     raise AssertionError("a round whose task exits 1 must be a RunnerError")
 
 
@@ -7341,6 +7340,37 @@ def _(report):
     assert results == [("noisy", None)], results
     assert not out.getvalue(), f"stdout leaked: {out.getvalue()!r}"
     assert not err.getvalue(), f"stderr leaked: {err.getvalue()!r}"
+
+
+@logic("doctor: a check runs without the device ANDROID_SERIAL names, and the variable is back after")
+def _(report):
+    """`ANDROID_SERIAL` is adb's own variable, and anyone with two devices
+    attached exports it. A check that fakes `adb devices` drove a round that
+    picks its device as gradle does, so the variable won over the fake list:
+    the check failed whenever it was set, and `init` and the page with it,
+    which then refused every check (#1120). The run clears it for its
+    checks, whichever is written next."""
+    from . import selftest as st
+
+    seen = []
+
+    def reads(_report):
+        seen.append(os.environ.get("ANDROID_SERIAL"))
+        os.environ["ANDROID_SERIAL"] = "set-by-a-check"
+
+    before = os.environ.get("ANDROID_SERIAL")
+    os.environ["ANDROID_SERIAL"] = "0123456789ABCDEF"
+    try:
+        results = st.run_checks({}, [("reads", reads)])
+        after = os.environ.get("ANDROID_SERIAL")
+    finally:
+        if before is None:
+            os.environ.pop("ANDROID_SERIAL", None)
+        else:
+            os.environ["ANDROID_SERIAL"] = before
+    assert results == [("reads", None)], results
+    assert seen == [None], f"the check saw ANDROID_SERIAL={seen[0]!r}"
+    assert after == "0123456789ABCDEF", f"after the run: {after!r}"
 
 
 @logic("reflect: a word after `echolot` is not a subcommand")
@@ -14230,6 +14260,26 @@ def _why(e: BaseException) -> str:
     return f"the check itself raised {type(e).__name__}{_where(e)}: {e}"
 
 
+# What the person's environment names that a check's own stand-ins must not
+# hear: adb's device, which `collect` and gradle take before the devices a
+# check fakes. Anyone with two devices attached exports it, and a check that
+# fakes `adb devices` then drove the real phone's serial and failed (#1120).
+THEIRS = ("ANDROID_SERIAL",)
+
+
+@contextlib.contextmanager
+def own_environment():
+    """The checks run without `THEIRS`, which is put back as it was after:
+    a self-check holds echolot to itself, whatever shell it is run from."""
+    saved = {name: os.environ.pop(name) for name in THEIRS if name in os.environ}
+    try:
+        yield
+    finally:
+        for name in THEIRS:
+            os.environ.pop(name, None)
+        os.environ.update(saved)
+
+
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
     """[(check name, None if it passed else why)] — the judging half.
 
@@ -14262,7 +14312,8 @@ def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
     out = []
     # Checks call commands of their own (`init` into a temp dir); their notes
     # must not land in the log line of the doctor run that hosts them.
-    with recorder.isolated(), contextlib.redirect_stdout(io.StringIO()), \
+    with recorder.isolated(), own_environment(), \
+            contextlib.redirect_stdout(io.StringIO()), \
             contextlib.redirect_stderr(io.StringIO()):
         for name, fn in checks:
             try:
