@@ -2096,12 +2096,37 @@ def last_launch(runs: list[dict], package: str) -> float | None:
     return last
 
 
+def log_began(runs: list[dict]) -> float | None:
+    """When the run log's first line was written, the earliest `ts` it
+    holds: from then on, every launch echolot made is in it (#1307). None
+    for a log with no line that says when."""
+    from datetime import datetime
+
+    first = None
+    for run in runs:
+        if not isinstance(run, dict) or not isinstance(run.get("ts"), str):
+            continue
+        try:
+            at = datetime.fromisoformat(run["ts"]).timestamp()
+        except ValueError:
+            continue
+        if first is None or at < first:
+            first = at
+    return first
+
+
 def _number(value) -> bool:
     return not isinstance(value, bool) and isinstance(value, (int, float))
 
 
-def first_since_said(installed: str) -> str:
-    """The words for a repeat that was the first launch since the install."""
+def first_since_said(installed: str, maybe: bool = False) -> str:
+    """The words for a repeat that was the first launch since the install;
+    `maybe` where only echolot is known not to have launched it since: a
+    person can have opened it by hand (#1307)."""
+    if maybe:
+        return (f"repeat 1 may be the first launch since the app was installed at "
+                f"{installed}, as echolot has not launched it since, and such a "
+                f"launch is often slower")
     return (f"repeat 1 is the first launch since the app was installed at "
             f"{installed}, and is often slower")
 
@@ -2119,6 +2144,7 @@ def collect(package: str, out_dir: Path, iterations: int,
             check_unmeasured: Callable[[Path], str | None] | None = None,
             last_launch: float | None = None,
             on_launch: Callable[[float], None] | None = None,
+            log_began: float | None = None,
             ) -> list[dict]:
     """N repeats of a scenario. The mode decides who drives it.
 
@@ -2187,6 +2213,9 @@ def collect(package: str, out_dir: Path, iterations: int,
     installed after that last launch makes repeat 1 the first since, which
     the round's header says and the repeat's account keeps
     (`first_since_install`), unless `runner.warmup` launches it first.
+    `log_began` is when the run log's first line was written (`log_began`):
+    where the log knows no launch, an app installed after it was launched by
+    nothing in echolot since, and repeat 1 may be the first since (#1307).
 
     Returned: every recording made, in order. In launch and command modes
     with a stop between repeats, one whose app was running again by its start
@@ -2234,7 +2263,7 @@ def collect(package: str, out_dir: Path, iterations: int,
 
     p = prepare(package, section, iterations, device=device, name=name,
                 names=names, under=under, planted=planted, log=log,
-                last_launch=last_launch)
+                last_launch=last_launch, log_began=log_began)
     launched = on_launch or (lambda at: None)
 
     # Every recording, in the order made: the set's, and those set aside as
@@ -2636,8 +2665,11 @@ class Prepared:
     # How many launches go unrecorded before the round (`runner.warmup`),
     # and when the app was installed where the round's first launch is the
     # first since, as the phone printed it; None where it is not (#1130).
+    # `first_since_maybe` where only echolot is known not to have launched
+    # it since, the run log holding no launch of it (#1307).
     warmup: int = 0
     first_since: str | None = None
+    first_since_maybe: bool = False
 
     @property
     def asked(self) -> str | None:
@@ -2653,7 +2685,8 @@ class Prepared:
 
 def prepare(package: str, section: dict, iterations: int, *, device: str | None,
             name: str, names: bool, under: int, planted: Planted | None,
-            log: Callable[[str], None], last_launch: float | None = None) -> Prepared:
+            log: Callable[[str], None], last_launch: float | None = None,
+            log_began: float | None = None) -> Prepared:
     """A round in launch or command mode, checked before anything is touched:
     the mode and what it needs, the numbers, the trace config, the device,
     the app on it and its build, its screen and power."""
@@ -2743,44 +2776,52 @@ def prepare(package: str, section: dict, iterations: int, *, device: str | None,
     # The same read says whether the build on the phone is debuggable, which
     # the trace does not say (#925).
     device_settings = recording.settings(dev, _run, package)
-    first_since = _first_since(dev, package, mode, warm, last_launch, log)
+    first_since, maybe = _first_since(dev, package, mode, warm, last_launch, log_began, log)
     return Prepared(package=package, name=name, mode=mode, iterations=iterations,
                     reset=reset, duration_ms=duration_ms, config=config, names=names,
                     device=dev, activity=activity, command=command, planted=planted,
                     settings=device_settings, last=last, reread=reread, built=built,
                     root=Path(PROJECT_ROOT.read(section)), warmup=warm,
-                    first_since=first_since)
+                    first_since=first_since, first_since_maybe=maybe)
 
 
 def _first_since(device: str, package: str, mode: str, warm: int,
-                 last_launch: float | None, log: Callable[[str], None]) -> str | None:
+                 last_launch: float | None, log_began: float | None,
+                 log: Callable[[str], None]) -> tuple[str | None, bool]:
     """When the app was installed, where the round's first launch is the
-    first since, said in the round's header; None where it is not, or
-    where that cannot be told (#1130).
+    first since, said in the round's header, and whether it only may be;
+    None where it is not, or where that cannot be told (#1130).
 
     Launch mode alone: a command-mode scenario may install the app itself,
-    and need not launch it. A run log that knows no launch of the app says
-    nothing of whether one came after the install, and nothing is said.
-    With `runner.warmup` the header names the launches it makes, and the
-    install they come after.
+    and need not launch it. Held against the last launch the run log knows,
+    and where it knows none, against its first line (#1307): a project's
+    first `collect`, straight after `adb install -r`, is the round #1130 was
+    for, and its outlier went unnamed. An install after the log began was
+    launched by nothing in echolot since, and repeat 1 may be the first: a
+    person can have opened the app by hand. An empty log, or one that began
+    after the install, cannot tell, and nothing is said. With
+    `runner.warmup` the header names the launches it makes, and the install
+    they come after.
     """
     installed = None
-    if mode == "launch" and last_launch is not None:
+    since = last_launch if last_launch is not None else log_began
+    maybe = last_launch is None
+    if mode == "launch" and since is not None:
         got = installed_at(device, package)
-        if got is not None and got.at > last_launch:
+        if got is not None and got.at > since:
             installed = got
     if warm:
         times = "once" if warm == 1 else f"{warm} times"
         log(f"  runner.warmup: the app is launched {times} before the round, "
             f"and not recorded"
-            + (f"; the first is the first launch since it was installed at "
-               f"{installed.said}" if installed else ""))
-        return None
+            + (f"; the first {'may be' if maybe else 'is'} the first launch since it "
+               f"was installed at {installed.said}" if installed else ""))
+        return None, False
     if installed is None:
-        return None
-    log(f"  [!] {first_since_said(installed.said)}; `runner.warmup: 1` launches it "
+        return None, False
+    log(f"  [!] {first_since_said(installed.said, maybe)}; `runner.warmup: 1` launches it "
         f"once before the round without recording it")
-    return installed.said
+    return installed.said, maybe
 
 
 @dataclass
@@ -3175,6 +3216,8 @@ def keep_or_set_aside(repeat: Repeat, verdict: Verdict, out: Path, first: Path |
     info["repeat"], info["asked"] = repeat.i + 1, p.asked
     if repeat.first_since:
         info["first_since_install"] = repeat.first_since
+        if p.first_since_maybe:
+            info["first_since_maybe"] = True
     if p.target:
         info["target"] = p.target
     info["device"] = p.device

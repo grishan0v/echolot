@@ -248,9 +248,25 @@ Without repeat 1 the spread is 15%: the first launch since the install widens it
 The repeat's account keeps it as `launch.first_since_install`, the time as
 the phone printed it, and `analyze` names that repeat beside the window's
 length, in `report.md` and in `report.json` as `first_since_install`. It stays
-in the medians. A run log that knows no launch of the app, and a phone that
-does not print the time, say nothing: neither can tell. Launch mode alone: a
-command-mode scenario may install the app itself, and need not launch it.
+in the medians.
+
+A project's first `collect` has no launch in the run log to hold the install
+against, and it is the round most often made straight after an install: a
+newcomer's first **Check the app**. There the install is held against the
+log's first line, `init` or `scan` or the page's own: every launch echolot
+made since that line is in the log, so an install after it was launched by
+nothing in echolot. Someone can have opened the app by hand, which neither the
+phone nor the log says, so the header says repeat 1 may be that launch:
+
+```
+  [!] repeat 1 may be the first launch since the app was installed at 2026-12-02 14:52:56, as echolot has not launched it since, and such a launch is often slower; `runner.warmup: 1` launches it once before the round without recording it
+```
+
+The note under the spread says "may be" too. The repeat's account, the report
+and the page's card name it as above. An empty run log, one that began after
+the install, and a phone that does not print the time, say nothing: none can
+tell. Launch mode alone: a command-mode scenario may install the app itself,
+and need not launch it.
 
 `runner.warmup: N` launches the app N times before the round and records
 none of them, with the device held as the round holds it: HOME, `force-stop`

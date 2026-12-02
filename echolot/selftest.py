@@ -3714,12 +3714,13 @@ _INSTALLED = ("    lastUpdateTime=2026-12-02 10:00:00\n"
 
 def _collect_installed(n: int, where: Path, last_launch: float | None,
                        section: dict | None = None, times: list[int] | None = None,
-                       dump: str = _INSTALLED) -> tuple[list[dict], list[str], list[str], list[float]]:
+                       dump: str = _INSTALLED, log_began: float | None = None,
+                       ) -> tuple[list[dict], list[str], list[str], list[float]]:
     """`runner.collect` of `n` cold starts on a fake device whose app was
-    installed as `dump` says, with `last_launch` the run log's last launch:
-    the recordings, what was said, every adb shell command asked, and the
-    launches `on_launch` was told of. `times` are the `TotalTime`s, one by
-    one, the last for every launch after."""
+    installed as `dump` says, with `last_launch` the run log's last launch
+    and `log_began` its first line: the recordings, what was said, every adb
+    shell command asked, and the launches `on_launch` was told of. `times`
+    are the `TotalTime`s, one by one, the last for every launch after."""
     from . import runner
     package, serial = "com.example.app", "emulator-5554"
     times = list(times or [523])
@@ -3753,7 +3754,8 @@ def _collect_installed(n: int, where: Path, last_launch: float | None,
     try:
         made = runner.collect(package, where, n, name="run",
                               section={"activity": f"{package}/.Main", **(section or {})},
-                              log=said.append, last_launch=last_launch, on_launch=told.append)
+                              log=said.append, last_launch=last_launch, on_launch=told.append,
+                              log_began=log_began)
     finally:
         runner._run = real
     return made, said, asked, told
@@ -3931,6 +3933,79 @@ def _(report):
             "to leave it out, analyze the other traces by name; `runner.warmup: 1` "
             "launches the app once before a round without recording it."], lines
         assert main_mod.first_since_install(reports[1:]) == []
+
+
+@logic("collect: a project's first collect after an install says repeat 1 may be the "
+       "first launch since, where the run log began before the install and knows no "
+       "launch; the report and the page's card name it")
+def _(report):
+    """A newcomer installs the app with `adb install -r` and presses Check the
+    app: five launches, the first 1,373 ms against 1,065–1,165 for the rest.
+    The run log held `init`, `scan` and the page's own lines, and no launch,
+    so #1130's rule said nothing; the unmarked outlier made a planted 300 ms
+    regression read as no change (#1307). From the log's first line on,
+    every launch echolot made is in it: an install after that line was
+    launched by nothing in echolot since. A person can have opened it by
+    hand, which neither the phone nor the log says, so the words are "may
+    be", the same with a hand launch as without."""
+    from . import main as main_mod
+    from . import runner
+    from .pages import report_page
+    said_first = ("repeat 1 may be the first launch since the app was installed at "
+                  "2026-12-02 10:00:00, as echolot has not launched it since, and such a "
+                  "launch is often slower")
+    runs = [{"cmd": "init", "exit": 0, "ts": "2026-12-01T09:00:00+00:00", "ms": 900},
+            {"cmd": "scan", "exit": 0, "ts": "2026-12-01T08:59:00+00:00", "ms": 900},
+            {"cmd": "ui", "ts": "a time that is no time"}, "a line that is no run"]
+    from datetime import datetime
+    assert runner.log_began(runs) == datetime.fromisoformat(
+        "2026-12-01T08:59:00+00:00").timestamp(), runner.log_began(runs)
+    assert runner.log_began([]) is None and runner.last_launch(runs, "com.example.app") is None
+    with tempfile.TemporaryDirectory() as tmp:
+        made, said, _, _ = _collect_installed(5, Path(tmp), None, log_began=time.time() - 3600,
+                                              times=[1373, 1165, 1120, 1065, 1073])
+        header = [s for s in said if said_first in s]
+        assert len(header) == 1 and header[0].startswith("  [!] "), said
+        assert said.index(header[0]) < next(i for i, s in enumerate(said) if "[1/5]" in s), said
+        assert not any("is the first launch since" in s for s in said), said
+        assert runner.launch_record(made[0]["path"])["first_since_install"] == "2026-12-02 10:00:00"
+        assert not any(runner.launch_record(r["path"]).get("first_since_install")
+                       for r in made[1:]), made
+        note = main_mod._spread_note(made, (1373 - 1065) / 1065 * 100, 0)
+        assert note[0] == (
+            "Repeat 1 may be the first launch since the app was installed at 2026-12-02 "
+            "10:00:00, as echolot has not launched it since, and such a launch is often "
+            "slower: 1373 ms, against 1065–1165 ms for the rest. `runner.warmup: 1` "
+            "launches the app once before the round without recording it."), note
+        reports = [{"trace": str(r["path"]), "window": {"duration_ms": float(ms)}}
+                   for r, ms in zip(made, (1373, 1165, 1120, 1065, 1073), strict=True)]
+        first = main_mod.first_since_install(reports)
+        assert [(e["repeat"], e["installed_at"]) for e in first] == [
+            (1, "2026-12-02 10:00:00")], first
+        rep = {"traces": [r["trace"] for r in reports], "window": {"duration_ms": 1120.0},
+               "first_since_install": first}
+        card = [s for s in report_page.window_notes(rep) if "first launch since" in s]
+        assert len(card) == 1 and card[0].startswith(
+            f"`{Path(made[0]['path']).name}` (repeat 1) was the first launch since the app "
+            f"was installed at 2026-12-02 10:00:00"), report_page.window_notes(rep)
+    with tempfile.TemporaryDirectory() as tmp:
+        made, said, _, _ = _collect_installed(2, Path(tmp), None, log_began=time.time() - 3600,
+                                              section={"warmup": 1})
+        assert ("  runner.warmup: the app is launched once before the round, and not "
+                "recorded; the first may be the first launch since it was installed at "
+                "2026-12-02 10:00:00") in said, said
+    # A launch the run log knows after the install, a log that began after
+    # it, and an empty log: none can say, and nothing is said. An empty log
+    # does not ask the phone.
+    for last, began in ((time.time() + 60, time.time() - 3600), (None, time.time() - 60),
+                        (None, None)):
+        with tempfile.TemporaryDirectory() as tmp:
+            made, said, asked, _ = _collect_installed(3, Path(tmp), last, log_began=began)
+            assert not any("first launch since" in s for s in said), (last, began, said)
+            assert not any(runner.launch_record(r["path"]).get("first_since_install")
+                           for r in made), (last, began)
+            if began is None:
+                assert not any("lastUpdateTime" in q for q in asked), asked
 
 
 def main_thread_trace(path: Path, slices: list[tuple[str, float, float]],

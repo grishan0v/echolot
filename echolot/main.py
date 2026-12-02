@@ -3876,10 +3876,12 @@ def cmd_collect(args) -> int:
             gradle_log=project / runner.GRADLE_LOG,
             # When echolot last launched the app, and each launch of this
             # round for the next to know: an install after the last one
-            # makes repeat 1 the first launch since (#1130).
+            # makes repeat 1 the first launch since (#1130). Where the log
+            # knows no launch, an install after its first line may be (#1307).
             last_launch=runner.last_launch(recorder.read(), str(package)),
             on_launch=lambda at: recorder.note(
                 launched={"package": str(package), "at": round(at, 3)}),
+            log_began=runner.log_began(recorder.read()),
         )
     except KeyboardInterrupt:
         # Ctrl-C, or Stop in `echolot ui`, which asks the same way. The
@@ -3991,7 +3993,9 @@ def _spread_note(results: list[dict], spread: float, warmup: Any) -> list[str]:
     installed says so (#1130): in a field run it was 300–400 ms slower than
     the rest in every round, and the wide spread it made was put down to the
     device. Where the rest hold together without it, the device is not
-    blamed. A round that launched the app before it without recording names
+    blamed. Where only echolot is known not to have launched the app since
+    the install, repeat 1 may be that launch, and is said so (#1307). A
+    round that launched the app before it without recording names
     `runner.warmup`.
     """
     from . import runner
@@ -4002,7 +4006,8 @@ def _spread_note(results: list[dict], spread: float, warmup: Any) -> list[str]:
             and isinstance(r.get("total_time_ms"), int) and r["total_time_ms"] > 0]
     without = None
     if first is not None:
-        line = runner.first_since_said(first["first_since_install"])
+        line = runner.first_since_said(first["first_since_install"],
+                                       first.get("first_since_maybe") is True)
         line = line[0].upper() + line[1:]
         if isinstance(took, int) and took > 0 and rest:
             line += (f": {took} ms, against {min(rest)}–{max(rest)} ms for the rest"
