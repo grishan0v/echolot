@@ -275,10 +275,12 @@ class Kept:
 
     @classmethod
     def of(cls, cfg) -> Kept | None:
-        """The project's, beside its config; none for a config in memory."""
+        """The project's, in the project its config belongs to
+        (`project.owner`); none for a config in memory."""
         if not cfg.path:
             return None
-        return cls(Path(cfg.path).resolve().parent / ".echolot" / FOLDER)
+        from .project import owner
+        return cls(owner(Path(cfg.path).resolve()) / ".echolot" / FOLDER)
 
     def report(self, trace, cfg, plan, tp_binary: str | None, tp_source: str | None, *,
                read: Callable[[dict], dict], holds: Callable[[dict], bool]) -> dict:

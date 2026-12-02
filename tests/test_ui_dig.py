@@ -92,6 +92,8 @@ class Echolot:
 
     def __call__(self, argv, **kw):
         check("the echolot that serves the page, by its module", argv[:3] == [sys.executable, "-m", "echolot"], argv)
+        check("run without an agent session's names: its line is the page's (#1132)",
+              kw.get("env") is not None and not set(job.agents()) & set(kw["env"]), sorted(kw.get("env") or ()))
         self.ran.append(list(argv[3:]))
         out, err = io.StringIO(), io.StringIO()
         here = Path.cwd()

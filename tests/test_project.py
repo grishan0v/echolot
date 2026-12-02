@@ -38,6 +38,11 @@ def tree(tmp_path: Path) -> Path:
     (tmp_path / "rooted/echolot.yml").write_text(
         CONFIG + "  root: ../checkout\n", encoding="utf-8")
     (tmp_path / "above/echolot.yml").write_text(CONFIG, encoding="utf-8")
+    # A second config kept inside the project, and one in a checkout's
+    # folder with no `echolot.yml` anywhere in that checkout.
+    (tmp_path / "proj/.echolot").mkdir()
+    (tmp_path / "proj/.echolot/try.yml").write_text(CONFIG, encoding="utf-8")
+    (tmp_path / "above/nested/sub/alt.yml").write_text(CONFIG, encoding="utf-8")
     return tmp_path
 
 
@@ -55,6 +60,12 @@ ROWS = [
     ("proj", "other.yml", "-", "proj", "proj/other.yml", "proj", "named"),
     ("proj/app", "../other.yml", "-", "proj", "proj/other.yml", "proj", "named"),
     ("proj/app", "missing.yml", "-", "proj/app", "proj/app/missing.yml", "proj/app", "named"),
+    # A config in a folder of the project is the project's: its runs and its
+    # `.echolot/` are there. It is read as written where it is (#1132).
+    ("proj", ".echolot/try.yml", "-", "proj", "proj/.echolot/try.yml", "proj/.echolot", "named"),
+    ("proj/app", "../.echolot/try.yml", "-", "proj", "proj/.echolot/try.yml", "proj/.echolot", "named"),
+    ("outside", "../above/nested/sub/alt.yml", "-", "above/nested/sub", "above/nested/sub/alt.yml",
+     "above/nested/sub", "named"),
     ("proj/app", "-", "../../checkout", "proj", "proj/echolot.yml", "checkout", "above"),
     ("rooted", "-", "-", "rooted", "rooted/echolot.yml", "checkout", "here"),
     ("rooted/app", "-", "-", "rooted", "rooted/echolot.yml", "checkout", "above"),
@@ -180,6 +191,24 @@ def test_a_run_from_a_subfolder_logs_in_the_project(logged: Path, monkeypatch,
     check(f"{argv or ['echolot']}: one line in the project's log",
           len(lines) == 1 and lines[0]["cmd"] == (argv[0] if argv else "status"), lines)
     check("and nothing under app/", not (logged / "proj/app/.echolot").exists())
+
+
+def test_a_config_kept_in_a_folder_of_the_project_logs_in_the_project(logged: Path, monkeypatch) -> None:
+    """#1132: `analyze -c .echolot/try.yml` kept its run log, its report and
+    its kept readings in `.echolot/.echolot/`, where neither `reflect` nor
+    `status` looks."""
+    from echolot import fixture
+    project = logged / "proj"
+    (project / "t.perfetto-trace").write_bytes(fixture.build())
+    monkeypatch.chdir(project)
+    with recorder.isolated():
+        code = main(["analyze", "-c", ".echolot/try.yml", "t.perfetto-trace"])
+    lines = _lines(project / recorder.LOG_FILE)
+    check("analyze read it", code == 0, code)
+    check("its line is in the project's log", [line["cmd"] for line in lines] == ["analyze"], lines)
+    check("its report is the project's", (project / ".echolot/out/report.json").is_file())
+    check("and no .echolot/ is made under .echolot/", not (project / ".echolot/.echolot").exists(),
+          sorted(p.relative_to(project).as_posix() for p in (project / ".echolot/.echolot").rglob("*")))
 
 
 def test_a_refused_call_from_a_subfolder_logs_in_the_project(logged: Path,

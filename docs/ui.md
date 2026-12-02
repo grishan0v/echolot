@@ -1021,6 +1021,9 @@ build on the phone, and `.echolot/echolot.macrobenchmark.yml`, the file as it
 was.
 
 The commands themselves write what they always write: the recordings, the
-report, the comparison, their own lines in `.echolot/log/runs.jsonl`. The
-server leaves its own line there when it stops, the line every command
-leaves. `ECHOLOT_NO_RECORD=1` switches those lines off.
+report, the comparison, their own lines in `.echolot/log/runs.jsonl`. They
+run without the agent session's names the page may have been started with
+(`CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `ECHOLOT_SESSION`,
+`CLAUDECODE`), so their lines name no session and no agent: a press is a
+person's. The server leaves its own line there when it stops, the line every
+command leaves. `ECHOLOT_NO_RECORD=1` switches those lines off.

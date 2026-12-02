@@ -8,7 +8,9 @@ run log of the same command then disagreed about which project it was (#830).
 `resolve` answers it once, in `main()`, and every command and the run log
 read the answer:
 
-1. the config `-c` names, if it names one;
+1. the config `-c` names, if it names one: the project is the nearest
+   folder from the config's upwards that holds an `echolot.yml`, within the
+   checkout, else the config's own folder (`owner`);
 2. else the nearest `echolot.yml` from here upwards, stopping at the top of
    the git checkout, the way git finds `.git`;
 3. else here, as a project not set up yet.
@@ -110,6 +112,21 @@ def nearest(here: Path) -> Path | None:
     return None
 
 
+def owner(config: Path) -> Path:
+    """The project a named config belongs to: the folder of the nearest
+    `echolot.yml` from the config's folder upwards, within its checkout, and
+    the config's own folder when there is none.
+
+    A second config kept beside the first, or under `.echolot/` to try
+    another window, is one more way to run the same project. Its folder made
+    a project of its own: `analyze -c .echolot/try.yml` kept its run log in
+    `.echolot/.echolot/log/`, where neither `reflect` nor `status` looks
+    (#1132). Which config is read does not change; only whose run it is.
+    """
+    found = nearest(config.parent)
+    return found.parent if found is not None else config.parent
+
+
 def resolve(args: argparse.Namespace | None = None, here: Path | None = None) -> Project:
     """The project `args` work on, from `here` (the working directory)."""
     args = args if args is not None else argparse.Namespace()
@@ -127,7 +144,7 @@ def resolve(args: argparse.Namespace | None = None, here: Path | None = None) ->
     if named:
         path = (here / Path(config).expanduser()).resolve()
         if folder is None:
-            folder = path.parent if path.is_file() else here
+            folder = owner(path) if path.is_file() else here
         return Project(folder, path, "named", here, root_flag, local)
     if folder is not None:
         return Project(folder, folder / CONFIG, "folder", here, root_flag, local)

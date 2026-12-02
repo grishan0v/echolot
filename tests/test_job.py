@@ -24,6 +24,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -358,10 +359,45 @@ def test_starting_hands_the_plan_over_and_answers_with_the_state(tmp_path):
         handed.append((root, name, plan))
         job.run(root, name, plan, popen=Commands(), signals=False)
     state = job.start(tmp_path, "check", steps("collect"), {"scenario": "coldStart"}, spawn=spawn)
-    check("the steps and what it is about", handed == [(tmp_path, "check", {"steps": steps("collect"), "what": {"scenario": "coldStart"}})])
+    own = [{**s, "unset": list(job.agents())} for s in steps("collect")]
+    check("the steps and what it is about", handed == [(tmp_path, "check", {"steps": own, "what": {"scenario": "coldStart"}})])
     check("and the state as it is then", state["status"] == job.DONE and state["what"] == {"scenario": "coldStart"})
     with pytest.raises(job.Refused, match="left no state"):
         job.start(tmp_path / "elsewhere", "check", steps("collect"), spawn=lambda *a: None)
+
+
+def test_the_page_s_own_commands_run_without_the_agent_session_s_names(tmp_path, monkeypatch):
+    """#1132: `echolot ui` started from an agent's terminal has its session
+    id, and every check the page ran was logged as that session's. A step
+    that names no `unset` of its own runs without them; the agent's step
+    keeps the list its client gave."""
+    from echolot import dig, recorder
+    names = job.agents()
+    check("the run log's session names and what an agent started here is cleared of",
+          set(recorder.SESSION_VARS) | set(dig.UNSET) == set(names), names)
+    check("a Codex sandbox's marks stay: they hold for what the page runs too",
+          not {"CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED"} & set(names), names)
+    handed = []
+    agent = {"id": "agent", "argv": ["claude"], "shown": "claude", "unset": ["CLAUDECODE"]}
+    job.start(tmp_path, "check", [*steps("collect"), agent], spawn=lambda root, name, plan: (
+        handed.append(plan), job.run(root, name, plan, popen=Commands(), signals=False)))
+    check("the page's own step leaves them out, the agent's step is as it was given",
+          [s.get("unset") for s in handed[0]["steps"]] == [list(names), ["CLAUDECODE"]], handed)
+
+    for var in names:
+        monkeypatch.setenv(var, "agent-session-1")
+    monkeypatch.delenv("ECHOLOT_NO_RECORD", raising=False)
+    plan = job.start(tmp_path, "check", [{"id": "status", "argv": [sys.executable, "-m", "echolot", "status"],
+                                          "shown": "echolot status"}])
+    deadline = time.time() + 60
+    while job.read(tmp_path, "check")["status"] == job.RUNNING and time.time() < deadline:
+        time.sleep(0.1)
+    check("it ran", job.read(tmp_path, "check")["status"] != job.RUNNING, plan)
+    lines = [json.loads(line) for line in (tmp_path / recorder.LOG_FILE).read_text(encoding="utf-8").splitlines()]
+    check("its line names no session and no agent", [(line["cmd"], "session" in line, "agent" in line)
+                                                     for line in lines] == [("status", False, False)], lines)
+    check("the page's own process keeps them", recorder.session() == ("agent-session-1", None))
+    check("and a command it runs outside a job runs without them", not set(names) & set(job.own_env()))
 
 
 def test_the_real_process_says_when_it_is_ready_and_runs_to_its_end(tmp_path):

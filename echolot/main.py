@@ -594,18 +594,22 @@ def _note_detectors(cfg: Config) -> None:
 
 
 def _out_dir(out: str, cfg: Config) -> Path:
-    """A relative -o is taken from the config's directory, not from cwd.
+    """A relative -o is taken from the config's project, not from cwd.
 
     The agent runs analyze from wherever the traces are — a build directory
     with a space in its name — and the report used to land there, in a
     `.echolot/out` nobody would look for. The config is what names the
-    project; the report goes next to it. A side effect worth having: an ad-hoc
+    project; the report goes into it. A side effect worth having: an ad-hoc
     config in /tmp no longer overwrites the project's report.
+
+    The project is the config's folder, or the one above it that holds the
+    project's `echolot.yml` (`project.owner`): a second config kept under
+    `.echolot/` wrote its report into `.echolot/.echolot/out` (#1132).
     """
     p = Path(out)
     if p.is_absolute() or cfg.path is None:
         return p
-    return Path(cfg.path).resolve().parent / p
+    return project_mod.owner(Path(cfg.path).resolve()) / p
 
 
 # Where `analyze` puts a look by default, under the scenario's report
@@ -3764,9 +3768,13 @@ def cmd_collect(args) -> int:
     # do: a relative path is taken from the directory echolot.yml is in. It
     # used to be taken from wherever `echolot` was started, so the same
     # config ran gradle in two different places depending on the shell.
+    # The config's own directory, which is the project's but for a second
+    # config kept in a folder of it (`project.owner`): the config is read
+    # as written there.
+    home = Path(cfg.path).resolve().parent if cfg.path else project
     root = Path(str(PROJECT_ROOT.read(section) or ".")).expanduser()
     section = {**section, "project_root": str(root if root.is_absolute()
-                                              else project / root)}
+                                              else home / root)}
     device = args.device or DEVICE.read(section)
     # Whose the set this run is about to push aside is: read before the
     # progress file below is written over.
@@ -6311,7 +6319,7 @@ def build_parser() -> argparse.ArgumentParser:
     an.add_argument("--no-cache", action="store_true",
                     help="read every trace again, and keep nothing: without it a trace "
                          "read before, with the same echolot, trace_processor and "
-                         "config, comes from .echolot/cache/traces/ next to the config "
+                         "config, comes from the project's .echolot/cache/traces/ "
                          "and runs no SQL. The report is the same either way")
     an.add_argument("--noise", action="store_true",
                     help="also split the set in two many times, compare each pair of "

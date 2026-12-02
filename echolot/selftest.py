@@ -7626,6 +7626,23 @@ def _(report):
         assert _out_dir(".echolot/out", Config({})) == Path(".echolot/out")
 
 
+@logic("a config kept in a folder of the project is the project's, for its run log and reports")
+def _(report):
+    import argparse
+    from .main import _out_dir
+    from .project import resolve
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        (root / ".git").mkdir()
+        (root / ".echolot").mkdir()
+        (root / "echolot.yml").write_text("project:\n  process: app\n", encoding="utf-8")
+        (root / ".echolot" / "try.yml").write_text("project:\n  process: app\n", encoding="utf-8")
+        found = resolve(argparse.Namespace(config=".echolot/try.yml"), here=root)
+        # #1132: its folder made a project of its own, `.echolot/.echolot/`
+        assert (found.folder, found.config) == (root, root / ".echolot" / "try.yml"), found
+        assert _out_dir(".echolot/out", Config.load(found.config)) == root / ".echolot" / "out"
+
+
 # --- local.yml -------------------------------------------------------------
 
 def _write_pair(root: Path, project: str, local: str | None) -> Path:

@@ -205,6 +205,33 @@ def _spawn(project: Path, name: str, plan: dict[str, Any]) -> threading.Thread:
     return reaper
 
 
+def agents() -> tuple[str, ...]:
+    """The names that say a command is an agent session's: the session ids
+    the run log files a run under (`recorder.SESSION_VARS`), and Claude
+    Code's mark on every command it runs, which the agent the page starts is
+    cleared of too (`dig.UNSET`).
+
+    `echolot ui` started from an agent's terminal has them all, and every
+    check the page ran was logged as that session's, `"agent"` and all, so
+    `reflect --last` could pick the wrong session and a session's report
+    counted the page's runs as its own (#1132). What the page runs for
+    itself is a person's press, and runs without them.
+
+    A Codex sandbox's marks are not among them, though the Codex the page
+    starts is cleared of those: they say what still holds for whatever the
+    page runs, that the network is off, and `sandbox` reads them to say so.
+    """
+    from . import dig, recorder   # both import this module
+    return tuple(dict.fromkeys((*recorder.SESSION_VARS, *dig.UNSET)))
+
+
+def own_env() -> dict[str, str]:
+    """The environment a command the page runs for itself, outside a job,
+    is started with: the page's own, without `agents()`."""
+    gone = set(agents())
+    return {k: v for k, v in os.environ.items() if k not in gone}
+
+
 def start(project: Path, name: str, steps: list[dict[str, Any]], what: dict[str, Any] | None = None, *,
           spawn: Callable[[Path, str, dict[str, Any]], Any] = _spawn) -> dict[str, Any]:
     """Start the commands as a job and return its state once it is on disk.
@@ -215,12 +242,16 @@ def start(project: Path, name: str, steps: list[dict[str, Any]], what: dict[str,
     starts, sorted, as a shell would put them there. `what` is whatever the
     starter wants kept beside the steps; it is not read here.
 
+    A step runs without `agents()` unless it names its own `unset`: the
+    agent's step does, by what its client must not find.
+
     Raises `Refused` when a job of this name is running, or when its process
     did not start.
     """
     current = read(project, name)
     if current is not None and current["status"] == RUNNING:
         raise Refused("one is already running")
+    steps = [s if "unset" in s else {**s, "unset": list(agents())} for s in steps]
     spawn(project, name, {"steps": steps, "what": what or {}})
     state = read(project, name)
     if state is None:

@@ -69,7 +69,10 @@ of the session's transcript), Codex's `CODEX_THREAD_ID`, or `ECHOLOT_SESSION`
 for any other host, a hook or CI to set. The id is written as given when it
 is an opaque token — letters, digits, `.`, `_`, `-` — and not at all
 otherwise, so a path never lands in the log; with none, the line has no
-`session`, like every line written before there was one. This is the only source that
+`session`, like every line written before there was one. What `echolot ui`
+runs for itself — a check, a recording, the investigation it opens or
+closes — is a person's press, not the session the page was started from: it
+runs without those names, and its line has no `session` and no `agent`. This is the only source that
 does not depend on which agent was typing: transcripts differ between agents
 and lose the exit code the moment a call is wrapped in `2>&1 | tail`; this
 file does not. `ECHOLOT_NO_RECORD=1` switches it off.

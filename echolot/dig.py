@@ -841,7 +841,7 @@ def start(project: Path, st: dict[str, Any], lines: list[dict[str, Any]], report
                *(["--scenario", name] if several else [])]
     began = time.time()
     try:
-        done = run(opening, cwd=str(project), capture_output=True, text=True, timeout=120,
+        done = run(opening, cwd=str(project), env=job.own_env(), capture_output=True, text=True, timeout=120,
                    stdin=subprocess.DEVNULL, errors="replace")
     except (OSError, subprocess.SubprocessError) as e:
         raise Refusal("The investigation could not be opened", f"`echolot hunt` did not run: {e}.", 500) from None
@@ -873,8 +873,8 @@ def start(project: Path, st: dict[str, Any], lines: list[dict[str, Any]], report
         # with that said, so that it holds nothing back.
         with contextlib.suppress(OSError, subprocess.SubprocessError):
             run([*echolot, "hunt", "--done", f"Not started: echolot ui could not start {agent.name} ({e}).",
-                 "-c", str(known["path"])], cwd=str(project), capture_output=True, text=True, timeout=120,
-                stdin=subprocess.DEVNULL, errors="replace")
+                 "-c", str(known["path"])], cwd=str(project), env=job.own_env(), capture_output=True, text=True,
+                timeout=120, stdin=subprocess.DEVNULL, errors="replace")
         raise Refusal(f"{agent.name} did not start", f"echolot could not start it: {e}. The investigation it was "
                       "to work in was closed again.", 500) from None
 
@@ -1219,8 +1219,8 @@ def close(project: Path, config: str, st: dict[str, Any] | None, *,
     if current.get("n") != seen["hunt"] or (current.get("status") or "open") != "open":
         raise Refusal("Nothing to close", "The investigation open now is not the one the agent worked in.")
     done = run([sys.executable, "-m", "echolot", "hunt", "--done", closing_words(seen), "-c", config],
-               cwd=str(project), capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL,
-               errors="replace")
+               cwd=str(project), env=job.own_env(), capture_output=True, text=True, timeout=120,
+               stdin=subprocess.DEVNULL, errors="replace")
     if done.returncode != 0:
         raise Refusal("The investigation was not closed",
                       f"`echolot hunt --done` said: {_last_line(done.stderr) or _last_line(done.stdout)}", 500)
@@ -1234,7 +1234,8 @@ def unmark(project: Path, config: str, *, run: Callable[..., Any] = subprocess.r
         raise Refusal("Not while the agent works", "It may be putting markers in right now. Stop it first, or "
                       "wait for it to end.")
     done = run([sys.executable, "-m", "echolot", "mark", "--remove", "-c", config], cwd=str(project),
-               capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL, errors="replace")
+               env=job.own_env(), capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL,
+               errors="replace")
     if done.returncode != 0:
         raise Refusal("The markers were not taken out",
                       f"`echolot mark --remove` said: {_last_line(done.stderr) or _last_line(done.stdout)}", 500)

@@ -897,7 +897,7 @@ A hunt reads one set again and again: plain, then with `--defaults` or a
 alone to see what is in it. What a trace gives does not depend on the traces
 beside it, so `analyze` keeps each trace's own report — its window, its
 environment, each detector's rows, before the repeats are merged — in
-`.echolot/cache/traces/` beside the config, and a trace read again with
+the project's `.echolot/cache/traces/`, and a trace read again with
 everything the same comes back from there without a trace_processor. The run
 says how many:
 
@@ -1794,7 +1794,13 @@ command and for the run log: the config `-c` names, else the nearest
 `echolot.yml` from the working directory up to the top of the git checkout,
 else the working directory, as a project not set up yet. So `analyze`,
 `hunt`, `mark` and the rest run from `app/` or a build folder work on the
-project above it, and `echolot` alone prints which. The checkout is then
+project above it, and `echolot` alone prints which. A config `-c` names in a
+folder of a project — a second one kept under `.echolot/` to try another
+window — is that project's: the nearest `echolot.yml` from its folder up, in
+the same checkout, names the project, and its run log, report and kept
+readings go into that project's `.echolot/`. It is still read as written
+where it is: its relative paths, `project.root` among them, are from its own
+folder. The checkout is then
 `--root`, else `project.root`, else the config's folder — for `analyze`,
 `mark`, `anr`, `domains` and `scan` alike. `project.source_root` is gone
 since 0.21.0: no command read it since 0.19.0, and a config that still has

@@ -192,6 +192,9 @@ _SESSION_ENV: tuple[tuple[str, str | None], ...] = (
     ("CLAUDE_CODE_SESSION_ID", "claude-code"),
     ("CODEX_THREAD_ID", "codex"),
 )
+# The names alone: what a command the page runs for itself is started without,
+# so its line is no agent's (`job.agents`, #1132).
+SESSION_VARS = tuple(var for var, _ in _SESSION_ENV)
 # An id is an opaque token. Anything else in one of those variables — a path,
 # a sentence, a value with a slash or a space in it — is not written: this
 # file must never carry a home directory or whatever else a host happened to
