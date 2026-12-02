@@ -72,6 +72,13 @@ LEVEL_C = 0.3
 # for minutes is not read as a hang.
 SAY_EVERY_S = 60
 _KEYS = ("max_c", "sensor", "timeout_s")
+# How long the screen stays on without a touch, in ms, and whether it stays
+# on while the phone is on a cable (a mask of the cables, 0 for none): read
+# in one call before the set, and nothing is written. A wait longer than the
+# timeout turns the screen off, and a lock screen with a PIN then stops the
+# set at the next repeat (screen.py).
+SCREEN_READ = ("settings get system screen_off_timeout; "
+               "settings get global stay_on_while_plugged_in")
 # What the progress file is told while a repeat waits, and told null when it
 # is over: `cooling`, the line `status` prints, and the wait in numbers for
 # the start page (#1295). Their names are read there; keep them.
@@ -344,6 +351,8 @@ class Settled:
             # stops the set with the device as it was.
             self._begin()
             self.log(self._header())
+            if self.target_c is not None:
+                self._screen_outlasted()
         steps: list[tuple[str, Callable[[], None]]] = []
         if self.knobs.get("fixed_performance"):
             steps.append(("fixed performance mode", self._fixed_performance))
@@ -366,6 +375,27 @@ class Settled:
             self.__exit__(None, None, None)
             raise
         return self
+
+    def _screen_outlasted(self) -> None:
+        """A line when a wait can outlast the screen: its timeout shorter than
+        the wait's limit, and Stay awake off. One read, nothing changed; a
+        device that does not say either is said nothing of."""
+        try:
+            lines = self._adb(SCREEN_READ).split()
+        except RunnerError:
+            return
+        if len(lines) != 2 or not lines[0].isdigit():
+            return
+        off_s, limit = int(lines[0]) / 1000, self.cooldown.timeout_s
+        if off_s >= limit or (lines[1].isdigit() and int(lines[1]) > 0):
+            return
+        self.log(f"  [!] cooldown: the screen of {self.device} goes off after {off_s:g}s "
+                 f"without a touch (`screen_off_timeout`), and a wait may last up to "
+                 f"{limit}s. Behind a lock screen with a PIN, a pattern or a password, "
+                 f"a screen that went off stops the set: collect cannot unlock it. Set "
+                 f"a screen timeout longer than {limit}s (Settings, Display, Screen "
+                 f"timeout), or keep the screen on while the phone charges (Developer "
+                 f"options, Stay awake)")
 
     def _change(self, what: str, apply: list[list[str]], undo: list[list[str]]) -> bool:
         """Run `apply`; on success remember `undo` for the way out."""

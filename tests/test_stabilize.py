@@ -71,8 +71,11 @@ class Phone:
     whose readings take nothing from `temps`."""
 
     def __init__(self, temps=(30.1,), airplane="disabled", refuse: str | None = None,
-                 limits_after: str = LIMITS, cpu: bool = True):
+                 limits_after: str = LIMITS, cpu: bool = True, screen: str = ""):
         self.temps = list(temps)
+        # What `stabilize.SCREEN_READ` prints: the screen timeout in ms, then
+        # `stay_on_while_plugged_in`. Nothing, as a device that says neither.
+        self.screen = screen
         self.cpu = cpu
         self.airplane = airplane
         self.refuse = refuse
@@ -111,6 +114,8 @@ class Phone:
             return "1\n"
         if text == "settings get system screen_brightness":
             return "39\n"
+        if text == stabilize.SCREEN_READ:
+            return self.screen
         return ""
 
 
@@ -150,6 +155,11 @@ def settled(section, phone, log=None, clock=None, notify=None, rest=True) -> sta
                              log=log.append if log is not None else (lambda m: None),
                              notify=notify, sleep=clock.sleep, clock=clock, wall=clock.wall,
                              rest=rest)
+
+
+def sensed(phone: Phone) -> list[str]:
+    """What the phone was asked, but the read of its screen timeout."""
+    return [q for q in phone.asked if q != stabilize.SCREEN_READ]
 
 
 # --- what the section may say ------------------------------------------------
@@ -246,7 +256,7 @@ def test_the_sensor_is_the_cpu_where_the_phone_has_one_and_the_battery_otherwise
     phone = Phone(temps=(31.0,))
     with settled({"cooldown": True}, phone, said) as s:
         check("the HAL's CPU sensor, read once for both questions",
-              s.sensor == "cpu" and phone.asked == ["dumpsys thermalservice"], phone.asked)
+              s.sensor == "cpu" and sensed(phone) == ["dumpsys thermalservice"], phone.asked)
     check("and the header says it chose it",
           any(line.startswith("  cooldown: cpu (the thermal HAL's CPU sensor) at or below "
                               "33 °C before each repeat") for line in said), said)
@@ -254,13 +264,13 @@ def test_the_sensor_is_the_cpu_where_the_phone_has_one_and_the_battery_otherwise
     phone = Phone(temps=(29.5,), cpu=False)
     with settled({"cooldown": {"max_c": 33}}, phone, said) as s:
         check("no CPU sensor: the battery", s.sensor == "battery" and s.rest_c == 29.5
-              and phone.asked == ["dumpsys thermalservice", "dumpsys battery"], phone.asked)
+              and sensed(phone) == ["dumpsys thermalservice", "dumpsys battery"], phone.asked)
     check("said with why", any("battery (the thermal HAL has no CPU sensor)" in line
                                for line in said), said)
     phone = Phone(temps=(29.5,))
     with settled({"cooldown": {"max_c": 33, "sensor": "battery"}}, phone) as s:
         check("a sensor named is the one read", s.sensor == "battery"
-              and phone.asked == ["dumpsys battery"], phone.asked)
+              and sensed(phone) == ["dumpsys battery"], phone.asked)
 
 
 def test_a_wait_ends_once_the_reading_stops_falling() -> None:
@@ -336,6 +346,64 @@ def test_a_sensor_the_device_lacks_stops_the_set_before_anything_changes() -> No
             pass
     check("nothing was switched", not any(q.startswith(("settings put", "cmd"))
                                           for q in phone.asked), phone.asked)
+
+
+def test_a_wait_that_can_outlast_the_screen_is_said_before_the_set() -> None:
+    """On a phone that does not charge over its cable, a wait longer than its
+    screen timeout turns the screen off, and a PIN on its lock screen then
+    stops the set. The timeout is read once before the set, nothing is
+    written, and a timeout under the wait's limit is said with what fixes it."""
+    said: list[str] = []
+    phone = Phone(temps=(31.0, 36.0, 32.0, 36.0, 32.0), screen="30000\n0\n")
+    clock = Clock()
+    with settled({"cooldown": True}, phone, said, clock) as s:
+        s.cool()
+        s.cool()
+    warned = [line for line in said if "screen_off_timeout" in line]
+    check("a 30 s timeout under the 180 s limit is said, with both fixes",
+          len(warned) == 1 and warned[0].startswith(
+              f"  [!] cooldown: the screen of {SERIAL} goes off after 30s without a touch "
+              f"(`screen_off_timeout`), and a wait may last up to 180s.")
+          and "a PIN" in warned[0] and "a screen timeout longer than 180s" in warned[0]
+          and "Developer options, Stay awake" in warned[0], said)
+    check("read once, before the set, and nothing written",
+          phone.asked.count(stabilize.SCREEN_READ) == 1
+          and phone.asked.index(stabilize.SCREEN_READ) < phone.asked.index("dumpsys thermalservice", 1)
+          and not any(q.startswith(("settings put", "cmd")) for q in phone.asked), phone.asked)
+    for section, answer, why in (
+            ({"cooldown": True}, "600000\n0\n", "a timeout past the limit"),
+            ({"cooldown": {"timeout_s": 25}}, "30000\n0\n", "a limit under the timeout"),
+            ({"cooldown": True}, "30000\n2\n", "the screen kept on while on USB"),
+            ({"cooldown": True}, "", "a device that says nothing"),
+            ({"cooldown": True}, "null\nnull\n", "a timeout never set")):
+        said = []
+        with settled(section, Phone(temps=(31.0,), screen=answer), said):
+            pass
+        check(f"{why}: nothing said", not any("screen_off_timeout" in line for line in said), said)
+    said = []
+    with settled({"cooldown": True}, Phone(temps=(31.0,), refuse="screen_off_timeout"), said):
+        pass
+    check("a read the device refuses says nothing, and the set goes on",
+          not any("screen" in line for line in said), said)
+    phone = Phone(temps=(36.0,), screen="30000\n0\n")
+    said = []
+    with settled({"cooldown": True}, phone, said, rest=False):
+        pass
+    check("gradle mode with no max_c waits for nothing, so asks nothing of the screen",
+          stabilize.SCREEN_READ not in phone.asked
+          and not any("screen_off_timeout" in line for line in said), (phone.asked, said))
+
+
+def test_collect_says_a_wait_can_outlast_the_screen(tmp_path, monkeypatch) -> None:
+    phone = Phone(temps=(30.0,), screen="60000\n0\n")
+    monkeypatch.setattr(runner, "_run", SettlingAdb(phone))
+    monkeypatch.delenv("ANDROID_SERIAL", raising=False)
+    Clock().stand_in(monkeypatch)
+    said: list[str] = []
+    runner.collect(PACKAGE, tmp_path / "traces", 2, section={"cooldown": {"max_c": 34}},
+                   name="startup", log=said.append)
+    check("a 60 s timeout under the 180 s limit, said once in the set",
+          len([line for line in said if "goes off after 60s" in line]) == 1, said)
 
 
 def test_what_is_changed_is_put_back_in_reverse_whatever_ends_the_set() -> None:
@@ -512,6 +580,34 @@ def test_status_says_a_collect_is_cooling_between_repeats() -> None:
                                            "cooling": told[0]["cooling"]}})
     check("and status says so", "2/8 iterations, cooling: cpu 40.0 °C, waiting for 34" in line,
           line)
+
+
+def test_status_says_how_long_the_wait_has_run_and_its_limit(monkeypatch) -> None:
+    """From the progress file's `cooling_since` and `cooling_limit_s`; a file
+    an older collect wrote, with the words alone, reads as it did."""
+    from echolot import state
+    monkeypatch.setattr(state, "time", SimpleNamespace(time=lambda: WALL + 100))
+    running = {"status": "running", "scenario": "startup", "iterations": 8, "done": 2,
+               "started": None, "cooling": "cpu 40.0 °C, waiting for 34"}
+    line = state.collect_line({"collect": {**running, "cooling_since": WALL,
+                                           "cooling_limit_s": 180}})
+    check("the time waited and the limit",
+          "2/8 iterations, cooling: cpu 40.0 °C, waiting for 34, for 1:40 of up to 3:00, "
+          "started never" in line, line)
+    line = state.collect_line({"collect": {**running, "cooling_since": WALL}})
+    check("a limit not said is left out", "waiting for 34, for 1:40, started" in line, line)
+    line = state.collect_line({"collect": running})
+    check("an older file: the words alone", "waiting for 34, started" in line, line)
+
+
+def test_status_says_the_stage_the_repeat_is_in() -> None:
+    from echolot import state
+    running = {"status": "running", "scenario": "startup", "iterations": 8, "done": 2,
+               "started": None}
+    line = state.collect_line({"collect": {**running, "stage": runner.RECORD}})
+    check("in the start page's words", "2/8 iterations, now recording, started" in line, line)
+    line = state.collect_line({"collect": {**running, "stage": "dancing"}})
+    check("a stage it does not know: nothing", "2/8 iterations, started" in line, line)
 
 
 def test_gradle_mode_cools_once_before_the_task_and_hands_it_the_device(tmp_path,

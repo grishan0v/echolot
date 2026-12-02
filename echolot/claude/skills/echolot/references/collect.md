@@ -241,10 +241,16 @@ drives them, where the round is: `the macrobenchmark, building the app`, then
 traces the benchmark has written on the phone so far (`collect` lists its
 folder there at most every ten seconds; the plugin pulls them only at the
 end). Between two repeats that
-`runner.cooldown` holds back, it adds what the wait is for: `cooling: cpu
-40.4 °C, waiting for 34`, a minute or two in which nothing else moves and
-nothing is stuck. A wait lasts at most `timeout_s` (180 s by default) and ends
-sooner once the reading stops falling; `.echolot/log/collect.json` holds it in
+`runner.cooldown` holds back, it adds what the wait is for, how long it has
+run and its limit: `cooling: cpu 40.4 °C, waiting for 34, for 1:40 of up to
+3:00`, a minute or two in which nothing else moves and nothing is stuck.
+Outside a wait, in launch and command modes, it says the stage of the repeat
+under way: `7/15 iterations, now recording`. A wait lasts at most
+`timeout_s` (180 s by default) and ends sooner once the reading stops
+falling. When the phone's screen timeout is
+shorter than that, `collect` says so before the set: a wait that turns the
+screen off stops the set at a PIN lock, and a longer screen timeout or Stay
+awake while charging is the fix. `.echolot/log/collect.json` holds the wait in
 numbers while it lasts: `cooling_sensor`, `cooling_c`, `cooling_target_c`,
 `cooling_rest_c`, `cooling_since` (epoch seconds) and `cooling_limit_s`. Each repeat's stage is there too
 (`stage`, from `stop`, `cool`, `trace`, `open` or `run`, `record`, `save`), with `stage_at` and what each kept repeat's

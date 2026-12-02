@@ -920,6 +920,13 @@ charges, and the A51 above was connected and not charging. When the screen
 went dark between repeats, the line says whether the phone was charging. A
 phone that locks with its screen stops the set there.
 
+So with `runner.cooldown` set, `collect` reads the screen timeout once before
+the set, `settings get system screen_off_timeout`, with Stay awake beside it,
+and changes nothing. A timeout shorter than the wait's limit, `timeout_s`,
+with Stay awake off, gets a line before the first repeat: a wait may outlast
+the screen, and what to change, a screen timeout longer than the limit or
+Stay awake while the phone charges.
+
 `am start -W` answering `UNKNOWN` after a `force-stop` means the system
 measured no start. If the screen went dark or locked since the check,
 `collect` stops at that repeat, and the traces recorded before it are kept;
@@ -1113,7 +1120,10 @@ runner:
     and why that one, and the limit, then a line a minute:
     `cooling: cpu 38.2 °C after 60s, waiting for 34 °C, up to 180s`. The
     progress file holds the same in numbers (see
-    [While it runs](#while-it-runs-and-when-it-fails)).
+    [While it runs](#while-it-runs-and-when-it-fails)). A wait longer than
+    the phone's screen timeout turns the screen off, and a PIN on its lock
+    screen then stops the set: `collect` says so before the set when the
+    timeout is shorter than the limit ([The screen](#the-screen)).
   - In launch and command modes the app is stopped before the wait: nothing
     of it runs while the device cools, and a job it scheduled during the
     recording is not yet due when the stop comes
@@ -1146,7 +1156,11 @@ target, and `cooldown: true` without one waits for nothing and says so.
 A macrobenchmark round is minutes of one command. `collect` writes where it
 stands to `.echolot/log/collect.json` — when it starts, after every iteration
 it drives, and when it ends — and `echolot` turns that into a `collect` line:
-`running: coldStart, 7/15 iterations, started 3m ago`.
+`running: coldStart, 7/15 iterations, started 3m ago`. While a repeat waits
+for `runner.cooldown`, the line says the wait, how long it has run and its
+limit: `cooling: cpu 38.2 °C, waiting for 34, for 1:40 of up to 3:00`. In
+launch and command modes it says the stage of the repeat under way
+otherwise, in the start page's words: `7/15 iterations, now recording`.
 
 In gradle mode it reads the task's lines as Gradle prints them. The round is
 building the app until the first line of the connected test task, and on the

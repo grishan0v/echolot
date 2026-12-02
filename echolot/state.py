@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 import shlex
+import time
 from pathlib import Path, PurePath
 
 from . import codex, files, flags, hosts, layer, plugin, recorder, runner, when
@@ -561,6 +562,33 @@ def _alive(pid: int) -> bool:
     return True
 
 
+def _clock(seconds: float) -> str:
+    """Seconds as minutes and seconds: 100 is `1:40`."""
+    m, s = divmod(int(seconds), 60)
+    return f"{m}:{s:02d}"
+
+
+def _waited(p: dict) -> str:
+    """How long the wait under way has run, and its limit: `, for 1:40 of
+    up to 3:00`, from `cooling_since` and `cooling_limit_s`. Nothing when
+    the file does not say when it began, as an older collect's does not."""
+    since = p.get("cooling_since")
+    if since is None:
+        return ""
+    limit = p.get("cooling_limit_s")
+    up_to = f" of up to {_clock(limit)}" if limit is not None else ""
+    return f", for {_clock(max(0.0, time.time() - since))}{up_to}"
+
+
+def _stage(p: dict) -> str:
+    """The stage the repeat under way is in, in the start page's words:
+    `, now recording`. Nothing for a stage it does not name, and in gradle
+    mode, which writes no `stage`."""
+    from .check import STAGE_WORDS
+    words = STAGE_WORDS.get(p.get("stage"))
+    return f", now {words[1]}" if words else ""
+
+
 def collect_line(st: dict) -> str | None:
     """The `collect` line of `status`, or None when the traces line says it all.
 
@@ -586,8 +614,11 @@ def collect_line(st: dict) -> str | None:
             where = f"the macrobenchmark, {going}" if going else "the macrobenchmark drives the iterations"
         # Between two repeats, waiting for `runner.cooldown`: minutes in
         # which nothing else moves, and which read as a hang without it.
-        cooling = f", cooling: {p['cooling']}" if p.get("cooling") else ""
-        return f"running: {scenario}, {where}{cooling}, started {when.ago(p.get('started'))}"
+        if p.get("cooling"):
+            doing = f", cooling: {p['cooling']}{_waited(p)}"
+        else:
+            doing = _stage(p)
+        return f"running: {scenario}, {where}{doing}, started {when.ago(p.get('started'))}"
     if status == "interrupted":
         done = f" at {p.get('done', 0)}/{p['iterations']}" if p.get("iterations") else ""
         return (f"interrupted{done}, started {when.ago(p.get('started'))} — "
