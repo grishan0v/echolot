@@ -2,8 +2,8 @@
 
 perfetto slept a second whenever its first ask found a starting shell not
 listening yet, which was every session but a process's first. These hold the
-start to what replaced it: a session ready in well under a second, a shell
-that ends or never answers reported with what it said and left running
+start to what replaced it: a starting shell asked again at once, not a
+second later, a shell that ends or never answers reported with what it said and left running
 nowhere, and a port handed to one shell of this process not handed to
 another before that shell listens on it.
 """
@@ -50,13 +50,22 @@ def _running(pid: int) -> bool:
     return True
 
 
-def test_sessions_after_the_first_are_ready_in_well_under_a_second(trace: Path) -> None:
-    """The first session of a process was the one perfetto did not make
-    wait; each after it waited a second. Three in a row, each held to it."""
+def test_sessions_after_the_first_are_not_made_to_wait_a_second(trace: Path) -> None:
+    """Each of three sessions in a row has its shell asked again at once, not
+    a second later: asked more times than a retry once a second could ask in
+    the time it waited, which is once for each whole second of the wait and
+    once more. A shell that answered its first ask was not waited for at all.
+    Held to the asks against the session's own wait, not to the clock: a busy
+    machine takes seconds to start the shell, and asks it many times a second
+    all that while."""
     for _ in range(3):
         with TraceSession(trace) as tp:
             shell = tp._tp.shell
-            assert shell.waited is not None and shell.waited < 0.9, shell.waited
+            assert shell.waited is not None, "the shell was taken without a wait"
+            once_a_second = int(shell.waited) + 1
+            assert shell.asked == 1 or shell.asked > once_a_second, (
+                f"asked {shell.asked} times in {shell.waited:.3f} s: a retry "
+                f"once a second asks up to {once_a_second}")
             assert tp.query("SELECT 1 AS one") == [{"one": 1}]
 
 
