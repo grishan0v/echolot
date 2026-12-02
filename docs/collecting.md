@@ -498,6 +498,24 @@ where a scenario has one, they go into that one. With no install that failed,
 the sentence says to check that the task is a macrobenchmark, that it ran, and
 that `runner.project_root` is the project that wrote the traces.
 
+The same four arguments serve a build signed with a keystore that is not on
+this computer: a release build type that signs with
+`signingConfigs { release { storeFile file("keystore") } }`, where `keystore`
+is the maintainers' own file and not in the repository. Gradle stops at
+signing. `echolot scan` reads `storeFile` as `file(…)` and
+`rootProject.file(…)` take it, from the module's folder or the build's, in
+the common forms: a string, `$rootDir/…`, a Gradle property with a default
+(`findProperty("p") ?: "x"`, `project.getProperties().getOrDefault("p",
+"x")`), a key of a `.properties` file the script loads, and
+`System.getenv(…)`. The properties are read as Gradle reads them, from
+`gradle.properties` of the build, of the module and of Gradle's user home,
+and from `ORG_GRADLE_PROJECT_…`. A keystore that is there, ignored by git or
+not, changes nothing. One that is not is said in the output, the draft and
+the setup page, and the install line carries the four arguments. A form not
+read is said as such, and nothing is guessed. The build types
+`androidx.baselineprofile` adds sign with the keystore of the build type they
+start from.
+
 The connected test task uninstalls the app it tested when it ends, passed or
 failed, and an install that was on the phone before the round goes with it,
 its data too. The next `launch` round then stops on an app that is not

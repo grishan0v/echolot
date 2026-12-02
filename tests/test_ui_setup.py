@@ -878,7 +878,7 @@ def test_a_macrobenchmark_whose_build_may_be_unsigned_says_so_before_the_first_c
         "Before the first check: the macrobenchmark builds internalRelease and installs it on the phone. It may be "
         "built unsigned: buildTypes.release of app/build.gradle sets signingConfig = null in one branch of an if, "
         "and where that branch is taken internalRelease is unsigned and does not install. The check would then "
-        "stop at the install, after minutes of build."), note)
+        "stop before the app is on the phone, after minutes of build."), note)
     check("then the fix, with every argument it takes", all(arg in note for arg in runner.signing_args()), note)
     check("the button stays: on this computer the branch may sign it",
           "disabled" not in page_of(site_of(project)).one("button", id="check-go").attrs)

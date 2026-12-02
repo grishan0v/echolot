@@ -603,8 +603,9 @@ def _unsigned_first(cfg: Config, facts: scan_mod.Facts | None) -> str | None:
     out unsigned on this computer, and a phone installs no APK that is not
     signed. The connected test task then runs no test, and minutes of build
     end with nothing recorded. Said where `scan` reads `signingConfig = null`
-    in the build type of the variant the config measures, in `scan`'s words,
-    and the round's gradle_args name no key to sign with."""
+    in the build type of the variant the config measures, or a keystore
+    that is not on this computer (#1225), in `scan`'s words, and the round's
+    gradle_args name no key to sign with."""
     if facts is None or not facts.app or runner.signs(cfg.runner):
         return None
     chosen = ready.measured(cfg, facts)
@@ -612,7 +613,8 @@ def _unsigned_first(cfg: Config, facts: scan_mod.Facts | None) -> str | None:
     if chosen is None or said is None:
         return None
     return (f"Before the first check: the macrobenchmark builds `{chosen['name']}` and installs it on the phone. "
-            f"{said} The check would then stop at the install, after minutes of build. {runner.sign_words()}")
+            f"{said} The check would then stop before the app is on the phone, after minutes of build. "
+            f"{runner.sign_words()}")
 
 
 # ---------------------------------------------------------------------------

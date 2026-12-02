@@ -810,6 +810,8 @@ def _type_fields(inner: str) -> dict[str, Any]:
     signing = _signing(inner)
     if signing:
         out["signing"] = signing
+        # After `signing`, which drops the name another block gave (#1225).
+        out["signing_config"] = _config_name(inner) if signing == "set" else None
     fallbacks =[n for m in _FALLBACKS.finditer(inner) for n in re.findall(r"[\"']([\w-]+)[\"']", m.group(1))]
     if fallbacks:
         out["fallbacks"] = fallbacks
@@ -818,7 +820,8 @@ def _type_fields(inner: str) -> dict[str, Any]:
 
 # The keys a later block replaces when it sets one of them: a literal suffix
 # and an expression for it are one setting.
-_SAME_SETTING = {"application_id_suffix": ("application_id_suffix_expr", "application_id_suffix_written")}
+_SAME_SETTING = {"application_id_suffix": ("application_id_suffix_expr", "application_id_suffix_written"),
+                 "signing": ("signing_config",)}
 
 
 def build_types_of(stext: str, baseline_profile: bool = False,
@@ -893,6 +896,24 @@ def _signing(body: str) -> str | None:
     # `signingConfig = if (keys) … else null`, or `= null` inside an `if`.
     nested = body[:pos].count("{") > body[:pos].count("}") or value != "null"
     return "null in a branch" if nested or len(found) > len(nulls) else "null"
+
+
+# `signingConfigs.release`, `signingConfigs.getByName("release")`,
+# `signingConfigs["release"]`, `signingConfigs.named("release").get()`, from
+# `android.` too: the one signingConfig a build type names, and nothing else.
+_CONFIG_NAME = re.compile(
+    r"""(?:(?:project\s*\.\s*)?android\s*\.\s*)?signingConfigs\s*(?:\.\s*(?:getByName|named|findByName)"""
+    r"""\s*\(\s*["']([\w-]+)["']\s*\)(?:\s*\.\s*get\s*\(\s*\))?|\[\s*["']([\w-]+)["']\s*\]|\.\s*([A-Za-z_]\w*))"""
+    r"""\s*!*""")
+
+
+def _config_name(body: str) -> str | None:
+    """The signingConfig a build type's block names, where it names one in a
+    form read here; None for an expression (`if (…) … else …`)."""
+    m = _SIGNING.search(body)
+    value = m.group(1).strip().rstrip(";").strip() if m else ""
+    found = _CONFIG_NAME.fullmatch(value)
+    return (found.group(1) or found.group(2) or found.group(3)) if found else None
 
 
 def _init_with(body: str) -> str | None:
@@ -4003,10 +4024,358 @@ def _unsigned_words(bt: dict, variant: dict, script: str | None, draft: bool = F
 
 
 def unsigned_said(variant: dict | None, facts: Facts) -> str | None:
-    """What the output says of a variant that may be built unsigned, or None
-    where its build type signs it or does not say."""
+    """What the output says of a variant that may be built unsigned, or
+    signed with a keystore that is not on this computer (#1225); None where
+    its build type signs it or does not say."""
     bt = _unsigned(variant, facts.build_types) if variant else None
-    return _unsigned_words(bt, variant, (facts.app or {}).get("build_script")) if bt else None
+    if bt:
+        return _unsigned_words(bt, variant, (facts.app or {}).get("build_script"))
+    # Signed with a keystore that is not here: it stops at signing, and the
+    # same four arguments sign it with the debug key (#1225).
+    config = _keystore(variant, facts) if variant else None
+    return _keystore_words(config) if config and config["keystore"] == "gone" else None
+
+
+# --- the keystore a build is signed with (#1225) ------------------------------------
+
+# `signingConfigs.create("release") { … }`, `signingConfigs.getByName("x") { … }`:
+# one config, named from outside the container.
+_CONFIG_ENTRY = re.compile(
+    r"\bsigningConfigs\s*\.\s*(?:getByName|named|create|register|maybeCreate)\s*\(\s*[\"']([\w-]+)[\"']\s*\)"
+    r"(?:\s*\.\s*(?:apply|configure))?\s*\{")
+# `val config = android.signingConfigs.getByName("release")`, then
+# `config.storeFile = …`, as a script that reads its keys after `android { }` writes it.
+_CONFIG_VAR = re.compile(r"(?:val|var|def)\s+(\w+)\s*=\s*(?:(?:project\s*\.\s*)?android\s*\.\s*)?signingConfigs\s*\.\s*"
+                         r"(?:getByName|named|findByName)\s*\(\s*[\"']([\w-]+)[\"']\s*\)")
+# Where a path names the root of the build, or the module's folder.
+_ROOT_WORDS = ("rootDir", "rootProject.rootDir", "project.rootDir", "rootProject.projectDir")
+_MODULE_WORDS = ("projectDir", "project.projectDir")
+_STRING_LITERAL = re.compile(r"\"([^\"\n]*)\"|'([^'\n]*)'")
+
+
+@dataclass(frozen=True)
+class _Where:
+    """What a keystore's path is read against: the build's root folder and
+    the module's, the Gradle properties and the text of the file the
+    config is in, for the variables it names."""
+    root: Path
+    module: Path
+    properties: dict[str, str]
+    text: str
+
+
+def gradle_properties(gradle: Path, module: Path) -> dict[str, str]:
+    """The Gradle properties a module's script reads, as Gradle finds them on
+    this computer: the build's `gradle.properties`, the module's over it,
+    the one in Gradle's user home over both, and `ORG_GRADLE_PROJECT_…` in
+    the environment over all."""
+    home = Path(os.environ.get("GRADLE_USER_HOME") or Path.home() / ".gradle")
+    out: dict[str, str] = {}
+    for folder in (gradle, module, home):
+        out.update(_read_properties(folder / "gradle.properties") or {})
+    prefix = "ORG_GRADLE_PROJECT_"
+    out.update({k[len(prefix):]: v for k, v in os.environ.items() if k.startswith(prefix)})
+    return out
+
+
+def _read_properties(path: Path) -> dict[str, str] | None:
+    """A `.properties` file's keys, or None where it is not there."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    out = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line[0] in "#!":
+            continue
+        m = re.match(r"([^=:\s]+)\s*[=:\s]\s*(.*)", line)
+        if m:
+            out[m.group(1)] = m.group(2).strip()
+    return out
+
+
+def _bare(expr: str) -> str:
+    """An expression without what changes nothing of its value: `as String?`,
+    `.toString()`, `!!`, outer parentheses."""
+    expr = expr.strip().rstrip(";").strip()
+    while True:
+        before = expr
+        expr = re.sub(r"\s+as\s+String\??\s*$", "", expr)
+        expr = re.sub(r"(?:\?|!!)?\.\s*toString\s*\(\s*\)\s*$", "", expr)
+        expr = re.sub(r"!!\s*$", "", expr).strip()
+        if expr.startswith("(") and _closing(expr, 1) == len(expr) - 1:
+            expr = expr[1:-1].strip()
+        if expr == before:
+            return expr
+
+
+def _closing(text: str, start: int) -> int | None:
+    """Where the parenthesis open before `start` closes, strings skipped."""
+    depth, i = 1, start
+    while i < len(text):
+        ch = text[i]
+        if ch in "\"'":
+            s = _STRING.match(text, i)
+            if s:
+                i = s.end()
+                continue
+        depth += {"(": 1, ")": -1}.get(ch, 0)
+        if depth == 0:
+            return i
+        i += 1
+    return None
+
+
+def _defined(text: str, name: str) -> str | None:
+    """What `val name = …` or `def name = …` sets, where the text says."""
+    m = re.search(rf"(?:val|var|def)\s+{re.escape(name)}\s*(?::\s*[\w.?]+\s*)?=\s*([^\n;]+)", text)
+    return m.group(1) if m else None
+
+
+def _value_of(expr: str, where: _Where, depth: int = 0) -> tuple[str, str]:
+    """What a string expression comes to: ("value", the string), ("gone",
+    where it comes from, which is not here), or ("unread", "")."""
+    expr = _bare(expr)
+    if depth > 4:
+        return "unread", ""
+    default = None
+    m = re.search(r"\?:\s*(\"[^\"\n]*\"|'[^'\n]*')\s*$", expr)
+    if m:
+        default, expr = m.group(1)[1:-1], _bare(expr[:m.start()])
+    literal = _STRING_LITERAL.fullmatch(expr)
+    if literal:
+        return _interpolated(literal.group(1) if literal.group(1) is not None else literal.group(2), where)
+    m = re.fullmatch(r"System\s*\.\s*getenv\s*\(\s*[\"']([\w.]+)[\"']\s*\)", expr)
+    if m:
+        if os.environ.get(m.group(1)):
+            return "value", os.environ[m.group(1)]
+        return ("value", default) if default is not None else \
+            ("gone", f"by the environment variable `{m.group(1)}`, which is not set here")
+    m = re.fullmatch(r"(?:project\s*\.\s*)?(?:getProperties\s*\(\s*\)|properties)\s*\.\s*getOrDefault\s*\(\s*"
+                     r"[\"']([\w.-]+)[\"']\s*,\s*(\"[^\"\n]*\"|'[^'\n]*')\s*\)", expr)
+    if m:
+        name, default = m.group(1), m.group(2)[1:-1]
+    else:
+        m = re.fullmatch(r"(?:(?:project|rootProject)\s*\.\s*)?(?:findProperty|property)\s*\(\s*[\"']([\w.-]+)[\"']\s*\)"
+                         r"|(?:project\s*\.\s*)?properties\s*\[\s*[\"']([\w.-]+)[\"']\s*\]"
+                         r"|providers\s*\.\s*gradleProperty\s*\(\s*[\"']([\w.-]+)[\"']\s*\)\s*\.\s*"
+                         r"(?:get\s*\(\s*\)|orNull|getOrNull\s*\(\s*\)|getOrElse\s*\(\s*(\"[^\"\n]*\"|'[^'\n]*')\s*\))",
+                         expr)
+        name = (m.group(1) or m.group(2) or m.group(3)) if m else None
+        if m and m.group(4):
+            default = m.group(4)[1:-1]
+    if name:
+        if name in where.properties:
+            return "value", where.properties[name]
+        return ("value", default) if default is not None else \
+            ("gone", f"by the Gradle property `{name}`, which is not set here")
+    m = re.fullmatch(r"(\w+)\s*(?:\[\s*[\"']([\w.-]+)[\"']\s*\]|\.\s*(?:getProperty|get)\s*\(\s*[\"']([\w.-]+)[\"']\s*\))",
+                     expr)
+    if m:
+        found = _loaded(m.group(1), m.group(2) or m.group(3), where, depth)
+        if found[0] == "value" or default is None:
+            return found
+        return "value", default
+    if re.fullmatch(r"[A-Za-z_]\w*", expr):
+        defined = _defined(where.text, expr)
+        if defined:
+            return _value_of(defined, where, depth + 1)
+    return "unread", ""
+
+
+def _interpolated(text: str, where: _Where) -> tuple[str, str]:
+    """A string with the root's and the module's folders put in for
+    `$rootDir` and `${projectDir}`; unread where it names anything else."""
+    def put(m: re.Match) -> str:
+        name = (m.group(1) or m.group(2)).strip()
+        if name in _ROOT_WORDS:
+            return str(where.root)
+        if name in _MODULE_WORDS:
+            return str(where.module)
+        if re.fullmatch(r"System\s*\.\s*getProperty\s*\(\s*[\"']user\.home[\"']\s*\)", name):
+            return str(Path.home())
+        raise LookupError(name)
+    try:
+        return "value", re.sub(r"\$\{([^}]*)\}|\$([A-Za-z_][\w.]*)", put, text)
+    except LookupError:
+        return "unread", ""
+
+
+def _loaded(var: str, key: str, where: _Where, depth: int) -> tuple[str, str]:
+    """`key` of the `Properties` that `var` loads from a file: its value,
+    or where the file is not, or has no such key."""
+    v = re.escape(var)
+    m = (re.search(rf"\b{v}\s*\.\s*load\s*\(\s*(?:new\s+)?FileInputStream\s*\(\s*(.+?)\s*\)\s*\)", where.text)
+         or re.search(rf"([\w.()\"']+?)\s*\.\s*(?:withInputStream|withReader)\s*\{{[^}}]*?\b{v}\s*\.\s*load\s*\(",
+                      where.text)
+         or re.search(rf"([\w.()\"']+?)\s*\.\s*(?:inputStream|newInputStream|reader|newReader|bufferedReader)"
+                      rf"\s*\(\s*\)\s*\.\s*use\s*\{{[^}}]*?\b{v}\s*\.\s*load\s*\(", where.text)
+         or re.search(rf"\b{v}\s*\.\s*load\s*\(\s*([\w.()\"']+?)\s*\.\s*(?:inputStream|newInputStream|reader|newReader"
+                      rf"|bufferedReader)\s*\(\s*\)\s*\)", where.text))
+    if not m:
+        return "unread", ""
+    kind, path = _path_of(m.group(1), where, depth + 1)
+    if kind != "value":
+        return kind, path
+    file = Path(path)
+    props = _read_properties(file)
+    shown = _shown(file, where.root)
+    if props is None:
+        return "gone", f"in `{shown}`, which is not on this computer"
+    if key not in props:
+        return "gone", f"in `{shown}`, which has no `{key}`"
+    return "value", props[key]
+
+
+def _path_of(expr: str, where: _Where, depth: int = 0) -> tuple[str, str]:
+    """The file a `File` expression names: ("value", an absolute path),
+    ("gone", where its name comes from, which is not here), or ("unread", "").
+    `file(…)` is the module's, as Gradle's `project.file` takes it, and
+    `rootProject.file(…)` the build's."""
+    expr = _bare(expr)
+    if depth > 4:
+        return "unread", ""
+    m = re.fullmatch(r"(.+?)\s*\?\s*\.\s*let\s*(?:\{\s*(?:\w+\s*->\s*)?(file|rootProject\s*\.\s*file)\s*\(\s*(?:it|\w+)"
+                     r"\s*\)\s*\}|\(\s*::\s*file\s*\))", expr)
+    if m:
+        expr = f"{m.group(2) or 'file'}({m.group(1)})"
+    m = re.fullmatch(r"((?:project\s*\.\s*)?(?:rootProject\s*\.\s*)?)file\s*\((.*)\)", expr, re.S)
+    if m and _closing(expr, expr.index("(") + 1) == len(expr) - 1:
+        base = where.root if "rootProject" in m.group(1) else where.module
+        inner = m.group(2)
+    else:
+        m = re.fullmatch(r"(?:new\s+)?(?:java\s*\.\s*io\s*\.\s*)?File\s*\(\s*([\w.]+)\s*,\s*(.+)\)", expr, re.S)
+        if m and m.group(1) in _ROOT_WORDS + _MODULE_WORDS:
+            base = where.root if m.group(1) in _ROOT_WORDS else where.module
+            inner = m.group(2)
+        elif re.fullmatch(r"[A-Za-z_]\w*", expr) and _defined(where.text, expr):
+            return _path_of(_defined(where.text, expr) or "", where, depth + 1)
+        else:
+            return "unread", ""
+    kind, value = _value_of(inner, where, depth + 1)
+    if kind != "value":
+        return kind, value
+    path = Path(os.path.expanduser(value))
+    return "value", str(path if path.is_absolute() else (base / path).resolve())
+
+
+def _shown(path: Path, root: Path) -> str:
+    """A path as the output names it: from the root where it is under it."""
+    try:
+        return path.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def signing_configs(scan_root: Path, gradle: Path, module: Path,
+                    texts: list[tuple[str, str]]) -> dict[str, dict[str, Any]]:
+    """The signingConfigs of the app's script and the build code it runs,
+    `texts` as (file, text): for each, the file it is in, its `storeFile`
+    as written, and whether that keystore is on this computer
+    (`keystore`: `here`, `gone` with `missing` saying what is not here, or
+    `unread`). A config with no `storeFile` is left out: the debug one is
+    the computer's debug key, which the first debug build makes.
+
+    A `storeFile` inside an `if` in the debug config is left out as well:
+    where the `if` does not hold, the debug key signs."""
+    props = gradle_properties(gradle, module)
+    out: dict[str, dict[str, Any]] = {}
+    for file, text in texts:
+        where = _Where(gradle, module, props, text)
+        found: list[tuple[str, str]] = []
+        for m in re.finditer(r"\bsigningConfigs\s*\{", text):
+            found += entries(_balanced(text, m.end()) or "")
+        for m in _CONFIG_ENTRY.finditer(text):
+            inner = _balanced(text, m.end())
+            if inner is not None:
+                found.append((m.group(1), inner))
+        stores = [(name, _assignment(inner, "storeFile"), inner) for name, inner in found]
+        for var in _CONFIG_VAR.finditer(text):
+            m = re.search(rf"\b{re.escape(var.group(1))}\s*\.\s*storeFile\s*=(?!=)\s*([^\n;]+)", text)
+            if m:
+                stores.append((var.group(2), (m.group(1).strip(), m.group(0).strip()), ""))
+        for name, store, inner in stores:
+            if store is None:
+                continue
+            expr, written = store
+            pos = inner.find(written)
+            if name == "debug" and pos >= 0 and inner[:pos].count("{") > inner[:pos].count("}"):
+                continue
+            kind, value = _path_of(expr, where)
+            entry: dict[str, Any] = {"name": name, "file": file, "written": written, "keystore": kind}
+            if kind == "value":
+                entry["store"] = _shown(Path(value), scan_root)
+                entry["keystore"] = "here" if Path(value).is_file() else "gone"
+                if entry["keystore"] == "gone":
+                    entry["missing"] = f"`{entry['store']}` is not on this computer"
+            elif kind == "gone":
+                entry["missing"] = f"is named {value}"
+            out[name] = entry
+    return out
+
+
+def _config_of(variant: dict, build_types: list[dict]) -> str | None:
+    """The signingConfig a variant is signed with, by name: its build type's
+    own, else the one it starts from with `initWith`; `debug` where the
+    chain reaches debug with none, as AGP gives debug the debug key. Of a
+    build type androidx.baselineprofile adds that names none: the one it
+    starts from, else the debug build's (#1224). None where it is unsigned
+    or the name is not read."""
+    bt = next((b for b in build_types if b["name"] == variant["build_type"]), None)
+    if not bt:
+        return None
+    if bt.get("signs_like") and not bt.get("signing"):
+        signer = _signer(bt["signs_like"], build_types)
+        if signer and signer["signing"] == "set":
+            return signer.get("signing_config")
+        # The plugin's `debugSigningConfig`: the one the debug build type signs with.
+        signer = _signer("debug", build_types)
+        return signer.get("signing_config") if signer and signer["signing"] == "set" else "debug"
+    signer = _signer(bt["name"], build_types)
+    if signer:
+        return signer.get("signing_config") if signer["signing"] == "set" else None
+    by_name = {b["name"]: b for b in build_types}
+    seen: set[str] = set()
+    current: dict | None = bt
+    while current is not None and current["name"] not in seen:
+        if current["name"] == "debug":
+            return "debug"
+        seen.add(current["name"])
+        current = by_name.get(current.get("init_with") or "")
+    return None
+
+
+def _keystore(variant: dict, facts: Facts) -> dict | None:
+    """The signingConfig a variant is signed with, as `signing_configs`
+    read it, where it names a keystore; None where it names none or is
+    not read."""
+    name = _config_of(variant, facts.build_types)
+    return ((facts.app or {}).get("signing_configs") or {}).get(name or "")
+
+
+def _keystore_words(config: dict, draft: bool = False) -> str:
+    """That a variant's keystore is not on this computer: in the output, or
+    for the draft's evidence."""
+    if draft:
+        what = (config["missing"].removesuffix(" is not on this computer").strip("`")
+                if config.get("store") else config["missing"])
+        return (f"signingConfigs.{config['name']} of {config['file']} signs it with a keystore "
+                + (f"that is not on this computer, {what}" if config.get("store") else f"that {what}")
+                + ": the build stops at signing")
+    return (f"It is signed with `{config['name']}`, whose keystore {config['missing']} (`{config['written']}` in "
+            f"signingConfigs.{config['name']} of {config['file']}): the build stops at signing.")
+
+
+def keystore_unread(variant: dict | None, facts: Facts) -> str | None:
+    """That a variant is signed with a keystore set in a form not read here:
+    whether it is on this computer is not known, and nothing is guessed."""
+    config = _keystore(variant, facts) if variant else None
+    if not config or config["keystore"] != "unread":
+        return None
+    return (f"It is signed with `{config['name']}`, whose keystore is set by `{config['written']}` in "
+            f"signingConfigs.{config['name']} of {config['file']}, which this does not read: whether it is on "
+            "this computer is not known.")
 
 
 # --- the rest -----------------------------------------------------------------
@@ -4148,6 +4517,9 @@ def _app_and_variants(root: Path, facts: Facts, chosen: dict[str, Any] | None = 
             facts.app["baseline_profile_from"] = plugin_from
     coded, unread_types = coded_build_types(runs, script)
     facts.build_types = build_types_of(stext, plugin, coded)
+    if facts.app and whole:
+        facts.app["signing_configs"] = signing_configs(root, gradle, (root / script).parent,
+                                                       [(script, whole), *((rel, body) for rel, body, _ in runs)])
     if facts.app:
         settle(facts.app, "application_id", code, whole, f"defaultConfig of {script}")
         default_application_id(facts.app, whole, script, runs)
@@ -4906,6 +5278,9 @@ def skeleton(facts: Facts, *, own_runner: bool = False) -> list[str]:
     unsigned = _unsigned(chosen, facts.build_types) if chosen else None
     if unsigned:
         why += "; " + _unsigned_words(unsigned, chosen, where, draft=True)
+    keystore = _keystore(chosen, facts) if chosen and not unsigned else None
+    if keystore and keystore["keystore"] == "gone":
+        why += "; " + _keystore_words(keystore, draft=True).replace('"', "'")
     named = _id_evidence(facts, chosen)
     if read_id and chosen and chosen.get("unread"):
         # Part of the package is set where this does not read it (#816): the
@@ -5238,7 +5613,7 @@ def render(facts: Facts) -> str:
                            f"`{chosen['name']}`, which `{passed['task']}` runs against. To measure "
                            f"`{passed['variant']}`, let that script build `{passed['own']}` too; "
                            f"`{passed['own_task']}` then runs against it.")
-            unsigned = unsigned_said(chosen, facts)
+            unsigned = unsigned_said(chosen, facts) or keystore_unread(chosen, facts)
             if unsigned:
                 out.append(unsigned)
             plugin_signed = _signed_by_plugin(chosen, facts.build_types)

@@ -1143,8 +1143,9 @@ def install_command(lines: list[str], guess: str | None = None) -> str:
     Each of `lines` is what follows `./gradlew` for one build, as
     `scan.Install.line` gives it and `report.json` keeps it
     (`markers.unbuilt.install`, `markers.removed.install`): the task, and
-    for a build `scan` reads as unsigned, the four arguments that sign it
-    with this computer's debug key, which the words then say. A report
+    for a build `scan` reads as unsigned, or signed with a keystore that
+    is not on this computer, the four arguments that sign it with this
+    computer's debug key, which the words then say. A report
     written before #1214 keeps the tasks alone, and is said as it was.
     `mark --apply`, `collect` and the report say it the same way, the first
     build as the setup page does. `guess`, `scan.Install.guess`, says that
@@ -1156,8 +1157,9 @@ def install_command(lines: list[str], guess: str | None = None) -> str:
     if len(lines) > 1:
         said.append(f"or {', '.join(f'`{line}`' for line in lines[1:])}, whichever is on the phone")
     if any(f"-P{SIGNING[0]}=" in line for line in lines):
+        # Unsigned, or signed with a keystore that is not here (#1225).
         said.append("the four `-P` arguments sign the build with this computer's debug key, since its build "
-                    "script may leave it unsigned")
+                    "script may not sign it on this computer")
     return gradlew(lines[0]) + (f" ({'; '.join(said)})" if said else "")
 
 

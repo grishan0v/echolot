@@ -54,7 +54,7 @@ ACTIVITY = ("package com.example.app\n\n"
 PAIR = ('    android.os.Trace.beginSection("{}") // echolot:mark\n'
         "    android.os.Trace.endSection() // echolot:mark\n")
 SIGNS = ("the four `-P` arguments sign the build with this computer's debug key, since its build "
-         "script may leave it unsigned")
+         "script may not sign it on this computer")
 
 # A release build type that signs with nothing, and a benchmark build type
 # the macrobenchmark cannot measure: it is debuggable. The build the config
