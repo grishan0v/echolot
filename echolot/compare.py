@@ -544,14 +544,17 @@ def _calls(rb: dict | None, ra: dict | None,
     Moved when the medians are a whole call apart and more than the relative
     floor: 1 → 2 is the shape of work done twice, 400 → 404 is not news. The
     range is read the way a time's is, from each run's count, with zeros for
-    the repeats a side did not find it in when the shares differ.
+    the repeats a side did not find it in when the shares differ. Then the
+    medians are of those zeros too, not N's, and `shares` says so, as a
+    row's does for its Δ.
     """
     if rb is None or ra is None or rb.get("count") is None or ra.get("count") is None:
         return None
     shares = _shares(rb, ra)
     b, a = _values(rb, "count", shares), _values(ra, "count", shares)
     was, now = rb["count"], ra["count"]
-    if shares and b and a:
+    zeros = bool(shares and b and a)
+    if zeros:
         was, now = median(b), median(a)
     delta = round(now - was, 2)
     shift = stats.shift(b, a) if b and a else None
@@ -562,6 +565,7 @@ def _calls(rb: dict | None, ra: dict | None,
                                              "high": shift["high_ms"]},
         "holds": None if shift is None else (
             shift["low_ms"] > 0 or shift["high_ms"] < 0),
+        **({"shares": shares} if zeros else {}),
     }
 
 
@@ -2945,14 +2949,18 @@ def names_view(cmp: dict[str, Any]) -> str:
 
 def _calls_text(calls: Any) -> str:
     """A row's calls per run where they are said (`calls_said`): moved with
-    the frames, or moved and held, with the range; a dash otherwise."""
+    the frames, or moved and held, with the range; a dash otherwise. Marked
+    as Δ is where a run without the row counts as 0 calls, since N beside it
+    is the median of the runs that found it."""
     if not calls_said(calls):
         return "—"
     text = f"{_int(calls['before'])} → {_int(calls['after'])}"
     if calls.get("with_frames"):
-        return f"{text}, with the frames"
-    shift = calls["shift"]
-    return f"{text}, yes, {shift['low']:+g} … {shift['high']:+g}"
+        text += ", with the frames"
+    else:
+        shift = calls["shift"]
+        text += f", yes, {shift['low']:+g} … {shift['high']:+g}"
+    return text + (ZERO_MARK if calls.get("shares") else "")
 
 
 def _holds(r: dict[str, Any]) -> str:
@@ -3038,17 +3046,24 @@ def _delta(r: dict[str, Any]) -> str:
 # the row counted as 0 (`_row`). Each is right by its own rule; side by side,
 # `75.68 (3/5) | 187.11 (2/5) | -46.2` read as a sum that does not add up
 # (#1127). The Δ says how it was counted, and the legend says what that means,
-# only in a table that has such a row.
+# only in a table that has such a row. A Calls cell is counted the same way
+# and set beside N, the median of the runs that found the row: it carries the
+# same mark, and the legend a sentence of its own.
 ZERO_MARK = " *(missing runs as 0)*"
 ZERO_LEGEND = (" A Δ marked (missing runs as 0): the two sides found the row in "
                "different shares of runs, so Δ counts a run without it as 0 and "
                "is the move of that median, not After minus Before.")
+ZERO_CALLS_LEGEND = (" A Calls cell marked (missing runs as 0) counts a run without "
+                     "the row as 0 calls, as Δ does, so it need not match N, the "
+                     "median of the runs that found it.")
 
 
 def _zero_legend(rows: list[dict[str, Any]]) -> str:
-    """The legend's sentence on `ZERO_MARK`, where a row in `rows` carries it."""
-    return ZERO_LEGEND if any(r.get("shares") and r["change"] not in CHANGE_LABEL
-                              for r in rows) else ""
+    """The legend's sentences on `ZERO_MARK`, for the Δ and the Calls cells
+    of `rows` that carry it."""
+    delta = any(r.get("shares") and r["change"] not in CHANGE_LABEL for r in rows)
+    calls = any(calls_said(r.get("calls")) and r["calls"].get("shares") for r in rows)
+    return (ZERO_LEGEND if delta else "") + (ZERO_CALLS_LEGEND if calls else "")
 
 
 def _counts(r: dict[str, Any]) -> str:
