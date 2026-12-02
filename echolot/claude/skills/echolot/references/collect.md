@@ -210,8 +210,12 @@ benchmark kept in an abstract class of a shared library runs in each test
 module that extends it: `echolot scan` drafts that module, with a filter on
 the class that runs. A variant built only with a Gradle property (`if
 (!isBenchmarkEnabled()) { beforeVariants { … } }`), in the benchmark module
-or the app module, is drafted with the property in `gradle_args`. A filter in
-an `if` on anything else may not run: its variants stay, said as unsure.
+or the app module, is drafted with the property in `gradle_args`; the same
+`if` inside the filter's lambda (`beforeVariants { if
+(project.hasProperty("ci")) it.enable = false }`) reads alike, and the
+benchmark module's `if`s are read in a build that passes the app's property. A
+filter in an `if` on anything else may not run: its variants stay, said as
+unsure.
 
 A Compose app that ships `androidx.compose.runtime:runtime-tracing` names its
 composables in the trace only when the run switches its Perfetto SDK on:

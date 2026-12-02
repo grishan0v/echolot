@@ -652,8 +652,8 @@ its build type, flavours and name, so `variant.buildType in ["release",
 the build the draft would start from, androidx.baselineprofile's
 `benchmarkRelease` say, the draft starts from the app's build a remaining task
 runs against, its package and mapping with it, and the output says what to let
-the script build to measure the other. A condition on anything else, a
-property or a file, is not read: the tasks stay listed, and the output and the
+the script build to measure the other. A condition on anything else, an
+environment variable or a file, is not read: the tasks stay listed, and the output and the
 runner's `_evidence` say which may not exist. A filter in the build code the
 script runs is not read either, and a note says where it is: a convention
 plugin is applied to modules of every kind, and which of them its filter is
@@ -689,9 +689,14 @@ function of the build code with no parameters that returns one. A side of
 `||` that reads only a property Android Studio passes on a sync
 (`android.injected.…`) counts for nothing: a build from the command line never
 has it. A filter in an `if` that runs only where a property is passed is in no
-build without it, and is left out. The app module's script is read the same
+build without it, and is left out. The `if` reads the same inside the
+filter's lambda, where the lambda turns variants off in one branch of it and
+nowhere else: `beforeVariants { if (project.hasProperty("ci")) it.enable =
+false }` runs only with `-Pci`. The app module's script is read the same
 way: its variants that exist only with a property stay in the table, and the
-draft passes the property where it runs a benchmark.
+draft passes the property where it runs a benchmark. The benchmark module's
+`if`s are then read in a build that passes it: a filter there that runs only
+with the app's property runs.
 
 A filter in an `if` on anything else, `if (System.getenv("CI") != null)`, a
 local `val`, `gradle.startParameter.taskNames`, is a filter that may not run.

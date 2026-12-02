@@ -246,7 +246,7 @@ def test_the_app_s_own_filter_leaves_its_variants_out(tmp_path: Path) -> None:
 def test_a_condition_not_read_is_said_and_drops_nothing(tmp_path: Path) -> None:
     filt = """androidComponents {
     beforeVariants { variant ->
-        if (project.hasProperty("ci")) {
+        if (System.getenv("CI") != null) {
             variant.enable = false
         }
     }
@@ -262,12 +262,32 @@ def test_a_condition_not_read_is_said_and_drops_nothing(tmp_path: Path) -> None:
     words = scan.render(facts)
     check("the output quotes the condition",
           "which of its variants gradle builds is decided where this does not read it, "
-          '`if (project.hasProperty("ci"))` of beforeVariants in macrobenchmark/build.gradle' in words
+          '`if (System.getenv("CI") != null)` of beforeVariants in macrobenchmark/build.gradle' in words
           and "may not exist" in words, words)
     text = "\n".join(scan.skeleton(facts))
     check("and the draft's evidence, with how to see the tasks",
-          "if (project.hasProperty('ci'))" in text
+          "if (System.getenv('CI') != null)" in text
           and "`./gradlew :macrobenchmark:tasks --all | grep connected` lists the tasks there are" in text, text)
+
+
+def test_a_condition_on_a_gradle_property_in_the_lambda_is_read(tmp_path: Path) -> None:
+    """The `if` is read as it is around the filter: one that runs only with
+    `-Pci` runs in no build the draft starts, and nothing is unsure."""
+    filt = """androidComponents {
+    beforeVariants { variant ->
+        if (project.hasProperty("ci")) {
+            variant.enable = false
+        }
+    }
+}
+"""
+    facts = scan.describe(repo(tmp_path, filter=filt), devices=False)
+    b = facts.benchmarks[0]
+    check("nothing off, nothing unsure, nothing needed",
+          not b["off"] and not b["unsure"] and not b.get("needs") and not b["filter_unread"], b)
+    check("the tasks are all listed", len(scan.gradle_tasks(b, facts.variants)) == 3)
+    words = scan.render(facts)
+    check("no condition said", "does not read it" not in words and "-Pci" not in words, words)
 
 
 def test_every_variant_off_drafts_no_task(tmp_path: Path) -> None:

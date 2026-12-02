@@ -3113,17 +3113,28 @@ def _property_condition(cond: str, texts: list[str], depth: int = 0) -> tuple[st
     return found[0], found[1], found[2] != negated
 
 
-def _gate(text: str, at: int, texts: list[str]) -> dict[str, Any] | None:
-    """The Gradle property that decides whether the variant filter at `at`
-    of `text` runs: `property`, the `value` to pass it with, and `default`,
+def _gate(text: str, f: dict[str, Any], texts: list[str]) -> dict[str, Any] | None:
+    """The Gradle property that decides whether the variant filter `f` of
+    `text` runs: `property`, the `value` to pass it with, and `default`,
     whether the filter runs in a build that does not pass it, with the `if`
-    as written. None where no `if` is around the filter, or one decided by
-    anything else; `texts` are where a function it calls is looked up."""
-    guards = _guards(text, at)
+    as written. Of the one `if` around the filter, else of the `if` its
+    lambda does all its switching in (`_lambda_gate`): the two read alike. None
+    where there is neither, or it is decided by anything else; `texts` are
+    where a function it calls is looked up."""
+    guards = _guards(text, f["at"])
+    if not guards:
+        inside = _lambda_gate(f, [text, *texts])
+        return inside[0] if inside else None
     if len(guards) != 1:
         return None
-    cond, other = guards[0]
-    found = _property_condition(cond, [text, *texts])
+    return _property_gate(*guards[0], [text, *texts])
+
+
+def _property_gate(cond: str, other: bool, texts: list[str]) -> dict[str, Any] | None:
+    """What an `if` on one Gradle property makes of a filter in its branch,
+    in its `else` where `other`, as `_gate` gives it; None for an `if` on
+    anything else."""
+    found = _property_condition(cond, texts)
     if found is None:
         return None
     name, value, holds = found
@@ -3131,37 +3142,61 @@ def _gate(text: str, at: int, texts: list[str]) -> dict[str, Any] | None:
             "if": f"if ({' '.join(cond.split())})"}
 
 
+def _lambda_gate(f: dict[str, Any], texts: list[str]) -> tuple[dict[str, Any], list[tuple]] | None:
+    """A filter whose lambda switches in one branch of one `if` on a Gradle
+    property and nowhere else, `beforeVariants { if
+    (project.hasProperty("ci")) it.enable = false }`: the gate that `if`
+    makes, the same as around the filter, and the lambda's statements as
+    they run where it lets that branch run. None for any other filter."""
+    touching = [k for k, st in enumerate(f["stmts"]) if _touched([st])]
+    if len(touching) != 1 or f["stmts"][touching[0]][0] != "if":
+        return None
+    k = touching[0]
+    _, cond, then, orelse = f["stmts"][k]
+    if bool(_touched(then)) == bool(_touched(orelse)):
+        return None
+    other = not _touched(then)
+    gate = _property_gate(cond, other, texts)
+    if gate is None:
+        return None
+    return gate, [*f["stmts"][:k], *(orelse if other else then), *f["stmts"][k + 1:]]
+
+
 def _guarded(text: str, filters: list[dict[str, Any]], texts: list[str]) -> list[dict[str, Any]]:
-    """`filters` of `text`, each inside an `if` not read (`_gate` decides
-    none) with that `if` as written, `guard`: a filter that may not run.
-    The `if` is not part of a filter's statements, and a filter on CI only,
-    `if (System.getenv("CI") != null)`, was read as one that always runs: the
-    variants it turns off were dropped, on a machine where they are built
-    (#1147)."""
+    """`filters` of `text` as they run where their gate lets them. One
+    inside an `if` not read (`_gate` decides none) carries that `if` as
+    written, `guard`: a filter that may not run. One whose `if` on a Gradle
+    property is in its lambda (`_lambda_gate`) is the branch that `if` runs."""
     out = []
     for f in filters:
         guards = _guards(text, f["at"])
-        if guards and _gate(text, f["at"], texts) is None:
+        if guards and _gate(text, f, texts) is None:
             f = {**f, "guard": " { ".join(f"if ({' '.join(c.split())})" + (" … else" if other else "")
                                           for c, other in guards)}
+        inside = None if guards else _lambda_gate(f, [text, *texts])
+        if inside:
+            f = {**f, "stmts": inside[1]}
         out.append(f)
     return out
 
 
-def _gated_off(found: list[tuple[str, dict[str, Any]]], texts: list[str]
+def _gated_off(found: list[tuple[str, dict[str, Any]]], texts: list[str],
+               passed: list[tuple[str, str]] | tuple[()] = ()
                ) -> tuple[dict[str, Any] | None, list[int], set[int]]:
     """Of filters (each with the text it is in), those an `if` on a Gradle
-    property decides (#1104): the first that runs in a build without the
+    property decides (`_gate`): the first that runs in a build without the
     property, which the draft then passes; the filters that property keeps
     from running, by index, `cut`, whose variants exist with it; and those
-    that do not run in the drafted build, by index, `left`: of a property it
-    does not pass that run only where it is, and those it stops by passing
-    it."""
-    gates = [_gate(text, f["at"], texts) for text, f in found]
+    that do not run in the drafted build, by index, `left`. The drafted
+    build passes that property and those in `passed`, each (property,
+    value), which the draft passes already: a filter there runs where its
+    property is passed exactly when it runs only with it."""
+    gates = [_gate(text, f, texts) for text, f in found]
     first = next((g for g in gates if g and g["default"]), None)
-    passed = (first["property"], first["value"]) if first else None
-    cut = [k for k, g in enumerate(gates) if g and (g["property"], g["value"]) == passed and g["default"]]
-    left = {k for k, g in enumerate(gates) if g and ((g["property"], g["value"]) == passed) == g["default"]}
+    own = (first["property"], first["value"]) if first else None
+    every = {*passed, *([own] if own else [])}
+    cut = [k for k, g in enumerate(gates) if g and (g["property"], g["value"]) == own and g["default"]]
+    left = {k for k, g in enumerate(gates) if g and ((g["property"], g["value"]) in every) == g["default"]}
     return first, cut, left
 
 
@@ -3518,7 +3553,8 @@ def _cannot_run(code: str, cls: re.Match | None) -> str | None:
 
 def benchmarks_of(root: Path, build: BuildCode | None = None,
                   gradle: Path | None = None, variants: list[dict] | None = None,
-                  notes: list[str] | None = None) -> list[dict[str, Any]]:
+                  notes: list[str] | None = None,
+                  passed: list[tuple[str, str]] | tuple[()] = ()) -> list[dict[str, Any]]:
     """Every class with a MacrobenchmarkRule that runs: the tests, what they measure, who they drive.
 
     A module's own flavours are read as the app's are (`module_flavors`): a
@@ -3526,7 +3562,8 @@ def benchmarks_of(root: Path, build: BuildCode | None = None,
     app's flavours in its task names. Of the Gradle build in `gradle`, the
     root's by default: module paths are that build's, files from the root.
     With the app's `variants`, which of its own variants the module's script
-    turns off (`_module_filters`).
+    turns off (`_module_filters`), in a build that passes the Gradle
+    properties `passed`, which the draft passes for the app.
 
     A class that cannot run by itself, abstract or with no `@Test`, is not
     one: a filter by it runs nothing. The classes that extend it and run are,
@@ -3650,7 +3687,7 @@ def benchmarks_of(root: Path, build: BuildCode | None = None,
         entry["target"] = _value(s, "targetProjectPath")
         entry["missing_dimensions"] = dict(_MISSING_DIMENSION.findall(s))
         if variants is not None and spath:
-            _module_filters(entry, whole, srel, runs, variants, build, applied)
+            _module_filters(entry, whole, srel, runs, variants, build, applied, passed)
         out.append(entry)
     return out
 
@@ -3743,7 +3780,8 @@ def _take(by_module: dict[str, dict], path: Path, text: str, code: str, simple: 
 
 def _module_filters(bench: dict, whole: str, script: str,
                     runs: list[tuple[str, str, str | None]], variants: list[dict],
-                    code: BuildCode | None = None, applied: list[tuple[str, str]] | tuple[()] = ()) -> None:
+                    code: BuildCode | None = None, applied: list[tuple[str, str]] | tuple[()] = (),
+                    passed: list[tuple[str, str]] | tuple[()] = ()) -> None:
     """Which of a benchmark module's variants its script turns off (`off`),
     and which a condition not read decides (`unsure`), with the filter
     that does (`filtered_by`) and those conditions (`filter_unread`).
@@ -3757,7 +3795,9 @@ def _module_filters(bench: dict, whole: str, script: str,
     The variants one turns off where the property is not passed exist with
     it: `needs` says which, and the draft passes it. Then a filter that runs
     only where it is passed runs too, and one on another property runs where
-    that is not passed, as a build from the command line has it.
+    that is not passed, as a build from the command line has it. The
+    properties the draft passes for the app, `passed` (each (property,
+    value)), are passed in that build as well, and read so.
 
     A filter in a script it applies with `apply from:` is its own (#1226)."""
     keys = ("enable",) if _TEST_PLUGIN.search(whole) else ("enable", "android_test")
@@ -3769,7 +3809,7 @@ def _module_filters(bench: dict, whole: str, script: str,
         text = _strip(body)
         found_in += [(text, rel, f, f"{f['kind']} in {rel}, which {how} runs") for f in variant_filters(text)
                      if _touched(f["stmts"]) & set(keys)]
-    first, cut_by, stopped = _gated_off([(text, f) for text, _, f, _ in found_in], texts)
+    first, cut_by, stopped = _gated_off([(text, f) for text, _, f, _ in found_in], texts, passed)
     gated = [(text, f, where) for k, (text, _, f, where) in enumerate(found_in) if k in cut_by]
     left = {(rel, f["at"]) for k, (_, rel, f, _) in enumerate(found_in) if k in stopped}
     # The rest run, those in an `if` not read perhaps (#1147).
@@ -3800,7 +3840,7 @@ def _module_filters(bench: dict, whole: str, script: str,
         bench["unsure"] = [v["name"] for v in mine if v["name"] not in bench["off"]]
     cut: set[str] = set()
     for text, f, _ in gated:
-        alone = turned_off(text, mine, keys, [f])
+        alone = turned_off(text, mine, keys, _guarded(text, [f], texts))
         cut |= set(alone["off"]) | set(alone["unsure"])
     if cut and first:
         bench["needs"] = {"property": first["property"], "value": first["value"], "if": first["if"],
@@ -4888,7 +4928,7 @@ def _variants_built(facts: Facts, whole: str, script: str,
     by = _filters_in(running)
     cut: set[str] = set()
     for k in cut_by:
-        alone = turned_off(whole, facts.variants, filters=[found_in[k][2]])
+        alone = turned_off(whole, facts.variants, filters=_guarded(found_in[k][0], [found_in[k][2]], texts))
         cut |= set(alone["off"]) | set(alone["unsure"])
     if cut and first:
         app["needs"] = {"property": first["property"], "value": first["value"], "if": first["if"],
@@ -5276,7 +5316,9 @@ def _app_and_benchmarks(root: Path) -> Facts:
     code = _app_and_variants(root, facts)
     # The app's Gradle build, which need not be the root (#1003): its
     # benchmarks, the paths from the root.
-    facts.benchmarks = benchmarks_of(root, code, gradle_dir(root, facts.app), facts.variants, facts.notes)
+    needs = (facts.app or {}).get("needs")
+    facts.benchmarks = benchmarks_of(root, code, gradle_dir(root, facts.app), facts.variants, facts.notes,
+                                     [(needs["property"], needs["value"])] if needs else [])
     _benchmark_targets(facts)
     return facts
 

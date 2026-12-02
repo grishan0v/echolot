@@ -20,6 +20,13 @@ An `if` that is not read now makes the filter one that may not run: the
 variants it turns off are unsure, said with the `if` quoted, and nothing is
 dropped. In the app module's script an `if` on a Gradle property is read as
 in the benchmark module's.
+
+The same `if` inside the filter's lambda was still not read (#1286),
+`beforeVariants { if (project.hasProperty("ci")) it.enable = false }`: it
+reads now as it does around the filter. And the benchmark module's `if`s were
+read as if only its own property were passed, though the draft passes the
+app's too: a filter there that runs only with the app's ran in the drafted
+build and was read as not running.
 """
 
 from __future__ import annotations
@@ -213,3 +220,89 @@ def test_the_same_property_in_both_scripts_is_passed_once(tmp_path: Path) -> Non
     facts = repo(tmp_path, app=gate, bench=gate)
     cfg = _load(tmp_path, facts)
     check("once", cfg.runner["gradle_args"].count("-Pbenchmark=true") == 1, cfg.runner)
+
+
+# --- an `if` on a Gradle property inside the filter's lambda -----------------
+
+def _inside(cond: str, selector: str = '(selector().withBuildType("benchmark"))') -> str:
+    return ("androidComponents {\n"
+            f"    beforeVariants{selector} {{ if ({cond}) it.enable = false }}\n}}\n")
+
+
+def test_an_if_inside_the_lambda_the_benchmark_module_runs_only_with_is_read(tmp_path: Path) -> None:
+    facts = repo(tmp_path, bench=_inside('project.hasProperty("ci")'))
+    b = facts.benchmarks[0]
+    check("runs only with -Pci, as the same if around it: nothing off, nothing unsure, nothing needed",
+          b["off"] == [] and b["unsure"] == [] and not b.get("needs") and not b.get("filter_unread"), b)
+    check("the task is drafted", _load(tmp_path, facts).runner["gradle_task"] == TASK)
+    check("nothing said of the if", 'hasProperty("ci")' not in scan.render(facts), scan.render(facts))
+
+
+def test_an_if_inside_the_lambda_the_benchmark_module_s_variants_exist_only_with(tmp_path: Path) -> None:
+    facts = repo(tmp_path, bench=_inside('!project.hasProperty("benchmark")'))
+    b = facts.benchmarks[0]
+    check("benchmark exists with the property", b["off"] == [] and b["unsure"] == []
+          and b["needs"]["property"] == "benchmark" and b["needs"]["variants"] == ["benchmark"], b)
+    cfg = _load(tmp_path, facts)
+    check("the draft passes it", cfg.runner["gradle_task"] == TASK
+          and cfg.runner["gradle_args"][0] == "-Pbenchmark=true", cfg.runner)
+
+
+def test_an_if_inside_the_lambda_with_the_filter_in_its_else(tmp_path: Path) -> None:
+    filt = ("androidComponents {\n    beforeVariants { variant ->\n"
+            '        if (providers.gradleProperty("benchmark").isPresent) {\n        } else {\n'
+            '            if (variant.buildType == "benchmark") variant.enable = false\n'
+            "        }\n    }\n}\n")
+    facts = repo(tmp_path, bench=filt)
+    b = facts.benchmarks[0]
+    check("the else runs without the property", b["off"] == [] and b["unsure"] == []
+          and b["needs"]["property"] == "benchmark" and b["needs"]["variants"] == ["benchmark"], b)
+
+
+def test_an_if_inside_the_lambda_the_app_s_filter_runs_only_with(tmp_path: Path) -> None:
+    facts = repo(tmp_path, app=_inside('project.hasProperty("ci")', selector=""))
+    check("not run without -Pci: every variant of the app is built, and nothing is said",
+          "benchmark" in _names(facts) and "release" in _names(facts) and not facts.app.get("variants_off")
+          and not facts.app.get("needs") and not any("condition not read" in n for n in facts.notes),
+          (_names(facts), facts.notes))
+    check("no property in the draft", "-Pci" not in "\n".join(scan.skeleton(facts)))
+
+
+def test_an_if_inside_the_lambda_the_app_s_variants_exist_only_with(tmp_path: Path) -> None:
+    facts = repo(tmp_path, app=_inside('!project.hasProperty("benchmark")'))
+    check("the app's benchmark is kept, and needs the property",
+          "benchmark" in _names(facts) and not facts.app.get("variants_off")
+          and facts.app["needs"]["property"] == "benchmark" and facts.app["needs"]["variants"] == ["benchmark"]
+          and not any("condition not read" in n for n in facts.notes), (facts.app, facts.notes))
+    cfg = _load(tmp_path, facts)
+    check("the draft passes it", cfg.runner["gradle_args"][0] == "-Pbenchmark=true", cfg.runner)
+
+
+def test_an_if_inside_the_lambda_on_anything_else_is_still_not_read(tmp_path: Path) -> None:
+    facts = repo(tmp_path, bench=_inside(CI))
+    b = facts.benchmarks[0]
+    check("unsure", b["off"] == [] and b["unsure"] == ["benchmark"] and not b.get("needs"), b)
+    check("the if is quoted", f"`if ({CI})` of beforeVariants in benchmarks/build.gradle.kts"
+          in scan.render(facts), scan.render(facts))
+
+
+# --- the benchmark module's gates, read with what the app's needs -----------
+
+def test_the_benchmark_module_s_gate_is_read_with_the_property_the_app_needs(tmp_path: Path) -> None:
+    facts = repo(tmp_path, app=_filter('!project.hasProperty("a")'), bench=_filter('project.hasProperty("a")'))
+    check("the draft passes -Pa for the app", facts.app["needs"]["property"] == "a", facts.app.get("needs"))
+    b = facts.benchmarks[0]
+    check("so the benchmark module's filter that runs only with -Pa runs: its benchmark is off",
+          b["off"] == ["benchmark"] and b["unsure"] == [], b)
+
+
+def test_a_gate_inside_the_lambda_is_read_with_the_property_the_app_needs(tmp_path: Path) -> None:
+    facts = repo(tmp_path, app=_filter('!project.hasProperty("a")'), bench=_inside('project.hasProperty("a")'))
+    b = facts.benchmarks[0]
+    check("off with -Pa", b["off"] == ["benchmark"] and b["unsure"] == [], b)
+
+
+def test_a_gate_on_a_property_the_app_does_not_need_is_read_as_before(tmp_path: Path) -> None:
+    facts = repo(tmp_path, app=_filter('!project.hasProperty("a")'), bench=_filter('project.hasProperty("b")'))
+    b = facts.benchmarks[0]
+    check("runs only with -Pb, which nothing passes", b["off"] == [] and b["unsure"] == [], b)
