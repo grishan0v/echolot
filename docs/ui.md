@@ -504,19 +504,25 @@ investigation is about another.
 
 **The number of launches** for one press is the field **Launches** beside
 the button, a whole number from 1 to 20. The browser holds back a press with
-anything else, with script on or off, and the server refuses it again. It
+anything else, with script on or off, and the server refuses it again on a
+press that records launches; a press that reads recordings, or runs a
+macrobenchmark, takes no number and is not held to one. It
 starts at the number the last check of the same scenario recorded from the
 page, so **Check again** after ten launches records ten, and the comparison
 sets ten against ten. Otherwise it starts at `runner.iterations` in the
-config, the number `echolot collect` takes in a terminal and **Check again**
-on an investigation's page records (5 where the config does not say; 3 where
-its value is not a whole number). Three is quick and already shows how much
+config, the number `echolot collect` takes in a terminal (5 where the config
+does not say; 3 where its value is not a whole number). **Check again** on a
+comparison's page and on an investigation's page records the number the
+field starts at for its scenario. Three is quick and already shows how much
 the launches differ; to be sure which changes hold, a comparison needs four a
 side, or three against five. It goes to `collect` as `-n`. Nothing writes it
 to `echolot.yml` or `local.yml`: the last check's number is read back from
 the file the check itself left in `.echolot/log/`, and a terminal's `echolot
 collect` keeps recording `runner.iterations`. A macrobenchmark has no field:
-its test decides how many launches it takes. **All settings** says where the
+its test decides how many launches it takes. With several scenarios, the
+field is hidden while a macrobenchmark's card is chosen; with script off it
+stays, and that card says the number beside the button is not used for it.
+**All settings** says where the
 number starts and lists the commands a press runs, with the number in the
 field.
 
@@ -684,9 +690,11 @@ hidden.
   after the answer's **Check again**.
 
 On the answer's page **Check again** stands beside the line that page gives to
-copy, and runs that line: `collect` with the config's own number of launches,
-`analyze`, and `compare` against the first report the investigation filed,
-which is the app as it was before anyone touched it. The run is shown on the
+copy, and runs what that line runs: `collect`, `analyze`, and `compare`
+against the first report the investigation filed, which is the app as it was
+before anyone touched it. Its `collect` records as many launches as the start
+page's field starts at for the scenario; the line, run in a terminal, records
+`runner.iterations`. The run is shown on the
 start page, and there the comparison's row and the sentence under the run
 name that report: "Comparing with round 1 of investigation #5", "It was
 compared with round 1 of investigation #5". A press on the start page
