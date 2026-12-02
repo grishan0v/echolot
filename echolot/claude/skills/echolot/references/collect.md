@@ -314,7 +314,12 @@ anything is recorded: `the build of <package> on <serial> lacks 1 of the 3
 temporary markers in the code (AGENTTMP_x in <file>), so no trace of it would
 hold it. Build and install the app with ./gradlew …, then collect again.` Do
 exactly that: run the command it names, with the `-P` arguments that sign
-the build where it gives them, then `collect` again. If a build made
+the build where it gives them, then `collect` again. Where the words beside
+it say this computer has no debug key yet, build any debug variant once
+first. The arguments sign with the debug key in place of the build
+script's own: a phone that has the app signed with another key refuses the
+build with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, and uninstalling the app
+deletes its data, so ask the person before you uninstall it. If a build made
 from this code still lacks a marker, the file it is in is not part of that
 build (a test source, another module or flavour): move the marker into code
 the app runs, or take it out. `the build on the phone has all N temporary

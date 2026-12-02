@@ -604,7 +604,10 @@ def _install_words(project: Path, cfg: Config, package: str, facts: scan_mod.Fac
     this computer's debug key: Android Studio refuses to run a build that is
     not signed, and a phone installs none. The command is the one
     `mark --apply`, `collect` and the report give first, from the same
-    place (`scan.Install.line`, `render.gradlew`)."""
+    place (`scan.Install.line`, `render.gradlew`), and so are the words
+    around it: how to make the debug key before it, where the key is not on
+    this computer (`scan.no_debug_key`), and what the arguments do after it
+    (`scan.DEBUG_KEY_SAID`)."""
     from . import render as render_mod
 
     run = "Run that build from Android Studio once" if once else "Run it from Android Studio"
@@ -614,8 +617,9 @@ def _install_words(project: Path, cfg: Config, package: str, facts: scan_mod.Fac
     command = render_mod.gradlew(found.line) + (f" ({found.guess})" if found.guess else "")
     if found.unsigned is None:
         return f"{run}, or install it with {command} in a terminal."
-    return (f"{found.unsigned} So install it with {command} in a terminal: "
-            "the four `-P` arguments sign it with this computer's debug key.")
+    missing = scan_mod.no_debug_key(found.line)
+    first = f" {missing[:1].upper()}{missing[1:]}." if missing else ""
+    return f"{found.unsigned}{first} So install it with {command} in a terminal: {scan_mod.DEBUG_KEY_SAID}."
 
 
 def _unsigned_first(cfg: Config, facts: scan_mod.Facts | None) -> str | None:

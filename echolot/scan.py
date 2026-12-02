@@ -27,7 +27,7 @@ from typing import Any, Callable
 
 from . import benchmodes, mark
 from .config import DEFAULT_PREFIX
-from .runner import KEEP_INSTALLED, signing_args
+from .runner import KEEP_INSTALLED, SIGNING, signing_args
 from .sets import CLASS_ARG
 from .domains import SKIP_DIRS, constants, declared_constants, gradle_module, source_files, submodules
 
@@ -5435,7 +5435,11 @@ class Install:
     computer's debug key (`runner.signing_args`), quoted as a shell reads
     them. The setup page, the last line of `mark --apply`, the stop of
     `collect` and the report all give it from here, so a person copies the
-    same words from each (#1214).
+    same words from each (#1214). Beside a line with the arguments they say
+    what the arguments assume, from here too: that the debug key takes the
+    place of any key the build script signs with (`DEBUG_KEY_SAID`), and,
+    where the keystore they name is not on this computer, how it gets made
+    (`no_debug_key`).
 
     `guess` is said where the build is one of more than anyone picks from,
     all installing as the package, and nothing in the project says which of
@@ -5449,6 +5453,33 @@ class Install:
     @property
     def line(self) -> str:
         return shlex.join([self.task, *signing_args()]) if self.unsigned else self.task
+
+
+# What the four arguments of an install line do, said beside it. They sign
+# with the debug key wherever the build script names another key, so a phone
+# that holds the app signed with the script's key refuses the build.
+DEBUG_KEY_SAID = (
+    "the four `-P` arguments sign the build with this computer's debug key, since its build script may not sign "
+    "it on this computer; where the script does sign it here, the debug key takes the place of the script's own "
+    "key, and a phone that has the app signed with another key refuses the build "
+    "(`INSTALL_FAILED_UPDATE_INCOMPATIBLE`) until the app is uninstalled, which deletes its data")
+
+
+def no_debug_key(line: str) -> str | None:
+    """Where the keystore the signing arguments of an install line name
+    (`Install.line`, or a line `report.json` kept) is not on this computer:
+    how it gets made, to do before the command. None where it is there, or
+    where the line names none."""
+    try:
+        words = shlex.split(line)
+    except ValueError:
+        return None
+    flag = f"-P{SIGNING[0]}="
+    store = next((Path(w.removeprefix(flag)) for w in words if w.startswith(flag)), None)
+    if store is None or store.exists():
+        return None
+    return (f"this computer has no debug key yet: `{store}` is not there, and the first debug build makes it, "
+            "so build any debug variant once first")
 
 
 def install_of(facts: Facts, variant: dict) -> Install:

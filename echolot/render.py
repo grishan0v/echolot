@@ -1199,21 +1199,25 @@ def install_command(lines: list[str], guess: str | None = None) -> str:
     (`markers.unbuilt.install`, `markers.removed.install`): the task, and
     for a build `scan` reads as unsigned, or signed with a keystore that
     is not on this computer, the four arguments that sign it with this
-    computer's debug key, which the words then say. A report
+    computer's debug key, which the words then say in the setup page's
+    words (`scan.DEBUG_KEY_SAID`), after how to make that key where it is
+    not on this computer (`scan.no_debug_key`). A report
     written before #1214 keeps the tasks alone, and is said as it was.
     `mark --apply`, `collect` and the report say it the same way, the first
     build as the setup page does. `guess`, `scan.Install.guess`, says that
     the one build named is a guess, in the page's words (#1215).
     """
     from .runner import SIGNING
+    from .scan import DEBUG_KEY_SAID, no_debug_key
 
     said = [guess] if guess else []
     if len(lines) > 1:
         said.append(f"or {', '.join(f'`{line}`' for line in lines[1:])}, whichever is on the phone")
-    if any(f"-P{SIGNING[0]}=" in line for line in lines):
+    signed = [line for line in lines if f"-P{SIGNING[0]}=" in line]
+    if signed:
         # Unsigned, or signed with a keystore that is not here (#1225).
-        said.append("the four `-P` arguments sign the build with this computer's debug key, since its build "
-                    "script may not sign it on this computer")
+        missing = no_debug_key(signed[0])
+        said += [missing, DEBUG_KEY_SAID] if missing else [DEBUG_KEY_SAID]
     return gradlew(lines[0]) + (f" ({'; '.join(said)})" if said else "")
 
 

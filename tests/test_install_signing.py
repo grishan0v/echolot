@@ -16,6 +16,15 @@ All four now take the words from one place (`scan.Install`), and a person
 copies the same command from each. `report.json` keeps them as what follows
 `./gradlew`; a report written before keeps the task alone, and reads as it
 did.
+
+The words beside the arguments said nothing of what they assume. They
+sign with the debug key in place of any key the build script signs with,
+so where the other branch of the `if` signs with an upload key on this
+computer, a phone holding the app signed with that key refuses the build
+until the app, and its data, is uninstalled. And they name
+`~/.android/debug.keystore`, which only the first debug build on a computer
+makes. Every place now says both, in the same words, and the second before
+the command, where the key is not there.
 """
 
 from __future__ import annotations
@@ -54,7 +63,9 @@ ACTIVITY = ("package com.example.app\n\n"
 PAIR = ('    android.os.Trace.beginSection("{}") // echolot:mark\n'
         "    android.os.Trace.endSection() // echolot:mark\n")
 SIGNS = ("the four `-P` arguments sign the build with this computer's debug key, since its build "
-         "script may not sign it on this computer")
+         "script may not sign it on this computer; where the script does sign it here, the debug key takes the "
+         "place of the script's own key, and a phone that has the app signed with another key refuses the build "
+         "(`INSTALL_FAILED_UPDATE_INCOMPATIBLE`) until the app is uninstalled, which deletes its data")
 
 # A release build type that signs with nothing, and a benchmark build type
 # the macrobenchmark cannot measure: it is debuggable. The build the config
@@ -89,7 +100,10 @@ SIGNED_BENCHMARK = DEBUGGABLE_BENCHMARK.replace("            debuggable true\n",
 def debug_key(tmp_path: Path, monkeypatch) -> Path:
     """This computer's debug key, which the four arguments name, in a folder of the test's own."""
     monkeypatch.setenv("ANDROID_USER_HOME", str(tmp_path / "android-home"))
-    return tmp_path / "android-home" / "debug.keystore"
+    key = tmp_path / "android-home" / "debug.keystore"
+    key.parent.mkdir(parents=True)
+    key.write_bytes(b"a keystore")
+    return key
 
 
 def _signed(task: str) -> str:
@@ -159,8 +173,7 @@ def test_the_page_signs_the_build_it_names(tmp_path: Path) -> None:
     check("why, in scan's words, then the task with the four arguments", page.startswith(
         "It may be built unsigned: buildTypes.release of app/build.gradle sets `signingConfig = null` in one "
         "branch of an `if`, and where that branch is taken `internalRelease` is unsigned and does not install. "
-        f"So install it with {_signed(':app:installInternalRelease')} in a terminal: the four `-P` arguments "
-        "sign it with this computer's debug key."), page)
+        f"So install it with {_signed(':app:installInternalRelease')} in a terminal: {SIGNS}."), page)
 
 
 def test_mark_apply_ends_with_the_page_s_command(tmp_path: Path, monkeypatch) -> None:
@@ -231,8 +244,7 @@ def test_the_build_named_in_its_place_is_signed_where_it_may_be_unsigned(tmp_pat
         page = _page(tmp_path, cfg, read=read)
         check(f"the page signs the release build ({'its reading' if read else 'no reading'})", page == (
             "It is built unsigned: buildTypes.release of app/build.gradle sets `signingConfig = null`, and an "
-            f"unsigned APK does not install. So install it with {words} in a terminal: the four `-P` arguments "
-            "sign it with this computer's debug key."), page)
+            f"unsigned APK does not install. So install it with {words} in a terminal: {SIGNS}."), page)
     check("and the CLI's lines give the same", _install_step(cfg, tmp_path) == (
         f"build and install the app with {words} ({SIGNS})"), _install_step(cfg, tmp_path))
 
@@ -269,6 +281,57 @@ def test_a_key_in_a_folder_with_a_space_is_quoted_alike(tmp_path: Path, monkeypa
     words = f"`./gradlew {line}`"
     check("the page gives it so", words in _page(tmp_path / "app", cfg))
     check("and so does the CLI", words in _install_step(cfg, tmp_path / "app"), _install_step(cfg, tmp_path / "app"))
+
+
+# --- what the arguments assume ----------------------------------------------------------------------
+
+def test_where_the_other_branch_signs_the_words_say_the_debug_key_takes_its_place(tmp_path: Path) -> None:
+    """The release build signs with the upload key where `useUploadSigning`
+    is set, and with nothing where it is not. On a computer that has the
+    keys the four arguments still sign it with the debug key, and a phone
+    holding the app signed with the upload key refuses that build."""
+    cfg = _unsigned_project(tmp_path)
+    check("the other branch signs with the upload key",
+          "signingConfig = signingConfigs.upload" in (tmp_path / "app" / "build.gradle").read_text(encoding="utf-8"))
+    takes = ("where the script does sign it here, the debug key takes the place of the script's own key, and a "
+             "phone that has the app signed with another key refuses the build (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`) "
+             "until the app is uninstalled, which deletes its data")
+    words = _signed(":app:installInternalRelease")
+    page = _page(tmp_path, cfg)
+    check("the page says so after the command", takes in page and page.endswith(f"{words} in a terminal: {SIGNS}."),
+          page)
+    step = _install_step(cfg, tmp_path)
+    check("and the CLI's lines in the same words", step == f"build and install the app with {words} ({SIGNS})", step)
+
+
+def test_with_no_debug_key_yet_every_place_says_how_to_make_it_first(tmp_path: Path, debug_key: Path) -> None:
+    """On a computer where no debug build was ever made, the keystore the
+    first argument names is not there: the words say how it gets made,
+    before the command on the page and before what the arguments do in the
+    CLI's lines, and nothing of it once it is there."""
+    cfg = _unsigned_project(tmp_path)
+    write(tmp_path, "app/src/main/java/com/example/app/App.kt", "class App {\n" + PAIR.format("AGENTTMP_a") + "}\n")
+    debug_key.unlink()
+    first = (f"this computer has no debug key yet: `{debug_key}` is not there, and the first debug build makes it, "
+             "so build any debug variant once first")
+    words = _signed(":app:installInternalRelease")
+    page = _page(tmp_path, cfg)
+    check("the page, between why and the command", page.endswith(
+        f"is unsigned and does not install. T{first[1:]}. So install it with {words} in a terminal: {SIGNS}."), page)
+    step = _install_step(cfg, tmp_path)
+    check("mark --apply and collect's stop", step == f"build and install the app with {words} ({first}; {SIGNS})",
+          step)
+    text = report_mod.to_markdown(_report(cfg, ["AGENTTMP_gone"]))
+    check("the report", f"Build and install the app with {words} ({first}; {SIGNS}), then record again." in text,
+          text)
+    debug_key.write_bytes(b"made by a debug build")
+    check("once it is there, nothing of it", "no debug key" not in _page(tmp_path, cfg) + _install_step(cfg, tmp_path))
+
+
+def test_a_line_that_names_no_key_says_nothing_of_one() -> None:
+    check("the task alone", scan.no_debug_key(":app:installRelease") is None)
+    check("a line a shell cannot read, from a report edited by hand",
+          scan.no_debug_key(":app:installRelease '-Pandroid.injected.signing.store.file=/nowhere") is None)
 
 
 # --- a report written before --------------------------------------------------------------------

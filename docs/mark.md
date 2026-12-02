@@ -281,7 +281,15 @@ sets `signingConfig = null`, outright or in one branch of an `if`, or is
 given none by anything, or signs with a keystore, a password or an alias
 that is not on this computer, is named
 with the four `-Pandroid.injected.signing.*` arguments that sign it with
-this computer's debug key, and the line says what they are for. AGP makes
+this computer's debug key, and the line says what they are for and what
+they assume. They sign with the debug key in place of any key the build
+script signs with on this computer, such as an upload key the other branch
+of the `if` names: a phone that has the app signed with
+another key refuses the build (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`) until
+the app is uninstalled, which deletes its data. And they name
+`~/.android/debug.keystore` (or the one in `ANDROID_USER_HOME`), which the
+first debug build on a computer makes: where it is not there yet, the line
+says to build any debug variant once first. AGP makes
 no install task for a build that is not signed, so where it comes out
 unsigned the task alone is one `./gradlew` does not have, and a phone
 installs no APK that is not signed. A build that signs gets no arguments:

@@ -163,7 +163,12 @@ elsewhere, or two builds here alike, leave the guess. Where
 `scan` reads that build as unsigned, that task alone, with the four arguments
 that sign it with this computer's debug key, since Android Studio runs no
 build that is not signed. The command is the one `mark --apply`, `collect`
-and the report give first, word for word. Where the build the config
+and the report give first, word for word, and so are the words around it:
+that the debug key takes the place of any key the build script signs with,
+so a phone that has the app signed with another key refuses the build until
+the app is uninstalled, its data with it, and, where the debug key is not on
+this computer yet, before the command, to build any debug variant once
+first, which makes it. Where the build the config
 measures is not one to install, a debuggable one for instance, the page
 names the first build `mark --apply` names, signed the same way where `scan`
 reads it as unsigned. A recording that ended with none made leaves the
