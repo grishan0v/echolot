@@ -4,7 +4,7 @@
 A release's notes are grouped by label (.github/release.yml), and the labels
 are set when the release's tag is pushed, by the `labels` job of
 .github/workflows/publish.yml, from the type each merged pull request's title
-opens with. Both halves run only on GitHub, and only on a release tag, which
+opens with or, when it opens with none, from the issues it closes. Both halves run only on GitHub, and only on a release tag, which
 cannot be taken back. So the program the job runs is read out of the workflow
 and run here, against a stand-in for `gh` that answers from a table and
 writes down what it was asked to change.
@@ -80,13 +80,24 @@ def _pull(number: int, title: str, labels=(), merged: bool = True) -> dict:
             "merged_at": "2026-11-20T10:00:00Z" if merged else None}
 
 
+def _closes(*issues: tuple[int, list[str]]) -> dict:
+    """GraphQL's answer for a pull request that closes these issues, each with its labels."""
+    nodes = [{"number": number, "labels": {"nodes": [{"name": name} for name in labels]}}
+             for number, labels in issues]
+    return {"data": {"repository": {"pullRequest": {
+        "closingIssuesReferences": {"nodes": nodes}}}}}
+
+
 def _table(commits: dict, files: dict | None = None, releases=None,
-           contains: dict | None = None, previous: str = "v0.1.0") -> dict:
+           contains: dict | None = None, previous: str = "v0.1.0",
+           closing: dict | None = None) -> dict:
     """What GitHub answers about a repository whose tag TAG was just pushed.
 
     `commits` maps each commit since `previous` to the pull requests GitHub
-    says it belongs to, `files` a pull request to the files it changed, and
-    `contains` a release to how TAG compares with it.
+    says it belongs to, `files` a pull request to the files it changed,
+    `contains` a release to how TAG compares with it, and `closing` a pull
+    request to the issues it closes, as (number, labels). The GraphQL read
+    ends with the pull request's number, which is what the stand-in keys on.
     """
     releases = [_release("v0.1.0", "2026-11-01T10:00:00Z")] if releases is None else releases
     contains = {"v0.1.0": "ahead"} if contains is None else contains
@@ -100,6 +111,8 @@ def _table(commits: dict, files: dict | None = None, releases=None,
         for pull in pulls:
             table[f"{API}/pulls/{pull['number']}/files?per_page=100"] = [
                 {"filename": name} for name in (files or {}).get(pull["number"], ())]
+            table[f"number={pull['number']}"] = _closes(
+                *(closing or {}).get(pull["number"], ()))
     return table
 
 
@@ -125,12 +138,19 @@ def _run(tmp_path: Path, table: dict):
     return done, changes, output.read_text() if output.exists() else ""
 
 
-def _label(tmp_path: Path, title: str, labels=(), files=()) -> list[list[str]]:
+def _label(tmp_path: Path, title: str, labels=(), files=(), closes=()) -> list[list[str]]:
     """Runs the program on a release that ships one pull request, #7; returns the changes."""
+    return _label_and_log(tmp_path, title, labels, files, closes)[0]
+
+
+def _label_and_log(tmp_path: Path, title: str, labels=(), files=(), closes=()):
+    """The changes, and the line the log has for #7."""
     done, changes, _ = _run(tmp_path, _table({"a" * 40: [_pull(7, title, labels)]},
-                                             files={7: files}))
+                                             files={7: files}, closing={7: closes}))
     assert done.returncode == 0, done.stderr
-    return changes
+    line = [line for line in done.stdout.splitlines() if line.startswith("#7: ")]
+    assert len(line) == 1, done.stdout
+    return changes, line[0]
 
 
 def _added(changes) -> set[str]:
@@ -148,6 +168,7 @@ def _removed(changes) -> set[str]:
     ("docs(readme): the quick start installs the plugin", "documentation"),
     ("build(deps): bump actions/checkout from 7.0.0 to 7.0.1", "maintenance"),
     ("ci!: one more job", "maintenance"),
+    ("tests: the fixture names its device", "maintenance"),
 ])
 def test_the_title_names_the_kind(tmp_path, title, label):
     assert _label(tmp_path, title) == [
@@ -162,12 +183,68 @@ def test_a_corrected_title_moves_the_pull_request(tmp_path):
     assert _removed(changes) == {"enhancement"}
 
 
-def test_a_title_without_a_known_type_leaves_the_labels_alone(tmp_path):
-    """A label put on by hand is the only kind such a pull request has."""
-    assert _label(tmp_path, "report: an older title", labels=["bug"]) == []
-    assert _label(tmp_path, "Improve the help") == []
+def test_the_title_says_where_the_kind_came_from(tmp_path):
+    changes, line = _label_and_log(tmp_path, "fix: one")
+    assert line == "#7: kind: bug, from the title; added: bug; removed: nothing"
+
+
+def test_a_type_in_the_title_decides_over_the_issue_it_closes(tmp_path):
+    """The title can be corrected up to the tag; the issue's label is a guess."""
+    changes, line = _label_and_log(tmp_path, "feat: a new column",
+                                   closes=[(12, ["bug"])])
+    assert _added(changes) == {"enhancement"}
+    assert "from the title" in line
+
+
+def test_a_scoped_title_takes_the_kind_of_the_issue_it_closes(tmp_path):
+    """The titles here open with a scope, and the issue already says the kind."""
+    changes, line = _label_and_log(tmp_path, "pages: a link that moved still opens",
+                                   closes=[(12, ["bug", "good first issue"])])
+    assert changes == [
+        ["api", "-X", "POST", f"{API}/issues/7/labels", "-f", "labels[]=bug"]]
+    assert line == "#7: kind: bug, from issue #12; added: bug; removed: nothing"
+    # A scope with an underscore is no type either.
+    assert _added(_label(tmp_path, "frame_jank: one frame counted once",
+                         closes=[(13, ["enhancement"])])) == {"enhancement"}
+
+
+def test_issues_that_agree_give_their_kind_and_one_without_a_kind_has_no_say(tmp_path):
+    changes, line = _label_and_log(tmp_path, "compare: two runs side by side",
+                                   closes=[(14, ["enhancement"]), (12, ["enhancement"]),
+                                           (13, ["question"])])
+    assert _added(changes) == {"enhancement"}
+    assert "from issues #12, #14" in line
+
+
+def test_issues_that_disagree_leave_the_pull_request_as_it_is(tmp_path):
+    """And the log says so, with each issue's kind, for a label put on by hand."""
+    changes, line = _label_and_log(tmp_path, "scan: two things at once",
+                                   closes=[(12, ["bug"]), (14, ["enhancement"])])
+    assert changes == []
+    assert line == ("#7: kind: none, the issues it closes disagree: #12 bug, "
+                    "#14 enhancement; added: nothing; removed: nothing")
+    # Two kinds on one issue is no answer either.
+    assert _label(tmp_path, "scan: one", closes=[(12, ["bug", "maintenance"])]) == []
+
+
+def test_no_type_and_no_kind_on_the_issues_leaves_the_pull_request_as_it_is(tmp_path):
+    changes, line = _label_and_log(tmp_path, "report: an older title",
+                                   closes=[(12, ["question"])])
+    assert changes == []
+    assert "kind: none, no type in the title, and no kind on an issue it closes" in line
+    changes, line = _label_and_log(tmp_path, "Improve the help")
+    assert changes == []
+    assert "kind: none, no type in the title, and it closes no issue" in line
     # The type has to open the title, with its colon.
     assert _label(tmp_path, "a fix: in the middle") == []
+
+
+def test_a_kind_already_on_a_pull_request_without_a_type_stays(tmp_path):
+    """A label put on by hand, or by an earlier pass, outranks the issue's."""
+    changes, line = _label_and_log(tmp_path, "report: an older title", labels=["bug"],
+                                   closes=[(12, ["enhancement"])])
+    assert changes == []
+    assert "kind: bug, from a label already on it" in line
 
 
 def test_a_label_already_there_is_not_set_again(tmp_path):
@@ -278,6 +355,8 @@ def test_every_label_has_a_section():
 def test_the_labelling_holds_no_more_than_it_needs():
     """The job can write to pull requests, and to nothing else.
 
+    It reads issues only for the labels of those a pull request closes.
+
     It runs on a tag push, never on a pull request, so no pull request's code
     runs in it. It checks out nothing and runs no action, and a title reaches
     the program only as JSON from the API, never inside the script. The trust
@@ -289,7 +368,8 @@ def test_the_labelling_holds_no_more_than_it_needs():
     assert workflow["permissions"] == {"contents": "read"}
     jobs = workflow["jobs"]
     job = jobs["labels"]
-    assert job["permissions"] == {"contents": "read", "pull-requests": "write"}
+    assert job["permissions"] == {"contents": "read", "issues": "read",
+                                  "pull-requests": "write"}
     assert "environment" not in job
     assert not any("uses" in step for step in job["steps"]), "no action runs in this job"
     for step in job["steps"]:
