@@ -35,7 +35,7 @@ from . import merge as merge_mod
 from . import stacks as stacks_mod
 from .config import LAUNCH, NO_ANCHOR, PACKAGE, WHOLE, Config, ConfigError, NoWindow
 from .tp import (TraceSession, load_detectors, render_sql, samples_asked, sql_value,
-                 toolchain_info)
+                 toolchain_info, zip_realtime)
 
 if TYPE_CHECKING:
     from . import trace_cache
@@ -167,11 +167,18 @@ def analyze_trace(trace, cfg: Config, tp_binary: str | None = None, *,
     """
     plan = plan_detectors(cfg, cli_overrides=cli_overrides, use_defaults=use_defaults)
     if cache is not None:
-        return cache.report(trace, cfg, plan, tp_binary, tp_source,
-                            read=lambda asked: _read_trace(trace, cfg, plan, tp_binary,
-                                                           tp_source, asked),
-                            holds=lambda asked: checkout_holds(asked, cfg))
-    return _read_trace(trace, cfg, plan, tp_binary, tp_source, None)
+        rep = cache.report(trace, cfg, plan, tp_binary, tp_source,
+                           read=lambda asked: _read_trace(trace, cfg, plan, tp_binary,
+                                                          tp_source, asked),
+                           holds=lambda asked: checkout_holds(asked, cfg))
+    else:
+        rep = _read_trace(trace, cfg, plan, tp_binary, tp_source, None)
+    # Said on every reading, a kept one too: the report alone cannot tell
+    # a `.zip` that lost its clock from a trace that never had one (#1383).
+    said = no_clock_said(trace, rep.get("recorded_at"))
+    if said:
+        print(f"[!] {said}", file=sys.stderr)
+    return rep
 
 
 def _read_trace(trace, cfg: Config, plan: list[tuple], tp_binary: str | None,
@@ -236,7 +243,7 @@ def _read_trace(trace, cfg: Config, plan: list[tuple], tp_binary: str | None,
         # How the trace was recorded: what it asked the device for, and what
         # `collect` kept beside it (#533).
         recording = recording_mod.of_trace(tp, trace)
-        recorded_at = _recorded_at(tp)
+        recorded_at = _recorded_at(tp, trace)
         # What each detector's silence can be taken to mean: whether the trace
         # holds what it reads (#441). Asked once, of the sources the planned
         # detectors name.
@@ -371,7 +378,7 @@ def _read_trace(trace, cfg: Config, plan: list[tuple], tp_binary: str | None,
     return rep
 
 
-def _recorded_at(tp) -> str | None:
+def _recorded_at(tp, trace=None) -> str | None:
     """When the recording began, on the phone's wall clock, in UTC to the
     millisecond: `2026-08-17T05:43:29.601Z`. None for a trace without the
     clock snapshot the tracing service writes at its head.
@@ -381,17 +388,48 @@ def _recorded_at(tp) -> str | None:
     by name the rounds were interleaved: the drift test then took the
     repeat's number for time and said 15 runs drifted (p = 0.001) that, in
     the order they were recorded, did not (p = 0.11).
+
+    A `.zip` of the system trace and the app's own (`trace`, #1383) loses
+    the wall clock in trace_processor's merge, and the members' own heads
+    say it instead (`tp.zip_realtime`): the moment its system trace gives
+    read alone.
     """
     try:
-        rows = tp.query("SELECT TO_REALTIME(trace_start()) AS ns")
+        rows = tp.query("SELECT trace_start() AS start, TO_REALTIME(trace_start()) AS ns, "
+                        "(SELECT int_value FROM metadata "
+                        " WHERE name = 'trace_time_clock_id') AS clock")
     except Exception:  # a trace_processor without the function
         return None
-    ns = rows[0].get("ns") if rows else None
+    row = rows[0] if rows else {}
+    ns = row.get("ns")
+    start, clock = row.get("start"), row.get("clock")
+    if not isinstance(ns, int) and trace is not None and isinstance(start, int) \
+            and _is_zip(trace):
+        ns = zip_realtime(Path(trace), start, clock if isinstance(clock, int) else None)
     if not isinstance(ns, int) or ns <= 0:
         return None
     from datetime import datetime, timezone
     at = datetime.fromtimestamp(ns // 1_000_000 / 1000, tz=timezone.utc)
     return at.strftime("%Y-%m-%dT%H:%M:%S.") + f"{at.microsecond // 1000:03d}Z"
+
+
+def _is_zip(trace) -> bool:
+    import zipfile
+    try:
+        return zipfile.is_zipfile(trace)
+    except OSError:
+        return False
+
+
+def no_clock_said(trace, recorded_at) -> str | None:
+    """What a `.zip` none of whose traces says when it was recorded says of
+    it (#1383): it has no `recorded_at`, and a set it is in goes by name.
+    None for any other trace, and for a `.zip` that says."""
+    if recorded_at is not None or not _is_zip(trace):
+        return None
+    return (f"{Path(trace).name}: no trace inside says when it was recorded (no wall-clock "
+            f"snapshot in its head), so the report has no `recorded_at`, and a set it "
+            f"is in is read in the order of its file names, not the order it was recorded")
 
 
 def _over_bar(rows: list[dict], kept: frozenset[str] | set[str] = frozenset()
@@ -3004,18 +3042,31 @@ def _rows_table(tp, rows: list[dict], identity: tuple[str, ...] = ()) -> None:
     or not at all.
 
     One statement at a time — `exec_script` splits on `;`, and a slice name is
-    free to contain one.
+    free to contain one. The table is made empty and filled `_ROWS_CHUNK` rows
+    per `INSERT`, in the rows' order (#1384). It was one `SELECT … UNION ALL
+    SELECT …` per row, and SQLite refuses a compound SELECT of more than 500
+    terms: a detector that measured more rows lost every query after its
+    first, `@longest` and `@intervals` with them. The columns are declared
+    without a type, as `CREATE TABLE … AS` over literals declared them, so a
+    comparison against `_rows` reads its values as it did.
     """
     # A name that is not one, from a project's own detector, is left out
     # rather than written into the statement.
     extra = [c for c in identity
              if c not in ("location", "detail", "state") and c.isidentifier()]
+    columns = ["location", "detail", "state", *extra]
     tp.query("DROP TABLE IF EXISTS _rows")
-    tp.query("CREATE TABLE _rows AS " + " UNION ALL ".join(
-        f"SELECT {_sql_text(r.get('location'))} AS location, "
-        f"{_sql_text(r.get('detail'))} AS detail, "
-        f"{_sql_text(r.get('state'))} AS state"
-        + "".join(f", {_sql_text(r.get(c))} AS {c}" for c in extra) for r in rows))
+    tp.query(f"CREATE TABLE _rows ({', '.join(columns)})")
+    for start in range(0, len(rows), _ROWS_CHUNK):
+        tp.query(f"INSERT INTO _rows ({', '.join(columns)}) VALUES " + ", ".join(
+            "(" + ", ".join(_sql_text(r.get(c)) for c in columns) + ")"
+            for r in rows[start:start + _ROWS_CHUNK]))
+
+
+# How many rows one `INSERT` into `_rows` carries: under 500, the limit SQLite
+# puts on a compound SELECT, though a `VALUES` list has been exempt from it
+# since 3.8.8; and so no one statement grows with the trace.
+_ROWS_CHUNK = 200
 
 
 def _sql_text(value) -> str:

@@ -742,6 +742,33 @@ def _(report):
     assert w.get("main_thread_name") == fixture.THREADS[fixture.TID_MAIN], w.get("main_thread_name")
 
 
+@check("a detector of more than 500 rows keeps each row's place and counts in the findings' share")
+def _(report):
+    # `_rows`, what every query after a detector's first reads, was one
+    # SELECT per row joined by UNION ALL, and SQLite refuses more than 500
+    # terms there (#1384): a busy trace's `main_thread_block` lost `@longest`
+    # and `@intervals` both, its rows had no link and its time left the
+    # findings' share. Here 520 pieces of 17 ms, each a row over the bar.
+    from .config import Config
+    n = 520
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "many.perfetto-trace"
+        path.write_bytes(fixture.many_rows(n))
+        rep = _analyze(path, Config(FIXTURE_CONFIG))
+    det = next(d for d in rep["detectors"] if d["id"] == "main_thread_block")
+    assert det["error"] is None, det["error"]
+    rows = {r["location"]: r for r in det["rows"]}
+    pieces = [f"Work.{a}{b}" for a in "abcdefghijklmnopqrstuvwxyz"
+              for b in "abcdefghijklmnopqrstuvwxyz"][:n]
+    assert set(pieces) <= set(rows), sorted(set(pieces) - set(rows))[:5]
+    for i, name in enumerate(pieces):
+        at = rows[name].get("at")
+        assert at and at["ts"] == fixture.ms(101 + 17 * i) and at["dur"] == 17_000_000, \
+            (name, at)
+    b = rep["window"]["main_thread"]
+    assert b.get("in_rows_uncounted") == [], b.get("in_rows_uncounted")
+
+
 @logic("timeline: `@longest` decides no row, and is no part of what `compare` holds a detector to")
 def _(report):
     # Its rows and numbers are the first query's: written into a detector,
@@ -1561,6 +1588,43 @@ def _(report):
         assert (got["count"], got["total_ms"], got["self_ms"], got["max_ms"], got["detail"]) \
             == (row["count"], row["total_ms"], row["self_ms"], row["max_ms"], row["detail"]), \
             (name, got, row)
+
+
+@check("recorded_at: a `.zip` of the system trace and the app's own says when it was recorded, "
+       "the moment its system trace says alone")
+def _(report):
+    """Android's `record_recomposition_trace.py` zips the system trace with
+    the app's own (Compose 1.13 and on), and trace_processor reads the two
+    as one but keeps none of the system trace's wall clock: every `.zip` of
+    a real app came without `recorded_at`, and a set of them was read by
+    file name, the order #848 found wrong (#1383). The members' heads say
+    it, and a `.zip` none of whose traces says it is said to be one."""
+    from .analyze import _recorded_at, analyze_trace, no_clock_said
+    from .tp import TraceSession
+    wall = 1_796_297_697_261_895_073
+    with tempfile.TemporaryDirectory() as tmp:
+        plain = Path(tmp) / "system_trace.pftrace"
+        plain.write_bytes(fixture.build(realtime_ns=wall))
+        zipped = Path(tmp) / "recompose.zip"
+        zipped.write_bytes(fixture.recomposition_zip(plain.read_bytes()))
+        bare = Path(tmp) / "bare.zip"
+        bare.write_bytes(fixture.recomposition_zip(fixture.build()))
+        with TraceSession(str(plain), _binary) as tp:
+            alone = _recorded_at(tp)
+        assert alone == "2026-12-03T11:35:07.261Z", alone
+        with TraceSession(str(zipped), _binary) as tp:
+            assert _recorded_at(tp) is None, (
+                "trace_processor keeps a .zip's wall clock now: say which pin in "
+                "docs/determinism.md, and the members' heads need not be read")
+        got = analyze_trace(zipped, Config(FIXTURE_CONFIG), _binary)
+        assert got.get("recorded_at") == alone, (got.get("recorded_at"), alone)
+        assert no_clock_said(zipped, alone) is None
+        assert no_clock_said(plain, None) is None, "a plain trace without one is as it was"
+        with TraceSession(str(bare), _binary) as tp:
+            assert _recorded_at(tp, bare) is None
+        said = no_clock_said(bare, None)
+        assert said and said.startswith("bare.zip: no trace inside says when it was recorded") \
+            and "order of its file names" in said, said
 
 
 @check("composables: nothing but the app's own is a row, whatever it holds")

@@ -1269,6 +1269,30 @@ def in_process_track(builder, pid: int, tid: int, slices,
             event.type = pb.TrackEvent.TYPE_SLICE_END
 
 
+# The name Android's `record_recomposition_trace.py` gives the system trace
+# in the `.zip` it writes, and the app's own trace's beside it.
+SYSTEM_MEMBER = "system_trace.pftrace"
+IN_PROCESS_MEMBER = "in_process_0_perfetto-2026-12-03-12-34-51-0.perfetto-trace"
+
+
+def recomposition_zip(system: bytes) -> bytes:
+    """`system` zipped with a trace of the app's own, as Android's
+    `record_recomposition_trace.py` writes a recording of Compose 1.13 and on:
+    one composable's call, on the app's own track (`in_process_track`), in a
+    file with no clock snapshot of its own. trace_processor reads the two as
+    one trace, and keeps none of the system trace's wall clock (#1383)."""
+    import io
+    import zipfile
+    builder = TraceProtoBuilder()
+    in_process_track(builder, APP_PID, APP_PID,
+                     [(f"{APP_NAME}.ui.Screen (Screen.kt:12)", 100, 4, [])])
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr(IN_PROCESS_MEMBER, builder.serialize())
+        z.writestr(SYSTEM_MEMBER, system)
+    return out.getvalue()
+
+
 def _span(builder, cookies, kind, start_ms, dur_ms, **fields) -> None:
     """One timeline entry: a start event, then FrameEnd on the same cookie.
 
@@ -1782,6 +1806,33 @@ def nested_block() -> bytes:
     by_cpu: dict[int, list] = {0: [
         (ms(100), next(seq), "sched", "swapper/0", 0, R, APP_NAME[-15:], TID_MAIN),
         (ms(305), next(seq), "sched", APP_NAME[-15:], TID_MAIN, S, "swapper/0", 0)]}
+    for ts, order, kind, name in _flatten(main, [], seq):
+        buf = f"B|{APP_PID}|{name}\n" if kind == "B" else f"E|{APP_PID}\n"
+        by_cpu[0].append((ts, order, "print", TID_MAIN, buf))
+    ftrace(builder, by_cpu)
+    return builder.serialize()
+
+
+def many_rows(n: int = 520) -> bytes:
+    """A main thread of `n` pieces of work, each a name of its own and 17 ms
+    long, one after another inside `AppStart`, and `Screen.firstFrame` after
+    it (#1384). Each piece is over main_thread_block's bar, so it measures `n`
+    rows and shows them all: past 500, the limit SQLite puts on a compound
+    SELECT, which `_rows` was built with. The names are letters only, so no
+    fold of the runtime's numbers makes two of them one.
+    """
+    letters = "abcdefghijklmnopqrstuvwxyz"
+    assert n <= len(letters) ** 2, n
+    pieces = [(f"Work.{letters[i // 26]}{letters[i % 26]}", 101 + 17 * i, 17, [])
+              for i in range(n)]
+    end = 102 + 17 * n
+    main = [("AppStart", 100, end - 100, pieces), ("Screen.firstFrame", end, 5, [])]
+    builder = TraceProtoBuilder()
+    process_tree(builder, [(APP_PID, APP_NAME, {TID_MAIN: APP_NAME[-15:]})])
+    seq = iter(range(10**6))
+    by_cpu: dict[int, list] = {0: [
+        (ms(100), next(seq), "sched", "swapper/0", 0, R, APP_NAME[-15:], TID_MAIN),
+        (ms(end + 5), next(seq), "sched", APP_NAME[-15:], TID_MAIN, S, "swapper/0", 0)]}
     for ts, order, kind, name in _flatten(main, [], seq):
         buf = f"B|{APP_PID}|{name}\n" if kind == "B" else f"E|{APP_PID}\n"
         by_cpu[0].append((ts, order, "print", TID_MAIN, buf))
