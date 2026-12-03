@@ -765,3 +765,84 @@ def test_a_launch_under_way_writes_nothing_past_the_catalog(marked):
         for drawn in (start_page.live(rows), start_page.live(recording)):
             left = past_the_catalog(drawn, _strings([rows, recording]))
             check("every word is a message, or the run's", not left, left)
+
+
+# --- a run on the start page, in another language (#1391) ------------------------------------------------------------
+
+def _runs_on_the_start_page() -> str:
+    """The start page's run block at the moments that say the most: a round building, on the phone with launches
+    written, gathered and read, and one that failed; a run of launches with every stage drawn and one that is slow;
+    a comparison with an investigation's round; and recordings read from a folder."""
+    from echolot import check as check_mod
+    from echolot.pages import start_page
+    t0 = 1_796_200_000.0
+    stages = ["cool", "build", "phone", "launches", "collect"]
+
+    def a_run(mode: str, collect: str = "running", analyze: str = "waiting", against: dict | None = None) -> dict:
+        steps = [{"id": "collect", "status": collect, "started": t0},
+                 {"id": "analyze", "status": analyze, **({"started": t0 + 200} if analyze != "waiting" else {})},
+                 {"id": "compare", "status": "waiting"}]
+        what = {"do": "record", "scenario": "startup", "mode": mode, "launches": None if mode == "gradle" else 3,
+                "expect": 5, **({"against": against} if against else {})}
+        return {"job": "check", "status": "running" if "failed" not in (collect, analyze) else "failed", "started": t0,
+                "what": what, "steps": steps}
+
+    base = {"scenario": "startup", "mode": "gradle", "started": t0 + 1, "pid": 1, "iterations": None, "done": 0,
+            "stages": stages}
+    took = {"s": {"stop": 1.0, "cool": 0.0, "trace": 1.5, "open": 2.0, "record": 10.0, "save": 4.0}}
+    pieces = [
+        check_mod.rows(a_run("gradle"), {**base, "phase": "build", "stage_at": t0 + 20}, now=t0 + 95),
+        check_mod.rows(a_run("gradle", against={"hunt": 4, "round": 1}),
+                       {**base, "phase": "phone", "stage_at": t0 + 160, "written": 2}, now=t0 + 4000),
+        check_mod.rows(a_run("gradle", collect="done", analyze="running"),
+                       {**base, "phase": "collect", "finished": t0 + 190, "exit": 0, "traces": 5, "written": 5},
+                       now=t0 + 230),
+        check_mod.rows(a_run("gradle", collect="failed"), {**base, "phase": "phone", "stage_at": t0 + 160, "written": 2,
+                                                           "finished": t0 + 170}, now=t0 + 230),
+        check_mod.rows(a_run("launch"), {"scenario": "startup", "mode": "launch", "started": t0 + 1, "pid": 1,
+                                         "iterations": 3, "done": 1, "took": [took], "spent": {"stop": 1.0, "cool": 0.0},
+                                         "stages": ["stop", "cool", "trace", "open", "run", "record", "save"],
+                                         "stage": "trace", "stage_at": t0 + 20}, now=t0 + 40),
+    ]
+    folder = {"job": "check", "status": "running", "started": t0, "what": {"do": "elsewhere", "folder": "/tmp/x"},
+              "steps": [{"id": "analyze", "status": "running", "started": t0}]}
+    pieces.append(check_mod.rows(folder, None, now=t0 + 7))
+    counted = a_run("launch")
+    counted["what"]["launches"] = None
+    pieces.append(check_mod.rows(counted, {"scenario": "startup", "mode": "launch", "started": t0 + 1, "pid": 1,
+                                           "iterations": None, "done": 0}, now=t0 + 9))
+    return "".join(start_page.live(rows) for rows in pieces)
+
+
+def _shown(markup: str) -> str:
+    text = html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r'\sdata-[a-z-]+="[^"]*"', "", markup)))
+    return re.sub(r"[ \t\n]+", " ", text)
+
+
+def test_a_run_on_the_start_page_names_its_stages_steps_and_times_in_the_readers_language():
+    """The block of a run on the start page said its stages, its steps and its times in English on a Russian page:
+    "Launching", "Reading the recordings", "уже 2 min 48 s" (#1391). Every one of them is a message of the catalogs
+    now, and a Russian page shows none of the English."""
+    from echolot import check as check_mod
+    english = [name for name, _ in check_mod.STAGE_WORDS.values()] + [
+        "Reading the recordings", "Comparing with", "The recording", "recordings gathered", "did not finish",
+        "so far", "reading…", "running…", "Longer than"]
+    with i18n.use("en"):
+        en = _shown(_runs_on_the_start_page())
+    check("in English the block says what it said", all(word in en for word in (
+        "Launching", "Building the app", "Reading the recordings", "Comparing with round 1 of investigation #4",
+        "5 recordings gathered", "1 min 35 s so far", "Did not finish", "The recording running…")), en)
+    for code in i18n.languages():
+        if code == "en":
+            continue
+        with i18n.use(code):
+            shown = _shown(_runs_on_the_start_page())
+        check(f"{code}: no stage, step or state in English", not [w for w in english if w in shown],
+              [w for w in english if w in shown])
+        check(f"{code}: no time in English units", not re.search(r"\d\s(s|min|h|days?)\b", shown),
+              re.findall(r"\d\s(?:s|min|h|days?)\b[^.]{0,20}", shown))
+    with i18n.use("ru"):
+        ru = _shown(_runs_on_the_start_page())
+    check("ru: the stages, the steps and the times in Russian", all(word in ru for word in (
+        "Запускаем", "Собираем приложение", "Читаем записи", "Сравниваем с раундом 1 расследования #4",
+        "Собрано 5 записей", "уже 1\u00a0мин 35\u00a0с", "Не завершено", "Запись идёт…")), ru)

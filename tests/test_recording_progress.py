@@ -219,13 +219,15 @@ def test_a_launch_never_reaches_the_end_of_the_stage_under_way_and_the_bar_never
 def test_a_file_of_an_older_collect_reads_as_it_did():
     older = own(done=1)
     rows = check_mod.rows(a_run(), older, now=T0 + 30)
-    check("the rows of before: a launch's number, its name, its state and a note, nothing more",
-          [sorted(r) for r in rows[:3]] == [["launch", "name", "note", "state"]] * 3, rows)
+    check("the rows of before: a launch's number, its name, its state and a note, and what the one under way does",
+          [sorted(r) for r in rows[:3]] == [["launch", "name", "note", "state"], ["doing", "launch", "name", "note", "state"],
+                                            ["launch", "name", "note", "state"]], rows)
     check("the launch under way is recording, as it was", rows[1]["note"] == "recording…")
     check("and its share is none: the bar moves when a launch ends", check_mod.share(rows) == pytest.approx(1 / 4))
     cooling = check_mod.rows(a_run(), own(done=1, cooling="battery 41.2 °C, waiting for 38"), now=T0 + 30)
     check("a wait an older collect wrote in words alone is a wait, as it was", cooling[1] == {
-        "state": "now", "name": "Launch 2 of 3", "note": "waiting for the phone to cool down…", "launch": 2}, cooling[1])
+        "state": "now", "name": "Launch 2 of 3", "note": "waiting for the phone to cool down…", "launch": 2,
+        "doing": "cool"}, cooling[1])
 
 
 @pytest.mark.parametrize("broken", [

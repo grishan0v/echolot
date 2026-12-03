@@ -642,9 +642,9 @@ def test_a_step_under_way_says_how_long_it_has_run_and_a_step_that_waits_does_no
     rows = check_mod.rows(run, collect, now=run["started"] + 250)
     check("the macrobenchmark, under way for 250 s", rows[0] == {
         "state": "now", "name": "The macrobenchmark", "note": "on the phone, launch 7 of 20…", "elapsed": 250,
-        "round": True}, rows)
-    check("reading waits, with no time", rows[1] == {"state": "wait", "name": "Reading the recordings", "note": ""},
-          rows)
+        "doing": "run", "round": True}, rows)
+    check("reading waits, with no time", rows[1] == {"state": "wait", "name": "Reading the recordings", "note": "",
+                                                     "step": "analyze"}, rows)
     # Read at the moment the run was written: a second passed between the two
     # on a busy machine, and 12 s read as 13 (#1249).
     analysing = _run("gradle", "analyze", 300)

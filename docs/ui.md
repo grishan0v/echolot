@@ -734,8 +734,10 @@ made on, as a reload of it does. A page written to disk by `analyze --html`,
 
 The words a page writes itself are translated. What echolot's analysis says
 and a page only shows stays in English, as the CLI does: a report's verdict
-and readings, the lines behind **All settings**, what a run's steps say, a
-duration such as `1 min 5 s`, what the agent wrote. Every page `echolot ui`
+and readings, the lines behind **All settings**, a duration such as `1 min 5 s`
+on the other pages, what the agent wrote. A run on the start page is the
+page's own: its stages, its steps, how each stands and how long it has taken
+are said in the page's language (`1 мин 5 с`). Every page `echolot ui`
 serves speaks Russian in its own words, and so does what the server says of
 a page it cannot draw or a request it refuses; what the server prints in the
 terminal stays English, as the CLI does. The request a report hands an agent

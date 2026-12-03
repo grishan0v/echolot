@@ -15518,6 +15518,39 @@ def _(report):
     assert ".ld-n::after { content: attr(data-n); font-weight: 600; visibility: hidden;" in css
 
 
+@logic("ui: every stage, step and time of a run on the start page is said in the reader's language, "
+       "and none in English on a page in another")
+def _(report):
+    """The block of a run said "Launching", "Reading the recordings" and
+    "уже 2 min 48 s" on a Russian page: the engine's words, shown as they
+    came (#1391). Each stage and step is now named by its id from the
+    catalogs, how it stands by its state, and a time in the language's own
+    units (`kit.lasted`). Every catalog names every stage the engine has.
+    """
+    from . import check as check_mod
+    from .pages import i18n, start_page
+    t0 = 1_796_200_000.0
+    run = {"job": "check", "status": "running", "started": t0,
+           "what": {"do": "record", "scenario": "startup", "mode": "gradle", "launches": None, "expect": 5},
+           "steps": [{"id": "collect", "status": "running", "started": t0}, {"id": "analyze", "status": "waiting"}]}
+    own = {"scenario": "startup", "mode": "gradle", "started": t0 + 1, "pid": 1, "iterations": None, "done": 0,
+           "stages": ["build", "phone", "launches", "collect"], "phase": "phone", "stage_at": t0 + 160, "written": 2}
+    rows = check_mod.rows(run, own, now=t0 + 168)
+    english = [name for name, _ in check_mod.STAGE_WORDS.values()] + ["Reading the recordings", "so far", " s<", " min "]
+    for code in i18n.languages():
+        with i18n.use(code):
+            missing = [ident for ident in check_mod.STAGE_WORDS if i18n.t(f"start.stage.name.{ident}")
+                       == f"start.stage.name.{ident}"]
+            assert not missing, (code, missing)
+            html = start_page.live(rows)
+        if code != "en":
+            said = [word for word in english if word in html.replace("data-n=", "")]
+            assert not said, (code, said)
+    with i18n.use("ru"):
+        html = start_page.live(rows)
+    assert "Запускаем" in html and "Читаем записи" in html and ">уже <time" in html and ">2\u00a0мин 48\u00a0с</time>" in html, html
+
+
 def _dig_project(root: Path, allowed: str | None) -> dict:
     """A project both clients could start in but for what the config says:
     Claude Code's commands, a git repository and Codex's rules. The state the

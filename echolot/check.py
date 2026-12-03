@@ -800,10 +800,20 @@ def against(run: dict[str, Any]) -> str:
     that investigation `compare` is given: its first, the app as it was
     before anyone touched it, and not the report before this one, which
     the row and the start page named all the same (#866)."""
-    of = (run.get("what") or {}).get("against")
-    if isinstance(of, dict) and _whole(of.get("hunt")) and _whole(of.get("round")):
+    of = against_of(run)
+    if of:
         return f"round {of['round']} of investigation #{of['hunt']}"
     return "the report before it"
+
+
+def against_of(run: dict[str, Any]) -> dict[str, int] | None:
+    """The round and the investigation a run is compared with, as numbers,
+    for a page that says it in the reader's language (#1391); None for the
+    report before it."""
+    of = (run.get("what") or {}).get("against")
+    if isinstance(of, dict) and _whole(of.get("hunt")) and _whole(of.get("round")):
+        return {"hunt": of["hunt"], "round": of["round"]}
+    return None
 
 
 def _macrobenchmark(own: dict[str, Any], expect: int | None) -> str:
@@ -951,6 +961,7 @@ def stages_of(own: dict[str, Any], now: float, *, gradle: bool = False, expect: 
                     and elapsed > max(2 * expect_s, expect_s + SLOW_S)):
                 row["slow"] = (f"Longer than {'launch 1' if len(taken) == 1 else 'the launches before'} "
                                f"took for this ({lasted(int(round(expect_s)))}).")
+                row["slow_of"] = {"after": len(taken), "s": int(round(expect_s))}
         weights.append(weight)
         got += weight * part
         out.append(row)
@@ -1072,8 +1083,14 @@ def rows(run: dict[str, Any], collect: dict[str, Any] | None, now: float | None 
                     "done": f"{_counted(got, 'recording', 'recordings')} gathered" if got else "done"}
             name = "The macrobenchmark" if gradle else "The recording"
             row = _row(how, name, note.get(how) or _ENDED.get(how, ""), step, now)
+            # What a page in another language says in place of `note` (#1391).
+            row["doing"] = "cool" if own.get("cooling") else "run"
+            if how == "done" and _whole(got):
+                row["gathered"] = got
             if gradle:
                 row["round"] = True
+            else:
+                row["step"] = "collect"
                 if own.get("emulator") is True:
                     # On an emulator, which the benchmark runs on only with
                     # its refusal suppressed (#1390): said beside the round.
@@ -1116,7 +1133,7 @@ def rows(run: dict[str, Any], collect: dict[str, Any] | None, now: float | None 
                     else:
                         note = "waiting for the phone to cool down…" if cooling else "recording…"
                         row = {"state": how, "name": name, "note": note if how == "now" else _ENDED.get(how, ""),
-                               "launch": i}
+                               "launch": i, "doing": "cool" if cooling else "record"}
                     out.append(row)
                 else:
                     out.append({"state": "wait", "name": name, "note": "", "launch": i})
@@ -1125,8 +1142,14 @@ def rows(run: dict[str, Any], collect: dict[str, Any] | None, now: float | None 
         step = _step(run, ident)
         if step:
             how = _state(run, step)
-            out.append(_row(how, name, {"now": going, "done": "done", "wait": ""}.get(how) or _ENDED.get(how, ""),
-                            step, now))
+            row = _row(how, name, {"now": going, "done": "done", "wait": ""}.get(how) or _ENDED.get(how, ""),
+                       step, now)
+            # Which step it is, and what it is compared with: a page in
+            # another language names it in its own words (#1391).
+            row["step"] = ident
+            if ident == "compare" and against_of(run):
+                row["of"] = against_of(run)
+            out.append(row)
     return out
 
 
