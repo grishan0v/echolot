@@ -210,6 +210,13 @@ the output and the steps in a bug report come from a run on the reporter's own
 machine, and a bug that a model found by reading the source, with no run
 behind it, is not a bug report. The issue forms ask about LLM assistance too.
 
+**Autonomous agents and advertising.** A low-quality pull request that an
+autonomous agent opened on its own, and that does not follow this
+repository's rules (the title, the template's sections, the checks above), is
+closed without a review and without a request for changes. An account that is
+a showcase for a product or a service, and opens pull requests here only to
+advertise itself, is blocked from the repository.
+
 The `disclosure` workflow reads the section on every pull request opened from
 outside the project and fails when it is missing, when neither answer is
 ticked, when a model was used and the tool, the model, the effort or what it
