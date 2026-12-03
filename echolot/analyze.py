@@ -2989,18 +2989,31 @@ def _rows_table(tp, rows: list[dict], identity: tuple[str, ...] = ()) -> None:
     or not at all.
 
     One statement at a time — `exec_script` splits on `;`, and a slice name is
-    free to contain one.
+    free to contain one. The table is made empty and filled `_ROWS_CHUNK` rows
+    per `INSERT`, in the rows' order (#1384). It was one `SELECT … UNION ALL
+    SELECT …` per row, and SQLite refuses a compound SELECT of more than 500
+    terms: a detector that measured more rows lost every query after its
+    first, `@longest` and `@intervals` with them. The columns are declared
+    without a type, as `CREATE TABLE … AS` over literals declared them, so a
+    comparison against `_rows` reads its values as it did.
     """
     # A name that is not one, from a project's own detector, is left out
     # rather than written into the statement.
     extra = [c for c in identity
              if c not in ("location", "detail", "state") and c.isidentifier()]
+    columns = ["location", "detail", "state", *extra]
     tp.query("DROP TABLE IF EXISTS _rows")
-    tp.query("CREATE TABLE _rows AS " + " UNION ALL ".join(
-        f"SELECT {_sql_text(r.get('location'))} AS location, "
-        f"{_sql_text(r.get('detail'))} AS detail, "
-        f"{_sql_text(r.get('state'))} AS state"
-        + "".join(f", {_sql_text(r.get(c))} AS {c}" for c in extra) for r in rows))
+    tp.query(f"CREATE TABLE _rows ({', '.join(columns)})")
+    for start in range(0, len(rows), _ROWS_CHUNK):
+        tp.query(f"INSERT INTO _rows ({', '.join(columns)}) VALUES " + ", ".join(
+            "(" + ", ".join(_sql_text(r.get(c)) for c in columns) + ")"
+            for r in rows[start:start + _ROWS_CHUNK]))
+
+
+# How many rows one `INSERT` into `_rows` carries: under 500, the limit SQLite
+# puts on a compound SELECT, though a `VALUES` list has been exempt from it
+# since 3.8.8; and so no one statement grows with the trace.
+_ROWS_CHUNK = 200
 
 
 def _sql_text(value) -> str:

@@ -1789,6 +1789,33 @@ def nested_block() -> bytes:
     return builder.serialize()
 
 
+def many_rows(n: int = 520) -> bytes:
+    """A main thread of `n` pieces of work, each a name of its own and 17 ms
+    long, one after another inside `AppStart`, and `Screen.firstFrame` after
+    it (#1384). Each piece is over main_thread_block's bar, so it measures `n`
+    rows and shows them all: past 500, the limit SQLite puts on a compound
+    SELECT, which `_rows` was built with. The names are letters only, so no
+    fold of the runtime's numbers makes two of them one.
+    """
+    letters = "abcdefghijklmnopqrstuvwxyz"
+    assert n <= len(letters) ** 2, n
+    pieces = [(f"Work.{letters[i // 26]}{letters[i % 26]}", 101 + 17 * i, 17, [])
+              for i in range(n)]
+    end = 102 + 17 * n
+    main = [("AppStart", 100, end - 100, pieces), ("Screen.firstFrame", end, 5, [])]
+    builder = TraceProtoBuilder()
+    process_tree(builder, [(APP_PID, APP_NAME, {TID_MAIN: APP_NAME[-15:]})])
+    seq = iter(range(10**6))
+    by_cpu: dict[int, list] = {0: [
+        (ms(100), next(seq), "sched", "swapper/0", 0, R, APP_NAME[-15:], TID_MAIN),
+        (ms(end + 5), next(seq), "sched", APP_NAME[-15:], TID_MAIN, S, "swapper/0", 0)]}
+    for ts, order, kind, name in _flatten(main, [], seq):
+        buf = f"B|{APP_PID}|{name}\n" if kind == "B" else f"E|{APP_PID}\n"
+        by_cpu[0].append((ts, order, "print", TID_MAIN, buf))
+    ftrace(builder, by_cpu)
+    return builder.serialize()
+
+
 # A background thread of `launch_binder`'s, with a call of its own.
 LAUNCH_BINDER_BG = 4106
 

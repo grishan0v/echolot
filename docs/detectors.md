@@ -687,7 +687,8 @@ WHERE s.is_main_thread = 1;
 `analyze` runs it straight after the first, with the same thresholds and with
 the rows the first returned in a table named `_rows` — `location` and
 `detail`, the latter NULL where a row has none, and each other column of the
-detector's `@identity`, `thread` or `state`. It returns `ts` and `dur` in
+detector's `@identity`, `thread` or `state`. Every row is there, however many
+the first returned. It returns `ts` and `dur` in
 nanoseconds, one line per stretch of the **main thread's** time. Stretches may
 overlap and may run past the window: they are clipped and every moment is
 counted once. A row about another thread returns nothing, because the
