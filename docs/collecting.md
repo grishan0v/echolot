@@ -2024,6 +2024,40 @@ not running gets the cold-start switch and is left stopped, as it was
 found, and the scenario's own start is the one that loads the SDK. With
 `force-stop` every repeat is a cold start, and the switch is for those.
 
+### Compose 1.13 and later
+
+From Compose 1.13 (BOM 2026.11.00 and later) `runtime-tracing` no longer
+writes through `tracing-perfetto` but through Tracing 2.0
+(`androidx.tracing:tracing-wire`), into a trace the app keeps itself. Such
+an app has no `TracingReceiver`, and the first broadcast goes unanswered.
+`collect` then asks its `ConnectedProfilerTracingReceiver`, which the shell
+may call, and uses it:
+
+- **Before the set**, `START` switches tracing on. The switch is a
+  component of the app's that PackageManager keeps enabled, so it holds
+  across the `force-stop` before every repeat, and every cold start is
+  traced from its first frame. Nothing is pushed: Tracing 2.0 loads no
+  native library.
+- **After each repeat**, while the app is still up, a flush writes out what
+  the process holds and copies the app's trace files to its media
+  directory. The newest is the process the repeat started; `collect` pulls
+  it and appends it to the repeat's trace. A Perfetto trace is a run of
+  packets, so the two are one trace, as Macrobenchmark appends its own, and
+  `analyze` reads the names from it as from any other. A repeat whose app
+  was no longer running gets none, and says so.
+- **After the set**, `START` once more clears the files the set left in the
+  app's own storage, `STOP` switches tracing off, and the copies in the
+  media directory are removed. An app that does not answer `STOP`, as one
+  asleep on a locked phone does not, has the component put back as its
+  manifest has it, disabled.
+
+The line before the first repeat says `Tracing 2.0, which runtime-tracing
+1.13 and later writes through`, and the report says which library the names
+came through (`environment.compose_names.library`). `compare` warns when the
+two rounds' names came through different ones, since the start pays for
+them differently. An app that answers neither receiver stops `collect` with
+a sentence naming both.
+
 In gradle mode the macrobenchmark makes the recording, and its own flag
 switches the SDK on:
 `-Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.perfettoSdkTracing.enable=true`

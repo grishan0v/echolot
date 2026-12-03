@@ -566,16 +566,23 @@ def _merge_cores(blocks: list[dict[str, Any] | None]) -> dict[str, Any] | None:
 def _merge_compose_names(blocks: list[dict[str, Any] | None]) -> dict[str, Any] | None:
     """Composable names across repeats: the median calls of the runs that had
     any, and how many runs that was — a set half recorded with names has the
-    SDK's cost in its spread, as a half-sampled one has the sampler's."""
+    SDK's cost in its spread, as a half-sampled one has the sampler's. And
+    the library they came through, where the runs say."""
     seen = [b for b in blocks if b]
     if not seen:
         return None
     named = [b for b in seen if b.get("calls")]
-    return {
+    out = {
         "asked": any(b.get("asked") for b in seen),
         "calls": round(median([b["calls"] for b in named])) if named else 0,
         "runs": f"{len(named)}/{len(blocks)}",
     }
+    # What they came through (#1385): one library, or both, joined, for a
+    # set assembled from rounds of two builds.
+    libraries = sorted({b["library"] for b in named if b.get("library")})
+    if libraries:
+        out["library"] = " and ".join(libraries)
+    return out
 
 
 def _merge_sampling(samplings: list[dict[str, Any] | None]) -> dict[str, Any] | None:

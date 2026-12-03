@@ -2138,8 +2138,10 @@ table above composed its calls: `in a first composition`, `in a frame`,
 --grep '\.kt:'` lists every composable, the library's too.
 
 From Compose 1.13, `runtime-tracing` writes the names through Tracing 2.0
-into a trace the app keeps itself. Android's `record_recomposition_trace.py`
-zips that trace with the system's, and `analyze` reads the `.zip` as one
+into a trace the app keeps itself. `runner.compose_names` appends it to each
+repeat's trace ([Collecting](collecting.md#compose-113-and-later)), which is
+then one trace like any other. Android's `record_recomposition_trace.py`
+zips it with the system's instead, and `analyze` reads the `.zip` as one
 trace. trace_processor keeps none of the system trace's wall clock in that
 merge, so when the recording began (`recorded_at`) is read off the head of
 each trace in the `.zip` instead: the moment the system trace gives read

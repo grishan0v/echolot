@@ -1549,13 +1549,40 @@ def _compose_names_moved(before: dict, after: dict) -> list[dict[str, str]]:
         return []
     was, now = _named(eb["compose_names"]), _named(ea["compose_names"])
     if was == now:
-        return []
+        return _compose_library_moved(eb["compose_names"], ea["compose_names"])
     return [{
         "id": "compose_names",
         "text": f"Composable names were {was} before and {now} after. They come "
                 f"with the app's Perfetto SDK loaded at its start, which takes "
                 f"time from the app, so a row can move for that reason alone. "
                 f"Record both rounds with the same `runner.compose_names`.",
+    }]
+
+
+# What each library that names composables is, for the sentence (#1385).
+_LIBRARIES = {
+    "tracing-perfetto": "the Perfetto SDK of `tracing-perfetto` (runtime-tracing before 1.13)",
+    "tracing-wire": "Tracing 2.0 (runtime-tracing 1.13 and later)",
+}
+
+
+def _compose_library_moved(before: dict | None, after: dict | None) -> list[dict[str, str]]:
+    """Both sides named composables, through two libraries.
+
+    The Perfetto SDK loads a native library at the app's start, 54–87 ms of
+    it on an SM-A515F; Tracing 2.0 loads none and writes into a file of the
+    app's own. What the start pays for its names is not the same, and a
+    side that does not say which (a report from before the field) gets no
+    sentence.
+    """
+    was, now = (before or {}).get("library"), (after or {}).get("library")
+    if not was or not now or was == now:
+        return []
+    return [{
+        "id": "compose_names",
+        "text": f"Composable names came through {_LIBRARIES.get(was, was)} before and "
+                f"{_LIBRARIES.get(now, now)} after. The app pays for the two "
+                f"differently at its start, so a row can move for that reason alone.",
     }]
 
 

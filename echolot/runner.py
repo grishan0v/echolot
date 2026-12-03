@@ -2549,7 +2549,8 @@ def collect(package: str, out_dir: Path, iterations: int,
                         and check_first is not None)
             info = keep_or_set_aside(repeat, verdict, out, first if checking else None,
                                      make_room, log,
-                                     look=None if checking else check_unmeasured, wrote=wrote)
+                                     look=None if checking else check_unmeasured, wrote=wrote,
+                                     take=switched.take if names else None)
             results.append(info)
             if verdict.outcome == "aside":
                 stages.again()
@@ -3480,14 +3481,16 @@ def repeat_facts(repeat: Repeat, verdict: Verdict) -> dict:
 def keep_or_set_aside(repeat: Repeat, verdict: Verdict, out: Path, first: Path | None,
                       make_room: Callable[[], None], log: Callable[[str], None],
                       look: Callable[[Path], str | None] | None = None,
-                      wrote: Wrote | None = None) -> dict:
+                      wrote: Wrote | None = None,
+                      take: Callable[[Path], int] | None = None) -> dict:
     """The repeat's trace pulled from the phone under the set's next name,
     `out`, or beside the set when `verdict` sets it aside (#523), with how it
     started beside it. `first` is the folder the set's first trace waits in
     for its look (#857); the set before makes room for any other trace.
     `look` reads a kept trace whose launch measured no start, once pulled
     and before its lines are said, for what it holds in place of
-    `MAY_HOLD_NONE` (#1159).
+    `MAY_HOLD_NONE` (#1159). `take` appends to the pulled trace what the app
+    traced itself, Tracing 2.0's composable names (#1385).
 
     Returned: the recording as `collect` returns it, and the line said."""
     p, info = repeat.round, repeat.info
@@ -3510,6 +3513,9 @@ def keep_or_set_aside(repeat: Repeat, verdict: Verdict, out: Path, first: Path |
     if wrote is not None:
         wrote.file(pulled)
     info.update(_pull(p.device, pulled))
+    # While the app is still up, and before anything reads the trace.
+    if take is not None:
+        info["size"] += take(pulled)
     left = _clear_device_trace(p.device)
     info["repeat"], info["asked"] = repeat.i + 1, p.asked
     if repeat.first_since:

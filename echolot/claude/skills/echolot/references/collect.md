@@ -228,8 +228,12 @@ in `runner.gradle_args`. Without it Macrobenchmark 1.5 recorded none. In the
 other two modes `runner.compose_names: true` does it: `collect` switches the
 app's SDK on for the set and off after it. With `reset_policy: none` it stops
 nothing: a running app is switched on where it runs, on the screen it was
-left on, and keeps the SDK until its process ends. What the names do to a report is
-under Compose in the naming reference.
+left on, and keeps the SDK until its process ends. An app on Compose 1.13 or
+later writes the names through Tracing 2.0 instead: nothing answers the SDK's
+broadcast, `collect` switches its `ConnectedProfilerTracingReceiver` on, and
+after each repeat flushes the app's own trace and appends it to the repeat's,
+one trace. A repeat whose app had already exited gets none and says so. What
+the names do to a report is under Compose in the naming reference.
 
 Traces are written per iteration, but `collect` harvests into the set only
 after the task succeeds: `.echolot/traces` keeps the previous set after a run
