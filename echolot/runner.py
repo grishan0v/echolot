@@ -1093,6 +1093,45 @@ def pick_device(serial: str | None = None) -> str:
     raise SeveralDevices(ready)
 
 
+# How adb names an emulator it started itself: `emulator-5554`, the console
+# port in the name. The one rule for it everywhere — the start page's mark,
+# the warning there, `collect`'s account and the suppress a gradle round
+# passes — so that no two of them disagree about one device (#1390).
+EMULATOR_PREFIX = "emulator-"
+# The macrobenchmark's word for "this is an emulator", in the list of errors
+# it refuses to run with unless told to suppress them.
+EMULATOR_ERROR = "EMULATOR"
+SUPPRESS = "-Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.suppressErrors="
+
+
+def is_emulator(serial: str | None) -> bool:
+    """Whether adb names `serial` as an emulator. Timings recorded there do
+    not describe a phone: the CPU, GPU and scheduler are the host's."""
+    return bool(serial) and str(serial).startswith(EMULATOR_PREFIX)
+
+
+def suppress_emulator(args: list[str]) -> tuple[list[str], bool]:
+    """`runner.gradle_args` with `EMULATOR` among the errors the benchmark
+    suppresses, and whether that took adding. A `suppressErrors` already
+    there keeps its names and gets this one beside them: two of the
+    property on one command line leave gradle the last, and the first's
+    names would be lost."""
+    out, added, found = [], False, False
+    for arg in args:
+        if arg.startswith(SUPPRESS):
+            found = True
+            names = [n.strip() for n in arg[len(SUPPRESS):].split(",") if n.strip()]
+            if EMULATOR_ERROR not in names:
+                names.append(EMULATOR_ERROR)
+                added = True
+            arg = SUPPRESS + ",".join(names)
+        out.append(arg)
+    if not found:
+        out.append(SUPPRESS + EMULATOR_ERROR)
+        added = True
+    return out, added
+
+
 def _state_hint(serial: str, state: str, detail: str = "") -> str:
     if state == "unauthorized":
         return (f"{serial}: debugging not authorised. The device screen should "
@@ -2722,21 +2761,41 @@ def _gradle_round(package: str, out_dir: Path, section: dict, device: str | None
         raise RunnerError("runner.mode: gradle needs runner.gradle_task")
     root = Path(PROJECT_ROOT.read(section))
     timeout = _positive(section, TIMEOUT_S)
-    # Every part quoted, so each element of the list reaches gradle as one
-    # argument with nothing expanded. Joined with spaces, the shell read
-    # `$Startup` in a nested test class's name as a variable and ran the
-    # benchmark under another filter, and split `-Dorg.gradle.jvmargs=…`
-    # at its space. The line logged is the line run.
-    command = _join([str(GRADLE.read(section)), str(task),
-                     *_listed(section, GRADLE_ARGS)])
-    log(f"gradle: {command}")
-    log(f"  in {root.resolve()}")
     env = None
     if settle and not device:
         # To be held still the device has to be known before gradle
         # picks it, and it is picked the way gradle would: the one adb
         # lists, or the one ANDROID_SERIAL names.
         device = pick_device(os.environ.get("ANDROID_SERIAL"))
+    # The phone the round runs on, when adb can tell which (#524): how it
+    # is powered before the task, and whether the app is still on it
+    # after. The connected test task uninstalls the app it tested when it
+    # ends, passed or failed, and the next launch-mode round stopped on
+    # an app that was not installed, with nothing said of why.
+    phone = _gradle_phone(device)
+    args = _listed(section, GRADLE_ARGS)
+    # An emulator is refused by the benchmark itself (`ERRORS (not
+    # suppressed): EMULATOR`), and a person who had only an emulator learnt
+    # that after a whole build. The round runs there instead, said out
+    # loud, and every trace of it is kept as recorded on one (#1390).
+    emulator = is_emulator(phone)
+    suppressed = False
+    if emulator:
+        args, suppressed = suppress_emulator(args)
+    # Every part quoted, so each element of the list reaches gradle as one
+    # argument with nothing expanded. Joined with spaces, the shell read
+    # `$Startup` in a nested test class's name as a variable and ran the
+    # benchmark under another filter, and split `-Dorg.gradle.jvmargs=…`
+    # at its space. The line logged is the line run.
+    command = _join([str(GRADLE.read(section)), str(task), *args])
+    log(f"gradle: {command}")
+    log(f"  in {root.resolve()}")
+    if emulator:
+        log(f"  [!] {phone} is an emulator: "
+            + (f"suppressErrors={EMULATOR_ERROR} is passed to the macrobenchmark, so that it runs there. "
+               if suppressed else "")
+            + "Its timings do not describe a phone: the CPU, GPU and scheduler are the host's.")
+        tell(emulator=True, suppressed=EMULATOR_ERROR if suppressed else None)
     if device:
         # The connected test tasks run on every device adb lists unless
         # ANDROID_SERIAL names one. `--device` and runner.device used to
@@ -2764,18 +2823,13 @@ def _gradle_round(package: str, out_dir: Path, section: dict, device: str | None
             log("      Composable names are the benchmark's to switch on: "
                 "-Pandroid.testInstrumentationRunnerArguments.androidx."
                 "benchmark.perfettoSdkTracing.enable=true in runner.gradle_args.")
-    # The phone the round runs on, when adb can tell which (#524): how it
-    # is powered before the task, and whether the app is still on it
-    # after. The connected test task uninstalls the app it tested when it
-    # ends, passed or failed, and the next launch-mode round stopped on
-    # an app that was not installed, with nothing said of why.
-    phone = _gradle_phone(device)
     had, began = _gradle_look(phone, package)
     if phone and began is not None:
         power.check(phone, began, under, log)
     since = time.time()
     # What collect keeps beside each trace of this round.
-    account = {"runner": "gradle", "scenario": name, **(power.facts(began) if began else {})}
+    account = {"runner": "gradle", "scenario": name, **(power.facts(began) if began else {}),
+               **({"emulator": emulator} if phone else {})}
     # How far the task is, for the page and `status` while it runs.
     watch = GradleWatch(str(task), phone, tell, wrote=wrote)
     told(root=str(root.absolute()))
@@ -3384,6 +3438,9 @@ def repeat_facts(repeat: Repeat, verdict: Verdict) -> dict:
         "app_at_start": repeat.at_start.state if repeat.at_start else None,
         "warmup": p.warmup,
         "scenario": p.name,
+        # Whether the phone was an emulator, for the report to say and
+        # `compare` to refuse against a phone (#1390).
+        "emulator": is_emulator(p.device),
         **p.settings,
         "cooldown": repeat.cooldown,
         **({"markers_in_build": p.built} if p.built is not None else {}),

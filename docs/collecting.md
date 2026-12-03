@@ -774,6 +774,9 @@ suppress:
 -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.suppressErrors=EMULATOR,LOW-BATTERY,UNLOCKED
 ```
 
+`collect` passes `EMULATOR` itself when the device it runs on is an emulator
+(see [An emulator](#an-emulator)); the other names stay yours to add.
+
 And the task name is often ambiguous, because the baselineprofile plugin adds
 flavours. `./gradlew :benchmark:tasks | grep -i connected` lists the options.
 
@@ -948,6 +951,27 @@ its own device, and the connected test tasks run on every device adb lists
 unless `ANDROID_SERIAL` names one — so `--device` or `runner.device` is passed
 to gradle as `ANDROID_SERIAL`. With neither, an `ANDROID_SERIAL` already in
 your environment passes through untouched, and `collect` says it is using it.
+
+`echolot ui` offers the devices on its start page when several are attached,
+and writes the pick as `runner.device` in `local.yml` ([The UI](ui.md)).
+
+### An emulator
+
+An emulator is the device adb names `emulator-…`. It records like a phone, and
+its timings do not describe one: the CPU, GPU and scheduler are the host's.
+Use it to try echolot out, not to measure. `collect` keeps
+`"emulator": true` beside each trace it records there (`false` on a phone),
+the report says the set was recorded on an emulator, and
+[`compare`](compare.md#an-emulator-against-a-phone) refuses its report
+against a phone's.
+
+In `gradle` mode the macrobenchmark refuses an emulator
+(`ERRORS (not suppressed): EMULATOR`). When the device the round runs on is
+one, `collect` adds `EMULATOR` to the
+`…androidx.benchmark.suppressErrors=` the round passes, beside any names
+`runner.gradle_args` already gives it, and says so in its log; the start page
+says it beside the round. With several devices attached and none named,
+gradle picks for itself, `collect` cannot tell which, and passes nothing.
 
 ## The screen
 

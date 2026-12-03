@@ -486,7 +486,9 @@ _COMPARED_SIDE = Obj({"path": may(TEXT), "runs": may(WHOLE), "generated_at": may
                       "config_sha": may(TEXT), "config_path": may(TEXT), "defaults": may(FLAG),
                       # When each recording began: a list that is not all
                       # text says nothing of which recordings they were.
-                      "recorded_at": may(ListOf(TEXT), drop=True)})
+                      "recorded_at": may(ListOf(TEXT), drop=True),
+                      # Recorded on an emulator (#1390); null where not said.
+                      "emulator": may(FLAG, drop=True)})
 
 
 class ComparedSide(TypedDict, total=False):
@@ -499,6 +501,9 @@ class ComparedSide(TypedDict, total=False):
     # When each recording of the side began, on the phone's clock, in order
     # (`compare.began`); null where one of them does not say.
     recorded_at: list[str] | None
+    # Whether the side was recorded on an emulator (`compare.emulator`);
+    # null where its report does not say.
+    emulator: bool | None
 
 
 class Row(TypedDict, total=False):

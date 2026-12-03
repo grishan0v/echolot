@@ -193,8 +193,11 @@ themselves:
 ```
 
 `echolot collect` with `runner.mode: gradle` runs the task and gathers those
-artifacts. Running it by hand on an emulator needs a suppress, or the run
-refuses to start:
+artifacts. On an emulator (`emulator-…`) it passes the `EMULATOR` suppress
+itself and says so; the report then says the set was recorded on an
+emulator, and `compare` refuses it against a phone's set — an emulator's
+timings are the host's, fit to try the tool, not to measure. Running the
+task by hand on an emulator needs the suppress, or the run refuses to start:
 
 ```bash
 ./gradlew :benchmark:connected<Variant>AndroidTest \
