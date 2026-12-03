@@ -341,22 +341,23 @@ def test_a_round_whose_phone_is_not_known_says_only_where_it_is():
 
 def test_the_phones_folders_are_listed_and_only_their_traces_kept():
     asked: list[list[str]] = []
-    listing = ("/sdcard/Android/media/com.example.app.benchmark/additional_test_output:\n"
-               f"{launch(0)}\n"
-               "additionaltestoutput.benchmark.message_com.example.benchmark.StartupBenchmark.startup.txt\n"
-               "com.example.benchmark-benchmarkData.json\n"
-               "\n"
-               "/sdcard/Android/media/com.example.other/additional_test_output:\n"
-               "an-earlier-run.pftrace\n")
+    mine = "/sdcard/Android/media/com.example.app.benchmark/additional_test_output"
+    listing = (f"{mine}/{launch(0)}\n"
+               f"{mine}/additionaltestoutput.benchmark.message_com.example.benchmark.StartupBenchmark.startup.txt\n"
+               f"{mine}/com.example.benchmark-benchmarkData.json\n"
+               "/sdcard/Android/media/com.example.other/additional_test_output/an-earlier-run.pftrace\n")
 
     def run(args, stdin=None, timeout=120):
         asked.append(list(args))
         return listing
     names = runner.traces_on_phone(SERIAL, run)
     check("a read of every package's folder, with nothing to list being no failure",
-          asked == [["adb", "-s", SERIAL, "shell", "ls /sdcard/Android/media/*/additional_test_output 2>/dev/null; true"]],
+          asked == [["adb", "-s", SERIAL, "shell",
+                     "ls -d /sdcard/Android/media/*/additional_test_output/* 2>/dev/null; true"]],
           asked)
-    check("the traces, by name", names == {launch(0), "an-earlier-run.pftrace"}, names)
+    check("the traces, by path: what a round stopped halfway leaves is removed by path (#1392)",
+          names == {f"{mine}/{launch(0)}",
+                    "/sdcard/Android/media/com.example.other/additional_test_output/an-earlier-run.pftrace"}, names)
 
     def fails(args, stdin=None, timeout=120):
         raise runner.RunnerError("adb: device offline")

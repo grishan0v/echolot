@@ -22,7 +22,7 @@ import subprocess
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from . import files, orphans, recording, sandbox
 from . import when as when_mod
@@ -760,12 +760,13 @@ def round_words(progress: dict, expect: int | None = None) -> str | None:
 
 
 def traces_on_phone(phone: str, run: Callable[..., str] | None = None) -> set[str] | None:
-    """The traces in the macrobenchmark's folders on the phone, by name: a
+    """The traces in the macrobenchmark's folders on the phone, by path: a
     read, and nothing more. None where adb did not answer. A folder that is
     not there lists nothing, and `true` keeps that from reading as adb
-    failing."""
+    failing. By path, and not by name: a round stopped halfway leaves them
+    there, and what it left is removed by path (#1392)."""
     try:
-        out = (run or _run)(["adb", "-s", phone, "shell", f"ls {PHONE_TRACES} 2>/dev/null; true"], timeout=15)
+        out = (run or _run)(["adb", "-s", phone, "shell", f"ls -d {PHONE_TRACES}/* 2>/dev/null; true"], timeout=15)
     except RunnerError:
         return None
     return {name for name in (line.strip() for line in out.splitlines())
@@ -798,8 +799,10 @@ class GradleWatch:
 
     def __init__(self, task: str, phone: str | None, tell: Callable[..., None], *,
                  look: Callable[[str], set[str] | None] | None = None,
-                 clock: Callable[[], float] | None = None, every: float | None = None):
+                 clock: Callable[[], float] | None = None, every: float | None = None,
+                 wrote: Wrote | None = None):
         import time
+        self.wrote = wrote
         self.own = str(task).rsplit(":", 1)[-1]
         self.phone, self.tell = phone, tell
         self.look = look or traces_on_phone
@@ -834,7 +837,14 @@ class GradleWatch:
             return
         if self.before is None:
             self.before = names
-        written = len(names - self.before)
+        new = names - self.before
+        written = len(new)
+        # Each new one, by its path, for what a round stopped here leaves
+        # on the phone (#1392).
+        if self.wrote is not None and self.phone:
+            for path in sorted(new):
+                if path.startswith("/"):
+                    self.wrote.phone(self.phone, path)
         if written != self.written:
             self.written = written
             self.tell(written=written)
@@ -932,6 +942,43 @@ class Progress:
             # Progress is a courtesy; a collect that cannot write it still
             # collects.
             pass
+
+
+class Wrote:
+    """What a round writes, told to the progress file as it writes it
+    (#1392): `wrote`, the paths in the project, a trace before it is pulled
+    or copied; `phone`, each path on a phone, with its serial, before
+    anything is written there; `built`, the macrobenchmark's own traces a
+    failed round copied, with their size and time, which tell them from the
+    next run's of the same names. A round that ends badly is filed with
+    this record (`leftovers.ended`), and what it left is found from it
+    alone, never by a pattern over a folder."""
+
+    def __init__(self, tell: Callable[..., None]):
+        self.tell = tell
+        self.files: list[str] = []
+        self.phones: list[dict[str, str]] = []
+        self.builds: list[dict[str, Any]] = []
+
+    def file(self, path: Path) -> None:
+        said = str(Path(path).absolute())
+        if said not in self.files:
+            self.files.append(said)
+            self.tell(wrote=list(self.files))
+
+    def phone(self, serial: str, path: str) -> None:
+        entry = {"serial": str(serial), "path": str(path)}
+        if entry not in self.phones:
+            self.phones.append(entry)
+            self.tell(phone=list(self.phones))
+
+    def built(self, path: Path) -> None:
+        try:
+            st = path.stat()
+        except OSError:
+            return
+        self.builds.append({"path": str(Path(path).absolute()), "size": st.st_size, "mtime": st.st_mtime})
+        self.tell(built=list(self.builds))
 
 
 def _run(args: list[str], stdin: str | None = None, timeout: int = 120) -> str:
@@ -1790,7 +1837,8 @@ def _kill_tree(proc: subprocess.Popen) -> None:
 
 
 def harvest(search_root: Path, since: float, out_dir: Path,
-            name: str, before_copy: Callable[[], None] | None = None) -> list[dict]:
+            name: str, before_copy: Callable[[], None] | None = None,
+            wrote: Wrote | None = None) -> list[dict]:
     """Collects the traces a macrobenchmark wrote by itself.
 
     It drops them per iteration into an artifact directory whose path depends
@@ -1816,6 +1864,8 @@ def harvest(search_root: Path, since: float, out_dir: Path,
         except OSError:
             continue
         dst = out_dir / f"{name}_iter{len(results):03d}.perfetto-trace"
+        if wrote is not None:
+            wrote.file(dst)
         dst.write_bytes(data)
         results.append({"path": dst, "size": len(data), "source": src})
     return results
@@ -1860,7 +1910,7 @@ def _written_since(search_root: Path, since: float, out_dir: Path) -> list[tuple
 
 
 def keep_failed(search_root: Path, since: float, out_dir: Path, name: str,
-                account: dict) -> tuple[Path | None, list[Path]]:
+                account: dict, wrote: Wrote | None = None) -> tuple[Path | None, list[Path]]:
     """The traces a gradle round that failed wrote, copied beside the set
     rather than into it: into `<name>-failed-<when>/` in `out_dir`, each
     under the name the benchmark gave it, which names its test. The set
@@ -1902,6 +1952,11 @@ def keep_failed(search_root: Path, since: float, out_dir: Path, name: str,
             continue
         recording.write(dst, account)
         kept.append(dst)
+        # The task's own copy, now a second one of what is kept: the next
+        # run of the task empties its folder, and until then it is a
+        # leftover of this round (#1392).
+        if wrote is not None:
+            wrote.built(src)
     if not kept:
         with contextlib.suppress(OSError):
             folder.rmdir()
@@ -2354,7 +2409,11 @@ def collect(package: str, out_dir: Path, iterations: int,
     under = power.floor(section)
     tell = progress or (lambda **kw: None)
     tell(scenario=name, mode=mode, started=time.time(), pid=os.getpid(),
-         iterations=None if mode == "gradle" else iterations, done=0)
+         iterations=None if mode == "gradle" else iterations, done=0,
+         out=str(out_dir.absolute()))
+    # What the round writes, as it writes it, for what it leaves when it
+    # ends badly (#1392).
+    wrote = Wrote(tell)
 
     moved = False
 
@@ -2369,12 +2428,15 @@ def collect(package: str, out_dir: Path, iterations: int,
     if mode == "gradle":
         return _gradle_round(package, out_dir, section, device, name, log,
                              settle=settle, under=under, tell=tell, make_room=make_room,
-                             gradle_log=gradle_log, check_failed=check_failed)
+                             gradle_log=gradle_log, check_failed=check_failed, wrote=wrote)
 
     p = prepare(package, section, iterations, device=device, name=name,
                 names=names, under=under, planted=planted, log=log,
                 last_launch=last_launch, log_began=log_began)
     launched = on_launch or (lambda at: None)
+    # Every repeat records into the one file on the phone, and pulls and
+    # removes it; a round stopped or failed in between leaves it there.
+    wrote.phone(p.device, DEVICE_TRACE)
 
     # Every recording, in the order made: the set's, and those set aside as
     # not cold (`aside`), which the caller counts and leaves out.
@@ -2393,11 +2455,12 @@ def collect(package: str, out_dir: Path, iterations: int,
     # A set that stops nothing between repeats is not stopped for its names
     # either: the scenario finds the app where it was left.
     switched = (composenames.Names(package, p.device, run=_run, log=log,
-                                   stays=p.reset == "none") if names
+                                   stays=p.reset == "none", noted=wrote.phone) if names
                 else contextlib.nullcontext())
     # Where the set's first trace waits for `check_first` (#857), swept away
     # however the round ends: a stop, an error, Ctrl-C in the middle of it.
     first = out_dir / f".{name}-first"
+    wrote.file(first)
     stages = Stages(tell)
     with stabilize.Settled(section, p.device, run=_run, log=log, notify=tell) as settled, \
             switched, _swept(first):
@@ -2447,7 +2510,7 @@ def collect(package: str, out_dir: Path, iterations: int,
                         and check_first is not None)
             info = keep_or_set_aside(repeat, verdict, out, first if checking else None,
                                      make_room, log,
-                                     look=None if checking else check_unmeasured)
+                                     look=None if checking else check_unmeasured, wrote=wrote)
             results.append(info)
             if verdict.outcome == "aside":
                 stages.again()
@@ -2481,6 +2544,7 @@ def collect(package: str, out_dir: Path, iterations: int,
                 # account take the set's first name.
                 make_room()
                 pulled = info["path"]
+                wrote.file(out)
                 pulled.replace(out)
                 recording.sidecar(pulled).replace(recording.sidecar(out))
                 info["path"] = out
@@ -2516,7 +2580,8 @@ def _few(names: list[str], at_most: int = 10) -> str:
 
 def gradle_failed(error: RunnerError, root: Path, since: float, out_dir: Path, name: str,
                   account: dict,
-                  look: Callable[[list[Path]], str | None] | None = None) -> RunnerError:
+                  look: Callable[[list[Path]], str | None] | None = None,
+                  wrote: Wrote | None = None) -> RunnerError:
     """A gradle round that failed, said with what its tests did and where
     the traces they wrote went.
 
@@ -2535,7 +2600,7 @@ def gradle_failed(error: RunnerError, root: Path, since: float, out_dir: Path, n
     from .uninit import _shown_under
 
     ran = testresults.read(root, since)
-    folder, kept = keep_failed(root, since, out_dir, name, account)
+    folder, kept = keep_failed(root, since, out_dir, name, account, wrote)
     reached: list[dict[str, str]] = []
     message, gist = str(error), error.gist
     out, err = error.printed or ("", "")
@@ -2636,7 +2701,8 @@ def _gradle_round(package: str, out_dir: Path, section: dict, device: str | None
                   name: str, log: Callable[[str], None], *, settle: bool, under: int,
                   tell: Callable[..., None], make_room: Callable[[], None],
                   gradle_log: Path | None = None,
-                  check_failed: Callable[[list[Path]], str | None] | None = None) -> list[dict]:
+                  check_failed: Callable[[list[Path]], str | None] | None = None,
+                  wrote: Wrote | None = None) -> list[dict]:
     """`collect` in gradle mode: the macrobenchmark records its repeats, and
     the traces it wrote are collected. Each phase told to the progress file
     goes with when it began (`stage_at`)."""
@@ -2711,7 +2777,8 @@ def _gradle_round(package: str, out_dir: Path, section: dict, device: str | None
     # What collect keeps beside each trace of this round.
     account = {"runner": "gradle", "scenario": name, **(power.facts(began) if began else {})}
     # How far the task is, for the page and `status` while it runs.
-    watch = GradleWatch(str(task), phone, tell)
+    watch = GradleWatch(str(task), phone, tell, wrote=wrote)
+    told(root=str(root.absolute()))
     try:
         try:
             if settle:
@@ -2732,13 +2799,14 @@ def _gradle_round(package: str, out_dir: Path, section: dict, device: str | None
                 ran = run_command(command, timeout=timeout, knob="runner.timeout_s",
                                   cwd=root, env=env, keep=gradle_log, watch=watch)
         except RunnerError as e:
-            raise _with_log(gradle_failed(e, root, since, out_dir, name, account, check_failed),
+            raise _with_log(gradle_failed(e, root, since, out_dir, name, account, check_failed,
+                                          wrote=wrote),
                             gradle_log, since) from None
         spent = ran.seconds
         tell(phase=COLLECTING)
         # A build that failed raised above, and one that wrote nothing
         # copies nothing: either way the previous set stays where it was.
-        results = harvest(root, since, out_dir, name, before_copy=make_room)
+        results = harvest(root, since, out_dir, name, before_copy=make_room, wrote=wrote)
         if not results:
             raise _with_log(nothing_written(root, ran), gradle_log, since)
     except RunnerError:
@@ -3354,7 +3422,8 @@ def repeat_facts(repeat: Repeat, verdict: Verdict) -> dict:
 
 def keep_or_set_aside(repeat: Repeat, verdict: Verdict, out: Path, first: Path | None,
                       make_room: Callable[[], None], log: Callable[[str], None],
-                      look: Callable[[Path], str | None] | None = None) -> dict:
+                      look: Callable[[Path], str | None] | None = None,
+                      wrote: Wrote | None = None) -> dict:
     """The repeat's trace pulled from the phone under the set's next name,
     `out`, or beside the set when `verdict` sets it aside (#523), with how it
     started beside it. `first` is the folder the set's first trace waits in
@@ -3381,6 +3450,8 @@ def keep_or_set_aside(repeat: Repeat, verdict: Verdict, out: Path, first: Path |
         info["aside"] = True
         out = _aside_path(out, verdict.state)
     pulled = first / out.name if first is not None else out
+    if wrote is not None:
+        wrote.file(pulled)
     info.update(_pull(p.device, pulled))
     left = _clear_device_trace(p.device)
     info["repeat"], info["asked"] = repeat.i + 1, p.asked

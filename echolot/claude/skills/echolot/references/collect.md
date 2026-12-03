@@ -272,6 +272,17 @@ the first line of what it threw, read from the task's result file
 (`TEST-<device>.xml` under `build/outputs/androidTest-results`):
 `StartupBenchmark.startupWarm failed: java.lang.IllegalStateException: …`.
 
+**What a failed or stopped round left** is listed at the end of its output,
+under `Left by recordings that failed or were stopped, of no further use:`
+— half a set, the macrobenchmark's copies in `build/` of traces it kept, a
+recording still on the phone — each with its size, and `echolot clean`
+deletes them. The list holds only what the round recorded it wrote
+(`wrote`, `phone`, `built` in collect.json, filed in
+`.echolot/log/leftovers.json`), never a complete set, a report's trace or a
+path outside `.echolot/`. The `-failed-` folder is held until a round of the
+scenario passes: read it first. `clean` asks on a terminal; an agent does
+not pass `--yes` without the person's word, since a deletion is theirs.
+
 **An app that is not on the device stops `collect`** in launch mode, before
 anything is recorded: `<package> is not installed on <serial>`. Install the
 build the scenario measures and collect again. An `Error:` from `am start`

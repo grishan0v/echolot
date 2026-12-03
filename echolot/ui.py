@@ -578,6 +578,27 @@ def _stop(visit: Visit, params: dict[str, str]) -> Page:
     return Page("", 303, visit.site.url("start"))
 
 
+def _left_delete(visit: Visit, params: dict[str, str]) -> Page:
+    """Delete what recordings that failed or were stopped left
+    (`leftovers`, #1392): exactly the list the page showed, which the press
+    carries as its fingerprint. Refused while a recording runs, and when the
+    list is not the one shown any more; either way nothing is deleted."""
+    from . import leftovers
+    site = visit.site
+    run = job.read(site.project, check.JOB)
+    going = state.collect_state(site.project)
+    if (run is not None and run["status"] == job.RUNNING) or (going and going.get("status") == "running"):
+        return _nothing(visit, t("ui.left.busy.title"), t("ui.left.busy.text"), 409)
+    found = leftovers.find(site.project)
+    if not found.offered or found.fingerprint() != (visit.form.get("list") or "").strip():
+        return _nothing(visit, t("ui.left.changed.title"), t("ui.left.changed.text"), 409)
+    failed = leftovers.remove(site.project, found.offered, absent=found.absent)
+    if failed:
+        return _nothing(visit, t("ui.left.failed.title"),
+                        t("ui.left.failed.text", n=len(failed), why=failed[0][1]), 500)
+    return Page("", 303, site.url("start"))
+
+
 def _progress(visit: Visit, params: dict[str, str]) -> Page:
     """How far the run is: the rows of its list, for a page that shows a run
     and redraws them in place. Read from the run's two files alone."""
@@ -1126,6 +1147,7 @@ ROUTES: list[Route] = [
     Route("after-of", "after/{scenario}", _after),
     Route("check", "check", _press, method="POST"),
     Route("check-stop", "check/stop", _stop, method="POST"),
+    Route("left-delete", "left/delete", _left_delete, method="POST"),
     Route("check-state", "check/state", _progress),
     Route("setup", "setup", _set_up, method="POST"),
     Route("setup-state", "setup/state", _setup_progress),

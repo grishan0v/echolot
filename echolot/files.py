@@ -687,6 +687,15 @@ class Collect(TypedDict, total=False):
     # and there the traces the macrobenchmark has written so far.
     phase: str
     written: int
+    # What the round wrote, as it wrote it (`runner.Wrote`, #1392): where its
+    # traces go, the gradle project it ran in, the paths it wrote in the
+    # project, each path on a phone with its serial, and the macrobenchmark's
+    # own traces a failed round copied, with their size and time.
+    out: str
+    root: str
+    wrote: list
+    phone: list
+    built: list
 
 
 # Every echolot that writes this file, 0.8.0 on, writes these: the times from
@@ -723,6 +732,14 @@ COLLECT: Spec[Collect] = Spec(
         "took": may(ListOf(Obj({"s": need(ANY)}), drop=True), drop=True),
         "spent": may(Obj({}), drop=True),
         "reached": may(ListOf(Obj({"test": need(TEXT), "said": need(TEXT)}), drop=True), drop=True),
+        # What the round wrote (`runner.Wrote`): read as absent when of the
+        # wrong type, and an entry that does not read is left out, so a
+        # broken one is never offered for deletion.
+        **{k: may(TEXT, drop=True) for k in ("out", "root")},
+        "wrote": may(ListOf(TEXT, drop=True), drop=True),
+        "phone": may(ListOf(Obj({"serial": need(TEXT), "path": need(TEXT)}), drop=True), drop=True),
+        "built": may(ListOf(Obj({"path": need(TEXT), "size": need(Whole(0)), "mtime": need(Finite())}),
+                            drop=True), drop=True),
     }))
 
 

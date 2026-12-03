@@ -122,6 +122,7 @@ atomic = _OnFirstUse("atomic", ".atomic")
 compare_mod = _OnFirstUse("compare_mod", ".compare")
 hunt_mod = _OnFirstUse("hunt_mod", ".hunt")
 launch_mod = _OnFirstUse("launch_mod", ".launch")
+leftovers = _OnFirstUse("leftovers", ".leftovers")
 moves_mod = _OnFirstUse("moves_mod", ".moves")
 names_mod = _OnFirstUse("names_mod", ".names")
 noise_mod = _OnFirstUse("noise_mod", ".noise")
@@ -3873,6 +3874,9 @@ def cmd_collect(args) -> int:
     # Whose the set this run is about to push aside is: read before the
     # progress file below is written over.
     whose = _whose_set(state.collect_state(project), cfg.scenario_name, n)
+    # A collect before this one that was cut short could not file what it
+    # left, and its progress file, the record of that, is about to go.
+    leftovers.adopt(project)
     # Where the run stands, for whoever asks while it runs — `status` reads
     # it. Written before the first iteration and after the last, with why
     # when it ended badly.
@@ -3947,6 +3951,7 @@ def cmd_collect(args) -> int:
               file=sys.stderr)
         recorder.failed("interrupted")
         _note_cooled(progress.state)
+        _say_left(project, progress.state, "stopped")
         return 130
     except runner.RunnerError as e:
         print(f"collection error: {e}", file=sys.stderr)
@@ -3968,6 +3973,7 @@ def cmd_collect(args) -> int:
         if e.reached:
             kept["reached"] = e.reached
         progress.update(finished=time.time(), exit=2, error=e.gist, **kept)
+        _say_left(project, progress.state, "failed")
         return 2
     # The recordings that were stopped for a cold start and did not start
     # cold (#523): set aside under names of their own, and out of the set,
@@ -3976,6 +3982,9 @@ def cmd_collect(args) -> int:
     results = [r for r in results if not r.get("aside")]
     progress.update(finished=time.time(), exit=0, traces=len(results))
     _note_cooled(progress.state)
+    # The traces the scenario's failed rounds kept to explain their
+    # failure are of no further use from now on (#1392).
+    leftovers.passed(project, cfg.scenario_name)
 
     # `TotalTime: 0` is the system saying it timed no start — the activity
     # was already in front, and nothing was launched. It used to go into the
@@ -4026,6 +4035,33 @@ def cmd_collect(args) -> int:
     if n is not None:
         hunt_mod.touch(project, collect=True, n=n)
     return 0
+
+
+def _say_left(project: Path, stood: dict[str, Any], how: str) -> None:
+    """A round that ended badly filed with what it wrote (`leftovers.ended`),
+    and the last word of `collect`: what the rounds that ended so left, of
+    no further use, and the command that deletes it (#1392). Nothing is
+    deleted here."""
+    leftovers.ended(project, stood, how)
+    try:
+        found = leftovers.find(project)
+    except OSError:
+        return
+    said = leftovers.lines(found, project, command=_clean_command(project))
+    if said:
+        print("\n" + "\n".join(said), file=sys.stderr)
+    recorder.note(left_files=found.files, left_bytes=found.size, held_files=sum(i.files for i in found.held))
+
+
+def _clean_command(project: Path) -> str:
+    """`echolot clean`, with the project named where it is not the
+    working directory's."""
+    try:
+        here = Path.cwd().resolve()
+    except OSError:
+        here = None
+    return ("echolot clean" if here is not None and project.resolve() in (here, *here.parents)
+            else f"echolot clean --into {shlex.quote(str(project))}")
 
 
 def _note_cooled(stood: dict[str, Any]) -> None:
@@ -5012,6 +5048,68 @@ def _say_ignored(target: Path, files: list[Path]) -> None:
     print("\n" + textwrap.fill("! " + said, width=80, subsequent_indent="  ",
                                break_on_hyphens=False, break_long_words=False))
     recorder.note(ignored_by_git=len(rules))
+
+
+def cmd_clean(args) -> int:
+    """What recordings that failed or were stopped left that is of no
+    further use, listed and deleted on a yes (#1392): see leftovers.py.
+
+    Its own verb, shaped as `uninit` is: the list first, then a question on
+    a terminal, `--yes` anywhere else, `--dry-run` for the list alone. The
+    traces a failed round kept to explain its failure wait for a round of
+    its scenario to pass; `--all` takes them now.
+    """
+    project = _where(args).folder
+    last = state.collect_state(project)
+    if last and last.get("status") == "running":
+        said = ("clean: a collect is recording here now, and what it writes is not a leftover "
+                "yet. Nothing deleted; run it again once that round has ended.")
+        print(said, file=sys.stderr)
+        recorder.failed(said)
+        return 1
+    found = leftovers.find(project, everything=bool(getattr(args, "force", False)))
+    if not found.offered:
+        print("Nothing left over by a recording that failed or was stopped: nothing to delete.")
+        for line in leftovers.lines(found, project, command=None):
+            print(line)
+        leftovers.tidy(project, found.absent)
+        recorder.note(clean="nothing", held_files=sum(i.files for i in found.held))
+        return 0
+    for line in leftovers.lines(found, project, command=None):
+        print(line)
+    n, size = found.files, leftovers.size_text(found.size)
+    if getattr(args, "dry_run", False):
+        print(f"\nNothing deleted: --dry-run. `echolot clean --yes` deletes the {n} above.")
+        recorder.note(clean="dry-run", left_files=n, left_bytes=found.size)
+        return 0
+    if not getattr(args, "yes", False):
+        from . import hosts
+        if getattr(args, "interactive", False) and hosts.interactive(sys.stdout):
+            try:
+                answer = input(f"\nDelete these {n} file{'s' if n != 1 else ''} ({size})? [y/N] ").strip().lower()
+            except (EOFError, KeyboardInterrupt):
+                answer = ""
+            if answer not in ("y", "yes"):
+                print("Nothing deleted.")
+                recorder.note(clean="declined")
+                return 0
+        else:
+            said = ("clean: nothing deleted — there is no terminal to ask on. "
+                    "`echolot clean --yes` deletes what is listed above")
+            sys.stdout.flush()
+            print(f"\n{said}", file=sys.stderr)
+            recorder.failed(said)
+            return 1
+    failed = leftovers.remove(project, found.offered, absent=found.absent)
+    sys.stdout.flush()
+    for item, why in failed:
+        print(f"  ! {leftovers.shown(item, project)}: not deleted — {why}", file=sys.stderr)
+    gone = [i for i in found.offered if i not in {f for f, _ in failed}]
+    print(f"\nDeleted {sum(i.files for i in gone)} file{'s' if sum(i.files for i in gone) != 1 else ''} "
+          f"({leftovers.size_text(sum(i.size for i in gone))})"
+          + (f"; {len(failed)} not, above." if failed else "."))
+    recorder.note(clean="deleted", deleted_files=sum(i.files for i in gone), failed=len(failed))
+    return 1 if failed else 0
 
 
 def cmd_uninit(args) -> int:
@@ -6200,7 +6298,7 @@ def cmd_reflect(args) -> int:
 # alphabetical. A verb missing from here is caught by the self-check.
 # The agent's half is ordered by the working flow. `anr` comes before `probe`
 # because a report from the field arrives before there is a trace to probe.
-ORDER = ("status", "ui", "init", "uninit", "plugin", "hunt", "doctor", "collect", "analyze",
+ORDER = ("status", "ui", "init", "uninit", "clean", "plugin", "hunt", "doctor", "collect", "analyze",
          "compare",
          "guide", "report", "scan", "anr", "probe", "names", "domains", "mark",
          "calibrate", "explain", "reflect", "hook")
@@ -6630,6 +6728,29 @@ def build_parser() -> argparse.ArgumentParser:
                      help="echolot.yml, local.yml and all of .echolot/ too: traces, "
                           "reports, investigations, the run log")
     uni.set_defaults(func=cmd_uninit, interactive=True)
+
+    # What recordings that failed or were stopped left (#1392), shaped as
+    # `uninit` is: the list, then a question, `--yes` where there is no
+    # terminal.
+    cln = add("clean", "yours", "", "delete what recordings that failed or were stopped left behind",
+              description="Lists what rounds of `collect` that failed or were stopped left "
+              "in the project and on the phone, of no further use: half a set, the "
+              "macrobenchmark's copies of traces echolot kept, recordings left on the phone. "
+              "Only paths echolot wrote and the round recorded. The traces a failed round "
+              "kept to explain its failure wait until a round of the scenario passes. "
+              "Reports, complete sets and anything a report or an investigation names "
+              "are never listed.")
+    cln.add_argument("--into", default=None,
+                     help="the project (default: the one whose echolot.yml is here or "
+                          "in a folder above, else here)")
+    cln.add_argument("--yes", action="store_true",
+                     help="go ahead without asking — needed where there is no terminal")
+    cln.add_argument("--dry-run", action="store_true",
+                     help="show what would be deleted, and delete nothing")
+    cln.add_argument("--all", dest="force", action="store_true",
+                     help="the traces failed rounds kept to explain their failure too, "
+                          "before a round of their scenario has passed")
+    cln.set_defaults(func=cmd_clean, interactive=True)
 
     # The plugin, for each agent, beside the layer `init` installs: both put
     # echolot where an agent reads it. `cursor` is the one a command does,

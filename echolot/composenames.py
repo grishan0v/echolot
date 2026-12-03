@@ -183,8 +183,12 @@ class Names:
     """
 
     def __init__(self, package: str, device: str, *, run: Callable[..., str],
-                 log: Callable[[str], None] = print, stays: bool = False) -> None:
+                 log: Callable[[str], None] = print, stays: bool = False,
+                 noted: Callable[[str, str], None] | None = None) -> None:
         self.package = package
+        # Told the library's path on the phone before it is pushed there:
+        # a round cut short before it is put back leaves it (#1392).
+        self.noted = noted
         self.device = device
         self.run = run
         self.log = log
@@ -247,6 +251,8 @@ class Names:
             local = library(version, abi, self.log)
             on_device = f"{self.media}/{LIBRARY}"
             self._adb("shell", "mkdir", "-p", self.media)
+            if self.noted is not None:
+                self.noted(self.device, on_device)
             self._adb("push", str(local), on_device)
             self._pushed = True
             code, data = self._broadcast(action, "--es", "path", on_device, *keep)
