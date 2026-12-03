@@ -742,6 +742,33 @@ def _(report):
     assert w.get("main_thread_name") == fixture.THREADS[fixture.TID_MAIN], w.get("main_thread_name")
 
 
+@check("a detector of more than 500 rows keeps each row's place and counts in the findings' share")
+def _(report):
+    # `_rows`, what every query after a detector's first reads, was one
+    # SELECT per row joined by UNION ALL, and SQLite refuses more than 500
+    # terms there (#1384): a busy trace's `main_thread_block` lost `@longest`
+    # and `@intervals` both, its rows had no link and its time left the
+    # findings' share. Here 520 pieces of 17 ms, each a row over the bar.
+    from .config import Config
+    n = 520
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "many.perfetto-trace"
+        path.write_bytes(fixture.many_rows(n))
+        rep = _analyze(path, Config(FIXTURE_CONFIG))
+    det = next(d for d in rep["detectors"] if d["id"] == "main_thread_block")
+    assert det["error"] is None, det["error"]
+    rows = {r["location"]: r for r in det["rows"]}
+    pieces = [f"Work.{a}{b}" for a in "abcdefghijklmnopqrstuvwxyz"
+              for b in "abcdefghijklmnopqrstuvwxyz"][:n]
+    assert set(pieces) <= set(rows), sorted(set(pieces) - set(rows))[:5]
+    for i, name in enumerate(pieces):
+        at = rows[name].get("at")
+        assert at and at["ts"] == fixture.ms(101 + 17 * i) and at["dur"] == 17_000_000, \
+            (name, at)
+    b = rep["window"]["main_thread"]
+    assert b.get("in_rows_uncounted") == [], b.get("in_rows_uncounted")
+
+
 @logic("timeline: `@longest` decides no row, and is no part of what `compare` holds a detector to")
 def _(report):
     # Its rows and numbers are the first query's: written into a detector,
