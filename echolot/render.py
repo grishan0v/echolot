@@ -887,6 +887,7 @@ def _environment_lines(env: dict[str, Any], unbuilt: bool = False) -> list[str]:
     out.extend(_sampling_lines(env.get("sampling")))
     out.extend(_names_lines((env.get("sampling") or {}).get("names"), unbuilt))
     out.extend(_compose_names_lines(env.get("compose_names")))
+    out.extend(_recomposition_lines(env.get("recomposition_tracing")))
     return out
 
 
@@ -1028,6 +1029,22 @@ def _compose_names_lines(c: dict[str, Any] | None) -> list[str]:
     return [
         f"Composable names: {c['calls']} calls{part}. {how}, so compare "
         f"these numbers only with another round recorded with them."
+    ]
+
+
+def _recomposition_lines(r: dict[str, Any] | None) -> list[str]:
+    """That the recording ran with recomposition tracing, and what that makes
+    of the numbers (#1386). Nothing for a trace without it."""
+    if not r:
+        return []
+    ran, _, total = (r.get("runs") or "").partition("/")
+    part = f", in {ran} of {total} repeats" if total and ran != total else ""
+    return [
+        f"> ⚠️ Recorded with recomposition tracing{part}: {r.get('groups', 0)} recompose "
+        f"groups, {r.get('writes', 0)} state writes, {r.get('invalidations', 0)} direct "
+        f"invalidations. It slows composition several times over, so the times below "
+        f"are not measurements: read it for what recomposed and why. `compare` takes it "
+        f"only against another round recorded with it."
     ]
 
 

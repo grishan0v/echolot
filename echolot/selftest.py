@@ -2313,6 +2313,38 @@ def _(report):
         report["environment"]["compose_names"]
 
 
+@check("recomposition tracing: counted off the trace, never named, and refused against a round without it")
+def _(report):
+    """`runner.recomposition_tracing` asks Compose 1.13's recomposition
+    tracing for why each scope recomposed. It slows composition several times
+    over, so a round with it is for causes, not timing: the report says so at
+    the top, and `compare` refuses it against a round without, as it refuses
+    an emulator's report against a phone's (#1386). What it ran is read off
+    the trace, its events in the category `androidx.compose` counted. A state
+    write's name carries the state's `toString()`, so the header counts them
+    and names none."""
+    from . import composenames, render, runner
+    from . import main as cli
+    recomposed = _recorded(in_process=True, recompose=True)
+    counts = recomposed["environment"]["recomposition_tracing"]
+    assert counts == {"groups": 3, "writes": 2, "invalidations": 1}, counts
+    assert report["environment"]["recomposition_tracing"] is None, \
+        report["environment"]["recomposition_tracing"]
+    said = "\n".join(render._recomposition_lines(counts))
+    assert "3 recompose groups, 2 state writes, 1 direct invalidations" in said, said
+    assert "Counter(" not in said and "not measurements" in said, said
+    assert composenames.recompose_wanted({"recomposition_tracing": True})
+    assert composenames.wanted({"recomposition_tracing": True}), "it asks for the names too"
+    assert composenames.RECOMPOSITION.name in runner.RECORDING_KNOBS
+    try:
+        cli._same_recomposition(recomposed, report, Path("a.json"), Path("b.json"))
+        raise AssertionError("a round with recomposition tracing was compared against one without")
+    except ConfigError as e:
+        assert "a.json was recorded with recomposition tracing, b.json without it" in str(e), str(e)
+    cli._same_recomposition(recomposed, recomposed, Path("a.json"), Path("b.json"))
+    cli._same_recomposition({"environment": {}}, recomposed, Path("a.json"), Path("b.json"))
+
+
 @check("compile state: the app's own dex, and what the JIT and the verifier did in the window")
 def _(report):
     """`compare` warns when two rounds ran the app compiled differently, since

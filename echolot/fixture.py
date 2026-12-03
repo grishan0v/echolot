@@ -1229,13 +1229,21 @@ def _split_composables(slices) -> tuple[list, list]:
     return kept, calls
 
 
+# What recomposition tracing writes on the app's own track, in ms after its
+# first composable: three recompose groups, two state writes, one direct
+# invalidation. A state's name carries its `toString()`, which can be what
+# the app shows; nothing may print it.
+RECOMPOSED = [(0.1, "Recompose group"), (0.2, "State write of Counter(value=1)@4f1a2b"),
+              (0.3, "Recompose group"), (0.4, "Direct invalidation"),
+              (0.5, "State write of Counter(value=2)@4f1a2b"), (0.6, "Recompose group")]
+
 # The app's own trace's sequence and its main thread's track.
 IN_PROCESS_SEQUENCE = 4000
 IN_PROCESS_TRACK = 4100_0001
 
 
 def in_process_track(builder, pid: int, tid: int, slices,
-                     category: str = "androidx.compose") -> None:
+                     category: str = "androidx.compose", instants=()) -> None:
     """`slices` on a track of the app's own, as Tracing 2.0 writes it.
 
     `runtime-tracing` 1.13 and on names composables through
@@ -1246,6 +1254,8 @@ def in_process_track(builder, pid: int, tid: int, slices,
     one its atrace slices are on: the same thread, the same clock, and no
     slice of one track the parent of a slice of the other (#1382). One
     sequence here, as in the app's file; the times are the slices' own.
+    `instants` are `(ms, name)` events of no length on the same track, as
+    recomposition tracing writes its state writes and invalidations (#1386).
     """
     head = builder.add_packet()
     head.trusted_packet_sequence_id = IN_PROCESS_SEQUENCE
@@ -1254,15 +1264,19 @@ def in_process_track(builder, pid: int, tid: int, slices,
     track.thread.pid = pid
     track.thread.tid = tid
     track.disallow_merging_with_system_tracks = True
-    events = sorted(_flatten(slices, [], iter(range(10**9))), key=lambda e: (e[0], e[1]))
+    order = iter(range(10**9))
+    events = _flatten(slices, [], order) + [(ms(at), next(order), "I", name)
+                                            for at, name in instants]
+    events.sort(key=lambda e: (e[0], e[1]))
     for ts, _order, kind, name in events:
         packet = builder.add_packet()
         packet.trusted_packet_sequence_id = IN_PROCESS_SEQUENCE
         packet.timestamp = ts
         event = packet.track_event
         event.track_uuid = IN_PROCESS_TRACK
-        if kind == "B":
-            event.type = pb.TrackEvent.TYPE_SLICE_BEGIN
+        if kind in ("B", "I"):
+            event.type = (pb.TrackEvent.TYPE_SLICE_BEGIN if kind == "B"
+                          else pb.TrackEvent.TYPE_INSTANT)
             event.name = name
             event.categories.append(category)
         else:
@@ -3343,7 +3357,8 @@ def build(frames: bool = True, environment: bool = True,
           unfinished: bool = False, surface: str | None = None,
           window: str | None = None, cut: bool = False, topology: bool = True,
           worker: tuple[str, ...] | None = None, main: tuple[str, ...] = (),
-          own_frames: bool = True, in_process: bool = False) -> bytes:
+          own_frames: bool = True, in_process: bool = False,
+          recompose: bool = False) -> bytes:
     """The fixture trace. `frames=False` leaves out the frame timeline.
 
     Android 11 and below, and any trace recorded without the
@@ -3460,7 +3475,8 @@ def build(frames: bool = True, environment: bool = True,
     and on writes them: not under the `Compose:recompose` that composed them,
     but on a track of the app's own trace (`in_process_track`), which the
     system trace's slices are never merged with (#1382). Same names, same
-    times; only the nesting is gone.
+    times; only the nesting is gone. `recompose=True` adds to that track what
+    recomposition tracing writes beside them (`RECOMPOSED`, #1386).
     """
     sched, threads, other_threads = list(SCHED), dict(THREADS), dict(OTHER_THREADS)
     if crowded:
@@ -3651,7 +3667,10 @@ def build(frames: bool = True, environment: bool = True,
     ftrace(builder, by_cpu)
     sys_stats(builder, SYS_STATS if environment else [])
     if calls:
-        in_process_track(builder, APP_PID, TID_MAIN, calls)
+        first = min(c[1] for c in calls)
+        in_process_track(builder, APP_PID, TID_MAIN, calls,
+                         instants=[(first + at, name) for at, name in RECOMPOSED]
+                         if recompose else ())
 
     return builder.serialize()
 

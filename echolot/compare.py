@@ -1807,6 +1807,8 @@ def _side(report: dict, path: str) -> dict[str, Any]:
         # Recorded on an emulator, where `collect` said (#1390): True, False,
         # or None where nothing says.
         "emulator": emulator(report),
+        # Recorded with recomposition tracing (#1386), likewise.
+        "recomposing": recomposing(report),
     }
 
 
@@ -1815,6 +1817,23 @@ def emulator(report: dict) -> bool | None:
     kept it under `environment`; None for a report that does not say."""
     said = (report.get("environment") or {}).get("emulator")
     return said if isinstance(said, bool) else None
+
+
+def recomposing(report: dict) -> bool | None:
+    """Whether a report's recordings ran with recomposition tracing, as
+    `analyze` kept it under `environment` (#1386); None for a report from
+    before the key, which says nothing either way."""
+    env = report.get("environment") or {}
+    if "recomposition_tracing" not in env:
+        return None
+    return bool(env["recomposition_tracing"])
+
+
+# What a comparison of two rounds recorded with recomposition tracing says
+# above its table (#1386).
+RECOMPOSING_SAID = ("Both rounds were recorded with recomposition tracing, which slows "
+                    "composition several times over: compare what recomposed and how often, "
+                    "not how long it took.")
 
 
 # What a comparison of two emulator rounds says above its table (#1390).
@@ -2606,6 +2625,9 @@ def to_markdown(cmp: dict[str, Any]) -> str:
 
     if (cmp.get("before") or {}).get("emulator") and (cmp.get("after") or {}).get("emulator"):
         out.append(f"> ⚠️ {EMULATOR_SAID}")
+        out.append("")
+    if (cmp.get("before") or {}).get("recomposing") and (cmp.get("after") or {}).get("recomposing"):
+        out.append(f"> ⚠️ {RECOMPOSING_SAID}")
         out.append("")
     for warning in cmp["warnings"]:
         out.append(f"> ⚠️ {warning['text']}")

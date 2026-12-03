@@ -419,6 +419,7 @@ Every key the runner reads, and where it applies:
 | `brightness` | launch, command, gradle | none; a screen level from 0 to 255, auto-brightness off |
 | `min_battery` | launch, command, gradle | 25. A phone not charging and under this percentage stops `collect` before anything is recorded; `0` turns the check off. In gradle mode only when the phone can be told. Belongs in local.yml |
 | `compose_names` | launch, command | off; `true` switches a Compose app's Perfetto SDK on for the set, so that `runtime-tracing` names its composables in the traces, and off after it. On Compose 1.13 and later it is Tracing 2.0, and the app's own trace is appended to each repeat's. With `reset_policy: none` a running app is switched on where it runs and never stopped for it; one not running is switched on for its next start. In gradle mode it is the benchmark's flag, `perfettoSdkTracing.enable=true` |
+| `recomposition_tracing` | launch, command | off; `true` records why each composable recomposed, Compose 1.13+ and a debuggable build only, and switches `compose_names` on with it. Debugging only: composition runs several times slower, and `compare` refuses such a round against one without. After each repeat `collect` waits until the app has written its trace out |
 
 In gradle mode the macrobenchmark makes the recording, so the keys that shape
 one — `environment`, `atrace_categories`, `buffer_kb`, `duration_ms`,

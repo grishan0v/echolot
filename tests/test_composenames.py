@@ -41,6 +41,10 @@ START = "am broadcast -a androidx.tracing.profiler.action.START"
 STOP = "am broadcast -a androidx.tracing.profiler.action.STOP"
 FLUSH = "am broadcast -a androidx.tracing.profiler.action.FLUSH_TRACES_GET_PATH"
 COPIES = f"/storage/emulated/0/Android/media/{PACKAGE}/perfetto_traces"
+RECOMPOSE_START = "am broadcast -a androidx.compose.tracing.action.START_RECOMPOSE_TRACING"
+RECOMPOSE_STOP = "am broadcast -a androidx.compose.tracing.action.STOP_RECOMPOSE_TRACING"
+DEBUGGABLE = f"run-as {PACKAGE} true 2>&1 || true"
+SIZES = f"run-as {PACKAGE} ls -l no_backup/perfetto_traces 2>&1 || true"
 # What the app's flush copied: the start's switch-on process, a warm-up's, and
 # the repeat's, which is the newest.
 FILES = ["perfetto-2026-12-03-12-39-58-0.perfetto-trace",
@@ -74,7 +78,9 @@ class App:
 
     def __init__(self, first: int = 11, second: int = 1, unanswered: bool = False,
                  installed: bool = True, running: bool = False, wire: int | None = None,
-                 flush: int = 2, stop: int = 1, files: list[str] | None = None) -> None:
+                 flush: int = 2, stop: int = 1, files: list[str] | None = None,
+                 recompose: int = 1, recompose_stop: int = 1, debuggable: bool = True,
+                 sizes: list[int] | None = None) -> None:
         self.first, self.second = first, second
         self.unanswered = unanswered
         self.installed = installed
@@ -83,6 +89,12 @@ class App:
         # without it; the flush and STOP; and the files a flush copies.
         self.wire, self.flush, self.stop = wire, flush, stop
         self.files = FILES if files is None else files
+        # Recomposition tracing's receiver, whether `run-as` reads the app's
+        # data, and the sizes of the app's newest file as it is looked at,
+        # the last one kept.
+        self.recompose, self.recompose_stop = recompose, recompose_stop
+        self.debuggable = debuggable
+        self.sizes = list(sizes or [4_000_000])
         self.asked: list[str] = []
 
     def __call__(self, args, stdin=None, timeout=120) -> str:
@@ -92,6 +104,16 @@ class App:
             return "4100\n" if self.running else ""
         if text.startswith(START):
             return f"Broadcast completed: result={self.wire or 0}\n"
+        if text.startswith(RECOMPOSE_START):
+            return f"Broadcast completed: result={self.recompose}\n"
+        if text.startswith(RECOMPOSE_STOP):
+            return f"Broadcast completed: result={self.recompose_stop}\n"
+        if text == DEBUGGABLE:
+            return "" if self.debuggable else f"run-as: package not debuggable: {PACKAGE}\n"
+        if text == SIZES:
+            size = self.sizes.pop(0) if len(self.sizes) > 1 else self.sizes[0]
+            return (f"total 9\n-rw------- 1 u0_a1 u0_a1 120 2026-12-03 12:39 {FILES[0]}\n"
+                    f"-rw------- 1 u0_a1 u0_a1 {size} 2026-12-03 12:40 {FILES[2]}\n")
         if text.startswith(STOP):
             return f"Broadcast completed: result={self.stop}\n"
         if text.startswith(FLUSH):
@@ -117,8 +139,10 @@ class App:
         return ""
 
 
-def names(app: App, log=None, stays: bool = False, noted=None) -> composenames.Names:
+def names(app: App, log=None, stays: bool = False, noted=None,
+          recompose: bool = False) -> composenames.Names:
     return composenames.Names(PACKAGE, SERIAL, run=app, stays=stays, noted=noted,
+                              recompose=recompose,
                               log=log.append if log is not None else (lambda m: None))
 
 
@@ -420,6 +444,156 @@ def test_the_flushed_copies_are_leftovers_the_round_knows() -> None:
     check("nothing else in that folder", not leftovers._PHONE.match(f"{COPIES}/notes.txt"))
 
 
+# --- recomposition tracing (#1386) --------------------------------------------
+
+@pytest.fixture
+def clock(monkeypatch):
+    """`time.sleep` that moves a clock `time.monotonic` reads, and nothing else."""
+    import time
+    now = [0.0]
+    monkeypatch.setattr(time, "sleep", lambda s: now.__setitem__(0, now[0] + s))
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+    return now
+
+
+def test_recomposition_tracing_is_its_receivers_and_off_after_the_set(caches) -> None:
+    app, said = App(first=0, wire=1), []
+    with names(app, said, recompose=True):
+        during = list(app.asked)
+    check("Tracing 2.0 on, the build's data readable, recomposition on, then the stop",
+          during.index(f"{START} -n {PACKAGE}/{composenames.PROFILER}")
+          < during.index(DEBUGGABLE)
+          < during.index(f"{RECOMPOSE_START} -n {PACKAGE}/{composenames.RECOMPOSER}")
+          < during.index(f"am force-stop {PACKAGE}"), during)
+    after = app.asked[len(during):]
+    check("off before Tracing 2.0 is", after[0].startswith(RECOMPOSE_STOP)
+          and after[1].startswith(START) and after[2].startswith(STOP), after)
+    check("said: for causes, not for timing", any(
+        "recomposition tracing: on, for finding causes and not for timing" in line
+        for line in said) and "  put back: recomposition tracing" in said, said)
+
+
+def test_recomposition_tracing_asks_for_the_names_too() -> None:
+    check("asked alone, it switches the names on",
+          composenames.wanted({"recomposition_tracing": True})
+          and composenames.recompose_wanted({"recomposition_tracing": True})
+          and not composenames.recompose_wanted({"compose_names": True}))
+    with pytest.raises(RunnerError, match="runner.recomposition_tracing: 'yes'"):
+        composenames.recompose_wanted({"recomposition_tracing": "yes"})
+
+
+def test_an_app_on_the_perfetto_sdk_is_refused_recomposition_tracing(caches) -> None:
+    """It comes only with runtime-tracing 1.13 and later, through Tracing 2.0."""
+    app = App(first=1)
+    with pytest.raises(RunnerError, match="comes only with `runtime-tracing` 1.13 and later"):
+        with names(app, recompose=True):
+            pass
+    check("the SDK it did switch on is switched off again",
+          app.asked[-1].startswith(DISABLE), app.asked[-2:])
+
+
+def test_a_build_that_is_not_debuggable_is_refused_it(caches) -> None:
+    """Nothing can tell when the app has written its backlog out, and a flush
+    asked for at once runs past the broadcast's minute into an ANR."""
+    app = App(first=0, wire=1, debuggable=False)
+    with pytest.raises(RunnerError, match="is not a debuggable build"):
+        with names(app, recompose=True):
+            pass
+    check("never switched on, Tracing 2.0 switched off",
+          not any(q.startswith(RECOMPOSE_START) for q in app.asked)
+          and app.asked[-1].startswith(STOP), app.asked[-3:])
+
+
+def test_each_repeat_waits_out_the_backlog_before_its_flush(caches, tmp_path, clock) -> None:
+    """The writer runs on for minutes after the scenario, and a flush asked
+    for while it runs waits on it past the broadcast's minute (#1235)."""
+    grows = [5_000_000, 20_000_000, 41_000_000] + [44_700_000] * 7
+    app, said = App(first=0, wire=1, running=True, sizes=grows), []
+    trace = tmp_path / "t.perfetto-trace"
+    trace.write_bytes(b"<system>")
+    with names(app, said, recompose=True) as n:
+        mark = len(app.asked)
+        added = n.take(trace)
+        asked = app.asked[mark:]
+    stop, flush = asked.index(f"{RECOMPOSE_STOP} -n {PACKAGE}/{composenames.RECOMPOSER}"), \
+        asked.index(f"{FLUSH} -n {PACKAGE}/{composenames.PROFILER}")
+    check("switched off in the process, the file watched until it stopped, then flushed",
+          stop < asked.index(SIZES) < flush
+          and asked[stop:flush].count(SIZES) >= 6, asked)
+    check("on again for the next start", any(
+        q.startswith(RECOMPOSE_START) for q in asked[flush:]), asked)
+    check("taken", added > 0 and trace.read_bytes().endswith(f"<{FILES[2]}>".encode()))
+    check("the wait said", any("recomposition tracing: the app wrote its trace out in"
+                               in line and "44.7 MB" in line for line in said), said)
+    check("at least the quiet spell waited", clock[0] >= composenames.QUIET_S, clock)
+
+
+def test_a_backlog_that_never_stops_growing_fails_the_repeat(caches, tmp_path, clock) -> None:
+    app = App(first=0, wire=1, running=True,
+              sizes=list(range(1_000_000, 10**9, 1_000_000)))
+    trace = tmp_path / "t.perfetto-trace"
+    trace.write_bytes(b"<system>")
+    with pytest.raises(RunnerError, match="still growing 360 s after the repeat"):
+        with names(app, recompose=True) as n:
+            n.take(trace)
+    check("nothing appended", trace.read_bytes() == b"<system>")
+    check("and switched off for good", any(q.startswith(RECOMPOSE_STOP)
+                                           for q in app.asked[-4:]), app.asked[-4:])
+
+
+def test_an_unanswered_stop_puts_recomposition_tracing_back_as_the_manifest_has_it(
+        caches) -> None:
+    app = App(first=0, wire=1, recompose_stop=0)
+    with names(app, recompose=True):
+        pass
+    check("its component back to its default, disabled",
+          f"pm default-state {PACKAGE}/{composenames.RECOMPOSE_ENABLED}" in app.asked,
+          app.asked[-5:])
+
+
+@pytest.mark.parametrize("code, said", [(3, "failed"), (0, "did not answer")])
+def test_a_refused_start_is_a_sentence(caches, code, said) -> None:
+    app = App(first=0, wire=1, recompose=code)
+    with pytest.raises(RunnerError, match=f"did not switch it on .result {code}.*{said}"):
+        with names(app, recompose=True):
+            pass
+
+
+def test_the_report_counts_it_and_compare_says_both_had_it() -> None:
+    merged = report._merge_recomposition([
+        {"groups": 1469, "writes": 384, "invalidations": 1073},
+        {"groups": 1400, "writes": 380, "invalidations": 1000}, None])
+    check("medians of the runs it ran in, and how many",
+          merged == {"groups": 1434, "writes": 382, "invalidations": 1036, "runs": "2/3"},
+          merged)
+    check("none ran, nothing", report._merge_recomposition([None, None]) is None)
+    line = render._recomposition_lines(merged)[0]
+    check("a warning, the repeats it ran in, and what it is for",
+          line.startswith("> ⚠️ Recorded with recomposition tracing, in 2 of 3 repeats")
+          and "not measurements" in line, line)
+    check("a report from before the key is unknown",
+          compare.recomposing({"environment": {}}) is None
+          and compare.recomposing({"environment": {"recomposition_tracing": None}}) is False)
+
+
+def test_collect_switches_recomposition_tracing_on_with_the_names(tmp_path, monkeypatch,
+                                                                    caches, clock) -> None:
+    adb = WireAdb(App(first=0, wire=1))
+    monkeypatch.setattr(runner, "_run", adb)
+    monkeypatch.delenv("ANDROID_SERIAL", raising=False)
+    said: list[str] = []
+    runner.collect(PACKAGE, tmp_path / "traces", 1, section={"recomposition_tracing": True},
+                   name="startup", log=said.append)
+    asked = [shell(c) for c in adb.calls]
+    check("on, waited out, flushed, and off after the set",
+          any(q.startswith(RECOMPOSE_START) for q in asked)
+          and any(q == SIZES for q in asked)
+          and asked.index(next(q for q in asked if q.startswith(FLUSH)))
+          > asked.index(SIZES), asked)
+    check("off before Tracing 2.0, and both put back", any(
+        q.startswith(RECOMPOSE_STOP) for q in asked[-5:]), asked[-5:])
+
+
 # --- a set that stops nothing between repeats ------------------------------------
 
 def test_a_running_app_is_switched_on_where_it_runs_and_not_stopped(caches) -> None:
@@ -537,7 +711,7 @@ class WireAdb(NamingAdb):
         text = shell(args)
         if text.startswith(f"pidof {PACKAGE} ||"):
             self.app.running = self.up
-        if text.startswith(("ls -1", "pm default-state", "rm -rf")) \
+        if text.startswith(("ls -1", "pm default-state", "rm -rf", "run-as")) \
                 or (" pull " in text and COPIES in text):
             self.calls.append(list(args))
             self.stdin.append(stdin)

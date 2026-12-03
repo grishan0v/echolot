@@ -132,6 +132,11 @@ runner:
   # on for the set and off after it. Off by default because loading the SDK
   # costs the start, so a round with names compares only with one with names.
   # compose_names: false
+  # Why each composable recomposed, on Compose 1.13+ and a debuggable build:
+  # debugging only, since composition runs several times slower with it, and
+  # a round recorded with it compares only with another recorded with it.
+  # Switches compose_names on too.
+  # recomposition_tracing: false
   #
   # mode: command
   # command: >
@@ -141,7 +146,7 @@ runner:
   # mode: gradle
   # The macrobenchmark makes the recording in this mode, so environment,
   # atrace_categories, buffer_kb, duration_ms, reset_policy, sampling,
-  # compose_names and warmup do not apply.
+  # compose_names, recomposition_tracing and warmup do not apply.
   # gradle_task: ":benchmark:connectedBenchmarkBenchmarkAndroidTest"
   # Where ./gradlew lives, and where the traces are looked for afterwards. A
   # relative path is taken from this file's directory, the way -o is, and

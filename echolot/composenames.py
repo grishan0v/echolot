@@ -51,6 +51,20 @@ actions from the shell, which holds the `DUMP` permission it asks for:
 It loads no native library: on the same device main-thread time over a
 50 s scenario was 19.7 s with the names and 20.5 s without.
 
+`runner.recomposition_tracing` asks for more, and only of Tracing 2.0: why
+each scope recomposed, the state read or written or the invalidation behind
+it, each with a stack (#1386). `runtime-tracing`'s own
+`RecompositionTracingReceiver` switches it on, and keeps it on across starts
+the way `START` does, until its `STOP`. It is for finding causes and never
+for timing: on that device it took main-thread time over the scenario from
+20.5 s to 32 s, drew 308 frames where 749 were drawn without it, and wrote
+45 MB of trace where names alone wrote 4. The app writes that backlog out
+long after the scenario: a flush asked for at once waits on the writer past
+the broadcast's minute, and the app shows an ANR. So after each repeat it is
+switched off in the process that runs, the app's file is watched until it
+stops growing, and only then flushed; it is switched on again for the next
+start.
+
 Every adb call goes through the `run` the runner hands in.
 """
 
@@ -97,6 +111,25 @@ ENABLED = "androidx.tracing.profiler.ConnectedProfilerTracingEnabledReceiver"
 # process or from one the flush itself started, which has nothing before it.
 FLUSHED, FLUSHED_LATE = 2, -2
 
+# runtime-tracing's recomposition tracing (#1386): exported to anyone, and
+# answering 1 when it did as asked, 2 when the running process traces
+# already, 3 when it failed. Its switch for later starts is a component of its
+# own, disabled in the manifest.
+RECOMPOSER = "androidx.compose.runtime.tracing.RecompositionTracingReceiver"
+RECOMPOSE_START = "androidx.compose.tracing.action.START_RECOMPOSE_TRACING"
+RECOMPOSE_STOP = "androidx.compose.tracing.action.STOP_RECOMPOSE_TRACING"
+RECOMPOSE_ENABLED = "androidx.compose.runtime.tracing.internal.RecompositionTracingEnabledReceiver"
+# Where Tracing 2.0 writes, under the app's own data, which `run-as` reads on
+# a debuggable build.
+TRACES = "no_backup/perfetto_traces"
+# How long the app's file may take to stop growing after a repeat, how long
+# it has to stay the same size to have stopped, and how often it is looked
+# at, in seconds. On an SM-A515F the writer took 1.5 to 2.7 minutes to write
+# out a 50 s scenario's backlog.
+DRAIN_S = 360
+QUIET_S = 10
+LOOK_S = 2
+
 # `am broadcast` prints the receiver's answer as one line; the json inside
 # `data="…"` keeps its own escaped quotes, and `extras` may follow it.
 _ANSWER = re.compile(r'^Broadcast completed: result=(?P<code>-?\d+)'
@@ -109,14 +142,31 @@ COMPOSE_NAMES = key("runner", "compose_names", FLAG, False,
                     "tracing receiver.")
 
 
-def wanted(section: dict[str, Any]) -> bool:
-    """`runner.compose_names`, refused in a sentence when it cannot be meant."""
-    value = COMPOSE_NAMES.read(section)
+RECOMPOSITION = key("runner", "recomposition_tracing", FLAG, False,
+                    "Debugging only, never for timing: also record why each "
+                    "composable recomposed (Compose 1.13 and later), which "
+                    "slows composition several times over. A report recorded "
+                    "with it compares only with another recorded with it.")
+
+
+def _flag(k, section: dict[str, Any]) -> bool:
+    value = k.read(section)
     if value is None or value is False:
         return False
     if value is not True:
-        raise RunnerError(f"runner.compose_names: {value!r} is not true or false")
+        raise RunnerError(f"runner.{k.name}: {value!r} is not true or false")
     return True
+
+
+def wanted(section: dict[str, Any]) -> bool:
+    """`runner.compose_names`, refused in a sentence when it cannot be meant.
+    Recomposition tracing asks for the names too: it is written beside them."""
+    return _flag(COMPOSE_NAMES, section) or recompose_wanted(section)
+
+
+def recompose_wanted(section: dict[str, Any]) -> bool:
+    """`runner.recomposition_tracing` (#1386), refused the same way."""
+    return _flag(RECOMPOSITION, section)
 
 
 def answer(text: str) -> tuple[int, dict[str, Any]]:
@@ -240,7 +290,8 @@ class Names:
 
     def __init__(self, package: str, device: str, *, run: Callable[..., str],
                  log: Callable[[str], None] = print, stays: bool = False,
-                 noted: Callable[[str, str], None] | None = None) -> None:
+                 noted: Callable[[str, str], None] | None = None,
+                 recompose: bool = False) -> None:
         self.package = package
         # Told the library's path on the phone before it is pushed there:
         # a round cut short before it is put back leaves it (#1392).
@@ -257,6 +308,10 @@ class Names:
         # copied the app's files to.
         self.wire = False
         self._copies: str | None = None
+        # Recomposition tracing asked for (#1386), and switched on by this
+        # set, which switches it off after.
+        self.recompose = recompose
+        self._recomposing = False
 
     def _adb(self, *args: str) -> str:
         return self.run(["adb", "-s", self.device, *args])
@@ -269,6 +324,10 @@ class Names:
         out = self._adb("shell", "am", "broadcast", "-a", action,
                         "-n", f"{self.package}/{RECEIVER}", *extras)
         return answer(out)
+
+    def _recomposer(self, action: str) -> int:
+        return answer(self._adb("shell", "am", "broadcast", "-a", action,
+                                "-n", f"{self.package}/{RECOMPOSER}"))[0]
 
     def _profiler(self, action: str) -> str:
         return self._adb("shell", "am", "broadcast", "-a", action,
@@ -306,6 +365,7 @@ class Names:
         if code == 2:
             self.log("  composable names: the app's Perfetto SDK was on already, and is "
                      "left as it is")
+            self._recompose_on(live)
             return
         if code == 11:
             version = str(data.get("requiredVersion") or "")
@@ -347,11 +407,81 @@ class Names:
             self.log(f"  composable names: Tracing 2.0, which runtime-tracing 1.13 and "
                      f"later writes through, {where}; the app's own trace is appended "
                      f"to each repeat's")
+        self._recompose_on(live)
         if live:
             return
         # The broadcast started the app to deliver it; the first repeat starts
         # it again, cold, with the SDK loading as it starts.
         self._adb("shell", "am", "force-stop", self.package)
+
+    def _recompose_on(self, live: bool) -> None:
+        """Recomposition tracing switched on, where it was asked for (#1386).
+        Only Tracing 2.0 carries it: an app on the Perfetto SDK is refused."""
+        if not self.recompose:
+            return
+        if not self.wire:
+            raise RunnerError(
+                f"runner.recomposition_tracing: {self.package} writes its composable "
+                f"names through `tracing-perfetto`, and recomposition tracing comes only "
+                f"with `runtime-tracing` 1.13 and later, through Tracing 2.0. Build the "
+                f"app on Compose 1.13 or later, or record without it.")
+        # The backlog is waited out by reading the app's own file, which
+        # only a debuggable build lets the shell read.
+        if "run-as:" in self._adb("shell", f"run-as {self.package} true 2>&1 || true"):
+            raise RunnerError(
+                f"runner.recomposition_tracing: {self.package} is not a debuggable "
+                f"build, so `run-as` cannot read the trace the app writes, and nothing "
+                f"can tell when it has written out what recomposition tracing left it. "
+                f"Flushed at once, the app takes past the broadcast's minute and shows "
+                f"an ANR. Record it from a debug build.")
+        code = self._recomposer(RECOMPOSE_START)
+        if code == 2:
+            self.log("  recomposition tracing: on already in the running app, and left "
+                     "as it is")
+            return
+        if code != 1:
+            raise RunnerError(
+                f"runner.recomposition_tracing: {self.package} did not switch it on "
+                f"(result {code}): its `RecompositionTracingReceiver` "
+                f"{'failed' if code == 3 else 'did not answer'}")
+        self._recomposing = True
+        self.log("  recomposition tracing: on, for finding causes and not for timing: "
+                 "composition runs several times slower with it. After each repeat "
+                 "the app's backlog is waited out before its trace is taken")
+
+    def _size(self) -> int | None:
+        """The size of the app's newest trace file, read with `run-as` on a
+        debuggable build; None where `run-as` cannot read it."""
+        out = self._adb("shell", f"run-as {self.package} ls -l {TRACES} 2>&1 || true")
+        sizes: dict[str, int] = {}
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) >= 5 and parts[-1].endswith(".perfetto-trace") and parts[4].isdigit():
+                sizes[parts[-1]] = int(parts[4])
+        newest = _newest(list(sizes))
+        return sizes[newest] if newest else None
+
+    def _drained(self) -> None:
+        """Waits until the app has written out what recomposition tracing
+        left it, switched off first in the running process so that it stops
+        adding to it. Refused when it does not stop in `DRAIN_S`: a repeat
+        whose trace would be cut is not a repeat."""
+        import time
+        self._recomposer(RECOMPOSE_STOP)
+        began = time.monotonic()
+        last, still = self._size(), 0.0
+        while still < QUIET_S:
+            if time.monotonic() - began > DRAIN_S:
+                raise RunnerError(
+                    f"runner.recomposition_tracing: the app's trace was still growing "
+                    f"{DRAIN_S} s after the repeat ({last} bytes), so the repeat is not "
+                    f"taken: its trace would end in the middle")
+            time.sleep(LOOK_S)
+            size = self._size()
+            still = still + LOOK_S if size == last else 0.0
+            last = size
+        self.log(f"      recomposition tracing: the app wrote its trace out in "
+                 f"{time.monotonic() - began:.0f} s ({(last or 0) / 1e6:.1f} MB)")
 
     def take(self, trace: Path) -> int:
         """The app's in-process trace of the repeat just recorded, appended to
@@ -369,7 +499,14 @@ class Names:
             self.log("      [!] composable names: the app was not running when the repeat "
                      "ended, so its own trace was not flushed, and this trace has none")
             return 0
-        code, where = flushed(self._profiler(FLUSH))
+        if self._recomposing:
+            self._drained()
+        try:
+            code, where = flushed(self._profiler(FLUSH))
+        finally:
+            # On again for the next start, the process that runs included.
+            if self._recomposing:
+                self._recomposer(RECOMPOSE_START)
         if code not in (FLUSHED, FLUSHED_LATE) or not where:
             self.log(f"      [!] composable names: the app's flush answered {code}, and this "
                      f"trace has none")
@@ -420,7 +557,21 @@ class Names:
             self._copies = None
         self.wire = False
 
+    def _recompose_off(self) -> None:
+        """Recomposition tracing switched off, for this process and the next
+        start: left on, the round after this one is traced too."""
+        try:
+            if self._recomposer(RECOMPOSE_STOP) != 1:
+                self._adb("shell", "pm", "default-state",
+                          f"{self.package}/{RECOMPOSE_ENABLED}")
+            self.log("  put back: recomposition tracing")
+        except RunnerError as e:
+            self.log(f"  [!] could not put back recomposition tracing: {e.gist or e}")
+        self._recomposing = False
+
     def __exit__(self, *exc) -> bool:
+        if self._recomposing:
+            self._recompose_off()
         if self.wire:
             self._wire_off()
         if self._live:
