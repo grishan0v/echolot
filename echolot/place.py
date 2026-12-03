@@ -25,7 +25,10 @@ A minified build writes the lock's two frames as R8 named them,
 the build's mapping, those frames are retraced before they are placed (see
 `mapping.Retracer`): the place is the method that held the line, inlined or
 not, at the line it came from. The evidence keeps the frame as the runtime
-wrote it, so rows still match by what was recorded.
+wrote it, so rows still match by what was recorded, and `named` holds it as
+the source names it, which is what a reader is shown (`name_back`): there
+and in the other slice names that carry a method, `JIT compiling …` and
+`Lock contention on …`.
 
 The walk is `domains.source_files`, in the direction that keeps the import
 graph a tree: `domains` and `mapping` import nothing of ours.
@@ -321,31 +324,44 @@ def _place_traced(traced: mapping_mod.Retraced, idx: dict[str, list[Path]],
     return replace(here, retraced=True)
 
 
-def _retrace(report: dict[str, Any], mapping: Path) -> mapping_mod.Batch | None:
-    """Every frame of a contention slice R8 wrote, by what it was in the source.
+def _retrace(report: dict[str, Any], mapping: Path
+             ) -> tuple[mapping_mod.Batch, set[str]] | None:
+    """Every frame R8 wrote into the rows' slice names, by what it was in the
+    source, and which of them are a contention slice's two.
 
     The frames are gathered first and retraced together: the mapping is read
     once for the classes they name and no others, and each frame says
     something about the build the rest came from (`mapping.retrace_frames`).
     So does the trace's own word, when the mapping named sampled methods back.
+    The classes of the frames' arguments and return types are read too, to be
+    named back with them (see `_named_text`).
     """
     frames: dict[str, tuple[str, str, str | None, int | None]] = {}
+    types: set[str] = set()
+    locks: set[str] = set()
     for det in report.get("detectors") or []:
         for row in det.get("rows") or []:
             found = parse_contention(str(row.get("detail") or ""))
-            if not found:
-                continue
-            for text in (found["at"], found["blocked"]):
+            for text in (found["at"], found["blocked"]) if found else ():
                 m = _FRAME.match(text.strip()) if text else None
                 if not m:
                     continue
                 cls, _, method = m.group("symbol").rpartition(".")
                 if cls:
                     frames[text] = (cls, method, *mapping_mod.where(m.group("where")))
+                    locks.add(text)
+            for field in _carrying(row):
+                for m in _NAMED.finditer(row[field]):
+                    cls, _, method = m.group("symbol").rpartition(".")
+                    where = m.group("where")
+                    frames[_key(m)] = (cls, method, *(mapping_mod.where(where)
+                                                      if where is not None else (None, None)))
+                    types.update(_TYPE.findall(f"{m.group('ret') or ''} {m.group('args')}"))
     if not frames:
         return None
     names = ((report.get("environment") or {}).get("sampling") or {}).get("names") or {}
-    return mapping_mod.retrace_frames(mapping, frames, minified=bool(names.get("renamed")))
+    return mapping_mod.retrace_frames(mapping, frames, also=types,
+                                      minified=bool(names.get("renamed"))), locks
 
 
 def _sampled(row: dict[str, Any]) -> str | None:
@@ -398,11 +414,13 @@ def annotate(report: dict[str, Any], root: Path, mapping: Path | None = None) ->
     mapping from another build (see `render._retrace_lines`). A map id the
     frames carry goes there too: the mapping's own, `matched_map_id`, says
     it is the build's; another, `map_id`, that it is not, and then nothing
-    is retraced.
+    is retraced. The rows whose slice names carry R8's names get them back
+    to show, as `named` (see `name_back`).
     """
     idx: dict[str, list[Path]] | None = None
     placed = 0
-    batch = _retrace(report, mapping) if mapping is not None else None
+    retraced = _retrace(report, mapping) if mapping is not None else None
+    batch, locks = retraced if retraced is not None else (None, set())
     traced = batch.traced if batch is not None else {}
     for det in report.get("detectors") or []:
         for row in det.get("rows") or []:
@@ -418,14 +436,109 @@ def annotate(report: dict[str, Any], root: Path, mapping: Path | None = None) ->
             if cell:
                 row["code"] = cell
                 placed += 1
-    if batch is not None and (traced or batch.foreign):
-        report["retrace"] = {"frames": len(traced), "outside": batch.outside}
+    if batch is not None and not batch.foreign:
+        name_back(report, batch)
+    lock = {text: got for text, got in traced.items() if text in locks}
+    if batch is not None and (lock or batch.foreign):
+        report["retrace"] = {"frames": len(lock),
+                             "outside": sum(1 for got in lock.values() if got.outside)}
         if batch.matched:
             report["retrace"]["matched_map_id"] = batch.matched
         if batch.foreign:
             report["retrace"]["map_id"] = {"frames": batch.foreign[0],
                                            "mapping": batch.foreign[1]}
     return placed
+
+
+# --- slice names, named back -------------------------------------------------
+#
+# The runtime writes a method into a slice's name as text, and a minified
+# build's as R8 named it: `JIT compiling void ab0.run() (kind=Osr)`, both
+# frames of a monitor contention, `… at void cd3.f(int)(r8-map-id-…:12) …
+# blocking from int ef1.b()(r8-map-id-…:3)`, and a frame in `Lock contention
+# on …`. trace_processor names none of them, and a reader finds none of them
+# in the code.
+
+# The slice names that carry a method.
+_CARRIERS = ("JIT compiling ", "monitor contention with owner ", "Lock contention on ")
+# The columns of a row that hold a slice's name.
+NAMED = ("location", "detail")
+# A method in such a name: its return type when the runtime wrote one, the
+# method, its arguments, and its file and line when the runtime had them.
+_NAMED = re.compile(
+    r"(?:(?P<ret>[\w$.\[\]]+) )?(?P<symbol>[\w$]+(?:\.[\w$<>-]+)+)"
+    r"\((?P<args>[^()]*)\)(?:\((?P<where>[^()]*)\))?")
+# A class among a method's argument and return types.
+_TYPE = re.compile(r"[A-Za-z_$][\w$.]*")
+
+
+def _carrying(row: dict[str, Any]) -> list[str]:
+    """The columns of a row that are, or hold, a slice name with a method in it."""
+    return [field for field in NAMED
+            if isinstance(row.get(field), str) and any(c in row[field] for c in _CARRIERS)]
+
+
+def _key(m: re.Match[str]) -> str:
+    """A method found in a slice name, as the batch knows it: what the
+    runtime wrote of it, without its return type."""
+    where = m.group("where")
+    return f"{m.group('symbol')}({m.group('args')})" + (f"({where})" if where is not None else "")
+
+
+def name_back(report: dict[str, Any], batch: mapping_mod.Batch) -> int:
+    """Each row whose slice names carry methods the mapping lists gets them
+    back, as `named`: the columns of `NAMED` that read otherwise with the
+    source's names. Returns how many rows got one.
+
+    The row's own columns stay as the runtime wrote them: they are what
+    repeats are merged by and what `compare` matches, and two builds of one
+    app write their own minified names. `named` is what a reader is shown.
+    """
+    count = 0
+    for det in report.get("detectors") or []:
+        for row in det.get("rows") or []:
+            got = {}
+            for field in _carrying(row):
+                back = _named_text(row[field], batch)
+                if back != row[field]:
+                    got[field] = back
+            if got:
+                row["named"] = got
+                count += 1
+    return count
+
+
+def _named_text(text: str, batch: mapping_mod.Batch) -> str:
+    """A slice's name with each method the mapping lists by its source's name.
+
+    A method R8 kept as the runtime ran it reads as the runtime writes one,
+    by the source's names: `void com.example.Store.save(int)(Store.kt:42)`.
+    One the frame's line puts in a method R8 inlined is the method the
+    runtime stood in, at its line, as `place` places it, and without the
+    signature, which is the outer method's. A name that could be several
+    methods is all of them, `A.load | A.save`, with no line.
+    """
+    def one(m: re.Match[str]) -> str:
+        got = batch.traced.get(_key(m))
+        ret = _types(m.group("ret"), batch.retracer) if m.group("ret") else None
+        args = _types(m.group("args"), batch.retracer)
+        symbol, where = m.group("symbol"), m.group("where")
+        if got is not None:
+            if len(got.chains) == 1 and len(got.frames) > 1:
+                return got.frames[0].text()
+            first = got.frames[0]
+            symbol = " | ".join(dict.fromkeys(chain[0].symbol for chain in got.chains))
+            if where is not None:
+                where = (f"{first.file}:{first.line}"
+                         if first.line and len(got.chains) == 1 else first.file)
+        out = f"{ret} " if ret else ""
+        return out + f"{symbol}({args})" + (f"({where})" if where is not None else "")
+    return _NAMED.sub(one, text)
+
+
+def _types(text: str, reader: mapping_mod.Retracer) -> str:
+    """Argument or return types with each class R8 renamed by its own name."""
+    return _TYPE.sub(lambda t: reader.real(t.group(0)) or t.group(0), text)
 
 
 def _json(place: Place) -> dict[str, Any]:

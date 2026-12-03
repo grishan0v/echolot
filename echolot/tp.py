@@ -1506,6 +1506,60 @@ def wall_start(path: Path) -> float | None:
     return None
 
 
+# The data source of Perfetto's callstack sampler, the one source of the
+# samples a report reads (`_samples_win`, environment.sql).
+SAMPLER = b"linux.perf"
+
+
+def samples_asked(path: Path) -> bool | None:
+    """Whether a recording's own config asked for callstack samples, read
+    from the head of the file: True when it names the sampler's data source,
+    False when it names others and not that one, None when no config is among
+    its first `HEAD_PACKETS` packets, or this cannot tell.
+
+    The tracing service writes the config a recording ran with among its
+    first packets (`TraceConfig`, field 33 of `TracePacket`), and a sampler
+    the config did not ask for wrote nothing: no sample, and no frame for the
+    build's mapping to name. A gzip, a JSON trace or a systrace starts
+    otherwise and is None.
+    """
+    found = False
+    try:
+        f = path.open("rb")
+    except OSError:
+        return None
+    with f:
+        try:
+            for _ in range(HEAD_PACKETS):
+                head = f.read(11)
+                if len(head) < 2 or head[0] != 0x0A:
+                    break
+                length, used = _varint(head, 1)
+                if used is None:
+                    break
+                f.seek(used - len(head), os.SEEK_CUR)
+                if length > HEAD_PACKET_CAP:
+                    f.seek(length, os.SEEK_CUR)
+                    continue
+                body = f.read(length)
+                if len(body) < length:
+                    break
+                for field, config in _fields(body):
+                    if field != 33 or not isinstance(config, bytes):
+                        continue
+                    found = True
+                    for kind, source in _fields(config):
+                        if kind != 2 or not isinstance(source, bytes):
+                            continue
+                        for part, said in _fields(source):
+                            if part == 1 and isinstance(said, bytes) \
+                                    and dict(_fields(said)).get(1) == SAMPLER:
+                                return True
+        except (OSError, ValueError):
+            return None
+    return False if found else None
+
+
 def _fields(buf: bytes) -> list[tuple[int, int | bytes]]:
     """The fields of one protobuf message, in order: a varint as a number, a
     length-delimited field as its bytes. Fixed-width fields are stepped

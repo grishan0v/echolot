@@ -217,7 +217,10 @@ builds. An object's identity hash is folded whole, letters and all.
 ViewRootImpl names a window's slices and its buffer queue after the window
 and its hash, `VRI[MainActivity]@5c1f3e2`, which every process picks anew: a
 scroll recorded in one process against one in another read as nineteen
-names of the same window's buffer queue, half on each side. The project's
+names of the same window's buffer queue, half on each side. R8's map id,
+`r8-map-id-<hex>`, is folded whole too, as `r8-map-id-#`, and a method of a
+class with the shape R8 gives a class it renamed keeps its digits: `ab0.run()`
+and `ab3.run()` are two classes, not one numbered twice. The project's
 own markers keep theirs. A name is listed when it takes
 a millisecond or more a run, by the median, and the other side holds it in no
 run at all, for however short a time; a name the other side ran under a

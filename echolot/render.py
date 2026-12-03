@@ -32,12 +32,14 @@ COLUMNS = ["location", "threads", "runs", "count", "self_ms", "total_ms", "max_m
 # and wrong for bookkeeping the report writes itself. `places` is the json
 # side of the `code` column — see place.py — and `stacks` the json side of
 # what the evidence says the samples named — see stacks.py. `unfinished` is a
-# marker that never closed, which its numbers say with a `≥`. A column a
-# detector's predicate is held against, beside its numbers, is the threshold's
-# business and no finding (`GATES`, #832).
+# marker that never closed, which its numbers say with a `≥`. `named` is the
+# row's slice names as the build's mapping names them back, which a table
+# shows in place of R8's (`shown`). A column a detector's predicate is held
+# against, beside its numbers, is the threshold's business and no finding
+# (`GATES`, #832).
 GATES = {"verdict_frames", "stretch_ms"}
 HIDDEN = {"spread", "places", "stacks", "functions", "unfinished", "parents", "variants", "fired",
-          "floors", "unfinished_runs", "open_ms", "at", *GATES}
+          "floors", "unfinished_runs", "open_ms", "at", "named", *GATES}
 HEADERS = {
     "location": "Where",
     "threads": "Threads",
@@ -1101,6 +1103,34 @@ def _mapping_lines(report: dict[str, Any]) -> list[str]:
     ]
 
 
+def _named_nothing_lines(report: dict[str, Any]) -> list[str]:
+    """One line when `project.mapping` was there and named nothing.
+
+    A mapping names sampled frames, and the methods R8 wrote into the rows'
+    slice names (`place.name_back`). With no repeat holding a sample with a
+    stack, no slice name of the rows carrying a method it lists and no lock
+    frame retraced, it named nothing, and a report that said nothing about it
+    read as if it had been applied. A mapping another build's map id refused
+    has its own warning (`_retrace_lines`)."""
+    named = (report.get("config") or {}).get("mapping")
+    if not named or not named.get("found"):
+        return []
+    retrace = report.get("retrace") or {}
+    if retrace.get("frames") or retrace.get("map_id") or any(
+            row.get("named") for d in report.get("detectors") or [] for row in d.get("rows") or []):
+        return []
+    s = (report.get("environment") or {}).get("sampling") or {}
+    if s.get("started"):
+        ran = str(s.get("runs_with_stack") or "").partition("/")[0]
+        if (int(ran) if ran.isdigit() else s.get("with_stack")):
+            return []
+        why = "no sample came back with a stack"
+    else:
+        why = "nothing was sampled (`runner.sampling`)"
+    return [f"`project.mapping` named nothing in this report. It names sampled frames, and "
+            f"{why}; no slice name of the rows carries a method it lists."]
+
+
 def _unbuilt_markers_lines(report: dict[str, Any]) -> list[str]:
     """Temporary markers in the code that no trace holds (#390).
 
@@ -1224,8 +1254,9 @@ def install_command(lines: list[str], guess: str | None = None) -> str:
 def _retrace_lines(retrace: dict[str, Any] | None) -> list[str]:
     """What `project.mapping` made of the frames R8 wrote into lock slices.
 
-    The rows' `code` names the real methods, and their evidence still says
-    `a.a.run()(SourceFile:6)`; one line says why the two differ. A frame
+    The rows' `code` names the real methods, and so does their evidence as
+    the tables show it, while `report.json` keeps `a.a.run()(SourceFile:6)`
+    as recorded beside it (`named`); one line says why the two differ. A frame
     the mapping has no place for — its line in no range of its method, or a
     method its class lacks — is what a mapping from another build leaves
     many of, and the right one a few. From two such frames and a tenth of
@@ -1255,7 +1286,8 @@ def _retrace_lines(retrace: dict[str, Any] | None) -> list[str]:
             f"that it is this build's."
         ]
     line = (f"`project.mapping` named back the {total} frames R8 wrote into the "
-            f"lock slices; the evidence keeps them as recorded.")
+            f"lock slices; the rows show them by name, and `report.json` keeps them "
+            f"as recorded.")
     if outside:
         line += " " + no_place(outside, matched)
     return [line]
@@ -1395,6 +1427,7 @@ def to_markdown(report: dict[str, Any]) -> str:
     out.extend(recording_mod.header_lines(report.get("recording")))
     out.extend(_no_sources_lines(report.get("no_sources")))
     out.extend(_mapping_lines(report))
+    out.extend(_named_nothing_lines(report))
     out.extend(_retrace_lines(report.get("retrace")))
     out.extend(_code_markers_lines(report))
 
@@ -1998,6 +2031,7 @@ def _header_lines(report: dict[str, Any]) -> list[str]:
     out.extend(recording_mod.header_lines(report.get("recording")))
     out.extend(_no_sources_lines(report.get("no_sources")))
     out.extend(_mapping_lines(report))
+    out.extend(_named_nothing_lines(report))
     out.extend(_retrace_lines(report.get("retrace")))
     out.extend(_code_markers_lines(report))
     return out
@@ -2405,8 +2439,16 @@ def _threads_note(rows: list[dict[str, Any]]) -> str | None:
 
 
 def _table(rows: list[dict[str, Any]]) -> str:
-    return table.render([_with_fired(r) for r in rows], order=COLUMNS,
+    return table.render([_with_fired(shown(r)) for r in rows], order=COLUMNS,
                         headers=_headers(rows), skip=HIDDEN)
+
+
+def shown(row: dict[str, Any]) -> dict[str, Any]:
+    """A row as a reader is shown it: its slice names as the build's mapping
+    names them back (`place.name_back`), where it did. The row itself keeps
+    them as recorded, which repeats and `compare` match by."""
+    named = row.get("named")
+    return {**row, **named} if isinstance(named, dict) and named else row
 
 
 def _headers(rows: list[dict[str, Any]]) -> dict[str, str]:

@@ -34,7 +34,8 @@ from . import report as report_mod
 from . import merge as merge_mod
 from . import stacks as stacks_mod
 from .config import LAUNCH, NO_ANCHOR, PACKAGE, WHOLE, Config, ConfigError, NoWindow
-from .tp import TraceSession, load_detectors, render_sql, sql_value, toolchain_info
+from .tp import (TraceSession, load_detectors, render_sql, samples_asked, sql_value,
+                 toolchain_info)
 
 if TYPE_CHECKING:
     from . import trace_cache
@@ -184,7 +185,12 @@ def _read_trace(trace, cfg: Config, plan: list[tuple], tp_binary: str | None,
     # The build's R8 mapping, read before the trace is opened: a path that is
     # not there is the config's mistake, and is said before any work is done.
     # The packet is kept in the config's project, `.echolot/cache/` (#558).
+    # It names sampled frames and nothing else, so a recording whose config
+    # asked for no sampler, which holds no sample, does not read it: a large
+    # app's mapping costs seconds to read, and names nothing there.
     mapping = cfg.mapping
+    if mapping is not None and samples_asked(Path(trace)) is False:
+        mapping = None
     extra = mapping_mod.packet_for(
         mapping, Path(cfg.path).resolve().parent if cfg.path else None) if mapping else None
 

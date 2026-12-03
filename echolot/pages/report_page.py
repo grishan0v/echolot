@@ -196,11 +196,13 @@ def _mark(row: dict[str, Any], ctx: Any, subs: list[str], several: bool,
     median over the recordings), a dot for each recording it was found in.
     Given the check it is of, it is named as a reader is shown it
     (`plain.where_said`), and the tip adds the name the trace gives it where
-    that is another; else by the name the report gives it."""
+    that is another: a thread's, or one the build's mapping named back
+    (`render.shown`); else by the name the report gives it."""
     metric = merge_mod.metric_of(row)
     value = _value(row)
-    name = (plain.where_said(det_id, row, ctx) if det_id is not None else
-            str(row.get("location")) if row.get("location") not in (None, "") else t("report.no_name"))
+    named = render_mod.shown(row)
+    name = (plain.where_said(det_id, named, ctx) if det_id is not None else
+            str(named.get("location")) if named.get("location") not in (None, "") else t("report.no_name"))
     spread = (row.get("spread") or {}).get(metric) or {}
     dots = [float(v) for v in spread.get("values") or [] if _is_number(v)] if several else []
     seen = _seen(row)
@@ -256,7 +258,8 @@ def _measurements(c: dict[str, Any], ctx: Any, several: bool) -> str:
         return "".join(out)
     marks, values = [], [fires[1]] if fires else []
     for row in rows:
-        mark, seen = _mark(row, ctx, [row.get("code"), render_mod.clip_evidence(row.get("detail"), PANEL_DETAIL)],
+        detail = render_mod.shown(row).get("detail")
+        mark, seen = _mark(row, ctx, [row.get("code"), render_mod.clip_evidence(detail, PANEL_DETAIL)],
                            several, c["id"])
         marks.append(mark)
         values += seen

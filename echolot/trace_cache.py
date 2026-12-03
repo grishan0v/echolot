@@ -26,7 +26,8 @@ whenever the report could:
   each detector's thresholds as this run resolved them, with where they came
   from, which also says which detectors run (`--set`, `--defaults` and a
   detector turned off are each another key); and the build's mapping, by its
-  contents.
+  contents, for a recording whose config may have asked for samples: the
+  mapping names sampled frames and nothing else the step reads.
 
 `KEYED` and `ELSEWHERE` together are every read of the config the step makes,
 and a check holds them to the code of analyze.py: a read added there without
@@ -113,7 +114,7 @@ ELSEWHERE: dict[str, str] = {
     "disabled_detectors": "the plan: which detectors run",
     "unknown_detectors": "refuses a config before a trace is opened; decides no row",
     "context_params": "scenario_start and scenario_end, keyed by value",
-    "mapping": "the mapping file, by its contents",
+    "mapping": "the mapping file, by its contents, for a recording that may hold samples",
     "path": "the checkout whose packages tell the project's frames, asked again on a hit; "
             "and where the mapping's packet is kept, which decides nothing",
     "root_override": "the checkout whose files tell the project's composables, asked again on a hit",
@@ -248,9 +249,14 @@ def key(trace, cfg, plan, tp_binary: str | None = None, tp_source: str | None = 
     cannot be read."""
     path = Path(trace)
     beside = recording_mod.sidecar(path)
+    # The mapping only for a recording that may hold samples: `analyze` reads
+    # it for nothing else, and a recording whose config asked for no sampler
+    # is the same report whatever mapping the config names.
+    from .tp import samples_asked
+    mapped = cfg.mapping if samples_asked(path) is not False else None
     with _shared:
         code, chain, mapping = (code_digest(), toolchain(tp_binary, tp_source),
-                                mapping_digest(cfg.mapping))
+                                mapping_digest(mapped))
     body = {
         "format": FORMAT,
         "code": code,

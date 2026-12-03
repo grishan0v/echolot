@@ -548,7 +548,12 @@ numbers into families — `worker-2` and `worker-5` are one pool — and leaves 
 prefixed name whole: `AGENTTMP_fill_v4` and `AGENTTMP_fill_v6` are two markers
 somebody wrote to tell two things apart. `names` takes the prefix from the
 config or falls back to `AGENTTMP_`; `compare` takes it from the config only.
-The Markers table folds nothing at all.
+The Markers table folds nothing at all. Two kinds of digits in a name are no
+number either. R8's map id, `r8-map-id-<hex>`, which a minified build writes
+into every frame, is one token, `r8-map-id-#`, and not sixty-four digits and
+letters folded one by one. And a method of a class with the shape R8 gives a
+class it renamed, `ab0.run()`, keeps its digits, which are the class's name:
+`ab0` and `ab3` are two classes and two families.
 
 ## Reading a report without opening the json
 
@@ -1880,8 +1885,13 @@ A minified build writes the lock's frames as R8 named them,
 `a.a.run()(SourceFile:6)`, and no file of the checkout holds them. With
 `project.mapping` set, `analyze` names both back before it places them: the
 place is the method the runtime stood in, inlined into another or not, at the
-line it came from, and it carries `retraced: true`. The evidence keeps the
-frame as it was recorded, and one line in the header says so. A frame the
+line it came from, and it carries `retraced: true`. The table shows the
+evidence by the names given back; `report.json` keeps the frame as it was
+recorded in `detail`, which repeats and `compare` match by, and the names
+given back in `named`, and one line in the header says so. A
+`JIT compiling …` or `Lock contention on …` name that carries a method the
+mapping lists is shown the same way
+([A minified build](collecting.md#a-minified-build)). A frame the
 mapping has no place for, with its line in no range of its method, gets its
 class back and keeps R8's method name. A line below the method's first range
 is not one of them: R8 writes no range for a method's entry, and a thread

@@ -131,7 +131,7 @@ report-window`; the anchors,
 and `checked` are `echolot guide report-checks`; `environment` is
 `echolot guide report-environment`; `markers` is
 `echolot guide report-markers`; the columns of `rows`, with
-`spread`, `code`, `places` and `at`, are `echolot guide report-columns`, and
+`spread`, `code`, `places`, `named` and `at`, are `echolot guide report-columns`, and
 `window.main_thread_name` is `echolot guide report-window`.
 
 **`traces` and `runs`** — the repeats behind a merged report, by path, and

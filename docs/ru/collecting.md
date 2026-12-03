@@ -1852,6 +1852,13 @@ Android-приложение Wikipedia, собранное для бенчмар
 mapping — другой пакет, никогда не старый; удаление папки стоит следующему
 `analyze` одного чтения mapping.
 
+Пакет называет сэмплированные фреймы и ничего больше, поэтому записи, чей
+собственный конфиг не просил сэмплер (`runner.sampling` выключен), называть
+нечего: `analyze` не читает для неё ни mapping, ни его пакет, а шапка отчёта
+говорит об этом одной строкой, `project.mapping` named nothing in this report,
+если только mapping не назвал там что-то другое — методы в именах срезов
+строк, о которых ниже.
+
 Среда выполнения пишет фреймы ещё и текстом, и таких `trace_processor` не
 видит вовсе: обе стороны блокировки в срезе конкуренции ART и каждый поток
 записи ANR. Они несут строку, и именно по строке работает собственный
@@ -1878,6 +1885,15 @@ mapping, прежде чем находит их место
 называются методами, которые сохранил R8, без строки; местом тогда служат их
 объявления, как для релизной сборки, сохранившей имена.
 
+Строки показывают эти фреймы под именами исходников — и в evidence, и в
+`code`: `at void com.example.app.Store.save(int)(Store.kt:42)` там, где ART
+написал `at void cd3.f(int)(r8-map-id-…:12)`. Так же показывается любое другое
+имя среза, несущее метод из mapping: `JIT compiling void ab0.run() (kind=Osr)`
+как `JIT compiling void com.example.app.Feed.render() (kind=Osr)`, и фрейм в
+`Lock contention on …`. `report.json` хранит имя таким, как оно записано, в
+`location` и `detail` — по ним сливаются повторы и сопоставляет `compare`, —
+а показанные имена в `named`.
+
 Шапка говорит, как вернулись сэмплированные методы приложения и что mapping
 сделал со срезами блокировок:
 
@@ -1886,7 +1902,8 @@ mapping, прежде чем находит их место
 | … of the app's … sampled methods read as minified, `a.b.c` | минифицированная сборка и нет `project.mapping` |
 | `project.mapping` named … of the app's … sampled methods back | mapping от этой сборки; те, что всё ещё минифицированы, такими и пришли |
 | … still read as minified after `project.mapping` renamed … | mapping от другой сборки: он переименовывает фреймы, которые случайно совпали, — неверно, — и пропускает остальные |
-| `project.mapping` named back the … frames R8 wrote into the lock slices | `code` называет настоящие методы, а evidence хранит фреймы такими, как они записаны |
+| `project.mapping` named back the … frames R8 wrote into the lock slices | `code` и строки называют настоящие методы, а `report.json` хранит фреймы такими, как они записаны |
+| `project.mapping` named nothing in this report | ни одна запись не содержит сэмпла со стеком, и ни одно имя среза в строках не несёт метода из mapping |
 | … of the … frames R8 wrote into the lock slices have no place in `project.mapping` | mapping от другой сборки: ни один диапазон их метода не содержит их строки |
 | … had no place in it and keeps R8's method name | строка, для которой у mapping нет диапазона; правильный mapping может оставить такую в синтетическом классе, который слил R8: один фрейм или фреймы, названные по этому самому mapping, ничего против него не говорят |
 | `project.mapping` named back … of the app's … sampled methods, and they did not read as minified | записанная сборка сохраняет свои имена, или mapping от другой сборки |

@@ -1791,6 +1791,13 @@ four packets used last are kept, 2.2 MB each for that mapping. A rebuilt
 mapping is another packet, never the old one; deleting the folder costs the
 next `analyze` one read of the mapping.
 
+The packet names sampled frames and nothing else, so a recording whose own
+config asked for no sampler (`runner.sampling` off) has nothing for it to
+name: `analyze` reads neither the mapping nor its packet for it, and the
+report's header says so in one line, `project.mapping` named nothing in this
+report, unless the mapping named something else there, the methods in the
+rows' slice names below.
+
 The runtime also writes frames as text, and trace_processor sees none of
 those: both sides of a lock in ART's contention slice, and every thread of an
 ANR record. They carry a line, and the line is what R8's own `retrace` goes
@@ -1815,6 +1822,15 @@ be, and that is named exactly. The lock slice prints `-1`, and its frames are
 named by the methods R8 kept, with no line; their declarations are then the
 place, as for a release build that kept its names.
 
+The rows show those frames by the source's names, in the evidence as in
+`code`: `at void com.example.app.Store.save(int)(Store.kt:42)` where ART wrote
+`at void cd3.f(int)(r8-map-id-…:12)`. So does every other slice name that
+carries a method the mapping lists, `JIT compiling void ab0.run() (kind=Osr)`
+as `JIT compiling void com.example.app.Feed.render() (kind=Osr)`, and a frame
+in `Lock contention on …`. `report.json` keeps the name as recorded in
+`location` and `detail`, which repeats are merged by and `compare` matches,
+and the names shown in `named`.
+
 The header says how the app's sampled methods came back, and what the
 mapping made of the lock slices:
 
@@ -1823,7 +1839,8 @@ mapping made of the lock slices:
 | … of the app's … sampled methods read as minified, `a.b.c` | a minified build and no `project.mapping` |
 | `project.mapping` named … of the app's … sampled methods back | the mapping is this build's; any still minified arrived that way |
 | … still read as minified after `project.mapping` renamed … | a mapping from another build: it renames the frames it happens to match, wrongly, and misses the rest |
-| `project.mapping` named back the … frames R8 wrote into the lock slices | `code` names the real methods, and the evidence keeps the frames as recorded |
+| `project.mapping` named back the … frames R8 wrote into the lock slices | `code` and the rows name the real methods, and `report.json` keeps the frames as recorded |
+| `project.mapping` named nothing in this report | no recording holds a sample with a stack, and no slice name of the rows carries a method the mapping lists |
 | … of the … frames R8 wrote into the lock slices have no place in `project.mapping` | a mapping from another build: no range of their method holds their line |
 | … had no place in it and keeps R8's method name | a line the mapping has no range for, which the right one can leave in a synthetic class R8 merged: one frame, or frames named after this very mapping, say nothing against it |
 | `project.mapping` named back … of the app's … sampled methods, and they did not read as minified | the build recorded keeps its names, or the mapping is another build's |

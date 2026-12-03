@@ -15,6 +15,7 @@ The contract is shared, but not every detector fills every column.
 | `code` | where that is in the checkout, when the row names a method or a class — see below |
 | `detail` | the evidence: thread, state, lock name with the owner's tid; in a blind spot of a sampled recording, what the samples named |
 | `places` | the json behind `code`: every symbol the row names, with `file`, `line` and `role`, and `retraced` on one the build's mapping named back |
+| `named` | a minified build's `location` or `detail` as the build's mapping names the methods in it back, which the tables show — see below |
 | `stacks` | the json behind what `detail` says the samples named: `samples`, `with_stack`, and the ten largest of `leaf` and `ours`, each `frame` with its `samples` and `pct` |
 | `functions` | each function's share of the row's stacks, one value a run, for `compare` to set against the other side's: `runs`, `stacks` (a run's count), `self` and `inclusive` (25 at most, each `frame` with `values`, `null` in a run that did not list it) and `under_pct`, the most a function a run left out had there. Rows under the bar carry it too, and `window.main_thread` has the main thread's |
 | `spread` | the per-run values behind the medians, for three columns — see below |
@@ -58,9 +59,15 @@ opening. Rows with nothing to place carry neither key.
 A minified build's lock slice says `a.a.run()(SourceFile:6)`. With
 `project.mapping` set, both frames are named back before they are placed,
 and such a place carries `retraced: true`: `symbol`, `file` and `line` are the
-source's, and the evidence still shows R8's names. Without the mapping the
+source's. The evidence the tables show names them back too, and so does any
+`JIT compiling …` or `Lock contention on …` name with a method the mapping
+lists; the json keeps `location` and `detail` as recorded, which is what
+repeats and `compare` match a row by, and puts the names
+given back in `named`, holding only what changed. Without the mapping the
 places name `a.a.run` with `file: null`. When the header warns that lock
-frames have no place in `project.mapping`, the mapping is from another build.
+frames have no place in `project.mapping`, the mapping is from another build;
+when it says the mapping named nothing, nothing was sampled and no row named
+a method it lists.
 
 **`spread` is what makes a number checkable.** Merging repeats reduces each row
 to a median, and a median cannot say whether a number is steady: 120 ms from

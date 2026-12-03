@@ -15,7 +15,9 @@ with a rule of their own).
 The two looser rules below are for one question only: is a name of one build
 the same as a name of another? `compare` asks it as its second matching pass,
 `names` to keep an inventory short. They fold every number, which no row's
-name may do: `Store.java:41` in a lock note is a place in the code.
+name may do: `Store.java:41` in a lock note is a place in the code. Two
+kinds of digits are no number: R8's map id, `r8-map-id-<hex>`, which is one
+token, and the digits of a name R8 gave a class, `ab0`, which are its name.
 
 The last part is the other way round: a name the user wrote, held against
 the names of a trace (#1012). An anchor, a `domains` entry or a detector's
@@ -30,6 +32,7 @@ from __future__ import annotations
 import fnmatch
 import re
 
+from .mapping import minified
 from .tp import sql_value
 
 # Any number: what the matches across builds fold.
@@ -141,6 +144,45 @@ def runtime_name(name: str, keep: str | None = None,
     return _whole(name, folded)
 
 
+# What the folds across builds take whole rather than digit by digit. R8 names
+# a minified class's source file after its mapping, `r8-map-id-<sha256 of the
+# mapping>`, and every frame of the build carries it: folded as numbers, its
+# 64 hex digits came out as `r#-map-id-#b#dca#afd#…`, a different string for
+# every mapping and nothing a reader can read. It is one token, `r8-map-id-#`,
+# whatever the mapping; `runtime_name` may already have written an id of
+# digits alone as `#`. And a method as a frame names it, `pkg.Class.method(`,
+# whose class has the shape R8 gives a class it renames (`mapping.minified`):
+# its digits are R8's names, `ab0` and `ab3` two classes, and are kept.
+_APART = re.compile(r"(?P<id>r8-map-id-(?:[0-9a-fA-F]+|#)(?!\w))"
+                    r"|(?P<symbol>[A-Za-z_$][\w$]*(?:\.[\w$<>-]+)+)(?=\()")
+_MAP_ID_FOLDED = "r8-map-id-#"
+
+
+def _apart(name: str, fold) -> str:
+    """`fold` applied to a name around what `_APART` takes whole: an R8 map id
+    as `r8-map-id-#`, and a method of a class R8 renamed as written."""
+    out: list[str] = []
+    at = 0
+    for m in _APART.finditer(name):
+        if m.group("symbol") is not None and not minified(m.group("symbol")):
+            continue
+        out.append(fold(name[at:m.start()]))
+        out.append(_MAP_ID_FOLDED if m.group("id") is not None else m.group(0))
+        at = m.end()
+    if not out:
+        return fold(name)
+    out.append(fold(name[at:]))
+    return "".join(out)
+
+
+def _numbers(text: str) -> str:
+    """Every number of a text folded, an address as `0x#` and an identity hash
+    as `@#`. One pass: the digits pass after the hex one rewrote its `0x#` as
+    `#x#`."""
+    return NUMBER.sub(lambda m: "0x#" if m.group(0).startswith("0x") else "#",
+                      IDENTITY_HASH.sub("@#", text))
+
+
 def across_builds(name: str, keep: str | None = None) -> str:
     """A name with every number folded: the looser match across two builds.
 
@@ -161,12 +203,13 @@ def across_builds(name: str, keep: str | None = None) -> str:
     back one row — `AGENTTMP_fill_v# · N=2 · 1447 ms`. One stage that happens
     twice looks ordinary; two rungs where the second repeats the first is the
     bug it was hunting. The tool had both rows and merged them.
+
+    R8's map id is one token, and a method of a class R8 renamed keeps its
+    digits (see `_APART`): they are names, not numbers.
     """
     if keep and name.startswith(keep):
         return name
-    # One pass: the digits pass after the hex one rewrote its `0x#` as `#x#`.
-    return _whole(name, NUMBER.sub(lambda m: "0x#" if m.group(0).startswith("0x") else "#",
-                                   IDENTITY_HASH.sub("@#", name)))
+    return _whole(name, _apart(name, _numbers))
 
 
 # Where an installed APK lives: `/data/app/~~<random>==/<package>-<random>==/`
@@ -194,16 +237,17 @@ def slice_across_builds(name: str, keep: str | None = None,
     other numbers. A line number in a lock note is one place in the code,
     and a build that moved the code by two lines would show it gone and new.
 
-    `keep` and `names` are the project's own markers, kept as written: see
-    `across_builds`. Applied to a name `runtime_name` folded, it gives what it
-    gives for the raw one.
+    `keep` and `names` are the project's own markers, kept as written, and
+    R8's map id and the names R8 gave are taken as `across_builds` takes
+    them. Applied to a name `runtime_name` folded, it gives what it gives for
+    the raw one.
     """
     if name in names or (keep and name.startswith(keep)):
         return name
     folded = _INSTALL.sub(lambda m: f"/data/app/{'~~#/' if m.group(1) else ''}{m.group(2)}-#/",
                           name)
-    return _whole(name, _DIGITS.sub(lambda m: "0x#" if m.group(0).startswith("0x") else "#",
-                                    IDENTITY_HASH.sub("@#", folded)))
+    return _whole(name, _apart(folded, lambda text: _DIGITS.sub(
+        lambda m: "0x#" if m.group(0).startswith("0x") else "#", IDENTITY_HASH.sub("@#", text))))
 
 
 # --- a name the user wrote (#1012) ---------------------------------------------
