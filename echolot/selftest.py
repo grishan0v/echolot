@@ -3833,6 +3833,78 @@ def _(report):
         i for i, s in enumerate(said) if "[1/2]" in s), "under the repeat's own line"
 
 
+@logic("collect: on a phone whose perfetto has no --background-wait, the recording "
+       "starts detached, said once")
+def _(report):
+    """`--background-wait` came in Android 12, and Android 11's `perfetto`
+    refused it before recording anything: every round without composable
+    names stopped at its first repeat (#1403). The refusal is now the answer
+    to whether the phone has it: said once, the recording started again with
+    `--background`, and the round's later recordings start that way at once.
+    A phone that has it, and a perfetto that fails for another reason, are
+    left as they were.
+
+    Driven through `runner._run` by perfettos of the two kinds, each refusing
+    as `_run` says a refusal.
+    """
+    import types
+
+    from . import runner
+
+    def perfetto(knows_wait: bool, fails: str | None = None):
+        asked: list[str] = []
+
+        def adb(args, stdin=None, timeout=120):
+            flag = args[-1]
+            asked.append(flag)
+            if fails or (flag == "--background-wait" and not knows_wait):
+                said = fails or ("perfetto: unrecognized option `--background-wait'\n"
+                                 "[202.975] perfetto_cmd.cc:187\nUsage: perfetto")
+                raise runner.RunnerError(f"{' '.join(args)}\n{said}",
+                                         gist=said.splitlines()[0])
+            return ""
+        return adb, asked
+
+    def round_of(adb, n: int, names: bool = False):
+        p = types.SimpleNamespace(device="emulator-5554", config="duration_ms: 1000",
+                                  names=names, waits=None)
+        said: list[str] = []
+        real = runner._run
+        runner._run = adb
+        try:
+            detached = [runner.start_recording(p, said.append) for _ in range(n)]
+        finally:
+            runner._run = real
+        return p, detached, said
+
+    adb, asked = perfetto(knows_wait=False)
+    p, detached, said = round_of(adb, 3)
+    assert asked == ["--background-wait", "--background", "--background", "--background"], (
+        f"refused once, then detached without asking again: {asked}")
+    assert detached == [True] * 3 and p.waits is False, (detached, p.waits)
+    assert said == [runner.NO_BACKGROUND_WAIT_LINE], f"said once: {said}"
+    assert "Android 12" in said[0] and f"{runner.TRACK_EVENT_START_S} s after" in said[0], said
+
+    adb, asked = perfetto(knows_wait=True)
+    p, detached, said = round_of(adb, 2)
+    assert asked == ["--background-wait"] * 2 and detached == [False, False], asked
+    assert p.waits is True and not said, (p.waits, said)
+
+    adb, asked = perfetto(knows_wait=True)
+    _, detached, said = round_of(adb, 1, names=True)
+    assert asked == ["--background"] and detached == [True] and not said, (
+        f"composable names detach as before, with nothing said: {asked}, {said}")
+
+    adb, asked = perfetto(knows_wait=True, fails="perfetto: Could not connect to traced")
+    try:
+        round_of(adb, 1)
+    except runner.RunnerError as e:
+        assert "Could not connect to traced" in str(e), e
+    else:
+        raise AssertionError("a perfetto that fails for another reason fails the round")
+    assert asked == ["--background-wait"], f"and is not tried another way: {asked}"
+
+
 def _collect_starting(states: list[str], n: int, where: Path, section: dict | None = None,
                       pulled: list[bytes] | None = None,
                       **kw) -> tuple[list[dict], list[str]]:
