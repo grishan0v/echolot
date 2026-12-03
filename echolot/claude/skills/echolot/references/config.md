@@ -12,7 +12,8 @@ adds it there when the project is the root of a git checkout. The merge is
 recursive and local wins, key by key inside a section — but a list is a value
 like any other and is replaced whole: a `runner.gradle_args` in local.yml
 drops the committed arguments rather than adding to them. When local.yml is
-applied, the CLI says so on stderr.
+applied, the CLI says so on stderr. `echolot ui` writes `runner.device` there when a device is picked on its
+start page, changing that one line and no other.
 
 Both files hold only these sections: `project`, `scenario`, `scenarios`,
 `runner`, `detectors`, `instrumentation`, `domains`, `loop`, `threads`,

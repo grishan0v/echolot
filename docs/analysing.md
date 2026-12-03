@@ -1690,6 +1690,12 @@ the device's settings, and keeps `debuggable` beside each trace.
 `environment.debuggable` is `true` or `false` for one recording, and
 `{"repeats": k, "of": n}` for a set, n counting the repeats that said.
 
+`environment.emulator` is `true` where `collect` recorded on an emulator,
+for a set where any repeat was, and `false` where every repeat was on a
+phone; it is absent where a trace does not say. A report recorded on an
+emulator says so above its device line, and so does its page: its timings
+are the host's ([An emulator](collecting.md#an-emulator)).
+
 ### What the app drew after the window
 
 A launch closed on its first frame says nothing of what the app drew next.

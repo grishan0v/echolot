@@ -796,6 +796,11 @@ def _startup_against_window(startup: dict[str, Any]) -> list[str]:
     return [f"That is the platform's measure rather than the window: the startup "
             f"{start}, and {end}."]
 
+# What a report recorded on an emulator says first about its machine (#1390).
+EMULATOR_SAID = ("Recorded on an emulator: its timings do not describe a phone, since the CPU, GPU "
+                 "and scheduler are the host's. Use it to try echolot out, not to measure.")
+
+
 def _environment_lines(env: dict[str, Any], unbuilt: bool = False) -> list[str]:
     """One line for the machine the numbers below were measured on.
 
@@ -812,6 +817,9 @@ def _environment_lines(env: dict[str, Any], unbuilt: bool = False) -> list[str]:
     if not env:
         return []
     out: list[str] = []
+    if env.get("emulator"):
+        # Before every number about the machine: none of them is a phone's.
+        out.append(f"> ⚠️ {EMULATOR_SAID}")
     cpu, thermal = env.get("cpu"), env.get("thermal")
 
     bits: list[str] = []

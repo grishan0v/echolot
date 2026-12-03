@@ -4761,14 +4761,14 @@ def devices_attached() -> list[dict[str, Any]] | None:
     device with, so a Linux `no permissions (…)` is that state rather than
     a device in state `no`.
     """
-    from .runner import AdbNotFound, _run, parse_devices
+    from .runner import AdbNotFound, _run, is_emulator, parse_devices
     try:
         out = _run(["adb", "devices", "-l"], timeout=30)
     except AdbNotFound:
         return None
     return [{"serial": d["serial"], "state": d["state"],
              "model": d["props"].get("model"), "device": d["props"].get("device"),
-             "emulator": d["serial"].startswith("emulator-")}
+             "emulator": is_emulator(d["serial"])}
             for d in parse_devices(out)]
 
 
