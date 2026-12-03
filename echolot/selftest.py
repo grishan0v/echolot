@@ -1563,6 +1563,43 @@ def _(report):
             (name, got, row)
 
 
+@check("recorded_at: a `.zip` of the system trace and the app's own says when it was recorded, "
+       "the moment its system trace says alone")
+def _(report):
+    """Android's `record_recomposition_trace.py` zips the system trace with
+    the app's own (Compose 1.13 and on), and trace_processor reads the two
+    as one but keeps none of the system trace's wall clock: every `.zip` of
+    a real app came without `recorded_at`, and a set of them was read by
+    file name, the order #848 found wrong (#1383). The members' heads say
+    it, and a `.zip` none of whose traces says it is said to be one."""
+    from .analyze import _recorded_at, analyze_trace, no_clock_said
+    from .tp import TraceSession
+    wall = 1_796_297_697_261_895_073
+    with tempfile.TemporaryDirectory() as tmp:
+        plain = Path(tmp) / "system_trace.pftrace"
+        plain.write_bytes(fixture.build(realtime_ns=wall))
+        zipped = Path(tmp) / "recompose.zip"
+        zipped.write_bytes(fixture.recomposition_zip(plain.read_bytes()))
+        bare = Path(tmp) / "bare.zip"
+        bare.write_bytes(fixture.recomposition_zip(fixture.build()))
+        with TraceSession(str(plain), _binary) as tp:
+            alone = _recorded_at(tp)
+        assert alone == "2026-12-03T11:35:07.261Z", alone
+        with TraceSession(str(zipped), _binary) as tp:
+            assert _recorded_at(tp) is None, (
+                "trace_processor keeps a .zip's wall clock now: say which pin in "
+                "docs/determinism.md, and the members' heads need not be read")
+        got = analyze_trace(zipped, Config(FIXTURE_CONFIG), _binary)
+        assert got.get("recorded_at") == alone, (got.get("recorded_at"), alone)
+        assert no_clock_said(zipped, alone) is None
+        assert no_clock_said(plain, None) is None, "a plain trace without one is as it was"
+        with TraceSession(str(bare), _binary) as tp:
+            assert _recorded_at(tp, bare) is None
+        said = no_clock_said(bare, None)
+        assert said and said.startswith("bare.zip: no trace inside says when it was recorded") \
+            and "order of its file names" in said, said
+
+
 @check("composables: nothing but the app's own is a row, whatever it holds")
 def _(report):
     loc = locations(report, "composables")

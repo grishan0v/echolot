@@ -1269,6 +1269,30 @@ def in_process_track(builder, pid: int, tid: int, slices,
             event.type = pb.TrackEvent.TYPE_SLICE_END
 
 
+# The name Android's `record_recomposition_trace.py` gives the system trace
+# in the `.zip` it writes, and the app's own trace's beside it.
+SYSTEM_MEMBER = "system_trace.pftrace"
+IN_PROCESS_MEMBER = "in_process_0_perfetto-2026-12-03-12-34-51-0.perfetto-trace"
+
+
+def recomposition_zip(system: bytes) -> bytes:
+    """`system` zipped with a trace of the app's own, as Android's
+    `record_recomposition_trace.py` writes a recording of Compose 1.13 and on:
+    one composable's call, on the app's own track (`in_process_track`), in a
+    file with no clock snapshot of its own. trace_processor reads the two as
+    one trace, and keeps none of the system trace's wall clock (#1383)."""
+    import io
+    import zipfile
+    builder = TraceProtoBuilder()
+    in_process_track(builder, APP_PID, APP_PID,
+                     [(f"{APP_NAME}.ui.Screen (Screen.kt:12)", 100, 4, [])])
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr(IN_PROCESS_MEMBER, builder.serialize())
+        z.writestr(SYSTEM_MEMBER, system)
+    return out.getvalue()
+
+
 def _span(builder, cookies, kind, start_ms, dur_ms, **fields) -> None:
     """One timeline entry: a start event, then FrameEnd on the same cookie.
 
