@@ -593,19 +593,43 @@ pulled to disk or installed. With no phone, no build of the package on it, or
 a manifest that does not read, the line reads the source manifests, as
 `echolot scan` does.
 
-**With several devices connected** the phone's line names them and asks for
-the one to record on as `runner.device` in `local.yml`, the file beside
-`echolot.yml` that a serial belongs in:
+**With several devices connected** the phone's line offers them as a
+choice: each by its model and serial, an emulator marked as one. **Record on
+this one** writes the pick as `runner.device` in `local.yml`, the file beside
+`echolot.yml` that a serial belongs in, and makes the file where there is
+none, before the first **Set it up** too:
 
 ```yaml
 runner:
   device: EXAMPLE0001
 ```
 
-The page reads it at **Refresh**, before the first **Set it up** too, when
-there is no `echolot.yml` yet: the line turns green and names that device.
-`collect` asks for `--device` as well; the page has no such flag, so it does
-not.
+The browser comes back to the start page and the line is green, naming that
+device, with nothing to refresh. The page reads the same file `collect`
+does, so the CLI records on that device from then on; `--device` and
+`ANDROID_SERIAL` still win over it there. A device can be changed later from
+the same line, under **Change the device**, whenever more than one is
+attached. With one device ready and others that adb lists and cannot use
+(`unauthorized`, `offline`), the list holds the one and says why the others
+are not in it. With one device and nothing else attached, there is nothing
+to pick and no list.
+
+A pick writes one line and changes nothing else in the file: the line that
+names the device has its value replaced; a `runner:` block without one gets
+the line added; a file without that block gets it at its end. The pick is
+held against the devices adb lists at the press, not against the page that
+offered them, and nothing is written during a recording. A file one line
+cannot change — `runner: {device: …}` written as a flow mapping, YAML that
+does not load — is left as it is, and the page says which line to edit.
+
+**An emulator** can be picked like a phone, and the line names it as one.
+While it is the device, the line carries a warning: timings on an emulator do
+not describe a phone, since the CPU, GPU and scheduler are the host's. Use it
+to try echolot out, not to measure. In `gradle` mode the round passes the
+`EMULATOR` suppress to the macrobenchmark, which refuses an emulator
+otherwise, and the round's progress says it did. The report says the
+recordings were made on an emulator, and `compare` refuses an emulator's
+round against a phone's ([Comparing](compare.md#an-emulator-against-a-phone)).
 
 **The repository is read once, not at every page.** What the page says of the
 app, its builds and its benchmark comes from `echolot scan`, and on a

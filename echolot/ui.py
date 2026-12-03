@@ -114,6 +114,7 @@ from . import timeline as timeline_mod
 from . import project_setup
 from . import own_launch
 from . import time_limit
+from . import local_device
 from . import hunt as hunt_mod
 from . import main as cli
 from .config import Config, ConfigError
@@ -597,6 +598,34 @@ def _set_up(visit: Visit, params: dict[str, str]) -> Page:
         project_setup.start(site.project, site.config, visit.st, view["facts"], view["next"], press, spawn=site.spawn)
     except check.Refusal as e:
         return _nothing(visit, e.title, e.text, e.status)
+    return Page("", 303, site.url("start"))
+
+
+def _set_device(visit: Visit, params: dict[str, str]) -> Page:
+    """Record on the device picked under the phone line (#1390): write it as
+    `runner.device` in `local.yml` (`echolot/local_device.py`), the file of
+    this computer that `collect` reads, and the page too before the setup.
+    The pick is held against the devices adb lists now, not against the
+    page that offered them. Refused, it answers with a page that says why
+    and that nothing was written; taken, it sends the browser back to the
+    start page, where the line is green with nothing to refresh."""
+    site = visit.site
+    serial = (visit.form.get("serial") or "").strip()
+    title = t("ui.device.title")
+    if ready.recording(visit.st):
+        return _nothing(visit, title, t("ui.device.busy"), 409)
+    view = ready.read(site.project, site.config, site.src, site.tp_binary, st=visit.st)
+    offered = [d["serial"] for d in (view["ready"][1].get("choice") or {}).get("devices") or []]
+    if not serial or serial not in offered:
+        return _nothing(visit, title, t("ui.device.gone", serial=serial or "—"), 409)
+    path, shown = ready.local_file(site.project, site.config)
+    try:
+        local_device.write(path, serial)
+    except local_device.Unwritten as e:
+        how = (t("ui.device.line", file=shown, line=e.line) if e.line else t("ui.device.file", file=shown))
+        return _nothing(visit, title, t(f"ui.device.unwritten.{e.reason}", file=shown) + " " + how, 409)
+    except OSError as e:
+        return _nothing(visit, title, t("ui.device.os", file=shown, error=e.strerror or e), 500)
     return Page("", 303, site.url("start"))
 
 
@@ -1134,6 +1163,8 @@ ROUTES: list[Route] = [
     Route("switch", "switch", _switch_screen),
     Route("switch-press", "switch/press", _switch, method="POST", home=_switch_home),
     Route("limit", "limit", _set_limit, method="POST"),
+    # The device to record on, when there is one to pick (#1390).
+    Route("device", "device", _set_device, method="POST"),
     Route("look", "elsewhere/look", _look, method="POST"),
     Route("far", "elsewhere/read", _read_far, method="POST"),
     Route("elsewhere-report", "elsewhere", _far_report),

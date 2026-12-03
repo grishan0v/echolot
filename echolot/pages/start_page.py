@@ -41,20 +41,71 @@ _RING, _NOW = '<i class="ring"></i>', '<i class="beat"></i>'
 _ROW_ICON = {"done": "green", "failed": "red", "stopped": "grey", "cut": "grey"}
 
 
-def _ready(view: dict[str, Any], again: str, lead: bool = True) -> str:
+def _ready(view: dict[str, Any], again: str, lead: bool = True, pick: str | None = None) -> str:
     """The three sentences, each after its icon, and Refresh. The link is the
     screen's one next step while something is in the way, unless the page
     has another (`lead` is off): a project is set up with no phone at hand.
     It reads the repository anew as well, where the server keeps what `scan`
-    read of it (#931)."""
+    read of it (#931). `pick` is where a device picked under the phone line
+    is sent, for a server that takes the press (#1390)."""
     lines = view["ready"]
     items = "".join(
         f'<li>{kit.icon(line["tone"])}<span><span class="vh">{e(line["state"])}: </span>'
-        f'<b>{e(line["lead"])}</b> {kit.prose(line["text"])}</span></li>' for line in lines)
+        f'<b>{e(line["lead"])}</b> {kit.prose(line["text"])}{_on_emulator(line)}{_devices(line, pick)}</span></li>'
+        for line in lines)
     blocked = lead and any(line["tone"] == "red" for line in lines)
     button = (f'<a class="btn {"primary" if blocked else "line"}" href="{e(again)}">{e(t("start.refresh"))}</a>')
     return (f'<div class="start-ready stack gap-3"><ul class="ready" aria-label="{e(t("start.ready_label"))}">{items}</ul>'
             f'<div class="rowf">{button}<span class="small sub">{e(t("start.refresh_hint"))}</span></div></div>')
+
+
+def _on_emulator(line: dict[str, Any]) -> str:
+    """What a green line on an emulator says under it (#1390): that its
+    timings are the host's."""
+    if line.get("tone") != "green" or not line.get("emulator"):
+        return ""
+    return f'<span class="dev-warn" id="emulator-warning" role="note">{markup("start.device.emulator_warning")}</span>'
+
+
+def _devices(line: dict[str, Any], pick: str | None) -> str:
+    """The devices to record on, under the phone line, where it has a
+    choice and the server takes the press (#1390): one to pick where none is
+    in force, folded under "Change the device" where one is. Each is named by
+    its model and serial, an emulator as one; the devices adb lists and
+    cannot use are said under the list, with why."""
+    choice = line.get("choice")
+    if not choice or not pick:
+        return ""
+    current = choice.get("current")
+    rows = []
+    for d in choice.get("devices") or ():
+        serial = str(d["serial"])
+        name = f'<b>{e(d.get("model") or serial)}</b>' + (f' <span class="sub">{e(serial)}</span>' if d.get("model") else "")
+        if d.get("emulator"):
+            name += f' <span class="dev-emu">{e(t("start.device.emulator"))}</span>'
+        rows.append(f'<label class="dev-row"><input type="radio" name="serial" value="{e(serial)}" required'
+                    f'{" checked" if serial == current else ""}> <span>{name}</span></label>')
+    said = []
+    others = choice.get("others") or ()
+    if others:
+        why = ", ".join(t("start.device.other", serial=o["serial"], state=_state(o.get("state") or "")) for o in others)
+        said.append(f'<p class="small sub">{e(t("start.device.others", n=len(others), list=why))}</p>')
+    if any(d.get("emulator") for d in choice.get("devices") or ()):
+        said.append(f'<p class="small sub">{markup("start.device.emulator_note")}</p>')
+    said.append(f'<p class="small sub">{markup("start.device.writes", file=choice.get("file") or "local.yml")}</p>')
+    form = (f'<form method="post" action="{e(pick)}" class="dev-pick stack gap-2" id="device-pick">'
+            f'<fieldset><legend class="vh">{e(t("start.device.legend"))}</legend>{"".join(rows)}</fieldset>'
+            f'{"".join(said)}<div class="rowf"><button type="submit" class="btn {"line" if current else "primary"}">'
+            f'{e(t("start.device.pick"))}</button></div></form>')
+    if current:
+        return f'<details class="dev-change" id="device-change"><summary>{e(t("start.device.change"))}</summary>{form}</details>'
+    return form
+
+
+def _state(state: str) -> str:
+    """Why adb lists a device that cannot be used, in the reader's words."""
+    known = {"unauthorized", "offline", "no permissions", "recovery", "sideload", "bootloader"}
+    return t(f"start.device.state.{state.replace(' ', '_')}") if state in known else state
 
 
 def _next(step: dict[str, Any], red: bool = True) -> str:
@@ -337,6 +388,11 @@ def live(rows: Sequence[dict[str, Any]]) -> str:
     under = round_ if round_ is not None else next(
         (r for r in launches if r["state"] in ("now", "failed", "stopped", "cut")), None)
     parts = [_head(launches, round_, under)]
+    if round_ is not None and round_.get("emulator"):
+        # The round runs on an emulator, by the suppress `collect` passed
+        # to the benchmark where it had to (#1390).
+        said = "start.run.emulator" if round_.get("emulator") == "suppressed" else "start.run.emulator_kept"
+        parts.append(f'<p class="small dev-warn" id="round-emulator" role="note">{markup(said)}</p>')
     if launches or (round_ is not None and (round_.get("cells") or {}).get("of")):
         parts.append(_cells(launches, round_))
     if under is not None and under.get("stages"):
@@ -762,7 +818,7 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     if far_html or far_card:
         css += ("elsewhere.css",)
     body = f'<div class="start-body stack gap-6">{dig_html}{body}{_reports(view, link, far_card)}</div>'
-    main = (f'<main><div class="wide start">{head}{_ready(view, link("anew") or link("start") or "", lead)}{body}'
+    main = (f'<main><div class="wide start">{head}{_ready(view, link("anew") or link("start") or "", lead, link("device"))}{body}'
             f'{_settings(view, launches, limit)}</div></main>')
     page = f'<div class="page no-dock">{kit.topbar([name, view.get("scenario")], steps)}{main}</div>'
     return kit.document("echolot" + (f": {name}" if name else ""), page, css=css, js=js, policy=kit.SERVED,

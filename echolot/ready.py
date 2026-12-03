@@ -187,7 +187,14 @@ def phone(cfg: Config | None, facts: scan_mod.Facts | None, said: dict[str, list
     up**, `runner.device` written there went unread, and the page went on
     asking for it (#1282). `shown` is how the page names that file. Several
     devices and none named is said in the page's own words: `collect`'s
-    sentence names `--device`, a flag the page has not."""
+    sentence names `--device`, a flag the page has not.
+
+    Where there is a device to pick between, the line carries the `choice`
+    the page offers under it (#1390): every device adb lists ready, with its
+    model and whether it is an emulator, the ones it lists and cannot use
+    with their state, the one in force, and the file a pick writes. A green
+    line on an emulator says so in `emulator`, for the page to warn that its
+    timings do not describe a phone."""
     behind = [("echolot scan", f"devices: {s}") for s in said.get("devices", [])]
     wanted = None
     if cfg is not None:
@@ -196,20 +203,45 @@ def phone(cfg: Config | None, facts: scan_mod.Facts | None, said: dict[str, list
     elif local is not None:
         with contextlib.suppress(ConfigError):
             wanted = config_mod.local_value(local, runner.DEVICE)
+    attached = [d for d in ((facts.devices if facts else None) or []) if d.get("serial")]
+    usable = [_device(d) for d in attached if d.get("state") == "device"]
+    others = [{"serial": d["serial"], "state": d.get("state") or ""} for d in attached if d.get("state") != "device"]
+
+    def choice(current: str | None) -> dict[str, Any]:
+        return {"devices": usable, "others": others, "current": current, "file": shown}
+
     try:
         serial = src.pick_device(str(wanted) if wanted else None)
     except runner.SeveralDevices as e:
-        return _line(RED, "The phone", f"is not ready: several devices connected: {', '.join(e.serials)}. "
-                     f"Name the one to record on as `runner.device` in `{shown}`, then press Refresh.", behind)
+        if not usable:
+            usable = [_device({"serial": s}) for s in e.serials]
+        return {**_line(RED, "The phone", f"is not ready: several devices connected: {', '.join(e.serials)}. "
+                        f"Pick the one to record on under “The phone”, or name it as `runner.device` in `{shown}`.",
+                        behind), "choice": choice(None)}
     except runner.RunnerError as e:
-        return _line(RED, "The phone", f"is not ready: {_sentence(e.gist)}", behind)
-    listed = next((d for d in ((facts.devices if facts else None) or []) if d.get("serial") == serial), None)
-    what = (listed or {}).get("model") or serial
-    if (listed or {}).get("emulator"):
+        line = _line(RED, "The phone", f"is not ready: {_sentence(e.gist)}", behind)
+        # A device named that is not there, while others are: one of them
+        # may be picked in its place, from the page.
+        return {**line, "choice": choice(None)} if wanted and usable else line
+    listed = next((d for d in usable if d["serial"] == serial), None) or _device({"serial": serial})
+    what = listed["model"] or serial
+    if listed["emulator"]:
         what += ", an emulator"
     # The serial, for whoever asks the phone more: the line beside the
     # button, about the app a macrobenchmark replaces (`check.offer`).
-    return {**_line(GREEN, "The phone", f"is connected: {what}.", behind), "serial": serial}
+    line = {**_line(GREEN, "The phone", f"is connected: {what}.", behind), "serial": serial,
+            "emulator": listed["emulator"]}
+    # One device and nothing else attached: nothing to pick, as before.
+    if len(usable) > 1 or (usable and others):
+        line["choice"] = choice(serial)
+    return line
+
+
+def _device(listed: dict[str, Any]) -> dict[str, Any]:
+    """A device as the choice names it: its serial, the model adb gives,
+    and whether it is an emulator (`runner.is_emulator`)."""
+    serial = str(listed["serial"])
+    return {"serial": serial, "model": listed.get("model") or None, "emulator": runner.is_emulator(serial)}
 
 
 def app_name(cfg: Config | None, facts: scan_mod.Facts | None) -> str | None:
@@ -867,6 +899,17 @@ def lines(project: Path, config: str, src: Sources, st: dict | None = None,
     return read(project, config, src, tp_binary, st)["ready"]
 
 
+def local_file(project: Path, config: str) -> tuple[Path, str]:
+    """The `local.yml` beside where `echolot.yml` is or goes, the one
+    `collect` lays over it, and how the page names it: from the project's
+    folder where it is in it."""
+    local = (project / config).parent / "local.yml"
+    shown = local.as_posix()
+    with contextlib.suppress(ValueError):
+        shown = local.relative_to(project).as_posix()
+    return local, shown
+
+
 def read(project: Path, config: str, src: Sources, tp_binary: str | None = None,
          st: dict | None = None) -> dict[str, Any]:
     """The start page's whole reading, taken anew every time it is asked for,
@@ -885,10 +928,7 @@ def read(project: Path, config: str, src: Sources, tp_binary: str | None = None,
     except (OSError, runner.RunnerError, ValueError):
         facts = None
     said = scan_says(facts)
-    local = (project / config).parent / "local.yml"
-    shown = local.as_posix()
-    with contextlib.suppress(ValueError):
-        shown = local.relative_to(project).as_posix()
+    local, shown = local_file(project, config)
     on = phone(cfg, facts, said, src, local, shown)
     build = None if recording(st) else on_phone(cfg, on, src, facts)
     ready = [computer(st, says), on, app(cfg, facts, said, build)]

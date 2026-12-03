@@ -826,12 +826,14 @@ def test_several_phones_before_the_setup_and_local_yml_names_one(project, adb):
     site = site_of(project)
     tone, text = lines(read(get(site).body))["The phone"]
     check("red, with both named", tone == "red" and "several devices connected: EXAMPLE0001, emulator-5554" in text, text)
-    check("and only what works from the page: runner.device in local.yml, then Refresh",
-          "runner.device in local.yml" in text and "Refresh" in text and "--device" not in text, text)
+    check("and only what works from the page: the list under the line, or runner.device in local.yml",
+          "Pick the one to record on under “The phone”" in text and "runner.device in local.yml" in text
+          and "--device" not in text, text)
     (project.root / "local.yml").write_text("runner:\n  device: EXAMPLE0001\n", encoding="utf-8")
     check("Refresh", get(site, "anew").status == 303)
     tone, text = lines(read(get(site).body))["The phone"]
-    check("green, the one local.yml names", (tone, text) == ("green", "ready: The phone is connected: Pixel_8."), text)
+    check("green, the one local.yml names", tone == "green"
+          and text.startswith("ready: The phone is connected: Pixel_8.") and "Change the device" in text, text)
     check("and still no echolot.yml", not (project.root / "echolot.yml").exists())
 
 
@@ -858,8 +860,10 @@ def test_several_phones_and_the_config_names_one(project, adb):
     project.ready()
     (project.root / "local.yml").write_text("runner:\n  device: emulator-5554\n", encoding="utf-8")
     tone, text = lines(start(project))["The phone"]
-    check("the one collect would record on", (tone, text) == (
-        "green", "ready: The phone is connected: sdk_gphone64, an emulator."), text)
+    check("the one collect would record on", tone == "green"
+          and text.startswith("ready: The phone is connected: sdk_gphone64, an emulator."), text)
+    check("with the warning an emulator carries (#1390)",
+          "Timings on an emulator do not describe a phone: the CPU, GPU and scheduler are the host's." in text, text)
 
 
 def test_a_phone_that_has_not_allowed_debugging(project, adb):

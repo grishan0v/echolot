@@ -32,6 +32,17 @@
 .ready .ico { margin-top: 3px; }
 .ready span { overflow-wrap: anywhere; }
 
+/* the device to record on, under the phone line, and the warning on an emulator */
+.dev-warn { display: block; margin-top: var(--s2); padding: var(--s2) var(--s3); border-radius: 8px;
+  color: var(--amber-ink); background: var(--amber-soft); }
+.dev-pick { margin-top: var(--s3); }
+.dev-pick fieldset { display: grid; gap: var(--s2); margin: 0; padding: 0; border: 0; }
+.dev-row { display: flex; align-items: baseline; gap: var(--s2); cursor: pointer; }
+.dev-row input { flex: none; }
+.dev-emu { color: var(--amber-ink); }
+.dev-change { margin-top: var(--s2); }
+.dev-change > summary { cursor: pointer; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; }
+
 /* the last reports, and the investigations with what each filed: rows of a tile */
 .reps, .invs { display: grid; }
 .rep { display: grid; gap: var(--s2); padding: var(--s4) 0; border-top: 1px solid var(--hair); }

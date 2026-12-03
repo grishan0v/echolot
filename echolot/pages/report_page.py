@@ -605,13 +605,18 @@ def _limit_tile(report: dict[str, Any], limit: dict[str, Any] | None = None) -> 
 
 def _warned(report: dict[str, Any]) -> str:
     """What the report warns of, above everything: a window that is not the
-    scenario's (#557) makes every number under it about something else; then
-    the CLI's own notes on the window."""
+    scenario's (#557) makes every number under it about something else; a
+    set recorded on an emulator, whose every number is the host's (#1390);
+    then the CLI's own notes on the window."""
     v = report.get("verdict") or {}
     out = []
     if v.get("warning"):
         out.append(f'<div class="tile warn lv-red" id="window-warning" role="note">{kit.icon_tile("warn")}'
                    f'<p>{kit.prose(v["warning"])}</p></div>')
+    if (report.get("environment") or {}).get("emulator") is True:
+        # Every number under it is the host's (#1390).
+        out.append(f'<div class="tile warn lv-yellow" id="emulator" role="note">{kit.icon_tile("warn")}'
+                   f'<p>{markup("report.emulator")}</p></div>')
     # What only says what was read beside what warns, each with its own icon, as the start page draws them (#1167).
     notes = [kit.marked(n) for n in window_notes(report)]
     for warns, ident, tint, face in ((False, "window-said", "lv-grey", "info"), (True, "window-notes", "lv-yellow", "warn")):

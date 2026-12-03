@@ -15951,6 +15951,71 @@ def _(report):
             folder.rmdir()
 
 
+# --- the device to record on, and an emulator (#1390) -------------------------
+
+
+@logic("ui: with several devices the start page offers each, and a pick is runner.device in local.yml, "
+       "green on the next page with nothing to refresh")
+def _(report):
+    """The page used to name the serials and send the person to edit a file.
+    A pick now writes the one line itself, held against the devices adb lists
+    at the press, and the line reads it straight back. The devices are a
+    double here: adb is not asked."""
+    from . import ready, runner, ui
+    from . import scan as scan_mod
+    attached = [{"serial": "EXAMPLE0001", "state": "device", "model": "Pixel_8"},
+                {"serial": "emulator-5554", "state": "device", "model": "sdk_gphone64"}]
+
+    def pick_device(serial):
+        if serial:
+            return serial
+        raise runner.SeveralDevices([d["serial"] for d in attached])
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        site = ui.Site(project=root, config="echolot.yml", token="selftest", port=1,
+                       src=ready.Sources(scan=lambda here: scan_mod.Facts(root=str(here), devices=attached),
+                                         pick_device=pick_device))
+        line = ready.read(root, "echolot.yml", site.src)["ready"][1]
+        assert line["tone"] == "red" and [d["serial"] for d in line["choice"]["devices"]] == [
+            "EXAMPLE0001", "emulator-5554"], line
+        assert [d["emulator"] for d in line["choice"]["devices"]] == [False, True], line["choice"]
+        sent = {"Host": site.host, "Origin": site.origin, "Sec-Fetch-Site": "same-origin", "Content-Type": ui.FORM}
+        refused = ui.answer(site, "POST", "/selftest/device", sent, b"serial=EXAMPLE9999")
+        assert refused.status == 409 and not (root / "local.yml").exists(), refused.status
+        reply = ui.answer(site, "POST", "/selftest/device", sent, b"serial=emulator-5554")
+        assert reply.status == 303, (reply.status, reply.body[:300])
+        assert (root / "local.yml").read_text(encoding="utf-8") == "runner:\n  device: emulator-5554\n"
+        line = ready.read(root, "echolot.yml", site.src)["ready"][1]
+        assert line["tone"] == "green" and line["emulator"] is True and line["choice"]["current"] == "emulator-5554", line
+
+
+@logic("an emulator: one line of local.yml changes and no other, a gradle round passes EMULATOR to the "
+       "benchmark, and compare refuses its report against a phone's")
+def _(report):
+    from . import local_device, runner
+    from . import main as cli
+    text = "# this computer\ntoolchain:\n  tp_binary: /opt/tp\nrunner:\n  cooldown: true\n"
+    assert local_device.with_device(text, "R58NB3P6X9M") == (
+        "# this computer\ntoolchain:\n  tp_binary: /opt/tp\nrunner:\n  device: R58NB3P6X9M\n  cooldown: true\n")
+    try:
+        local_device.with_device("runner: {device: A}\n", "B")
+        raise AssertionError("a flow mapping was rewritten")
+    except local_device.Unwritten as e:
+        assert e.reason == "by_hand" and e.line == 1, (e.reason, e.line)
+    suppress = runner.SUPPRESS
+    assert runner.suppress_emulator([f"{suppress}DEBUGGABLE"]) == ([f"{suppress}DEBUGGABLE,EMULATOR"], True)
+    assert runner.suppress_emulator([f"{suppress}EMULATOR"]) == ([f"{suppress}EMULATOR"], False)
+    emulator, phone = {"environment": {"emulator": True}}, {"environment": {"emulator": False}}
+    try:
+        cli._same_device_kind(emulator, phone, Path("a.json"), Path("b.json"))
+        raise AssertionError("an emulator's report was compared against a phone's")
+    except ConfigError as e:
+        assert "a.json was recorded on an emulator, b.json on a phone" in str(e), str(e)
+    cli._same_device_kind(emulator, dict(emulator), Path("a.json"), Path("b.json"))
+    cli._same_device_kind({}, phone, Path("a.json"), Path("b.json"))
+
+
 # --- the run ---------------------------------------------------------------
 
 # The trace_processor this self-check is checking: what `doctor

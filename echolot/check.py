@@ -1074,6 +1074,10 @@ def rows(run: dict[str, Any], collect: dict[str, Any] | None, now: float | None 
             row = _row(how, name, note.get(how) or _ENDED.get(how, ""), step, now)
             if gradle:
                 row["round"] = True
+                if own.get("emulator") is True:
+                    # On an emulator, which the benchmark runs on only with
+                    # its refusal suppressed (#1390): said beside the round.
+                    row["emulator"] = "suppressed" if own.get("suppressed") else "kept"
             where = None
             if gradle and how == "now":
                 where = stages_of(own, now, gradle=True, expect=expect)
