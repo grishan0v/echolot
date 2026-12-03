@@ -1894,6 +1894,8 @@ def _compile_info(tp, package: str, one) -> dict | None:
 # `track_event` source: `runner.compose_names` writes one, and so does a
 # macrobenchmark run with `perfettoSdkTracing.enable=true`.
 _TRACK_EVENT_BLOCK = re.compile(r'name:\s*"track_event"')
+# The category Tracing 2.0's composable names are written in (#1385).
+WIRE_CATEGORY = "androidx.compose"
 
 
 def _compose_names_info(tp, one) -> dict | None:
@@ -1906,6 +1908,14 @@ def _compose_names_info(tp, one) -> dict | None:
     cold start 67 ms on the median, and a round without them did not pay it.
     A config that asked and a trace with none is an app without
     `runtime-tracing`, or an SDK nobody switched on; the report says so.
+
+    `library`: what the names came through, for a trace that has any.
+    `runtime-tracing` 1.13 and later writes them through Tracing 2.0, into a
+    trace the app keeps itself, in the category `androidx.compose`: that
+    trace was asked for by a broadcast, whatever the config held (#1385).
+    Before 1.13 it is the Perfetto SDK of `tracing-perfetto`, which loads a
+    native library at the start that Tracing 2.0 does not, and `compare`
+    says so when the two rounds differ.
     """
     try:
         rows = tp.query("SELECT str_value AS text FROM metadata "
@@ -1918,7 +1928,12 @@ def _compose_names_info(tp, one) -> dict | None:
                 "AND name GLOB '* ([A-Za-z]*.kt:[0-9]*)'").get("n") or 0
     if not asked and not calls:
         return None
-    return {"asked": asked, "calls": calls}
+    if not calls:
+        return {"asked": asked, "calls": calls}
+    wire = one(f"SELECT EXISTS (SELECT 1 FROM slice WHERE category = '{WIRE_CATEGORY}' "
+               f"AND name GLOB '* ([A-Za-z]*.kt:[0-9]*)') AS n").get("n")
+    return {"asked": asked or bool(wire), "calls": calls,
+            "library": "tracing-wire" if wire else "tracing-perfetto"}
 
 
 def _names_info(tp, package: str, mapped: bool) -> dict | None:

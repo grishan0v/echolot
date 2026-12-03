@@ -58,11 +58,14 @@ ENDED_BADLY = ("failed", "stopped", "cut")
 
 # The phone paths echolot writes: the recording of launch and command modes
 # (`runner.DEVICE_TRACE`), the macrobenchmark's traces in its media folder
-# (`runner.PHONE_TRACES`), and the library composable names pushes there
-# (`composenames.LIBRARY`).
+# (`runner.PHONE_TRACES`), the library composable names pushes there
+# (`composenames.LIBRARY`), and the app's own traces Tracing 2.0 flushes to it
+# (`composenames.Names.take`), under the path the app answers with.
 _PHONE = re.compile(r"^(?:/data/misc/perfetto-traces/echolot\.pftrace"
                     r"|/sdcard/Android/media/[A-Za-z0-9_.]+/additional_test_output/[^/]+\.(?:perfetto-trace|pftrace)"
-                    r"|/sdcard/Android/media/[A-Za-z0-9_.]+/libtracing_perfetto\.so)$")
+                    r"|/sdcard/Android/media/[A-Za-z0-9_.]+/libtracing_perfetto\.so"
+                    r"|/(?:sdcard|storage/emulated/0)/Android/media/[A-Za-z0-9_.]+/perfetto_traces/"
+                    r"perfetto-[0-9-]+\.perfetto-trace)$")
 
 
 @dataclass(frozen=True)

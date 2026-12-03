@@ -2222,14 +2222,31 @@ def _(report):
     window, and whether the recording's config held a `track_event` source.
     A contention slice ends in `(File.kt:61)` too, and is not a call."""
     from .config import Config
-    assert report["environment"]["compose_names"] == {"asked": False, "calls": 10}, \
+    assert report["environment"]["compose_names"] == {
+        "asked": False, "calls": 10, "library": "tracing-perfetto"}, \
         report["environment"]["compose_names"]
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "names.perfetto-trace"
         path.write_bytes(fixture.build(names=True))
         named = _analyze(path, Config(FIXTURE_CONFIG))
-    assert named["environment"]["compose_names"] == {"asked": True, "calls": 10}, \
+    assert named["environment"]["compose_names"] == {
+        "asked": True, "calls": 10, "library": "tracing-perfetto"}, \
         named["environment"]["compose_names"]
+
+
+@check("composable names: Tracing 2.0's are said to be, and were asked for whatever the config held")
+def _(report):
+    """`runtime-tracing` 1.13 and later writes the names through Tracing 2.0,
+    into a trace the app keeps itself, which `runner.compose_names` asks for
+    by a broadcast and appends to each repeat's trace: the recording's config
+    holds no `track_event` source for it. The names are in the category
+    `androidx.compose`, and the report says which library they came through,
+    since the two cost the app's start differently and `compare` says so
+    (#1385)."""
+    named = _recorded(in_process=True)["environment"]["compose_names"]
+    assert named == {"asked": True, "calls": 10, "library": "tracing-wire"}, named
+    assert report["environment"]["compose_names"]["library"] == "tracing-perfetto", \
+        report["environment"]["compose_names"]
 
 
 @check("compile state: the app's own dex, and what the JIT and the verifier did in the window")

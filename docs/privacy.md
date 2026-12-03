@@ -82,7 +82,11 @@ the next repeat replaces it. What the `runner:` keys change for a set,
 airplane mode, the screen's brightness or the performance mode, is put back
 when the set ends. With `runner.compose_names` on, `collect` pushes the
 tracing library into the app's own media directory and removes it after the
-set.
+set. An app on Compose 1.13 or later needs no library: it copies its own
+trace to that directory after each repeat, `collect` pulls it into the
+repeat's trace, and removes the copies and the app's trace files after the
+set. That trace holds the app's composables by name, file and line, and its
+threads: code, and nothing the app shows.
 
 ## What it fetches
 

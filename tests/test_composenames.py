@@ -7,6 +7,11 @@ app built with `runtime-tracing` and `tracing-perfetto` 1.0.1: the enable
 broadcast without a library says `result=11` and the version it needs, the
 same with the pushed library says `result=1`, and `am broadcast` prints both
 on a `Broadcast completed` line.
+
+An app on `runtime-tracing` 1.13 has no `TracingReceiver`: the same
+broadcast answers `result=0`, and its Tracing 2.0 receiver answers `START`
+with 1 and a flush with 2 and the directory it copied the app's traces to,
+as Tasks.org built on Compose 1.13.1 did on that device (#1385).
 """
 
 from __future__ import annotations
@@ -32,6 +37,15 @@ DISABLE = "am broadcast -a androidx.tracing.perfetto.action.DISABLE_TRACING_COLD
 COMPLETED = 'Broadcast completed: result={code}, data="{{"exitCode":{code},"requiredVersion":"1.0.1"{extra}}}"'
 MISSING = ',"message":"java.lang.UnsatisfiedLinkError: dlopen failed: library \\"libtracing_perfetto.so\\" not found"'
 MEDIA = f"/sdcard/Android/media/{PACKAGE}"
+START = "am broadcast -a androidx.tracing.profiler.action.START"
+STOP = "am broadcast -a androidx.tracing.profiler.action.STOP"
+FLUSH = "am broadcast -a androidx.tracing.profiler.action.FLUSH_TRACES_GET_PATH"
+COPIES = f"/storage/emulated/0/Android/media/{PACKAGE}/perfetto_traces"
+# What the app's flush copied: the start's switch-on process, a warm-up's, and
+# the repeat's, which is the newest.
+FILES = ["perfetto-2026-12-03-12-39-58-0.perfetto-trace",
+         "perfetto-2026-12-03-12-40-39-0.perfetto-trace",
+         "perfetto-2026-12-03-12-40-39-1.perfetto-trace"]
 
 
 def _aar(abis=("arm64-v8a",)) -> bytes:
@@ -59,11 +73,16 @@ class App:
     """The device and the app's tracing receiver, answering as on the A51."""
 
     def __init__(self, first: int = 11, second: int = 1, unanswered: bool = False,
-                 installed: bool = True, running: bool = False) -> None:
+                 installed: bool = True, running: bool = False, wire: int | None = None,
+                 flush: int = 2, stop: int = 1, files: list[str] | None = None) -> None:
         self.first, self.second = first, second
         self.unanswered = unanswered
         self.installed = installed
         self.running = running
+        # Tracing 2.0's receiver: what it answers START with, None for an app
+        # without it; the flush and STOP; and the files a flush copies.
+        self.wire, self.flush, self.stop = wire, flush, stop
+        self.files = FILES if files is None else files
         self.asked: list[str] = []
 
     def __call__(self, args, stdin=None, timeout=120) -> str:
@@ -71,6 +90,17 @@ class App:
         self.asked.append(text)
         if text.startswith("pidof"):
             return "4100\n" if self.running else ""
+        if text.startswith(START):
+            return f"Broadcast completed: result={self.wire or 0}\n"
+        if text.startswith(STOP):
+            return f"Broadcast completed: result={self.stop}\n"
+        if text.startswith(FLUSH):
+            return f'Broadcast completed: result={self.flush}, data="{COPIES}"\n'
+        if text == f"ls -1 {COPIES}":
+            return "".join(f"{f}\n" for f in self.files)
+        if " pull " in text and COPIES in text:
+            Path(args[-1]).write_bytes(f"<{args[-2].rsplit('/', 1)[-1]}>".encode())
+            return "1 file pulled"
         if text.startswith((ENABLE, ENABLE_NOW)):
             code = self.second if "--es path" in text else self.first
             if code == 0:
@@ -87,8 +117,8 @@ class App:
         return ""
 
 
-def names(app: App, log=None, stays: bool = False) -> composenames.Names:
-    return composenames.Names(PACKAGE, SERIAL, run=app, stays=stays,
+def names(app: App, log=None, stays: bool = False, noted=None) -> composenames.Names:
+    return composenames.Names(PACKAGE, SERIAL, run=app, stays=stays, noted=noted,
                               log=log.append if log is not None else (lambda m: None))
 
 
@@ -215,7 +245,8 @@ def test_an_app_that_carries_the_library_needs_none_pushed(caches) -> None:
 
 
 @pytest.mark.parametrize("first, second, said", [
-    (0, 1, "does not carry `androidx.compose.runtime:runtime-tracing`"),
+    (0, 1, "carries neither `tracing-perfetto`'s `TracingReceiver`, which `runtime-tracing` "
+           "before 1.13 writes through, nor Tracing 2.0's `ConnectedProfilerTracingReceiver`"),
     (11, 13, "refused the library's checksum"),
     (11, 12, "another version than the app's `tracing-perfetto`"),
 ])
@@ -242,6 +273,151 @@ def test_an_app_that_is_not_there_is_said_so_and_not_called_one_without_tracing(
           and "runtime-tracing" not in said, said)
     check("asked the device only after nothing answered",
           app.asked.index(f"pm path {PACKAGE} || true") > 0, app.asked)
+
+
+# --- runtime-tracing 1.13 and later: Tracing 2.0 (#1385) ------------------------
+
+def test_an_app_on_tracing_2_is_switched_on_with_its_own_receiver(caches) -> None:
+    """Nothing answers the Perfetto SDK's broadcast for an app on Compose 1.13,
+    and the round stopped saying it did not carry runtime-tracing."""
+    app, said = App(first=0, wire=1), []
+    with names(app, said) as n:
+        during = list(app.asked)
+        check("Tracing 2.0, said", n.wire, said)
+    check("the SDK's broadcast first, the app's install, then Tracing 2.0's START",
+          during[0].startswith(ENABLE) and during[1] == f"pm path {PACKAGE} || true"
+          and during[2] == f"{START} -n {PACKAGE}/{composenames.PROFILER}", during)
+    check("nothing pushed: Tracing 2.0 loads no library",
+          not any(" push " in q or "getprop" in q for q in app.asked), app.asked)
+    check("the app stopped, its next start a cold one with tracing on",
+          during[-1] == f"am force-stop {PACKAGE}", during)
+    check("after the set: START clears the app's files, STOP switches off",
+          app.asked[-2].startswith(START) and app.asked[-1].startswith(STOP), app.asked[-3:])
+    check("each step said",
+          any("composable names: Tracing 2.0, which runtime-tracing 1.13 and later writes "
+              "through, on for every cold start of the set" in line for line in said)
+          and any("put back: composable names, Tracing 2.0 switched off" in line
+                  for line in said), said)
+
+
+def test_each_repeat_gets_its_process_trace_appended(caches, tmp_path) -> None:
+    """A Perfetto trace is a run of packets, so the app's own appended to the
+    system's is one trace, with the names where `analyze` reads them. Of the
+    files the flush copies, the newest is the process the repeat started."""
+    app, noted, said = App(first=0, wire=1, running=True), [], []
+    trace = tmp_path / "startup_iter000.perfetto-trace"
+    trace.write_bytes(b"<system>")
+    with names(app, said, noted=lambda serial, path: noted.append(path)) as n:
+        added = n.take(trace)
+    check("the newest file, appended after the system's",
+          trace.read_bytes() == f"<system><{FILES[2]}>".encode()
+          and added == len(f"<{FILES[2]}>"), trace.read_bytes())
+    check("flushed while the app was up, then listed and pulled",
+          app.asked.index(f"pidof {PACKAGE} || true") < app.asked.index(
+              f"{FLUSH} -n {PACKAGE}/{composenames.PROFILER}"), app.asked)
+    check("no part left beside the trace",
+          not any(p.name.endswith(".app") for p in tmp_path.iterdir()), list(tmp_path.iterdir()))
+    check("every copy on the phone told to the round's leftovers before the pull",
+          noted == [f"{COPIES}/{f}" for f in FILES], noted)
+    check("and removed after the set", app.asked[-1] == f"rm -rf {COPIES}", app.asked[-3:])
+
+
+def test_a_repeat_whose_app_is_gone_gets_no_names_and_says_so(caches, tmp_path) -> None:
+    """A flush asked of an app that is not up starts a process with nothing
+    in it, and that process's empty file would be the newest."""
+    app, said = App(first=0, wire=1, running=False), []
+    trace = tmp_path / "t.perfetto-trace"
+    trace.write_bytes(b"<system>")
+    with names(app, said) as n:
+        added = n.take(trace)
+    check("nothing flushed, nothing added", added == 0 and trace.read_bytes() == b"<system>"
+          and not any(q.startswith(FLUSH) for q in app.asked), app.asked)
+    check("said", any("the app was not running when the repeat ended" in line
+                      for line in said), said)
+    check("nothing copied, nothing to remove", not any("rm -rf" in q for q in app.asked),
+          app.asked)
+
+
+def test_a_flush_from_a_driver_started_late_is_taken_and_said(caches, tmp_path) -> None:
+    app, said = App(first=0, wire=1, running=True, flush=-2), []
+    trace = tmp_path / "t.perfetto-trace"
+    trace.write_bytes(b"<system>")
+    with names(app, said) as n:
+        added = n.take(trace)
+    check("taken", added > 0, trace.read_bytes())
+    check("said that the launch has none", any(
+        "does not start Tracing 2.0 at its launch, and the launch has no names" in line
+        for line in said), said)
+
+
+@pytest.mark.parametrize("flush, files, said", [
+    (-1, FILES, "the app's flush answered -1"),
+    (2, [], "the app's flush copied no trace"),
+])
+def test_a_flush_that_brings_nothing_leaves_the_trace_as_it_was(caches, tmp_path, flush,
+                                                                files, said) -> None:
+    app, log = App(first=0, wire=1, running=True, flush=flush, files=files), []
+    trace = tmp_path / "t.perfetto-trace"
+    trace.write_bytes(b"<system>")
+    with names(app, log) as n:
+        check("nothing added", n.take(trace) == 0 and trace.read_bytes() == b"<system>")
+    check("said", any(said in line for line in log), log)
+
+
+def test_an_unanswered_stop_puts_the_switch_back_as_the_manifest_has_it(caches) -> None:
+    """A locked phone's sleeping app answers nothing, and the switch, a
+    component's enabled state, would trace every start after the round."""
+    app = App(first=0, wire=1, stop=0)
+    with names(app):
+        pass
+    check("the component back to its default, disabled", app.asked[-1]
+          == f"pm default-state {PACKAGE}/{composenames.ENABLED}", app.asked[-3:])
+
+
+def test_an_app_on_the_perfetto_sdk_has_nothing_appended(caches, tmp_path) -> None:
+    app = App(first=1)
+    trace = tmp_path / "t.perfetto-trace"
+    trace.write_bytes(b"<system>")
+    with names(app) as n:
+        check("nothing taken", n.take(trace) == 0 and not n.wire)
+    check("Tracing 2.0 never asked", not any("androidx.tracing.profiler" in q
+                                             for q in app.asked), app.asked)
+
+
+def test_a_running_app_on_tracing_2_is_switched_on_where_it_runs(caches) -> None:
+    app, said = App(first=0, wire=1, running=True), []
+    with names(app, said, stays=True):
+        pass
+    check("never stopped", not any("force-stop" in q for q in app.asked), app.asked)
+    check("said", any("Tracing 2.0, which runtime-tracing 1.13 and later writes through, "
+                      "on in the running app" in line for line in said), said)
+
+
+def test_the_newest_file_is_told_by_the_time_and_number_in_its_name() -> None:
+    check("the later second", composenames._newest(FILES[:2]) == FILES[1])
+    check("of two in one second, the higher number",
+          composenames._newest(["perfetto-2026-12-03-12-40-39-9.perfetto-trace",
+                                "perfetto-2026-12-03-12-40-39-10.perfetto-trace"])
+          == "perfetto-2026-12-03-12-40-39-10.perfetto-trace")
+    check("a file of another shape is no trace of the app's",
+          composenames._newest(["notes.txt"]) is None)
+
+
+def test_the_flush_answer_is_a_code_and_a_path() -> None:
+    check("code and path", composenames.flushed(
+        f'Broadcast completed: result=2, data="{COPIES}"') == (2, COPIES))
+    check("a failure has no path", composenames.flushed("Broadcast completed: result=-1")
+          == (-1, None))
+    with pytest.raises(RunnerError):
+        composenames.flushed("Error: Activity not started")
+
+
+def test_the_flushed_copies_are_leftovers_the_round_knows() -> None:
+    from echolot import leftovers
+    check("the path the app answers with", leftovers._PHONE.match(f"{COPIES}/{FILES[0]}"))
+    check("and under /sdcard", leftovers._PHONE.match(
+        f"{MEDIA}/perfetto_traces/{FILES[0]}"))
+    check("nothing else in that folder", not leftovers._PHONE.match(f"{COPIES}/notes.txt"))
 
 
 # --- a set that stops nothing between repeats ------------------------------------
@@ -350,6 +526,51 @@ def test_collect_with_reset_none_stops_the_running_app_for_nothing(tmp_path, mon
     check("and nothing in the round stopped it", not any("force-stop" in q for q in asked), asked)
 
 
+class WireAdb(NamingAdb):
+    """An app on Tracing 2.0, up from its recording's pull until it is stopped."""
+
+    def __init__(self, app: App, **kw) -> None:
+        super().__init__(app, **kw)
+        self.up = False
+
+    def __call__(self, args, stdin=None, timeout=120) -> str:
+        text = shell(args)
+        if text.startswith(f"pidof {PACKAGE} ||"):
+            self.app.running = self.up
+        if text.startswith(("ls -1", "pm default-state", "rm -rf")) \
+                or (" pull " in text and COPIES in text):
+            self.calls.append(list(args))
+            self.stdin.append(stdin)
+            return self.app(args, stdin, timeout)
+        out = super().__call__(args, stdin, timeout)
+        if " pull " in text:
+            self.up = True
+        if "force-stop" in text:
+            self.up = False
+        return out
+
+
+def test_collect_appends_the_apps_trace_to_every_repeat(tmp_path, monkeypatch, caches) -> None:
+    adb = WireAdb(App(first=0, wire=1))
+    monkeypatch.setattr(runner, "_run", adb)
+    monkeypatch.delenv("ANDROID_SERIAL", raising=False)
+    import time
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    results = runner.collect(PACKAGE, tmp_path / "traces", 2, section={"compose_names": True},
+                             name="startup", log=lambda m: None)
+    own = f"<{FILES[2]}>".encode()
+    check("each kept trace ends with the app's own, and its size counts it",
+          len(results) == 2 and all(
+              r["path"].read_bytes().endswith(own) and r["size"] == r["path"].stat().st_size
+              for r in results), [(r["path"].read_bytes(), r["size"]) for r in results])
+    asked = [shell(c) for c in adb.calls]
+    check("a flush a repeat, each before the next repeat's stop",
+          sum(q.startswith(FLUSH) for q in asked) == 2, asked)
+    check("switched off and the copies removed after the set",
+          asked[-3].startswith(START) and asked[-2].startswith(STOP)
+          and asked[-1] == f"rm -rf {COPIES}", asked[-4:])
+
+
 def test_without_names_the_recording_is_what_it_was(tmp_path, monkeypatch) -> None:
     adb = FakeAdb()
     monkeypatch.setattr(runner, "_run", adb)
@@ -373,6 +594,17 @@ def test_the_report_merges_and_says_names() -> None:
           "Composable names: 921 calls, in 2 of 3 repeats." in lines[0]
           and "compare these numbers only with another round recorded with them" in lines[0], lines)
     asked = render._compose_names_lines({"asked": True, "calls": 0, "runs": "0/2"})
+    wire = render._compose_names_lines({"asked": True, "calls": 2237, "runs": "1/1",
+                                        "library": "tracing-wire"})
+    check("Tracing 2.0's said as such", "They come through Tracing 2.0" in wire[0]
+          and "Perfetto SDK" not in wire[0], wire)
+    check("one library across the set, or both",
+          report._merge_compose_names([{"asked": True, "calls": 9, "library": "tracing-wire"}]
+                                      * 2)["library"] == "tracing-wire"
+          and report._merge_compose_names([
+              {"asked": True, "calls": 9, "library": "tracing-wire"},
+              {"asked": True, "calls": 9, "library": "tracing-perfetto"}])["library"]
+          == "tracing-perfetto and tracing-wire")
     check("asked for and none arrived is a warning",
           asked[0].startswith("> ⚠️ The recording asked for composable names and none arrived"),
           asked)
@@ -390,3 +622,21 @@ def test_compare_warns_when_one_round_had_names() -> None:
           and compare._compose_names_moved(rep(off), rep(off)) == [])
     check("a report from before the field is unknown, and quiet",
           compare._compose_names_moved({"environment": {}}, rep(on)) == [])
+
+
+def test_compare_warns_when_the_names_came_through_two_libraries() -> None:
+    """The Perfetto SDK loads a native library at the start and Tracing 2.0
+    none: a round on each pays differently for its names (#1385)."""
+    def rep(library):
+        block = {"asked": True, "calls": 921, "runs": "5/5"}
+        if library:
+            block["library"] = library
+        return {"environment": {"compose_names": block}}
+    warned = compare._compose_names_moved(rep("tracing-perfetto"), rep("tracing-wire"))
+    check("said, with both", [w["id"] for w in warned] == ["compose_names"]
+          and "`tracing-perfetto` (runtime-tracing before 1.13) before and Tracing 2.0 "
+              "(runtime-tracing 1.13 and later) after" in warned[0]["text"], warned)
+    check("alike is quiet",
+          compare._compose_names_moved(rep("tracing-wire"), rep("tracing-wire")) == [])
+    check("a side that does not say is quiet",
+          compare._compose_names_moved(rep(None), rep("tracing-wire")) == [])

@@ -1013,15 +1013,20 @@ def _compose_names_lines(c: dict[str, Any] | None) -> list[str]:
     if not c.get("calls"):
         return [
             "> ⚠️ The recording asked for composable names and none arrived: the "
-            "app does not carry `androidx.compose.runtime:runtime-tracing`, or its "
-            "Perfetto SDK was not switched on, which `runner.compose_names` does for "
-            "a cold start."
+            "app does not carry `androidx.compose.runtime:runtime-tracing`, or what it "
+            "writes them through was not switched on: the Perfetto SDK before 1.13, "
+            "Tracing 2.0 from 1.13, both of which `runner.compose_names` switches on."
         ]
     ran, _, total = (c.get("runs") or "").partition("/")
     part = f", in {ran} of {total} repeats" if total and ran != total else ""
+    if c.get("library") == "tracing-wire":
+        how = ("They come through Tracing 2.0, which the app writes into a trace of "
+               "its own, appended to each repeat's, and which costs the app time")
+    else:
+        how = ("They come with the app's Perfetto SDK loaded at its start, which "
+               "costs the start time")
     return [
-        f"Composable names: {c['calls']} calls{part}. They come with the app's "
-        f"Perfetto SDK loaded at its start, which costs the start time, so compare "
+        f"Composable names: {c['calls']} calls{part}. {how}, so compare "
         f"these numbers only with another round recorded with them."
     ]
 

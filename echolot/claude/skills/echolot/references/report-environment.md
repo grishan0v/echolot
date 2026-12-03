@@ -51,11 +51,14 @@ the numbers below then understate the app.
 read from the trace: `asked`, the recording's config held a `track_event`
 source (`runner.compose_names`, or a macrobenchmark's
 `perfettoSdkTracing.enable=true`); `calls`, the composable calls on the main
-thread in the window; merged, `runs` counts the repeats that had any. `null`
+thread in the window; merged, `runs` counts the repeats that had any;
+`library`, what they came through, `tracing-perfetto` (the Perfetto SDK,
+`runtime-tracing` before 1.13) or `tracing-wire` (Tracing 2.0, 1.13 and
+later, whose names are in the app's own trace and count as asked for). `null`
 is neither. Names come with the app's Perfetto SDK loaded at its start, which
 cost a cold start 67 ms on the device it was measured on, so a round with
 names compares only with another with names, and `compare` says so when they
-differ. Asked for and none arrived is a warning in the header: an app
+differ, or when they came through two libraries. Asked for and none arrived is a warning in the header: an app
 without `runtime-tracing`, or an SDK nobody switched on.
 
 `compile` is how ART had compiled the app before it ran, read from the
