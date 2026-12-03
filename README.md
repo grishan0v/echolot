@@ -65,6 +65,8 @@ The start page opens with three lines: this computer, the phone and the app.
 Green is ready. Red says what is in the way and what to do about it, for
 example to allow USB debugging on the phone. Grey is what echolot has not
 checked yet: on a first visit, this computer, which the setup checks.
+With several devices attached, the phone's line shows each of them by model
+and marks the one echolot records on; press another to record on it.
 **Refresh** reads them again.
 
 ### 2. Set the project up
@@ -83,13 +85,14 @@ computer, which takes about a minute.
 ### 3. Check the app on the phone
 
 <p>
-  <img alt="A check under way: the launches recorded so far, and the steps still to come." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ui-check.png" width="880">
+  <img alt="A check under way: launch 3 of 5 is recording, two launches are done and two are to come." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ui-check.png" width="880">
 </p>
 
 **Check the app** launches the app on the phone a few times, records each
 launch and reads the recordings. Before you press it, the line beside the
 button says how many launches and about how long. While it runs, the page
-shows each step as it goes. Nothing in your code changes.
+shows which launch it is on and the stages of that launch, from closing the
+app to saving the trace. Nothing in your code changes.
 
 ### 4. Read the report
 
