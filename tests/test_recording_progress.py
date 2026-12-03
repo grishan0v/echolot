@@ -435,6 +435,60 @@ def test_a_round_that_did_not_finish_keeps_its_stages_and_its_cells():
     check("its stages as they stood", page.one("ol", "ladder").all("li")[3].attrs["class"] == "failed")
 
 
+ROUND = {"scenario": "startup", "mode": "gradle", "started": T0 + 1, "pid": 1, "iterations": None, "done": 0,
+         "stages": ["build", "phone", "launches", "collect"]}
+
+
+def a_round(**fields) -> list[dict]:
+    """The rows of a macrobenchmark round under way, 183 s after the press."""
+    run = a_run(launches=None, mode="gradle")
+    run["what"]["expect"] = 5
+    return check_mod.rows(run, {**ROUND, **fields}, now=T0 + 183)
+
+
+def test_a_round_says_where_it_is_once_in_its_stages_and_its_head_keeps_the_time_since_the_press():
+    """The round's head named the stage beside its stages, in other words and
+    with the round's time where the stage under way showed its own (#1391).
+    Once the stages are drawn, they alone say where it is; the head keeps
+    the time since the press as a quiet total."""
+    page = page_of(a_round(phase="phone", stage_at=T0 + 126))
+    head = page.one("div", "lx-h")
+    check("no stage named in the head", not head.all("p", "lx-now") and "getting the app ready" not in head.text.lower(),
+          head.raw())
+    check("the time since the press, once, as a total", head.one("p", "lx-all").text == "3 min 3 s so far"
+          and head.one("time").attrs["datetime"] == "PT183S", head.raw())
+    now = page.one("ol", "ladder").one("li", aria_current="step")
+    check("the stage under way says it, with its own time", now.one("span", "ld-n").all("span")[0].text
+          == "Getting the app ready on the phone" and now.one("time").text == "57 s", now.raw())
+    older = page_of(check_mod.rows(a_run(launches=None, mode="gradle"), {k: v for k, v in ROUND.items() if k != "stages"},
+                                   now=T0 + 183))
+    check("a round whose collect names no stages still says where it is in its head",
+          older.one("p", "lx-now").text.startswith("Running"), older.one("div", "lx-h").raw())
+
+
+def test_every_stage_has_its_pieces_in_one_order_and_its_name_for_its_width():
+    """The style lines the stages up piece by piece (#1391): a mark, a name,
+    then a time and what is said under it where the stage has them, in that
+    order and nothing around them. A name carries itself in `data-n`, the
+    width the style lays it out at whatever its state."""
+    for fields in ({"phase": "build", "stage_at": T0 + 120}, {"phase": "phone", "stage_at": T0 + 160, "written": 2},
+                   {"phase": "collect", "stage_at": T0 + 180, "written": 5,
+                    "spent": {"build": 120.0, "phone": 30.0, "launches": 25.0}}):
+        ladder = page_of(a_round(**fields)).one("ol", "ladder")
+        for k, li in enumerate(ladder.all("li")):
+            pieces = [kid.attrs.get("class", "").split()[0] for kid in li.kids if not isinstance(kid, str)]
+            check("its mark and its name first, then its time, then what is said under it",
+                  pieces[:2] == ["ld-i", "ld-n"] and pieces[2:] in ([], ["ld-t"], ["ld-s"], ["ld-t", "ld-s"]), (fields, pieces))
+            check("nothing but the pieces", all(not kid.strip() for kid in li.kids if isinstance(kid, str)), li.raw())
+            name = li.one("span", "ld-n")
+            check("the name carries itself for its width", name.attrs["data-n"] == name.all("span")[0].text, name.raw())
+            check("its place in the line, for the stages to draw in turn", li.attrs["style"] == f"--k:{k}", li.attrs)
+    launching = page_of(a_round(phase="phone", stage_at=T0 + 170, written=2)).one("li", aria_current="step")
+    check("a time and then what is said under it, each a piece of its own",
+          launching.one("time").attrs["class"] == "ld-t" and launching.one("span", "ld-s").text
+          == "2 of 5 written on the phone", launching.raw())
+
+
 def test_a_run_with_no_launches_to_count_is_the_list_it_was():
     run = a_run()
     run["what"].update(do="elsewhere", launches=None)

@@ -182,10 +182,17 @@ _STAGE_SAID = {"done": "start.stage.done", "now": "start.cell.now", "wait": "sta
 def _ladder(row: dict[str, Any], who: str, key: str) -> str:
     """The stages of the launch under way, or of the one that did not finish
     as they stood when it ended: each one's mark, its name, what it took or
-    has taken, and a line under the one under way."""
+    has taken, and a line under the one under way.
+
+    Each piece of a stage is a piece of its own, in one order, so that where
+    the stages stand in a row the style lines them up across it (#1391): the
+    marks on one line, every name from one top line, every time on a line of
+    its own under its name. A name carries itself in `data-n` as well: the
+    style lays every name out as wide as the one under way is set, so a stage
+    that becomes the one under way changes colour and weight, never size."""
     items = []
     stages = row["stages"]
-    for st in stages:
+    for i, st in enumerate(stages):
         how = st["state"]
         mark = {"done": kit.icon("green"), "now": _NOW}.get(how) or (
             kit.icon(_ROW_ICON[how]) if how in _ROW_ICON else _RING)
@@ -209,9 +216,9 @@ def _ladder(row: dict[str, Any], who: str, key: str) -> str:
             took = f'<span class="{time_cls}">{e(t("start.ladder.no_wait"))}</span>'
         current = ' aria-current="step"' if how == "now" else ""
         state = e(t(_STAGE_SAID[how]))
-        items.append(f'<li class="{how}"{current}><span class="ld-i">{mark}</span><span class="ld-c">'
-                     f'<span class="ld-n">{e(st["name"])}<span class="vh">: {state}</span></span>'
-                     f' {took} {sub}</span></li>')
+        items.append(f'<li class="{how}"{current} style="--k:{i}"><span class="ld-i">{mark}</span>'
+                     f'<span class="ld-n" data-n="{e(st["name"])}"><span>{e(st["name"])}</span>'
+                     f'<span class="vh">: {state}</span></span>{took}{sub}</li>')
     here = next((i for i, st in enumerate(stages, 1) if st["state"] not in ("done", "wait")), 1)
     return (f'<p class="ld-k" aria-hidden="true">{e(t("start.ladder.stage", here=here, n=len(stages)))}</p>'
             f'<ol class="ladder" aria-label="{e(t("start.ladder.label", who=who))}" data-k="ladder-{e(key)}">'
@@ -296,7 +303,12 @@ def _head(launches: Sequence[dict[str, Any]], round_: dict[str, Any] | None,
     """Which launch, in a figure that rolls, and the stage it is in with the
     time in it: a name that changes over as the stage does. A round is named,
     with where it is and the time since the press. Once the run ended, the
-    launch that did not finish, or the round, says how it ended instead."""
+    launch that did not finish, or the round, says how it ended instead.
+
+    A round whose stages are drawn says where it is there alone (#1391): its
+    own words beside them named the stage a second time, with a time that was
+    the round's and not the stage's. Its head keeps the time since the press,
+    quietly, as a total."""
     if round_ is not None:
         fig = f'<span class="lx-t">{e(t("start.head.round"))}</span>'
     elif under is not None:
@@ -306,7 +318,10 @@ def _head(launches: Sequence[dict[str, Any]], round_: dict[str, Any] | None,
         done = sum(1 for r in launches if r["state"] == "done")
         fig = f'<b data-count>{done}</b> <span>{e(t("start.head.recorded", n=len(launches)))}</span>'
     now = ""
-    if under is not None and under["state"] == "now":
+    if round_ is not None and under is not None and under["state"] == "now" and under.get("stages"):
+        took = _since(under.get("elapsed"), "lx-for")
+        now = f'<p class="lx-all">{markup("start.head.so_far", time=Html(took))}</p>' if took else ""
+    elif under is not None and under["state"] == "now":
         # A round says where it is in its own words, its launches counted
         # in them; a launch, by the name of its stage.
         stage = next((s for s in under.get("stages") or () if s["state"] == "now"), None)

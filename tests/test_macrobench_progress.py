@@ -454,12 +454,17 @@ def progress_of(project: Path) -> dict:
     return json.loads((project / runner.PROGRESS_FILE).read_text(encoding="utf-8"))
 
 
-def the_row(site) -> tuple[str, str, str, str | None]:
-    """The macrobenchmark's row as the page's question once a second gets it:
-    its state, its name, what it says, and the time it has run for."""
-    head = read(get(site, "check/state").body).one("div", id="run-now").one("div", "lx-h")
-    label, times = head.one("p", "lx-now").one("span").text, head.all("time")
-    return "now", head.one("span", "lx-t").text, label[:1].lower() + label[1:] + "…", times[0].text if times else None
+def the_row(site) -> tuple[str, str, str, str, str | None]:
+    """The macrobenchmark's block as the page's question once a second gets
+    it: its state, its name, the stage under way as the line of stages names
+    it, what is said under that stage, and the time since the press. The
+    stages alone say where the round is (#1391); the head keeps the time."""
+    now = read(get(site, "check/state").body).one("div", id="run-now")
+    head, stage = now.one("div", "lx-h"), now.one("ol", "ladder").one("li", aria_current="step")
+    times = head.all("time")
+    said = stage.all("span", "ld-s")
+    return ("now", head.one("span", "lx-t").text, stage.one("span", "ld-n").all("span")[0].text,
+            said[0].text if said else "", times[0].text if times else None)
 
 
 def test_the_start_page_follows_a_macrobenchmark_round_as_it_goes(tmp_path, monkeypatch, quick):
@@ -493,17 +498,19 @@ def test_the_start_page_follows_a_macrobenchmark_round_as_it_goes(tmp_path, monk
     try:
         until(lambda: (go / "began").exists() and progress_of(root).get("phase") == "build", "the build", thread.is_alive)
         row = the_row(site)
-        check("building the app, from the press 4 min 10 s ago", row[:3] == ("now", "The macrobenchmark",
-                                                                               "building the app…")
-              and row[3] == "4 min 10 s", row)
+        check("building the app, from the press 4 min 10 s ago", row == ("now", "The macrobenchmark",
+                                                                          "Building the app", "", "4 min 10 s"), row)
         page = read(get(site).body)
         when = page.one("div", "lx-h").all("time")
         check("the start page draws the same, the time as a duration", len(when) == 1
-              and when[0].attrs["datetime"] == "PT250S" and when[0].attrs["class"] == "run-for", when)
+              and when[0].attrs["datetime"] == "PT250S" and when[0].attrs["class"] == "lx-for", when)
+        check("and names the stage once, in the line of stages, not again beside the time",
+              not page.all("p", "lx-now") and page.one("p", "lx-all").text == "4 min 10 s so far",
+              page.one("div", "lx-h").raw())
 
         (go / "phone").write_text("", encoding="utf-8")
         until(lambda: progress_of(root).get("phase") == "phone" and adb.looks >= 1, "the phone, and the first look", thread.is_alive)
-        check("on the phone, before a launch is recorded", the_row(site)[2] == "on the phone, getting the app ready…",
+        check("on the phone, before a launch is recorded", the_row(site)[2:4] == ("Getting the app ready on the phone", ""),
               the_row(site))
         check("what an earlier round left there is no launch", progress_of(root).get("written") in (None, 0),
               progress_of(root))
@@ -511,8 +518,8 @@ def test_the_start_page_follows_a_macrobenchmark_round_as_it_goes(tmp_path, monk
         (phone / launch(0)).write_bytes(b"launch 1")
         until(lambda: progress_of(root).get("written") == 1, "the first launch recorded", thread.is_alive)
         row = the_row(site)
-        check("launch 2 of 20, as many as the round before gathered", row[2] == "on the phone, launch 2 of 20…"
-              and row[3] == "4 min 10 s", row)
+        check("launching, 1 of 20 written, as many as the round before gathered",
+              row[2:] == ("Launching", "1 of 20 written on the phone", "4 min 10 s"), row)
         check("said to a screen reader without the time",
               read(get(site, "check/state").body).one("div", id="run-now").attrs["data-said"]
               == "A check of startup is running: the macrobenchmark, on the phone, launch 2 of 20.")
@@ -520,7 +527,7 @@ def test_the_start_page_follows_a_macrobenchmark_round_as_it_goes(tmp_path, monk
         (phone / launch(1)).write_bytes(b"launch 2")
         (phone / launch(2)).write_bytes(b"launch 3")
         until(lambda: progress_of(root).get("written") == 3, "three launches recorded", thread.is_alive)
-        check("launch 4 of 20", the_row(site)[2] == "on the phone, launch 4 of 20…", the_row(site))
+        check("3 of 20 written", the_row(site)[3] == "3 of 20 written on the phone", the_row(site))
         check("and `echolot` says where the round is, for an agent that waits on it",
               "running: startup, the macrobenchmark, on the phone, 3 launches recorded, started"
               in (state.collect_line({"collect": state.collect_state(root)}) or ""),

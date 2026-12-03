@@ -332,15 +332,31 @@ the launch as the phone is; the reading before the set the target comes from;
 and why it waits. A launch recorded warmer than its target keeps an amber dot
 on its cell.
 
-A macrobenchmark's round is one row, and it says where the round is:
-**building the app** until the connected test task begins, then **on the
-phone, getting the app ready** while the task installs its builds and the
-benchmark prepares the app, then **on the phone, launch 7 of 20** as the
-benchmark writes a trace for each launch on the phone. The count is of the
-launches recorded so far, against the recordings the round before left;
-without a round before, it reads **7 launches recorded**. A round that hangs
-in its build stops there while its time goes on, and one that runs well moves
-on a launch at a time ([how `collect` knows](collecting.md#while-it-runs-and-when-it-fails)).
+A macrobenchmark's round is one block: its name with the time since the press,
+a cell for each launch it is expected to make, and a line of four stages,
+**Building the app**, **Getting the app ready on the phone** (the task installs
+its builds and the benchmark prepares the app), **Launching** (with "7 of 20
+written on the phone" under it as the benchmark writes a trace for each launch)
+and **Collecting the traces**. The line of stages is the one place that says
+where the round is, and the stage under way shows how long it has been in it.
+Each stage stands in a column as wide as the others, its name centred under
+its mark, every name starting on one line and the stage's time on a line of
+its own under its name; the stage under way is marked by colour and weight and
+is no taller than when it waits. On a phone the stages are a list, the one
+under way and the next. The count is of the launches recorded so far, against
+the recordings the round before left. A round that hangs in its build stops
+there while its time goes on, and one that runs well moves on a launch at a
+time ([how `collect` knows](collecting.md#while-it-runs-and-when-it-fails)).
+
+The block moves with the rest of the page. After the press the part of the
+page that checks the app grows to hold it, its pieces come in one after
+another and its stages draw: the line to a stage grows, then its mark lands.
+A stage that ends gets its tick, the line grows to the next one and that one's
+mark lands at its end; the cells fill on the same curve. When the round's
+recordings are gathered its stages and cells fade where they stand and the
+rest glides up, and when the run ends Stop goes the same way and the page
+carries on with how it ended. Where the system asks for less motion, all of
+it simply changes.
 
 The page learns how far a run is from two files: the run's own
 (`.echolot/log/check.json`) and the one `collect` writes as each stage of a

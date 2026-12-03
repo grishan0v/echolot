@@ -92,10 +92,82 @@
   }
 
   var run = E.$('run'), url = run && run.getAttribute('data-poll'), live = E.$('run-live'), said = E.$('run-said');
-  var M = E.motion;
+  var M = E.motion, box = E.$('check'), root = document.documentElement;
+  var going = !!run && run.getAttribute('data-state') === 'running';
+  // Motion here is all or nothing (#1391): where the reader asked for less of
+  // it, or the browser plays none, the run changes at once.
+  function moving() { return !!M && M.on(); }
+
+  // A press on the button or on Stop is answered with this page drawn anew.
+  // What the press leaves for that page, in this tab alone: how tall the part
+  // of the page that checks the app was, whether a run was on show, and
+  // whether it had ended. The page that answers takes it once (`settle`).
+  var KEY = 'echolot-press';
+  function remember(ended) {
+    try {
+      sessionStorage.setItem(KEY, JSON.stringify({ h: box ? box.getBoundingClientRect().height : 0, run: going, ended: !!ended }));
+    } catch (err) { /* no storage: the page comes in as a page that is opened does */ }
+  }
+  if (box) box.addEventListener('submit', function (ev) {
+    if (!ev.defaultPrevented && ev.target && (ev.target.id === 'check-form' || (run && run.contains(ev.target)))) remember(false);
+  });
+  var press = null;
+  try { press = JSON.parse(sessionStorage.getItem(KEY) || 'null'); sessionStorage.removeItem(KEY); } catch (err) { press = null; }
+
+  function rise(el, delay, dy) {
+    M.anim(el, [{ opacity: 0, transform: 'translateY(' + (dy == null ? 8 : dy) + 'px)' }, { opacity: 1, transform: 'none' }],
+      { duration: M.T.arrive, delay: delay, easing: M.E.out, fill: 'backwards' });
+  }
+  // The stages draw one after another from `at`: the line to a stage grows
+  // first, where the stages stand in a row and it is filled, then the stage's
+  // mark lands at its end.
+  var STRIDE = 110;
+  function draw(ladder, at) {
+    [].slice.call(ladder.children).forEach(function (li, k) {
+      var t = at + k * STRIDE, mark = li.querySelector(':scope > .ld-i > *');
+      var line = getComputedStyle(li, '::after');
+      if (k && li.className !== 'wait' && line.content !== 'none' && line.display !== 'none') {
+        try {
+          M.anim(li, [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }],
+            { pseudoElement: '::after', duration: M.T.move, delay: t - STRIDE, easing: M.E.out, fill: 'backwards' });
+        } catch (err) { /* a browser that moves no pseudo-element: the line is there at once */ }
+      }
+      if (mark) M.anim(mark, [{ opacity: 0, transform: 'scale(.45)' }, { opacity: 1, transform: 'none' }],
+        { duration: 300, delay: t, easing: M.E.out, fill: 'backwards' });
+    });
+  }
+  // The page that answers a press is this one carried on, and does not come
+  // back tile by tile as a page that is opened does: the part that checks the
+  // app changes height from where the press left it, the tiles under it
+  // glide to their places, and what came with the answer comes in. A run that
+  // starts comes in piece by piece in reading order and then draws its
+  // stages; a run that ended brings how it ended, where Stop was.
+  function settle() {
+    if (!press || !box || !moving()) return;
+    root.classList.remove('arrive');
+    var below = [];
+    for (var n = box.nextElementSibling; n; n = n.nextElementSibling) below.push(n);
+    if (+press.h > 0 && Math.abs(box.getBoundingClientRect().height - press.h) > .5) {
+      box.style.height = press.h + 'px';
+      M.glide(box, function () { box.style.height = ''; }, { watch: below });
+    }
+    var pieces = [], at = 60;
+    if (going && !press.run) {
+      pieces = E.all('#run > form, #run-live .lx > :not(.lx-cells):not(.ladder), #run-live .lx-cells > li, #run-live .ladder, #run-rows > li, #run-note');
+      pieces.sort(function (a, b) { return a.compareDocumentPosition(b) & 4 ? -1 : 1; });
+    } else if (!going && press.ended && run) {
+      pieces = E.all('#run > :not(.lx):not(.run):not(.vh), #check-form');
+    }
+    pieces.forEach(function (el, i) {
+      rise(el, at + i * M.T.step);
+      if (el.matches('.ladder')) draw(el, at + i * M.T.step + 160);
+    });
+  }
+  settle();
+
   // While the phone works, the mark in the top bar pings slowly and what is
   // under way breathes, as long as someone can see them (`motion.loop`).
-  if (run && run.getAttribute('data-state') === 'running' && M) {
+  if (going && M) {
     var mark = document.querySelector('.top .mark');
     if (mark) M.loop(mark, 'ping');
     M.loop(run, 'beating');
@@ -110,32 +182,34 @@
   // is: the stages of the next launch come in one after another. What
   // changed says so in the page's motion: a stage or a launch that ends
   // lands its mark, a launch recorded rings once, the stage's name changes
-  // over, the launch's number rolls.
+  // over, the launch's number rolls. Where the stages stand in a row, the
+  // line to the next stage grows first and its mark lands at its end.
   function kids(el) {
     return [].slice.call(el.childNodes).filter(function (n) {
       return !(n.nodeType === 1 && (n.classList.contains('m-ghost') || n.classList.contains('m-ring')));
     });
   }
-  function land(el) {
-    if (!M || !document.documentElement.animate) return;
-    if (!M.on()) { M.anim(el, [{ opacity: 0 }, { opacity: 1 }], { duration: M.T.quick, easing: M.E.out }); return; }
-    M.anim(el, [{ opacity: 0, transform: 'scale(.45)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: M.E.out });
+  function land(el, delay) {
+    if (!moving()) return;
+    M.anim(el, [{ opacity: 0, transform: 'scale(.45)' }, { opacity: 1, transform: 'none' }],
+      { duration: 300, delay: delay || 0, easing: M.E.out, fill: 'backwards' });
   }
   function enter(n) {
-    if (n.nodeType !== 1 || !M || !document.documentElement.animate) return;
+    if (n.nodeType !== 1 || !moving()) return;
     var items = n.matches('.ladder') ? [].slice.call(n.children) : [n];
     items.forEach(function (li, i) {
-      M.anim(li, M.on() ? [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }] : [{ opacity: 0 }, { opacity: 1 }],
-        { duration: M.on() ? M.T.state : M.T.quick, delay: M.on() ? i * M.T.step : 0, easing: M.E.out, fill: 'backwards' });
+      M.anim(li, [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }],
+        { duration: M.T.state, delay: i * M.T.step, easing: M.E.out, fill: 'backwards' });
     });
   }
   function changed(el, was) {
     var now = el.className, mark = el.querySelector(':scope > .ld-i > *, :scope > .run-i > *');
-    if (mark && now !== 'wait') land(mark);
+    var onto = /\bnow\b/.test(now) && el.parentNode && el.parentNode.classList.contains('ladder') && el.previousElementSibling;
+    if (mark && now !== 'wait') land(mark, onto ? M.T.move * .55 : 0);
     if (el.parentNode && el.parentNode.classList && el.parentNode.classList.contains('lx-cells')) {
       var glyph = el.querySelector(':scope > svg, :scope > b');
       if (glyph) land(glyph);
-      if (/\bdone\b/.test(now) && !/\bdone\b/.test(was) && M && M.on()) M.ping(el);
+      if (/\bdone\b/.test(now) && !/\bdone\b/.test(was) && moving()) M.ping(el);
     }
   }
   // A fill that moved a little moved within a step: it glides at an even
@@ -175,18 +249,71 @@
     ac.slice(bc.length).forEach(function (n) { n.remove(); });
     if (cls !== was) changed(a, was);
   }
+  function put(now) {
+    var ac = kids(live), bc = [].slice.call(document.importNode(now, true).childNodes);
+    bc.forEach(function (n, i) { if (ac[i]) morph(ac[i], n); else { var c = n.cloneNode(true); live.appendChild(c); enter(c); } });
+    ac.slice(bc.length).forEach(function (n) { n.remove(); });
+  }
+  // The pieces of the run, by what they are: an answer that brings another
+  // set of them (the round's stages and cells leave once its recordings are
+  // gathered, the list gains a row) changes the height of the part of the
+  // page. What leaves fades out where it stands first; then the rest glides
+  // to its place, the tiles under it with it (`motion.glide`).
+  function key(n) {
+    return n.tagName + '.' + (n.getAttribute('class') || '').replace(/\b(steady|now|done|wait|failed|stopped|cut)\b/g, '')
+      .replace(/\s+/g, ' ').trim() + '#' + (n.getAttribute('data-k') || '');
+  }
+  function shape(el) { return [].map.call(el.querySelectorAll('.lx > *, .run > li'), key).join('|'); }
+  function glide(now, gone) {
+    var next = {};
+    [].forEach.call(now.querySelectorAll('.lx > *'), function (n) { next[key(n)] = true; });
+    var leaving = E.all('#run-live .lx > *').filter(function (n) { return !next[key(n)]; });
+    if (gone) leaving.push(gone);
+    var watch = E.all('#run-live .lx > *, #run-live .run > li, #run-note, #check > :not(#run)').filter(function (n) {
+      return leaving.indexOf(n) < 0;
+    });
+    for (var n = box.nextElementSibling; n; n = n.nextElementSibling) watch.push(n);
+    var move = function () {
+      M.glide(box, function () {
+        if (gone) gone.hidden = true;
+        put(now);
+        leaving.forEach(function (el) { if (el.isConnected && el.getAnimations) el.getAnimations().forEach(function (a) { a.cancel(); }); });
+      }, { watch: watch });
+    };
+    if (!leaving.length) { move(); return; }
+    leaving.forEach(function (el) {
+      M.anim(el, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-4px)' }],
+        { duration: M.T.exit, easing: M.E.exit, fill: 'forwards' });
+    });
+    setTimeout(move, M.T.exit);
+  }
+  // It ended, one way or another: the page that says how is this one, drawn
+  // anew. First the run as it ended is put in place as every answer is, the
+  // part of the page gliding to its new height while what left fades where
+  // it stood, Stop with it: the page drawn anew has no Stop, and carries on
+  // from where this one left off (`settle`) instead of sliding under it.
+  function leave(now) {
+    var go = function () { remember(true); location.replace(location.pathname); };
+    if (!now || !box || !moving() || !M.near(box, 0)) { go(); return; }
+    glide(now, run.querySelector(':scope > form'));
+    // The page is drawn anew once the glide has ended: every animation that
+    // ends, ended (the loops of a waiting page never do).
+    setTimeout(function () {
+      var playing = document.getAnimations ? document.getAnimations().filter(function (a) {
+        return a.effect && a.effect.getComputedTiming().endTime !== Infinity && a.playState !== 'finished';
+      }) : [];
+      Promise.all(playing.map(function (a) { return a.finished.then(null, function () { /* cancelled */ }); })).then(go, go);
+    }, M.T.exit + 20);
+  }
   function ask() {
     fetch(url, { cache: 'no-store', credentials: 'same-origin' }).then(function (reply) {
       if (!reply.ok) throw new Error('refused');
       return reply.text();
     }).then(function (text) {
       var now = new DOMParser().parseFromString(text, 'text/html').getElementById('run-now');
-      // It ended, one way or another: the page that says how is this one, drawn anew.
-      if (!now || now.getAttribute('data-state') !== 'running') { location.replace(location.pathname); return; }
+      if (!now || now.getAttribute('data-state') !== 'running') { leave(now); return; }
       if (text !== last) {
-        var ac = kids(live), bc = [].slice.call(document.importNode(now, true).childNodes);
-        bc.forEach(function (n, i) { if (ac[i]) morph(ac[i], n); else { var c = n.cloneNode(true); live.appendChild(c); enter(c); } });
-        ac.slice(bc.length).forEach(function (n) { n.remove(); });
+        if (box && moving() && shape(live) !== shape(now)) glide(now); else put(now);
         last = text;
       }
       var words = now.getAttribute('data-said') || '';

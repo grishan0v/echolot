@@ -77,6 +77,7 @@
   "start.head.launch": "Launch",
   "start.head.of": "of {n}",
   "start.head.recorded": {"one": "of {n} launch recorded", "other": "of {n} launches recorded"},
+  "start.head.so_far": "{time} so far",
   "start.who_launch": "Launch {i}",
   "start.run_label": "The check, step by step",
   "start.then_label": "Then",
