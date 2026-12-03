@@ -215,6 +215,11 @@ def _read_trace(trace, cfg: Config, plan: list[tuple], tp_binary: str | None,
         cooled = runner.cooldown_record(Path(trace))
         if cooled is not None:
             environment["cooldown"] = cooled
+        # Whether it was an emulator's, as `collect` kept it (#1390): the
+        # report says so, and `compare` refuses it against a phone's.
+        emulator = recording_mod.kept(Path(trace), "emulator")
+        if isinstance(emulator, bool):
+            environment["emulator"] = emulator
         environment["debuggable"] = _debuggable(
             tp, package or str(procs[0].get("name") or "").split(":")[0], trace)
         markers = _markers_info(tp, cfg)

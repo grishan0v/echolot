@@ -256,8 +256,10 @@ _FROM_COLLECT = tuple(c.key for c in CONDITIONS if c.source == "collect")
 # repeat (#524); `scenario`, the scenario of the config the repeat was
 # recorded as, which `analyze` measures it as when not told otherwise (#815);
 # `debuggable`, whether the build on the phone was, from `dumpsys package`
-# once a round (#925).
-_ALSO = ("cooldown", "markers_in_build", "launch", "battery_level", "scenario", "debuggable")
+# once a round (#925); `emulator`, whether the device was one, by the name
+# adb gives it (`runner.is_emulator`, #1390).
+_ALSO = ("cooldown", "markers_in_build", "launch", "battery_level", "scenario", "debuggable",
+         "emulator")
 
 # What a detector's `@needs` source is fed by in the recording's config, so
 # that a difference there names the detectors that read it. Composable names

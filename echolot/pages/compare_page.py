@@ -119,6 +119,16 @@ def _again(again: dict[str, Any] | None, made: Any) -> str:
             f"{e(holds)}</p>")
 
 
+def _emulator(cmp: dict[str, Any]) -> str:
+    """That both rounds were recorded on an emulator, where they were
+    (#1390): `compare` refuses an emulator's round against a phone's, so
+    two that went through are both of one kind."""
+    sides = [cmp.get(side) for side in ("before", "after")]
+    if not all(isinstance(side, dict) and side.get("emulator") is True for side in sides):
+        return ""
+    return f'<p class="small sub measure" id="cmp-emulator" role="note">{e(t("cmp.emulator"))}</p>'
+
+
 def _one_side(names: Any, noun: str) -> str | None:
     """The note on the work only one side has, as this page says it: how many
     kinds, on which side, how long the longest took a launch, and the line
@@ -629,7 +639,8 @@ def render(cmp: dict[str, Any], *, steps: Sequence[tuple[str, str | None, bool]]
     section = _section(checks, by_check, noun, plural, several) if checks else ""
     ahead = ahead or {}
     go = _dig(ahead["dig"], "go-dig") if ahead.get("dig") else ""
-    main = ('<main><div class="stack cmp">' + _verdict(reading, _again(again, cmp.get("generated_at")), go, cmp.get("names"))
+    main = ('<main><div class="stack cmp">' + _verdict(reading, _again(again, cmp.get("generated_at")) + _emulator(cmp),
+                                                         go, cmp.get("names"))
             + section + _ahead(ahead)
             + f'<div class="stack folds">{_every_row(cmp, noun, plural, several)}{_technical(cmp)}</div>'
             + "</div></main>")

@@ -453,9 +453,24 @@ def _merge_environment(reports: list[dict[str, Any]]) -> dict[str, Any]:
     out["compose_names"] = _merge_compose_names([e.get("compose_names") for e in envs])
     out["compile"] = _merge_compile([e.get("compile") for e in envs])
     out["debuggable"] = _merge_debuggable([e.get("debuggable") for e in envs])
+    emulator = _merge_emulator([e.get("emulator") for e in envs])
+    if emulator is not None:
+        out["emulator"] = emulator
     out["missing"] = sorted(k for k in ("cpu", "thermal", "memory")
                             if out[k] is None)
     return out
+
+
+def _merge_emulator(said: list[Any]) -> bool | None:
+    """Whether the set was recorded on an emulator (#1390): True when any
+    repeat was, since one such repeat is enough to make the set's numbers
+    the host's; False when every repeat says it was not; None when one says
+    nothing, as a trace recorded before `collect` kept it."""
+    if any(v is True for v in said):
+        return True
+    if said and all(v is False for v in said):
+        return False
+    return None
 
 
 def _merge_cooldown(blocks: list[dict[str, Any] | None]) -> dict[str, Any] | None:
