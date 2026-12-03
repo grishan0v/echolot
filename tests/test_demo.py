@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The demo app — `echolot/demo.py`: a cold start that reads like an app.
 
-Its report is the README's sample, held to the last digit by
+Its report is the sample in docs/analysing.md, held to the last digit by
 `tests/test_doc_samples.py`. Here: that the traces are the same every time
 and differ from repeat to repeat, that the report tells the story it was
 built to tell, and that the planted change is what `compare` puts on top.

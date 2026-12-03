@@ -2,22 +2,44 @@
 
 [← back to the README](../README.md) · **English** · [Русский](ru/README.md)
 
-Sixteen documents. If you are here for the first time, read them in the order of
-the workflow: **collect → mark → analyse → compare → calibrate**. The rest
-explains why the tool is built the way it is.
+Sixteen documents. If you are here for the first time, start with the page in
+the browser: `echolot ui`, run in your app's project, sets it up, checks the
+app on the phone and says in plain words what is slow.
+[The page in the browser](ui.md) goes through it.
+
+The same steps from a terminal, without an agent:
+
+```bash
+# record the scenario five times, and build the report from those traces
+echolot collect -c echolot.yml -n 5
+echolot analyze .echolot/traces -c echolot.yml
+
+# what changed since an earlier report
+echolot compare before.json .echolot/out/report.json
+```
+
+An agent runs them for you once its plugin is in: see
+[installing the plugin](agent-layer.md#installing-the-plugin) for Claude Code,
+Codex and Cursor. In CI it is one step after the benchmark,
+[the action](compare.md#the-action).
+
+After that, read the documents in the order of the workflow:
+**collect → mark → analyse → compare → calibrate**. The rest explains why the
+tool is built the way it is.
 
 ---
 
 ## Using it
 
-The path from a device to an answer, in the order you walk it.
+The path from a device to an answer, in the order you walk it, the page in the
+browser first.
 
 | document | read it when |
 |---|---|
+| 🖥️ **[The page in the browser](ui.md)** | you are new to this, or would rather look than type — `echolot ui` shows whether this computer, the phone and the app are ready, sets a project up for how the app opens, checks the app at the press of a button, opens the reports as pages, and starts your own Claude Code or Codex on the checks you tick; what the local server answers and what it refuses |
 | 🎬 **[Collecting traces](collecting.md)** | you need traces — the three modes (`launch`, `command`, `gradle`), what the trace config must contain, callstack sampling and what it costs, and why repeats are merged rather than averaged |
 | 🧊 **[ANRs](anr.md)** | the app stopped answering and the report came from a phone you do not have — reading it, pointing its frames at your files, and measuring the freeze when you can record it |
 | 🏷️ **[Marking](mark.md)** | your project has no instrumentation and the report has nothing to attach findings to — `mark` writes the first markers from the platform's vocabulary, `--apply` / `--remove` |
-| 🖥️ **[The page in the browser](ui.md)** | you would rather look than type — `echolot ui` shows whether this computer, the phone and the app are ready, sets a project up for how the app opens, checks the app at the press of a button, opens the reports as pages, and starts your own Claude Code or Codex on the checks you tick; what the local server answers and what it refuses |
 | 🔎 **[Analysing](analysing.md)** | you have a trace and need a place in the code — `probe`, `names`, `domains`, and the slice-to-code map |
 | 🔀 **[Comparing](compare.md)** | you have two sets of traces and need the difference — what appeared, what grew, and whether the repeats support calling it a change |
 | 📏 **[Calibrating](calibrate.md)** | the shipped thresholds fire on everything, or on nothing — derive them from known-healthy runs instead, and why rank beats percentile |

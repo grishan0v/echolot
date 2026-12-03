@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draws the README's tables from their sources.
 
-    python docs/assets/render.py              write the README's sample report, then
+    python docs/assets/render.py              write the sample report and the tables' words, then
                                               every table next to this file
     python docs/assets/render.py --preview D  also write the README as pages into D:
                                               light and dark, desktop and phone
@@ -13,11 +13,14 @@ The words in them come from where the tool keeps them: the detectors' table
 from each detector's `@title`, the heading its section has in the report, in
 the order DETECTOR_ORDER gives, and the questions from ASK below.
 tests/test_readme_pictures.py draws everything again and fails when a
-committed file differs.
+committed file differs. The detectors' table is in the README; the one of
+what to type in the agent is in docs/agent-layer.md, beside the plugin's
+install (SHOWN_IN).
 
-The README's sample report is not written by hand either: it is what `analyze`
-prints for the demo app (echolot/demo.py). tests/test_doc_samples.py renders
-it again and fails when the README's copy differs.
+The sample report is not written by hand either: it is what `analyze`
+prints for the demo app (echolot/demo.py), in docs/analysing.md and its
+translations. tests/test_doc_samples.py renders it again and fails when the
+page's copy differs.
 
 The rules every picture follows are in docs/assets/README.md.
 """
@@ -96,6 +99,12 @@ RETIRED = (
     "logo-light.png", "loop-dark.svg", "loop-light.svg", "session.svg",
     "versus-dark.svg", "versus-light.svg",
 )
+
+
+# Where each table is shown: "README" is the language's README, any other
+# name a page of the language's docs. The sample report is on SAMPLE_PAGE.
+SHOWN_IN = {"ask": "agent-layer.md", "detectors": "README"}
+SAMPLE_PAGE = "analysing.md"
 
 
 # --- where the words come from ------------------------------------------------
@@ -345,9 +354,24 @@ def in_words(table: dict) -> str:
     return f"<details>\n<summary>{table['as_text']}</summary>\n\n{items}\n\n</details>\n"
 
 
-def with_words(readme: str, lang: str = "en") -> str:
-    """The README with each table picture's alt text, and its words under it,
-    written from its rows."""
+def shown_on(page: str) -> set[str]:
+    """The tables `page` shows: "README", or a docs page by its file name."""
+    return {name for name, where in SHOWN_IN.items() if where == page}
+
+
+def page_path(lang: str, page: str) -> Path:
+    """Where `page` is for `lang`: its README, or the page in its docs folder."""
+    _, langs = _load_languages()
+    info = langs[lang]
+    if page == "README":
+        return ROOT / info["readme"]
+    docs_dir = info["docs_dir"]
+    return ROOT / "docs" / (page if docs_dir in (".", "") else f"{docs_dir}/{page}")
+
+
+def with_words(text_: str, lang: str = "en", page: str = "README") -> str:
+    """`page`'s text with each table picture's alt text, and its words under
+    it, written from its rows."""
     default, _ = _load_languages()
     prefix = RAW if lang == default else f"{RAW}{lang}/"
     pattern = re.compile(
@@ -356,7 +380,8 @@ def with_words(readme: str, lang: str = "en") -> str:
         r"(\n<details>\n<summary>[^<\n]*</summary>\n.*?\n</details>\n)?",
         re.S,
     )
-    known, found = tables(lang), set()
+    known = {name: t for name, t in tables(lang).items() if name in shown_on(page)}
+    found: set[str] = set()
 
     def words(match: re.Match) -> str:
         name = match.group(4)
@@ -368,10 +393,10 @@ def with_words(readme: str, lang: str = "en") -> str:
             said = said.replace(raw, escaped)
         return match.group(1) + said + match.group(3) + "\n" + in_words(known[name])
 
-    new = pattern.sub(words, readme)
+    new = pattern.sub(words, text_)
     if found != set(known):
-        readme_name = "README.md" if lang == default else f"README.{lang}.md"
-        raise SystemExit(f"{readme_name}: no <img> shows the table {sorted(set(known) - found)}")
+        where = page_path(lang, page).relative_to(ROOT)
+        raise SystemExit(f"{where}: no <img> shows the table {sorted(set(known) - found)}")
     return new
 
 
@@ -426,8 +451,9 @@ SAMPLE = re.compile(r"^```markdown\n# Marker Report\n.*?^```", re.S | re.M)
 
 
 def write_readme(lang: str | None = None) -> bool:
-    """The README's parts this script writes: the sample report, rendered from
-    the demo app, and each table's alt text and words. True when anything changed."""
+    """The parts of the README and the docs this script writes: the sample
+    report, rendered from the demo app, and each table's alt text and words.
+    True when anything changed."""
     sys.path.insert(0, str(ROOT))
     from echolot import demo, recorder
     from echolot import report as report_mod
@@ -440,23 +466,25 @@ def write_readme(lang: str | None = None) -> bool:
     changed = False
     for code in targets:
         info = langs[code]
-        readme_path = ROOT / info["readme"]
-        if not readme_path.is_file():
-            continue
         if code != default and "tables" not in info:
             continue
-        text_ = readme_path.read_text(encoding="utf-8")
-        if not SAMPLE.search(text_):
-            raise SystemExit(
-                f"{info['readme']}: the ```markdown block holding the sample report is gone"
-            )
-        new = with_words(
-            SAMPLE.sub(lambda _: f"```markdown\n{rendered}\n```", text_, count=1),
-            lang=code,
-        )
-        if new != text_:
-            readme_path.write_text(new, encoding="utf-8")
-            changed = True
+        for page in sorted({*SHOWN_IN.values(), SAMPLE_PAGE}):
+            path = page_path(code, page)
+            if not path.is_file():
+                continue
+            text_ = path.read_text(encoding="utf-8")
+            new = text_
+            if page == SAMPLE_PAGE:
+                if not SAMPLE.search(new):
+                    raise SystemExit(
+                        f"{path.relative_to(ROOT)}: the ```markdown block holding the "
+                        "sample report is gone")
+                new = SAMPLE.sub(lambda _: f"```markdown\n{rendered}\n```", new, count=1)
+            if shown_on(page):
+                new = with_words(new, lang=code, page=page)
+            if new != text_:
+                path.write_text(new, encoding="utf-8")
+                changed = True
     return changed
 
 
@@ -468,7 +496,7 @@ def main(argv: list[str]) -> int:
                              "desktop and phone")
     args = parser.parse_args(argv)
     if write_readme():
-        print("→ updated README sample report and tables' words")
+        print("→ updated the sample report and the tables' words")
     default, langs = _load_languages()
     for code, info in langs.items():
         if code != default and "tables" not in info:

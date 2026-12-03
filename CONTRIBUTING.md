@@ -59,7 +59,7 @@ it; `.github/workflows/workflowlint.yml` says what each one answers.
 settings CI uses, from `.github/zizmor.yml`, and `GH_TOKEN=$(gh auth token)`
 in front of it adds the audits that ask GitHub about each pinned action.
 
-A test that holds text committed to the repository — a README sample, a page
+A test that holds text committed to the repository — a sample report, a page
 of docs — to what the pinned perfetto prints, byte for byte, is marked
 `@pytest.mark.pinned_output`. Raising the pin moves such text by design, and
 the canary's leg on Perfetto's `main` reports these tests as what the next

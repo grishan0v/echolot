@@ -97,7 +97,7 @@ checkout, после которого токен job остаётся в `.git/c
 #    .claude-plugin/marketplace.json ("v" + версия) и откройте PR в main
 #    (pyproject.toml читает версию из этого атрибута; tests/test_plugin.py
 #    упадёт, пока все четыре не совпадут). Начиная с 0.10.0 строки action
-#    `uses: grishan0v/echolot@...` в README*.md и docs/**/compare.md
+#    `uses: grishan0v/echolot@...` в docs/**/compare.md
 #    должны указывать на тот же тег; tests/test_action.py проверяет их
 # 2. После слияния поставьте тег на слитый коммит — тег обязан быть "v" + версия,
 #    workflow проверяет это

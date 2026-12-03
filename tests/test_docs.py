@@ -81,8 +81,9 @@ CHECK_SAMPLE_LINES = [
     "self-check: N of N passed",
 ]
 
-# Every place a document states how many detectors there are: the sentence at
-# the top of the README and the sample report's own tally.
+# Every place a document states how many detectors there are: the sentence
+# over the README's table of detectors and the sample report's own tally, in
+# docs/analysing.md since the README became a walk through the page (#1393).
 #
 # That last one is the reason this list grew. The sentence was kept current
 # through two detectors being added; the sample report went on saying "5 of 8"
@@ -98,9 +99,9 @@ CHECK_SAMPLE_LINES = [
 # fails when a committed picture differs from what the script draws now.
 DETECTOR_TALLIES = [
     ("README.md", r"runs " + NUMBER + r" SQL detectors"),
-    ("README.md", r"Detectors fired: \*\*\d+ of " + NUMBER + r"\*\*"),
+    ("docs/analysing.md", r"Detectors fired: \*\*\d+ of " + NUMBER + r"\*\*"),
     ("README.ru.md", r"запускает (\d+) SQL-детекторов"),
-    ("README.ru.md", r"Detectors fired: \*\*\d+ of " + NUMBER + r"\*\*"),
+    ("docs/ru/analysing.md", r"Detectors fired: \*\*\d+ of " + NUMBER + r"\*\*"),
 ]
 
 # The shapes in which a comment, a docstring or a page states how many
@@ -381,9 +382,8 @@ def test_russian_docs_keep_counts_and_compare_columns_current():
     ru_readme = (ROOT / "README.ru.md").read_text(encoding="utf-8")
     m_det = re.search(r"(\d+)\s+SQL-детектор", ru_readme)
     assert m_det and int(m_det.group(1)) == shipped, m_det
-    assert f"Detectors fired: **5 of {shipped}**" in ru_readme or re.search(
-        rf"Detectors fired: \*\*\d+ of {shipped}\*\*", ru_readme
-    )
+    ru_sample = (ROOT / "docs/ru/analysing.md").read_text(encoding="utf-8")
+    assert re.search(rf"Detectors fired: \*\*\d+ of {shipped}\*\*", ru_sample)
 
     ru_det = (ROOT / "docs/ru/determinism.md").read_text(encoding="utf-8")
     assert f"{shipped - len(selftest.SILENT_ON_FIXTURE)} находок" in ru_det

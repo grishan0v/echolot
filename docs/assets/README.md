@@ -2,18 +2,24 @@
 
 [← Docs index](../README.md) · [README](../../README.md)
 
-The README shows two kinds of picture: the logo, which a designer drew, and
-its tables, which [render.py](render.py) draws and commits next to it. Change
-the script, then draw them again:
+The README shows three kinds of picture: the logo, which a designer drew,
+its tables, which [render.py](render.py) draws and commits next to it, and
+screenshots of `echolot ui`, one for each step of its walk through the page.
+Change the script, then draw the tables again:
 
 ```bash
 python docs/assets/render.py                     # the sample report, the tables' words, the .svg files
 python docs/assets/render.py --preview /tmp/pv   # plus the README as four pages: light and dark, desktop and phone
 ```
 
-The script first writes the README's sample report: what `analyze` prints
-for the demo app, `echolot/demo.py`. `tests/test_doc_samples.py` fails when
-the README's sample differs from the demo's report, and
+The script first writes the sample report: what `analyze` prints for the
+demo app, `echolot/demo.py`, into [Analysing](../analysing.md#an-example-report)
+and its translations; the README showed it until it became a walk through the
+page. Then the words under each table: the detectors' in the README, the one
+of what to type in the agent in [The agent layer](../agent-layer.md#installing-the-plugin),
+beside the plugin's install (`SHOWN_IN` in the script).
+`tests/test_doc_samples.py` fails when the sample differs from the demo's
+report, and
 `tests/test_readme_pictures.py` draws everything once more and fails when a
 committed file differs from what the script draws now.
 
@@ -111,3 +117,27 @@ code blocks.
   one goes. A new picture gets a new name.
 - **No real project.** The names are the README's placeholders:
   `com.example.app`, `StoreRepository`.
+
+## The screenshots of the page
+
+`ui-ready.png`, `ui-setup.png`, `ui-check.png`, `ui-report.png`,
+`ui-compare.png` and `ui-dig.png`, in English here and in Russian under `ru/`,
+are the six steps of the README's walk through `echolot ui`. No script draws
+them: they are taken by hand, from a real run, and taken again when the part
+of the page they show changes.
+
+- **A real app, never a private one.** A published open-source app checked on
+  a real phone, or echolot's own demo app. Nothing on a screenshot may name a
+  project that is not public: its package, its classes, its paths.
+- **One language a set.** The English page for `README.md`, the Russian one,
+  switched with the page's own `EN` / `RU`, for `README.ru.md`. What the page
+  shows from the analysis stays English in both, as it does on the page.
+- **The light theme, a desktop's width.** A headless Chrome, the one
+  `tests/browser.py` drives, 1280 px wide at twice the pixels and with
+  reduced motion, so every tile stands where it ends; cut to the part the
+  step is about and scaled to 1760 px. The README shows each at 880 px.
+- **Light enough for the repository.** Reduced to 256 colours or fewer,
+  under 400 KB each; `tests/test_readme_pictures.py` holds the six of each
+  language to being there, in the README's order, and to that size.
+- **Full addresses**, as for the tables, and a new name for a new picture
+  once a release has shown the old one.

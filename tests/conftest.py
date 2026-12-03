@@ -296,7 +296,7 @@ def sampled_report():
 def demo_report():
     """The demo app's five repeats, analysed and merged once.
 
-    The README's sample is this report, and the cases about the demo read it
+    The sample in docs/analysing.md is this report, and the cases about the demo read it
     too: analysing five traces is not instant, and every one of them gets
     the same answer.
     """

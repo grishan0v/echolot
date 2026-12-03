@@ -110,6 +110,16 @@ off the set with no device and prints a `starts` line:
 A round that kept no repeat at all says `startup: no repeat kept · set aside,
 not cold: …`.
 
+## What it needs
+
+- Python 3.10 or newer, with `adb` and `curl` on `PATH`
+- a phone or emulator with USB debugging on; Android 12+ for `frame_jank`
+- git 2.36 or newer, for Claude Code to install the plugin
+
+The first command that needs `trace_processor` downloads it once: 11–16 MB,
+checked against its SHA-256. Offline or behind a proxy, see
+[Determinism](determinism.md#the-download).
+
 ## Three modes
 
 ```yaml

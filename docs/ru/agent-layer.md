@@ -543,6 +543,17 @@ Codex.
 
 ```bash
 pipx install echolot                          # the CLI the skills drive
+
+# Claude Code
+claude plugin marketplace add grishan0v/echolot
+claude plugin install echolot@echolot
+
+# Codex
+codex plugin marketplace add grishan0v/echolot
+codex plugin add echolot@echolot
+
+# Cursor: копирует плагин в локальную папку, затем перезапустите Cursor
+echolot plugin cursor
 ```
 
 - **Claude Code:** `/plugin marketplace add grishan0v/echolot`, затем
@@ -586,6 +597,28 @@ pipx install echolot                          # the CLI the skills drive
   кнопкой, которая копирует каждый. Чтобы ими пользоваться, установите
   плагин, как описано выше: так четыре скилла остаются вместе, в релизе
   установленного echolot.
+
+Затем откройте агента в вашем Android-проекте и опишите проблему:
+
+<p>
+  <picture>
+    <source media="(max-width: 767px)" srcset="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ru/ask-narrow.svg">
+    <img alt="Что написать агенту в зависимости от задачи." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ru/ask-wide.svg" width="880">
+  </picture>
+</p>
+
+<details>
+<summary>Таблица текстом</summary>
+
+- Первый раз в проекте: `/echolot` (настраивает проект: echolot.yml из кода и пробный трейс)
+- Холодный старт замедлился: `/echolot почему холодный старт медленный`
+- Подтормаживает прокрутка: `/echolot лента дёргается при прокрутке` (нужен сценарий прокрутки в echolot.yml и Android 12+)
+- «Приложение не отвечает»: `/echolot приложение зависло, см. anr.txt` (отчёт из Crashlytics, Play Console или dumpsys dropbox)
+
+</details>
+
+С плагином команда вызывается как `/echolot:echolot` в Claude Code, `$echolot` в Codex и `/echolot` в Cursor. Без плагина `echolot init` добавляет `/echolot` в `.claude/` проекта и направляет остальных агентов в `echolot guide`:
+это слой, с которого начинается эта страница.
 
 Для этого Claude Code нужен git 2.36 или новее в `PATH`. Он забирает
 `plugins/echolot` sparse checkout'ом частичного клона и сначала пробует

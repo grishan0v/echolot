@@ -198,7 +198,7 @@ echolot analyze demo/coldStart_iter00*.perfetto-trace -c demo/echolot.yml
 ровно там, куда указывают фреймы блокировки, чтобы заполнялся столбец
 `In the code`.
 
-Пример отчёта в README генерируется именно из него, и `tests/test_doc_samples.py`
+Пример отчёта в [Анализе](analysing.md#пример-отчёта) генерируется именно из него, и `tests/test_doc_samples.py`
 сверяет оба посимвольно. Любое изменение детектора или форматтера, меняющее
 пример, роняет тест до тех пор, пока `python docs/assets/render.py` не обновит
 пример. `tests/test_demo.py` проверяет сам сюжет: пять находок, выброс в

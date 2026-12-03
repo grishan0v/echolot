@@ -4,7 +4,111 @@
 
 Между незнакомым трейсом и находкой, которую можно исправить, стоят три
 команды: `probe` показывает, что внутри, `names` — что увидят детекторы, а
-`domains` привязывает находку к файлу.
+`domains` привязывает находку к файлу. Сначала о том, что содержит сам
+отчёт.
+
+## Что содержит отчёт
+
+`report.md` для человека и `report.json` для агента в каталоге `.echolot/out/`.
+Агент читает его через `echolot report`: обзор по строке на детектор, а строки каждого детектора — одной командой, по медиане, умноженной на долю повторов, которые их нашли. Повторы набора читаются параллельно, каждый в своём trace_processor. `echolot analyze --html` создаёт `report.html`: тот же отчёт простым языком в виде одного автономного файла, который открывается прямо с диска. `echolot hunt --show --html` аналогично оформляет расследование: что агент нашёл, где и что поменять.
+`echolot compare --html` строит страницу сравнения двух отчётов: стало ли быстрее и какие проверки сдвинулись.
+`echolot ui` открывает локальную веб-страницу со статусом готовности окружения, кнопкой для записи и анализа приложения, отчётами и ответами агента.
+В проекте без конфигурации он сам создаст начальную конфигурацию для запуска приложения.
+Со страницы отчёта он запускает ваш собственный Claude Code или Codex на отмеченных проверках и показывает его раунды по мере появления.
+
+Холодный старт большого Kotlin-приложения, пять повторов с порогами по умолчанию: сработали двенадцать детекторов с 255 строками. `report.json` хранит их все, около 240 КБ, а обзор, который агент читает первым, — около 3,5 КБ. Пятнадцать холодных стартов читаются примерно за девять секунд.
+
+### Пример отчёта
+
+То, что `analyze` выводит в терминал для встроенного демо-приложения: пять холодных стартов несуществующего приложения, сгенерированных кодом.
+
+```markdown
+# Marker Report
+
+Runs: **5**, numbers are medians across them
+Traces: `coldStart_iter000`, `coldStart_iter001`, `coldStart_iter002`, `coldStart_iter003`, `coldStart_iter004`
+Scenario: `coldStart`
+Process: `com.example.app` (pid 12903 in `coldStart_iter000`, the first of 5)
+Scenario window: **1136.05 ms** (from 1084.25 to 1214.18 across repeats)
+Timeline: [the scenario window, 1084.2 ms, in `coldStart_iter000`](https://ui.perfetto.dev/#!/?visStart=10100000000&visEnd=11184250000&startupCommands=%5B%7B%22id%22%3A%22dev.perfetto.PinTracksByRegex%22%2C%22args%22%3A%5B%22%5Ecom%5C%5C.example%5C%5C.app%2012903%24%22%5D%7D%5D). Each link opens Perfetto UI on the moment: open the trace it names there (Open trace file, or drop it on the page) and the view goes to it. On the report's page in `echolot ui` one click opens it with its trace.
+Main thread: 40% on a CPU · 1% waiting for a CPU · 9% blocked in the kernel · 5% asleep inside a message · 43% idle at the message queue
+Idle at the message queue: **450.0 ms**, from 541.5 ms into the window, after `Choreographer#doFrame #`, until `Choreographer#doFrame #` — the trace does not say what woke it (5/5 runs)
+Covered by the findings below: **42%** of the main thread's window, each moment counted once
+Startup: cold, **1174 ms** from the launch to the first frame: 42% sleeping · 17% `choreographer_do_frame` · 17% `inflate` · 6% blocked in the kernel · 5% `monitor_contention` · 3% `launch_delay` · 2% `bind_application` · 2% `activity_start`
+That is the platform's measure rather than the window: the startup began 38 ms before the window opened, and ended with it.
+Device: clock **1478 MHz** (from 1325 to 1574 across repeats), peak 54 °C, 1514 MB free at the low point
+Detectors fired: **5 of 16**
+> 1 detector(s) did not look, because what they read is not in this window. Their silence says nothing about the app. `composables` — Nothing in the app was composed while this recorded: its process wrote none of the sections the Compose runtime writes, so there are no composables for this check to name. An app that draws with Views has none, and the check does not apply to it.
+Config: `/home/you/my-app/echolot.yml` (sha ce502af692b8) · thresholds: built-in defaults
+
+## Markers
+_the names `domains` lists and the `AGENTTMP_` ones; medians per run, self time with children subtracted_
+
+| Marker | Runs | N | Self, ms | Total, ms | Max, ms | Threads |
+|---|---|---|---|---|---|---|
+| collection_load | 5/5 | 1 | 923.8 | 923.8 | 971.63 | (async) |
+| collection_mapping | 5/5 | 1 | 96.0 | 118.3 | 132.5 | arch_disk_io_1 |
+
+## Frames that missed their deadline
+_the platform classifies every frame itself, and says whose fault it was. The only detector that answers "which frames stuttered" rather than "where did the total go" — and it needs no instrumentation in the app at all._
+
+| Where | Runs | N | Total, ms | Max of any run, ms | Evidence |
+|---|---|---|---|---|---|
+| App Deadline Missed | 5/5 | 4 | 427.51 | 172.0 | Self Jank · 4 of 19 frames · longest 188.7 ms |
+
+On the timeline: [the longest of `App Deadline Missed`, 188.7 ms, in `coldStart_iter003`](https://ui.perfetto.dev/#!/?visStart=10312249999&visEnd=10500949999)
+
+<sub>detector `frame_jank`, params: {'min_frames': 3, 'min_overrun_ms': 4}</sub>
+
+## Where the main thread spent its time
+_measured as SELF time, children subtracted — otherwise one event lands in the report several times at different depths and the agent counts it twice_
+
+| Where | Runs | N | Self, ms | Total, ms | Max of any run, ms | Evidence |
+|---|---|---|---|---|---|---|
+| inflate | 5/5 | 15 | 222.68 | 241.38 | 86.2 | com.example.app |
+| draw | 5/5 | 7 | 120.8 | 120.8 | 38.08 | com.example.app |
+| TextLayout:initLayout | 5/5 | 51 | 73.95 | 73.95 | 1.62 | com.example.app |
+| Lock contention on a monitor lock (owner tid: #) | 5/5 | 9 | 61.6 | 61.6 | 25.09 | com.example.app |
+
+On the timeline: [the longest of `inflate`, 86.2 ms, in `coldStart_iter001`](https://ui.perfetto.dev/#!/?visStart=10329310000&visEnd=10415510000&startupCommands=%5B%7B%22id%22%3A%22dev.perfetto.PinTracksByRegex%22%2C%22args%22%3A%5B%22%5Ecom%5C%5C.example%5C%5C.app%2012903%24%22%5D%7D%5D) · [the longest of `draw`, 38.1 ms, in `coldStart_iter004`](https://ui.perfetto.dev/#!/?visStart=10299990000&visEnd=10338070000&startupCommands=%5B%7B%22id%22%3A%22dev.perfetto.PinTracksByRegex%22%2C%22args%22%3A%5B%22%5Ecom%5C%5C.example%5C%5C.app%2012903%24%22%5D%7D%5D) · [the longest of `TextLayout:initLayout`, 1.6 ms, in `coldStart_iter004`](https://ui.perfetto.dev/#!/?visStart=10207630000&visEnd=10209250000&startupCommands=%5B%7B%22id%22%3A%22dev.perfetto.PinTracksByRegex%22%2C%22args%22%3A%5B%22%5Ecom%5C%5C.example%5C%5C.app%2012903%24%22%5D%7D%5D)
+
+<sub>detector `main_thread_block`, params: {'min_slice_ms': 16}</sub>
+
+## Single occurrences far longer than the same work usually takes
+_the pair to main_thread_block. That one asks where the main thread's time went in total; this one asks which single occurrence was out of line with its own history. A heavy tail hides from every sum._
+
+| Where | Runs | N | Total, ms | Max of any run, ms | Evidence |
+|---|---|---|---|---|---|
+| inflate | 2/5 | 1 | 86.2 | 86.2 | median 12.1 ms of 15 · worst 7.1× |
+
+On the timeline: [the longest of `inflate`, 86.2 ms, in `coldStart_iter001`](https://ui.perfetto.dev/#!/?visStart=10329310000&visEnd=10415510000&startupCommands=%5B%7B%22id%22%3A%22dev.perfetto.PinTracksByRegex%22%2C%22args%22%3A%5B%22%5Ecom%5C%5C.example%5C%5C.app%2012903%24%22%5D%7D%5D)
+
+<sub>detector `main_thread_outlier`, params: {'factor': 4, 'min_abs_ms': 40, 'min_occurrences': 5}</sub>
+
+## Monitor contention
+_ART writes a "Lock contention on ..." slice with the owner's tid — ready-made evidence_
+
+| Where | Threads | Runs | N | Total, ms | Max of any run, ms | In the code | Evidence |
+|---|---|---|---|---|---|---|---|
+| main | 1 | 5/5 | 9 | 61.6 | 25.09 | owner at StoreRepository.kt:30 · blocked at StoreRepository.kt:61 | monitor contention with owner DefaultDispatcher-worker-3 (12931) at void com.example.app.data.StoreRepository.update(com.example.app.data.Item)(StoreRepository.kt:30) waiters=0 blocking from com.example.app.data.Item com.example.app.data.StoreRepository.find(long)(StoreRepository.kt:61) · owner: running 100% |
+
+On the timeline: [the longest of `main`, 25.1 ms, in `coldStart_iter004`](https://ui.perfetto.dev/#!/?visStart=10272660000&visEnd=10297750000&startupCommands=%5B%7B%22id%22%3A%22dev.perfetto.PinTracksByRegex%22%2C%22args%22%3A%5B%22%5Ecom%5C%5C.example%5C%5C.app%2012903%24%22%5D%7D%5D)
+
+<sub>detector `monitor_contention`, params: {'min_block_ms': 8, 'max_total_ms': 50, 'name_glob': 'Lock contention on a monitor lock*', 'name_glob_alt': 'monitor contention with owner*'}</sub>
+
+## Blind spots: threads burning CPU with no instrumentation
+_names a thread that burns CPU with no slice around it. The agent does not guess — it is handed the fact "thread T ran for 340 ms, zero slices". That is exactly where adding trace{} pays off._
+
+| Where | Threads | Runs | N | Total, ms | Instrumented, ms | Evidence |
+|---|---|---|---|---|---|---|
+| DefaultDispatch | 1 | 5/5 | 0 | 522.09 | 0.0 | 100.0% of CPU outside slices |
+
+<sub>detector `uninstrumented_cpu`, params: {'min_running_ms': 50, 'max_covered_pct': 50}</sub>
+
+**Silent:** anr, anr_risk, app_init, binder_txn, gc_pressure, io_wait, main_thread_kernel_waits, main_thread_waits, repeated_work, runnable_starvation
+
+<sub>trace_processor v59.1</sub>
+```
 
 ## `probe` — что вообще есть в трейсе
 
@@ -480,7 +584,7 @@ userdebug-ядре `detail` называет функцию.
 сброшенные ради более позднего, так и не были показаны: их строка,
 `Dropped Frame`, считает их так же, пишет `never shown`, и ни она, ни простое
 чтение не называют их опоздавшими.
-Android 12 и выше — см. [Требования](../../README.ru.md#требования).
+Android 12 и выше — см. [Что нужно](collecting.md#что-нужно).
 Судит он кадры окон приложения — те, что есть в таймлайне. У карты, игры или
 видео, которые поток приложения рисует в `SurfaceView` через Vulkan или GL,
 кадров там нет, и отчёт говорит об этом над находками: сколько кадров ушло на

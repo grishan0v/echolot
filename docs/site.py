@@ -9,7 +9,7 @@
     zensical build -f build/mkdocs-ru.yml --strict   build a translation into build/site/ru/
 
 The Markdown here is written for GitHub and stays the source: it reads the
-same there whether or not the site exists. Three things in it belong to
+same there whether or not the site exists. Four things in it belong to
 GitHub, and this rewrites them on the way to the site:
 
 - the navigation line under a page's title, `[← Docs index](README.md) · …`.
@@ -18,7 +18,10 @@ GitHub, and this rewrites them on the way to the site:
 - a link that leaves the language's docs folder, to the README or into the
   package. The generator sees only one language's pages, so the link gets
   the file's address on GitHub;
-- README.md as a folder's first page, which the site calls index.md.
+- README.md as a folder's first page, which the site calls index.md;
+- a `<details>` block: GitHub renders the Markdown inside it, the site's
+  generator only with `markdown` on the tag (md_in_html in mkdocs.yml), or
+  a table's words folded under its picture arrive as raw Markdown.
 
 One page stays off the site: assets/README.md, how the README's pictures are
 drawn, is for whoever works in the repository and is read there. A link to
@@ -117,6 +120,8 @@ def prepare(text: str, page: Path, *, lang_dir: Path = DOCS) -> str:
         elif not fenced and _NAV.fullmatch(line.strip()):
             dropped = True
             continue
+        elif not fenced and line.strip() == "<details>":
+            line = line.replace("<details>", "<details markdown>")
         elif not fenced:
             line = _LINK.sub(
                 lambda m: m.group(1) + target(m.group(2), page, lang_dir=lang_dir) + m.group(3),

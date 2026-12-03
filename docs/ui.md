@@ -24,6 +24,120 @@ reads of the repository is kept between two pages while nothing it read has
 changed (see [the start page](#the-start-page)). An agent's path stays the
 command line.
 
+## The start page
+
+**Ready**, three sentences, each after an icon that says the same as its words:
+
+| line | green | red | grey |
+|---|---|---|---|
+| This computer | the last self-check passed | the last self-check did not pass: run `echolot doctor` | no self-check has run here yet |
+| The phone | the one `collect` would record on, by its model | none, several, or one that has not allowed debugging, in the sentence `collect` stops with; for several, what works from the page instead of `collect`'s `--device` | |
+| The app | a recording will show it, and which build to measure | it has no `<profileable android:shell="true" />`, or only debuggable builds | the config names it and its code is not in this folder |
+
+Red is something in the way, and the sentence says what to do. Grey is
+something echolot cannot tell from here; it stops nothing. **Refresh**
+reads everything anew.
+
+**Whether the app can be traced is the installed build's.** `collect`
+records the build on the phone, so where the phone is connected and has the
+app installed, the app's line reads that build's
+merged manifest: profileable by the shell, or debuggable, is green, whatever
+the source manifests say. A plugin may add the tag to the build type it makes
+(the baseline-profile plugin's `benchmark…` ones do), and no source manifest
+has it then. A build that is neither keeps the line red, and the line names
+the build installed on the phone as what lacks the tag; where the module's
+source manifest already has it, the line says so and asks only to build and
+install again, since the build on the phone was made before the edit. The app
+is the config's `project.package`, or, before **Set it up**, the package the
+build script installs, so the line reads the same before setup and after it. The phone is asked in
+one `adb shell` call: `pm path` names the base APK, and the phone's own
+`unzip` hands over its `AndroidManifest.xml`, a few tens of KB; nothing is
+pulled to disk or installed. With no phone, no build of the package on it, or
+a manifest that does not read, the line reads the source manifests, as
+`echolot scan` does.
+
+The phone's line opens with a phone: green while a device is connected and
+in force, grey while none is. **With several devices connected** the line
+shows a row of their icons, one a device, so how many were found reads at a
+glance, and the row is the choice. Each icon is labelled by the device's
+model and serial, and an emulator has an icon of its own, a phone on a
+screen. Pressing an icon writes that device as `runner.device` in
+`local.yml`, the file beside `echolot.yml` that a serial belongs in, and
+makes the file where there is none, before the first **Set it up** too:
+
+```yaml
+runner:
+  device: EXAMPLE0001
+```
+
+The browser comes back to the start page and the line is green, naming that
+device, with nothing to refresh. The page reads the same file `collect`
+does, so the CLI records on that device from then on; `--device` and
+`ANDROID_SERIAL` still win over it there. The device in force is marked in
+the row, and another can be pressed later, whenever more than one is
+attached. A device adb lists and cannot use (`unauthorized`, `offline`) is
+a grey icon that presses nothing, with its reason on hover or focus. With
+one device and nothing else attached, there is nothing to pick and no row.
+Hovering an icon changes its border and colour; under
+`prefers-reduced-motion: reduce` the change is not animated.
+
+A pick writes one line and changes nothing else in the file: the line that
+names the device has its value replaced; a `runner:` block without one gets
+the line added; a file without that block gets it at its end. The pick is
+held against the devices adb lists at the press, not against the page that
+offered them, and nothing is written during a recording. A file one line
+cannot change — `runner: {device: …}` written as a flow mapping, YAML that
+does not load — is left as it is, and the page says which line to edit.
+
+**An emulator** can be picked like a phone, and the line names it as one.
+While it is the device, the line carries a warning: timings on an emulator do
+not describe a phone, since the CPU, GPU and scheduler are the host's. Use it
+to try echolot out, not to measure. In `gradle` mode the round passes the
+`EMULATOR` suppress to the macrobenchmark, which refuses an emulator
+otherwise, and the round's progress says it did. The report says the
+recordings were made on an emulator, and `compare` refuses an emulator's
+round against a phone's ([Comparing](compare.md#an-emulator-against-a-phone)).
+
+**The repository is read once, not at every page.** What the page says of the
+app, its builds and its benchmark comes from `echolot scan`, and on a
+repository of a million lines `scan` takes seconds of CPU on an idle machine
+and more than a minute on a busy one. So the server keeps what it read, with a
+stamp of the files, and reads the repository again on the next page after:
+
+- a build script, a `settings.gradle(.kts)`, a version catalog, a manifest or
+  `.gitmodules` changed, came or went; a manifest is an `AndroidManifest.xml`,
+  or the file a build script names with `manifest.srcFile`, whatever its name;
+- a file of the build code changed (`buildSrc`, the builds the settings
+  include, and a script the app's or a benchmark's script applies with
+  `apply from:`);
+- a source of a benchmark module changed;
+- a source file came or went anywhere.
+
+A source edited in any other module does not read it again: nothing `scan`
+says follows from it. The stamp is one walk of the tree with a `stat` of the
+files that count; a constant a benchmark names from another module's file is
+not in it, and **Refresh** reads the repository anew as well. Under **All
+settings** the page says when it was last read. The phone is asked at every
+page, as before: it comes and goes without a file changing. For a
+macrobenchmark's config it is also asked whether the app is installed, for the
+line beside the button, unless something is running.
+
+**What to do next** is there when the next step is neither the button's nor
+[a setup the page does itself](#setting-a-project-up): `echolot doctor` after
+a self-check that did not pass, `echolot init` where it brings an older
+install up to date, and the agent's command where the step is an agent's
+(writing an `echolot.yml` the page cannot draft, resuming an investigation).
+It is the step `echolot` names, said in a plain sentence, with the command to
+copy.
+
+**Reports** lists the last report of each scenario, with its level, its first
+line, when it was made and from how many launches, and how many checks found
+something. Then every investigation: what was asked, how many times the app
+was recorded, how long it has been open or when it ended, what it came to,
+and the reports it filed. A report opens as [the report page](analysing.md#the-report-as-a-page),
+drawn from its `report.json` at that moment; a file that does not read is
+said, not linked.
+
 ## Setting a project up
 
 On a project with no `echolot.yml` the start page asks **What do you want to
@@ -574,120 +688,6 @@ button and Stop are forms, and the page of a run loads itself again every few
 seconds. With script on the list is redrawn in place once a second, and the
 button and its line follow the choice of a scenario and the number of launches
 as you change them.
-
-## The start page
-
-**Ready**, three sentences, each after an icon that says the same as its words:
-
-| line | green | red | grey |
-|---|---|---|---|
-| This computer | the last self-check passed | the last self-check did not pass: run `echolot doctor` | no self-check has run here yet |
-| The phone | the one `collect` would record on, by its model | none, several, or one that has not allowed debugging, in the sentence `collect` stops with; for several, what works from the page instead of `collect`'s `--device` | |
-| The app | a recording will show it, and which build to measure | it has no `<profileable android:shell="true" />`, or only debuggable builds | the config names it and its code is not in this folder |
-
-Red is something in the way, and the sentence says what to do. Grey is
-something echolot cannot tell from here; it stops nothing. **Refresh**
-reads everything anew.
-
-**Whether the app can be traced is the installed build's.** `collect`
-records the build on the phone, so where the phone is connected and has the
-app installed, the app's line reads that build's
-merged manifest: profileable by the shell, or debuggable, is green, whatever
-the source manifests say. A plugin may add the tag to the build type it makes
-(the baseline-profile plugin's `benchmark…` ones do), and no source manifest
-has it then. A build that is neither keeps the line red, and the line names
-the build installed on the phone as what lacks the tag; where the module's
-source manifest already has it, the line says so and asks only to build and
-install again, since the build on the phone was made before the edit. The app
-is the config's `project.package`, or, before **Set it up**, the package the
-build script installs, so the line reads the same before setup and after it. The phone is asked in
-one `adb shell` call: `pm path` names the base APK, and the phone's own
-`unzip` hands over its `AndroidManifest.xml`, a few tens of KB; nothing is
-pulled to disk or installed. With no phone, no build of the package on it, or
-a manifest that does not read, the line reads the source manifests, as
-`echolot scan` does.
-
-The phone's line opens with a phone: green while a device is connected and
-in force, grey while none is. **With several devices connected** the line
-shows a row of their icons, one a device, so how many were found reads at a
-glance, and the row is the choice. Each icon is labelled by the device's
-model and serial, and an emulator has an icon of its own, a phone on a
-screen. Pressing an icon writes that device as `runner.device` in
-`local.yml`, the file beside `echolot.yml` that a serial belongs in, and
-makes the file where there is none, before the first **Set it up** too:
-
-```yaml
-runner:
-  device: EXAMPLE0001
-```
-
-The browser comes back to the start page and the line is green, naming that
-device, with nothing to refresh. The page reads the same file `collect`
-does, so the CLI records on that device from then on; `--device` and
-`ANDROID_SERIAL` still win over it there. The device in force is marked in
-the row, and another can be pressed later, whenever more than one is
-attached. A device adb lists and cannot use (`unauthorized`, `offline`) is
-a grey icon that presses nothing, with its reason on hover or focus. With
-one device and nothing else attached, there is nothing to pick and no row.
-Hovering an icon changes its border and colour; under
-`prefers-reduced-motion: reduce` the change is not animated.
-
-A pick writes one line and changes nothing else in the file: the line that
-names the device has its value replaced; a `runner:` block without one gets
-the line added; a file without that block gets it at its end. The pick is
-held against the devices adb lists at the press, not against the page that
-offered them, and nothing is written during a recording. A file one line
-cannot change — `runner: {device: …}` written as a flow mapping, YAML that
-does not load — is left as it is, and the page says which line to edit.
-
-**An emulator** can be picked like a phone, and the line names it as one.
-While it is the device, the line carries a warning: timings on an emulator do
-not describe a phone, since the CPU, GPU and scheduler are the host's. Use it
-to try echolot out, not to measure. In `gradle` mode the round passes the
-`EMULATOR` suppress to the macrobenchmark, which refuses an emulator
-otherwise, and the round's progress says it did. The report says the
-recordings were made on an emulator, and `compare` refuses an emulator's
-round against a phone's ([Comparing](compare.md#an-emulator-against-a-phone)).
-
-**The repository is read once, not at every page.** What the page says of the
-app, its builds and its benchmark comes from `echolot scan`, and on a
-repository of a million lines `scan` takes seconds of CPU on an idle machine
-and more than a minute on a busy one. So the server keeps what it read, with a
-stamp of the files, and reads the repository again on the next page after:
-
-- a build script, a `settings.gradle(.kts)`, a version catalog, a manifest or
-  `.gitmodules` changed, came or went; a manifest is an `AndroidManifest.xml`,
-  or the file a build script names with `manifest.srcFile`, whatever its name;
-- a file of the build code changed (`buildSrc`, the builds the settings
-  include, and a script the app's or a benchmark's script applies with
-  `apply from:`);
-- a source of a benchmark module changed;
-- a source file came or went anywhere.
-
-A source edited in any other module does not read it again: nothing `scan`
-says follows from it. The stamp is one walk of the tree with a `stat` of the
-files that count; a constant a benchmark names from another module's file is
-not in it, and **Refresh** reads the repository anew as well. Under **All
-settings** the page says when it was last read. The phone is asked at every
-page, as before: it comes and goes without a file changing. For a
-macrobenchmark's config it is also asked whether the app is installed, for the
-line beside the button, unless something is running.
-
-**What to do next** is there when the next step is neither the button's nor
-[a setup the page does itself](#setting-a-project-up): `echolot doctor` after
-a self-check that did not pass, `echolot init` where it brings an older
-install up to date, and the agent's command where the step is an agent's
-(writing an `echolot.yml` the page cannot draft, resuming an investigation).
-It is the step `echolot` names, said in a plain sentence, with the command to
-copy.
-
-**Reports** lists the last report of each scenario, with its level, its first
-line, when it was made and from how many launches, and how many checks found
-something. Then every investigation: what was asked, how many times the app
-was recorded, how long it has been open or when it ended, what it came to,
-and the reports it filed. A report opens as [the report page](analysing.md#the-report-as-a-page),
-drawn from its `report.json` at that moment; a file that does not read is
-said, not linked.
 
 ## The other pages
 

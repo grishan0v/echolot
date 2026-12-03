@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The sample Marker Report in the README, held to what `analyze` prints for the demo app.
+"""The sample Marker Report in docs/analysing.md, held to what `analyze` prints for the demo app.
 
 The sample is the first report most people see, and it went stale the way
 prose does. A `Runs` column arrived, then a Markers table, then an "In the
@@ -13,8 +13,11 @@ detector as silent.
 
 So the sample is no longer written. It is the report of the demo app,
 echolot/demo.py — a synthetic cold start built to read like an app —
-numbers and all: `python docs/assets/render.py` writes it into the README,
-and this test renders it again and compares the whole block.
+numbers and all: `python docs/assets/render.py` writes it into the page,
+and this test renders it again and compares the whole block. The README
+showed it until the README became a walk through the page in the browser
+(#1393); the sample moved to "What a report holds" in docs/analysing.md and
+its translations, one link from the README.
 """
 
 from __future__ import annotations
@@ -38,10 +41,15 @@ from echolot.tp import load_detectors  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def _sample(readme_rel: str = "README.md") -> str:
-    text = (ROOT / readme_rel).read_text(encoding="utf-8")
+def _page(docs_dir: str = ".") -> str:
+    """Where a language's sample is: analysing.md in its docs folder."""
+    return "docs/analysing.md" if docs_dir in (".", "") else f"docs/{docs_dir}/analysing.md"
+
+
+def _sample(page_rel: str = "docs/analysing.md") -> str:
+    text = (ROOT / page_rel).read_text(encoding="utf-8")
     found = re.search(r"^```markdown\n(# Marker Report\n.*?)^```", text, re.S | re.M)
-    assert found, f"{readme_rel}: no ```markdown block starting with `# Marker Report`"
+    assert found, f"{page_rel}: no ```markdown block starting with `# Marker Report`"
     return found.group(1)
 
 
@@ -88,21 +96,21 @@ def _cut(text: str) -> dict:
 
 
 @pytest.mark.pinned_output
-def test_the_readme_sample_is_what_analyze_prints_for_the_demo(demo_report):
+def test_the_sample_is_what_analyze_prints_for_the_demo(demo_report):
     rendered = report_mod.to_markdown(demo_report).rstrip("\n")
     langs = yaml.safe_load(
         (ROOT / "docs" / "languages.yml").read_text(encoding="utf-8")
     )["languages"]
     for info in langs.values():
-        readme_rel = info["readme"]
-        sample = _sample(readme_rel).rstrip("\n")
+        page_rel = _page(info["docs_dir"])
+        sample = _sample(page_rel).rstrip("\n")
         diff = "\n".join(list(difflib.unified_diff(
-            sample.splitlines(), rendered.splitlines(), readme_rel, "analyze", lineterm=""))[:40])
-        check(f"{readme_rel}: sample is the demo's report: `python docs/assets/render.py` "
+            sample.splitlines(), rendered.splitlines(), page_rel, "analyze", lineterm=""))[:40])
+        check(f"{page_rel}: sample is the demo's report: `python docs/assets/render.py` "
               "writes it again", sample == rendered, diff)
 
 
-def test_the_readme_sample_accounts_for_every_detector():
+def test_the_sample_accounts_for_every_detector():
     """Fired and silent together are the whole set, in the order it is read.
 
     The sample said `5 of 12` with eleven names on the page between its
@@ -132,5 +140,5 @@ def test_the_readme_sample_accounts_for_every_detector():
     silent = [d.id for d in detectors if d.id not in fired and d.id not in unseen]
     check("the Silent line names every other detector, in file order",
           sample["silent"] == "**Silent:** " + ", ".join(silent),
-          f"README {sample['silent']!r}\nexpected **Silent:** {', '.join(silent)}")
+          f"sample {sample['silent']!r}\nexpected **Silent:** {', '.join(silent)}")
 

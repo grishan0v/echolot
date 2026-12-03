@@ -1,4 +1,4 @@
-"""A trace that reads like an app: the one the README's sample report is rendered from.
+"""A trace that reads like an app: the one the docs' sample report is rendered from.
 
 The self-check's fixture is a test, and reads as one: a problem planted for
 every detector, under names that say so — `DiskWaiter`, `LockWaiter`,
@@ -18,7 +18,7 @@ find it.
     python -m echolot.demo <dir>             the traces, echolot.yml and the sources
     python -m echolot.demo <dir> --changed   the same, with the change planted
 
-`docs/assets/render.py` renders the README's sample report from it, and
+`docs/assets/render.py` renders the sample report in docs/analysing.md from it, and
 `tests/test_doc_samples.py` holds the sample to it, numbers and all. It is
 built with the fixture's packet writers, and nothing in it is a self-check:
 `doctor` runs the fixture only.

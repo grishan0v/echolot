@@ -204,7 +204,8 @@ the Runs column have something to say. The sources sit where the contention
 slice says the lock is taken and waited for, so the lock's row gets its
 "In the code" cell.
 
-The README's sample report is what `analyze` prints for it, and
+The sample report in [Analysing](analysing.md#an-example-report) is what
+`analyze` prints for it, and
 `tests/test_doc_samples.py` holds the two together character for character.
 A change to a detector or to the renderer that moves the sample fails that
 test, and `python docs/assets/render.py` writes the sample again.

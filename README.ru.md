@@ -23,80 +23,107 @@
 </p>
 <br>
 
+echolot объясняет, почему Android-приложение работает медленно. Он записывает
+приложение на вашем телефоне, читает запись так, как её читал бы инженер по
+производительности, и простыми словами говорит, что заняло время и где это в
+коде. Опыт работы с профайлерами для начала не нужен.
+
 - **Находит конкретную строку для исправления.** От медленного экрана до файла и строки с цифрами, которые это подтверждают.
 - **Один и тот же ответ при каждом запуске.** Зафиксированная версия `trace_processor`: один и тот же трейс всегда даёт одинаковый отчёт.
 - **Не требует кода трассировки.** Работает с приложениями вообще без вызовов `trace {}`; при необходимости сам расставляет временные маркеры.
 - **Работает с вашим агентом.** Плагин для Claude Code, Codex и Cursor; любой другой агент — через `echolot guide`.
 
-Холодный старт большого Kotlin-приложения, пять повторов с порогами по умолчанию: сработали двенадцать детекторов с 255 строками. `report.json` хранит их все, около 240 КБ, а обзор, который агент читает первым, — около 3,5 КБ. Пятнадцать холодных стартов читаются примерно за девять секунд.
-
-## Быстрый старт
+## Установка и страница
 
 ```bash
 pipx install echolot
+cd path/to/your/android/app
+echolot ui
 ```
 
-Впервые занимаетесь производительностью? Запустите `echolot ui` в своём
-проекте: [страница в браузере](https://grishan0v.github.io/echolot/ru/ui/)
-настроит его, проверит приложение на телефоне и простыми словами скажет, что
-работает медленно.
+`echolot ui` запускает небольшой сервер на вашем компьютере и открывает его
+страницу в браузере. Нужны Python 3.10 или новее, `adb` в `PATH` и телефон с
+включённой отладкой по USB. Полный список, вместе с тем, что скачивает первый
+запуск, — в [Сборе трейсов](https://grishan0v.github.io/echolot/ru/collecting/).
 
-Затем установите плагин для агента, которым пользуетесь:
+## Страница шаг за шагом
 
-```bash
-# Claude Code
-claude plugin marketplace add grishan0v/echolot
-claude plugin install echolot@echolot
+Снимки экрана сделаны на [AntennaPod](https://github.com/AntennaPod/AntennaPod),
+подкаст-приложении с открытым кодом, на Samsung Galaxy A51.
 
-# Codex
-codex plugin marketplace add grishan0v/echolot
-codex plugin add echolot@echolot
-
-# Cursor: копирует плагин в локальную папку, затем перезапустите Cursor
-echolot plugin cursor
-```
-
-Cursor также подхватывает плагины, установленные и включённые в Claude Code, поэтому если плагин уже установлен в Claude Code, копировать ничего не нужно.
-
-Откройте агента в вашем Android-проекте и опишите проблему:
+### 1. Всё ли готово
 
 <p>
-  <picture>
-    <source media="(max-width: 767px)" srcset="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ru/ask-narrow.svg">
-    <img alt="Что написать агенту в зависимости от задачи." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ru/ask-wide.svg" width="880">
-  </picture>
+  <img alt="Стартовая страница: компьютер, телефон и приложение, каждый своей строкой." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ru/ui-ready.png" width="880">
 </p>
 
-<details>
-<summary>Таблица текстом</summary>
+Стартовая страница начинается с трёх строк: этот компьютер, телефон и
+приложение. Зелёная строка — готово. Красная говорит, что мешает и что с этим
+сделать, например разрешить отладку по USB на телефоне. Серая — то, что
+echolot ещё не проверил: при первом заходе это компьютер, его проверит
+настройка. **Обновить** читает их заново.
 
-- Первый раз в проекте: `/echolot` (настраивает проект: echolot.yml из кода и пробный трейс)
-- Холодный старт замедлился: `/echolot почему холодный старт медленный`
-- Подтормаживает прокрутка: `/echolot лента дёргается при прокрутке` (нужен сценарий прокрутки в echolot.yml и Android 12+)
-- «Приложение не отвечает»: `/echolot приложение зависло, см. anr.txt` (отчёт из Crashlytics, Play Console или dumpsys dropbox)
+### 2. Настройка проекта
 
-</details>
+<p>
+  <img alt="Настройка проекта: приложение и сборка, которую страница будет измерять." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ru/ui-setup.png" width="880">
+</p>
 
-С плагином команда вызывается как `/echolot:echolot` в Claude Code, `$echolot` в Codex и `/echolot` в Cursor. Без плагина `echolot init` добавляет `/echolot` в `.claude/` проекта и направляет остальных агентов в `echolot guide`; подробнее см. [Слой агента](https://grishan0v.github.io/echolot/ru/agent-layer/).
+В проекте, который echolot ещё не видел, страница спрашивает **Что
+проверить?** и предлагает **How the app opens**, как открывается приложение:
+от нажатия на иконку до первого экрана. Она называет приложение и сборку, которую будет измерять:
+проверьте, что это ваши. **Что записывает «Настроить»** перечисляет все
+файлы, а лимит времени необязателен. **Настроить** записывает `echolot.yml` и
+запускает самопроверку этого компьютера, она занимает около минуты.
 
-## Без агента
+### 3. Проверка приложения на телефоне
 
-```bash
-# записать сценарий пять раз и построить отчёт по этим трейсам
-echolot collect -c echolot.yml -n 5
-echolot analyze .echolot/traces -c echolot.yml
+<p>
+  <img alt="Проверка идёт: записанные запуски и шаги, которые ещё впереди." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ru/ui-check.png" width="880">
+</p>
 
-# что изменилось по сравнению с предыдущим отчётом
-echolot compare before.json .echolot/out/report.json
-```
+**Проверить приложение** несколько раз запускает приложение на телефоне,
+записывает каждый запуск и читает записи. Ещё до нажатия строка рядом с
+кнопкой говорит, сколько будет запусков и примерно сколько это займёт. Пока
+проверка идёт, страница показывает каждый шаг. Ваш код не меняется.
 
-В CI один шаг после бенчмарка анализирует его трейсы и сравнивает их с отчётом последнего успешного прогона:
+### 4. Отчёт
 
-```yaml
-- uses: grishan0v/echolot@v0.21.0
-  with:
-    traces: app/benchmark/build/outputs/**/StartupBenchmark_startup_iter*.perfetto-trace
-```
+<p>
+  <img alt="Отчёт: сколько длится запуск и на что ушло время." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ru/ui-report.png" width="880">
+</p>
+
+Отчёт открывается страницей. Его первая строка — ответ: сколько длится
+запуск и укладывается ли он в ваш лимит. Под ней каждая проверка, которая
+что-то нашла, простыми словами говорит, что она нашла и сколько времени это
+заняло. **Подробнее** раскрывает проверку. **Открыть в Perfetto UI** открывает
+сам этот момент, с уже загруженной записью.
+
+### 5. Сравнение с прошлым запуском
+
+<p>
+  <img alt="Сравнение: стало ли приложение быстрее или медленнее и какие проверки сдвинулись." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ru/ui-compare.png" width="880">
+</p>
+
+Измените код, установите новую сборку и нажмите **Проверить снова**. Новый
+отчёт сравнивается с предыдущим, и **Сравнение** говорит, стало ли приложение
+быстрее или медленнее, на сколько, насколько это надёжно по всем запускам
+и какие проверки сдвинулись.
+
+### 6. Агент, когда ответа мало
+
+<p>
+  <img alt="Копнуть глубже: три отмеченные проверки и кнопка, которая запускает на них агента." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ru/ui-dig.png" width="880">
+</p>
+
+Отчёт говорит, что медленно; агент находит, где это в коде и что изменить.
+**Отметьте** проверки, с которых начать, и нажмите **Копнуть глубже**. Страница
+запускает ваш собственный Claude Code или Codex на этом компьютере и
+показывает его раунды по мере появления. Его ответ тоже открывается
+страницей.
+
+Каждая строка и кнопка страницы описана в
+[Странице в браузере](https://grishan0v.github.io/echolot/ru/ui/).
 
 ## Что он находит
 
@@ -131,121 +158,26 @@ echolot запускает 16 SQL-детекторов по Perfetto-трейс�
 
 </details>
 
-## Что вы получаете
+## Что дальше
 
-`report.md` для человека и `report.json` для агента в каталоге `.echolot/out/`.
-Агент читает его через `echolot report`: обзор по строке на детектор, а строки каждого детектора — одной командой, по медиане, умноженной на долю повторов, которые их нашли. Повторы набора читаются параллельно, каждый в своём trace_processor. `echolot analyze --html` создаёт `report.html`: тот же отчёт простым языком в виде одного автономного файла, который открывается прямо с диска. `echolot hunt --show --html` аналогично оформляет расследование: что агент нашёл, где и что поменять.
-`echolot compare --html` строит страницу сравнения двух отчётов: стало ли быстрее и какие проверки сдвинулись.
-`echolot ui` открывает локальную веб-страницу со статусом готовности окружения, кнопкой для записи и анализа приложения, отчётами и ответами агента.
-В проекте без конфигурации он сам создаст начальную конфигурацию для запуска приложения.
-Со страницы отчёта он запускает ваш собственный Claude Code или Codex на отмеченных проверках и показывает его раунды по мере появления.
+- **Командная строка.** `collect`, `analyze` и `compare` без страницы, и в
+  каком порядке читать документацию: [первая страница документации](https://grishan0v.github.io/echolot/ru/).
+- **Агент.** Плагин для Claude Code, Codex и Cursor и что в нём написать:
+  [установка плагина](https://grishan0v.github.io/echolot/ru/agent-layer/#установка-плагина).
+- **CI.** Один шаг после бенчмарка сравнивает каждый прогон с последним
+  успешным: [В CI](https://grishan0v.github.io/echolot/ru/compare/#в-ci).
+- **Отчёт.** Что содержат `report.md` и `report.json`, с целым примером:
+  [Анализ](https://grishan0v.github.io/echolot/ru/analysing/).
+- **Детекторы.** Что читает каждый и как написать свой:
+  [Детекторы](https://grishan0v.github.io/echolot/ru/detectors/).
+- **Конфигурация.** `echolot.yml` поле за полем:
+  [справочник по конфигу](https://github.com/grishan0v/echolot/blob/main/echolot/claude/skills/echolot/references/config.md);
+  три способа записать сценарий: [Сбор трейсов](https://grishan0v.github.io/echolot/ru/collecting/).
+- **Детерминизм.** Почему один и тот же трейс всегда даёт один и тот же отчёт
+  и как работать офлайн или за прокси: [Детерминизм](https://grishan0v.github.io/echolot/ru/determinism/).
 
-<details>
-<summary><b>Пример отчёта</b></summary>
-
-```markdown
-# Marker Report
-
-Runs: **5**, numbers are medians across them
-Traces: `coldStart_iter000`, `coldStart_iter001`, `coldStart_iter002`, `coldStart_iter003`, `coldStart_iter004`
-Scenario: `coldStart`
-Process: `com.example.app` (pid 12903 in `coldStart_iter000`, the first of 5)
-Scenario window: **1136.05 ms** (from 1084.25 to 1214.18 across repeats)
-Timeline: [the scenario window, 1084.2 ms, in `coldStart_iter000`](https://ui.perfetto.dev/#!/?visStart=10100000000&visEnd=11184250000&startupCommands=%5B%7B%22id%22%3A%22dev.perfetto.PinTracksByRegex%22%2C%22args%22%3A%5B%22%5Ecom%5C%5C.example%5C%5C.app%2012903%24%22%5D%7D%5D). Each link opens Perfetto UI on the moment: open the trace it names there (Open trace file, or drop it on the page) and the view goes to it. On the report's page in `echolot ui` one click opens it with its trace.
-Main thread: 40% on a CPU · 1% waiting for a CPU · 9% blocked in the kernel · 5% asleep inside a message · 43% idle at the message queue
-Idle at the message queue: **450.0 ms**, from 541.5 ms into the window, after `Choreographer#doFrame #`, until `Choreographer#doFrame #` — the trace does not say what woke it (5/5 runs)
-Covered by the findings below: **42%** of the main thread's window, each moment counted once
-Startup: cold, **1174 ms** from the launch to the first frame: 42% sleeping · 17% `choreographer_do_frame` · 17% `inflate` · 6% blocked in the kernel · 5% `monitor_contention` · 3% `launch_delay` · 2% `bind_application` · 2% `activity_start`
-That is the platform's measure rather than the window: the startup began 38 ms before the window opened, and ended with it.
-Device: clock **1478 MHz** (from 1325 to 1574 across repeats), peak 54 °C, 1514 MB free at the low point
-Detectors fired: **5 of 16**
-> 1 detector(s) did not look, because what they read is not in this window. Their silence says nothing about the app. `composables` — Nothing in the app was composed while this recorded: its process wrote none of the sections the Compose runtime writes, so there are no composables for this check to name. An app that draws with Views has none, and the check does not apply to it.
-Config: `/home/you/my-app/echolot.yml` (sha ce502af692b8) · thresholds: built-in defaults
-
-## Markers
-_the names `domains` lists and the `AGENTTMP_` ones; medians per run, self time with children subtracted_
-
-| Marker | Runs | N | Self, ms | Total, ms | Max, ms | Threads |
-|---|---|---|---|---|---|---|
-| collection_load | 5/5 | 1 | 923.8 | 923.8 | 971.63 | (async) |
-| collection_mapping | 5/5 | 1 | 96.0 | 118.3 | 132.5 | arch_disk_io_1 |
-
-## Frames that missed their deadline
-_the platform classifies every frame itself, and says whose fault it was. The only detector that answers "which frames stuttered" rather than "where did the total go" — and it needs no instrumentation in the app at all._
-
-| Where | Runs | N | Total, ms | Max of any run, ms | Evidence |
-|---|---|---|---|---|---|
-| App Deadline Missed | 5/5 | 4 | 427.51 | 172.0 | Self Jank · 4 of 19 frames · longest 188.7 ms |
-
-On the timeline: [the longest of `App Deadline Missed`, 188.7 ms, in `coldStart_iter003`](https://ui.perfetto.dev/#!/?visStart=10312249999&visEnd=10500949999)
-
-<sub>detector `frame_jank`, params: {'min_frames': 3, 'min_overrun_ms': 4}</sub>
-
-## Where the main thread spent its time
-_measured as SELF time, children subtracted — otherwise one event lands in the report several times at different depths and the agent counts it twice_
-
-| Where | Runs | N | Self, ms | Total, ms | Max of any run, ms | Evidence |
-|---|---|---|---|---|---|---|
-| inflate | 5/5 | 15 | 222.68 | 241.38 | 86.2 | com.example.app |
-| draw | 5/5 | 7 | 120.8 | 120.8 | 38.08 | com.example.app |
-| TextLayout:initLayout | 5/5 | 51 | 73.95 | 73.95 | 1.62 | com.example.app |
-| Lock contention on a monitor lock (owner tid: #) | 5/5 | 9 | 61.6 | 61.6 | 25.09 | com.example.app |
-
-On the timeline: [the longest of `inflate`, 86.2 ms, in `coldStart_iter001`](https://ui.perfetto.dev/#!/?visStart=10329310000&visEnd=10415510000&startupCommands=%5B%7B%22id%22%3A%22dev.perfetto.PinTracksByRegex%22%2C%22args%22%3A%5B%22%5Ecom%5C%5C.example%5C%5C.app%2012903%24%22%5D%7D%5D) · [the longest of `draw`, 38.1 ms, in `coldStart_iter004`](https://ui.perfetto.dev/#!/?visStart=10299990000&visEnd=10338070000&startupCommands=%5B%7B%22id%22%3A%22dev.perfetto.PinTracksByRegex%22%2C%22args%22%3A%5B%22%5Ecom%5C%5C.example%5C%5C.app%2012903%24%22%5D%7D%5D) · [the longest of `TextLayout:initLayout`, 1.6 ms, in `coldStart_iter004`](https://ui.perfetto.dev/#!/?visStart=10207630000&visEnd=10209250000&startupCommands=%5B%7B%22id%22%3A%22dev.perfetto.PinTracksByRegex%22%2C%22args%22%3A%5B%22%5Ecom%5C%5C.example%5C%5C.app%2012903%24%22%5D%7D%5D)
-
-<sub>detector `main_thread_block`, params: {'min_slice_ms': 16}</sub>
-
-## Single occurrences far longer than the same work usually takes
-_the pair to main_thread_block. That one asks where the main thread's time went in total; this one asks which single occurrence was out of line with its own history. A heavy tail hides from every sum._
-
-| Where | Runs | N | Total, ms | Max of any run, ms | Evidence |
-|---|---|---|---|---|---|
-| inflate | 2/5 | 1 | 86.2 | 86.2 | median 12.1 ms of 15 · worst 7.1× |
-
-On the timeline: [the longest of `inflate`, 86.2 ms, in `coldStart_iter001`](https://ui.perfetto.dev/#!/?visStart=10329310000&visEnd=10415510000&startupCommands=%5B%7B%22id%22%3A%22dev.perfetto.PinTracksByRegex%22%2C%22args%22%3A%5B%22%5Ecom%5C%5C.example%5C%5C.app%2012903%24%22%5D%7D%5D)
-
-<sub>detector `main_thread_outlier`, params: {'factor': 4, 'min_abs_ms': 40, 'min_occurrences': 5}</sub>
-
-## Monitor contention
-_ART writes a "Lock contention on ..." slice with the owner's tid — ready-made evidence_
-
-| Where | Threads | Runs | N | Total, ms | Max of any run, ms | In the code | Evidence |
-|---|---|---|---|---|---|---|---|
-| main | 1 | 5/5 | 9 | 61.6 | 25.09 | owner at StoreRepository.kt:30 · blocked at StoreRepository.kt:61 | monitor contention with owner DefaultDispatcher-worker-3 (12931) at void com.example.app.data.StoreRepository.update(com.example.app.data.Item)(StoreRepository.kt:30) waiters=0 blocking from com.example.app.data.Item com.example.app.data.StoreRepository.find(long)(StoreRepository.kt:61) · owner: running 100% |
-
-On the timeline: [the longest of `main`, 25.1 ms, in `coldStart_iter004`](https://ui.perfetto.dev/#!/?visStart=10272660000&visEnd=10297750000&startupCommands=%5B%7B%22id%22%3A%22dev.perfetto.PinTracksByRegex%22%2C%22args%22%3A%5B%22%5Ecom%5C%5C.example%5C%5C.app%2012903%24%22%5D%7D%5D)
-
-<sub>detector `monitor_contention`, params: {'min_block_ms': 8, 'max_total_ms': 50, 'name_glob': 'Lock contention on a monitor lock*', 'name_glob_alt': 'monitor contention with owner*'}</sub>
-
-## Blind spots: threads burning CPU with no instrumentation
-_names a thread that burns CPU with no slice around it. The agent does not guess — it is handed the fact "thread T ran for 340 ms, zero slices". That is exactly where adding trace{} pays off._
-
-| Where | Threads | Runs | N | Total, ms | Instrumented, ms | Evidence |
-|---|---|---|---|---|---|---|
-| DefaultDispatch | 1 | 5/5 | 0 | 522.09 | 0.0 | 100.0% of CPU outside slices |
-
-<sub>detector `uninstrumented_cpu`, params: {'min_running_ms': 50, 'max_covered_pct': 50}</sub>
-
-**Silent:** anr, anr_risk, app_init, binder_txn, gc_pressure, io_wait, main_thread_kernel_waits, main_thread_waits, repeated_work, runnable_starvation
-
-<sub>trace_processor v59.1</sub>
-```
-
-То, что `analyze` выводит в терминал для встроенного демо-приложения: пять холодных стартов несуществующего приложения, сгенерированных кодом.
-
-</details>
-
-## Требования
-
-- Python 3.10 или новее, с `adb` и `curl` в `PATH`
-- телефон или эмулятор с включённой отладкой по USB; Android 12+ для `frame_jank`
-- git 2.36 или новее для установки плагина в Claude Code
-
-Первая команда, которой нужен `trace_processor`, скачает его один раз: 11–16 МБ с проверкой SHA-256. Для работы офлайн или за прокси см. [Детерминизм](https://grishan0v.github.io/echolot/ru/determinism/).
-
-## Документация
-
-[grishan0v.github.io/echolot/ru/](https://grishan0v.github.io/echolot/ru/), с поиском, или те же страницы [на GitHub](https://github.com/grishan0v/echolot/tree/main/docs/ru):
+Всё это — на [grishan0v.github.io/echolot/ru/](https://grishan0v.github.io/echolot/ru/), с поиском, или те же
+страницы [на GitHub](https://github.com/grishan0v/echolot/tree/main/docs/ru):
 [Сбор трейсов](https://grishan0v.github.io/echolot/ru/collecting/) ·
 [ANR](https://grishan0v.github.io/echolot/ru/anr/) ·
 [Маркировка](https://grishan0v.github.io/echolot/ru/mark/) ·
