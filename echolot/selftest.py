@@ -1543,6 +1543,26 @@ def _(report):
     assert item["detail"] == "1 in a first composition · 2 in a frame · 2 during measure", item
 
 
+@check("composables: Compose 1.13's names, on a track of their own, are told what composed them")
+def _(report):
+    """`runtime-tracing` 1.13 writes the names through Tracing 2.0, into the
+    app's own trace, on a track trace_processor keeps apart from the one the
+    `Compose:recompose` around them is on: no call has a pass among its
+    ancestors. Read by ancestry alone, every call on a real app's recording
+    was `elsewhere` (#1382). The pass is the innermost one on the thread
+    that holds the call in time, so the same calls get the same rows as when
+    they nested."""
+    split = _recorded(in_process=True)
+    tracks = {r["location"]: r for r in rows(split, "composables")}
+    nested = {r["location"]: r for r in rows(report, "composables")}
+    assert list(tracks) == list(nested), (list(tracks), list(nested))
+    for name, row in nested.items():
+        got = tracks[name]
+        assert (got["count"], got["total_ms"], got["self_ms"], got["max_ms"], got["detail"]) \
+            == (row["count"], row["total_ms"], row["self_ms"], row["max_ms"], row["detail"]), \
+            (name, got, row)
+
+
 @check("composables: nothing but the app's own is a row, whatever it holds")
 def _(report):
     loc = locations(report, "composables")
