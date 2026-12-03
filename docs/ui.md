@@ -593,11 +593,14 @@ pulled to disk or installed. With no phone, no build of the package on it, or
 a manifest that does not read, the line reads the source manifests, as
 `echolot scan` does.
 
-**With several devices connected** the phone's line offers them as a
-choice: each by its model and serial, an emulator marked as one. **Record on
-this one** writes the pick as `runner.device` in `local.yml`, the file beside
-`echolot.yml` that a serial belongs in, and makes the file where there is
-none, before the first **Set it up** too:
+The phone's line opens with a phone: green while a device is connected and
+in force, grey while none is. **With several devices connected** the line
+shows a row of their icons, one a device, so how many were found reads at a
+glance, and the row is the choice. Each icon is labelled by the device's
+model and serial, and an emulator has an icon of its own, a phone on a
+screen. Pressing an icon writes that device as `runner.device` in
+`local.yml`, the file beside `echolot.yml` that a serial belongs in, and
+makes the file where there is none, before the first **Set it up** too:
 
 ```yaml
 runner:
@@ -607,12 +610,13 @@ runner:
 The browser comes back to the start page and the line is green, naming that
 device, with nothing to refresh. The page reads the same file `collect`
 does, so the CLI records on that device from then on; `--device` and
-`ANDROID_SERIAL` still win over it there. A device can be changed later from
-the same line, under **Change the device**, whenever more than one is
-attached. With one device ready and others that adb lists and cannot use
-(`unauthorized`, `offline`), the list holds the one and says why the others
-are not in it. With one device and nothing else attached, there is nothing
-to pick and no list.
+`ANDROID_SERIAL` still win over it there. The device in force is marked in
+the row, and another can be pressed later, whenever more than one is
+attached. A device adb lists and cannot use (`unauthorized`, `offline`) is
+a grey icon that presses nothing, with its reason on hover or focus. With
+one device and nothing else attached, there is nothing to pick and no row.
+Hovering an icon changes its border and colour; under
+`prefers-reduced-motion: reduce` the change is not animated.
 
 A pick writes one line and changes nothing else in the file: the line that
 names the device has its value replaced; a `runner:` block without one gets

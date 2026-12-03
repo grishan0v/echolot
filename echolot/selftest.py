@@ -15954,8 +15954,8 @@ def _(report):
 # --- the device to record on, and an emulator (#1390) -------------------------
 
 
-@logic("ui: with several devices the start page offers each, and a pick is runner.device in local.yml, "
-       "green on the next page with nothing to refresh")
+@logic("ui: with several devices the start page shows a row of their icons, and pressing one writes runner.device "
+       "to local.yml, its phone green on the next page with nothing to refresh")
 def _(report):
     """The page used to name the serials and send the person to edit a file.
     A pick now writes the one line itself, held against the devices adb lists
@@ -15976,6 +15976,10 @@ def _(report):
         site = ui.Site(project=root, config="echolot.yml", token="selftest", port=1,
                        src=ready.Sources(scan=lambda here: scan_mod.Facts(root=str(here), devices=attached),
                                          pick_device=pick_device))
+        page = ui.answer(site, "GET", "/selftest/", {"Host": site.host}).body
+        # A row of icons, one a device, each a button labelled by its model and serial; the phone grey.
+        assert page.count('name="serial"') == 2 and 'aria-label="sdk_gphone64, serial emulator-5554, an emulator"' in page
+        assert 'class="ico phone-ico"' in page and 'stroke="var(--grey)"' in page, "the phone line's icon"
         line = ready.read(root, "echolot.yml", site.src)["ready"][1]
         assert line["tone"] == "red" and [d["serial"] for d in line["choice"]["devices"]] == [
             "EXAMPLE0001", "emulator-5554"], line
@@ -15988,6 +15992,9 @@ def _(report):
         assert (root / "local.yml").read_text(encoding="utf-8") == "runner:\n  device: emulator-5554\n"
         line = ready.read(root, "echolot.yml", site.src)["ready"][1]
         assert line["tone"] == "green" and line["emulator"] is True and line["choice"]["current"] == "emulator-5554", line
+        page = ui.answer(site, "GET", "/selftest/", {"Host": site.host}).body
+        assert 'value="emulator-5554" class="dev dev-on dev-emu" aria-pressed="true"' in page, "the device in force"
+        assert 'stroke="var(--green)"' in page, "the phone is green once one is in force"
 
 
 @logic("an emulator: one line of local.yml changes and no other, a gradle round passes EMULATOR to the "

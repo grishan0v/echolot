@@ -194,7 +194,8 @@ def phone(cfg: Config | None, facts: scan_mod.Facts | None, said: dict[str, list
     model and whether it is an emulator, the ones it lists and cannot use
     with their state, the one in force, and the file a pick writes. A green
     line on an emulator says so in `emulator`, for the page to warn that its
-    timings do not describe a phone."""
+    timings do not describe a phone. Every phone line says it is one in
+    `kind`, for the page to draw it with a phone."""
     behind = [("echolot scan", f"devices: {s}") for s in said.get("devices", [])]
     wanted = None
     if cfg is not None:
@@ -217,9 +218,9 @@ def phone(cfg: Config | None, facts: scan_mod.Facts | None, said: dict[str, list
             usable = [_device({"serial": s}) for s in e.serials]
         return {**_line(RED, "The phone", f"is not ready: several devices connected: {', '.join(e.serials)}. "
                         f"Pick the one to record on under “The phone”, or name it as `runner.device` in `{shown}`.",
-                        behind), "choice": choice(None)}
+                        behind), "kind": "phone", "choice": choice(None)}
     except runner.RunnerError as e:
-        line = _line(RED, "The phone", f"is not ready: {_sentence(e.gist)}", behind)
+        line = {**_line(RED, "The phone", f"is not ready: {_sentence(e.gist)}", behind), "kind": "phone"}
         # A device named that is not there, while others are: one of them
         # may be picked in its place, from the page.
         return {**line, "choice": choice(None)} if wanted and usable else line
@@ -229,7 +230,7 @@ def phone(cfg: Config | None, facts: scan_mod.Facts | None, said: dict[str, list
         what += ", an emulator"
     # The serial, for whoever asks the phone more: the line beside the
     # button, about the app a macrobenchmark replaces (`check.offer`).
-    line = {**_line(GREEN, "The phone", f"is connected: {what}.", behind), "serial": serial,
+    line = {**_line(GREEN, "The phone", f"is connected: {what}.", behind), "kind": "phone", "serial": serial,
             "emulator": listed["emulator"]}
     # One device and nothing else attached: nothing to pick, as before.
     if len(usable) > 1 or (usable and others):

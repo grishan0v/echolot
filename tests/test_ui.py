@@ -293,7 +293,9 @@ def lines(page) -> dict[str, tuple[str, str]]:
     """The ready sentences by what each is about: its tone, and what it says."""
     out = {}
     for item in page.one("ul", "ready").all("li"):
-        tone = re.search(r"var\(--(red|green|grey)\)", str(item.one("svg").kids[0].attrs)).group(1)
+        # The tone the line is drawn in; the phone's line draws a phone, in green or grey (#1390).
+        tone = item.attrs.get("data-tone") or re.search(r"var\(--(red|green|grey)\)",
+                                                        str(item.one("svg").kids[0].attrs)).group(1)
         text = item.text
         for name in ("This computer", "The phone"):
             if name in text:
@@ -833,7 +835,7 @@ def test_several_phones_before_the_setup_and_local_yml_names_one(project, adb):
     check("Refresh", get(site, "anew").status == 303)
     tone, text = lines(read(get(site).body))["The phone"]
     check("green, the one local.yml names", tone == "green"
-          and text.startswith("ready: The phone is connected: Pixel_8.") and "Change the device" in text, text)
+          and text.startswith("ready: The phone is connected: Pixel_8.") and "the marked one is recorded on" in text, text)
     check("and still no echolot.yml", not (project.root / "echolot.yml").exists())
 
 
