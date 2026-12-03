@@ -2013,6 +2013,15 @@ table above composed its calls: `in a first composition`, `in a frame`,
 `during measure`, or `elsewhere` for any other. `echolot names <trace>
 --grep '\.kt:'` lists every composable, the library's too.
 
+From Compose 1.13, `runtime-tracing` writes the names through Tracing 2.0
+into a trace the app keeps itself. Android's `record_recomposition_trace.py`
+zips that trace with the system's, and `analyze` reads the `.zip` as one
+trace. The app's own track is never merged with the system's, so a call is
+no longer nested under the `Compose:recompose` that composed it, though it
+sits inside it in time. `detail` takes the innermost pass on the thread
+that holds the call, and says the same as on a trace where the two nest
+(#1382).
+
 ## Once you have two of them
 
 Everything here reads one set of traces. The question that brought you —

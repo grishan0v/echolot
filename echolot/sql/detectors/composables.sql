@@ -80,13 +80,31 @@
 -- nearest pass, are written down once as this detector's own table: both
 -- the rows below and the time they stand for (`@intervals`) are read from
 -- it (#490).
+--
+-- From Compose 1.13 the names come another way, and the pass is not their
+-- ancestor any more. `runtime-tracing` 1.13 writes them through Tracing 2.0
+-- into a trace of the app's own, flushed beside the system's and opened with
+-- it as one `.zip`. Its track asks not to be merged with the system's
+-- (`disallow_merging_with_system_tracks`), so trace_processor keeps two
+-- tracks on the one main thread: the composables on one, the runtime's
+-- `Compose:recompose` on the other. The times still nest. On a real app's
+-- recording every call, 2237 of 2237, was `elsewhere`, because
+-- `ancestor_slice` never crosses to the other track (#1382). So a call with
+-- no pass among its ancestors takes the innermost pass on its thread whose
+-- span holds it: the latest to start, and of two that start together the
+-- deeper. Where the two do nest, the ancestor answers first, as before.
 CREATE OR REPLACE PERFETTO TABLE _det_composables AS
 WITH calls AS MATERIALIZED (
-    SELECT s.slice_id, s.name, s.ts, s.dur
+    SELECT s.slice_id, s.name, s.ts, s.dur, s.utid
     FROM _slice_win s
     JOIN _compose_own o ON o.name = s.name
     WHERE s.is_main_thread = 1
       AND (s.name = '{{name_glob}}' OR s.name GLOB '{{name_glob}}')
+),
+passes AS MATERIALIZED (
+    SELECT s.slice_id, s.utid, s.ts, s.ts + s.dur AS te, s.depth
+    FROM _slice_win s
+    WHERE s.is_main_thread = 1 AND s.name = 'Compose:recompose'
 )
 -- The name under the fold every detector groups by (#831).
 SELECT c.slice_id, COALESCE(f.family, c.name) AS name, c.ts, c.dur,
@@ -96,10 +114,15 @@ SELECT c.slice_id, COALESCE(f.family, c.name) AS name, c.ts, c.dur,
         JOIN calls p ON p.slice_id = a.id
         ORDER BY a.depth DESC LIMIT 1)                         AS outer_id,
        -- The nearest pass around it: what composed it is what that
-       -- pass sits under.
-       (SELECT a.id FROM ancestor_slice(c.slice_id) a
-        WHERE a.name = 'Compose:recompose'
-        ORDER BY a.depth DESC LIMIT 1)                         AS pass_id
+       -- pass sits under. Its ancestor on the same track; else, on a
+       -- track of its own, the innermost pass on its thread that holds it.
+       COALESCE(
+           (SELECT a.id FROM ancestor_slice(c.slice_id) a
+            WHERE a.name = 'Compose:recompose'
+            ORDER BY a.depth DESC LIMIT 1),
+           (SELECT p.slice_id FROM passes p
+            WHERE p.utid = c.utid AND p.ts <= c.ts AND p.te >= c.ts + c.dur
+            ORDER BY p.ts DESC, p.depth DESC LIMIT 1))         AS pass_id
 FROM calls c
 LEFT JOIN _name_family f ON f.name = c.name;
 

@@ -1208,6 +1208,67 @@ def _without_compose(slices):
 COMPOSABLE_MASK = "* ([A-Za-z]*.kt:[0-9]*)"
 
 
+def _split_composables(slices) -> tuple[list, list]:
+    """The slice tree parted in two, as Compose 1.13 records it: the system
+    trace's slices with no composable among them, and the composables' calls,
+    each with the calls under it, on their own.
+
+    What else was under a composable stays in the first, where its parent
+    was; a composable under something else is one of the second's roots.
+    """
+    kept: list = []
+    calls: list = []
+    for name, start, dur, children in slices:
+        rest, inner = _split_composables(children)
+        if fnmatch.fnmatchcase(name, COMPOSABLE_MASK):
+            kept.extend(rest)
+            calls.append((name, start, dur, inner))
+        else:
+            kept.append((name, start, dur, rest))
+            calls.extend(inner)
+    return kept, calls
+
+
+# The app's own trace's sequence and its main thread's track.
+IN_PROCESS_SEQUENCE = 4000
+IN_PROCESS_TRACK = 4100_0001
+
+
+def in_process_track(builder, pid: int, tid: int, slices,
+                     category: str = "androidx.compose") -> None:
+    """`slices` on a track of the app's own, as Tracing 2.0 writes it.
+
+    `runtime-tracing` 1.13 and on names composables through
+    `androidx.tracing:tracing-wire`: a trace the app keeps itself and flushes
+    to a file, opened beside the system trace as one `.zip`. Its thread's
+    track descriptor says `disallow_merging_with_system_tracks`, so
+    trace_processor gives the thread a second track for these, beside the
+    one its atrace slices are on: the same thread, the same clock, and no
+    slice of one track the parent of a slice of the other (#1382). One
+    sequence here, as in the app's file; the times are the slices' own.
+    """
+    head = builder.add_packet()
+    head.trusted_packet_sequence_id = IN_PROCESS_SEQUENCE
+    track = head.track_descriptor
+    track.uuid = IN_PROCESS_TRACK
+    track.thread.pid = pid
+    track.thread.tid = tid
+    track.disallow_merging_with_system_tracks = True
+    events = sorted(_flatten(slices, [], iter(range(10**9))), key=lambda e: (e[0], e[1]))
+    for ts, _order, kind, name in events:
+        packet = builder.add_packet()
+        packet.trusted_packet_sequence_id = IN_PROCESS_SEQUENCE
+        packet.timestamp = ts
+        event = packet.track_event
+        event.track_uuid = IN_PROCESS_TRACK
+        if kind == "B":
+            event.type = pb.TrackEvent.TYPE_SLICE_BEGIN
+            event.name = name
+            event.categories.append(category)
+        else:
+            event.type = pb.TrackEvent.TYPE_SLICE_END
+
+
 def _span(builder, cookies, kind, start_ms, dur_ms, **fields) -> None:
     """One timeline entry: a start event, then FrameEnd on the same cookie.
 
@@ -3231,7 +3292,7 @@ def build(frames: bool = True, environment: bool = True,
           unfinished: bool = False, surface: str | None = None,
           window: str | None = None, cut: bool = False, topology: bool = True,
           worker: tuple[str, ...] | None = None, main: tuple[str, ...] = (),
-          own_frames: bool = True) -> bytes:
+          own_frames: bool = True, in_process: bool = False) -> bytes:
     """The fixture trace. `frames=False` leaves out the frame timeline.
 
     Android 11 and below, and any trace recorded without the
@@ -3343,6 +3404,12 @@ def build(frames: bool = True, environment: bool = True,
     the main thread inside the window, one stack every 10 ms from
     `MAIN_SAMPLED_FROM`: what a set whose repeats ran a little differently
     looks like, for `compare` to set function against function (#1065).
+
+    `in_process=True` writes the composables the way `runtime-tracing` 1.13
+    and on writes them: not under the `Compose:recompose` that composed them,
+    but on a track of the app's own trace (`in_process_track`), which the
+    system trace's slices are never merged with (#1382). Same names, same
+    times; only the nesting is gone.
     """
     sched, threads, other_threads = list(SCHED), dict(THREADS), dict(OTHER_THREADS)
     if crowded:
@@ -3413,6 +3480,9 @@ def build(frames: bool = True, environment: bool = True,
         all_slices = {tid: _without_composables(tree) for tid, tree in all_slices.items()}
     if not compose:
         all_slices = {tid: _without_compose(tree) for tid, tree in all_slices.items()}
+    calls: list = []
+    if in_process and composables:
+        all_slices[TID_MAIN], calls = _split_composables(all_slices[TID_MAIN])
     all_slices.update(OTHER_SLICES)
     drawn_app, drawn_seen = _fully_drawn(fully_drawn) if fully_drawn else ([], [])
     created = [(f"performCreate:{cls}", at, CREATED_MS, [])
@@ -3529,6 +3599,8 @@ def build(frames: bool = True, environment: bool = True,
 
     ftrace(builder, by_cpu)
     sys_stats(builder, SYS_STATS if environment else [])
+    if calls:
+        in_process_track(builder, APP_PID, TID_MAIN, calls)
 
     return builder.serialize()
 

@@ -20,6 +20,7 @@ from tests.support import check  # noqa: E402
 
 from echolot import fixture  # noqa: E402
 from echolot.config import Config  # noqa: E402
+from echolot.tp import TraceSession  # noqa: E402
 from echolot.analyze import analyze_trace  # noqa: E402
 
 PID = 7100
@@ -58,15 +59,27 @@ SLICES = [
 ]
 
 
-def _trace(path: Path) -> Path:
+def _trace(path: Path, in_process: bool = False) -> Path:
+    """The trace; `in_process` writes the calls as Compose 1.13 does, on a
+    track of the app's own trace that is never merged with atrace's (#1382)."""
     builder = fixture.TraceProtoBuilder()
     fixture.process_tree(builder, [(PID, APP, {PID: APP})])
-    events = fixture._flatten(SLICES, [], iter(range(10**6)))
+    slices, calls = fixture._split_composables(SLICES) if in_process else (SLICES, [])
+    events = fixture._flatten(slices, [], iter(range(10**6)))
     fixture.ftrace(builder, {0: [
         (ts, order, "print", PID, f"B|{PID}|{name}\n" if kind == "B" else f"E|{PID}\n")
         for ts, order, kind, name in events]})
+    if calls:
+        fixture.in_process_track(builder, PID, PID, calls)
     path.write_bytes(builder.serialize())
     return path
+
+
+def _details(trace: Path) -> dict[str, str]:
+    report = analyze_trace(trace, Config(CONFIG))
+    det = next(d for d in report["detectors"] if d["id"] == "composables")
+    check("composables ran without an error", det["error"] is None, det["error"])
+    return {r["location"].split(" (")[0].rsplit(".", 1)[1]: r["detail"] for r in det["rows"]}
 
 
 def test_each_call_says_what_composed_it(tmp_path: Path) -> None:
@@ -82,3 +95,24 @@ def test_each_call_says_what_composed_it(tmp_path: Path) -> None:
           "is elsewhere", got.get("Item") == "1 during measure · 1 elsewhere", got)
     check("a call with no pass around it is elsewhere, and no first composition",
           got.get("Orphan") == "1 elsewhere", got)
+
+
+def test_a_call_on_a_track_of_its_own_is_told_by_the_pass_that_holds_it(tmp_path: Path) -> None:
+    """Compose 1.13 names composables through Tracing 2.0, on a track the
+    system trace's slices are never merged with: no call has its pass among
+    its ancestors, and every one read as `elsewhere` (#1382). The pass that
+    holds it in time, on its thread, says the same as the ancestor did."""
+    split = _trace(tmp_path / "split.perfetto-trace", in_process=True)
+    with TraceSession(split) as tp:
+        under = tp.query(
+            "SELECT COUNT(*) AS n FROM slice c JOIN ancestor_slice(c.id) a "
+            "WHERE c.name GLOB '* ([A-Za-z]*.kt:[0-9]*)' AND a.name = 'Compose:recompose'")
+        tracks = tp.query(
+            "SELECT COUNT(DISTINCT s.track_id) AS n FROM slice s "
+            "JOIN thread_track t ON t.id = s.track_id JOIN thread USING (utid) "
+            f"WHERE thread.tid = {PID}")
+    check("the fixture's calls are on a track apart, under no pass",
+          (under[0]["n"], tracks[0]["n"]) == (0, 2), (under, tracks))
+    nested = _details(_trace(tmp_path / "nested.perfetto-trace"))
+    check("each call says what composed it, as when the two nested",
+          _details(split) == nested, (_details(split), nested))
