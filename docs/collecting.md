@@ -113,7 +113,8 @@ not cold: …`.
 ## What it needs
 
 - Python 3.10 or newer, with `adb` and `curl` on `PATH`
-- a phone or emulator with USB debugging on; Android 12+ for `frame_jank`
+- a phone or emulator with USB debugging on; Android 12+ for `frame_jank`;
+  on Android 11 each recording starts detached ([Android 11](#android-11))
 - git 2.36 or newer, for Claude Code to install the plugin
 
 The first command that needs `trace_processor` downloads it once: 11–16 MB,
@@ -974,6 +975,36 @@ Use it to try echolot out, not to measure. `collect` keeps
 the report says the set was recorded on an emulator, and
 [`compare`](compare.md#an-emulator-against-a-phone) refuses its report
 against a phone's.
+
+### Android 11
+
+A launch or command round starts its recording with
+`perfetto --background-wait`, which returns once every data source has
+started, so the scenario starts in a recording that is whole. That option
+came in Android 12. The `perfetto` of an Android 11 phone refuses it before
+it records anything (`perfetto: unrecognized option `--background-wait'`),
+and `collect` takes the refusal as the answer: it starts the recording again
+with `--background`, which detaches at once, and starts the scenario two
+seconds later, as a round with [composable names](#composable-names) does on
+any phone. The round says it once, before its first repeat:
+
+```
+  [!] this phone's perfetto has no --background-wait, which came in Android 12: each recording starts detached, and the scenario 2 s after it
+```
+
+and asks no more for the rest of the round. On a Redmi 10C with Android 11
+the first event of such a recording came 90 to 110 ms after `perfetto`
+started, so two seconds is far more than its data sources take, and a launch
+is in its recording whole. The two seconds come out of the recording window:
+a 12-second `duration_ms` leaves the scenario 10. Each trace's account keeps
+how its recording started, `"recording_start": {"waited": false,
+"scenario_after_s": 2}` (`{"waited": true}` where it waited).
+
+What Android 11 does not have, it does not record: SurfaceFlinger's frame
+timeline is Android 12's, so `frame_jank` stays silent there and the report
+says why ([What the trace config must contain](#what-the-trace-config-must-contain)),
+and a trace from before Android 12 names no activity in `performCreate:`.
+Gradle mode does not start `perfetto` itself, and is not affected.
 
 In `gradle` mode the macrobenchmark refuses an emulator
 (`ERRORS (not suppressed): EMULATOR`). When the device the round runs on is
@@ -2010,7 +2041,8 @@ Two things the device decides:
   has the Perfetto SDK to start its data source. Frozen background apps
   never answer, and on that device it came back after 22 seconds, past the
   end of a 12-second recording. With names on, the recording detaches at
-  once and the scenario starts two seconds later.
+  once and the scenario starts two seconds later, as every recording does
+  on [Android 11](#android-11).
 
 With `reset_policy: none` nothing stops the app between repeats, and the
 names do not stop it either: the scenario finds the app on the screen it
