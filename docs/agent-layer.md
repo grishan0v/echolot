@@ -522,6 +522,17 @@ marketplace with one plugin in it, and both hosts read it:
 
 ```bash
 pipx install echolot                          # the CLI the skills drive
+
+# Claude Code
+claude plugin marketplace add grishan0v/echolot
+claude plugin install echolot@echolot
+
+# Codex
+codex plugin marketplace add grishan0v/echolot
+codex plugin add echolot@echolot
+
+# Cursor: a copy in its folder for local plugins, then restart Cursor
+echolot plugin cursor
 ```
 
 - **Claude Code:** `/plugin marketplace add grishan0v/echolot`, then
@@ -564,6 +575,30 @@ pipx install echolot                          # the CLI the skills drive
   repository, with a button that copies each one. To use them, install the
   plugin as above: that keeps the four skills together, at the release of
   the echolot installed.
+
+Then open the agent in your Android project and say what is wrong:
+
+<p>
+  <picture>
+    <source media="(max-width: 767px)" srcset="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ask-narrow.svg">
+    <img alt="What to type in the agent, by the problem you arrive with." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ask-wide.svg" width="880">
+  </picture>
+</p>
+
+<details>
+<summary>The table as text</summary>
+
+- First time in a project: `/echolot` (sets it up: echolot.yml from the repository and a probe trace)
+- Cold start got slower: `/echolot why is cold start slow`
+- Scrolling stutters: `/echolot the feed janks on scroll` (a scroll scenario in echolot.yml, and Android 12+)
+- “App isn't responding”: `/echolot the app froze, see anr.txt` (the report from Crashlytics, Play Console or dumpsys dropbox)
+
+</details>
+
+With the plugin, the command is `/echolot:echolot` in Claude Code,
+`$echolot` in Codex and `/echolot` in Cursor. Without it, `echolot init` puts `/echolot` into the
+project's `.claude/` and points other agents at `echolot guide`: the
+layer this page begins with.
 
 Claude Code needs git 2.36 or newer on `PATH` for this. It fetches
 `plugins/echolot` with a sparse checkout of a partial clone, and tries the

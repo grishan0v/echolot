@@ -3312,7 +3312,7 @@ def build(frames: bool = True, environment: bool = True,
     samples that arrived from a build R8 minified, `"benchmark"` for the same
     build installed as `BENCHMARK`, or `None` for a recording that never
     asked. `None` by default, because that is the default
-    recording. (The README's sample report comes from echolot/demo.py.)
+    recording. (The sample report in docs/analysing.md comes from echolot/demo.py.)
 
     `names=True` writes the config `runner.compose_names` records with, a
     `track_event` source for Compose's category. The composables themselves

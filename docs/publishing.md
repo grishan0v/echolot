@@ -98,7 +98,7 @@ after, on the commit the merge put there.
 #    .claude-plugin/marketplace.json ("v" + the version), and open a pull
 #    request into main (pyproject.toml reads the version from that attribute;
 #    tests/test_plugin.py fails until the four agree). Past 0.10.0, the
-#    action's `uses: grishan0v/echolot@...` lines in README.md and
+#    action's `uses: grishan0v/echolot@...` lines in
 #    docs/compare.md name the same tag; tests/test_action.py holds them
 # 2. once it is merged, tag the merged commit — the tag must be "v" + that
 #    version, the workflow checks

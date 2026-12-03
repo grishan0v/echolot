@@ -48,7 +48,7 @@ name: perfetto-canary
 #
 # That leg asks them in two kinds. Main differs from the pin for good, so
 # whatever is held to the pin's own output moves there and stays moved until
-# the pin does: the README's sample is the demo's report, byte for byte,
+# the pin does: the docs' sample report is the demo's, byte for byte,
 # and v60's startup breakdown gives 19 ms of it to another reason. Those
 # tests carry `@pytest.mark.pinned_output` (pyproject.toml), and in this leg
 # they run in a step of their own whose failures are listed, with their

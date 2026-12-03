@@ -150,6 +150,17 @@ def test_a_page_reaches_the_site_without_what_belongs_to_github() -> None:
           got[4:] == ["```markdown", "[a link in a sample](../README.md)", "```"], got[4:])
 
 
+def test_a_folded_list_reaches_the_site_as_markdown() -> None:
+    """The table of what to type moved from the README to agent-layer.md with
+    its words folded under it (#1393). GitHub renders the list inside the
+    `<details>`; the site showed it as raw Markdown, backticks and all."""
+    text = "\n".join(["<details>", "<summary>The table as text</summary>", "",
+                      "- First: `/echolot`", "", "</details>", "```html", "<details>", "```"])
+    got = site.prepare(text, DOCS / "agent-layer.md").split("\n")
+    check("the fold is marked for the site's Markdown", got[0] == "<details markdown>", got[0])
+    check("and a fold inside a code block is left as written", got[-2] == "<details>", got[-2])
+
+
 def test_a_page_kept_for_the_repository_is_linked_on_github() -> None:
     link = site.target("assets/README.md#where-the-numbers-come-from", DOCS / "compare.md")
     check("assets/README.md stays off the site, and a link to it goes to GitHub",
