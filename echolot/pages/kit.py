@@ -56,6 +56,21 @@ def asset(name: str) -> str:
     return (HERE / name).read_text(encoding="utf-8").strip("\n")
 
 
+def lasted(seconds: float) -> str:
+    """How long something took or has run, as `words.lasted` says it, in the
+    reader's language (#1391): `35 s`, `18 min 35 s`, `2 h 5 min`, `3 days`;
+    `35 с`, `18 мин 35 с` in Russian."""
+    s = int(round(seconds))
+    if s < 60:
+        return i18n.t("unit.s", n=s)
+    if s < 3600:
+        return i18n.t("unit.min_s", m=s // 60, s=s % 60) if s % 60 else i18n.t("unit.min", n=s // 60)
+    if s < 172800:
+        h, m = s // 3600, s % 3600 // 60
+        return i18n.t("unit.h_min", h=h, m=m) if m else i18n.t("unit.h", n=h)
+    return i18n.t("unit.days", n=round(s / 86400))
+
+
 _CODE = re.compile(r"`([^`]+)`")
 
 

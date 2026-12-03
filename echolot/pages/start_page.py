@@ -19,10 +19,9 @@ import json
 import math
 from typing import Any, Callable, Sequence
 
-from ..words import lasted
 from . import kit
 from .i18n import Html, markup, t
-from .kit import e
+from .kit import e, lasted
 
 CSS = ("base.css", "start.css")
 JS = ("base.js", "start.js")
@@ -185,9 +184,41 @@ def run_rows(rows: Sequence[dict[str, Any]]) -> str:
         elapsed = row.get("elapsed")
         since = (f' <time class="run-for" datetime="PT{elapsed}S">{e(lasted(elapsed))}</time>'
                  if isinstance(elapsed, int) and not isinstance(elapsed, bool) else "")
-        out.append(f'<li class="{e(how)}"><span class="run-i">{mark}</span><span class="run-t"><b>{e(row["name"])}</b> '
-                   f'<span>{e(row["note"])}</span>{since}</span></li>')
+        name, note = _step_words(row)
+        out.append(f'<li class="{e(how)}"><span class="run-i">{mark}</span><span class="run-t"><b>{e(name)}</b> '
+                   f'<span>{e(note)}</span>{since}</span></li>')
     return "".join(out)
+
+
+def _step_words(row: dict[str, Any]) -> tuple[str, str]:
+    """A step's name and what is said after it, in the reader's language
+    where the row says which step it is (`check.rows`: `step`); a row that
+    does not, as setup's, as it was written (#1391)."""
+    step = row.get("step")
+    if step not in ("collect", "analyze", "compare"):
+        return row["name"], row["note"]
+    if row.get("gathered"):
+        return t(f"start.step.{step}"), t("start.round.gathered", n=row["gathered"])
+    of = row.get("of")
+    name = (t("start.step.compare_round", round=of["round"], hunt=of["hunt"]) if step == "compare" and of
+            else t(f"start.step.{step}"))
+    return name, _said_of(row, t(f"start.step.{step}_now"))
+
+
+def _said_of(row: dict[str, Any], going: str) -> str:
+    """What is said of a step, a round or a launch by its state alone:
+    `going` while it runs, done, or how it ended."""
+    how = row["state"]
+    if how == "now":
+        return going
+    if how == "done":
+        return t("start.step.done")
+    return t(f"start.ended.{how}") if how in ("failed", "stopped", "cut") else ""
+
+
+def _stage_name(stage: dict[str, Any]) -> str:
+    """A stage's name in the reader's language, by its id (`check.STAGE_WORDS`)."""
+    return t(f"start.stage.name.{stage['id']}")
 
 
 def bar(rows: Sequence[dict[str, str]]) -> str:
@@ -277,10 +308,17 @@ _STAGE_SAID = {"done": "start.stage.done", "now": "start.cell.now", "wait": "sta
 def _ladder(row: dict[str, Any], who: str, key: str) -> str:
     """The stages of the launch under way, or of the one that did not finish
     as they stood when it ended: each one's mark, its name, what it took or
-    has taken, and a line under the one under way."""
+    has taken, and a line under the one under way.
+
+    Each piece of a stage is a piece of its own, in one order, so that where
+    the stages stand in a row the style lines them up across it (#1391): the
+    marks on one line, every name from one top line, every time on a line of
+    its own under its name. A name carries itself in `data-n` as well: the
+    style lays every name out as wide as the one under way is set, so a stage
+    that becomes the one under way changes colour and weight, never size."""
     items = []
     stages = row["stages"]
-    for st in stages:
+    for i, st in enumerate(stages):
         how = st["state"]
         mark = {"done": kit.icon("green"), "now": _NOW}.get(how) or (
             kit.icon(_ROW_ICON[how]) if how in _ROW_ICON else _RING)
@@ -296,17 +334,19 @@ def _ladder(row: dict[str, Any], who: str, key: str) -> str:
             elif st["id"] == "cool" and row.get("cool"):
                 c = row["cool"]
                 sub = f'<span class="ld-s">{e(t("start.ladder.cooling", c=_c(c["c"]), target=_c(c["target_c"])))}</span>'
-            elif st.get("slow"):
-                sub = f'<span class="ld-s slow">{e(st["slow"])}</span>'
+            elif st.get("slow_of"):
+                slow = st["slow_of"]
+                said = t("start.stage.slow_one" if slow["after"] == 1 else "start.stage.slow_many", took=lasted(slow["s"]))
+                sub = f'<span class="ld-s slow">{e(said)}</span>'
         time_cls = "ld-t took" if how == "done" else "ld-t"
         took = _since(st.get("elapsed"), time_cls) if how != "wait" else ""
         if st["id"] == "cool" and how == "done" and st.get("elapsed") == 0:
             took = f'<span class="{time_cls}">{e(t("start.ladder.no_wait"))}</span>'
         current = ' aria-current="step"' if how == "now" else ""
         state = e(t(_STAGE_SAID[how]))
-        items.append(f'<li class="{how}"{current}><span class="ld-i">{mark}</span><span class="ld-c">'
-                     f'<span class="ld-n">{e(st["name"])}<span class="vh">: {state}</span></span>'
-                     f' {took} {sub}</span></li>')
+        items.append(f'<li class="{how}"{current} style="--k:{i}"><span class="ld-i">{mark}</span>'
+                     f'<span class="ld-n" data-n="{e(_stage_name(st))}"><span>{e(_stage_name(st))}</span>'
+                     f'<span class="vh">: {state}</span></span>{took}{sub}</li>')
     here = next((i for i, st in enumerate(stages, 1) if st["state"] not in ("done", "wait")), 1)
     return (f'<p class="ld-k" aria-hidden="true">{e(t("start.ladder.stage", here=here, n=len(stages)))}</p>'
             f'<ol class="ladder" aria-label="{e(t("start.ladder.label", who=who))}" data-k="ladder-{e(key)}">'
@@ -391,7 +431,12 @@ def _head(launches: Sequence[dict[str, Any]], round_: dict[str, Any] | None,
     """Which launch, in a figure that rolls, and the stage it is in with the
     time in it: a name that changes over as the stage does. A round is named,
     with where it is and the time since the press. Once the run ended, the
-    launch that did not finish, or the round, says how it ended instead."""
+    launch that did not finish, or the round, says how it ended instead.
+
+    A round whose stages are drawn says where it is there alone (#1391): its
+    own words beside them named the stage a second time, with a time that was
+    the round's and not the stage's. Its head keeps the time since the press,
+    quietly, as a total."""
     if round_ is not None:
         fig = f'<span class="lx-t">{e(t("start.head.round"))}</span>'
     elif under is not None:
@@ -401,15 +446,30 @@ def _head(launches: Sequence[dict[str, Any]], round_: dict[str, Any] | None,
         done = sum(1 for r in launches if r["state"] == "done")
         fig = f'<b data-count>{done}</b> <span>{e(t("start.head.recorded", n=len(launches)))}</span>'
     now = ""
-    if under is not None and under["state"] == "now":
+    if round_ is not None and under is not None and under["state"] == "now" and under.get("stages"):
+        took = _since(under.get("elapsed"), "lx-for")
+        now = f'<p class="lx-all">{markup("start.head.so_far", time=Html(took))}</p>' if took else ""
+    elif under is not None and under["state"] == "now":
         # A round says where it is in its own words, its launches counted
         # in them; a launch, by the name of its stage.
         stage = next((s for s in under.get("stages") or () if s["state"] == "now"), None)
-        label = stage["name"] if stage and round_ is None else under["note"].rstrip("…")
+        if stage and round_ is None:
+            label = _stage_name(stage)
+        elif under.get("doing") == "cool":
+            label = t("start.round.cooling" if round_ is not None else "start.launch.cooling")
+        elif round_ is None and under.get("doing") == "record":
+            label = t("start.launch.recording")
+        elif round_ is not None and under["note"] == "running…":
+            label = t("start.round.running")
+        else:
+            label = under["note"]
+        label = label.rstrip("…")
         label = label[:1].upper() + label[1:]
         now = f'<p class="lx-now"><span data-say>{e(label)}</span> {_since(under.get("elapsed"))}</p>'
     elif under is not None and under["note"]:
-        said = under["note"][:1].upper() + under["note"][1:]
+        said = (t("start.round.gathered", n=under["gathered"]) if under.get("gathered")
+                else _said_of(under, under["note"]))
+        said = said[:1].upper() + said[1:]
         now = f'<p class="lx-now {e(under["state"])}"><span>{e(said)}</span></p>'
     return f'<div class="lx-h"><p class="lx-fig">{fig}</p>{now}</div>'
 

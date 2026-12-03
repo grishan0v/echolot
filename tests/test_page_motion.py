@@ -473,3 +473,149 @@ def test_a_recording_under_way_is_put_in_place_answer_by_answer(chrome, running_
                                                      if e.get("method") == "Runtime.exceptionThrown"])
     finally:
         tab.close()
+
+
+# --- a macrobenchmark's round on the start page (#1391) ------------------------------------------------------------
+
+ROUND_RUN = {"job": "check", "status": "running", "started": T0,
+             "what": {"do": "record", "scenario": "startup", "mode": "gradle", "launches": None, "expect": 5},
+             "steps": [{"id": "collect", "status": "running", "started": T0}, {"id": "analyze", "status": "waiting"}]}
+ROUND_FILE = {"scenario": "startup", "mode": "gradle", "started": T0 + 1, "pid": 1, "iterations": None, "done": 0,
+              "stages": ["build", "phone", "launches", "collect"]}
+# Names as long as a translation makes them: the line of stages holds them as it holds the English.
+LONG = {"build": "Сборка приложения", "phone": "Подготовка приложения на телефоне", "launches": "Запуски",
+        "collect": "Сбор трейсов с телефона"}
+
+
+def _round(fields: dict, names: dict | None = None, run: dict | None = None) -> dict:
+    run = run or ROUND_RUN
+    collect = {**ROUND_FILE, **fields}
+    rows = check_mod.rows(run, collect, now=T0 + 183)
+    for stage in rows[0].get("stages") or ():
+        stage["name"] = (names or {}).get(stage["id"], stage["name"])
+    return {"status": "running", "rows": rows, "words": check_mod.running_words(run, collect)}
+
+
+def _round_page(folder: Path, name: str, found: dict, poll: bool = False) -> str:
+    view = {**found, "stopping": False, "note": ""}
+    links = {"check-stop": "/the-token/check/stop", **({"check-state": "/the-token/check/state"} if poll else {})}
+    body = (f'<div class="page no-dock"><main><div class="wide"><div class="stack gap-6"><section id="check" '
+            f'class="stack gap-5">{start_page._run(view, lambda link, **kw: links.get(link))}</section>'
+            f'<section id="below" style="height:120px"></section></div></div></main></div>')
+    path = folder / f"{name}.html"
+    path.write_text(kit.document("echolot: a round", body, css=start_page.CSS, js=start_page.JS, policy=kit.SERVED),
+                    encoding="utf-8")
+    return path.as_uri()
+
+
+@pytest.fixture(scope="module")
+def round_pages(tmp_path_factory) -> dict[str, str]:
+    folder = tmp_path_factory.mktemp("round")
+    phone = {"phase": "phone", "stage_at": T0 + 126}
+    launches = {"phase": "phone", "stage_at": T0 + 170, "written": 2}
+    return {f"{state}-{lang}": _round_page(folder, f"{state}-{lang}", _round(fields, names))
+            for state, fields in (("phone", phone), ("launches", launches))
+            for lang, names in (("en", None), ("long", LONG))}
+
+
+# Where each stage's pieces are on the page: the centres of its mark, its name and its column, the column's width,
+# and the top and bottom of its name and the top of its time.
+STAGES_AT = """[...document.querySelectorAll('.ladder li')].filter(li => getComputedStyle(li).display !== 'none').map(li => {
+  const at = el => el ? el.getBoundingClientRect() : null, i = at(li.querySelector('.ld-i')), n = at(li.querySelector('.ld-n')),
+    t = at(li.querySelector('.ld-t')), c = at(li);
+  return {id: li.className, ix: i.left + i.width / 2, nx: n.left + n.width / 2, cx: c.left + c.width / 2, w: c.width,
+          it: i.top, nt: n.top, nb: n.bottom, nh: n.height, tt: t ? t.top : null}; })"""
+
+
+@needs_chrome
+@pytest.mark.parametrize("lang", ["en", "long"])
+def test_the_stages_of_a_round_stand_in_columns_their_names_on_one_line_their_times_under_them(chrome, round_pages, lang):
+    """Where the stages stand in a row, each is a column as wide as the others, its mark and its name centred in it;
+    every name starts on one top line, and a time sits on a line of its own under every name. A stage that comes to be
+    under way is no taller than it was. Where they are a list, a name and its time share their mark's line."""
+    wide = {}
+    for state in ("phone", "launches"):
+        tab = opened(chrome, round_pages[f"{state}-{lang}"], 1280, 900)
+        try:
+            at = tab.eval(STAGES_AT)
+        finally:
+            tab.close()
+        check("four columns", len(at) == 4, at)
+        check("as wide as each other", max(s["w"] for s in at) - min(s["w"] for s in at) < 1, at)
+        check("each mark and name centred in its column",
+              all(abs(s["ix"] - s["cx"]) < 1 and abs(s["nx"] - s["cx"]) < 1 for s in at), at)
+        check("every name from one top line", max(s["nt"] for s in at) - min(s["nt"] for s in at) < .5, at)
+        check("a time under every name", all(s["tt"] is None or s["tt"] >= max(x["nb"] for x in at) - .5 for s in at), at)
+        wide[state] = at
+    check("the stage that came to be under way is no taller, nor any other",
+          [s["nh"] for s in wide["phone"]] == [s["nh"] for s in wide["launches"]], wide)
+    tab = opened(chrome, round_pages[f"launches-{lang}"], 375, 812)
+    try:
+        at = tab.eval(STAGES_AT)
+    finally:
+        tab.close()
+    check("on a phone, the stage under way and the next", len(at) == 2, at)
+    check("a name and its time on their mark's line",
+          all(abs(s["nt"] - s["it"]) < .5 and (s["tt"] is None or abs(s["tt"] - s["it"]) < .5) for s in at), at)
+
+
+PRESSED = "sessionStorage.setItem('echolot-press', JSON.stringify({h: 220, run: false, ended: false}));"
+# The animations under way on the page: all of them, the ones on the part that checks the app, the lines between the
+# stages; whether the page plays its arrival, and whether the press was taken.
+PLAYING = """(() => { const box = document.getElementById('check'), all = document.getAnimations();
+  const on = all.filter(a => a.effect && a.effect.target && box.contains(a.effect.target));
+  return {all: all.filter(a => a.effect && a.effect.getComputedTiming().endTime !== Infinity).length, on: on.length,
+          lines: on.filter(a => a.effect.pseudoElement === '::after').length,
+          arrive: document.documentElement.classList.contains('arrive'), left: sessionStorage.getItem('echolot-press')}; })()"""
+
+
+@needs_chrome
+@pytest.mark.parametrize("reduce", [False, True])
+def test_a_round_that_starts_comes_in_and_draws_its_stages_and_nothing_moves_where_less_motion_is_asked(
+        chrome, round_pages, reduce):
+    """The page that answers the press carries on from where the press left it: the part that checks the app grows,
+    the round comes in piece by piece and its stages draw, the line to a stage before its mark; the page does not
+    come back tile by tile. Where the reader asked for less motion, all of it is simply there."""
+    tab = chrome.page(1280, 900, reduce=reduce)
+    try:
+        tab.send("Page.addScriptToEvaluateOnNewDocument", {"source": PRESSED})
+        tab.goto(round_pages["phone-en"])
+        got = tab.eval(PLAYING)
+    finally:
+        tab.close()
+    check("the press is taken once", got["left"] is None, got)
+    if reduce:
+        check("nothing moves", got["all"] == 0, got)
+    else:
+        check("the round comes in, its stages draw", got["on"] > 6 and got["lines"] == 1, got)
+        check("and the page does not arrive anew", not got["arrive"], got)
+
+
+@needs_chrome
+@pytest.mark.parametrize("reduce", [False, True])
+def test_a_round_is_put_in_place_answer_by_answer_until_its_stages_leave(chrome, tmp_path, reduce):
+    """A round goes from building the app to launching, and its recordings are gathered while the run reads them: the
+    stages and the cells leave, and the run on show is the server's last drawing of it, to the word."""
+    run = {**ROUND_RUN, "steps": [{"id": "collect", "status": "running", "started": T0},
+                                  {"id": "analyze", "status": "waiting"}]}
+    gathered = {**ROUND_RUN, "steps": [{"id": "collect", "status": "done", "started": T0, "finished": T0 + 180},
+                                       {"id": "analyze", "status": "running", "started": T0 + 180}]}
+    first = _round({"phase": "build", "stage_at": T0 + 60})
+    answers = [start_page.progress(_round(fields, run=how)) for fields, how in (
+        ({"phase": "phone", "stage_at": T0 + 126}, run), ({"phase": "phone", "stage_at": T0 + 160, "written": 3}, run),
+        ({"phase": "collect", "stage_at": T0 + 178, "written": 5, "finished": T0 + 180, "exit": 0, "traces": 5}, gathered))]
+    url = _round_page(tmp_path, "round", first, poll=True)
+    tab = chrome.page(1280, 900, reduce=reduce)
+    try:
+        tab.send("Page.addScriptToEvaluateOnNewDocument", {"source": FAKE_FETCH % json.dumps(answers)})
+        tab.goto(url)
+        tab.eval("""new Promise(done => { let n = 0; (function wait() {
+          if (window.__asked > %d || n++ > 200) return setTimeout(done, 1500); setTimeout(wait, 100); })(); })""" % len(answers))
+        shown, last = tab.eval(SHOWN)
+        check("the run on show is the last answer", shown == last, (shown, last))
+        check("its stages and cells left", tab.eval("document.querySelectorAll('#run-live .ladder, #run-live .lx-cells').length")
+              == 0)
+        check("nothing went wrong in the page", not [e for e in tab.chrome.events
+                                                     if e.get("method") == "Runtime.exceptionThrown"])
+    finally:
+        tab.close()

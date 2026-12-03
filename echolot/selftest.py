@@ -15480,6 +15480,77 @@ def _(report):
         assert check_mod.against({**run, "what": {**what, "against": wrong}}) == "the report before it", wrong
 
 
+@logic("ui: a macrobenchmark round says where it is once, in its line of stages, each stage's name "
+       "centred in a column of its own with its time under it")
+def _(report):
+    """The round's head named the stage under way beside its stages, in
+    other words, with the round's time where the stage showed its own; and
+    the names under the line of stages stood at different heights, the one
+    under way bold and taller (#1391). The stages alone say where the round
+    is now, the head keeps the time since the press as a total, and each
+    stage is a mark, a name and a time as pieces of their own, which the
+    style lines up row by row across the stages (a subgrid), every name laid
+    out as wide as it is set under way (`data-n`).
+    """
+    import re as re_mod
+
+    from . import check as check_mod
+    from .pages import kit, start_page
+    t0 = 1_796_200_000.0
+    run = {"job": "check", "status": "running", "started": t0,
+           "what": {"do": "record", "scenario": "startup", "mode": "gradle", "launches": None, "expect": 5},
+           "steps": [{"id": "collect", "status": "running", "started": t0}, {"id": "analyze", "status": "waiting"}]}
+    own = {"scenario": "startup", "mode": "gradle", "started": t0 + 1, "pid": 1, "iterations": None, "done": 0,
+           "stages": ["build", "phone", "launches", "collect"], "phase": "phone", "stage_at": t0 + 126}
+    html = start_page.live(check_mod.rows(run, own, now=t0 + 183))
+    head = html[html.index('<div class="lx-h">'):html.index("</div>", html.index('<div class="lx-h">'))]
+    assert "lx-now" not in head and "getting the app ready" not in head.lower(), head
+    assert '<p class="lx-all"><time class="lx-for" datetime="PT183S">3 min 3 s</time> so far</p>' in head, head
+    stages = re_mod.findall(r'<li class="(\w+)"[^>]*><span class="ld-i">.*?</span><span class="ld-n" data-n="([^"]+)">'
+                            r'<span>([^<]+)</span><span class="vh">[^<]*</span></span>(<time class="ld-t"[^>]*>[^<]*</time>)?'
+                            r'(<span class="ld-s[^"]*">[^<]*</span>)?</li>', html)
+    assert [(how, n == shown) for how, n, shown, *_ in stages] == [
+        ("done", True), ("now", True), ("wait", True), ("wait", True)], stages
+    assert stages[1][3].endswith(">57 s</time>"), stages[1]
+    css = kit.asset("start.css")
+    wide = css[css.index("@container (min-width: 560px)"):]
+    assert "grid-template-rows: subgrid" in wide and "grid-auto-columns: minmax(0, 1fr)" in wide, wide[:400]
+    assert ".ld-n::after { content: attr(data-n); font-weight: 600; visibility: hidden;" in css
+
+
+@logic("ui: every stage, step and time of a run on the start page is said in the reader's language, "
+       "and none in English on a page in another")
+def _(report):
+    """The block of a run said "Launching", "Reading the recordings" and
+    "уже 2 min 48 s" on a Russian page: the engine's words, shown as they
+    came (#1391). Each stage and step is now named by its id from the
+    catalogs, how it stands by its state, and a time in the language's own
+    units (`kit.lasted`). Every catalog names every stage the engine has.
+    """
+    from . import check as check_mod
+    from .pages import i18n, start_page
+    t0 = 1_796_200_000.0
+    run = {"job": "check", "status": "running", "started": t0,
+           "what": {"do": "record", "scenario": "startup", "mode": "gradle", "launches": None, "expect": 5},
+           "steps": [{"id": "collect", "status": "running", "started": t0}, {"id": "analyze", "status": "waiting"}]}
+    own = {"scenario": "startup", "mode": "gradle", "started": t0 + 1, "pid": 1, "iterations": None, "done": 0,
+           "stages": ["build", "phone", "launches", "collect"], "phase": "phone", "stage_at": t0 + 160, "written": 2}
+    rows = check_mod.rows(run, own, now=t0 + 168)
+    english = [name for name, _ in check_mod.STAGE_WORDS.values()] + ["Reading the recordings", "so far", " s<", " min "]
+    for code in i18n.languages():
+        with i18n.use(code):
+            missing = [ident for ident in check_mod.STAGE_WORDS if i18n.t(f"start.stage.name.{ident}")
+                       == f"start.stage.name.{ident}"]
+            assert not missing, (code, missing)
+            html = start_page.live(rows)
+        if code != "en":
+            said = [word for word in english if word in html.replace("data-n=", "")]
+            assert not said, (code, said)
+    with i18n.use("ru"):
+        html = start_page.live(rows)
+    assert "Запускаем" in html and "Читаем записи" in html and ">уже <time" in html and ">2\u00a0мин 48\u00a0с</time>" in html, html
+
+
 def _dig_project(root: Path, allowed: str | None) -> dict:
     """A project both clients could start in but for what the config says:
     Claude Code's commands, a git repository and Codex's rules. The state the
