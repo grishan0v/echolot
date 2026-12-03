@@ -71,6 +71,7 @@ import sqlite3
 import sys
 import threading
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 from typing import Any
@@ -1454,8 +1455,53 @@ def cut_short(path: Path) -> str | None:
 # is stepped over unread.
 HEAD_PACKETS = 64
 HEAD_PACKET_CAP = 64 * 1024
-# The ids of the clocks a clock snapshot names (`BuiltinClock`).
+# The ids of the clocks a clock snapshot names (`BuiltinClock`): the wall
+# clock, and the clock a phone's trace keeps its times on.
 _REALTIME = 1
+_BOOTTIME = 6
+
+
+def _head_packets(f) -> Iterator[bytes]:
+    """The first `HEAD_PACKETS` packets of the trace open as `f`, each as its
+    bytes, a packet larger than `HEAD_PACKET_CAP` stepped over unread. It
+    ends at the first thing that is no packet: a gzip, a JSON trace or a
+    systrace starts otherwise and gives none. `f` may be a member of a
+    `.zip` opened in place, which is read forward and never back."""
+    for _ in range(HEAD_PACKETS):
+        head = f.read(11)
+        if len(head) < 2 or head[0] != 0x0A:
+            return
+        length, used = _varint(head, 1)
+        if used is None:
+            return
+        f.seek(used - len(head), os.SEEK_CUR)
+        if length > HEAD_PACKET_CAP:
+            f.seek(length, os.SEEK_CUR)
+            continue
+        body = f.read(length)
+        if len(body) < length:
+            return
+        yield body
+
+
+def _head_clocks(f) -> Iterator[dict[int, int]]:
+    """The clock snapshots among the first packets of the trace open as `f`
+    (`ClockSnapshot`, field 6 of `TracePacket`), each as {clock id: what it
+    read}, in the order they were written."""
+    for body in _head_packets(f):
+        for number, snapshot in _fields(body):
+            if number != 6 or not isinstance(snapshot, bytes):
+                continue
+            clocks: dict[int, int] = {}
+            for kind, clock in _fields(snapshot):
+                if kind != 1 or not isinstance(clock, bytes):
+                    continue
+                said = dict(_fields(clock))
+                at, ns = said.get(1), said.get(2)
+                if isinstance(at, int) and isinstance(ns, int):
+                    clocks.setdefault(at, ns)
+            if clocks:
+                yield clocks
 
 
 def wall_start(path: Path) -> float | None:
@@ -1477,33 +1523,57 @@ def wall_start(path: Path) -> float | None:
         return None
     with f:
         try:
-            for _ in range(HEAD_PACKETS):
-                head = f.read(11)
-                if len(head) < 2 or head[0] != 0x0A:
-                    return None
-                length, used = _varint(head, 1)
-                if used is None:
-                    return None
-                f.seek(used - len(head), os.SEEK_CUR)
-                if length > HEAD_PACKET_CAP:
-                    f.seek(length, os.SEEK_CUR)
-                    continue
-                body = f.read(length)
-                if len(body) < length:
-                    return None
-                for field, snapshot in _fields(body):
-                    if field != 6 or not isinstance(snapshot, bytes):
-                        continue
-                    for kind, clock in _fields(snapshot):
-                        if kind != 1 or not isinstance(clock, bytes):
-                            continue
-                        said = dict(_fields(clock))
-                        ns = said.get(2)
-                        if said.get(1) == _REALTIME and isinstance(ns, int) and ns > 0:
-                            return ns / 1e9
+            for clocks in _head_clocks(f):
+                ns = clocks.get(_REALTIME)
+                if isinstance(ns, int) and ns > 0:
+                    return ns / 1e9
         except (OSError, ValueError):
             return None
     return None
+
+
+def zip_realtime(path: Path, ts: int, clock: int | None = None) -> int | None:
+    """The phone's wall clock, in nanoseconds since the epoch, at `ts` on the
+    trace's own clock (`clock`, BOOTTIME when None), for a `.zip` of traces trace_processor reads
+    as one; None when no trace in it carries the wall clock, or this cannot
+    tell (#1383).
+
+    Android's `record_recomposition_trace.py` zips the system trace with the
+    trace the app writes itself (Tracing 2.0, Compose 1.13 and on), and
+    trace_processor (v59.1) merges the two, both on BOOTTIME, but keeps
+    none of the system trace's clock snapshots but BOOTTIME's: the wall
+    clock is gone, and `TO_REALTIME(trace_start())` is NULL. So each member
+    is read here as `wall_start` reads a file, from its head, unpacked as
+    it is read and only as far as `HEAD_PACKETS`, and `ts` is turned into
+    the wall clock the way trace_processor does it for a trace read alone:
+    from the latest snapshot at or before `ts`, plus the time since, or the
+    first snapshot's reading for a `ts` before every one.
+    """
+    import zipfile
+    import zlib
+    clock = _BOOTTIME if clock is None else clock
+    read: list[tuple[int, int]] = []
+    try:
+        with zipfile.ZipFile(path) as z:
+            for member in z.infolist():
+                if member.is_dir():
+                    continue
+                with z.open(member) as f:
+                    for clocks in _head_clocks(f):
+                        at, ns = clocks.get(clock), clocks.get(_REALTIME)
+                        if isinstance(at, int) and isinstance(ns, int) and ns > 0:
+                            read.append((at, ns))
+    except (OSError, ValueError, EOFError, RuntimeError, NotImplementedError,
+            zipfile.BadZipFile, zlib.error):
+        return None
+    if not read:
+        return None
+    read.sort()
+    before = [r for r in read if r[0] <= ts]
+    if not before:
+        return read[0][1]
+    at, ns = before[-1]
+    return ns + (ts - at)
 
 
 # The data source of Perfetto's callstack sampler, the one source of the
@@ -1530,20 +1600,7 @@ def samples_asked(path: Path) -> bool | None:
         return None
     with f:
         try:
-            for _ in range(HEAD_PACKETS):
-                head = f.read(11)
-                if len(head) < 2 or head[0] != 0x0A:
-                    break
-                length, used = _varint(head, 1)
-                if used is None:
-                    break
-                f.seek(used - len(head), os.SEEK_CUR)
-                if length > HEAD_PACKET_CAP:
-                    f.seek(length, os.SEEK_CUR)
-                    continue
-                body = f.read(length)
-                if len(body) < length:
-                    break
+            for body in _head_packets(f):
                 for field, config in _fields(body):
                     if field != 33 or not isinstance(config, bytes):
                         continue

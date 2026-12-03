@@ -966,8 +966,10 @@ own clock snapshot says when it began, and `report.json` keeps it as
 `_iter000` to `_iter004` in every round, and read by name it was interleaved,
 round by round, so that the test took the repeat's number for time: 15 cold
 starts of three rounds drifted at p = 0.001 by name and not at all (p = 0.11)
-in the order they were recorded (#848). A set of which some trace does not say
-when is read by directory, then by file name, numbers as numbers. Fewer than
+in the order they were recorded (#848). A `.zip` of the system trace and the
+app's own says when as its system trace does (see below, #1383). A set of
+which some trace does not say when is read by directory, then by file name,
+numbers as numbers. Fewer than
 8 runs are not judged — eight are the fewest a comparison splits four against
 four — and `report.json` keeps the block either way:
 
@@ -2138,7 +2140,12 @@ table above composed its calls: `in a first composition`, `in a frame`,
 From Compose 1.13, `runtime-tracing` writes the names through Tracing 2.0
 into a trace the app keeps itself. Android's `record_recomposition_trace.py`
 zips that trace with the system's, and `analyze` reads the `.zip` as one
-trace. The app's own track is never merged with the system's, so a call is
+trace. trace_processor keeps none of the system trace's wall clock in that
+merge, so when the recording began (`recorded_at`) is read off the head of
+each trace in the `.zip` instead: the moment the system trace gives read
+alone. A `.zip` none of whose traces carries the wall clock has no
+`recorded_at`, and `analyze` says so on the run, since a set it is in is then
+read by file name (#1383). The app's own track is never merged with the system's, so a call is
 no longer nested under the `Compose:recompose` that composed it, though it
 sits inside it in time. `detail` takes the innermost pass on the thread
 that holds the call, and says the same as on a trace where the two nest

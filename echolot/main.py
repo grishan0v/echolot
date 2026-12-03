@@ -5281,7 +5281,7 @@ def cmd_calibrate(args) -> int:
     sitting, what was left out said.
     """
     from .analyze import (DETECTOR_DIR, _include_modules, _recorded_at, _resolve_process,
-                          _setup_context)
+                          _setup_context, no_clock_said)
     from .tp import TraceSession, load_detectors
     _resolved_config(args)
     try:
@@ -5368,9 +5368,12 @@ def cmd_calibrate(args) -> int:
             # `analyze`'s window; a window that is no launch names none.
             launch = bounds.get("defined_by") not in (None, launch_mod.WHOLE)
             run: dict[str, Any] = {
-                "trace": trace, "recorded_at": _recorded_at(tp),
+                "trace": trace, "recorded_at": _recorded_at(tp, trace),
                 "window": {"activity": launch_mod.ended_on(tp, bounds) if launch else None},
                 "window_ms": (bounds["ts_end"] - bounds["ts_start"]) / 1e6, "rows": {}}
+            said = no_clock_said(trace, run["recorded_at"])
+            if said:
+                print(f"[!] {said}", file=sys.stderr)
             _include_modules(tp, detectors)
             for d in detectors:
                 try:
