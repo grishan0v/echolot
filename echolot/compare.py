@@ -1777,7 +1777,22 @@ def _side(report: dict, path: str) -> dict[str, Any]:
         "config_path": cfg.get("path"),
         "defaults": bool(cfg.get("defaults")),
         "recorded_at": began(report.get("recorded_at")),
+        # Recorded on an emulator, where `collect` said (#1390): True, False,
+        # or None where nothing says.
+        "emulator": emulator(report),
     }
+
+
+def emulator(report: dict) -> bool | None:
+    """Whether a report's recordings were made on an emulator, as `analyze`
+    kept it under `environment`; None for a report that does not say."""
+    said = (report.get("environment") or {}).get("emulator")
+    return said if isinstance(said, bool) else None
+
+
+# What a comparison of two emulator rounds says above its table (#1390).
+EMULATOR_SAID = ("Both rounds were recorded on an emulator: the numbers are the host's, not a phone's. "
+                 "Use them to try echolot out, not to measure.")
 
 
 def began(said: Any) -> list[str] | None:
@@ -2562,6 +2577,9 @@ def to_markdown(cmp: dict[str, Any]) -> str:
         out.append(against)
     out.append("")
 
+    if (cmp.get("before") or {}).get("emulator") and (cmp.get("after") or {}).get("emulator"):
+        out.append(f"> ⚠️ {EMULATOR_SAID}")
+        out.append("")
     for warning in cmp["warnings"]:
         out.append(f"> ⚠️ {warning['text']}")
         out.append("")

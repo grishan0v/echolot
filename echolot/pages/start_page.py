@@ -41,20 +41,115 @@ _RING, _NOW = '<i class="ring"></i>', '<i class="beat"></i>'
 _ROW_ICON = {"done": "green", "failed": "red", "stopped": "grey", "cut": "grey"}
 
 
-def _ready(view: dict[str, Any], again: str, lead: bool = True) -> str:
+def _ready(view: dict[str, Any], again: str, lead: bool = True, pick: str | None = None) -> str:
     """The three sentences, each after its icon, and Refresh. The link is the
     screen's one next step while something is in the way, unless the page
     has another (`lead` is off): a project is set up with no phone at hand.
     It reads the repository anew as well, where the server keeps what `scan`
-    read of it (#931)."""
+    read of it (#931). `pick` is where a device picked under the phone line
+    is sent, for a server that takes the press (#1390). The phone's line
+    opens with a phone, green while one is connected and in force, grey
+    while none is; its state is said in words beside it, as every line's."""
     lines = view["ready"]
     items = "".join(
-        f'<li>{kit.icon(line["tone"])}<span><span class="vh">{e(line["state"])}: </span>'
-        f'<b>{e(line["lead"])}</b> {kit.prose(line["text"])}</span></li>' for line in lines)
+        f'<li data-tone="{e(line["tone"])}">{_phone(line["tone"] == "green") if line.get("kind") == "phone" else kit.icon(line["tone"])}'
+        f'<span><span class="vh">{e(line["state"])}: </span>'
+        f'<b>{e(line["lead"])}</b> {kit.prose(line["text"])}{_on_emulator(line)}{_devices(line, pick)}</span></li>'
+        for line in lines)
     blocked = lead and any(line["tone"] == "red" for line in lines)
     button = (f'<a class="btn {"primary" if blocked else "line"}" href="{e(again)}">{e(t("start.refresh"))}</a>')
     return (f'<div class="start-ready stack gap-3"><ul class="ready" aria-label="{e(t("start.ready_label"))}">{items}</ul>'
             f'<div class="rowf">{button}<span class="small sub">{e(t("start.refresh_hint"))}</span></div></div>')
+
+
+def _phone(on: bool) -> str:
+    """The phone line's icon, of a level's size: a phone, in the green of
+    what is ready while one is connected, in grey while none is."""
+    ink = "var(--green)" if on else "var(--grey)"
+    return (f'<svg class="ico phone-ico" viewBox="0 0 16 16" aria-hidden="true">'
+            f'<rect x="4" y="1.5" width="8" height="13" rx="1.9" fill="{"var(--green-soft)" if on else "none"}" '
+            f'stroke="{ink}" stroke-width="1.5"/><path d="M7 11.9h2" stroke="{ink}" stroke-width="1.5" '
+            f'stroke-linecap="round"/></svg>')
+
+
+# The devices of the choice, as the icons of a row (#1390): a phone, and an
+# emulator as a phone on a screen, the host's. Drawn in the colour of the
+# button they are in.
+_DEVICE_ICON = {
+    "phone": ('<rect x="7" y="2" width="10" height="20" rx="2.6" fill="none" stroke="currentColor" '
+              'stroke-width="1.6"/><path d="M10.5 18.6h3" stroke="currentColor" stroke-width="1.6" '
+              'stroke-linecap="round"/>'),
+    "emulator": ('<rect x="2" y="3" width="20" height="13.5" rx="2" fill="none" stroke="currentColor" '
+                 'stroke-width="1.6"/><path d="M8.5 20.6h7M12 16.5v4.1" stroke="currentColor" stroke-width="1.6" '
+                 'stroke-linecap="round"/><rect x="9.6" y="5.6" width="4.8" height="8.3" rx="1.1" fill="none" '
+                 'stroke="currentColor" stroke-width="1.4"/>'),
+}
+
+
+def _breakable(name: str) -> str:
+    """A model or serial as markup that wraps after its `_` and `-` before
+    anywhere else: `sdk_gphone64_arm64` under an icon of a phone's width."""
+    return "".join(e(c) + ("<wbr>" if c in "_-" else "") for c in name)
+
+
+def _device_icon(kind: str) -> str:
+    return f'<svg class="dev-i" viewBox="0 0 24 24" aria-hidden="true">{_DEVICE_ICON[kind]}</svg>'
+
+
+def _on_emulator(line: dict[str, Any]) -> str:
+    """What a green line on an emulator says under it (#1390): that its
+    timings are the host's."""
+    if line.get("tone") != "green" or not line.get("emulator"):
+        return ""
+    return f'<span class="dev-warn" id="emulator-warning" role="note">{markup("start.device.emulator_warning")}</span>'
+
+
+def _devices(line: dict[str, Any], pick: str | None) -> str:
+    """The devices adb found, under the phone line, where it has a choice
+    and the server takes the press (#1390): a row of icons, one a device, so
+    that how many there are reads at a glance, and the row is the choice
+    itself. Pressing a device's icon records on it; the one in force is
+    marked (`aria-pressed`); an emulator has an icon of its own. A device adb
+    lists and cannot use is a grey icon that presses nothing, its reason on
+    hover or focus. Every icon is labelled by the model and the serial."""
+    choice = line.get("choice")
+    if not choice or not pick:
+        return ""
+    current = choice.get("current")
+    devices = list(choice.get("devices") or ())
+    others = list(choice.get("others") or ())
+    icons = []
+    for d in devices:
+        serial, emulator = str(d["serial"]), bool(d.get("emulator"))
+        name = str(d.get("model") or serial)
+        label = t("start.device.label_emulator" if emulator else "start.device.label", model=name, serial=serial)
+        on = serial == current
+        badge = f'<span class="dev-tag">{e(t("start.device.emulator"))}</span>' if emulator else ""
+        icons.append(f'<button type="submit" name="serial" value="{e(serial)}" class="dev{" dev-on" if on else ""}'
+                     f'{" dev-emu" if emulator else ""}" aria-pressed="{"true" if on else "false"}" aria-label="{e(label)}" '
+                     f'title="{e(label)}">{_device_icon("emulator" if emulator else "phone")}'
+                     f'<span class="dev-name">{_breakable(name)}</span>{badge}</button>')
+    for o in others:
+        serial = str(o["serial"])
+        why = t("start.device.off", serial=serial, state=_state(o.get("state") or ""))
+        icons.append(f'<span class="dev dev-off" tabindex="0" role="img" aria-label="{e(why)}" title="{e(why)}">'
+                     f'{_device_icon("phone")}<span class="dev-name">{_breakable(serial)}</span>'
+                     f'<span class="dev-tip" aria-hidden="true">{e(why)}</span></span>')
+    said = []
+    if any(d.get("emulator") for d in devices):
+        said.append(f'<p class="small sub">{markup("start.device.emulator_note")}</p>')
+    said.append(f'<p class="small sub">{markup("start.device.writes", file=choice.get("file") or "local.yml")}</p>')
+    found = t("start.device.found" if current else "start.device.found_pick", n=len(devices) + len(others))
+    return (f'<form method="post" action="{e(pick)}" class="dev-pick stack gap-2" id="device-pick">'
+            f'<p class="small dev-found" id="device-found">{e(found)}</p>'
+            f'<div class="dev-row" role="group" aria-labelledby="device-found">{"".join(icons)}</div>'
+            f'{"".join(said)}</form>')
+
+
+def _state(state: str) -> str:
+    """Why adb lists a device that cannot be used, in the reader's words."""
+    known = {"unauthorized", "offline", "no permissions", "recovery", "sideload", "bootloader"}
+    return t(f"start.device.state.{state.replace(' ', '_')}") if state in known else state
 
 
 def _next(step: dict[str, Any], red: bool = True) -> str:
@@ -337,6 +432,11 @@ def live(rows: Sequence[dict[str, Any]]) -> str:
     under = round_ if round_ is not None else next(
         (r for r in launches if r["state"] in ("now", "failed", "stopped", "cut")), None)
     parts = [_head(launches, round_, under)]
+    if round_ is not None and round_.get("emulator"):
+        # The round runs on an emulator, by the suppress `collect` passed
+        # to the benchmark where it had to (#1390).
+        said = "start.run.emulator" if round_.get("emulator") == "suppressed" else "start.run.emulator_kept"
+        parts.append(f'<p class="small dev-warn" id="round-emulator" role="note">{markup(said)}</p>')
     if launches or (round_ is not None and (round_.get("cells") or {}).get("of")):
         parts.append(_cells(launches, round_))
     if under is not None and under.get("stages"):
@@ -762,7 +862,7 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     if far_html or far_card:
         css += ("elsewhere.css",)
     body = f'<div class="start-body stack gap-6">{dig_html}{body}{_reports(view, link, far_card)}</div>'
-    main = (f'<main><div class="wide start">{head}{_ready(view, link("anew") or link("start") or "", lead)}{body}'
+    main = (f'<main><div class="wide start">{head}{_ready(view, link("anew") or link("start") or "", lead, link("device"))}{body}'
             f'{_settings(view, launches, limit)}</div></main>')
     page = f'<div class="page no-dock">{kit.topbar([name, view.get("scenario")], steps)}{main}</div>'
     return kit.document("echolot" + (f": {name}" if name else ""), page, css=css, js=js, policy=kit.SERVED,

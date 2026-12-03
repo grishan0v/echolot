@@ -1830,6 +1830,25 @@ def _same_scenario(before: dict, after: dict, before_path: Path, after_path: Pat
             f"against its own; `--scenario` picks which latest report to use")
 
 
+def _same_device_kind(before: dict, after: dict, before_path: Path, after_path: Path) -> None:
+    """Refuse an emulator's report against a phone's (#1390).
+
+    The way two scenarios are refused: every row moves, by how much faster
+    or slower the host is than the phone, and none of it is the change being
+    looked for. A report that does not say where it was recorded, as one
+    from before `collect` kept it, says nothing either way.
+    """
+    a, b = compare_mod.emulator(before), compare_mod.emulator(after)
+    if a is None or b is None or a == b:
+        return
+    on = {True: "an emulator", False: "a phone"}
+    raise ConfigError(
+        f"these two reports were not recorded alike: {before_path} was recorded on {on[a]}, "
+        f"{after_path} on {on[b]}. An emulator's timings are the host's, not a phone's, so every "
+        f"row would move by the difference between the two machines. Record both on the same "
+        f"device")
+
+
 def _same_window(before: dict, after: dict, before_path: Path, after_path: Path) -> None:
     """Refuse two reports whose windows were not defined the same way.
 
@@ -2017,6 +2036,7 @@ def cmd_compare(args) -> int:
             _same_window(before, after, before_path, after_path)
         _same_scenario(before, after, before_path, after_path)
         _same_window(before, after, before_path, after_path)
+        _same_device_kind(before, after, before_path, after_path)
         # The comparison goes beside the scenario's own report.
         scenario = before.get("scenario") or after.get("scenario")
         if args.cfg is not None and not args.scenario and scenario in args.cfg.scenarios:

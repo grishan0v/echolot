@@ -842,6 +842,23 @@ names both counts. On an SM-A515F one scroll JIT-compiled 64 methods on its
 profile, 328 after `cmd package compile -m verify` and 2 after `-m speed`.
 A report from before the field gets no warning.
 
+### An emulator against a phone
+
+`collect` keeps beside each trace whether the device was an emulator, and the
+report carries it as `environment.emulator` ([An emulator](collecting.md#an-emulator)).
+An emulator's timings are the host's: every row of a comparison against a
+phone's round would move by the difference between the two machines, and
+none of it would be the change being looked for. So `echolot compare` refuses
+the pair, the way it refuses two scenarios, with exit code 2 and no table:
+
+```
+error: these two reports were not recorded alike: emu/report.json was recorded on an emulator, phone/report.json on a phone. (…) Record both on the same device
+```
+
+Two emulator rounds are compared, and the comparison says above its table,
+and on its page, that both were recorded on an emulator. A report from before
+`collect` kept the mark says nothing either way and is compared as before.
+
 ### How the two were recorded
 
 `recording` is about the recording rather than the device. Every report
