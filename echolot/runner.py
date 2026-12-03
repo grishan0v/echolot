@@ -323,6 +323,16 @@ data_sources: {
 # on that device was in its recording.
 TRACK_EVENT_START_S = 2
 
+# `--background-wait` came in Android 12. The `perfetto` of an Android 11
+# phone knows only `--background`, and refuses the other before it records
+# anything: `perfetto: unrecognized option `--background-wait'` (#1403). A
+# round there starts each recording detached, as a round with composable
+# names does, and the scenario `TRACK_EVENT_START_S` after it. On a Redmi
+# 10C with Android 11, the first event of three such recordings was 90 to
+# 110 ms after `perfetto` started: two seconds is far more than its data
+# sources take there, and a launch is in the recording whole.
+_NO_BACKGROUND_WAIT = re.compile(r"(unrecognized|unknown|invalid) option\W+background-wait")
+
 
 class RunnerError(Exception):
     """A device or scenario problem, said as a sentence rather than a traceback.
@@ -2941,6 +2951,10 @@ class Prepared:
     warmup: int = 0
     first_since: str | None = None
     first_since_maybe: bool = False
+    # Whether the phone's `perfetto` takes `--background-wait`: None until a
+    # recording without composable names has started, False on a phone where
+    # it refused it (#1403).
+    waits: bool | None = None
 
     @property
     def asked(self) -> str | None:
@@ -3128,6 +3142,49 @@ class Repeat:
     # with `reset_policy: none`; None in any other round, or where the
     # device did not say (#1133).
     at_start: AtStart | None = None
+    # Whether the recording started detached, and the scenario
+    # `TRACK_EVENT_START_S` after it, rather than once every data source had
+    # started (`start_recording`).
+    detached: bool = False
+
+
+def start_recording(p: Prepared, log: Callable[[str], None]) -> bool:
+    """Start the repeat's recording on the phone, and say whether it was
+    started detached, its data sources not waited for.
+
+    `--background-wait` returns once every data source has started, and the
+    scenario starts in a recording that is whole. A round with composable
+    names detaches at once: that wait waits on every process with the
+    Perfetto SDK and outlasts the recording (see `TRACK_EVENT_START_S`). So
+    does a round on a phone whose `perfetto` has no `--background-wait`,
+    Android 11's: the first start that refuses it is said once and made
+    again with `--background`, and the round asks no more (#1403).
+    """
+    detached = p.names or p.waits is False
+
+    def start(flag: str) -> None:
+        _run(["adb", "-s", p.device, "shell", "perfetto", "-c", "-", "--txt",
+              "-o", DEVICE_TRACE, flag], stdin=p.config, timeout=120)
+
+    try:
+        start("--background" if detached else "--background-wait")
+    except RunnerError as e:
+        if detached or not _NO_BACKGROUND_WAIT.search(str(e)):
+            raise
+        p.waits = False
+        log(NO_BACKGROUND_WAIT_LINE)
+        start("--background")
+        return True
+    if not detached:
+        p.waits = True
+    return detached
+
+
+# Said once, before the first repeat's line, on a phone whose `perfetto`
+# refused `--background-wait`.
+NO_BACKGROUND_WAIT_LINE = (
+    f"  [!] this phone's perfetto has no --background-wait, which came in Android 12: "
+    f"each recording starts detached, and the scenario {TRACK_EVENT_START_S} s after it")
 
 
 def _unmeasured(mode: str, reset: str, info: dict) -> bool:
@@ -3222,16 +3279,11 @@ def record_one(p: Prepared, settled, i: int, attempt: int,
     if found is not None and i == 0 and attempt == 1:
         log(f"  {found.said}")
     _run(["adb", "-s", dev, "shell", "rm", "-f", DEVICE_TRACE])
-    # With composable names, `--background-wait` waits on every SDK
-    # producer on the device and outlasts the recording (see
-    # TRACK_EVENT_START_S).
-    _run(["adb", "-s", dev, "shell", "perfetto", "-c", "-", "--txt",
-          "-o", DEVICE_TRACE, "--background" if p.names else "--background-wait"],
-         stdin=p.config, timeout=120)
+    detached = start_recording(p, log)
     recording_since = time.monotonic()
     # The trace's own window began: perfetto ends it `duration_ms` on.
     enter(OPEN if p.mode == "launch" else RUN, traced_at=time.time(), trace_s=duration_ms / 1000)
-    if p.names:
+    if detached:
         time.sleep(TRACK_EVENT_START_S)
 
     info: dict = {}
@@ -3271,7 +3323,7 @@ def record_one(p: Prepared, settled, i: int, attempt: int,
         log(_has_line(p.planted) if lacking == [] else _unread_line(p.planted, why))
     repeat = Repeat(round=p, i=i, attempt=attempt, info=info, left=left, was=was,
                     again=again, restops=restops, waited=waited, cooldown=cooldown,
-                    before=now, at_start=found)
+                    before=now, at_start=found, detached=detached)
     # A launch that `am start` refused is judged on what it said (#385), and
     # nothing more is read for it.
     if info.get("launch_error"):
@@ -3447,6 +3499,10 @@ def repeat_facts(repeat: Repeat, verdict: Verdict) -> dict:
         # Whether the phone was an emulator, for the report to say and
         # `compare` to refuse against a phone (#1390).
         "emulator": is_emulator(p.device),
+        # How the recording started: once every data source had (`waited`),
+        # or detached, the scenario `scenario_after_s` after it (#1403).
+        "recording_start": ({"waited": False, "scenario_after_s": TRACK_EVENT_START_S}
+                            if repeat.detached else {"waited": True}),
         **p.settings,
         "cooldown": repeat.cooldown,
         **({"markers_in_build": p.built} if p.built is not None else {}),
