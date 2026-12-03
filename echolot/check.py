@@ -1315,7 +1315,7 @@ def reading(project: Path, st: dict[str, Any], run: dict[str, Any] | None,
     view: dict[str, Any] = {"status": status, "scenario": what.get("scenario"), "do": what.get("do"),
                             "rows": remember(project, rows(run, collect)) if status == job.RUNNING else rows(run, collect), "words": "", "title": "", "text": "", "said": None,
                             "todo": "", "counts": None, "report": False, "compare": None, "stopping": False,
-                            "note": "", "switch": False, "kept": None}
+                            "note": "", "switch": False, "kept": None, "left": None}
     if status == job.RUNNING:
         view["words"] = running_words(run, collect)
         with contextlib.suppress(OSError):
@@ -1329,6 +1329,9 @@ def reading(project: Path, st: dict[str, Any], run: dict[str, Any] | None,
     done, _ = _recorded(run, collect)
     ended = next((s for s in run.get("steps") or [] if s.get("status") in (job.RUNNING, job.FAILED, job.STOPPED)), None)
     where = (ended or {}).get("id")
+    # What rounds that failed or were stopped left, of no further use:
+    # this run's own recording when it ended so, else earlier ones (#1392).
+    view["left"] = left_over(project, here=where == "collect" and status != job.DONE)
     report_path = _report_of(run)
     compared = _step(run, "compare")
     read_step = _step(run, "analyze")
@@ -1401,6 +1404,26 @@ def reading(project: Path, st: dict[str, Any], run: dict[str, Any] | None,
             view["todo"] = ("What the command says above is the reason, and its line that starts with → says "
                             "what to do about it. Then press the button again.")
     return view
+
+
+def left_over(project: Path, here: bool, look: Callable[[str, list[str]], dict[str, int] | None] | None = None,
+              ) -> dict[str, Any] | None:
+    """What recordings that failed or were stopped left that is of no
+    further use (`leftovers.find`), for the quiet line under the run with
+    its Delete (#1392): how many files, how large, each with where it is,
+    its size and what it is, and the list's fingerprint, which the press
+    carries. `here` says the run's own recording ended so; else it is
+    earlier ones'. None where nothing is left."""
+    from . import leftovers
+    try:
+        found = leftovers.find(project, look=look)
+    except OSError:
+        return None
+    if not found.offered:
+        return None
+    return {"files": found.files, "size": leftovers.size_text(found.size), "token": found.fingerprint(),
+            "this": here, "items": [{"path": leftovers.shown(i, project), "size": leftovers.size_text(i.size),
+                                     "kind": i.kind} for i in found.offered]}
 
 
 def kept_round(project: Path, run: dict[str, Any], collect: dict[str, Any] | None, scenario: Any,

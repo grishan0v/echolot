@@ -393,6 +393,20 @@ itself.
 Ctrl-C in the terminal of `echolot ui` ends a check that is running, the way
 **Stop** does, and the page of the next start says that it was cut short.
 
+**What a stopped or failed recording left** that is of no further use is
+said in one quiet line under the run: "This attempt left 3 files (12 MB)
+that won't help later." A fold under it lists each file, where it is, its
+size and what it is: part of a set that never got all its repeats, the
+macrobenchmark's copy of a recording echolot kept, a recording left on the
+phone. **Delete** removes exactly that list and nothing else, and nothing
+is deleted without the press: a list that changed since the page was drawn,
+or a recording that runs, deletes nothing and says why. The recordings a
+failed round kept to explain its failure are not in the list until a later
+round of the scenario passes; after a run that ended well, the line names
+them as earlier attempts'. What is listed, and what never is, is the same
+as `echolot clean`'s: [What a failed or stopped round
+leaves](collecting.md#what-a-failed-or-stopped-round-leaves).
+
 A run's last word stays on the start page while it is the latest thing that
 happened, for a day at most. Once a recording is made or a report written
 some other way, or the day is over, the page shows the project as it stands.

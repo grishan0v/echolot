@@ -1380,7 +1380,9 @@ from the phone was cut short is deleted, so the traces kept are whole ones.
 The recordings set aside as not cold are named on the same line, and when no
 repeat was kept yet they are what it names: `collect interrupted before the
 first of 5 repeats was kept: the recording set aside as not cold is kept in
-.echolot/traces: startup_iter000-warm.perfetto-trace`.
+.echolot/traces: startup_iter000-warm.perfetto-trace`. What the round leaves
+that is of no further use is listed under that line: see
+[What a failed or stopped round leaves](#what-a-failed-or-stopped-round-leaves).
 
 The run log, `.echolot/log/runs.jsonl`, keeps the same cause and fix at the
 head of the run's `error`, followed by as much of the full message as fits in
@@ -1396,6 +1398,62 @@ Six gradle failures come with the one thing that fixes them:
 | `INSTALL_PARSE_FAILED_NO_CERTIFICATES` | the APK is not signed, and a phone installs no APK that is not | sign it: four `-Pandroid.injected.signing.*` arguments in `runner.gradle_args` sign it with this computer's debug key ([`gradle` mode](#gradle--the-macrobenchmark-writes-its-own) lists them); or give gradle the keys the build script signs with |
 | `INSTALL_FAILED` / `signatures do not match` | the APK did not install | uninstall the app from the device first — a build signed differently cannot go over the one that is there |
 | `must not be running prior to cold start` | the app was still running when the benchmark wanted a cold start: something started it again, or the launch before had not ended | often a one-off: record again; if it repeats, look for a service or a broadcast that starts the app |
+
+### What a failed or stopped round leaves
+
+A round that fails or is stopped leaves things behind, in the project and on
+the phone, and `collect` ends it with the list of those that are of no
+further use, each with its size, and the command that deletes them:
+
+```text
+Left by recordings that failed or were stopped, of no further use: 5 files (12 MB)
+  .echolot/traces/startup_iter000.perfetto-trace  4 MB  — part of a set that never got all its repeats
+  .echolot/traces/startup_iter001.perfetto-trace  4 MB  — part of a set that never got all its repeats
+  /data/misc/perfetto-traces/echolot.pftrace on R58M123ABC  4 MB  — on the phone, never pulled or not removed
+`echolot clean` deletes them; it asks first.
+```
+
+The list is exact. A round says in `collect.json` what it writes as it
+writes it, before the file is there (`wrote`, `phone`, `built`), and a round
+that ends badly files that record in `.echolot/log/leftovers.json`; a round
+whose process was killed before it could is read from its `collect.json`,
+and filed by the next `collect`. Nothing is found by a pattern over a folder:
+a path is listed only where a round recorded it, where it is still there, and
+where it is what echolot writes there.
+
+What can be listed:
+
+- **part of a set**: the traces a stopped or failed launch or command round
+  pulled under the set's names before it ended, with the account beside
+  each. The set before it is in the folder it was set aside into, and stays;
+- **a recording that waited for its first look**: the folder the first trace
+  waits in (`.<scenario>-first`), left only where the process was killed;
+- **the macrobenchmark's copy**: the traces a failed gradle round wrote in the
+  module's `build/` folder, which it copied into its `-failed-` folder. Only
+  while they are the same files: the task's next run writes new ones under
+  the same names;
+- **on the phone**: the recording of launch and command modes
+  (`/data/misc/perfetto-traces/echolot.pftrace`), the macrobenchmark's traces
+  a stopped gradle round left in its media folder, and the library composable
+  names pushed there. The phone is asked which of them it still has; one that
+  does not answer is said, and nothing of it is listed.
+
+The traces a failed round kept to explain its failure, its
+`<scenario>-failed-<when>/` folder and the recordings it set aside as not
+cold, are not listed at first: they are what is read to find out what went
+wrong. `collect` says they are held, and until when; they are listed once a
+later round of the same scenario passes. Never listed: a complete set,
+reports, a set a later round set aside, any trace a report was read from or
+an investigation filed, and any path outside the project's `.echolot/`, the
+gradle project's `build/` folders and the phone paths above, whatever its
+name looks like.
+
+`echolot clean` lists the same and asks before it deletes anything; `--yes`
+deletes without asking, which is needed where there is no terminal,
+`--dry-run` lists alone, and `--all` takes the held traces too. With nothing
+left over it says so and deletes nothing. The start page of
+[`echolot ui`](ui.md#check-the-app) says the same in a quiet line under
+the run, with the list and **Delete**.
 
 ### Anchors the code no longer writes
 
