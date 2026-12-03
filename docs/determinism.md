@@ -29,7 +29,7 @@ echolot doctor
 ## The .claude/ layer in this project
 
   10 template files: 10 current
-  installed by echolot 0.21.0, this is 0.21.0
+  installed by echolot 0.22.0, this is 0.22.0
   the layer is current.
 
 ## Self-check on a synthetic trace
@@ -50,7 +50,7 @@ starts, a CI step, or anyone piping into `head`; the full output is a line of
 session would pay for again.
 
 ```
-echolot 0.21.0 · trace_processor v59.1 · perfetto 0.59.1 · python 3.14.7
+echolot 0.22.0 · trace_processor v59.1 · perfetto 0.59.1 · python 3.14.7
 layer: current (10 files)
 self-check: N of N passed
 ```
@@ -404,7 +404,7 @@ itself, marks the row, and names the source under the path:
 `doctor -q` puts the same on its first line:
 
 ```
-echolot 0.21.0 · trace_processor … (custom binary from toolchain.tp_binary in local.yml) · …
+echolot 0.22.0 · trace_processor … (custom binary from toolchain.tp_binary in local.yml) · …
 ```
 
 and the footer under the findings in `report.md` reads:
