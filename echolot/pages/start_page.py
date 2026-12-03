@@ -497,6 +497,21 @@ def _kept(kept: dict[str, Any], far: bool) -> str:
     return f'<p class="small sub measure" id="run-kept">{said}</p>'
 
 
+def _leftovers(left: dict[str, Any], action: str | None) -> str:
+    """What recordings that failed or were stopped left, of no further use
+    (`check.left_over`, #1392): one quiet line, the list in a fold, and
+    Delete, which carries the list it was drawn with and removes nothing
+    when that list has changed since."""
+    said = markup("start.left.this" if left["this"] else "start.left.earlier", n=left["files"], size=left["size"])
+    rows = "".join(f'<li><code>{e(i["path"])}</code> {e(i["size"])} — {e(t("start.left.kind." + i["kind"]))}</li>'
+                   for i in left["items"])
+    listed = kit.fold(t("start.left.list"), f'<ul class="small stack gap-1">{rows}</ul>')
+    button = (f'<form method="post" action="{e(action)}" class="rowf"><input type="hidden" name="list" '
+              f'value="{e(left["token"])}"><button type="submit" class="btn line" id="run-left-delete">'
+              f'{e(t("start.left.delete"))}</button></form>' if action else "")
+    return f'<div class="stack gap-2" id="run-left"><p class="small sub measure">{said}</p>{listed}{button}</div>'
+
+
 def _run(run: dict[str, Any], link: Link) -> str:
     """The last run, drawn the same way from its start to its end (`live`):
     while it goes, Stop and the run that moves on by itself; once it ended,
@@ -535,6 +550,8 @@ def _run(run: dict[str, Any], link: Link) -> str:
         parts.append(f'<p class="small sub measure">{kit.prose(run["todo"])}</p>')
     if run.get("kept"):
         parts.append(_kept(run["kept"], bool(link("look"))))
+    if run.get("left"):
+        parts.append(_leftovers(run["left"], link("left-delete")))
     return f'<div class="stack gap-3" id="run" data-state="{e(run["status"])}">{"".join(parts)}</div>'
 
 

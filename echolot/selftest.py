@@ -15065,6 +15065,47 @@ def _(report):
         assert i18n.t("start.head.recorded", n=5) == "из 5 запусков записано", i18n.t("start.head.recorded", n=5)
 
 
+@logic("collect: what a round that failed or was stopped left is offered from its own record alone — half a "
+       "set at once, its kept traces once a later round passes, never a report's trace or a path outside")
+def _(report):
+    """A round that ends badly leaves half a set, kept traces, copies on
+    the phone, and nothing offered to take them away (#1392). The list is
+    what the round recorded it wrote (`runner.Wrote`), filed when it ended
+    (`leftovers.ended`); deleting removes exactly that list."""
+    from . import leftovers, recording
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        traces = root / ".echolot" / "traces"
+        kept = traces / "startup-failed-20261203-101010"
+        kept.mkdir(parents=True)
+        half = traces / "startup_iter000.perfetto-trace"
+        half.write_bytes(b"half a set")
+        recording.write(half, {"scenario": "startup"})
+        (kept / "Bench_iter000.perfetto-trace").write_bytes(b"kept")
+        outside = root / "elsewhere" / "startup_iter000.perfetto-trace"
+        outside.parent.mkdir()
+        outside.write_bytes(b"looks like one")
+        whole = traces / "startup-20261202-090909"
+        whole.mkdir()
+        (whole / "startup_iter000.perfetto-trace").write_bytes(b"a complete set")
+        now = time.time()
+        leftovers.ended(root, {"scenario": "startup", "started": now - 60, "out": str(traces),
+                               "kept": str(kept), "wrote": [str(outside)]}, "failed")
+        leftovers.ended(root, {"scenario": "startup", "started": now - 30, "out": str(traces),
+                               "wrote": [str(half), str(whole / "startup_iter000.perfetto-trace")]}, "stopped")
+        found = leftovers.find(root, look=lambda serial, paths: {})
+        assert [(i.kind, Path(i.path).name, i.files) for i in found.offered] == [
+            ("set", half.name, 2)], found.offered
+        assert [i.kind for i in found.held] == ["kept"], found.held
+        leftovers.passed(root, "startup")
+        found = leftovers.find(root, look=lambda serial, paths: {})
+        assert sorted(i.kind for i in found.offered) == ["kept", "set"], found.offered
+        assert not leftovers.remove(root, found.offered)
+        assert not half.exists() and not recording.sidecar(half).exists() and not kept.exists()
+        assert outside.exists() and (whole / "startup_iter000.perfetto-trace").exists()
+        assert not leftovers.find(root, look=lambda serial, paths: {}).offered
+
+
 @check("pages: the catalogs of the pages' words are installed, English among them",
        environment="the files the package installed here carries: the catalogs of the words of "
                    "`echolot ui`'s pages, which an install that left out its package-data lacks")

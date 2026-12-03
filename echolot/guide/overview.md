@@ -65,6 +65,13 @@ lists them. `collect`, `analyze` and `report` then take `--scenario <name>`,
 and inside an open investigation (`--hunt <n>` for `collect` and `analyze`)
 its scenario without the flag.
 
+A `collect` that fails or is stopped ends with what it left that is of no
+further use — half a set, copies in the benchmark's `build/`, a recording on
+the phone — and `echolot clean`, which deletes exactly that list and asks
+first. Say it to the person; `--yes` is theirs to give. The traces a failed
+round kept beside the set (`-failed-`) explain the failure, and wait until a
+round of the scenario passes.
+
 `analyze` writes `.echolot/out/report.json` for you and `report.md` for humans,
 in `.echolot/out/<scenario>/` for each of several scenarios. To you it prints
 the overview `echolot report` prints; `report.md` goes to a terminal only, or
