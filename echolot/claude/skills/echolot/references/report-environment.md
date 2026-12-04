@@ -63,7 +63,9 @@ differ, or when they came through two libraries.
 `recomposition_tracing` is whether Compose 1.13's recomposition tracing ran
 while the trace recorded (`runner.recomposition_tracing`): `groups`,
 `writes` and `invalidations`, its `Recompose group`, `State write of …` and
-`Direct invalidation` events in the window, counted off the trace; merged,
+`Direct invalidation` events, counted off the whole trace and not the
+window, since a cold start's window ends at its first frame, before anything
+recomposed; merged,
 the medians and `runs`. `null` is none. It slows composition several times
 over: such a round is for what recomposed and why, its times are not
 measurements, and `compare` refuses it against a round without it. The

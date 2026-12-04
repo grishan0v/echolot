@@ -1236,6 +1236,9 @@ def _split_composables(slices) -> tuple[list, list]:
 RECOMPOSED = [(0.1, "Recompose group"), (0.2, "State write of Counter(value=1)@4f1a2b"),
               (0.3, "Recompose group"), (0.4, "Direct invalidation"),
               (0.5, "State write of Counter(value=2)@4f1a2b"), (0.6, "Recompose group")]
+# And one more, in ms of the trace, after `Screen.firstFrame` has closed the
+# window: a cold start's first recomposition comes after its first frame.
+RECOMPOSED_LATER = [(1400, "Recompose group")]
 
 # The app's own trace's sequence and its main thread's track.
 IN_PROCESS_SEQUENCE = 4000
@@ -3476,7 +3479,8 @@ def build(frames: bool = True, environment: bool = True,
     but on a track of the app's own trace (`in_process_track`), which the
     system trace's slices are never merged with (#1382). Same names, same
     times; only the nesting is gone. `recompose=True` adds to that track what
-    recomposition tracing writes beside them (`RECOMPOSED`, #1386).
+    recomposition tracing writes beside them (`RECOMPOSED`, and
+    `RECOMPOSED_LATER` after the window, #1386).
     """
     sched, threads, other_threads = list(SCHED), dict(THREADS), dict(OTHER_THREADS)
     if crowded:
@@ -3670,7 +3674,7 @@ def build(frames: bool = True, environment: bool = True,
         first = min(c[1] for c in calls)
         in_process_track(builder, APP_PID, TID_MAIN, calls,
                          instants=[(first + at, name) for at, name in RECOMPOSED]
-                         if recompose else ())
+                         + RECOMPOSED_LATER if recompose else ())
 
     return builder.serialize()
 

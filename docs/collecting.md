@@ -2133,7 +2133,9 @@ ended. After the set recomposition tracing is switched off, as the names
 are.
 
 The report says at the top that the round was recorded with it, with what it
-wrote counted (`environment.recomposition_tracing`). `compare` refuses it
+wrote counted (`environment.recomposition_tracing`). The count is over the
+whole trace and not the window: a cold start's window ends at its first frame,
+and that frame is the first composition, before anything has recomposed. `compare` refuses it
 against a round without it ([Compare](compare.md#a-round-with-recomposition-tracing-against-one-without)).
 A state's name in the trace carries its `toString()`, which can hold what
 the app shows. echolot counts them and prints none, but the traces in

@@ -1977,9 +1977,15 @@ def _compose_names_info(tp, one) -> dict | None:
 
 def _recomposition_info(one) -> dict | None:
     """Whether recomposition tracing ran while this trace recorded (#1386):
-    what it wrote in the window, counted, in Tracing 2.0's category. Read off
-    the trace and not off `runner.recomposition_tracing`, and only where it
-    wrote something.
+    what it wrote, counted, in Tracing 2.0's category. Read off the trace and
+    not off `runner.recomposition_tracing`, and only where it wrote something.
+
+    The whole trace and not the window. A cold start's window ends at its
+    first frame, and that frame is the first composition: nothing has
+    recomposed yet. On a Redmi 10C the first `Recompose group` of each of
+    three starts came 55 ms or more after the window, so a window count read
+    null for a round the tracing slowed from 5.7 to 7.1-8.0 s, and `compare`
+    would have taken it against a round of names alone.
 
     It is for finding causes and never for timing: on an SM-A515F it took
     main-thread time over a 50 s scenario from 20.5 s to 32 s and drew 308
@@ -1991,7 +1997,7 @@ def _recomposition_info(one) -> dict | None:
         SELECT SUM(s.name = 'Recompose group') AS groups,
                SUM(s.name GLOB 'State write of *') AS writes,
                SUM(s.name = 'Direct invalidation') AS invalidations
-        FROM _slice_win w JOIN slice s ON s.id = w.slice_id
+        FROM slice s
         WHERE s.category = '{WIRE_CATEGORY}'""")
     counts = {k: int(row.get(k) or 0) for k in ("groups", "writes", "invalidations")}
     return counts if any(counts.values()) else None

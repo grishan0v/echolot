@@ -1863,9 +1863,11 @@ def _same_recomposition(before: dict, after: dict, before_path: Path, after_path
     a, b = compare_mod.recomposing(before), compare_mod.recomposing(after)
     if a is None or b is None or a == b:
         return
-    on = {True: "with recomposition tracing", False: "without it"}
+    # The first side named carries the name of the thing, whichever it is.
+    on = {True: "with it", False: "without it"}
+    first = "with recomposition tracing" if a else "without recomposition tracing"
     raise ConfigError(
-        f"these two reports were not recorded alike: {before_path} was recorded {on[a]}, "
+        f"these two reports were not recorded alike: {before_path} was recorded {first}, "
         f"{after_path} {on[b]}. Recomposition tracing slows composition several times over, "
         f"so every row would move for that alone. Record both rounds the same way: "
         f"`runner.recomposition_tracing` is for finding what recomposed, and a timing round "
