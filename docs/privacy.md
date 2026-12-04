@@ -90,6 +90,9 @@ threads: code, and nothing the app shows. With
 `runner.recomposition_tracing` on, it also holds each state the app wrote,
 by its `toString()`, which can be what the app shows: the report counts them
 and prints none, and the traces under `.echolot/traces` keep them.
+`recomposition_causes` reads a written state's kind and, where the value is
+an object's own `toString()`, its type (`MutableState<ScreenState>`), never
+the value; the window's slice names in `report.json` leave those names out.
 
 ## What it fetches
 

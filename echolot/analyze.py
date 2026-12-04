@@ -249,6 +249,11 @@ def _read_trace(trace, cfg: Config, plan: list[tuple], tp_binary: str | None,
         # detectors name.
         held = needs_mod.survey(tp, environment,
                                 {n for d, _, _ in plan for n in d.needs})
+        # A detector of a debugging recording only, on a trace that is not
+        # one, is left out: not run, not said to be missing, not turned off
+        # (#1387).
+        debugging = {d.id for d, _, _ in plan if needs_mod.left_out(d.needs, held)}
+        plan = [p for p in plan if p[0].id not in debugging]
         # What ran behind a row is read only where a sampler ran: a trace
         # without samples gets the report it always got. The checkout, for
         # whose code is whose, is the config's directory, and there is none
@@ -360,7 +365,8 @@ def _read_trace(trace, cfg: Config, plan: list[tuple], tp_binary: str | None,
     # Now it is what somebody wrote `false` against, and the report says so
     # as a decision rather than as an oversight.
     planned = {d.id for d, _, _ in plan}
-    absent = [d.id for d in load_detectors(DETECTOR_DIR) if d.id not in planned]
+    absent = [d.id for d in load_detectors(DETECTOR_DIR)
+              if d.id not in planned and d.id not in debugging]
 
     if window.get("main_thread"):
         window["main_thread"].update(_in_rows(window, spans, uncounted))
@@ -590,6 +596,14 @@ def _markers_info(tp, cfg: Config) -> dict:
 # last fifteen characters, which says nothing about whose thread it is.
 MAIN_THREAD = "(main)"
 
+# The names recomposition tracing gives a state it reads or writes (#1386):
+# `State write of MutableState(value=…)@…`, the value its `toString()`, which
+# can be what the app shows. No name of this shape leaves the trace: they are
+# counted (`_recomposition_info`) and read for their kind and the type of the
+# value (`recomposition_causes`), never kept or printed whole (#1387).
+STATE_NAMES = ("State read of *", "State write of *")
+_NOT_STATE = " AND ".join(f"NOT s.name GLOB '{g}'" for g in STATE_NAMES)
+
 
 def _slice_names_info(tp, markers: dict) -> dict[str, dict]:
     """Every slice name of the window, thread and async, with its numbers (#610).
@@ -603,7 +617,8 @@ def _slice_names_info(tp, markers: dict) -> dict[str, dict]:
 
     All of them, whatever they took: what `compare` needs of one side is
     whether a name of the other was there at all. `report._merge_names`
-    keeps what it needs of it.
+    keeps what it needs of it. All but a state's name under recomposition
+    tracing (`STATE_NAMES`), which carries the app's data.
     """
     keep = markers.get("prefix")
     own = frozenset(r["location"] for r in markers.get("rows") or [])
@@ -612,12 +627,12 @@ def _slice_names_info(tp, markers: dict) -> dict[str, dict]:
                CASE WHEN s.is_main_thread = 1 THEN '{MAIN_THREAD}'
                     ELSE COALESCE(s.thread_name, 'tid ' || s.tid) END AS thread,
                SUM(MAX(s.dur, 0)) AS total_ns, MAX(MAX(s.dur, 0)) AS max_ns
-        FROM _slice_win s WHERE s.name IS NOT NULL
+        FROM _slice_win s WHERE s.name IS NOT NULL AND {_NOT_STATE}
         GROUP BY 1, 2
         UNION ALL
-        SELECT a.name, '{ASYNC_THREAD}', SUM(MAX(a.dur, 0)), MAX(MAX(a.dur, 0))
-        FROM _aslice_win a WHERE a.name IS NOT NULL
-        GROUP BY a.name
+        SELECT s.name, '{ASYNC_THREAD}', SUM(MAX(s.dur, 0)), MAX(MAX(s.dur, 0))
+        FROM _aslice_win s WHERE s.name IS NOT NULL AND {_NOT_STATE}
+        GROUP BY s.name
     """)
     out: dict[str, dict] = {}
     for r in rows:

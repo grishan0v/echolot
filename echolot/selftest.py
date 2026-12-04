@@ -87,6 +87,17 @@ def _shipped() -> int:
     return len(load_detectors(DETECTOR_DIR))
 
 
+def _debugging_only() -> set[str]:
+    """The shipped detectors that read only a recording made for debugging
+    (`needs.Source.debugging`), and are left out of any other's report
+    (#1387). The fixture is an ordinary recording; `recompose=True` makes it
+    one of those."""
+    from . import needs
+    from .analyze import DETECTOR_DIR
+    from .tp import load_detectors
+    return needs.debugging_only(load_detectors(DETECTOR_DIR))
+
+
 def check(name, *, environment: str | None = None):
     """A claim `doctor` holds on this machine. One that reads no trace through
     trace_processor says in `environment` what of the machine it holds."""
@@ -602,10 +613,17 @@ def _(report):
     # a problem for each detector, and a detector added to sql/detectors/ needs
     # no registration in code — a number here would quietly turn both of those
     # into "for the six that existed when this line was written".
+    # The detectors of a debugging recording are left out of the fixture's
+    # report, an ordinary recording's, and not as turned off; on a recording
+    # made with them they run and fire too.
     s = report["summary"]
-    assert s["detectors_run"] == _shipped(), s
-    expected = _shipped() - len(SILENT_ON_FIXTURE)
+    debugging = _debugging_only()
+    assert s["detectors_run"] == _shipped() - len(debugging), s
+    assert not debugging & set(s["absent_ids"]), (debugging, s["absent_ids"])
+    expected = _shipped() - len(debugging) - len(SILENT_ON_FIXTURE)
     assert s["detectors_fired"] == expected, (s["fired_ids"], SILENT_ON_FIXTURE)
+    recomposed = _recorded(in_process=True, recompose=True)["summary"]
+    assert debugging <= set(recomposed["fired_ids"]), (debugging, recomposed["fired_ids"])
     for detector, why in SILENT_ON_FIXTURE.items():
         assert detector not in s["fired_ids"], (
             f"{detector} fired after all — it is excused because {why}, and "
@@ -630,8 +648,10 @@ def _(report):
     # A gate column is the query's own, hidden from the tables only.
     added = (HIDDEN - GATES) | {"code", "runs"}
     lowered = _lowered_bar()
+    debugging = _debugging_only()
     for d in load_detectors(DETECTOR_DIR):
-        got = rows(lowered if d.id in SILENT_ON_FIXTURE else report, d.id)
+        got = rows(_recorded(in_process=True, recompose=True) if d.id in debugging
+                   else lowered if d.id in SILENT_ON_FIXTURE else report, d.id)
         assert got, f"{d.id}: no rows on the fixture to hold its columns against"
         returned = list(dict.fromkeys(k for r in got for k in r if k not in added))
         assert set(returned) == set(d.columns), (
@@ -2329,13 +2349,13 @@ def _(report):
     from . import main as cli
     recomposed = _recorded(in_process=True, recompose=True)
     counts = recomposed["environment"]["recomposition_tracing"]
-    assert counts == {"groups": 4, "writes": 2, "invalidations": 1}, \
-        f"the group after the window is counted too: {counts}"
+    assert counts == {"groups": 4, "writes": 3, "invalidations": 1}, \
+        f"the groups after the window are counted too: {counts}"
     assert report["environment"]["recomposition_tracing"] is None, \
         report["environment"]["recomposition_tracing"]
     said = "\n".join(render._recomposition_lines(counts))
-    assert "4 recompose groups, 2 state writes, 1 direct invalidations" in said, said
-    assert "Counter(" not in said and "not measurements" in said, said
+    assert "4 recompose groups, 3 state writes, 1 direct invalidations" in said, said
+    assert "Jane" not in said and "not measurements" in said, said
     assert composenames.recompose_wanted({"recomposition_tracing": True})
     assert composenames.wanted({"recomposition_tracing": True}), "it asks for the names too"
     assert composenames.RECOMPOSITION.name in runner.RECORDING_KNOBS
@@ -2351,6 +2371,97 @@ def _(report):
         assert "a.json was recorded without recomposition tracing, b.json with it" in str(e), str(e)
     cli._same_recomposition(recomposed, recomposed, Path("a.json"), Path("b.json"))
     cli._same_recomposition({"environment": {}}, recomposed, Path("a.json"), Path("b.json"))
+
+
+def _causes() -> dict[str, dict]:
+    """`recomposition_causes`' rows on the recomposition fixture, over the bar
+    and under it, by location."""
+    from . import report as report_mod
+    det = next(d for d in _recorded(in_process=True, recompose=True)["detectors"]
+               if d["id"] == "recomposition_causes")
+    assert det["error"] is None and det["checked"] is True, det
+    return {r["location"]: r for r in det["rows"] + det.get(report_mod.UNDER_ROWS, [])}
+
+
+_VIA = ("via androidx.lifecycle.compose.FlowExtKt$collectAsStateWithLifecycle$1$1$1$1.emit "
+        "(FlowExt.kt:179)")
+
+
+@check("recomposition_causes: a cause is named by the app's innermost frame on its stack, or via the library past the runtime")
+def _(report):
+    """Compose 1.13's recomposition tracing writes each state write and
+    invalidation with the stack that did it, innermost frame first, and
+    trace_processor keeps it root first in `__intrinsic_track_event_callstacks`
+    (#1387). The row is the cause's kind and the first frame from depth 0
+    outside the libraries: the view model's `rename`, not the screen's lambda
+    further out. A stack with none of the app's is named `via` the first
+    frame past the Compose runtime, and a state write's value type, where it
+    has one, keeps two such writes apart. The groups are what the flows
+    reached, past the window too."""
+    got = _causes()
+    assert set(got) == {
+        "State write of MutableState · com.example.app.ui.ProfileViewModel.rename (ProfileViewModel.kt:41)",
+        f"State write of MutableState · {_VIA}",
+        f"State write of MutableState<ScreenState> · {_VIA}",
+        "Direct invalidation · com.example.app.ui.FeedScreenKt.FeedItem$lambda$0 (FeedScreen.kt:57)",
+    }, sorted(got)
+
+
+@check("recomposition_causes: the groups a cause set off, each once, and a nested one inside its own")
+def _(report):
+    """`groups` counts the recompose groups a cause's flows reached;
+    `total_ms` adds up only those not nested in another of the same row, since
+    groups nest and a nested one is the outer one's time already. A group two
+    causes set off is in both rows. `detail` is what recomposed, the first of
+    the app's composables inside each group, and the value types written. The
+    bar is on `groups`: one cause of three groups is a row, the others are
+    under it."""
+    got = _causes()
+    own = got["State write of MutableState · com.example.app.ui.ProfileViewModel.rename (ProfileViewModel.kt:41)"]
+    assert (own["count"], own["groups"], own["total_ms"], own["max_ms"]) == (1, 3, 9.0, 6.0), own
+    assert own["detail"] == ("com.example.app.ui.ProfileCard (Profile.kt:20) ×2 · "
+                             "com.example.app.ui.ProfileName (Profile.kt:31) ×1 · value Profile"), own
+    shared = [got[f"State write of MutableState · {_VIA}"],
+              got[f"State write of MutableState<ScreenState> · {_VIA}"]]
+    assert [(r["groups"], r["total_ms"]) for r in shared] == [(1, 3.0), (1, 3.0)], shared
+    assert shared[1]["detail"].endswith(" · value ScreenState"), shared[1]
+    later = got["Direct invalidation · com.example.app.ui.FeedScreenKt.FeedItem$lambda$0 (FeedScreen.kt:57)"]
+    assert (later["groups"], later["total_ms"]) == (1, 4.0), later
+    assert later["detail"] == "com.example.app.ui.FeedItem (FeedScreen.kt:50) ×1", later
+    shown = rows(_recorded(in_process=True, recompose=True), "recomposition_causes")
+    assert [r["location"] for r in shown] == [
+        "State write of MutableState · com.example.app.ui.ProfileViewModel.rename (ProfileViewModel.kt:41)"], shown
+
+
+@check("recomposition_causes: no state's value leaves the trace, only an object's type")
+def _(report):
+    """A state's name carries its `toString()`, which can be what the app
+    shows: the fixture's hold a person's name and a PIN, and a shopping list
+    shaped like a class without being one (#1387). None of it reaches the
+    report, the detector's rows, the window's slice names or report.md. A
+    value's type is kept only where the value is an object's own toString,
+    `Profile(name=` here, and the list leaves none."""
+    import json
+    from . import report as report_mod
+    rep = _recorded(in_process=True, recompose=True)
+    for text in (json.dumps(rep), report_mod.to_markdown(rep)):
+        leaked = [w for w in ("Jane", "4242", "milk", "Groceries", "(value=") if w in text]
+        assert not leaked, leaked
+    types = {r["detail"].rpartition(" · value ")[2] for r in _causes().values()
+             if " · value " in r["detail"]}
+    assert types == {"Profile", "ScreenState"}, types
+
+
+@check("recomposition_causes: left out of an ordinary recording's report, neither missing nor turned off")
+def _(report):
+    """Recomposition tracing is for a recording of its own, never a timing
+    round (#1386). A report of a recording without it leaves the detector out
+    altogether: a warning that it could not run, on every timing round, would
+    say nothing, and `turned off` is the config's word."""
+    from . import report as report_mod
+    assert "recomposition_causes" not in {d["id"] for d in report["detectors"]}
+    assert "recomposition_causes" not in report["summary"]["absent_ids"]
+    assert "recomposition_causes" not in report_mod.to_markdown(report)
 
 
 @check("compile state: the app's own dex, and what the JIT and the verifier did in the window")
@@ -6472,7 +6583,7 @@ def _(report):
     assert det["rows"] == [], det["rows"]
     # And the rest of the report is exactly what it was before frames existed.
     assert plain["summary"]["detectors_fired"] \
-        == _shipped() - 1 - len(SILENT_ON_FIXTURE), plain["summary"]
+        == _shipped() - 1 - len(SILENT_ON_FIXTURE) - len(_debugging_only()), plain["summary"]
 
 
 # --- a detector says when the trace did not hold what it reads (#441) -------

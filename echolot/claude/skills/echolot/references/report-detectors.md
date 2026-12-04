@@ -25,6 +25,7 @@ each detector's notes sit under a heading that is its id, which is how
 | `main_thread_waits` | the main thread's waits: sleeps it began inside its own work, by the thread of the app that let it go | `location` is that thread, its digits folded (`arch_disk_io_#`, `DefaultDispatch`); `detail` names the slice it waited longest in (`blocked in animation`), then `its thread:` and what that thread was doing while the main thread slept. A sleep with no slice open is the idle looper's, and the thread that ended it only posted the next message: it is no row, however often a WebView's thread does it. A report written before #926 counted it and says `idle` or `67% idle · 33% blocked in X`; only the blocked part was a wait. Lock waits, binder replies and `RenderThread` stay with their own detectors |
 | `io_wait` | threads the kernel parked waiting for a block device | `thread` says `main` or `background`, and so does `detail`; there is no code to look at, only I/O to remove or move |
 | `composables` | a Compose app's own composables, by the composition time they hold | `code` is the declaration the name carries; `detail` says what composed the calls: `in a first composition`, a view composed for the first time; `in a frame`, a recomposition after state changed; `during measure`, a lazy list composing its items; `elsewhere`, anything else. Silent without `runtime-tracing` in the app |
+| `recomposition_causes` | what made the app recompose: each state write or direct invalidation, by the app's code that did it, and the recompose groups it set off | only in a recording made with `runner.recomposition_tracing`, and left out of any other's report; `location` is the kind, then the app's innermost frame on the cause's stack, or `via` the library's frame past the runtime; `groups` is the bar; `detail` names what recomposed and the value types written, never a value |
 
 ## What matters about individual ones
 
@@ -39,6 +40,20 @@ twice. `total_ms` is the calls end to end. A count is not a recomposition
 count: seven calls can be seven icons, and `detail` says what composed them.
 Only the app's own are rows, by the project's package or by a file the
 checkout holds where the package says.
+
+### `recomposition_causes`
+
+**`recomposition_causes`** names causes and owns no time: its groups' time is
+the composables' and the main thread's already, so it adds nothing to the
+share of the window the findings cover. Read a row as "this write made these
+groups run again". A `Direct invalidation` row names the app's composable
+whose lambda changed, the case `composables` cannot tell from any other
+recomposition. A `via` row is a write that came through a library, most
+often `collectAsStateWithLifecycle`, whose stack is the collector's: the
+value's type in its holder (`MutableState<ScreenState>`) says which state
+flow, and the producer is wherever that flow is fed. Its times come from a
+recording slowed several times over, so rank by `groups`, never compare its
+milliseconds with a timing round's.
 
 ### `repeated_work`
 

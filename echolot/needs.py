@@ -138,6 +138,11 @@ class Source:
     about: str = ""
     # Asked of the scenario's window rather than of the whole recording.
     window: bool = False
+    # Held only by a recording made for debugging, which no timing round is
+    # (#1387). A detector that needs it is left out of a report whose trace
+    # does not hold it, neither run nor said to be missing: that is the
+    # ordinary case, and a warning on every timing round would say nothing.
+    debugging: bool = False
 
 
 def _platform_state(p: Probe) -> bool:
@@ -226,6 +231,24 @@ def _no_composable_names(p: Probe) -> str:
             "to be switched on when recording.")
 
 
+def _recomposition_tracing(p: Probe) -> bool:
+    # What `analyze` read into `environment.recomposition_tracing` (#1386):
+    # what Compose 1.13's recomposition tracing wrote, anywhere in the trace.
+    # The whole trace and not the window: a cold start's window ends at its
+    # first frame, before anything recomposed, and a recording made with the
+    # tracing that recomposed nothing in its window is a quiet detector that
+    # looked, not one that could not.
+    return bool(p.environment.get("recomposition_tracing"))
+
+
+def _no_recomposition_tracing(p: Probe) -> str:
+    if _composed_nothing(p):
+        return NO_COMPOSITION
+    return ("The recording does not carry recomposition tracing, Compose 1.13's "
+            "record of what made each part of the screen recompose, which is "
+            "switched on for a recording of its own.")
+
+
 def _process_start(p: Probe) -> bool:
     # What `app_init` reads, by its own rule: the main thread's
     # `bindApplication` in the window, with a length. The platform writes it
@@ -280,6 +303,13 @@ SOURCES: dict[str, Source] = {s.id: s for s in (
            "`runner.compose_names: true`, for an app that carries it. An app "
            "that composed nothing while it recorded has none to name, and "
            "the check does not apply to it"),
+    Source("recomposition_tracing", _recomposition_tracing, _no_recomposition_tracing,
+           "Compose 1.13's record of what made each composable recompose, the "
+           "state written or the scope invalidated and its stack: "
+           "`runner.recomposition_tracing: true`, for a debuggable build on "
+           "`runtime-tracing` 1.13 or later. Never for timing, so a report "
+           "of a recording without it leaves out the detectors that read it",
+           debugging=True),
     Source("process_start", _process_start, lambda p: NO_PROCESS_START,
            "the app's process starting inside the window, its "
            "`bindApplication`: a cold start the window covers, as a launch "
@@ -314,6 +344,20 @@ def survey(tp: Any, environment: dict[str, Any] | None,
     probe = Probe(tp, environment)
     return {name: None if SOURCES[name].holds(probe) else SOURCES[name].missing(probe)
             for name in sorted(wanted)}
+
+
+def debugging_only(detectors) -> set[str]:
+    """The ids of `detectors` that read a source only a recording made for
+    debugging holds (`Source.debugging`): left out of an ordinary round's
+    report, which runs the rest."""
+    return {d.id for d in detectors if any(SOURCES[n].debugging for n in d.needs)}
+
+
+def left_out(needs: tuple[str, ...], held: dict[str, str | None]) -> bool:
+    """Whether a detector is left out of this trace's report altogether: it
+    needs a source only a recording made for debugging holds, and this trace
+    does not hold it (`Source.debugging`)."""
+    return any(SOURCES[n].debugging and held.get(n) for n in needs)
 
 
 def verdict(needs: tuple[str, ...], held: dict[str, str | None],

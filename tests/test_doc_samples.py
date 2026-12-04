@@ -36,6 +36,7 @@ from tests.support import check  # noqa: E402
 
 from echolot import report as report_mod  # noqa: E402
 from echolot.analyze import DETECTOR_DIR  # noqa: E402
+from echolot.needs import debugging_only  # noqa: E402
 from echolot.tp import load_detectors  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -137,7 +138,11 @@ def test_the_sample_accounts_for_every_detector():
           counted == len(unseen), f"{sample['unseen']!r} over {unseen}")
     check("and none of them fired", not set(unseen) & set(fired), (unseen, fired))
 
-    silent = [d.id for d in detectors if d.id not in fired and d.id not in unseen]
+    # The sample is an ordinary round's, which leaves out the detectors of a
+    # recording made for debugging altogether (#1387).
+    left_out = debugging_only(detectors)
+    silent = [d.id for d in detectors
+              if d.id not in fired and d.id not in unseen and d.id not in left_out]
     check("the Silent line names every other detector, in file order",
           sample["silent"] == "**Silent:** " + ", ".join(silent),
           f"sample {sample['silent']!r}\nexpected **Silent:** {', '.join(silent)}")

@@ -1229,16 +1229,60 @@ def _split_composables(slices) -> tuple[list, list]:
     return kept, calls
 
 
-# What recomposition tracing writes on the app's own track, in ms after its
-# first composable: three recompose groups, two state writes, one direct
-# invalidation. A state's name carries its `toString()`, which can be what
-# the app shows; nothing may print it.
-RECOMPOSED = [(0.1, "Recompose group"), (0.2, "State write of Counter(value=1)@4f1a2b"),
-              (0.3, "Recompose group"), (0.4, "Direct invalidation"),
-              (0.5, "State write of Counter(value=2)@4f1a2b"), (0.6, "Recompose group")]
-# And one more, in ms of the trace, after `Screen.firstFrame` has closed the
-# window: a cold start's first recomposition comes after its first frame.
-RECOMPOSED_LATER = [(1400, "Recompose group")]
+# What recomposition tracing writes on the app's own track (#1386, #1387).
+#
+# Its causes, in ms after the app's first composable: a state written or a
+# scope invalidated, an instant each, with the stack that did it and the
+# flows to the recompose groups it set off. A stack is listed as Compose
+# hands it, `Exception().stackTrace`, innermost frame first; trace_processor
+# stores it root first, so depth 0 is the innermost frame.
+#
+# A state's name carries its `toString()`, which can be what the app shows:
+# a person's name and a PIN in the first, a shopping list in the second,
+# shaped like a class (`Groceries(milk, eggs)`) without being one. Nothing
+# may print either.
+_NOTIFY = ("androidx.compose.runtime.snapshots.SnapshotKt.notifyWrite", "Snapshot.kt", 2140)
+_SET = ("androidx.compose.runtime.SnapshotMutableStateImpl.setValue", "SnapshotState.kt", 141)
+_EMIT = ("androidx.lifecycle.compose.FlowExtKt$collectAsStateWithLifecycle$1$1$1$1.emit",
+         "FlowExt.kt", 179)
+_COLLECT = ("kotlinx.coroutines.flow.StateFlowImpl.collect", "StateFlow.kt", 396)
+RECOMPOSED = [
+    # Written by the app's own code: its innermost frame of the app's names
+    # the row, the screen's lambda further out does not.
+    (0.1, "State write of MutableState(value=Profile(name=Jane Roe, pin=4242))@4f1a2b",
+     [_NOTIFY, _SET,
+      ("com.example.app.ui.ProfileViewModel.rename", "ProfileViewModel.kt", 41),
+      ("com.example.app.ui.ProfileScreenKt.ProfileScreen$lambda$1", "ProfileScreen.kt", 77),
+      ("android.view.Choreographer.doFrame", "Choreographer.java", 1012)],
+     [1, 2, 3]),
+    # Through a library's collector, twice from the same frame: one value
+    # names no type, the other does, and they are two rows.
+    (0.2, "State write of MutableState(value=Groceries(milk, eggs))@77aa01",
+     [_NOTIFY, _SET, _EMIT, _COLLECT], [4]),
+    (0.3, "State write of MutableState(value=ScreenState(loading=false))@77aa02",
+     [_NOTIFY, _SET, _EMIT, _COLLECT], [6]),
+    (0.4, "Direct invalidation",
+     [("androidx.compose.runtime.RecomposeScopeImpl.invalidate", "RecomposeScopeImpl.kt", 230),
+      ("com.example.app.ui.FeedScreenKt.FeedItem$lambda$0", "FeedScreen.kt", 57)],
+     [5]),
+]
+# The groups they set off, in ms of the trace, after `Screen.firstFrame` has
+# closed the window: a cold start's first recomposition comes after its first
+# frame. Each holds the composable it ran again; the second is nested in the
+# first, and the third was set off by three writes.
+RECOMPOSE_GROUPS = [
+    ("Recompose group", 1200, 6, [
+        ("com.example.app.ui.ProfileCard (Profile.kt:20)", 1200.5, 2, []),
+        ("Recompose group", 1203, 2, [
+            ("com.example.app.ui.ProfileName (Profile.kt:31)", 1203.2, 1, [])]),
+    ]),
+    ("Recompose group", 1300, 3, [
+        ("com.example.app.ui.ProfileCard (Profile.kt:20)", 1300.5, 1.5, [])]),
+    ("Recompose group", 1400, 4, [
+        ("com.example.app.ui.FeedItem (FeedScreen.kt:50)", 1400.5, 2.5, [])]),
+]
+# The flows each group ends, by the ms it starts at.
+RECOMPOSE_FLOWS = {1200: [1], 1203: [2], 1300: [3, 4, 6], 1400: [5]}
 
 # The app's own trace's sequence and its main thread's track.
 IN_PROCESS_SEQUENCE = 4000
@@ -1246,7 +1290,8 @@ IN_PROCESS_TRACK = 4100_0001
 
 
 def in_process_track(builder, pid: int, tid: int, slices,
-                     category: str = "androidx.compose", instants=()) -> None:
+                     category: str = "androidx.compose", instants=(),
+                     flows_into: dict | None = None) -> None:
     """`slices` on a track of the app's own, as Tracing 2.0 writes it.
 
     `runtime-tracing` 1.13 and on names composables through
@@ -1257,9 +1302,14 @@ def in_process_track(builder, pid: int, tid: int, slices,
     one its atrace slices are on: the same thread, the same clock, and no
     slice of one track the parent of a slice of the other (#1382). One
     sequence here, as in the app's file; the times are the slices' own.
-    `instants` are `(ms, name)` events of no length on the same track, as
-    recomposition tracing writes its state writes and invalidations (#1386).
+
+    `instants` are events of no length on the same track, as recomposition
+    tracing writes its state writes and invalidations (#1386): `(ms, name)`,
+    or `(ms, name, stack, flows)` with the stack as `(function, file, line)`
+    innermost first and the ids of the flows it starts (#1387).
+    `flows_into` gives a slice starting at that ms the flows it ends.
     """
+    flows_into = flows_into or {}
     head = builder.add_packet()
     head.trusted_packet_sequence_id = IN_PROCESS_SEQUENCE
     track = head.track_descriptor
@@ -1268,10 +1318,14 @@ def in_process_track(builder, pid: int, tid: int, slices,
     track.thread.tid = tid
     track.disallow_merging_with_system_tracks = True
     order = iter(range(10**9))
-    events = _flatten(slices, [], order) + [(ms(at), next(order), "I", name)
-                                            for at, name in instants]
+    ending = {ms(at): ids for at, ids in flows_into.items()}
+    events = [(ts, n, kind, name, (), ending.get(ts, []) if kind == "B" else [])
+              for ts, n, kind, name in _flatten(slices, [], order)]
+    for at, name, *more in instants:
+        stack, flows = more if more else ((), ())
+        events.append((ms(at), next(order), "I", name, stack, flows))
     events.sort(key=lambda e: (e[0], e[1]))
-    for ts, _order, kind, name in events:
+    for ts, _order, kind, name, stack, flows in events:
         packet = builder.add_packet()
         packet.trusted_packet_sequence_id = IN_PROCESS_SEQUENCE
         packet.timestamp = ts
@@ -1282,6 +1336,13 @@ def in_process_track(builder, pid: int, tid: int, slices,
                           else pb.TrackEvent.TYPE_INSTANT)
             event.name = name
             event.categories.append(category)
+            for function, file, line in stack:
+                frame = event.callstack.frames.add()
+                frame.function_name, frame.source_file, frame.line_number = function, file, line
+            if kind == "I":
+                event.flow_ids.extend(flows)
+            else:
+                event.terminating_flow_ids.extend(flows)
         else:
             event.type = pb.TrackEvent.TYPE_SLICE_END
 
@@ -3479,8 +3540,9 @@ def build(frames: bool = True, environment: bool = True,
     but on a track of the app's own trace (`in_process_track`), which the
     system trace's slices are never merged with (#1382). Same names, same
     times; only the nesting is gone. `recompose=True` adds to that track what
-    recomposition tracing writes beside them (`RECOMPOSED`, and
-    `RECOMPOSED_LATER` after the window, #1386).
+    recomposition tracing writes beside them: its causes in the window
+    (`RECOMPOSED`) and the groups they set off after it (`RECOMPOSE_GROUPS`),
+    #1386 and #1387.
     """
     sched, threads, other_threads = list(SCHED), dict(THREADS), dict(OTHER_THREADS)
     if crowded:
@@ -3672,9 +3734,11 @@ def build(frames: bool = True, environment: bool = True,
     sys_stats(builder, SYS_STATS if environment else [])
     if calls:
         first = min(c[1] for c in calls)
-        in_process_track(builder, APP_PID, TID_MAIN, calls,
-                         instants=[(first + at, name) for at, name in RECOMPOSED]
-                         + RECOMPOSED_LATER if recompose else ())
+        in_process_track(builder, APP_PID, TID_MAIN,
+                         calls + (RECOMPOSE_GROUPS if recompose else []),
+                         instants=[(first + at, *rest) for at, *rest in RECOMPOSED]
+                         if recompose else (),
+                         flows_into=RECOMPOSE_FLOWS if recompose else None)
 
     return builder.serialize()
 

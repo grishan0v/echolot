@@ -1179,7 +1179,7 @@ def test_all_settings_of_a_launch_window(project):
           page.one("form", id="check-form").one("input", id="launches").attrs["value"] == "5")
     check("the limit, as a person says it and as the config writes it",
           setting(page, "Time limit").text.startswith("0.5 s (budget_ms: 500)"), setting(page, "Time limit").text)
-    check("the thresholds", "All 16 checks run on their built-in thresholds." in setting(page, "Thresholds").text)
+    check("the thresholds", "All 17 checks run on their built-in thresholds." in setting(page, "Thresholds").text)
     check("and the versions", re.match(r"echolot \S+ · trace_processor \S+$", setting(page, "Toolchain").text),
           setting(page, "Toolchain").text)
 
@@ -1196,7 +1196,7 @@ def test_all_settings_of_anchors_a_command_and_tuned_thresholds(project):
     check("no limit, and how one is set", "None is set" in setting(page, "Time limit").text
           and "budget_ms" in setting(page, "Time limit").text)
     thresholds = setting(page, "Thresholds")
-    check("how many are the config's", "1 of 15 checks run on thresholds set in the config, the other 14 on the built-in ones. "
+    check("how many are the config's", "1 of 16 checks run on thresholds set in the config, the other 15 on the built-in ones. "
           "1 more is switched off in the config." in thresholds.text, thresholds.text)
     each = {li.one("code").text: li.text for li in thresholds.one("ul", "each").all("li")}
     check("each threshold with where it comes from", "min_slice_ms 40, built-in is 16 set in the config" in each["main_thread_block"]

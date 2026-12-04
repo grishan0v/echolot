@@ -1070,6 +1070,16 @@ def _f_composables(rows, ctx):
     return out + _also(rows, "more part", "more parts", "of the screen took long, too.")
 
 
+def _f_recompose(rows, ctx):
+    # By the parts it made rebuild and never by time: the recording that has
+    # these rows was slowed several times over to write them (#1387).
+    top = max(rows, key=lambda r: (float(r.get("groups") or 0), str(r.get("location"))))
+    groups = int(float(top.get("groups") or 0))
+    out = _sentence(f"{_name(top['location'])} made "
+                    f"{_count(groups, 'part', 'parts')} of the screen rebuild", _runs(top, ctx))
+    return out + _also(rows, "more cause", "more causes", "made parts of the screen rebuild, too.")
+
+
 def _f_generic(rows, ctx):
     top = rows[0]
     return (f"{_count(len(rows), 'result', 'results')}. "
@@ -1095,6 +1105,7 @@ FOUND: dict[str, Callable[[list[dict[str, Any]], _Ctx], str]] = {
     "anr": _f_anr,
     "anr_risk": _f_risk,
     "composables": _f_composables,
+    "recomposition_causes": _f_recompose,
 }
 
 

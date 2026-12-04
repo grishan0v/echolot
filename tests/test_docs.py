@@ -99,10 +99,24 @@ CHECK_SAMPLE_LINES = [
 # fails when a committed picture differs from what the script draws now.
 DETECTOR_TALLIES = [
     ("README.md", r"runs " + NUMBER + r" SQL detectors"),
-    ("docs/analysing.md", r"Detectors fired: \*\*\d+ of " + NUMBER + r"\*\*"),
     ("README.ru.md", r"запускает (\d+) SQL-детекторов"),
+]
+# A sample report is an ordinary round's, which leaves out the detectors of a
+# recording made for debugging (#1387): it runs the rest.
+SAMPLE_TALLIES = [
+    ("docs/analysing.md", r"Detectors fired: \*\*\d+ of " + NUMBER + r"\*\*"),
     ("docs/ru/analysing.md", r"Detectors fired: \*\*\d+ of " + NUMBER + r"\*\*"),
 ]
+
+
+def _ordinary() -> int:
+    """How many detectors an ordinary round runs: the shipped ones, less
+    those of a recording made for debugging."""
+    from echolot.analyze import DETECTOR_DIR
+    from echolot.needs import debugging_only
+    from echolot.tp import load_detectors
+    detectors = load_detectors(DETECTOR_DIR)
+    return len(detectors) - len(debugging_only(detectors))
 
 # The shapes in which a comment, a docstring or a page states how many
 # detectors ship, wherever it sits. The last number each one captures is the
@@ -383,10 +397,10 @@ def test_russian_docs_keep_counts_and_compare_columns_current():
     m_det = re.search(r"(\d+)\s+SQL-детектор", ru_readme)
     assert m_det and int(m_det.group(1)) == shipped, m_det
     ru_sample = (ROOT / "docs/ru/analysing.md").read_text(encoding="utf-8")
-    assert re.search(rf"Detectors fired: \*\*\d+ of {shipped}\*\*", ru_sample)
+    assert re.search(rf"Detectors fired: \*\*\d+ of {_ordinary()}\*\*", ru_sample)
 
     ru_det = (ROOT / "docs/ru/determinism.md").read_text(encoding="utf-8")
-    assert f"{shipped - len(selftest.SILENT_ON_FIXTURE)} находок" in ru_det
+    assert f"{_ordinary() - len(selftest.SILENT_ON_FIXTURE)} находок" in ru_det
 
     want = [MOVED_HEADERS[c] for c in MOVED_COLUMNS]
     ru_cmp = (ROOT / "docs/ru/compare.md").read_text(encoding="utf-8")
@@ -404,6 +418,15 @@ def test_documented_detector_count_is_current(document, pattern):
     assert stated, f"{document}: nothing matched /{pattern}/ — the claim moved or went away"
     assert set(stated) == {shipped}, (
         f"{document} says {sorted(set(stated))} detectors, {shipped} are shipped"
+    )
+
+
+@pytest.mark.parametrize("document,pattern", SAMPLE_TALLIES, ids=lambda v: v[:34])
+def test_a_sample_report_counts_the_detectors_an_ordinary_round_runs(document, pattern):
+    stated = _numbers(document, pattern)
+    assert stated, f"{document}: nothing matched /{pattern}/ — the claim moved or went away"
+    assert set(stated) == {_ordinary()}, (
+        f"{document} says {sorted(set(stated))} detectors, an ordinary round runs {_ordinary()}"
     )
 
 
@@ -468,10 +491,9 @@ def test_the_fixture_s_findings_are_the_detectors_that_fire_on_it():
     """determinism.md says how many findings a report on the fixture would
     show: every shipped detector but the ones `SILENT_ON_FIXTURE` names. It
     said eleven while twelve fired (#248)."""
-    shipped = len(list((ROOT / "echolot/sql/detectors").glob("*.sql")))
     stated = _numbers("docs/determinism.md", r"show the reader " + NUMBER + r" findings")
     assert stated, "docs/determinism.md: the fixture's findings are no longer counted"
-    assert set(stated) == {shipped - len(selftest.SILENT_ON_FIXTURE)}, stated
+    assert set(stated) == {_ordinary() - len(selftest.SILENT_ON_FIXTURE)}, stated
 
 
 # --- the sample output, which is a claim like any other ---------------------

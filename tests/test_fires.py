@@ -23,17 +23,28 @@ from echolot import fixture, selftest  # noqa: E402
 from echolot.analyze import DETECTOR_DIR, analyze_trace  # noqa: E402
 from echolot.config import Config  # noqa: E402
 from echolot.merge import metric_of  # noqa: E402
+from echolot.needs import debugging_only  # noqa: E402
 from echolot.report import FLOOR_MS, UNDER_ROWS  # noqa: E402
 from echolot.tp import _PLACEHOLDER, load_detectors, sql_value  # noqa: E402
 from tests.support import check  # noqa: E402
 
 FIRES = [d for d in load_detectors(DETECTOR_DIR) if d.fires]
+DEBUGGING = debugging_only(FIRES)
 
 
 @pytest.fixture(scope="module")
 def trace(tmp_path_factory) -> Path:
     path = tmp_path_factory.mktemp("fires") / "fixture.perfetto-trace"
     path.write_bytes(fixture.build())
+    return path
+
+
+@pytest.fixture(scope="module")
+def recomposed(tmp_path_factory) -> Path:
+    """The fixture recorded with recomposition tracing: the detectors of a
+    debugging recording are left out of any other's report (#1387)."""
+    path = tmp_path_factory.mktemp("fires") / "recomposed.perfetto-trace"
+    path.write_bytes(fixture.build(in_process=True, recompose=True))
     return path
 
 
@@ -78,7 +89,10 @@ def _passes(d, rows: list[dict], values: dict) -> list[dict]:
 
 
 @pytest.mark.parametrize("d", FIRES, ids=[d.id for d in FIRES])
-def test_the_rows_shown_are_every_row_filtered_by_the_thresholds(d, trace: Path) -> None:
+def test_the_rows_shown_are_every_row_filtered_by_the_thresholds(d, trace: Path,
+                                                                 recomposed: Path) -> None:
+    if d.id in DEBUGGING:
+        trace = recomposed
     settings = _thresholds(d)
     runs = {name: _measured(d, trace, values) for name, values in settings.items()}
     every = {name: shown + under for name, (shown, under) in runs.items()}

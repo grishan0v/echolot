@@ -712,7 +712,10 @@ What decides the query:
   does not take depth zero as evidence.
 - **Rows that are not the main thread's time say so** with a query that
   returns nothing, and a comment saying why: `frame_jank`'s lateness is on the
-  display's timeline, and `anr` is a record of the system giving up. A
+  display's timeline, `anr` is a record of the system giving up, and
+  `recomposition_causes` names why the composables' time was spent, which is
+  theirs and the main thread's already. Such rows are counted as owning
+  nothing, and the report says nothing about them under the coverage line. A
   detector with no second query at all is named in the report as not counted.
 - **Pieces found in steps are written down once.** Where the second query
   would have to take the first one's steps again — `app_init`'s stretch after
@@ -979,13 +982,15 @@ the config the tracing service writes into the trace, or what the report's
 | `atrace:am` | the activity manager's category: the ANR records, `bindApplication` | the recording's own config lists it | `am` in `runner.atrace_categories`, which is in the default list |
 | `atrace:dalvik` | ART's category: collections and lock waits | the config lists it | `dalvik`, likewise |
 | `atrace:binder_driver` | calls between processes | the config lists it | `binder_driver`, likewise |
+| `recomposition_tracing` | Compose 1.13's record of what made each composable recompose: every state write and direct invalidation, with its stack and its flows to the recompose groups it set off | `environment.recomposition_tracing`: what it wrote, anywhere in the trace | `runner.recomposition_tracing: true`, for a debuggable build on `runtime-tracing` 1.13 or later, and never in a timing round (below) |
 | `process_start` | the app's process starting: its `bindApplication`, which a cold start writes and a warm start, a scroll or a tap does not | a main-thread `bindApplication` with a length **in the window** | a window that covers a cold start: a launch scenario's, or a recording that starts the app |
 
 Seven shipped detectors declare nothing: `anr_risk`, `main_thread_block`,
 `main_thread_outlier`, `main_thread_waits`, `repeated_work`,
 `runnable_starvation` and `uninstrumented_cpu`. `io_wait` and
 `main_thread_kernel_waits` need `platform_state`; `frame_jank`,
-`frame_timeline`; `composables`, `composable_names`; `anr`, `atrace:am`;
+`frame_timeline`; `composables`, `composable_names`; `recomposition_causes`,
+`recomposition_tracing`; `anr`, `atrace:am`;
 `app_init`, `atrace:am` and `process_start`; `gc_pressure` and
 `monitor_contention`, `atrace:dalvik`; `binder_txn`, `atrace:binder_driver`.
 
@@ -1015,6 +1020,20 @@ the check does not apply; `report.md` puts it in the line without the warning
 sign, beside `app_init`'s. A recording that does not say it asked for the
 app's sections keeps the old sentence: it cannot tell an app with no Compose
 from one whose sections nobody asked for.
+
+### A source of a debugging recording leaves its detector out
+
+`recomposition_tracing` is held only by a recording made for debugging:
+recomposition tracing slows composition several times over, and `compare`
+refuses a round with it against one without (#1386). A timing round never
+holds it, and a warning that `recomposition_causes` could not run, on every
+one of them, would say nothing a reader could act on. So the source says it
+is a debugging one (`Source.debugging` in needs.py), and a trace without it
+leaves the detector out of the report altogether (#1387): not run, not
+listed as unable to look, and not under the detectors the config turned off.
+A report of a recording made with it runs every detector, this one
+included. The sample reports in these pages are of ordinary rounds, and
+count the detectors those run.
 
 ### A cold start's first two seconds run no collection
 

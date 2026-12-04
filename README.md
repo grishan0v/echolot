@@ -133,8 +133,10 @@ Every line and button of the page is in
 
 ## What it catches
 
-echolot runs sixteen SQL detectors over a Perfetto trace. Each one that finds
-something becomes a section of the report:
+echolot runs seventeen SQL detectors over a Perfetto trace. Each one that finds
+something becomes a section of the report. One of them, `recomposition_causes`,
+reads only a recording made with recomposition tracing, for debugging, and
+is left out of the report of any other:
 
 <p>
   <picture>
@@ -160,6 +162,7 @@ something becomes a section of the report:
 - `gc_pressure`: Garbage collector pressure
 - `frame_jank`: Frames that missed their deadline
 - `composables`: The app's composables, by the composition time they hold
+- `recomposition_causes`: What made the app recompose
 - `uninstrumented_cpu`: Blind spots: threads burning CPU with no instrumentation
 - `repeated_work`: The same work reached from more than one place
 
