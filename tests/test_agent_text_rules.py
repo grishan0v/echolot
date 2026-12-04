@@ -176,11 +176,15 @@ def test_the_hunt_texts_let_collect_set_the_last_round_aside():
 
 def test_the_report_example_runs_every_shipped_detector():
     from echolot.analyze import DETECTOR_DIR
+    from echolot.needs import debugging_only
     from echolot.tp import load_detectors
-    shipped = len(load_detectors(DETECTOR_DIR))
+    detectors = load_detectors(DETECTOR_DIR)
+    # An ordinary round's: the detectors of a debugging recording are left
+    # out of it (#1387).
+    ordinary = len(detectors) - len(debugging_only(detectors))
     text = _read(REFS / "report-schema.md")
-    check("detectors_run is the shipped count",
-          f'"detectors_run": {shipped},' in text, shipped)
+    check("detectors_run is what an ordinary round runs",
+          f'"detectors_run": {ordinary},' in text, ordinary)
 
 
 def test_the_comparison_examples_carry_what_compare_writes():

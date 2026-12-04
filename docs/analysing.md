@@ -2153,6 +2153,36 @@ sits inside it in time. `detail` takes the innermost pass on the thread
 that holds the call, and says the same as on a trace where the two nest
 (#1382).
 
+### What made it recompose
+
+`composables` says which of the app's composables held the time, not why
+they ran again. A round recorded with `runner.recomposition_tracing`
+([Collecting](collecting.md#recomposition-tracing)) holds the cause of each
+recomposition: a state written or a scope invalidated, with the stack that
+did it, linked by a flow to every recompose group it set off. The
+`recomposition_causes` detector reads them (#1387). A row is the cause's kind
+and the first frame of its stack in the app's own code:
+
+```
+Direct invalidation · com.example.app.ui.FeedScreenKt.FeedItem$lambda$0 (FeedScreen.kt:57)
+State write of MutableState · com.example.app.ui.ProfileViewModel.rename (ProfileViewModel.kt:41)
+State write of MutableState<ScreenState> · via androidx.lifecycle.compose.FlowExtKt$collectAsStateWithLifecycle$1$1$1$1.emit (FlowExt.kt:179)
+```
+
+A direct invalidation names the composable whose lambda changed, the case
+`composables` cannot tell from any other recomposition. A write that came
+through a library, most often `collectAsStateWithLifecycle`, has the
+collector's stack and not the producer's: it is named `via` the library's
+frame, and the value's type in the holder keeps two state flows apart. The
+rows are ranked by `groups`, the recompose groups each cause set off;
+`total_ms` is those groups end to end, a nested one counted in its outer,
+and `detail` names what recomposed and the value types written. A state's
+value is never printed: it is its `toString()`, the app's data. The rows own
+no time of the main thread, and their milliseconds are from a recording
+slowed several times over, so they are read for causes, never for timing.
+A report of a recording without recomposition tracing leaves the detector
+out altogether.
+
 ## Once you have two of them
 
 Everything here reads one set of traces. The question that brought you —

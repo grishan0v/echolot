@@ -41,6 +41,7 @@ DECLARED = {
     "io_wait": ("platform_state",),
     "main_thread_kernel_waits": ("platform_state",),
     "monitor_contention": ("atrace:dalvik",),
+    "recomposition_causes": ("recomposition_tracing",),
 }
 
 

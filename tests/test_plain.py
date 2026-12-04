@@ -181,6 +181,16 @@ SAMPLES = {
         "worth_a_look",
         "`HomeScreen` spent 0.2 s of its own time building the screen, in all 3 launches. That is "
         "9% of the launch."),
+    "recomposition_causes": (
+        [row("Direct invalidation · com.example.FeedScreenKt.FeedItem (FeedScreen.kt:57)", 40.0,
+             count=12, groups=12, max_ms=4.0, detail="com.example.FeedItem (FeedScreen.kt:50) ×12"),
+         row("State write of MutableState · com.example.ProfileViewModel.rename "
+             "(ProfileViewModel.kt:41)", 900.0, count=3, groups=30, max_ms=60.0,
+             detail="com.example.ProfileCard (Profile.kt:20) ×30 · value Profile")],
+        "worth_a_look",
+        "`State write of MutableState · com.example.ProfileViewModel.rename (ProfileViewModel.kt:41)` "
+        "made 30 parts of the screen rebuild, in all 3 launches. 1 more cause made parts of the "
+        "screen rebuild, too."),
 }
 
 JARGON = ("slice", "binder", "kernel", "perfetto", "trace", "sql", "runnable", "gc ", "ipc",

@@ -43,7 +43,8 @@ from tests.test_report_page import read  # noqa: E402
 
 # The shipped detectors whose `count` counts the row's own occurrences.
 CALLS = {"app_init", "binder_txn", "composables", "gc_pressure", "io_wait", "main_thread_block",
-         "main_thread_kernel_waits", "main_thread_waits", "monitor_contention", "repeated_work"}
+         "main_thread_kernel_waits", "main_thread_waits", "monitor_contention",
+         "recomposition_causes", "repeated_work"}
 
 
 def row(location, times, counts=None, *, metric="self_ms"):
@@ -92,9 +93,10 @@ def test_a_shipped_detector_says_in_its_header_whether_its_count_is_calls():
     `uninstrumented_cpu` slices on a pool of threads, `main_thread_outlier`
     the occurrences out of line, `runnable_starvation` the stretches the
     scheduler left a thread waiting, `anr` and `anr_risk` records and
-    stretches named by something else."""
+    stretches named by something else. `recomposition_causes` counts each
+    cause's own events, the state writes or invalidations."""
     said = {d.id for d in tp.load_detectors(DETECTOR_DIR) if d.calls}
-    check("these ten", said == CALLS, sorted(said ^ CALLS))
+    check("these eleven", said == CALLS, sorted(said ^ CALLS))
 
 
 def test_the_header_names_count_or_is_refused():
