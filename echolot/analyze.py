@@ -1743,6 +1743,7 @@ def _environment_info(tp, package: str = "", mapped: bool = False) -> dict:
         if names:
             env["sampling"]["names"] = names
     env["compose_names"] = _compose_names_info(tp, one)
+    env["recomposition_tracing"] = _recomposition_info(one)
     env["compile"] = _compile_info(tp, package, one)
     env["missing"] = sorted(k for k in ("cpu", "thermal", "memory")
                             if env[k] is None)
@@ -1972,6 +1973,34 @@ def _compose_names_info(tp, one) -> dict | None:
                f"AND name GLOB '* ([A-Za-z]*.kt:[0-9]*)') AS n").get("n")
     return {"asked": asked or bool(wire), "calls": calls,
             "library": "tracing-wire" if wire else "tracing-perfetto"}
+
+
+def _recomposition_info(one) -> dict | None:
+    """Whether recomposition tracing ran while this trace recorded (#1386):
+    what it wrote, counted, in Tracing 2.0's category. Read off the trace and
+    not off `runner.recomposition_tracing`, and only where it wrote something.
+
+    The whole trace and not the window. A cold start's window ends at its
+    first frame, and that frame is the first composition: nothing has
+    recomposed yet. On a Redmi 10C the first `Recompose group` of each of
+    three starts came 55 ms or more after the window, so a window count read
+    null for a round the tracing slowed from 5.7 to 7.1-8.0 s, and `compare`
+    would have taken it against a round of names alone.
+
+    It is for finding causes and never for timing: on an SM-A515F it took
+    main-thread time over a 50 s scenario from 20.5 s to 32 s and drew 308
+    frames of 749. `compare` refuses a round with it against one without.
+    Counted and never named: `State write of …` carries the state's
+    `toString()`, which can hold what the app shows.
+    """
+    row = one(f"""
+        SELECT SUM(s.name = 'Recompose group') AS groups,
+               SUM(s.name GLOB 'State write of *') AS writes,
+               SUM(s.name = 'Direct invalidation') AS invalidations
+        FROM slice s
+        WHERE s.category = '{WIRE_CATEGORY}'""")
+    counts = {k: int(row.get(k) or 0) for k in ("groups", "writes", "invalidations")}
+    return counts if any(counts.values()) else None
 
 
 def _names_info(tp, package: str, mapped: bool) -> dict | None:

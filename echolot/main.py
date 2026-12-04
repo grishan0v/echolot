@@ -1850,6 +1850,30 @@ def _same_device_kind(before: dict, after: dict, before_path: Path, after_path: 
         f"device")
 
 
+def _same_recomposition(before: dict, after: dict, before_path: Path, after_path: Path) -> None:
+    """Refuse a round recorded with recomposition tracing against one without (#1386).
+
+    The way an emulator's report is refused against a phone's: on an
+    SM-A515F it took main-thread time over a 50 s scenario from 20.5 s to
+    32 s and drew 308 frames of 749, and every row would move for that alone.
+    A notice beside the table, as for composable names, is too little for a
+    change that size. Two rounds with it compare, for what recomposed; a
+    report from before the key says nothing either way.
+    """
+    a, b = compare_mod.recomposing(before), compare_mod.recomposing(after)
+    if a is None or b is None or a == b:
+        return
+    # The first side named carries the name of the thing, whichever it is.
+    on = {True: "with it", False: "without it"}
+    first = "with recomposition tracing" if a else "without recomposition tracing"
+    raise ConfigError(
+        f"these two reports were not recorded alike: {before_path} was recorded {first}, "
+        f"{after_path} {on[b]}. Recomposition tracing slows composition several times over, "
+        f"so every row would move for that alone. Record both rounds the same way: "
+        f"`runner.recomposition_tracing` is for finding what recomposed, and a timing round "
+        f"goes without it")
+
+
 def _same_window(before: dict, after: dict, before_path: Path, after_path: Path) -> None:
     """Refuse two reports whose windows were not defined the same way.
 
@@ -2038,6 +2062,7 @@ def cmd_compare(args) -> int:
         _same_scenario(before, after, before_path, after_path)
         _same_window(before, after, before_path, after_path)
         _same_device_kind(before, after, before_path, after_path)
+        _same_recomposition(before, after, before_path, after_path)
         # The comparison goes beside the scenario's own report.
         scenario = before.get("scenario") or after.get("scenario")
         if args.cfg is not None and not args.scenario and scenario in args.cfg.scenarios:

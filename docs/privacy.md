@@ -86,7 +86,10 @@ set. An app on Compose 1.13 or later needs no library: it copies its own
 trace to that directory after each repeat, `collect` pulls it into the
 repeat's trace, and removes the copies and the app's trace files after the
 set. That trace holds the app's composables by name, file and line, and its
-threads: code, and nothing the app shows.
+threads: code, and nothing the app shows. With
+`runner.recomposition_tracing` on, it also holds each state the app wrote,
+by its `toString()`, which can be what the app shows: the report counts them
+and prints none, and the traces under `.echolot/traces` keep them.
 
 ## What it fetches
 

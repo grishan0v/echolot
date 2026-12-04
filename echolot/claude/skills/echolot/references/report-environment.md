@@ -58,7 +58,18 @@ later, whose names are in the app's own trace and count as asked for). `null`
 is neither. Names come with the app's Perfetto SDK loaded at its start, which
 cost a cold start 67 ms on the device it was measured on, so a round with
 names compares only with another with names, and `compare` says so when they
-differ, or when they came through two libraries. Asked for and none arrived is a warning in the header: an app
+differ, or when they came through two libraries.
+
+`recomposition_tracing` is whether Compose 1.13's recomposition tracing ran
+while the trace recorded (`runner.recomposition_tracing`): `groups`,
+`writes` and `invalidations`, its `Recompose group`, `State write of …` and
+`Direct invalidation` events, counted off the whole trace and not the
+window, since a cold start's window ends at its first frame, before anything
+recomposed; merged,
+the medians and `runs`. `null` is none. It slows composition several times
+over: such a round is for what recomposed and why, its times are not
+measurements, and `compare` refuses it against a round without it. The
+state names hold the app's `toString()` values and are never printed. Asked for and none arrived is a warning in the header: an app
 without `runtime-tracing`, or an SDK nobody switched on.
 
 `compile` is how ART had compiled the app before it ran, read from the

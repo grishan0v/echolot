@@ -67,6 +67,7 @@ produce. The keys only a merged report has are named under the block.
                               "runs": "5/5" },
                    "sampling": null,
                    "compose_names": null,
+                   "recomposition_tracing": null,
                    "compile": { "filter": "speed-profile", "reason": "install-dm",
                                 "status": "up-to-date",
                                 "jit": { "methods": 7, "ms": 97.0 },

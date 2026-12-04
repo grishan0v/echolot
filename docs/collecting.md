@@ -2090,6 +2090,57 @@ two rounds' names came through different ones, since the start pays for
 them differently. An app that answers neither receiver stops `collect` with
 a sentence naming both.
 
+### Recomposition tracing
+
+Compose 1.13's recomposition tracing records why each scope recomposed: the
+state read or written, or the direct invalidation behind it, each with a
+stack. It is for finding causes, never for timing:
+
+```yaml
+runner:
+  recomposition_tracing: true   # debugging only; switches compose_names on too
+```
+
+On an SM-A515F, over the same 50-second scenario:
+
+| | names only | with recomposition tracing |
+|---|---|---|
+| main thread on CPU | 19.7 s | 31.4–32.2 s |
+| `Compose:recompose` self time | 4.3 s | 13.6 s |
+| frames drawn | 718 | 308 |
+| the app's own trace | 4.3 MB | 41–45 MB |
+
+Only an app on Compose 1.13 or later carries it, through Tracing 2.0, and
+only a debuggable build. `collect` switches it on with `runtime-tracing`'s
+`RecompositionTracingReceiver` beside the names, and it holds across starts
+until it is switched off. The app writes its trace out long after the
+scenario ends: on that phone, 1.5 to 2.7 minutes after. A flush asked for
+in the meantime waits on that writer past the broadcast's minute, and the
+app shows an ANR.
+
+So after each repeat `collect` does three things before it takes the app's
+trace:
+
+1. Switches recomposition tracing off in the running process.
+2. Watches the app's newest trace file with `run-as` until its size has held
+   for ten seconds.
+3. Flushes, then switches recomposition tracing on again for the next start.
+
+A file still growing six minutes after the repeat fails the round rather
+than handing on a trace cut in the middle. A build that is not debuggable is
+refused before the first repeat, since nothing could tell when the writing
+ended. After the set recomposition tracing is switched off, as the names
+are.
+
+The report says at the top that the round was recorded with it, with what it
+wrote counted (`environment.recomposition_tracing`). The count is over the
+whole trace and not the window: a cold start's window ends at its first frame,
+and that frame is the first composition, before anything has recomposed. `compare` refuses it
+against a round without it ([Compare](compare.md#a-round-with-recomposition-tracing-against-one-without)).
+A state's name in the trace carries its `toString()`, which can hold what
+the app shows. echolot counts them and prints none, but the traces in
+`.echolot/traces` keep them.
+
 In gradle mode the macrobenchmark makes the recording, and its own flag
 switches the SDK on:
 `-Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.perfettoSdkTracing.enable=true`

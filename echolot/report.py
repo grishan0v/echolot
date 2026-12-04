@@ -451,6 +451,8 @@ def _merge_environment(reports: list[dict[str, Any]]) -> dict[str, Any]:
     out["cooldown"] = _merge_cooldown([e.get("cooldown") for e in envs])
     out["sampling"] = _merge_sampling([e.get("sampling") for e in envs])
     out["compose_names"] = _merge_compose_names([e.get("compose_names") for e in envs])
+    out["recomposition_tracing"] = _merge_recomposition([e.get("recomposition_tracing")
+                                                         for e in envs])
     out["compile"] = _merge_compile([e.get("compile") for e in envs])
     out["debuggable"] = _merge_debuggable([e.get("debuggable") for e in envs])
     emulator = _merge_emulator([e.get("emulator") for e in envs])
@@ -582,6 +584,20 @@ def _merge_compose_names(blocks: list[dict[str, Any] | None]) -> dict[str, Any] 
     libraries = sorted({b["library"] for b in named if b.get("library")})
     if libraries:
         out["library"] = " and ".join(libraries)
+    return out
+
+
+def _merge_recomposition(blocks: list[dict[str, Any] | None]) -> dict[str, Any] | None:
+    """Recomposition tracing across repeats (#1386): the median of each count
+    over the runs it wrote anything in, and how many runs those were. A set
+    with it in some repeats only has its cost in some of its numbers, and
+    `compare` refuses it against a set without it as it refuses a whole one."""
+    seen = [b for b in blocks if b]
+    if not seen:
+        return None
+    out: dict[str, Any] = {k: round(median([b.get(k) or 0 for b in seen]))
+                           for k in ("groups", "writes", "invalidations")}
+    out["runs"] = f"{len(seen)}/{len(blocks)}"
     return out
 
 

@@ -859,6 +859,25 @@ Two emulator rounds are compared, and the comparison says above its table,
 and on its page, that both were recorded on an emulator. A report from before
 `collect` kept the mark says nothing either way and is compared as before.
 
+### A round with recomposition tracing against one without
+
+`runner.recomposition_tracing` records why each composable recomposed, and
+slows composition several times over to do it
+([Recomposition tracing](collecting.md#recomposition-tracing)). The report
+carries what it wrote as `environment.recomposition_tracing`, counted off the
+trace. On a phone it took main-thread time over a 50-second scenario from
+20.5 s to 32 s, and drew 308 frames where 749 were drawn without it. A note
+above the table, as for composable names, is too little for that: `echolot
+compare` refuses the pair the way it refuses an emulator against a phone:
+
+```
+error: these two reports were not recorded alike: traced/report.json was recorded with recomposition tracing, plain/report.json without it. (…)
+```
+
+Two rounds with it are compared, for what recomposed and how often, and the
+comparison says above its table that both were recorded with it. A report
+from before the key says nothing either way and is compared as before.
+
 ### How the two were recorded
 
 `recording` is about the recording rather than the device. Every report

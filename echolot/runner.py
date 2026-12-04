@@ -297,7 +297,7 @@ TIMEOUT_S = key("runner", "timeout_s", NUMBER, 3600,
 
 RECORDING_KNOBS = (ENVIRONMENT.name, ATRACE_CATEGORIES.name, BUFFER_KB.name,
                    DURATION_MS.name, RESET_POLICY.name, SAMPLING.name, "compose_names",
-                   WARMUP.name)
+                   "recomposition_tracing", WARMUP.name)
 
 # What `runner.compose_names` adds to the recording: the Perfetto SDK's events
 # in the category Compose writes to, and nothing any other SDK on the device
@@ -2455,6 +2455,7 @@ def collect(package: str, out_dir: Path, iterations: int,
     # anything is touched: a typo in `cooldown` stops here, not after a build.
     settle = stabilize.wanted(section)
     names = composenames.wanted(section)
+    recompose = composenames.recompose_wanted(section)
     under = power.floor(section)
     tell = progress or (lambda **kw: None)
     tell(scenario=name, mode=mode, started=time.time(), pid=os.getpid(),
@@ -2504,7 +2505,8 @@ def collect(package: str, out_dir: Path, iterations: int,
     # A set that stops nothing between repeats is not stopped for its names
     # either: the scenario finds the app where it was left.
     switched = (composenames.Names(package, p.device, run=_run, log=log,
-                                   stays=p.reset == "none", noted=wrote.phone) if names
+                                   stays=p.reset == "none", noted=wrote.phone,
+                                   recompose=recompose) if names
                 else contextlib.nullcontext())
     # Where the set's first trace waits for `check_first` (#857), swept away
     # however the round ends: a stop, an error, Ctrl-C in the middle of it.
@@ -2834,6 +2836,9 @@ def _gradle_round(package: str, out_dir: Path, section: dict, device: str | None
             log("      Composable names are the benchmark's to switch on: "
                 "-Pandroid.testInstrumentationRunnerArguments.androidx."
                 "benchmark.perfettoSdkTracing.enable=true in runner.gradle_args.")
+        if "recomposition_tracing" in ignored:
+            log("      Recomposition tracing is switched on over adb in launch and "
+                "command modes only, and is never for a benchmark's timings.")
     had, began = _gradle_look(phone, package)
     if phone and began is not None:
         power.check(phone, began, under, log)

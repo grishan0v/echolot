@@ -232,8 +232,12 @@ left on, and keeps the SDK until its process ends. An app on Compose 1.13 or
 later writes the names through Tracing 2.0 instead: nothing answers the SDK's
 broadcast, `collect` switches its `ConnectedProfilerTracingReceiver` on, and
 after each repeat flushes the app's own trace and appends it to the repeat's,
-one trace. A repeat whose app had already exited gets none and says so. What
-the names do to a report is under Compose in the naming reference.
+one trace. A repeat whose app had already exited gets none and says so.
+`runner.recomposition_tracing: true` adds why each composable recomposed, on
+a debuggable 1.13 build only, and waits out the app's backlog after every
+repeat. It is for causes and never for timing, and a report recorded with it
+compares only with another so recorded. What the names do to a report is
+under Compose in the naming reference.
 
 Traces are written per iteration, but `collect` harvests into the set only
 after the task succeeds: `.echolot/traces` keeps the previous set after a run
