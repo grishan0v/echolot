@@ -70,6 +70,7 @@ milliseconds from the trace's start.
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -141,9 +142,12 @@ def grant_said(package: str, ungranted: list[str] | None = None) -> str:
 
 
 def _no_launch(process: str, trace: str | None, launches: list[dict],
-               stranger: dict[str, Any] | None = None) -> str:
+               stranger: dict[str, Any] | None = None, kept: bool = True) -> str:
     """Why the trace holds no launch of `process`, from what it holds instead
     and from what `collect` kept beside it, and what to do.
+
+    `kept` is whether the trace stays where it was read. One that does not,
+    `collect`'s first repeat in a round it stops, gets no advice to read it.
 
     A permission dialog started over the app before its first frame takes the
     launch: the trace's launch is the permission controller's, and the
@@ -158,7 +162,7 @@ def _no_launch(process: str, trace: str | None, launches: list[dict],
     from . import recording
 
     if stranger:
-        return _not_the_app(process, trace, launches, stranger)
+        return _not_the_app(process, trace, launches, stranger, kept)
     package = process.split(":", 1)[0]
     where = f" {Path(trace).name}" if trace else ""
     head = f"no launch of {process} in trace{where}"
@@ -176,9 +180,9 @@ def _no_launch(process: str, trace: str | None, launches: list[dict],
                 f"Then record again.")
     held = (f"; the launches it holds are of {', '.join(others)}" if others else "")
     started = recording.kept(trace, "runner") == "launch" if trace else False
+    probe = ": `echolot probe` on the trace lists what it holds" if kept else ""
     how = ("`collect` started the app inside this recording (`runner.mode: launch`), "
-           "and the platform recorded no launch of it as the app's: `echolot probe` "
-           "on the trace lists what it holds" if started else
+           f"and the platform recorded no launch of it as the app's{probe}" if started else
            "The platform records a launch when the app is started inside the "
            "recording: `runner.mode: launch` does that, and so does a startup "
            "macrobenchmark")
@@ -196,10 +200,24 @@ def _kept(trace: str | None) -> dict[str, Any]:
     return record if isinstance(record, dict) else {}
 
 
+def launched(launch: dict) -> str:
+    """The package a launch of `android_startups` is of: its `package` up to
+    the first `:`, the whole of it when it holds none. An Android package's
+    name cannot hold a colon, and the platform has written one after it:
+    Android 11 on a Xiaomi phone names its launch `launching:
+    <package>:<time it began>`, and the module reads the time into the
+    package."""
+    return str(launch.get("package") or "").split(":", 1)[0]
+
+
+# `launched`, in SQL, of a column named `package`.
+LAUNCHED = "substr(package, 1, instr(package || ':', ':') - 1)"
+
+
 def _others(package: str, launches: list[dict]) -> list[str]:
     """The packages of the trace's launches that are not the app's, each once."""
-    return list(dict.fromkeys(str(s["package"]) for s in launches
-                              if s.get("package") and s["package"] != package))
+    return list(dict.fromkeys(launched(s) for s in launches
+                              if launched(s) and launched(s) != package))
 
 
 def _dialog(package: str, launches: list[dict], record: dict[str, Any]) -> str | None:
@@ -373,7 +391,7 @@ def _stranger(tp, process: str, app: str | None) -> dict[str, Any] | None:
 
 
 def _not_the_app(process: str, trace: str | None, launches: list[dict],
-                 stranger: dict[str, Any]) -> str:
+                 stranger: dict[str, Any], kept: bool = True) -> str:
     """What is said of a trace whose process, by the mask, is another app's.
 
     A startup macrobenchmark's trace has carried the app's process under a
@@ -391,19 +409,27 @@ def _not_the_app(process: str, trace: str | None, launches: list[dict],
                 f"trace too. Narrow `project.process` to `{own}`.")
     said = (f"{head}, which is not the app's own process, and {app}'s process is not in "
             f"this trace under its name.")
-    if any(s.get("package") == app for s in launches):
+    if any(launched(s) == app for s in launches):
         return (f"{said} The platform recorded {app}'s launch, so the app was started "
                 f"and its process is in the trace under another name: a name cut to "
                 f"its last fifteen characters, as the kernel names a thread, is how a "
                 f"macrobenchmark's trace has carried it. `project.process = "
                 f"'*{app[-15:]}'` matches that name too.")
+    if not kept:
+        return said
     return (f"{said} Look at the names it holds: `echolot probe` on the trace lists "
             f"them.")
 
 
 class NoLaunch(NoWindow):
     """A trace with no launch of the process, under `window: launch`: the
-    window cannot be taken, and the message says why and what to do."""
+    window cannot be taken, and the message says why and what to do.
+    `swept` is the same said of a trace that will not be kept, which sends
+    nobody to read it."""
+
+    def __init__(self, message: str, swept: str | None = None):
+        super().__init__(message)
+        self.swept = message if swept is None else swept
 
 
 class Unfinished(NoLaunch):
@@ -451,6 +477,70 @@ def _unfinished(tp, process: str, trace: str | None, began: int) -> str:
             f"recording outlasts the launch.")
 
 
+# The processes of the launches whose `package` holds more than the package
+# (`launched`), tied to them the way the module ties the rest: a process of
+# the package, `pkg` or `pkg:*`, whose main thread resumed an activity inside
+# the launch, its type read from what that thread ran there. Added to the
+# module's own rows, under its own name, so that what reads them — the
+# startup's type, its threads, its breakdown — has the app's process too.
+# Run again, it adds nothing: every such launch has its row by then.
+_TIED = f"""
+CREATE OR REPLACE PERFETTO TABLE _echolot_library_startup_processes AS
+SELECT startup_id, upid, pid, startup_type FROM android_startup_processes;
+
+CREATE OR REPLACE PERFETTO TABLE _echolot_tied_startup_processes AS
+WITH launches AS (
+  SELECT startup_id, ts, ts_end, {LAUNCHED} AS app FROM android_startups
+  WHERE instr(package, ':') > 0
+    AND startup_id NOT IN (SELECT startup_id FROM _echolot_library_startup_processes)
+), counted AS (
+  SELECT l.startup_id AS startup_id, p.upid AS upid, p.pid AS pid,
+         (SELECT count(1) FROM thread_track tt JOIN slice s ON s.track_id = tt.id
+           WHERE tt.utid = t.utid AND s.ts >= l.ts AND s.ts < l.ts_end
+             AND s.name = 'bindApplication') AS bind_app,
+         (SELECT count(1) FROM thread_track tt JOIN slice s ON s.track_id = tt.id
+           WHERE tt.utid = t.utid AND s.ts >= l.ts AND s.ts < l.ts_end
+             AND s.name = 'activityStart') AS a_start,
+         (SELECT count(1) FROM thread_track tt JOIN slice s ON s.track_id = tt.id
+           WHERE tt.utid = t.utid AND s.ts >= l.ts AND s.ts < l.ts_end
+             AND s.name = 'activityResume') AS a_resume
+  FROM launches l
+  JOIN process p ON p.name = l.app OR p.name GLOB l.app || ':*'
+  JOIN thread t ON t.upid = p.upid AND t.is_main_thread
+)
+SELECT startup_id, upid, pid,
+       CASE WHEN bind_app > 0 AND a_start > 0 THEN 'cold'
+            WHEN a_start > 0 THEN 'warm'
+            ELSE 'hot' END AS startup_type
+FROM counted
+WHERE a_resume > 0;
+
+CREATE OR REPLACE PERFETTO TABLE android_startup_processes AS
+SELECT startup_id, upid, pid, startup_type FROM _echolot_library_startup_processes
+UNION ALL
+SELECT startup_id, upid, pid, startup_type FROM _echolot_tied_startup_processes;
+"""
+
+
+def startups(tp) -> None:
+    """`android.startup.startups` included, with every launch whose package
+    is read up to its first colon (`launched`) tied to its process.
+
+    The module ties a launch to a process by the package its section names,
+    whole: a launch named `<package>:<time>` gets no process, and with none
+    the startup has no type and no breakdown, and the life a launch started
+    is not known. `_TIED` gives it the process the module would have given
+    it under the package's name. A launch whose package holds no colon is
+    the module's alone. Raises what including the module raises; a
+    trace_processor that cannot add the rows leaves the module's as they
+    are, and the launch is then taken by its package's name alone."""
+    tp.exec_script("INCLUDE PERFETTO MODULE android.startup.startups;")
+    try:
+        tp.exec_script(_TIED)
+    except Exception as e:  # pragma: no cover - the pinned trace_processor adds them
+        print(f"[!] startup: {e}", file=sys.stderr)
+
+
 def find(tp, upid: int, trace: str | None = None,
          app: str | None = None) -> dict[str, Any]:
     """The launch window of the process `upid`: its bounds and what closed it.
@@ -465,14 +555,14 @@ def find(tp, upid: int, trace: str | None = None,
     sentence says.
 
     The launch is the process's own: the one the standard library ties to
-    its main thread, and the first of them when the process was brought to
-    the front more than once. A launch the library could tie to no process
-    is taken by the package's name instead.
+    its main thread (`startups`), and the first of them when the process was
+    brought to the front more than once. A launch the library could tie to
+    no process is taken by its package's name (`launched`) instead.
     """
     process = tp.query("SELECT name FROM _proc")[0]["name"] or ""
     package = process.split(":", 1)[0]
     try:
-        tp.exec_script("INCLUDE PERFETTO MODULE android.startup.startups;")
+        startups(tp)
         launches = tp.query(f"""
             SELECT s.startup_id AS startup_id, s.ts AS ts, s.ts_end AS ts_end,
                    s.package AS package,
@@ -488,7 +578,7 @@ def find(tp, upid: int, trace: str | None = None,
             f"`window: launch` reads the launch from trace_processor's "
             f"`android.startup.startups` module, and this one could not give "
             f"it: {e}") from e
-    of_package = [s for s in launches if s["package"] == package]
+    of_package = [s for s in launches if launched(s) == package]
     mine = [s for s in launches if s["own"]] or of_package
     if not mine:
         # The app crashed while it started: its process ended before its
@@ -515,7 +605,8 @@ def find(tp, upid: int, trace: str | None = None,
         """)
         if still:
             raise Unfinished(_unfinished(tp, process, trace, still[0]["ts"]))
-        raise NoLaunch(_no_launch(process, trace, launches, stranger))
+        raise NoLaunch(_no_launch(process, trace, launches, stranger),
+                       _no_launch(process, trace, launches, stranger, kept=False))
     chosen = mine[0]
     start, launch_end = chosen["ts"], chosen["ts_end"]
     # The launches the app went on to by itself are the same start (#1008).
@@ -539,7 +630,7 @@ def find(tp, upid: int, trace: str | None = None,
         # What ActivityManager writes as it takes the same call, on one of
         # its binder threads. An Activity that is not androidx's leaves no
         # slice of its own on some versions, and this one is always there.
-        named = chosen["package"] or package
+        named = launched(chosen) or package
         call = tp.query(f"""
             SELECT {_END} AS ts_end FROM slice
             WHERE name = 'ActivityManager:ReportingFullyDrawn {sql_value(named)}'

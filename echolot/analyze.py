@@ -791,10 +791,10 @@ def _life_of(tp, lives: list[dict], scenario: Config | None) -> tuple[dict, str]
     """The life the scenario's window belongs to, and how it was told.
 
     Under `window: launch` the life the launch started, as the standard
-    library ties a launch to a process; with a start anchor, the life the
-    anchor is first in, as the window opens on the first occurrence. Without
-    either, or when neither is in any life, the life with the most slices:
-    the most of what the process did."""
+    library ties a launch to a process (`launch.startups`); with a start
+    anchor, the life the anchor is first in, as the window opens on the
+    first occurrence. Without either, or when neither is in any life, the
+    life with the most slices: the most of what the process did."""
     most = min(lives, key=lambda r: (-r["slices"], r["upid"]))
     if scenario is None:
         return most, BY_SLICES
@@ -804,7 +804,7 @@ def _life_of(tp, lives: list[dict], scenario: Config | None) -> tuple[dict, str]
     by = BY_SLICES
     if scenario.scenario_window == LAUNCH:
         try:
-            tp.exec_script("INCLUDE PERFETTO MODULE android.startup.startups;")
+            launch_mod.startups(tp)
             hit = tp.query(f"""
                 SELECT p.upid AS upid FROM android_startups s
                 JOIN android_startup_processes p USING (startup_id)
@@ -1605,6 +1605,9 @@ def _startup_info(tp, window: dict, process: str, launch: dict | None = None, *,
     inside the recording (`_lives`): a launch the standard library ties to
     one of them started that life, not the one the report reads.
 
+    A startup is the app's by its package read up to the first colon
+    (`launch.launched`), as the launch window is.
+
     None when the trace holds no startup of this app's package, and when the
     trace_processor has no such module; the second is said on stderr, the way
     a failed detector is.
@@ -1626,11 +1629,12 @@ def _startup_info(tp, window: dict, process: str, launch: dict | None = None, *,
              f"AND p.upid IN ({', '.join(str(int(u)) for u in elsewhere)}))"
              if elsewhere else "")
     try:
-        tp.exec_script("INCLUDE PERFETTO MODULE android.startup.startups;")
+        launch_mod.startups(tp)
         startups = tp.query(f"""
             SELECT startup_id, ts, ts_end, dur, startup_type AS type
             FROM android_startups s
-            WHERE (package = '{sql_value(package)}'{own}) AND dur > 0{other}
+            WHERE (package = '{sql_value(package)}' OR package GLOB '{sql_value(package)}:*'{own})
+              AND dur > 0{other}
             ORDER BY ts
         """)
         if not startups:

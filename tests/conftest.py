@@ -154,8 +154,8 @@ def no_first_look(monkeypatch):
         except OSError:
             return True
 
-    def look(cfg, trace, args=None):
-        return (None, None) if text(trace) else real(cfg, trace, args)
+    def look(cfg, trace, args=None, kept=False):
+        return (None, None) if text(trace) else real(cfg, trace, args, kept)
     monkeypatch.setattr(main, "_scenario_ran", look)
     # The look at a later repeat whose launch measured no start (#1159), the
     # same way.
