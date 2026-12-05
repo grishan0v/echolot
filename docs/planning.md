@@ -35,7 +35,10 @@ assigned only to an issue that is `no-device`: the `device` workflow
 unassigns it from any other and says why. `no-device` also needs a way to
 check the change: a **How to check it** section, or for a bug **Reproduction
 details**, with something in it. The workflow takes the label off an issue
-without one, with a comment, and Copilot goes with it.
+without one, with a comment, and Copilot goes with it. When you assign
+Copilot, pick the `echolot-builder` agent from the list: it builds the issue
+test first and fills in the pull request's template
+([.github/agents/echolot-builder.agent.md](../.github/agents/echolot-builder.agent.md)).
 
 Before filing:
 
