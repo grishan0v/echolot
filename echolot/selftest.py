@@ -16623,7 +16623,8 @@ def _runs_for_check(_report):
     needed = stats.runs_needed(len(values), len(values), reach, 50.0)
     text = main._runs_for(report, 50.0)
     assert f"Scenario window: about {needed} runs a side." in text, text
-    assert f"main_thread_block / work (self_ms): about {needed} runs a side." in text, text
+    assert (f"main_thread_block / work (self_ms): about {needed} runs a side "
+            "(counting runs where this row was found)." in text), text
     report["window"]["values"] = values[:3]
     text = main._runs_for(report, 50.0)
     assert "too few runs" in text and "\n" not in text, text

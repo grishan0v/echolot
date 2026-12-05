@@ -1354,6 +1354,8 @@ def _runs_for(report: dict[str, Any], target: float) -> str:
     def estimate(values: list[float], reach: float | None) -> str:
         if reach is None:
             return "too few runs with this row to estimate a spread"
+        if reach == target:
+            return "target equals the measured resolution; no run count estimated"
         try:
             needed = stats.runs_needed(len(values), len(values), reach, target)
         except OverflowError:
@@ -1373,7 +1375,8 @@ def _runs_for(report: dict[str, Any], target: float) -> str:
             row_values = spread.get("values") or []
             name = ", ".join(str(row.get(k, "")) for k in report_mod.identity_of(detector))
             lines.append(f"{detector['id']} / {name} ({metric}): "
-                         f"{estimate(row_values, spread.get('resolves_ms'))}.")
+                         f"{estimate(row_values, spread.get('resolves_ms'))}"
+                         " (counting runs where this row was found).")
     return "\n".join(lines)
 
 

@@ -32,7 +32,7 @@ def test_fixture_set_uses_the_report_spread(tmp_path, monkeypatch):
     spread = row["spread"]["self_ms"]
     count = len(spread["values"])
     row_needed = stats.runs_needed(count, count, spread["resolves_ms"], 50)
-    assert f"(self_ms): about {row_needed} runs a side." in out
+    assert f"(self_ms): about {row_needed} runs a side (counting runs where this row was found)." in out
     assert "main_thread_outlier / inflate (total_ms): too few runs" in out
     assert "uninstrumented_cpu / DefaultDispatch" not in out
     assert "runs_for" not in report
@@ -52,5 +52,7 @@ def test_invalid_duration_is_refused(text):
 def test_already_resolvable_and_large_estimates():
     report = {"window": {"values": [0.0, 10.0, 20.0, 30.0]}, "detectors": []}
     assert "no more runs estimated beyond 4 a side" in main._runs_for(report, 100.0)
+    assert "target equals the measured resolution; no run count estimated" in main._runs_for(report, 30.0)
+    assert stats.shift(report["window"]["values"], [30.0, 40.0, 50.0, 60.0])["low_ms"] == 0
     assert "estimate is too large" in main._runs_for(report, 1e-300)
     assert main._runs_for_duration(" 12.5ms ") == 12.5
