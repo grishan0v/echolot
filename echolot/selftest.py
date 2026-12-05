@@ -16674,6 +16674,36 @@ def _runs_for_check(_report):
     assert "too few runs" in text and "\n" not in text, text
 
 
+@logic("install line: a device named to record on goes in front as ANDROID_SERIAL, so Gradle installs on it "
+       "alone; with none named the line is as it was")
+def _install_pinned_check(_report):
+    import os
+    from unittest import mock
+
+    from . import render, runner
+
+    class Named:
+        def __init__(self, serial):
+            self.serial = serial
+
+        def value(self, key):
+            assert key is runner.DEVICE, key
+            return self.serial
+
+    with mock.patch.dict(os.environ, {}, clear=False):
+        os.environ.pop("ANDROID_SERIAL", None)
+        assert runner.named_device(Named("EXAMPLE0001")) == "EXAMPLE0001"
+        assert runner.named_device(Named("EXAMPLE0001"), "EXAMPLE0002") == "EXAMPLE0002"
+        assert runner.named_device(Named(None)) is None
+        os.environ["ANDROID_SERIAL"] = "EXAMPLE0003"
+        assert runner.named_device(Named(None)) == "EXAMPLE0003"
+    said = render.install_command([":app:installRelease"], device="EXAMPLE0001")
+    assert said == ("`ANDROID_SERIAL=EXAMPLE0001 ./gradlew :app:installRelease` "
+                    f"({runner.PINNED_SAID})"), said
+    plain = render.install_command([":app:installRelease"])
+    assert plain == "`./gradlew :app:installRelease`", plain
+
+
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
     """[(check name, None if it passed else why)] — the judging half.
 

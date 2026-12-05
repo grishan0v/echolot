@@ -1111,3 +1111,33 @@ def test_the_served_report_has_the_time_limit_and_dig_deeper(tmp_path, monkeypat
           == f"/{site.token}/dig/ask")
     check("and the same as boxes where script is off", 'class="stack gap-3 dig-no-js"' in body)
     check("each brings its own styles", "/* Dig deeper from the page" in body and "lim" in body)
+
+
+def test_the_agent_installs_on_the_device_named_and_the_screen_before_it_says_so(project, monkeypatch):
+    """#1442: Gradle's install task installs on every connected device unless
+    ANDROID_SERIAL names one. With `runner.device` set, the agent's run has it
+    in its environment, its request says so, and the screen before Start too.
+    A command with it in front would match no rule of the grant, so the
+    request tells the agent to run the commands as they are."""
+    monkeypatch.delenv("ANDROID_SERIAL", raising=False)
+    (project.root / "local.yml").write_text("runner:\n  device: EXAMPLE0001\n", encoding="utf-8")
+    site, claude, _ = serving(project, {"do": "verdict"})
+    consent = page(press(site, "dig/ask", ticked("main_thread_waits"))).text
+    check("the screen before Start names the device", "It runs with ANDROID_SERIAL=EXAMPLE0001, so the build goes "
+          "on that device alone" in consent, consent)
+    press(site, "dig/start", ticked("main_thread_waits"))
+    check("the agent's run has it", claude.env.get("ANDROID_SERIAL") == "EXAMPLE0001", claude.env)
+    check("and its request says so", "This run has `ANDROID_SERIAL=EXAMPLE0001` in its environment, so `./gradlew` "
+          "installs on that device alone" in claude.argv[2], claude.argv[2])
+    check("the job keeps it on its step", job.read(project.root, dig.JOB)["steps"][0]["env"]
+          == {"ANDROID_SERIAL": "EXAMPLE0001"})
+
+
+def test_with_no_device_named_the_agent_s_run_sets_none(project, monkeypatch):
+    monkeypatch.delenv("ANDROID_SERIAL", raising=False)
+    site, claude, _ = serving(project, {"do": "verdict"})
+    consent = page(press(site, "dig/ask", ticked("main_thread_waits"))).text
+    check("the screen says nothing of it", "ANDROID_SERIAL" not in consent, consent)
+    press(site, "dig/start", ticked("main_thread_waits"))
+    check("nor the run or the request", "ANDROID_SERIAL" not in claude.env and "ANDROID_SERIAL" not in claude.argv[2])
+    check("nor the job", "env" not in job.read(project.root, dig.JOB)["steps"][0])

@@ -345,9 +345,11 @@ def path_first(first: Sequence[str], path: str | None) -> str:
 def _env(step: dict[str, Any]) -> dict[str, str]:
     """What a command runs with: this process's environment, Python told to
     say each line as it comes, without the names the step asks to leave out
-    (`unset`), and with the folders it asks for first in `PATH` (`path`)."""
+    (`unset`), with the values it sets (`env`), and with the folders it asks
+    for first in `PATH` (`path`)."""
     gone = set(step.get("unset") or ())
-    env = {**{k: v for k, v in os.environ.items() if k not in gone}, "PYTHONUNBUFFERED": "1"}
+    env = {**{k: v for k, v in os.environ.items() if k not in gone}, "PYTHONUNBUFFERED": "1",
+           **(step.get("env") or {})}
     if step.get("path"):
         env["PATH"] = path_first(step["path"], env.get("PATH"))
     return env
@@ -623,6 +625,8 @@ def run(project: Path, name: str, plan: dict[str, Any], *,
             step["unset"] = [str(v) for v in given["unset"]]
         if given.get("path"):
             step["path"] = [str(v) for v in given["path"]]
+        if isinstance(given.get("env"), dict) and given["env"]:
+            step["env"] = {str(k): str(v) for k, v in given["env"].items()}
         if given.get("tree") and isinstance(given.get("idle"), dict) and given["idle"].get("seconds"):
             step["idle"] = dict(given["idle"])
     state: dict[str, Any] = {"schema": files.JOB_SCHEMA, "job": name, "pid": os.getpid(), "started": clock(), "finished": None,

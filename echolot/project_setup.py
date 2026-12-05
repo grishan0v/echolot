@@ -571,13 +571,14 @@ def first_check(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
         return None
     package = str(cfg.value(PACKAGE) or "")
     what = f"`{package}`" if package else Said("project_setup.first.the_app", "the app")
+    device = runner.named_device(cfg)
     if check._on_phone(lines, package or None):
         serial = next(str(line["serial"]) for line in lines if line.get("serial"))
-        how = _install_words(project, cfg, package, facts, once=False, serial=serial)
+        how = _install_words(project, cfg, package, facts, once=False, serial=serial, device=device)
         return Said("project_setup.first.on_phone", f"{what} is on the phone, and a check measures the build "
                     "installed there as it is: echolot opens what is installed, and installs nothing. To measure a "
                     f"change to the code, install the new build first. {how}", app=what, how=how)
-    how = _install_words(project, cfg, package, facts)
+    how = _install_words(project, cfg, package, facts, device=device)
     text = Said("project_setup.first.install", f"Before the first check, {what} has to be on the phone as the build "
                 f"you want measured: echolot opens what is installed there, and installs nothing. {how}",
                 app=what, how=how)
@@ -622,7 +623,7 @@ def _install_task(project: Path, cfg: Config, package: str, facts: scan_mod.Fact
 
 
 def _install_words(project: Path, cfg: Config, package: str, facts: scan_mod.Facts | None, once: bool = True,
-                   serial: str | None = None) -> str:
+                   serial: str | None = None, device: str | None = None) -> str:
     """How the build to measure gets on the phone, in a sentence: from
     Android Studio, or by the gradle task that installs it
     (`_install_task`, which `serial`, a phone with the package, may tell
@@ -634,7 +635,9 @@ def _install_words(project: Path, cfg: Config, package: str, facts: scan_mod.Fac
     place (`scan.Install.line`, `render.gradlew`), and so are the words
     around it: how to make the debug key before it, where the key is not on
     this computer (`scan.no_debug_key`), and what the arguments do after it
-    (`scan.DEBUG_KEY_SAID`)."""
+    (`scan.DEBUG_KEY_SAID`). `device`, the one named to record on
+    (`runner.named_device`), goes in front of the command as
+    `ANDROID_SERIAL`, and a sentence after says why (`runner.PINNED_SAID`)."""
     from . import render as render_mod
 
     run = "Run that build from Android Studio once" if once else "Run it from Android Studio"
@@ -642,13 +645,17 @@ def _install_words(project: Path, cfg: Config, package: str, facts: scan_mod.Fac
     if found is None:
         return (Said("project_setup.install.studio_once", f"{run}.") if once
                 else Said("project_setup.install.studio", f"{run}."))
-    command = render_mod.gradlew(found.line) + (f" ({found.guess})" if found.guess else "")
+    command = render_mod.gradlew(found.line, device) + (f" ({found.guess})" if found.guess else "")
     if found.unsigned is None:
-        return Said("project_setup.install.or_task_once" if once else "project_setup.install.or_task",
-                    f"{run}, or install it with {command} in a terminal.", command=command)
-    missing = scan_mod.no_debug_key(found.line)
-    first = f" {missing[:1].upper()}{missing[1:]}." if missing else ""
-    return f"{found.unsigned}{first} So install it with {command} in a terminal: {scan_mod.DEBUG_KEY_SAID}."
+        said: str = Said("project_setup.install.or_task_once" if once else "project_setup.install.or_task",
+                         f"{run}, or install it with {command} in a terminal.", command=command)
+    else:
+        missing = scan_mod.no_debug_key(found.line)
+        first = f" {missing[:1].upper()}{missing[1:]}." if missing else ""
+        said = f"{found.unsigned}{first} So install it with {command} in a terminal: {scan_mod.DEBUG_KEY_SAID}."
+    if not device:
+        return said
+    return joined([said, Said("project_setup.install.pinned", f"{runner.PINNED_SAID}.")])
 
 
 def _unsigned_first(cfg: Config, facts: scan_mod.Facts | None) -> str | None:

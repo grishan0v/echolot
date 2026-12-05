@@ -1761,6 +1761,12 @@ def _markers_against_code(rep: dict[str, Any], cfg: Config) -> None:
     install = [i.line for i in found]
     # The words that say the build named is a guess, as the page says them (#1215).
     guess = {"install_guess": found[0].guess} if found and found[0].guess else {}
+    # The device named to record on, which the install line names as
+    # ANDROID_SERIAL: Gradle installs on every connected one otherwise (#1442).
+    from .runner import named_device
+    device = named_device(cfg) if install else None
+    if device:
+        guess["install_device"] = device
     if unbuilt:
         markers["unbuilt"] = {
             "names": sorted(unbuilt),
@@ -3956,16 +3962,22 @@ def _install_lines(root: Path, cfg: Config | None) -> list[str]:
     return [found.line for found in _installs(root, cfg)]
 
 
-def _install_step(cfg: Config | None, root: Path) -> str:
+def _install_step(cfg: Config | None, root: Path, device: str | None = None) -> str:
     """How to build and install the variant the config measures: with the
     command `project.install` names, the one the agent is told, else by
-    task where known."""
+    task where known. Either goes to the device named to record on, as
+    `ANDROID_SERIAL` in front (`runner.pinned`): `device`, `--device`
+    where the command has it, else `runner.device` or the environment's."""
+    from .runner import PINNED_SAID, named_device, pinned
+
+    device = named_device(cfg, device)
     if cfg is not None and cfg.install:
-        return f"build and install the app with `{cfg.install}`"
+        said = f" ({PINNED_SAID})" if device else ""
+        return f"build and install the app with `{pinned(cfg.install, device)}`{said}"
     found = _installs(root, cfg)
     if found:
         return (f"build and install the app with "
-                f"{render_mod.install_command([i.line for i in found], found[0].guess)}")
+                f"{render_mod.install_command([i.line for i in found], found[0].guess, device)}")
     package = str(cfg.value(PACKAGE) or "") if cfg is not None else ""
     return "build and install " + (f"the variant that installs as {package}" if package
                                    else "the variant the config measures")
@@ -4065,7 +4077,7 @@ def cmd_collect(args) -> int:
     progress.state["hunt"] = n
     # The temporary markers in the code, which the build on the phone must
     # have for the set to hold them (#393). Gradle mode builds it from the code.
-    planted = _planted(cfg, project) if mode in ("launch", "command") else None
+    planted = _planted(cfg, project, device) if mode in ("launch", "command") else None
 
     _note_local(cfg)
     notes = _anchor_notes(cfg, project)
@@ -4714,14 +4726,15 @@ def _anchors_before(notes: list) -> list[str]:
     return out
 
 
-def _planted(cfg: Config, root: Path):
-    """The code's temporary markers, with how to build them in; None when it has none."""
+def _planted(cfg: Config, root: Path, device: str | None = None):
+    """The code's temporary markers, with how to build them in, on `device`
+    where one is named; None when it has none."""
     from . import mark as mark_mod
     from . import runner
 
     prefix = cfg.temp_prefix
     names = mark_mod.planted(root, prefix)
-    return runner.Planted(prefix, names, _install_step(cfg, root)) if names else None
+    return runner.Planted(prefix, names, _install_step(cfg, root, device)) if names else None
 
 
 def _private_repo(args, target: Path):

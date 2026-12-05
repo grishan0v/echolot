@@ -270,16 +270,18 @@ def _does(c: dict[str, Any], where: str) -> str:
 def _install(c: dict[str, Any]) -> str:
     """How it puts each build on the phone: through the macrobenchmark, with
     the command `project.install` names, refused where the agent may not
-    run it, or, where it names none, that the agent has to find out how."""
+    run it, or, where it names none, that the agent has to find out how; on
+    the device named to record on, where one is, as `ANDROID_SERIAL`."""
     build = c.get("build")
     if build is None:
         return ""
     if build.gradle:
         return e(t("dig.install.gradle"))
+    device = " " + markup("dig.install.device", device=build.device) if build.device else ""
     if not build.install:
-        return markup("dig.install.none")
+        return markup("dig.install.none") + device
     said = markup("dig.install.named", command=build.install)
-    return said + (" " + markup("dig.install.refused", program=build.refused) if build.refused else "")
+    return said + (" " + markup("dig.install.refused", program=build.refused) if build.refused else "") + device
 
 
 def _phone_build() -> str:

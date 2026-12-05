@@ -1103,6 +1103,38 @@ def pick_device(serial: str | None = None) -> str:
     raise SeveralDevices(ready)
 
 
+# Said beside an install command `pinned` to a device: why the name is there.
+PINNED_SAID = "`ANDROID_SERIAL` keeps the install off the other connected devices"
+
+
+def named_device(cfg: Any, flag: str | None = None) -> str | None:
+    """The device a person named to record on: `--device` (`flag`), else
+    `runner.device`, which the start page writes to `local.yml`, else
+    `ANDROID_SERIAL` in the environment. None where none is named: with one
+    device attached, adb and Gradle reach it without a name."""
+    if flag:
+        return str(flag)
+    if cfg is not None:
+        from .config import ConfigError
+        with contextlib.suppress(ConfigError):
+            named = cfg.value(DEVICE)
+            if named:
+                return str(named)
+    return os.environ.get("ANDROID_SERIAL") or None
+
+
+def pinned(command: str, device: str | None) -> str:
+    """`command` as a person copies it to install a build on `device`:
+    `ANDROID_SERIAL=<serial>` in front, where one is named. Gradle's
+    `install<Variant>` installs on every connected device unless
+    `ANDROID_SERIAL` names one, as `adb` without `-s` refuses to choose.
+    Unchanged where none is named."""
+    if not device:
+        return command
+    import shlex
+    return f"ANDROID_SERIAL={shlex.quote(device)} {command}"
+
+
 # How adb names an emulator it started itself: `emulator-5554`, the console
 # port in the name. The one rule for it everywhere — the start page's mark,
 # the warning there, `collect`'s account and the suppress a gradle round

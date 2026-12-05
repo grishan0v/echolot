@@ -641,8 +641,11 @@ the traces starts with its fixed part. `report.json` carries the names as
 `markers.unbuilt`, and every prefixed name the traces hold as
 `markers.in_trace`. Its `install` is what follows `./gradlew` for each build
 the warning names, the one the config measures first: the task, and the four
-signing arguments where the build has them. A report written by an older
-echolot holds the tasks alone, and reads as it did.
+signing arguments where the build has them. Where a device was named to
+record on, `install_device` keeps it, and the warning's command starts with
+`ANDROID_SERIAL=<serial>` ([mark](mark.md#what-comes-next-the-build)). A
+report written by an older echolot holds the tasks alone, and reads as it
+did.
 
 The other way round gets a warning too: prefixed names the traces hold that
 no string in the code makes any more. `mark --remove` took them out, or a
