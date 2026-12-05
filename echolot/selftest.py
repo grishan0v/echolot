@@ -12956,6 +12956,44 @@ def _(report):
     assert len(said) == 1 and said[0].startswith("The runs before drift"), said
 
 
+@logic("merging repeats: a drift in the first runs names them and runner.warmup, "
+       "a drift from end to end says to record the sides by turns")
+def _(report):
+    """A drift warning that says only that the runs drift leaves the reader
+    to work out the remedy (#1423). Twelve runs of a quiet device whose
+    first three are 30% slower drift, and without those three the rest
+    does not: the warning names three and `runner.warmup: 3`, and the trace
+    the rest starts at. Twelve runs growing 3% a run drift however many of
+    the first are left out: record the sides by turns."""
+    from .report import aggregate, to_markdown
+
+    wobble = (1.00, 0.97, 1.03, 0.99, 1.02, 0.98, 1.01, 1.04, 0.96, 1.00, 1.02, 0.98)
+
+    def run(i, grow, head):
+        rows = [{"location": f"work{r}", "count": 1,
+                 "self_ms": round((40 + 30 * r) * wobble[(i + 5 * r) % 12]
+                                  * (1 + grow * i) * (1.3 if i < head else 1.0), 2),
+                 "total_ms": 500.0, "max_ms": 500.0} for r in range(8)]
+        return {"schema": 1, "trace": f"s_iter{i:03d}.perfetto-trace",
+                "window": {"duration_ms": 1000.0, "process": "com.example.app"},
+                "summary": {"detectors_run": 1, "detectors_fired": 1,
+                            "fired_ids": ["main_thread_block"]},
+                "detectors": [{"id": "main_thread_block", "title": "t", "why": "",
+                               "params": {}, "params_source": "default", "error": None,
+                               "identity": ["location"], "rows": rows}]}
+
+    settling = aggregate([run(i, 0.0, 3) for i in range(12)])
+    block = settling["drift"]
+    assert block["drifts"] is True and block["where"] == "head" and block["head"] == 3, block
+    top = to_markdown(settling).split("## ")[0]
+    assert "Without its first 3 runs the set no longer drifts" in top, top
+    assert "`runner.warmup: 3`" in top and "`s_iter003.perfetto-trace`" in top, top
+    sloped = aggregate([run(i, 0.03, 0) for i in range(12)])
+    assert sloped["drift"]["where"] == "through", sloped["drift"]
+    top = to_markdown(sloped).split("## ")[0]
+    assert "by turns" in top and "runner.warmup" not in top, top
+
+
 def _windowed_runs(report, windows, plus=0.0, at=0):
     """The fixture's report once per window, each run's startup as long as
     its window plus the fixture's 60 ms before it and `bind_application`

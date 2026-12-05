@@ -189,3 +189,129 @@ def test_compare_reads_a_report_from_before_the_block() -> None:
     sloped["drift"] = None
     check("a block that says nothing is taken at its word",
           "drift" not in warned(compare(sloped, steady)))
+
+
+# --- where a drifting set drifts, and what to do about it (#1423) -------------
+
+def slow_head(seed: int, n: int, k: int = 3, by: float = 0.3) -> list[list[float]]:
+    """Rows of `n` runs of a quiet device whose first `k` runs are `by`
+    slower in every row: a device still settling, the rest one state."""
+    values = runs_of(seed, n, shared=0.03, own=0.05)
+    for v in values:
+        for i in range(k):
+            v[i] = round(v[i] * (1 + by), 2)
+    return values
+
+
+def named(values: list[list[float]]) -> dict:
+    """`merged`, with its traces named as `collect` names a round's."""
+    rep = merged(values)
+    rep["traces"] = [f"s_iter{i:03d}.perfetto-trace" for i in range(len(values[0]))]
+    rep["drift"] = drift.of(rep)
+    return rep
+
+
+def test_a_slow_head_is_named_with_the_runs_to_leave_out() -> None:
+    rep = named(slow_head(12, 12))
+    block = rep["drift"]
+    check("three slow first runs drift", block["drifts"] is True, block)
+    check("the head is the three", block["where"] == "head" and block["head"] == 3, block)
+    check("and the rest, judged alone, does not drift", block["rest_p"] > drift.LEVEL, block)
+    line = drift.lines(block, rep)[0]
+    check("the report names k and runner.warmup", "Without its first 3 runs the set no "
+          "longer drifts" in line and "`runner.warmup: 3`" in line, line)
+    check("and the trace the rest begins at, to name to analyze",
+          "the traces from `s_iter003.perfetto-trace` on" in line, line)
+    check("worded as a reading, not a finding", "likely a device still settling" in line, line)
+    check("and says nothing of a drift from end to end", "by turns" not in line, line)
+
+
+def test_a_slow_head_reads_as_one_across_seeds() -> None:
+    # The head check's own error, on thirty quiet sets of twelve: of those
+    # the set's test calls drifting, the head is three runs, or four with a
+    # fourth that happened to sit with them, in all but a few.
+    said = [drift.of(merged(slow_head(seed, 12))) for seed in range(30)]
+    drifting = [b for b in said if b["drifts"]]
+    heads = [b for b in drifting if b["where"] == "head" and b["head"] in (3, 4)]
+    check("most slow heads are found as heads of 3 or 4",
+          len(heads) >= 0.8 * len(drifting) and len(drifting) >= 20,
+          [(b.get("where"), b.get("head")) for b in drifting])
+
+
+def test_a_steady_slope_says_to_record_the_sides_by_turns() -> None:
+    for seed in range(12, 18):
+        rep = named(runs_of(seed, 12, slope=0.03, shared=0.03, own=0.05))
+        block = rep["drift"]
+        check("a slope of 3% a run drifts through the set", block["drifts"] is True
+              and block["where"] == "through" and "head" not in block, (seed, block))
+    line = drift.lines(block, rep)[0]
+    check("alternate the sides", "by turns, a few runs each (before, after, before, …)" in line,
+          line)
+    check("or hold the device", "`runner.cooldown`" in line, line)
+    check("and no warmup to set", "runner.warmup" not in line, line)
+
+
+def test_a_set_without_drift_says_nothing_and_is_not_placed() -> None:
+    rep = named(runs_of(12, 12, shared=0.03, own=0.05))
+    check("no drift", rep["drift"]["drifts"] is False and "where" not in rep["drift"], rep["drift"])
+    check("no line", drift.lines(rep["drift"], rep) == [])
+
+
+def test_a_set_too_short_to_leave_a_run_out_says_so() -> None:
+    rep = named(runs_of(5, drift.MIN_RUNS, slope=0.08, shared=0.03, own=0.05))
+    block = rep["drift"]
+    check("eight runs drift but cannot lose one and be judged",
+          block["drifts"] is True and block["where"] is None, block)
+    line = drift.lines(block, rep)[0]
+    check("it says where is not said, and gives the advice that serves either",
+          "where it drifts is not said" in line and "by turns" in line, line)
+
+
+def test_the_head_is_at_most_a_third_and_leaves_min_runs() -> None:
+    check("12 runs: up to 4", drift._heads(12) == 4)
+    check("10 runs: up to 2, leaving 8", drift._heads(10) == 2)
+    check("60 runs: up to 20", drift._heads(60) == 20)
+    check("8 runs: none", drift._heads(8) == 0)
+    # Six slow first runs of twelve are half the set, not a head.
+    block = drift.of(merged(slow_head(12, 12, k=6)))
+    check("half the set slow is not a head", block.get("where") != "head", block)
+
+
+def test_the_same_set_gives_the_same_words() -> None:
+    values = slow_head(13, 15)
+    first, second = named(values), named(copy.deepcopy(values))
+    check("the same block", first["drift"] == second["drift"])
+    check("the same line", drift.lines(first["drift"], first) == drift.lines(second["drift"], second))
+
+
+def test_compare_gives_each_side_its_own_advice() -> None:
+    head, slope = named(slow_head(12, 12)), named(runs_of(12, 12, slope=0.03, shared=0.03, own=0.05))
+    steady = named(runs_of(12, 12, shared=0.03, own=0.05))
+
+    def said(before: dict, after: dict) -> str:
+        return next(w["text"] for w in compare(before, after)["warnings"] if w["id"] == "drift")
+
+    text = said(head, steady)
+    check("before's head: warmup and the before traces",
+          "before no longer drifts without its first 3 runs" in text
+          and "`runner.warmup: 3`" in text
+          and "the before traces from `s_iter003.perfetto-trace` on" in text, text)
+    text = said(steady, head)
+    check("the same for after", "after no longer drifts without its first 3 runs" in text
+          and "the after traces from" in text, text)
+    text = said(head, slope)
+    check("each side its own", "before no longer drifts" in text
+          and "after drifts from end to end" in text, text)
+    text = said(slope, slope)
+    check("both through: said once", "both sides drift from end to end" in text
+          and text.count("by turns") == 1, text)
+
+
+def test_compare_places_a_block_written_before_where() -> None:
+    head, steady = named(slow_head(12, 12)), named(runs_of(12, 12, shared=0.03, own=0.05))
+    for key in ("where", "head", "rest_p"):
+        head["drift"].pop(key)
+    text = next(w["text"] for w in compare(head, steady)["warnings"] if w["id"] == "drift")
+    check("worked out from the rows it keeps", "`runner.warmup: 3`" in text, text)
+    line = drift.lines(head["drift"], head)[0]
+    check("and so is the report's line", "`runner.warmup: 3`" in line, line)

@@ -1615,7 +1615,7 @@ def _drift_lines(report: dict[str, Any]) -> list[str]:
     window's warnings are, in the whole report and the overview alike: it
     decides how far the medians below describe one state of the device."""
     from . import drift
-    return drift.lines(report.get("drift"))
+    return drift.lines(report.get("drift"), report)
 
 
 def _near_said(anchor: dict[str, Any]) -> str:

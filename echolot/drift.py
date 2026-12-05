@@ -41,6 +41,17 @@ name, numbers as numbers, for a set whose traces do not all say when
 drawn from a fixed seed, so the same report gives the same answer every
 time. Rows below `FLOOR_MS` are left out: `compare` calls no move there,
 whatever their order.
+
+A set that drifts is then asked where (#1423), because the remedy differs.
+A device still settling makes only the first few runs stand apart, and
+the set without them is one state: `runner.warmup` leaves them unrecorded
+next time, and the traces already recorded can be read without them. A
+device that heats or fills its caches all the way through makes a slope
+from end to end, and no run can be left out of it: the two sides of a
+comparison have to be recorded by turns, so that both see the same drift,
+or the device held with `runner.cooldown`. A comparison of 30 runs against
+30 drifted at p = 0.01, and the person reading it had to work out which of
+the two it was before re-recording.
 """
 
 from __future__ import annotations
@@ -48,6 +59,7 @@ from __future__ import annotations
 import math
 import random
 from operator import mul
+from pathlib import Path
 from statistics import median
 from typing import Any
 
@@ -75,6 +87,11 @@ LEVEL = (100 - stats.CONFIDENCE_PCT) / 100
 # How many of the rows that follow the order best are named.
 NAMED = 3
 
+# The most of a drifting set's first runs `head` leaves out, as a share:
+# a third. More than that is no longer a head the device settled in but
+# most of the set, and the rest is judged only while it has `MIN_RUNS`.
+HEAD_SHARE = 3
+
 
 def of(report: dict[str, Any]) -> dict[str, Any] | None:
     """The drift block of a merged report: whether its runs drift, and how.
@@ -82,9 +99,10 @@ def of(report: dict[str, Any]) -> dict[str, Any] | None:
     None for one trace, which has no order. `drifts` is None, with no `p`,
     when there are fewer than `MIN_RUNS` runs or no row to read; otherwise
     True or False, and when True, `most` names the rows that follow the
-    order closest, with the median of their first and last third of runs.
-    Works on any merged report, old ones included: it reads nothing but
-    the rows' `spread` values.
+    order closest, with the median of their first and last third of runs,
+    and `where` says where the set drifts (`head`). Works on any merged
+    report, old ones included: it reads nothing but the rows' `spread`
+    values.
     """
     from .merge import metric_of
     from .report import identity_of
@@ -118,7 +136,110 @@ def of(report: dict[str, Any]) -> dict[str, Any] | None:
                         "first_ms": round(median(values[:third]), 1),
                         "last_ms": round(median(values[-third:]), 1)}
                        for (det_id, name, values), rho in closest]
+        out.update(head([v for _, _, v in rows]))
     return out
+
+
+def head(rows: list[list[float]]) -> dict[str, Any]:
+    """Where a drifting set drifts: `where` is `head` when the set without
+    its first `head` runs no longer drifts (`rest_p`, that test's `p`),
+    `through` when it still does without any number of them up to a third
+    of the set, and None when the set is too short to leave one out and
+    still judge the rest.
+
+    The fewest first runs that do it, from one: the advice keeps as many
+    runs as it can. Each is the same test with the same orders and the
+    same bar as the set's own, on the same runs less some, so a second
+    look at data that already failed the first, chosen because it did.
+    It reads one way, and only that way: a rest that clears the bar has
+    not been shown to drift, with fewer runs to show it by, which is not
+    the same as shown steady. A set barely over the bar can clear it by
+    the runs it lost alone. So what it gives is the likely reading, and
+    the words say so; the set's own `drifts` and `p` are not touched.
+    """
+    runs = len(rows[0])
+    most = _heads(runs)
+    if most < 1:
+        return {"where": None}
+    for k in range(1, most + 1):
+        _, p, _ = test([v[k:] for v in rows])
+        if p > LEVEL and continues(rows, k) > LEVEL:
+            # Clearing the bar takes the head only so far: one slow run
+            # left at the front of the rest is one run out of order, which
+            # no test of orders can tell from chance (the slowest run lands
+            # first one order in n). Three slow runs then read as two, or
+            # one. So the head takes each run after it that sits nearer
+            # the head than the rest, as long as there is room: of 27
+            # seeded sets of twelve whose first three runs were slow and
+            # drifted, 7 read as a head of three without this, 24 with it.
+            while k < most and _with_head(rows, k):
+                k += 1
+                _, p, _ = test([v[k:] for v in rows])
+            return {"where": "head", "head": k, "rest_p": round(p, 3)}
+    return {"where": "through"}
+
+
+def _heads(runs: int) -> int:
+    """The most first runs `head` leaves out of a set of `runs`."""
+    return min(runs // HEAD_SHARE, runs - MIN_RUNS)
+
+
+def _with_head(rows: list[list[float]], k: int) -> bool:
+    """Whether run `k`, the first after a head of `k`, sits with the head:
+    in the median row, more than halfway from the median of the runs after
+    it to the median of the head."""
+    shares = []
+    for v in rows:
+        first, rest = median(v[:k]), median(v[k + 1:])
+        if first != rest:
+            shares.append((v[k] - rest) / (first - rest))
+    return bool(shares) and median(shares) > 0.5
+
+
+def continues(rows: list[list[float]], k: int, orders: int = ORDERS,
+              seed: int = SEED) -> float:
+    """`p` that the runs after the first `k` keep going the way those `k`
+    stood apart: falling where the head stood above them, climbing where
+    it stood below.
+
+    `head`'s guard. Its first test asks of the rest what the set's own
+    asked of the set, and on fewer runs: a steady slope of twelve runs
+    less four is eight runs of the same slope, which that test, made to
+    find any order in any direction, passes too often: of forty seeded
+    sets of twelve runs growing 2% a run, twelve read as a head by it
+    alone, and two with this guard beside it. This one
+    asks a narrower question, the one a slope answers and a settling
+    device does not: each row's way is set by its head, which the rest
+    does not contain, and the rest's ranks are read along it, one
+    direction for the whole set. The same seeded orders of the rest, the
+    same bar.
+    """
+    n = len(rows[0]) - k
+    b = _unit([float(i) for i in range(n)])
+    c = [0.0] * n
+    for v in rows:
+        a = _unit(_ranks(v[k:]))
+        step = median(v[:k]) - median(v[k:])
+        if a is None or not step:
+            continue
+        way = -1.0 if step > 0 else 1.0
+        c = [x + way * y for x, y in zip(c, a, strict=True)]
+    if b is None or not any(c):
+        return 1.0
+
+    def along(order: list[int]) -> float:
+        return sum(b[i] * x for i, x in zip(order, c, strict=True))
+
+    order = list(range(n))
+    seen = along(order)
+    rng = random.Random(seed)
+    tie = 1e-9 * max(1.0, abs(seen))
+    as_high = 0
+    for _ in range(orders):
+        rng.shuffle(order)
+        if along(order) >= seen - tie:
+            as_high += 1
+    return (as_high + 1) / (orders + 1)
 
 
 def _values(row: dict[str, Any], metric: str, runs: int) -> list[float] | None:
@@ -216,8 +337,67 @@ def _most(block: dict[str, Any]) -> str:
     return "; ".join(said)
 
 
-def lines(block: dict[str, Any] | None) -> list[str]:
+def _placed(block: dict[str, Any] | None,
+            report: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The block, with `where` worked out from the report's rows when it
+    drifts and was written before `where` existed (#1423)."""
+    if block and block.get("drifts") and "where" not in block and report:
+        return of(report) or block
+    return block
+
+
+def _first_kept(block: dict[str, Any], report: dict[str, Any] | None) -> str | None:
+    """The file name of the first run after the head, from the report's
+    `traces`, which are in the set's order; None when it does not keep them."""
+    traces = (report or {}).get("traces")
+    k = block.get("head")
+    if not isinstance(traces, list) or len(traces) != block.get("runs") or not isinstance(k, int):
+        return None
+    return Path(str(traces[k])).name
+
+
+def _times(k: int) -> str:
+    return "once" if k == 1 else f"{k} times"
+
+
+def _runs(k: int) -> str:
+    return "run" if k == 1 else f"{k} runs"
+
+
+TURNS = ("by turns, a few runs each (before, after, before, …), so that both "
+         "see the same drift")
+
+
+def advice(block: dict[str, Any], report: dict[str, Any] | None = None) -> str:
+    """What to do about a set that drifts, by where it drifts: the report's
+    words. Worded as the likely reading `head` gives, not as a finding."""
+    where, runs = block.get("where"), block.get("runs")
+    if where == "head":
+        k = block["head"]
+        name = _first_kept(block, report)
+        read = (f"by naming to `analyze` the traces from `{name}` on"
+                if name else f"by naming to `analyze` every trace but the first {_runs(k)}")
+        return (f"Without its first {_runs(k)} the set no longer drifts (p = "
+                f"{block['rest_p']:g} for the other {runs - k}): likely a device "
+                f"still settling. `runner.warmup: {k}` launches the app "
+                f"{_times(k)} before the next round "
+                f"{'without recording it' if k == 1 else 'and records none of them'}; "
+                f"the runs already recorded are read without "
+                f"{'it' if k == 1 else 'them'} {read}.")
+    if where == "through":
+        return (f"Without its first runs, up to {_heads(runs)}, it still "
+                f"drifts: likely a drift from end to end, which leaving runs out "
+                f"does not cure. Record the two sides of a comparison {TURNS}, "
+                f"or hold the device to one temperature with `runner.cooldown`.")
+    return (f"{runs} runs are too few to leave the first out and still judge the "
+            f"rest, so where it drifts is not said. Record the two sides of a "
+            f"comparison {TURNS}, which serves either kind, or hold the device "
+            f"to one temperature with `runner.cooldown`.")
+
+
+def lines(block: dict[str, Any] | None, report: dict[str, Any] | None = None) -> list[str]:
     """The report's warning, above its findings, when its runs drift."""
+    block = _placed(block, report)
     if not block or not block.get("drifts"):
         return []
     most = _most(block)
@@ -227,37 +407,63 @@ def lines(block: dict[str, Any] | None) -> list[str]:
         f"than {block['runs']} runs in a random order would (p = {block['p']:g})."
         + (f" Closest: {most}." if most else "")
         + " A median over them is no one state of the device, and a comparison "
-          "with this set can read the drift as a move. Where only the first "
-          "runs stand apart, the device was still settling, and the set "
-          "without them is one state; where the values climb or fall all the "
-          "way, `runner.cooldown` holds the device to one temperature. Record "
-          "the two sides of a comparison back to back."
+          "with this set can read the drift as a move. "
+        + advice(block, report)
     ]
 
 
-def warnings(before: dict[str, Any], after: dict[str, Any]) -> list[dict[str, str]]:
-    """`compare`'s warning when the runs of either side drift.
+def _side_advice(side: str, block: dict[str, Any], report: dict[str, Any]) -> str:
+    """What to do about one side that drifts: `compare`'s words, the same
+    reading as the report's. `side` is `before`, `after` or, for two sides
+    that drift alike from end to end, `both sides`."""
+    where = block.get("where")
+    one = side != "both sides"
+    if where == "head":
+        k = block["head"]
+        name = _first_kept(block, report)
+        read = (f"name to `analyze` the {side} traces from `{name}` on"
+                if name else f"name to `analyze` every {side} trace but the first {_runs(k)}")
+        return (f"{side} no longer drifts without its first {_runs(k)} (p = "
+                f"{block['rest_p']:g}), likely a device still settling: set "
+                f"`runner.warmup: {k}` for the next round, or {read}")
+    if where == "through":
+        return (f"{side} {'drifts' if one else 'drift'} from end to end, leaving "
+                f"out the first runs or not: record the two sides {TURNS}, or "
+                f"hold the device with `runner.cooldown`")
+    return (f"{side} {'has' if one else 'have'} too few runs to say where "
+            f"{'it drifts' if one else 'they drift'}: record the two sides "
+            f"{TURNS}, or hold the device with `runner.cooldown`")
 
-    A report written before the block existed is read on the spot, from
-    the rows it already keeps. Only said: the verdicts stand, as for every
-    condition `compare` names.
+
+def warnings(before: dict[str, Any], after: dict[str, Any]) -> list[dict[str, str]]:
+    """`compare`'s warning when the runs of either side drift, with what to
+    do about each, as the report says it.
+
+    A report written before the block existed, or before `where` did, is
+    read on the spot, from the rows it already keeps. Only said: the
+    verdicts stand, as for every condition `compare` names.
     """
     sides = []
     for side, report in (("before", before), ("after", after)):
-        block = report.get("drift") if "drift" in report else of(report)
+        block = _placed(report.get("drift") if "drift" in report else of(report), report)
         if block and block.get("drifts"):
-            sides.append((side, block))
+            sides.append((side, block, report))
     if not sides:
         return []
     named = "; ".join(
         f"{side}, p = {block['p']:g}" + (f" — closest: {_most(block)}" if block.get("most") else "")
-        for side, block in sides)
+        for side, block, _ in sides)
     whose = "on both sides" if len(sides) == 2 else sides[0][0]
+    wheres = {block.get("where") for _, block, _ in sides}
+    if len(sides) == 2 and len(wheres) == 1 and wheres != {"head"}:
+        said = [_side_advice("both sides", *sides[1][1:])]
+    else:
+        said = [_side_advice(side, block, report) for side, block, report in sides]
     return [{
         "id": "drift",
         "text": f"The runs {whose} drift from the first to the last ({named}). "
                 f"A median over such runs is no one state of the device: rows "
                 f"that drift with them can read as moved, and hold, with "
                 f"nothing changed in the app. Before acting on a row that "
-                f"holds, record the two sides back to back and compare again.",
+                f"holds: {'; '.join(said)}. Then compare again.",
     }]

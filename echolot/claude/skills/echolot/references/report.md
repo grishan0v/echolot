@@ -106,7 +106,9 @@ is a floor: say "at least".
   recording, and the report is one life's (`measured`, `by`); a start anchor
   chooses another, a narrower mask cannot.
 - `drift.drifts: true`: the runs drift from the first to the last, and a
-  median is no one state of the device.
+  median is no one state of the device; `drift.where` says whether the
+  first runs stood apart (`head`: `runner.warmup`) or the whole set drifts
+  (`through`: the sides by turns, or `runner.cooldown`).
 - `environment.cpu` null, `environment.thermal.throttled`, or
   `environment.compile.filter` `verify` or `run-from-apk`: say so before
   calling a number slow.

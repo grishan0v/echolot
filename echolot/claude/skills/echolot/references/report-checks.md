@@ -21,11 +21,16 @@ the rows found in every run follow the order of the runs more closely than a
 random order would, `p` at 5% or less (one test for the whole set, against a
 thousand orders drawn from a fixed seed). A median over them is no one state
 of the device. `drift.most` names the three rows that follow the order
-closest, with the median of their first and last third of runs: where only
-the first runs stand apart, the device was settling and the set without them
-is one state; where values climb or fall all the way, `runner.cooldown`. A
-row on that list that holds in a comparison is the first to doubt. `drifts`
-is `null` under 8 runs.
+closest, with the median of their first and last third of runs.
+`drift.where` says where, as the likely reading of a second test on the same
+runs: `head` when the set without its first `drift.head` runs (up to a third)
+no longer drifts (`rest_p`) — the device was settling, so `runner.warmup: k`
+next round, and the traces after them named to `analyze` for this one;
+`through` when it still drifts however many are left out — record the two
+sides by turns (before, after, before, …) or hold the device with
+`runner.cooldown`; `null` when 8 runs are too few to tell. A row on that list
+that holds in a comparison is the first to doubt. `drifts` is `null` under 8
+runs.
 
 **`window.opened_inside` with `material: true`** — the scenario window opened
 while the main thread was already blocked, and more of that block happened
