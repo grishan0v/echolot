@@ -51,8 +51,10 @@ for source.
 It reads the sources under each module's `src/`, and in the folders a
 module's build script names for its `main` sources with `java.srcDirs` or
 `kotlin.srcDirs` (`java.srcDirs("java")` beside the script, the folders
-`scan` writes into `instrumentation.allowed`), and leaves the test source
-sets out: `test`, `androidTest` and their per-variant forms (`testDebug`),
+`scan` writes into `instrumentation.allowed`), or that a script it applies
+with `apply from:` names, nested ones included: Gradle runs such a script
+against the module, so its paths are from the module's folder too. It
+leaves the test source sets out: `test`, `androidTest` and their per-variant forms (`testDebug`),
 `testFixtures`, and Kotlin Multiplatform's `commonTest` and the like. Code
 there does not run in the app being measured, so a `Room.databaseBuilder`
 in a test is not where the app opens its database.
@@ -351,6 +353,11 @@ Of a Kotlin Multiplatform module, the lines are its `src/commonMain` and
 (`shared/src/commonMain`, `feature/*/src/androidMain`): another target's,
 `iosMain` or `desktopMain`, is not in the list, and a site there is shown as
 outside it.
+A module the app depends on whose sources lie outside its `src/`, in a
+folder no build script read here names, has no line: a note of its own
+names it, with each `apply from:` of its script that was not read (a path
+built from a variable, a URL, a file outside the repository), so that its
+folders can be added by hand.
 Where the app's dependencies cannot be read, a project named by a path
 built in code (`project(":core:$name")`), or no app was found, the draft
 holds every module with sources but test modules and build logic, and the

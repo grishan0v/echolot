@@ -492,7 +492,7 @@ def named_source_folders(root: Path) -> list[Path]:
     every `src/`. A test set's are not read (#814)."""
     out: set[Path] = set()
     for script in build_scripts(root):
-        for folder in source_sets(script).get("main", SourceSet()).sources:
+        for folder in source_sets(script, root).get("main", SourceSet()).sources:
             if folder.is_dir() and _inside(folder, root) and "src" not in Path(os.path.relpath(folder, root)).parts:
                 out.add(folder)
     # The outer first, and one inside another once: the walk of the outer
@@ -636,7 +636,7 @@ _ELSEWHERE = re.compile(r"\b(?:rootProject|rootDir|settingsDir|buildDir|buildDir
 _PROJECT_DIR = re.compile(r"^\$(?:\{\s*(?:project\.)?projectDir\s*\}|(?:project\.)?projectDir\b)/*")
 
 
-def source_sets(script: Path) -> dict[str, SourceSet]:
+def source_sets(script: Path, root: Path | None = None) -> dict[str, SourceSet]:
     """The source sets a module's build script sets files of, by name: one
     reader for `scan` and `mark` (#1101).
 
@@ -648,18 +648,37 @@ def source_sets(script: Path) -> dict[str, SourceSet]:
     "vlc3/src"))` names three folders of the build's sources. A path from
     another folder (`rootProject.file`, `$buildDir`) or built in code is left
     out, and so is a set configured from a convention plugin.
+
+    With `root`, the repository's top, the scripts the module's script
+    applies with `apply from:`, and those they apply, are read too, as
+    `scan.applied_scripts` finds them: Gradle runs each against the module,
+    so a path in one is from the module's folder as well. A library kept its
+    sources in `main/src` and named that folder only in a script its script
+    applied through another, and `scan` left it out of `allowed` (#1444).
     """
     try:
         text = script.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return {}
-    if "sourceSets" not in text:
-        return {}
+    texts = [text]
+    if root is not None:
+        from . import scan   # `scan` reads this module: imported where it is used
+        gradle = scan.gradle_build_of(root, script.parent)
+        texts += [body for _, body in
+                  scan.applied_scripts(root, gradle, script, strip_noise(text, strings=False))[0]]
+    module = script.parent
+    found: dict[str, SourceSet] = {}
+    for one in texts:
+        if "sourceSets" in one:
+            _read_sets(one, module, found)
+    return found
+
+
+def _read_sets(text: str, module: Path, found: dict[str, SourceSet]) -> None:
+    """`source_sets` of one script's text, added to `found`."""
     # Comments out on both; strings kept on one, for the names and the paths,
     # and blanked on the other, for the braces and the words.
     kept, code = strip_noise(text, strings=False), strip_noise(text)
-    module = script.parent
-    found: dict[str, SourceSet] = {}
     for name, start, end in _set_spans(kept, code):
         manifest, sources = found.get(name, SourceSet())
         for m in _SRC_FILE.finditer(code, start, end):
@@ -669,7 +688,6 @@ def source_sets(script: Path) -> dict[str, SourceSet]:
             sources += tuple(dict.fromkeys(p for p in _paths(kept[m.end():_statement_end(code, m.end())], module)
                                            if p not in sources))
         found[name] = SourceSet(manifest, sources)
-    return found
 
 
 def _set_spans(kept: str, code: str) -> list[tuple[str, int, int]]:
