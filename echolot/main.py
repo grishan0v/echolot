@@ -1230,15 +1230,16 @@ def _read_set(paths: list[str],
     # set (#921), nor is one the app crashed in while it started (#1123),
     # nor a trace that gives no window at all (#466): left out, and named,
     # while the rest are more than half.
-    reports, unfinished, crashed, no_window = _with_window(read(traces))
+    got = read(traces)
+    reports, unfinished, crashed, no_window = _with_window(got)
     if unfinished:
         print(f"[!] {render_mod.unfinished_said(unfinished, len(reports))}",
               file=sys.stderr)
     if crashed:
         print(f"[!] {render_mod.crashed_said(crashed, len(reports))}", file=sys.stderr)
     if no_window:
-        print(f"[!] {render_mod.no_window_said(no_window, len(reports))}",
-              file=sys.stderr)
+        print(f"[!] {render_mod.no_window_said(no_window, len(reports))}"
+              f"{_mask_said(no_window, got)}", file=sys.stderr)
     # In the order they were recorded, when every trace says when (#848).
     reports = _in_recording_order(reports)
     # A launch that ended on another activity than most of the set's is
@@ -1262,8 +1263,37 @@ def _or_no_window(read: Callable[[str], dict[str, Any]]) -> Callable[[str], dict
         except launch_mod.Crashed as e:
             return {"trace": trace, _CRASHED: str(e), "lived_ms": e.lived_ms}
         except NoWindow as e:
+            from .analyze import CutName
+            if isinstance(e, CutName):
+                return {"trace": trace, _NO_WINDOW: str(e), _CUT_NAME: [e.tail, e.processes]}
             return {"trace": trace, _NO_WINDOW: str(e)}
     return one
+
+
+# The key `_or_no_window` keeps, beside the sentence, the name the kernel cut
+# and how many processes carry it, for a trace left out for the mask alone.
+_CUT_NAME = "cut_name"
+
+
+def _mask_said(no_window: list[dict[str, Any]], got: list[dict[str, Any]]) -> str:
+    """What the left-out line adds for the traces left out for the mask
+    alone: the app's process may be in each, under the name the kernel cut,
+    which more than one process there carries. Empty when there is none.
+    The set goes on without them while the rest are more than half of it,
+    the one rule that stops it, and the line says so: the set is smaller
+    for the mask, not for the recordings."""
+    cut = {r["trace"]: r[_CUT_NAME] for r in got if _CUT_NAME in r}
+    left = [e for e in no_window if e["trace"] in cut]
+    if not left:
+        return ""
+    names = ", ".join(f"`{n}`" for n in render_mod.left_names(left))
+    one = len(left) == 1
+    carried = "; ".join(sorted({f"{n} processes carry `{tail}`"
+                                for tail, n in (cut[e["trace"]] for e in left)}))
+    return (f" {names} {'is' if one else 'are'} left out by the mask, not by what was "
+            f"recorded: {carried}, the mask's last 15 characters, and the name cannot "
+            f"tell which is the app's. A set stops only when half of it or more is left "
+            f"out, so this one goes on without {'it' if one else 'them'}.")
 
 
 def _left_said(left: dict[str, Any]) -> str:

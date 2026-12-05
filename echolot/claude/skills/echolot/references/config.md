@@ -285,7 +285,11 @@ are more than half of the set: `Left out: …` under the report's Traces line,
 `no_window` in `report.json`. When the mask took another process in the app's
 place, the benchmark's own, the sentence names it and says the app's process
 is not in the trace under its name: a name cut to its last fifteen characters,
-which `project.process = '*<last fifteen>'` also matches. When the process was
+which `project.process = '*<last fifteen>'` also matches. Where the mask
+matches no process and one alone carries the last fifteen characters of the
+mask's name, that one is read as the app's, and `environment.process_matched`
+says so; two or more are left out, and the line on stderr says the mask left
+them out. When the process was
 brought to the front more than once in one trace, the window is its first
 launch.
 

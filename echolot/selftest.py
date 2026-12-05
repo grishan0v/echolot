@@ -7613,8 +7613,9 @@ def _(report):
     try: following it changed nothing, and the config was right. It names the
     failed start now, and where to read why, under `window: launch` and an
     anchored window alike. A process that carries the name's last fifteen
-    characters is the app's under a cut name, and keeps that advice; a trace
-    with no launch at all keeps its sentence."""
+    characters is the app's under a cut name, and is read as the app's: what
+    is said is of that process, not of the start; a trace with no launch at
+    all keeps its sentence."""
     from . import render
     from .config import NoWindow
     app = "com.example.longername.app"
@@ -7647,9 +7648,10 @@ def _(report):
     assert line.startswith("Left out: `coldStart_iter000.perfetto-trace`. It gives no window "
                            f"to read: no process matches project.process = '{app}'. The "
                            f"platform's start of an activity failed 3 ms after the intent"), line
-    # The app's process under its last fifteen characters: the mask helps.
+    # The app's process under its last fifteen characters is taken by them,
+    # and it drew no slice: said of the process, not of the start.
     got = said(fixture.failed_start(beside=app[-15:]), {"window": "launch"})
-    assert tail in got and "failed" not in got, got
+    assert "no thread slices" in got and "failed" not in got, got
     # No launch at all: as before.
     got = said(fixture.debug_beside(), {"window": "launch"})
     assert tail in got and "failed" not in got, got

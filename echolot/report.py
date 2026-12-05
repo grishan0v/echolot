@@ -458,6 +458,9 @@ def _merge_environment(reports: list[dict[str, Any]]) -> dict[str, Any]:
     emulator = _merge_emulator([e.get("emulator") for e in envs])
     if emulator is not None:
         out["emulator"] = emulator
+    matched = _merge_process_matched([e.get("process_matched") for e in envs])
+    if matched:
+        out["process_matched"] = matched
     out["missing"] = sorted(k for k in ("cpu", "thermal", "memory")
                             if out[k] is None)
     return out
@@ -473,6 +476,18 @@ def _merge_emulator(said: list[Any]) -> bool | None:
     if said and all(v is False for v in said):
         return False
     return None
+
+
+def _merge_process_matched(said: list[Any]) -> str | None:
+    """How the app's process was found where the mask matched none, as the
+    repeats say it: each distinct sentence once, in sorted order, and how
+    many of the repeats it holds for when not all. None when every repeat's
+    process matched the mask, and the key is then left out of the report."""
+    notes = [s for s in said if isinstance(s, str) and s]
+    if not notes:
+        return None
+    out = "; ".join(sorted(set(notes)))
+    return out if len(notes) == len(said) else f"{out}, in {len(notes)} of {len(said)} recordings"
 
 
 def _merge_cooldown(blocks: list[dict[str, Any] | None]) -> dict[str, Any] | None:

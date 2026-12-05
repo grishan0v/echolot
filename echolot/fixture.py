@@ -2858,6 +2858,46 @@ def cut_names(pid: int = CUT_PIDS[0], pool: int = CUT_POOLS[0]) -> bytes:
     return builder.serialize()
 
 
+# --- a process under the name the kernel cut ---------------------------------------
+#
+# `tail_named()` only, a scene of its own. An app whose package, `TAIL_APP`,
+# is longer than the kernel's fifteen characters, and whose process came into
+# the process list under those fifteen alone, `TAIL_NAME`. One start from
+# `AppStart` to the end of `Screen.firstFrame` on the app's main thread, as in
+# `cut_names`; each name of `others` is one more process of its own, alive
+# through the recording, whose main thread runs 100 ms and draws no slice.
+TAIL_APP = "com.example.app.beta"
+TAIL_NAME = TAIL_APP[-15:]
+TAIL_PID = 9871
+
+
+def tail_named(name: str = TAIL_NAME, others: tuple[str, ...] = ()) -> bytes:
+    """The scene above, the app's process named `name`: `TAIL_APP` gives the
+    whole name, which the mask matches as it is."""
+    pids = [TAIL_PID + 100 * i for i in range(1 + len(others))]
+    names = dict(zip(pids, (name[-15:], *(o[-15:] for o in others)), strict=True))
+    builder = TraceProtoBuilder()
+    config(builder, frames=False, package=TAIL_APP)
+    process_tree(builder, [(pid, cmd, {pid: names[pid]})
+                           for pid, cmd in zip(pids, (name, *others), strict=True)])
+    seq = iter(range(10**6))
+    by_cpu: dict[int, list] = {}
+    for cpu, pid in enumerate(pids):
+        idle = f"swapper/{cpu}"
+        runs = [(0, 100, S), (130, 200, R), (225, 400, S)] if pid == TAIL_PID else [(0, 100, S)]
+        for start, end, end_state in runs:
+            by_cpu.setdefault(cpu, []).extend([
+                (ms(start), next(seq), "sched", idle, 0, R, names[pid], pid),
+                (ms(end), next(seq), "sched", names[pid], pid, end_state, idle, 0),
+            ])
+    tree = [("AppStart", 0, 400, [("Screen.firstFrame", 390, 5, [])])]
+    for ts, order, kind, slice_name in _flatten(tree, [], seq):
+        buf = f"B|{TAIL_PID}|{slice_name}\n" if kind == "B" else f"E|{TAIL_PID}\n"
+        by_cpu[0].append((ts, order, "print", TAIL_PID, buf))
+    ftrace(builder, by_cpu)
+    return builder.serialize()
+
+
 # --- names with brackets ---------------------------------------------------------
 #
 # `bracketed()` only, a scene of its own (#1012). A renderer that names its
