@@ -5143,12 +5143,13 @@ def _say_ignored(target: Path, files: list[Path]) -> None:
 
 def cmd_clean(args) -> int:
     """What recordings that failed or were stopped left that is of no
-    further use, listed and deleted on a yes (#1392): see leftovers.py.
+    further use, listed and deleted on a yes: see leftovers.py.
 
     Its own verb, shaped as `uninit` is: the list first, then a question on
-    a terminal, `--yes` anywhere else, `--dry-run` for the list alone. The
-    traces a failed round kept to explain its failure wait for a round of
-    its scenario to pass; `--all` takes them now.
+    a terminal that counts its entries, `--yes` anywhere else, `--dry-run`
+    for the list alone. The traces a failed round kept to explain its
+    failure, and the part of a set a stopped round recorded, wait for a
+    round of its scenario to pass; `--all` takes them now.
     """
     project = _where(args).folder
     last = state.collect_state(project)
@@ -5168,16 +5169,17 @@ def cmd_clean(args) -> int:
         return 0
     for line in leftovers.lines(found, project, command=None):
         print(line)
-    n, size = found.files, leftovers.size_text(found.size)
+    n, size = len(found.offered), leftovers.size_text(found.size)
     if getattr(args, "dry_run", False):
-        print(f"\nNothing deleted: --dry-run. `echolot clean --yes` deletes the {n} above.")
-        recorder.note(clean="dry-run", left_files=n, left_bytes=found.size)
+        again = "echolot clean --all --yes" if getattr(args, "force", False) else "echolot clean --yes"
+        print(f"\nNothing deleted: --dry-run. `{again}` deletes the {n} above.")
+        recorder.note(clean="dry-run", left_files=found.files, left_bytes=found.size)
         return 0
     if not getattr(args, "yes", False):
         from . import hosts
         if getattr(args, "interactive", False) and hosts.interactive(sys.stdout):
             try:
-                answer = input(f"\nDelete these {n} file{'s' if n != 1 else ''} ({size})? [y/N] ").strip().lower()
+                answer = input(f"\nDelete these {n} item{'s' if n != 1 else ''} ({size})? [y/N] ").strip().lower()
             except (EOFError, KeyboardInterrupt):
                 answer = ""
             if answer not in ("y", "yes"):
@@ -6831,7 +6833,8 @@ def build_parser() -> argparse.ArgumentParser:
               "in the project and on the phone, of no further use: half a set, the "
               "macrobenchmark's copies of traces echolot kept, recordings left on the phone. "
               "Only paths echolot wrote and the round recorded. The traces a failed round "
-              "kept to explain its failure wait until a round of the scenario passes. "
+              "kept to explain its failure, and the half set a stopped round recorded, which "
+              "is there to be read, wait until a round of the scenario passes. "
               "Reports, complete sets and anything a report or an investigation names "
               "are never listed.")
     cln.add_argument("--into", default=None,
@@ -6842,8 +6845,9 @@ def build_parser() -> argparse.ArgumentParser:
     cln.add_argument("--dry-run", action="store_true",
                      help="show what would be deleted, and delete nothing")
     cln.add_argument("--all", dest="force", action="store_true",
-                     help="the traces failed rounds kept to explain their failure too, "
-                          "before a round of their scenario has passed")
+                     help="the traces failed rounds kept to explain their failure and the "
+                          "half sets stopped rounds recorded too, before a round of their "
+                          "scenario has passed")
     cln.set_defaults(func=cmd_clean, interactive=True)
 
     # The plugin, for each agent, beside the layer `init` installs: both put

@@ -145,8 +145,8 @@ def test_collect_stopped_while_it_records_lists_no_recording_on_the_phone(
     check("stopped", code == 130, err[-600:])
     check("the stop line says nothing of the phone",
           "collect interrupted after 1 of 3 repeats: its trace is kept in .echolot/traces\n" in err, err)
-    check("the recording it ended is not among what the round left",
-          runner.DEVICE_TRACE not in err and "Left by recordings" in err, err)
+    check("the recording it ended is not among what the round left; its trace is held to be read",
+          runner.DEVICE_TRACE not in err and "Recorded before a round of startup was stopped" in err, err)
 
 
 def test_a_recording_that_could_not_be_ended_is_said_in_the_stop_line(

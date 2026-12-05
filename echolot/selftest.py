@@ -15396,13 +15396,15 @@ def _(report):
         assert i18n.t("start.head.recorded", n=5) == "из 5 запусков записано", i18n.t("start.head.recorded", n=5)
 
 
-@logic("collect: what a round that failed or was stopped left is offered from its own record alone — half a "
-       "set at once, its kept traces once a later round passes, never a report's trace or a path outside")
+@logic("collect: what a round that failed or was stopped left is offered from its own record alone — a failed "
+       "round's half set at once, its kept traces and a stopped round's half set once a later round passes, "
+       "never a report's trace or a path outside")
 def _(report):
     """A round that ends badly leaves half a set, kept traces, copies on
-    the phone, and nothing offered to take them away (#1392). The list is
-    what the round recorded it wrote (`runner.Wrote`), filed when it ended
-    (`leftovers.ended`); deleting removes exactly that list."""
+    the phone. The list is what the round recorded it wrote
+    (`runner.Wrote`), filed when it ended (`leftovers.ended`); deleting
+    removes exactly that list. A stopped round's half set is there to be
+    read, and is held as the kept traces are."""
     from . import leftovers, recording
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -15423,11 +15425,15 @@ def _(report):
         leftovers.ended(root, {"scenario": "startup", "started": now - 60, "out": str(traces),
                                "kept": str(kept), "wrote": [str(outside)]}, "failed")
         leftovers.ended(root, {"scenario": "startup", "started": now - 30, "out": str(traces),
-                               "wrote": [str(half), str(whole / "startup_iter000.perfetto-trace")]}, "stopped")
+                               "wrote": [str(half), str(whole / "startup_iter000.perfetto-trace")]}, "failed")
         found = leftovers.find(root, look=lambda serial, paths: {})
         assert [(i.kind, Path(i.path).name, i.files) for i in found.offered] == [
             ("set", half.name, 2)], found.offered
         assert [i.kind for i in found.held] == ["kept"], found.held
+        leftovers.ended(root, {"scenario": "startup", "started": now - 30, "out": str(traces),
+                               "wrote": [str(half)]}, "stopped")
+        found = leftovers.find(root, look=lambda serial, paths: {})
+        assert not found.offered and sorted(i.kind for i in found.held) == ["kept", "set"], found
         leftovers.passed(root, "startup")
         found = leftovers.find(root, look=lambda serial, paths: {})
         assert sorted(i.kind for i in found.offered) == ["kept", "set"], found.offered

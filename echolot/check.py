@@ -1175,6 +1175,19 @@ def _kept(done: int) -> str:
     return f"{_counted(done, 'recording is', 'recordings are')} kept"
 
 
+def _still_there(own: dict[str, Any], done: int) -> int:
+    """How many of the `done` recordings of a run's round are still on
+    disk: the traces of the set its round recorded it wrote
+    (`runner.Wrote`) that are there, and never more than `done`. A round
+    that recorded nothing of what it wrote is taken at its word."""
+    wrote = own.get("wrote")
+    if not isinstance(wrote, list):
+        return done
+    there = sum(1 for p in wrote if isinstance(p, str) and runner._ITERATION.match(Path(p).name)
+                and Path(p).is_file())
+    return min(done, there)
+
+
 def compare_says(report_dir: Path, since: float) -> str | None:
     """What `compare` itself said of the comparison it wrote there, in its
     own words: the line with the scenario's time before and after, and the
@@ -1325,8 +1338,9 @@ def reading(project: Path, st: dict[str, Any], run: dict[str, Any] | None,
 
     While it runs: the rows, and whether it was asked to stop. Once it ended:
     the rows as they stood, a sentence of the page's own on how it ended and
-    what was kept, the words of the command that failed, and the counts of the
-    new report when there is one.
+    which of its recordings are still kept, as the disk has them now, the
+    words of the command that failed, and the counts of the new report when
+    there is one.
     """
     if run is None:
         return None
@@ -1350,10 +1364,11 @@ def reading(project: Path, st: dict[str, Any], run: dict[str, Any] | None,
         return view
 
     done, _ = _recorded(run, collect)
+    here = _still_there(_own(run, collect), done)
     ended = next((s for s in run.get("steps") or [] if s.get("status") in (job.RUNNING, job.FAILED, job.STOPPED)), None)
     where = (ended or {}).get("id")
     # What rounds that failed or were stopped left, of no further use:
-    # this run's own recording when it ended so, else earlier ones (#1392).
+    # this run's own recording when it ended so, else earlier ones.
     view["left"] = left_over(project, here=where == "collect" and status != job.DONE)
     report_path = _report_of(run)
     compared = _step(run, "compare")
@@ -1389,7 +1404,8 @@ def reading(project: Path, st: dict[str, Any], run: dict[str, Any] | None,
         elif where == "compare":
             kept = "The new report is ready, and no comparison was made."
         elif where == "collect" or (where is None and _step(run, "collect")):
-            kept = f"{_kept(done)}, and nothing was analysed."
+            # A recording deleted since is no longer said to be kept.
+            kept = f"{_kept(here)}, and nothing was analysed." if here or not done else "Nothing was analysed."
         else:
             kept = "Nothing was read."
         view["text"] = gone + kept
@@ -1398,8 +1414,8 @@ def reading(project: Path, st: dict[str, Any], run: dict[str, Any] | None,
     # It failed: the page's own sentence, then the command's words as it said them.
     if where == "collect":
         view["title"] = "The recording did not finish."
-        view["text"] = (f"{_counted(done, 'recording was', 'recordings were')} finished before that and "
-                        f"{'is' if done == 1 else 'are'} kept. " if done else "") + "Nothing was analysed."
+        view["text"] = (f"{_counted(here, 'recording was', 'recordings were')} finished before that and "
+                        f"{'is' if here == 1 else 'are'} kept. " if here else "") + "Nothing was analysed."
         view["todo"] = "What the command says above is the reason. Put that right, then press the button again."
         view["kept"] = kept_round(project, run, collect, what.get("scenario"), (ended or {}).get("started") or 0)
         # A macrobenchmark's round that ended before it wrote one trace:
@@ -1433,10 +1449,10 @@ def left_over(project: Path, here: bool, look: Callable[[str, list[str]], dict[s
               ) -> dict[str, Any] | None:
     """What recordings that failed or were stopped left that is of no
     further use (`leftovers.find`), for the quiet line under the run with
-    its Delete (#1392): how many files, how large, each with where it is,
-    its size and what it is, and the list's fingerprint, which the press
-    carries. `here` says the run's own recording ended so; else it is
-    earlier ones'. None where nothing is left."""
+    its Delete: how many entries the list has, how large they are, each
+    with where it is, its size and what it is, and the list's fingerprint,
+    which the press carries. `here` says the run's own recording ended so;
+    else it is earlier ones'. None where nothing is left."""
     from . import leftovers
     try:
         found = leftovers.find(project, look=look)
@@ -1444,7 +1460,7 @@ def left_over(project: Path, here: bool, look: Callable[[str, list[str]], dict[s
         return None
     if not found.offered:
         return None
-    return {"files": found.files, "size": leftovers.size_text(found.size), "token": found.fingerprint(),
+    return {"entries": len(found.offered), "size": leftovers.size_text(found.size), "token": found.fingerprint(),
             "this": here, "items": [{"path": leftovers.shown(i, project), "size": leftovers.size_text(i.size),
                                      "kind": i.kind} for i in found.offered]}
 

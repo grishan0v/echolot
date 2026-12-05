@@ -559,10 +559,11 @@ def _kept(kept: dict[str, Any], far: bool) -> str:
 
 def _leftovers(left: dict[str, Any], action: str | None) -> str:
     """What recordings that failed or were stopped left, of no further use
-    (`check.left_over`, #1392): one quiet line, the list in a fold, and
-    Delete, which carries the list it was drawn with and removes nothing
-    when that list has changed since."""
-    said = markup("start.left.this" if left["this"] else "start.left.earlier", n=left["files"], size=left["size"])
+    (`check.left_over`): one quiet line that counts the entries of the
+    list, the list in a fold, and Delete, which carries the list it was
+    drawn with and removes nothing when that list has changed since."""
+    said = markup("start.left.this" if left["this"] else "start.left.earlier", n=left["entries"],
+                  size=left["size"])
     rows = "".join(f'<li><code>{e(i["path"])}</code> {e(i["size"])} — {e(t("start.left.kind." + i["kind"]))}</li>'
                    for i in left["items"])
     listed = kit.fold(t("start.left.list"), f'<ul class="small stack gap-1">{rows}</ul>')
