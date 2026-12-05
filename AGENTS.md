@@ -6,6 +6,12 @@ says what it does; this page says how a change to it is made here. The rules
 behind each point are in [CONTRIBUTING.md](CONTRIBUTING.md): read it before
 the first edit.
 
+Rules for one part of the tree are in
+[.github/instructions/](.github/instructions/): the docs, the workflows, the
+detectors, the pages of `echolot ui` and the tests. Each file names the paths
+it covers in `applyTo`. Copilot reads the file whose paths match what it
+changes. Any other agent reads it before its first edit there.
+
 ## The machine you are on
 
 When this page is read by GitHub's Copilot coding agent, the steps in
