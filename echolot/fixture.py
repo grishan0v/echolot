@@ -2262,6 +2262,10 @@ def idle_looper() -> bytes:
 # `started=True` is the other reading of the same gap: zygote forks the app
 # at 590 ms and the same wakes follow. Its process started inside the window,
 # and the 600 ms are the ones it did not exist for.
+#
+# `wakings=False` leaves the wakes out, as some phones write none for a
+# main thread even when the recording asks for them: the main thread's first
+# state is then its first switch in, `Running` at 600 ms.
 ASLEEP_WOKEN_MS = 600
 ASLEEP_FORKED_MS = 590
 ASLEEP_BINDER = 4341
@@ -2271,10 +2275,11 @@ ASLEEP_RUNS = [(ASLEEP_WOKEN_MS, 640), (820, 860)]
 ASLEEP_TRACE_MS = 1000
 
 
-def asleep_before(started: bool = False) -> bytes:
+def asleep_before(started: bool = False, wakings: bool = True) -> bytes:
     """The scene above: the main thread's first state its first wake, 600 ms
     into a trace of 1000, with its process there from before the recording
-    or, with `started`, forked 10 ms before that wake."""
+    or, with `started`, forked 10 ms before that wake. With `wakings` off,
+    its first state is its first switch in, at the same moment."""
     builder = TraceProtoBuilder()
     app = (APP_PID, ZYGOTE_PID, [APP_NAME], ASLEEP_THREADS)
     _listed(builder, 0, [(ZYGOTE_PID, 1, ["zygote64"], {ZYGOTE_PID: "main"}),
@@ -2290,7 +2295,8 @@ def asleep_before(started: bool = False) -> bytes:
     for start, end in ASLEEP_RUNS:
         by_cpu[1] += [
             (ms(start - 2), next(seq), "sched", "swapper/1", 0, R, binder, ASLEEP_BINDER),
-            (ms(start) - 1, next(seq), "waking", ASLEEP_BINDER, TID_MAIN, main, 0),
+            *([(ms(start) - 1, next(seq), "waking", ASLEEP_BINDER, TID_MAIN, main, 0)]
+              if wakings else []),
             (ms(start), next(seq), "sched", binder, ASLEEP_BINDER, S, "swapper/1", 0)]
         by_cpu[0] += [
             (ms(start), next(seq), "sched", "swapper/0", 0, R, main, TID_MAIN),

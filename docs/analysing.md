@@ -1491,6 +1491,13 @@ the thread nor its process created — and it is no hole: the warning about a
 window only partly accounted for counts it as seen. A process that started
 inside the window gets that warning as before.
 
+Some phones write no wakeup of a main thread at all, even when the recording
+asks for them. The thread's first state is then its first switch onto a CPU,
+`Running` rather than a wait for one, and it reads the same: a thread
+switched in was runnable just before, so it was there and asleep until then.
+A launch window is the exception: a process forked inside it is switched in
+first too, so there that stretch stays `before_process_ms`.
+
 ## What the window's end waited for
 
 The budget says where the main thread's time went, and each detector looks

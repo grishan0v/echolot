@@ -112,11 +112,13 @@ to that wake, and named in the header as `25% asleep from before the
 recording`; it too counts as accounted for in the warning. It is set only
 when the trace says so: the thread's first state anywhere in the trace is
 that wake, inside the window, and the trace saw neither the thread nor its
-process created. A process that started inside the window keeps the warning
-that it did not exist before then. Part of the stretch can fall before the
-scheduler's records begin at all — perfetto turns ftrace on a moment after
-the recording starts, as much as 2 s on a slow phone — and the thread was
-asleep when they began.
+process created. On a phone that writes no wakeup of the main thread, that
+first state is its first switch in, `Running`, and reads the same, except in
+a launch window, where it stays `before_process_ms`. A process that started
+inside the window keeps the warning that it did not exist before then. Part
+of the stretch can fall before the scheduler's records begin at all —
+perfetto turns ftrace on a moment after the recording starts, as much as 2 s
+on a slow phone — and the thread was asleep when they began.
 
 **`in_rows_pct`** — how much of the main thread's window the findings cover,
 each moment counted once however many rows describe it; `in_rows_ms` is the

@@ -8429,9 +8429,9 @@ def _(report):
 
 
 @functools.cache
-def _asleep_report(started: bool) -> dict:
+def _asleep_report(started: bool, wakings: bool = True) -> dict:
     """`fixture.asleep_before` under `window: whole`, once for each reading."""
-    got, _ = _whole(functools.partial(fixture.asleep_before, started=started),
+    got, _ = _whole(functools.partial(fixture.asleep_before, started=started, wakings=wakings),
                     scenario={"name": "scroll", "window": "whole"})
     return got
 
@@ -8491,6 +8491,33 @@ def _(report):
     assert "> ⚠️ Only 41% of the window is accounted for on the main thread. It did not " \
            "exist for the rest of it — the process started inside the window, or the " \
            "recording has a hole there" in text, text[:1500]
+
+
+@check("whole trace: a main thread asleep from before the recording is named so when "
+       "the trace holds no wakeup of it, its first state a switch in")
+def _(report):
+    """Some phones write no wakeup of a main thread at all, whatever the
+    recording asks for, and its first state is then `Running` rather than a
+    wait for a CPU. Switched in, it was runnable just before, so it was there
+    and asleep until then: the same 600 ms, the same reading."""
+    from . import report as report_mod
+    got = _asleep_report(False, wakings=False)
+    b = got["window"]["main_thread"]
+    assert b["asleep_before_ms"] == float(fixture.ASLEEP_WOKEN_MS), b
+    assert round(b["accounted_ms"] + b["asleep_before_ms"], 2) == b["window_ms"] == 1000.0, b
+    text = report_mod.to_markdown(got)
+    line = next(ln for ln in text.splitlines() if ln.startswith("Main thread: "))
+    assert line.endswith("· 60% asleep from before the recording"), line
+    assert "did not exist" not in text and "accounted for" not in text, text[:1500]
+    # A process forked inside the window, with no wakeup either, still did
+    # not exist before then.
+    started = _asleep_report(True, wakings=False)
+    b = started["window"]["main_thread"]
+    assert "asleep_before_ms" not in b and b["accounted_pct"] == 41.0, b
+    text = report_mod.to_markdown(started)
+    assert "asleep from before the recording" not in text, text[:1500]
+    assert "It did not exist for the rest of it — the process started inside the " \
+           "window" in text, text[:1500]
 
 
 # --- anr, anr_risk ---------------------------------------------------------
