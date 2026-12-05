@@ -56,6 +56,7 @@ from .config import LAUNCH, NO_ANCHOR, PACKAGE, Config, ConfigError
 from .runner import DURATION_MS, GRADLE_LOG, ITERATIONS, MODE
 from .stabilize import COOLDOWN
 from .pages import compare_page, report_page
+from .words import Said, joined
 from .words import counted as _counted
 from .words import lasted
 from .words import is_ms as _ms
@@ -87,7 +88,10 @@ READ_S = 2.5
 # happened. After a day it is no news: the page shows the project as it stands.
 NEWS_S = 24 * 3600.0
 
-LABEL = {"first": "Check the app", "again": "Check again", READ: "Read the recordings"}
+# Every sentence here a page shows names its message in the pages' catalogs
+# too (`Said`, #1415): a page in another language says it in that one.
+LABEL = {"first": Said("check.label.first", "Check the app"), "again": Said("check.label.again", "Check again"),
+         READ: Said("check.label.read", "Read the recordings")}
 
 # How many of the last lines a command printed the page shows when it failed:
 # `collect`'s error, Gradle's whole "What went wrong" block and its advice
@@ -107,17 +111,29 @@ class Refusal(Exception):
 # how long it takes, in words
 
 
-def about(seconds: float) -> str:
+# `about`'s words, and the same as a bound, "at most …", without the "about".
+_ABOUT = {"seconds": "check.about.seconds", "minutes": "check.about.minutes", "minute": "check.about.minute",
+          "minute_half": "check.about.minute_half", "minutes_half": "check.about.minutes_half"}
+_AT_MOST = {"seconds": "check.at_most.seconds", "minutes": "check.at_most.minutes", "minute": "check.at_most.minute",
+            "minute_half": "check.at_most.minute_half", "minutes_half": "check.at_most.minutes_half"}
+
+
+def about(seconds: float, bare: bool = False) -> str:
     """A stretch of time the way a person says it: to five seconds under a
-    minute, to half a minute after."""
+    minute, to half a minute after. `bare` leaves the "about" off, for a
+    bound: "at most 3 minutes"."""
     if seconds < 55:
-        return f"about {max(5, int(round(seconds / 5.0)) * 5)} seconds"
-    if seconds >= 285:
-        return f"about {int(round(seconds / 60.0))} minutes"
-    whole, half = divmod(int(round(seconds / 30.0)), 2)
-    if whole == 1:
-        return "about a minute and a half" if half else "about a minute"
-    return f"about {whole} and a half minutes" if half else f"about {whole} minutes"
+        n, how, text = max(5, int(round(seconds / 5.0)) * 5), "seconds", "{n} seconds"
+    elif seconds >= 285:
+        n, how, text = int(round(seconds / 60.0)), "minutes", "{n} minutes"
+    else:
+        whole, half = divmod(int(round(seconds / 30.0)), 2)
+        if whole == 1:
+            n, how, text = 1, *(("minute_half", "a minute and a half") if half else ("minute", "a minute"))
+        else:
+            n, how, text = whole, *(("minutes_half", "{n} and a half minutes") if half else ("minutes", "{n} minutes"))
+    text = text.format(n=n)
+    return Said(_AT_MOST[how], text, n=n) if bare else Said(_ABOUT[how], f"about {text}", n=n)
 
 
 def _whole(value: Any) -> int | None:
@@ -232,8 +248,8 @@ def cool_s(project: Path, scenario: str | None = None) -> float | None:
 def _span(seconds: int) -> str:
     """A limit in seconds as a person says it: "3 minutes", "90 seconds"."""
     if seconds % 60 == 0:
-        return f"{seconds // 60} minute{'' if seconds == 60 else 's'}"
-    return f"{seconds} seconds"
+        return Said("check.span.minutes", f"{seconds // 60} minute{'' if seconds == 60 else 's'}", n=seconds // 60)
+    return Said("check.span.seconds", f"{seconds} seconds", n=seconds)
 
 
 def phone_words(package: str | None, installed: bool | None, keeps: bool) -> str:
@@ -243,16 +259,29 @@ def phone_words(package: str | None, installed: bool | None, keeps: bool) -> str
     and removes its own when it ends unless the round's gradle_args keep it
     (`runner.keeps_installed`). `installed` is whether the phone has the app
     now, None where that was not asked."""
-    app = f"`{package}`" if package else "the app"
+    app = f"`{package}`" if package else Said("check.phone.the_app", "the app")
     after = "which stays installed after it" if keeps else "and removes that build too when it ends"
     if installed:
-        return f"It takes {app} off this phone, and the app's data with it, to put its own build there, {after}."
+        text = f"It takes {app} off this phone, and the app's data with it, to put its own build there, {after}."
+        return Said("check.phone.there_keeps" if keeps else "check.phone.there", text, app=app)
     if installed is False:
-        return (f"It puts its own build of {app} on the phone"
+        text = (f"It puts its own build of {app} on the phone"
                 + (", which stays installed after it." if keeps else " and removes it when it ends."))
-    return (f"It puts its own build of {app} on the phone in place of any that is there, and the app's data "
+        return Said("check.phone.absent_keeps" if keeps else "check.phone.absent", text, app=app)
+    text = (f"It puts its own build of {app} on the phone in place of any that is there, and the app's data "
             f"there goes with it; " + ("its own build stays installed after it." if keeps else
                                        "it removes its own build too when it ends."))
+    return Said("check.phone.unknown_keeps" if keeps else "check.phone.unknown", text, app=app)
+
+
+# The line beside the button, by what one repeat is called (`_noun`).
+_HINT = {
+    "launch": {"as_many": "check.hint.as_many_launches", "counted": "check.hint.launches",
+               "cooled": "check.hint.cooled_launch", "cool_none": "check.hint.cool_none_launch",
+               "cool_may": "check.hint.cool_may_launch"},
+    "run": {"as_many": "check.hint.as_many_runs", "counted": "check.hint.runs", "cooled": "check.hint.cooled_run",
+            "cool_none": "check.hint.cool_none_run", "cool_may": "check.hint.cool_may_run"},
+}
 
 
 def hint(do: str, mode: str, n: int | None, section: dict[str, Any], *, unread: int = 0,
@@ -274,7 +303,7 @@ def hint(do: str, mode: str, n: int | None, section: dict[str, Any], *, unread: 
     `cooled` is what a launch most often waited the last times (`cool_s`):
     counted in the time and said, else the most the waits can add, said as
     the bound it is."""
-    then = ", then a comparison with the report before it" if before else ""
+    then = Said("check.hint.then", ", then a comparison with the report before it") if before else ""
     try:
         cooldown = stabilize.cooldown_of(section) if COOLDOWN.read(section) else None
     except runner.RunnerError:
@@ -282,43 +311,57 @@ def hint(do: str, mode: str, n: int | None, section: dict[str, Any], *, unread: 
         # touched, and says why: there is no wait to count.
         cooldown = None
     if do == READ:
-        return (f"{_counted(unread, 'recording is', 'recordings are')} already here. Reading "
-                f"{'it' if unread == 1 else 'them'} takes {about(unread * each_s)}{then}. The phone is not needed.")
+        took = about(unread * each_s)
+        return Said("check.hint.read", f"{_counted(unread, 'recording is', 'recordings are')} already here. Reading "
+                    f"{'it' if unread == 1 else 'them'} takes {took}{then}. The phone is not needed.",
+                    n=unread, about=took, then=then)
     if mode == "gradle":
         if took and gathered:
-            long = f"{gathered} the last time, {about(took + gathered * each_s)}"
+            spent = about(took + gathered * each_s)
+            long = Said("check.hint.round_gathered", f"{gathered} the last time, {spent}", n=gathered, about=spent)
         elif took:
-            long = f"{about(took)} the last time"
+            spent = about(took)
+            long = Said("check.hint.round_took", f"{spent} the last time", about=spent)
         else:
-            long = "often a few minutes"
-        first = (f" The phone may first wait up to {_span(cooldown.timeout_s)} to cool down."
-                 if cooldown is not None and cooldown.max_c is not None else "")
-        return (f"This runs the project's macrobenchmark, which decides how many launches it takes: {long}{then}. "
-                f"{phone_words(package, installed, runner.keeps_installed(section))} Nothing in your code changes."
-                f"{first}")
+            long = Said("check.hint.round_often", "often a few minutes")
+        first = ""
+        if cooldown is not None and cooldown.max_c is not None:
+            span = _span(cooldown.timeout_s)
+            first = Said("check.hint.round_cool", f" The phone may first wait up to {span} to cool down.", span=span)
+        phone = phone_words(package, installed, runner.keeps_installed(section))
+        return Said("check.hint.round", f"This runs the project's macrobenchmark, which decides how many launches it "
+                    f"takes: {long}{then}. {phone} Nothing in your code changes.{first}",
+                    long=long, then=then, phone=phone, first=first)
     one, many = _noun(mode)
+    keys = _HINT[one]
     if not n:
         # No number to count with: the config's own does not read as one,
         # and `collect` says so the moment it is started.
-        return f"As many {many} as `runner.iterations` in the config says{then}. Nothing in your code changes."
+        return Said(keys["as_many"], f"As many {many} as `runner.iterations` in the config says{then}. Nothing in "
+                    "your code changes.", then=then)
     waits = n * cooled if cooldown is not None and cooled else 0.0
-    text = (f"{_counted(n, one, many)}, {about(_record_s(section, n) + n * each_s + waits)}{then}. "
-            f"Nothing in your code changes.")
+    took = about(_record_s(section, n) + n * each_s + waits)
+    text = Said(keys["counted"], f"{_counted(n, one, many)}, {took}{then}. Nothing in your code changes.",
+                n=n, about=took, then=then)
     if cooldown is not None:
         limit = _span(cooldown.timeout_s)
         if cooled:
-            text += (f" That counts the phone cooling down before each {one}: {about(cooled)} each the last times, "
-                     f"and a wait can take up to {limit}.")
+            each = about(cooled)
+            text = joined([text, Said(keys["cooled"], f"That counts the phone cooling down before each {one}: "
+                                      f"{each} each the last times, and a wait can take up to {limit}.",
+                                      about=each, limit=limit)])
         elif cooled == 0:
-            text += (f" The phone may wait to cool down before each {one}, up to {limit}; the last times it did not "
-                     f"need to.")
+            text = joined([text, Said(keys["cool_none"], f"The phone may wait to cool down before each {one}, up to "
+                                      f"{limit}; the last times it did not need to.", limit=limit)])
         else:
-            text += (f" The phone may also wait to cool down before each {one}: at most {limit} each, or less "
-                     f"once it stops cooling, so at most {about(n * cooldown.timeout_s).removeprefix('about ')} "
-                     f"more.")
+            most = about(n * cooldown.timeout_s, bare=True)
+            text = joined([text, Said(keys["cool_may"], f"The phone may also wait to cool down before each {one}: "
+                                      f"at most {limit} each, or less once it stops cooling, so at most {most} "
+                                      "more.", limit=limit, most=most)])
     if before and stats.cut(before, n) is None:
         # `compare`'s own rule: too few a side to be sure of any move.
-        text += " To tell a change from chance it takes four launches a side: All settings has the number."
+        text = joined([text, Said("check.hint.four_a_side", "To tell a change from chance it takes four launches "
+                                  "a side: All settings has the number.")])
     return text
 
 
@@ -357,23 +400,25 @@ def _measures(cfg: Config) -> str:
     """What a scenario measures, in one sentence for its card."""
     try:
         if cfg.scenario_window == LAUNCH:
-            return "The launch of the app, as the phone records it."
+            return Said("check.card.launch", "The launch of the app, as the phone records it.")
         first, last = cfg.scenario_start, cfg.scenario_end
     except ConfigError:
-        return "What it measures does not read from the config."
-    opens = "the start of the recording" if first == NO_ANCHOR else f"`{first}`"
-    closes = "the end of the recording" if last == NO_ANCHOR else f"`{last}`"
-    return f"The stretch from {opens} to {closes}."
+        return Said("check.card.unread", "What it measures does not read from the config.")
+    opens = Said("check.card.opens", "the start of the recording") if first == NO_ANCHOR else f"`{first}`"
+    closes = Said("check.card.closes", "the end of the recording") if last == NO_ANCHOR else f"`{last}`"
+    return Said("check.card.stretch", f"The stretch from {opens} to {closes}.", opens=opens, closes=closes)
 
 
 def _stands(unread: int, report: dict[str, Any] | None) -> str:
     """Where a scenario stands, for its card."""
     if unread:
-        return f"{_counted(unread, 'recording waits', 'recordings wait')} to be read."
+        return Said("check.card.waits", f"{_counted(unread, 'recording waits', 'recordings wait')} to be read.",
+                    n=unread)
     if _reads(report):
         made = ready._ago(when.iso_epoch(report.get("generated_at")))
-        return f"Last checked {made}." if made else "It has a report."
-    return "Not checked yet."
+        return (Said("check.card.checked", f"Last checked {made}.", made=made) if made
+                else Said("check.card.has_report", "It has a report."))
+    return Said("check.card.unchecked", "Not checked yet.")
 
 
 def _stops_all(st: dict[str, Any], run: dict[str, Any] | None = None) -> str | None:
@@ -382,42 +427,49 @@ def _stops_all(st: dict[str, Any], run: dict[str, Any] | None = None) -> str | N
     at work on the recordings already."""
     kind = state.next_kind(st)
     if kind == "upgrade":
-        return "Not yet: this project's files were written by a newer echolot. Upgrade it first."
+        return Said("check.why.upgrade", "Not yet: this project's files were written by a newer echolot. Upgrade "
+                    "it first.")
     if kind == "init":
-        return "Not yet: echolot is not set up in this project. The step under What to do next comes first."
+        return Said("check.why.init", "Not yet: echolot is not set up in this project. The step under What to do "
+                    "next comes first.")
     if kind == "doctor":
-        return ("Not yet: this computer's last self-check did not pass, so no report made here could be "
-                "trusted. The step under What to do next comes first.")
+        return Said("check.why.doctor", "Not yet: this computer's last self-check did not pass, so no report made "
+                    "here could be trusted. The step under What to do next comes first.")
     if kind == "setup":
-        return ("Not yet: echolot does not know this app. It needs an `echolot.yml`, and the step under "
-                "What to do next writes one.")
+        return Said("check.why.setup", "Not yet: echolot does not know this app. It needs an `echolot.yml`, and the "
+                    "step under What to do next writes one.")
     if kind == "fix-config":
-        return "Not yet: `echolot.yml` does not load. What to do next names the line to fix."
+        return Said("check.why.fix_config", "Not yet: `echolot.yml` does not load. What to do next names the line "
+                    "to fix.")
     # An agent the page started (`echolot/dig.py`): one thing at a time,
     # whether its investigation is still open or it is finishing after it.
     from . import dig
     digging = job.read(st["project"], dig.JOB) if st.get("project") else None
     if digging is not None and digging["status"] == job.RUNNING:
-        return ("Not now: an agent is digging into this app, and a check from here would get in its way. Its "
-                "page, the agent's answer, shows how far it is.")
+        return Said("check.why.digging", "Not now: an agent is digging into this app, and a check from here would "
+                    "get in its way. Its page, the agent's answer, shows how far it is.")
     hunt = st.get("hunt") or {}
     if hunt and (hunt.get("status") or "open") == "open":
         asked = f" (\"{hunt['question']}\")" if hunt.get("question") else ""
         if digging is not None and (digging.get("what") or {}).get("hunt") == hunt.get("n"):
-            return (f"Not now: the investigation the page started is still open{asked}, and no agent works in it "
-                    "any more. A check from here would be filed as one of its rounds: close it on its page first.")
-        return (f"Not now: an investigation is open{asked}, and an agent works with this app's recordings. "
-                "A check from here would be mixed into its rounds. Its answer comes first.")
+            return Said("check.why.hunt_left", f"Not now: the investigation the page started is still open{asked}, "
+                        "and no agent works in it any more. A check from here would be filed as one of its rounds: "
+                        "close it on its page first.", asked=asked)
+        return Said("check.why.hunt_open", f"Not now: an investigation is open{asked}, and an agent works with this "
+                    "app's recordings. A check from here would be mixed into its rounds. Its answer comes first.",
+                    asked=asked)
     collect = st.get("collect") or {}
     if collect.get("status") == "running":
-        of = f" of `{collect['scenario']}`" if collect.get("scenario") else ""
-        far = (f"{collect.get('done') or 0} of {collect['iterations']} recorded so far" if collect.get("iterations")
-               else "a macrobenchmark is at work")
+        of = (Said("check.why.of", f" of `{collect['scenario']}`", scenario=collect["scenario"])
+              if collect.get("scenario") else "")
+        far = (Said("check.why.far", f"{collect.get('done') or 0} of {collect['iterations']} recorded so far",
+                    done=collect.get("done") or 0, n=collect["iterations"]) if collect.get("iterations")
+               else Said("check.why.far_round", "a macrobenchmark is at work"))
         if run is not None and _own(run, collect):
-            return (f"Not now: the recording{of} of a check that was cut short is still running, {far}. "
-                    "It ends by itself. Then press Refresh.")
-        return (f"Not now: a recording{of} is already running, started from a terminal or by an agent: {far}. "
-                "Wait for it to end, then press Refresh.")
+            return Said("check.why.cut_running", f"Not now: the recording{of} of a check that was cut short is still "
+                        f"running, {far}. It ends by itself. Then press Refresh.", of=of, far=far)
+        return Said("check.why.running", f"Not now: a recording{of} is already running, started from a terminal or "
+                    f"by an agent: {far}. Wait for it to end, then press Refresh.", of=of, far=far)
     return None
 
 
@@ -431,7 +483,7 @@ def _stops_recording(lines: list[dict[str, Any]]) -> str | None:
     pointed at nothing (#867)."""
     for line in lines[1:]:
         if line["tone"] == ready.RED:
-            return f"{line['lead']} {line['text']}"
+            return joined([line["lead"], line["text"]])
     return None
 
 
@@ -513,7 +565,7 @@ def offer(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
             # scenario's name alone does not tell its siblings apart (`title`,
             # the name then below it), and the sentence under that.
             "title": None, "start": False, "stands": _stands(unread, report),
-            "text": f"{_measures(cfg)} {_stands(unread, report)}",
+            "text": joined([_measures(cfg), _stands(unread, report)]),
             "hints": hints,
             "hint": hints.get(str(n)) or hint(do, mode, None, section, unread=unread, before=before,
                                                      each_s=each_s, package=package,
@@ -568,7 +620,7 @@ def _tell_apart(choices: list[dict[str, Any]], tests: dict[str, benchmodes.Mode]
         test = tests.get(c["name"])
         if test is not None:
             c["title"] = benchmodes.title(test, starts, kinds)
-            c["text"] = " ".join(p for p in (benchmodes.said(test, starts, kinds), c["stands"]) if p)
+            c["text"] = joined([p for p in (benchmodes.said(test, starts, kinds), c["stands"]) if p])
         c["start"] = c["name"] == first
     hunt = st.get("hunt") or {}
     theirs = hunt.get("scenario") if hunt.get("status", "open") == "open" else None
@@ -802,8 +854,9 @@ def against(run: dict[str, Any]) -> str:
     the row and the start page named all the same (#866)."""
     of = against_of(run)
     if of:
-        return f"round {of['round']} of investigation #{of['hunt']}"
-    return "the report before it"
+        return Said("check.against.round", f"round {of['round']} of investigation #{of['hunt']}", round=of["round"],
+                    hunt=of["hunt"])
+    return Said("check.against.before", "the report before it")
 
 
 def against_of(run: dict[str, Any]) -> dict[str, int] | None:
@@ -1300,10 +1353,12 @@ def _tally(report_path: Path) -> list[tuple[str, int, str]] | None:
     if report is None:
         return None
     found = [c["kind"] for c in report_page._checks(report)]
-    words = (("red", "needs attention", "need attention"), ("yellow", "worth a look", "worth a look"),
-             ("green", "is fine", "are fine"), ("grey", "not checked", "not checked"))
-    return [(kind, found.count(kind), one if found.count(kind) == 1 else many)
-            for kind, one, many in words if found.count(kind)]
+    words = (("red", "needs attention", "need attention", "check.tally.red"),
+             ("yellow", "worth a look", "worth a look", "check.tally.yellow"),
+             ("green", "is fine", "are fine", "check.tally.green"),
+             ("grey", "not checked", "not checked", "check.tally.grey"))
+    return [(kind, found.count(kind), Said(key, one if found.count(kind) == 1 else many, n=found.count(kind)))
+            for kind, one, many, key in words if found.count(kind)]
 
 
 def _report_of(run: dict[str, Any]) -> Path | None:
@@ -1358,9 +1413,9 @@ def reading(project: Path, st: dict[str, Any], run: dict[str, Any] | None,
         with contextlib.suppress(OSError):
             view["stopping"] = job.stop_path(project, JOB).read_text(encoding="utf-8").strip() == str(run.get("pid"))
         if view["stopping"]:
-            view["note"] = "Stopping: the launch in progress is being ended."
+            view["note"] = Said("check.note.stopping", "Stopping: the launch in progress is being ended.")
         elif _state(run, _step(run, "collect") or {}) == "now" and what.get("mode") != "gradle":
-            view["note"] = "You can watch the phone: the app opens and closes by itself."
+            view["note"] = Said("check.note.watch", "You can watch the phone: the app opens and closes by itself.")
         return view
 
     done, _ = _recorded(run, collect)
@@ -1387,36 +1442,44 @@ def reading(project: Path, st: dict[str, Any], run: dict[str, Any] | None,
     if what.get("do") == ELSEWHERE:
         view["folder"] = what.get("folder")
     if status == job.DONE:
-        view["title"] = "Done. The short version:" if view["report"] else "Done."
+        view["title"] = (Said("check.end.done_short", "Done. The short version:") if view["report"]
+                         else Said("check.end.done", "Done."))
         if what.get("do") == ELSEWHERE and view["report"]:
             n = _whole(what.get("count"))
+            folder = what.get("folder")
             many = _counted(n, "recording", "recordings") if n else "The recordings"
-            view["text"] = (f"{many[0].upper() + many[1:]} from `{what.get('folder')}`, read as a report of their "
-                            "own: your scenarios' reports stay as they were.")
+            text = (f"{many[0].upper() + many[1:]} from `{folder}`, read as a report of their own: your scenarios' "
+                    "reports stay as they were.")
+            view["text"] = (Said("check.end.elsewhere_n", text, n=n, folder=folder) if n
+                            else Said("check.end.elsewhere", text, folder=folder))
         return view
     if status in (job.STOPPED, job.INTERRUPTED):
-        view["title"] = "Stopped." if status == job.STOPPED else "This check was cut short."
-        gone = ("" if status == job.STOPPED else
-                "The process that ran it is gone: `echolot ui` was stopped, the terminal was closed, or the "
-                "computer went to sleep. ")
+        view["title"] = (Said("check.end.stopped", "Stopped.") if status == job.STOPPED
+                         else Said("check.end.cut", "This check was cut short."))
         if where == "analyze":
-            kept = "The recordings are kept, and no report was written from them."
+            kept = _ANALYZE_KEPT
         elif where == "compare":
-            kept = "The new report is ready, and no comparison was made."
+            kept = Said("check.end.compare_kept", "The new report is ready, and no comparison was made.")
         elif where == "collect" or (where is None and _step(run, "collect")):
             # A recording deleted since is no longer said to be kept.
-            kept = f"{_kept(here)}, and nothing was analysed." if here or not done else "Nothing was analysed."
+            if here:
+                kept = Said("check.end.kept", f"{_kept(here)}, and nothing was analysed.", n=here)
+            elif not done:
+                kept = Said("check.end.none_finished", f"{_kept(here)}, and nothing was analysed.")
+            else:
+                kept = _NOT_ANALYSED
         else:
-            kept = "Nothing was read."
-        view["text"] = gone + kept
+            kept = Said("check.end.nothing_read", "Nothing was read.")
+        view["text"] = kept if status == job.STOPPED else joined([_GONE, kept])
         return view
 
     # It failed: the page's own sentence, then the command's words as it said them.
     if where == "collect":
-        view["title"] = "The recording did not finish."
-        view["text"] = (f"{_counted(here, 'recording was', 'recordings were')} finished before that and "
-                        f"{'is' if here == 1 else 'are'} kept. " if here else "") + "Nothing was analysed."
-        view["todo"] = "What the command says above is the reason. Put that right, then press the button again."
+        view["title"] = Said("check.fail.collect", "The recording did not finish.")
+        view["text"] = (Said("check.fail.collect_kept", f"{_counted(here, 'recording was', 'recordings were')} "
+                             f"finished before that and {'is' if here == 1 else 'are'} kept. Nothing was analysed.",
+                             n=here) if here else _NOT_ANALYSED)
+        view["todo"] = _TODO
         view["kept"] = kept_round(project, run, collect, what.get("scenario"), (ended or {}).get("started") or 0)
         # A macrobenchmark's round that ended before it wrote one trace:
         # its build, its signing or its install stopped it on this
@@ -1424,14 +1487,16 @@ def reading(project: Path, st: dict[str, Any], run: dict[str, Any] | None,
         # offers them in its place (`own_launch`, #1173).
         view["switch"] = what.get("mode") == "gradle" and not done and view["kept"] is None
     elif where == "analyze":
-        view["title"] = "Reading the recordings did not finish."
-        view["text"] = "The recordings are kept, and no report was written from them."
-        view["todo"] = "What the command says above is the reason. Put that right, then press the button again."
+        view["title"] = Said("check.fail.analyze", "Reading the recordings did not finish.")
+        view["text"] = _ANALYZE_KEPT
+        view["todo"] = _TODO
     elif where == "compare":
-        view["title"] = "The new report is ready. The comparison was not made."
-        view["text"] = f"The report stands as it is; only the comparison with {against(run)} is missing."
+        view["title"] = Said("check.fail.compare", "The new report is ready. The comparison was not made.")
+        with_ = against(run)
+        view["text"] = Said("check.fail.compare_text", f"The report stands as it is; only the comparison with "
+                            f"{with_} is missing.", against=with_)
     else:
-        view["title"] = "The check did not finish."
+        view["title"] = Said("check.fail.other", "The check did not finish.")
     if ended is not None:
         view["said"] = {"who": ended.get("shown") or where or "",
                         "lines": job.said(project, JOB, str(where), lines=SAID_LINES),
@@ -1440,9 +1505,18 @@ def reading(project: Path, st: dict[str, Any], run: dict[str, Any] | None,
             # A failure echolot knows comes with what to do about it, and that
             # is not always to put something right: a cold start that found
             # the app running is most often a one-off.
-            view["todo"] = ("What the command says above is the reason, and its line that starts with → says "
-                            "what to do about it. Then press the button again.")
+            view["todo"] = Said("check.todo.arrow", "What the command says above is the reason, and its line that "
+                                "starts with → says what to do about it. Then press the button again.")
     return view
+
+
+# What a run that ended says, where more than one ending says it.
+_ANALYZE_KEPT = Said("check.end.analyze_kept", "The recordings are kept, and no report was written from them.")
+_NOT_ANALYSED = Said("check.end.not_analysed", "Nothing was analysed.")
+_GONE = Said("check.end.gone", "The process that ran it is gone: `echolot ui` was stopped, the terminal was closed, "
+             "or the computer went to sleep.")
+_TODO = Said("check.todo.fix", "What the command says above is the reason. Put that right, then press the button "
+             "again.")
 
 
 def left_over(project: Path, here: bool, look: Callable[[str, list[str]], dict[str, int] | None] | None = None,

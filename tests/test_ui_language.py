@@ -42,6 +42,7 @@ from echolot.pages import elsewhere_page, i18n, kit, limit_page, md, report_page
 from echolot.pages import answer_page, compare_page, dig_page, switch_page, timeline_page  # noqa: E402
 from echolot import dig as dig_mod  # noqa: E402
 from echolot import verdict as verdict_mod  # noqa: E402
+from echolot.words import Said  # noqa: E402
 from tests import answer_fixture as fx  # noqa: E402
 from tests.test_compare_page import comparison  # noqa: E402
 from tests import test_ui_dig as ui_dig  # noqa: E402
@@ -354,8 +355,12 @@ def _unmarked(pieces: Iterable[str]) -> list[str]:
 
 
 def _strings(value: Any) -> Iterable[str]:
-    """Every string in what a page was given, and the text of any markup in it."""
-    if isinstance(value, str):
+    """Every string in what a page was given, and the text of any markup in it.
+    A sentence of the engine's that names its message (`words.Said`, #1415)
+    is no data: the page says it from the catalog, so only what fills it is."""
+    if isinstance(value, Said):
+        yield from _strings([*value.args.values(), *value.parts])
+    elif isinstance(value, str):
         yield value
         if "<" in value:
             parser = _Text()

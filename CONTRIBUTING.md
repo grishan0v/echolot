@@ -115,6 +115,16 @@ and fails on any word it writes past the catalog, and on a sentence a script
 writes as a string of its own (`tests/test_ui_language.py`): a new page, or a
 new state of one, gets a case there.
 
+A sentence echolot composes for the start page (`ready.py`, `check.py`,
+`project_setup.py`) stays English where it is made, for the CLI, a report and
+JSON, and names its message beside it: `Said("check.end.stopped", "Stopped.")`,
+its placeholders as keywords, and several of them `joined` into one
+(`echolot/words.py`). The page says it from the catalog in its language
+(`i18n.localised`), and in English it reads the engine's string itself. Its
+key goes into every catalog, `en.json`'s message the engine's English to the
+letter, or into `ENGLISH_ON_PURPOSE` with why, and is written out whole where
+it is named: `tests/test_engine_words.py` holds all three.
+
 ## The documentation site
 
 `docs/` is also published as a site, with search, a tab for each group and a sidebar, to GitHub

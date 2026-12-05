@@ -742,7 +742,13 @@ and a page only shows stays in English, as the CLI does: a report's verdict
 and readings, the lines behind **All settings**, a duration such as `1 min 5 s`
 on the other pages, what the agent wrote. A run on the start page is the
 page's own: its stages, its steps, how each stands and how long it has taken
-are said in the page's language (`1 мин 5 с`). Every page `echolot ui`
+are said in the page's language (`1 мин 5 с`). So is what the start page says
+of the project, though echolot composes it: the ready lines and their states,
+what to do next, the button, the line beside it and why it cannot be pressed,
+how a check ended, the reports and investigations listed, and what **Set it
+up** offers, writes and says while it runs. A command, a path, a package and
+a scenario's name stay as they are inside the translated sentence, and so
+does what a command printed and what `echolot scan` reads, quoted in it. Every page `echolot ui`
 serves speaks Russian in its own words, and so does what the server says of
 a page it cannot draw or a request it refuses; what the server prints in the
 terminal stays English, as the CLI does. The request a report hands an agent
