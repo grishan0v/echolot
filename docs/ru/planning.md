@@ -35,7 +35,10 @@ GitHub, без устройства, поэтому остаётся назна�
 `no-device`: workflow `device` снимает его с любого другого и объясняет почему.
 Для `no-device` нужен ещё способ проверить изменение: раздел **How to check
 it**, а для бага **Reproduction details**, и не пустой. С issue без него
-workflow снимает метку с комментарием, а вместе с ней и Copilot.
+workflow снимает метку с комментарием, а вместе с ней и Copilot. Назначая
+Copilot, выберите в списке агента `echolot-builder`: он строит issue с
+теста и заполняет шаблон pull request
+([.github/agents/echolot-builder.agent.md](../../.github/agents/echolot-builder.agent.md)).
 
 Перед созданием:
 

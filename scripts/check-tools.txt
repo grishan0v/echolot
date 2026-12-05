@@ -1,0 +1,8 @@
+# The linters of .github/workflows/workflowlint.yml, for the `workflows`
+# section of scripts/check.sh: on a laptop with
+# `pip install -r scripts/check-tools.txt`, and in the Copilot coding agent's
+# sandbox, where copilot-setup-steps.yml installs them. zizmor is the newest
+# release, as workflowlint.yml takes it on purpose; tests/test_check_script.py
+# keeps the two the same.
+actionlint-py
+zizmor
