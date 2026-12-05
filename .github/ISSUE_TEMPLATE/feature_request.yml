@@ -16,7 +16,23 @@ body:
     id: proposal
     attributes:
       label: Proposed solution
-      description: Describe the behavior or interface you would like to see.
+      description: |
+        One change: one command, option, page or setting, and what it does.
+        Say it one way. Where you would write "or" or "e.g." about what to
+        build, choose, and put the other way under Alternatives. A second
+        change is a second issue, linked here. See
+        [Filing an issue](https://github.com/grishan0v/echolot/blob/main/docs/planning.md#filing-an-issue).
+    validations:
+      required: true
+
+  - type: textarea
+    id: check
+    attributes:
+      label: How to check it
+      description: |
+        What a test shows once the change is built: the input, a fixture or a
+        config, and what echolot prints or returns for it. One check for the
+        change, and one for what it leaves alone.
     validations:
       required: true
 
@@ -64,4 +80,6 @@ body:
       label: Request checks
       options:
         - label: I have searched existing issues for duplicates.
+          required: true
+        - label: The proposal asks for one change, said one way. Anything else is its own issue.
           required: true
