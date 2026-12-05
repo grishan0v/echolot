@@ -1420,8 +1420,16 @@ Ctrl-C, or **Stop** in `echolot ui`, puts the phone back as a failure does
 and ends with one line, `collect interrupted after 2 of 5 repeats: their 2
 traces are kept in .echolot/traces`, and exit code 130. A trace whose copy
 from the phone was cut short is deleted, so the traces kept are whole ones.
-The recordings set aside as not cold are named on the same line, and when no
-repeat was kept yet they are what it names: `collect interrupted before the
+A recording perfetto is still making on the phone is ended, by the pid
+perfetto printed when it started or, where it printed none, by its output
+path, and its file is removed: nothing records on after `collect` exits. A
+round that fails while the phone records ends the recording the same way.
+Where adb cannot end it, the line says so and for how long it may run on:
+`collect interrupted before the first of 5 repeats was recorded: no trace
+was kept; the recording on the phone could not be stopped (adb: device
+offline) and may run on until its 12 s are up`; a failed round says the
+same in a `[!]` line. The recordings set aside as not cold are named on the
+same line, and when no repeat was kept yet they are what it names: `collect interrupted before the
 first of 5 repeats was kept: the recording set aside as not cold is kept in
 .echolot/traces: startup_iter000-warm.perfetto-trace`. What the round leaves
 that is of no further use is listed under that line: see
@@ -1476,9 +1484,10 @@ What can be listed:
   while they are the same files: the task's next run writes new ones under
   the same names;
 - **on the phone**: the recording of launch and command modes
-  (`/data/misc/perfetto-traces/echolot.pftrace`), the macrobenchmark's traces
-  a stopped gradle round left in its media folder, and the library composable
-  names pushed there. The phone is asked which of them it still has; one that
+  (`/data/misc/perfetto-traces/echolot.pftrace`) once perfetto has finished
+  it, since one stopped halfway is ended and removed; the macrobenchmark's
+  traces a stopped gradle round left in its media folder; and the library
+  composable names pushed there. The phone is asked which of them it still has; one that
   does not answer is said, and nothing of it is listed.
 
 The traces a failed round kept to explain its failure, its

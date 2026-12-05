@@ -4544,13 +4544,20 @@ def _boot_said(rows: list[dict] | None) -> str | None:
 
 
 def _interrupted_line(state: dict, out_dir: Path, project: Path, aside: list[Path]) -> str:
-    """What `collect` says when it is interrupted: how far it got, and where
-    the traces are.
+    """What `collect` says when it is interrupted: how far it got, where
+    the traces are, and a recording on the phone that may run on where the
+    runner could not end it (`recording_left`).
 
     The recordings set aside as not cold are named (`not_cold`, as the runner
     told the progress): interrupted while repeat 1 was recorded again, the
     line said no trace was kept, with the warm one in .echolot/traces (#860).
     """
+    left = state.get("recording_left")
+    said = _how_far_line(state, out_dir, project, aside)
+    return f"{said}; {left}" if left else said
+
+
+def _how_far_line(state: dict, out_dir: Path, project: Path, aside: list[Path]) -> str:
     where = _shown_path(out_dir, project)
     done, total = state.get("done") or 0, state.get("iterations")
     if not total:

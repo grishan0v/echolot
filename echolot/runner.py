@@ -2955,6 +2955,9 @@ class Prepared:
     # recording without composable names has started, False on a phone where
     # it refused it (#1403).
     waits: bool | None = None
+    # The pid of the tracing session the repeat being recorded started, as
+    # `perfetto` printed it when it detached; None where it printed none.
+    session: str | None = None
 
     @property
     def asked(self) -> str | None:
@@ -3161,10 +3164,11 @@ def start_recording(p: Prepared, log: Callable[[str], None]) -> bool:
     again with `--background`, and the round asks no more (#1403).
     """
     detached = p.names or p.waits is False
+    p.session = None
 
     def start(flag: str) -> None:
-        _run(["adb", "-s", p.device, "shell", "perfetto", "-c", "-", "--txt",
-              "-o", DEVICE_TRACE, flag], stdin=p.config, timeout=120)
+        p.session = _printed_pid(_run(["adb", "-s", p.device, "shell", "perfetto", "-c", "-", "--txt",
+                                       "-o", DEVICE_TRACE, flag], stdin=p.config, timeout=120))
 
     try:
         start("--background" if detached else "--background-wait")
@@ -3178,6 +3182,87 @@ def start_recording(p: Prepared, log: Callable[[str], None]) -> bool:
     if not detached:
         p.waits = True
     return detached
+
+
+def _printed_pid(out: str | None) -> str | None:
+    """The pid `perfetto` prints on its last line when it detaches; None
+    where it printed none."""
+    lines = (out or "").strip().splitlines()
+    return lines[-1].strip() if lines and lines[-1].strip().isdigit() else None
+
+
+# The `perfetto` that writes echolot's recording, by its command line, for a
+# session whose pid is not known. The brackets keep the pattern from matching
+# the command line of the shell that runs `pkill` or `pgrep` with it.
+RECORDING_MATCH = "'[p]erfetto.*echolot[.]pftrace'"
+# SIGTERM to it; no such process is no failure.
+PKILL_RECORDING = f"pkill -TERM -f {RECORDING_MATCH}; [ $? -le 1 ]"
+# How long a session sent SIGTERM is given to write its file and end.
+STOP_WAIT_S = 10
+
+
+def _ended(pid: str | None) -> str:
+    """A command for the phone that waits up to `STOP_WAIT_S` for the
+    session `pid`, or any recording of echolot's where it is None, to end,
+    and fails where it has not."""
+    alive = f"kill -0 {pid} 2>/dev/null" if pid else f"pgrep -f {RECORDING_MATCH} >/dev/null"
+    return (f"i=0; while {alive}; do i=$((i+1)); "
+            f"[ $i -gt {STOP_WAIT_S * 2} ] && exit 1; sleep 0.5; done; true")
+
+
+def stop_recording(p: Prepared) -> str | None:
+    """The session `start_recording` began, ended with SIGTERM, on which
+    perfetto writes its file and exits, and the file removed. The session is
+    found by the pid perfetto printed, and by its output path where it
+    printed none or that pid is gone. Returned: None where it ended, or the
+    words that say it may not have."""
+    dev = p.device
+    up = f"may run on until its {p.duration_ms / 1000:g} s are up"
+    why = None
+    for ask in ([["kill", "-TERM", p.session]] if p.session else []) + [[PKILL_RECORDING]]:
+        try:
+            _run(["adb", "-s", dev, "shell", *ask], timeout=10)
+            why = None
+            break
+        except RunnerError as e:
+            # adb's own last line: the command is the one above.
+            why = str(e).strip().splitlines()[-1]
+    said = None
+    if why is not None:
+        said = f"the recording on the phone could not be stopped ({why}) and {up}"
+    else:
+        try:
+            _run(["adb", "-s", dev, "shell", _ended(p.session)], timeout=STOP_WAIT_S + 30)
+        except RunnerError:
+            said = (f"the recording on the phone was still running {STOP_WAIT_S} s after it "
+                    f"was stopped, and {up}")
+    p.session = None
+    # The file goes whether the session ended or not. perfetto opened it
+    # when it started, and a session that runs on writes on under no name,
+    # which no list of what the round left can show at a size it has not
+    # reached yet.
+    with contextlib.suppress(RunnerError):
+        _run(["adb", "-s", dev, "shell", "rm", "-f", DEVICE_TRACE])
+    return said
+
+
+@contextlib.contextmanager
+def _recording(p: Prepared, log: Callable[[str], None], stages: Stages | None):
+    """The block in which the phone records the repeat: a stop or an error
+    in it ends the recording (`stop_recording`) before it goes on. Where the
+    recording may not have ended, a stop tells the progress file
+    (`recording_left`), for the line `collect` ends with; an error says so
+    in the log."""
+    try:
+        yield
+    except BaseException as e:
+        said = stop_recording(p)
+        if said is not None:
+            if isinstance(e, KeyboardInterrupt) and stages is not None:
+                stages.tell(recording_left=said)
+            else:
+                log(f"  [!] {said}")
+        raise
 
 
 # Said once, before the first repeat's line, on a phone whose `perfetto`
@@ -3229,7 +3314,8 @@ def record_one(p: Prepared, settled, i: int, attempt: int,
     cooled, the screen looked at, the trace recorded around the launch or
     the scenario's command. The trace stays on the phone; what the launch
     ran into is read while the phone is as it left it. `stages` is told
-    each stage as it begins, up to the trace's pull (`SAVE`)."""
+    each stage as it begins, up to the trace's pull (`SAVE`). A stop or an
+    error while the phone records ends the recording (`_recording`)."""
     import time
 
     from . import launch as launch_mod
@@ -3279,34 +3365,35 @@ def record_one(p: Prepared, settled, i: int, attempt: int,
     if found is not None and i == 0 and attempt == 1:
         log(f"  {found.said}")
     _run(["adb", "-s", dev, "shell", "rm", "-f", DEVICE_TRACE])
-    detached = start_recording(p, log)
-    recording_since = time.monotonic()
-    # The trace's own window began: perfetto ends it `duration_ms` on.
-    enter(OPEN if p.mode == "launch" else RUN, traced_at=time.time(), trace_s=duration_ms / 1000)
-    if detached:
-        time.sleep(TRACK_EVENT_START_S)
+    with _recording(p, log, stages):
+        detached = start_recording(p, log)
+        recording_since = time.monotonic()
+        # The trace's own window began: perfetto ends it `duration_ms` on.
+        enter(OPEN if p.mode == "launch" else RUN, traced_at=time.time(), trace_s=duration_ms / 1000)
+        if detached:
+            time.sleep(TRACK_EVENT_START_S)
 
-    info: dict = {}
-    if p.mode == "launch":
-        began = time.monotonic()
-        info = _launch(dev, p.activity)
-        # The recording runs `duration_ms` from its start, and the
-        # intent is sent some way into it: a launch that took the
-        # rest ends after the trace does (#921).
-        info["recorded_after_ms"] = round(duration_ms - (began - recording_since) * 1000)
-    else:
-        spent = run_command(p.command, timeout=duration_ms // 1000 + 300,
-                            knob="runner.duration_ms",
-                            env={"ANDROID_SERIAL": dev}).seconds
-        if spent * 1000 > duration_ms:
-            log(f"  [!] the scenario ran {spent:.0f}s against a "
-                f"{duration_ms / 1000:.0f}s recording window — the trace "
-                f"covers only its beginning")
+        info: dict = {}
+        if p.mode == "launch":
+            began = time.monotonic()
+            info = _launch(dev, p.activity)
+            # The recording runs `duration_ms` from its start, and the
+            # intent is sent some way into it: a launch that took the
+            # rest ends after the trace does (#921).
+            info["recorded_after_ms"] = round(duration_ms - (began - recording_since) * 1000)
+        else:
+            spent = run_command(p.command, timeout=duration_ms // 1000 + 300,
+                                knob="runner.duration_ms",
+                                env={"ANDROID_SERIAL": dev}).seconds
+            if spent * 1000 > duration_ms:
+                log(f"  [!] the scenario ran {spent:.0f}s against a "
+                    f"{duration_ms / 1000:.0f}s recording window — the trace "
+                    f"covers only its beginning")
 
-    enter(RECORD)
-    _run(["adb", "-s", dev, "shell",
-          "while pidof perfetto > /dev/null; do sleep 0.5; done"],
-         timeout=duration_ms // 1000 + 300)
+        enter(RECORD)
+        _run(["adb", "-s", dev, "shell",
+              "while pidof perfetto > /dev/null; do sleep 0.5; done"],
+             timeout=duration_ms // 1000 + 300)
     enter(SAVE)
     # Command mode: whatever the scenario installed is on the phone
     # now, and it is what this repeat recorded. Stopped before the
