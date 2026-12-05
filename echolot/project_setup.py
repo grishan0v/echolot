@@ -626,10 +626,12 @@ def _unsigned_first(cfg: Config, facts: scan_mod.Facts | None) -> str | None:
     """Before a macrobenchmark's first round: the build it installs may come
     out unsigned on this computer, and a phone installs no APK that is not
     signed. The connected test task then runs no test, and minutes of build
-    end with nothing recorded. Said where `scan` reads `signingConfig = null`
-    in the build type of the variant the config measures, or a keystore
-    that is not on this computer (#1225), in `scan`'s words, and the round's
-    gradle_args name no key to sign with."""
+    end with nothing recorded. Said where `scan` reads the variant the
+    config measures as one that is, or may be, unsigned here
+    (`scan.unsigned_said`): `signingConfig = null`, one set only in a branch
+    of an `if`, none that anything gives it, or a keystore that is not on
+    this computer. In `scan`'s words, and where the round's gradle_args
+    name no key to sign with."""
     if facts is None or not facts.app or runner.signs(cfg.runner):
         return None
     chosen = ready.measured(cfg, facts)

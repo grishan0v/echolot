@@ -225,7 +225,7 @@ app opens, on the build on your phone**: echolot opens the app as it is
 installed (`runner.mode: launch`) and builds nothing; you install the build
 you want measured. The benchmark's answer is chosen when the page opens,
 unless `scan` reads the build the benchmark measures as unsigned
-(`signingConfig = null`, or none that anything gives it): a phone installs no APK that is not signed, so the page chooses the
+(`signingConfig = null`, one set only inside an `if`, or none that anything gives it): a phone installs no APK that is not signed, so the page chooses the
 build on the phone, and the benchmark's card says why in `scan`'s words. Each
 answer writes its own text, and the fold shows the one chosen. The runner of
 the build on the phone says in its evidence which benchmark it stands in for.
@@ -289,7 +289,7 @@ reads it as unsigned. A recording that ended with none made leaves the
 note where it was. And the phone has to be connected, which its line under
 **Ready** says. A macrobenchmark builds and installs the
 app itself; where `scan` reads the build it installs as unsigned
-(`signingConfig = null`, or none that anything gives it) and `runner.gradle_args` names no key to sign with, the page says that the
+(`signingConfig = null`, one set only inside an `if`, or none that anything gives it) and `runner.gradle_args` names no key to sign with, the page says that the
 build is, or may be, unsigned and would not install, and gives the four
 arguments that [sign it with this computer's debug
 key](collecting.md#gradle--the-macrobenchmark-writes-its-own).
