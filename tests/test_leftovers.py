@@ -37,9 +37,11 @@ from tests.test_ui import site_of  # noqa: E402
 
 class Phone(_CtrlC):
     """An adb interrupted at the `when`-th call of one kind, whose phone
-    keeps the recording perfetto writes until something removes it."""
+    keeps the recording perfetto writes until something removes it. By
+    default the third pull: the recording was whole, and its copy on the
+    phone is what the round leaves there."""
 
-    def __init__(self, at: str = "start", when: int = 3):
+    def __init__(self, at: str = "pull", when: int = 3):
         super().__init__(at, when)
         self.on_phone: set[str] = set()
         self.removed: list[str] = []
