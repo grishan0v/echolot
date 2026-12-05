@@ -9,6 +9,7 @@ put it.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -88,12 +89,23 @@ def git_as_a_fresh_machine_has_it(monkeypatch, tmp_path_factory):
     reaches a test the same way. Git here has no global or system config, an
     empty XDG_CONFIG_HOME for the ignore file it would look for there, and a
     fixed identity to commit under, so a test commits as `t` on any machine
-    and as nobody who runs it. A test that wants a config sets its own."""
+    and as nobody who runs it. A test that wants a config sets its own.
+
+    The environment can carry config too, at git's `command` scope:
+    `GIT_CONFIG_COUNT` with its numbered `GIT_CONFIG_KEY_<n>` and
+    `GIT_CONFIG_VALUE_<n>`, and `GIT_CONFIG_PARAMETERS`, which `git -c`
+    passes to the git processes it starts. An agent's sandbox sets them for
+    every command run in it, so they are the machine's config as well, and
+    go the same way."""
     xdg = tmp_path_factory.getbasetemp() / "empty-xdg"
     xdg.mkdir(exist_ok=True)
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
+    for var in list(os.environ):
+        if (var in ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS")
+                or re.fullmatch(r"GIT_CONFIG_(KEY|VALUE)_\d+", var)):
+            monkeypatch.delenv(var)
     for who in ("AUTHOR", "COMMITTER"):
         monkeypatch.setenv(f"GIT_{who}_NAME", "t")
         monkeypatch.setenv(f"GIT_{who}_EMAIL", "t@example.com")
