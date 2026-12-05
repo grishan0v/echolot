@@ -6797,6 +6797,39 @@ def _side_with(detectors: dict[str, list[float]], *, echolot: str | None = "1.0.
 SLOWER = [100.0, 102.0, 98.0, 101.0], [200.0, 204.0, 196.0, 202.0]
 
 
+@logic("compare --plain calls no move across a changed window anchor, and names the anchor")
+def _(report):
+    """The same recordings analysed with the end anchor on
+    `Choreographer#doFrame*` and then on `traversal`: 151 ms and 357 ms, and
+    the verdict said "Slower by 0.2 s … 137% more" with `movement: worse`,
+    the anchor named only in the technical comparison (#1443). It is not
+    compared now, under a headline that names the anchor, and the pair stays
+    comparable row by row (#534). Two equivalent anchors 0.5 ms apart keep
+    their verdict."""
+    from . import compare as compare_mod
+    from . import moves
+
+    def side(tag: str, end: str, sha: str, values: list[float]) -> dict:
+        out = _set_of(tag, len(values))
+        out["window"].update(duration_ms=sorted(values)[len(values) // 2], values=values,
+                             start_anchor={"glob": "bindApplication", "matches": 1},
+                             end_anchor={"glob": end, "matches": 1})
+        out["config"] = {"sha": sha}
+        return out
+    before = side("a", "Choreographer#doFrame*", "aaaa", [149.0, 150.0, 151.0, 152.0])
+    after = side("b", "traversal", "bbbb", [355.0, 356.0, 357.0, 358.0])
+    cmp = compare_mod.build(before, after, before_path="a.json", after_path="b.json")
+    v = moves.read(before, after, cmp)["verdict"]
+    assert (v["movement"], v["headline"]) == (
+        moves.NOT_COMPARED, "The window changed: end anchor Choreographer#doFrame* → traversal"), v
+    assert cmp["comparable"] is True, cmp["warnings"]
+    near = side("b", "list_shown", "bbbb", [149.5, 150.5, 151.5, 152.5])
+    same = side("b", "Choreographer#doFrame*", "bbbb", [149.5, 150.5, 151.5, 152.5])
+    v, was = (moves.read(before, s, compare_mod.build(before, s, before_path="a.json", after_path="b.json"))
+              ["verdict"] for s in (near, same))
+    assert v == was and v["movement"] == moves.NO_CHANGE, (v, was)
+
+
 @logic("compare gives no verdict on a detector whose code differs between the sides")
 def _(report):
     """The rows stay, since a wrong-looking table is more useful than none;

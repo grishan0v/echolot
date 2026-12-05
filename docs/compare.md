@@ -1333,6 +1333,22 @@ runs after" when each missed one, and "In every run after, or all but one"
 when the two mix, with `in 4 of 5` beside each name said that missed one. Then one item per check, with a sentence of what
 changed in the words that reading uses for the check.
 
+A window whose start or end anchor changed between the two reports is a
+different stretch on each side. The same recordings analysed with the end
+anchor on `Choreographer#doFrame*` and then on `traversal` went from 151 to
+357 ms with nothing in the app changed. When such a window moved by as much
+as the verdict names — better, worse, slower or faster — the verdict is
+`not_compared` under the headline "The window changed: end anchor
+Choreographer#doFrame* → traversal", the sentence gives both times and both
+anchors, and the note that the two were not recorded alike names the anchor
+where it said only that the config changed. A window that did not move that
+far keeps its verdict: two equivalent anchors such as `list_shown_mark` and
+`list_shown`, 0.5 ms apart, read as they always did. The comparison under it
+stays comparable, its rows and Holds column unchanged, with
+[the `config` warning](#when-two-reports-may-not-be-compared) naming both
+globs. To read the move, compare against a report analysed with the new
+anchor.
+
 A movement is not a level. On a report a check has a level of attention: how
 much it needs you. Here it has a movement: which way it went.
 
