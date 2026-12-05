@@ -40,6 +40,7 @@ import argparse
 import contextlib
 import importlib
 import json
+import math
 import os
 import re
 import shlex
@@ -1143,6 +1144,9 @@ def cmd_analyze(args) -> int:
               file=sys.stderr)
     if getattr(args, "noise", False):
         _noise(args, reports, cfg, out_dir)
+    if getattr(args, "runs_for", None) is not None:
+        print("\n" + _runs_for(rep, float(args.runs_for[:-2]),
+                               target_text=args.runs_for[:-2]))
     # Outside the investigation nothing below happens: its report is not
     # filed, and the investigation is not renewed as worked on (#498).
     if inside is None:
@@ -1367,6 +1371,45 @@ def _noise_asked(args) -> None:
         return
     if len(args.traces) < noise_mod.MIN_RUNS:
         raise ConfigError(noise_mod.too_few(len(args.traces)))
+
+
+def _runs_for(report: dict[str, Any], target: float, *, target_text: str | None = None) -> str:
+    """Estimate a comparison's runs from the report's per-run spread."""
+    from . import merge, plain, stats
+
+    values = (report.get("window") or {}).get("values") or []
+    reach = stats.resolves(values)
+    if reach is None:
+        return "--runs-for: too few runs to estimate a spread; at least four runs are needed."
+
+    def estimate(values: list[float], reach: float | None) -> str:
+        if reach is None:
+            return "too few runs with this row to estimate a spread"
+        if reach == target:
+            return "target equals the measured resolution; no run count estimated"
+        try:
+            needed = stats.runs_needed(len(values), len(values), reach, target)
+        except OverflowError:
+            return "the estimate is too large to calculate"
+        return (f"about {needed} runs a side" if needed is not None
+                else f"no more runs estimated beyond {len(values)} a side")
+
+    lines = [f"--runs-for {target_text if target_text is not None else target} ms "
+             "(assuming the same spread; no comparison floor):",
+             f"Scenario window: {estimate(values, reach)}."]
+    main = plain.kernel_name(report)
+    for detector in report.get("detectors") or []:
+        for row in detector.get("rows") or []:
+            if not plain.on_main(detector["id"], row, main):
+                continue
+            metric = merge.metric_of(row)
+            spread = (row.get("spread") or {}).get(metric) or {}
+            row_values = spread.get("values") or []
+            name = ", ".join(str(row.get(k, "")) for k in report_mod.identity_of(detector))
+            lines.append(f"{detector['id']} / {name} ({metric}): "
+                         f"{estimate(row_values, spread.get('resolves_ms'))}"
+                         " (counting runs where this row was found).")
+    return "\n".join(lines)
 
 
 def _noise(args, reports: list[dict[str, Any]], cfg: Config, out_dir: Path) -> None:
@@ -6533,6 +6576,16 @@ def _splits(text: str) -> int:
     return value
 
 
+def _runs_for_duration(text: str) -> str:
+    """A positive number of milliseconds followed by `ms`, such as `50ms`."""
+    match = re.fullmatch(r"(\d+(?:\.\d+)?)ms", text.strip())
+    value = float(match.group(1)) if match else 0.0
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError(
+            f"{text!r}: give a positive duration in milliseconds, for example 50ms")
+    return text.strip()
+
+
 def _at_least_one(text: str) -> int:
     """`--top`: a count of rows, one or more.
 
@@ -7039,6 +7092,9 @@ def build_parser() -> argparse.ArgumentParser:
     an.add_argument("--seed", type=int, default=None, metavar="N",
                     help=f"with --noise: the seed the splits are drawn from (default: "
                          f"{flags.SEED}); the same seed gives the same numbers")
+    an.add_argument("--runs-for", type=_runs_for_duration, metavar="DURATION",
+                    help="estimate runs a side needed to resolve a move of this size "
+                         "from the set's spread, e.g. 50ms")
     an.set_defaults(func=cmd_analyze)
 
     cp = add("compare", "pipeline", "[<before.json> [<after.json>]]",
