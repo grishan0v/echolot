@@ -37,7 +37,9 @@ Here it says which way a check moved (`movement`):
                changed, the tool that read it did, or both sides are the
                same recordings, so whatever moved is not the app's (#713);
                or the app was compiled differently, so whatever moved may
-               be the compile's (#808)
+               be the compile's (#808); the verdict also when the window's
+               anchor changed and it moved by as much as one it names, so
+               the move may be the anchor's (#1443)
 
 and two that only the verdict has:
 
@@ -924,12 +926,38 @@ def _whole_beside(b: dict[str, Any], a: dict[str, Any], fb: dict[str, Any], fa: 
     return f"{lead} went{took}, and the time after the first frame from {tail_b} to {tail_a}."
 
 
+def _window_changed(verdict: dict[str, Any], before: dict[str, Any], after: dict[str, Any],
+                    ctx: _Ctx) -> dict[str, Any]:
+    """The verdict of a move across a changed anchor: not compared, with the
+    anchors in the headline (#1443).
+
+    `compare` keeps such a pair comparable row by row (#534): two equivalent
+    anchors 0.5 ms apart are one window. A window that moved enough for the
+    verdict to name the move is not that. Analysed once with the end on
+    `Choreographer#doFrame*` and once on `traversal`, the same recordings
+    went from 151 to 357 ms, "Slower by 0.2 s … 137% more", with nothing in
+    the app changed. Such a move may be the anchor's, so it is called neither
+    way, as a pair compiled differently is not (#808). A move the verdict
+    does not name keeps its verdict, and the equivalent pair with it."""
+    b, a = verdict["before_ms"], verdict["after_ms"]
+    pct = _percent(b, a)
+    took = (f"The {ctx.noun} took {plain.hum(b)} before and {plain.hum(a)} after"
+            + (f", {pct}" if pct and plain.hum(b) != plain.hum(a) else ""))
+    return {**verdict, "movement": NOT_COMPARED,
+            "headline": "The window changed: " + ", ".join(compare.anchors_moved(before, after, quote="")),
+            "text": _said(f"{took}. The window is not the same on the two sides: "
+                          f"{'; '.join(compare.anchors_moved(before, after))}, so the two reports measure "
+                          "different stretches and the move may be the anchor's and not the app's.",
+                          "No move here is called a change: compare against a report with the new anchor "
+                          "on both sides.")}
+
+
 # ---------------------------------------------------------------------------
 # the notes under it
 
 
 def _notes(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any],
-           ctx: _Ctx, by: str | None = None) -> list[dict[str, str]]:
+           ctx: _Ctx, by: str | None = None, anchors: list[str] | None = None) -> list[dict[str, str]]:
     """What follows the verdict, in the order a reader needs it.
 
     Launches too few for any move to be called come first: that note is why
@@ -942,6 +970,9 @@ def _notes(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any],
     that speaks of the first frame (`by`, `_first_frame`) has the note say
     so: "Faster to the first frame" over "Still over the limit. The launch
     takes 4.54 s" read as a fix that did nothing.
+
+    A verdict the changed anchors decided (`anchors`, `_window_changed`)
+    has the note name them where it would say only that the config changed.
     """
     out = []
     if not ctx.enough:
@@ -978,6 +1009,8 @@ def _notes(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any],
         said = _UNLIKE.get(warning.get("id"))
         if said is None:
             continue
+        if warning["id"] == "config" and anchors:
+            said = f"the config changed the window's {' and '.join(anchors)}"
         if warning["id"] not in ids:
             ids.append(warning["id"])
         if said not in unlike:
@@ -1327,6 +1360,9 @@ def read(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any]) -> 
     ctx = _Ctx(before, after)
     first = _first_frame(before, after, cmp)
     verdict = _verdict(before, after, cmp, ctx, first)
+    anchors = compare.anchors_moved(before, after) if verdict.get("movement") in _REACH else []
+    if anchors:
+        verdict = _window_changed(verdict, before, after, ctx)
     budget = _number((after.get("verdict") or {}).get("budget_ms"))
     out: dict[str, Any] = {
         # What the two reports are of, as they name it: a page's heading.
@@ -1335,7 +1371,7 @@ def read(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any]) -> 
         "verdict": verdict,
         "window": {"noun": ctx.noun, "before": _window_side(before), "after": _window_side(after),
                    "budget_ms": budget},
-        "notes": _notes(before, after, cmp, ctx, verdict.get("by")),
+        "notes": _notes(before, after, cmp, ctx, verdict.get("by"), anchors),
         "checks": [],
     }
     if first:

@@ -131,6 +131,13 @@ the findings that moved for sure inside checks that did not,
 150 ms or more in each; never a row of `frame_jank` or
 `main_thread_outlier`. Report such a finding with its range: it is the
 table's own row, and it is what the change did there.
+A window whose start or end anchor changed between the two reports (the
+`config` warning names both globs) is a different stretch on each side:
+when it moved by as much as the verdict names, `plain.verdict.movement` is
+`not_compared` under the headline "The window changed: end anchor a → b",
+while `comparable` and the rows stay as they are. Do not report that move as
+the app's; compare against a report analysed with the new anchor. Two
+equivalent anchors whose window did not move keep their verdict.
 `frame_jank` is `not_compared` in `plain.checks` when the app drew none of
 its frames in the window on one side only (`window.frames.count` of 0
 there): that side had nothing to judge, so do not report its late frames

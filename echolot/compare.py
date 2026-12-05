@@ -1266,14 +1266,22 @@ def _config_moved(before: dict, after: dict) -> list[str]:
     cb, ca = before.get("config") or {}, after.get("config") or {}
     if cb.get("path") and ca.get("path") and cb["path"] != ca["path"]:
         out.append(f"config `{cb['path']}` → `{ca['path']}`")
+    return out + anchors_moved(before, after)
+
+
+def anchors_moved(before: dict, after: dict, quote: str = "`") -> list[str]:
+    """The window's anchors whose glob differs between the two reports, each
+    as "end anchor `a` → `b`", or `dropped` and `added` where one side has
+    none. Each glob is set between `quote`s: a heading has none."""
+    out: list[str] = []
     wb, wa = before.get("window") or {}, after.get("window") or {}
     for key in ("start", "end"):
         gb = (wb.get(f"{key}_anchor") or {}).get("glob")
         ga = (wa.get(f"{key}_anchor") or {}).get("glob")
         if gb != ga and (gb or ga):
-            out.append(f"{key} anchor `{gb}` → `{ga}`"
+            out.append(f"{key} anchor {quote}{gb}{quote} → {quote}{ga}{quote}"
                        if gb and ga else
-                       f"{key} anchor `{gb or ga}` {'dropped' if gb else 'added'}")
+                       f"{key} anchor {quote}{gb or ga}{quote} {'dropped' if gb else 'added'}")
     return out
 
 
