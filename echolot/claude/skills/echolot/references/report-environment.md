@@ -98,6 +98,14 @@ header says its medians mix two measurements. `runs` counts the repeats whose
 trace held the state. `compile` itself is `null` for a trace recorded without
 the `dalvik` atrace category, which `collect` records by default.
 
+`process_matched` is there only when `project.process` matched no process
+and the app's was taken by the last fifteen characters of the mask's name,
+the name the kernel cuts a longer one to:
+`process matched by its 15-character name, xample.app.beta`. Merged, each
+such sentence once, and `, in k of n recordings` when not every repeat needed
+it. The numbers are the app's as any other; the key says why its process
+carries another name in `window.process`.
+
 `sampling` is whether a callstack sampler ran while the trace recorded —
 `runner.sampling`, or whatever config recorded the trace — read from the
 trace itself. `null` is a definite answer here: nothing sampled it, which is
