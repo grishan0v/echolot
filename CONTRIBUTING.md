@@ -27,7 +27,23 @@ ruff check .                 # the linter, which CI runs beside pytest
 vulture                      # code nothing calls; CI runs it too
 pytest -n auto --cov=echolot --cov-report=xml        # coverage.xml, for the line below
 diff-cover coverage.xml --compare-branch=origin/main  # the lines you changed that no test ran
+scripts/check.sh             # all of the above and the rest a pull request runs, in one go
 ```
+
+[scripts/check.sh](scripts/check.sh) runs what CI runs on a pull request, as
+sections: `tests`, `lint`, `coverage`, `python310`, `package`, `workflows`,
+`docs` and `links`. `scripts/check.sh --list` prints them, and
+`scripts/check.sh package docs` runs the ones named. Each section runs
+whatever happened to the one before, and the summary names the ones that
+failed. A section whose tool is missing fails with the command that
+installs it: `pip install -r scripts/check-tools.txt` for the workflow
+linters, the `docs` extra for the site. The `package` job of `checks.yml`
+runs [scripts/check_package.sh](scripts/check_package.sh), the same file the
+`package` section runs. `tests/test_check_script.py` fails when a workflow
+changes a command, a threshold or a version and the script does not. What
+the script cannot run is listed at its top: CodeQL, links to other sites,
+and pip-audit. The Copilot coding agent's sandbox has everything else
+installed by `.github/workflows/copilot-setup-steps.yml`.
 
 `doctor` stays dependency-free: it walks the same lists itself, because it
 runs on a user's laptop where pytest is not installed. A check in
