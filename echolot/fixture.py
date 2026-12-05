@@ -1576,6 +1576,28 @@ LAUNCH_ID = 1
 LAUNCH_AT_MS = 40
 LAUNCH_DRAWN_MS = 1105
 
+# `build(launching=...)` only: the same launch as Android 11 writes it, with
+# no `launchingActivity#<id>`. system_server's `MetricsLogger` slices open and
+# close it, and an async section `launching: <package>` spans it, from which
+# `android_startups` takes the package. On a Xiaomi phone with Android 11 the
+# section names the package with the launch's time after a colon,
+# `LAUNCHING_TIMED`, and `android_startups.package` holds both. The app's
+# process is forked inside the launch, 5 ms after it began, as on a cold
+# start.
+LAUNCHING_TIMED = f"{APP_NAME}:2026-12-05 18:43:52:626"
+LAUNCHING_FORKED_MS = 45
+
+
+def _launching(package: str) -> list[tuple[float, str]]:
+    """system_server's atrace lines of a launch as Android 11 writes them,
+    `launching: <package>` the section that spans it."""
+    return [(LAUNCH_AT_MS, f"B|{SS_PID}|MetricsLogger:launchObserverNotifyIntentStarted"),
+            (LAUNCH_AT_MS, f"E|{SS_PID}"),
+            (LAUNCH_AT_MS, f"S|{SS_PID}|launching: {package}|0"),
+            (LAUNCH_DRAWN_MS, f"F|{SS_PID}|launching: {package}|0"),
+            (LAUNCH_DRAWN_MS, f"B|{SS_PID}|MetricsLogger:launchObserverNotifyActivityLaunchFinished"),
+            (LAUNCH_DRAWN_MS, f"E|{SS_PID}")]
+
 # --- `reportFullyDrawn()`, for a window that is the launch ----------------------
 #
 # `build(fully_drawn=...)` only: the default trace is a launch whose app never
@@ -3428,7 +3450,7 @@ def build(frames: bool = True, environment: bool = True,
           window: str | None = None, cut: bool = False, topology: bool = True,
           worker: tuple[str, ...] | None = None, main: tuple[str, ...] = (),
           own_frames: bool = True, in_process: bool = False,
-          recompose: bool = False) -> bytes:
+          recompose: bool = False, launching: str | None = None) -> bytes:
     """The fixture trace. `frames=False` leaves out the frame timeline.
 
     Android 11 and below, and any trace recorded without the
@@ -3549,6 +3571,11 @@ def build(frames: bool = True, environment: bool = True,
     recomposition tracing writes beside them: its causes in the window
     (`RECOMPOSED`) and the groups they set off after it (`RECOMPOSE_GROUPS`),
     #1386 and #1387.
+
+    `launching` writes the launch as Android 11 does (`_launching`), its
+    section named `launching: <launching>`, and forks the app's process
+    inside it: `APP_NAME` for the launch as the platform names it, or
+    `LAUNCHING_TIMED` for a Xiaomi phone's, with the time after the package.
     """
     sched, threads, other_threads = list(SCHED), dict(THREADS), dict(OTHER_THREADS)
     if crowded:
@@ -3570,7 +3597,8 @@ def build(frames: bool = True, environment: bool = True,
         threads = {**threads, TID_RENDERER: "Thread-7", TID_RENDER: "RenderThread"}
     elif window:
         threads = {**threads, TID_RENDER: "RenderThread"}
-    process_tree(builder, [(APP_PID, CUT_NAME if cut else APP_NAME, threads),
+    process_tree(builder, [*([] if launching else
+                             [(APP_PID, CUT_NAME if cut else APP_NAME, threads)]),
                            (OTHER_PID, BENCHMARK_PROCESS if cut else OTHER_NAME, other_threads),
                            (SF_PID, SF_NAME, sf_threads),
                            (SS_PID, SS_NAME, ss_threads),
@@ -3712,10 +3740,17 @@ def build(frames: bool = True, environment: bool = True,
     # begin and an end at one timestamp, which is a slice of no length.
     launch = f"launchingActivity#{LAUNCH_ID}"
     marks = [(LAUNCH_AT_MS, f"S|{SS_PID}|{launch}|{LAUNCH_ID}")]
-    if not unfinished:
+    if launching:
+        marks = _launching(launching)
+    elif not unfinished:
         marks += [(LAUNCH_DRAWN_MS, f"F|{SS_PID}|{launch}|{LAUNCH_ID}"),
                   (LAUNCH_DRAWN_MS, f"B|{SS_PID}|{launch}:completed:{APP_NAME}"),
                   (LAUNCH_DRAWN_MS, f"E|{SS_PID}")]
+    if launching:
+        _listed(builder, LAUNCHING_FORKED_MS + 1,
+                [(APP_PID, ZYGOTE_PID, [CUT_NAME if cut else APP_NAME], threads)])
+        by_cpu.setdefault(0, []).append(
+            (ms(LAUNCHING_FORKED_MS), next(seq), "newtask", ZYGOTE_PID, APP_PID, "main"))
     for at, buf in marks:
         by_cpu.setdefault(0, []).append((ms(at), next(seq), "print", SS_PID, buf + "\n"))
 
