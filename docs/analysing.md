@@ -2078,9 +2078,16 @@ project's own to rank.
 Which project a command works on is decided once, the same way for every
 command and for the run log: the config `-c` names, else the nearest
 `echolot.yml` from the working directory up to the top of the git checkout,
-else the working directory, as a project not set up yet. So `analyze`,
-`hunt`, `mark` and the rest run from `app/` or a build folder work on the
-project above it, and `echolot` alone prints which. A config `-c` names in a
+else, in a linked worktree (`git worktree add`), the main checkout's
+`echolot.yml`, else the working directory, as a project not set up yet. So
+`analyze`, `hunt`, `mark` and the rest run from `app/` or a build folder work
+on the project above it, and `echolot` alone prints which. The main
+checkout's config read in a worktree is read as `-c <main>/echolot.yml
+--root <worktree>` would read it, and its run log, reports and kept readings
+go into the worktree's own `.echolot/`, so two worktrees do not write into
+one folder; `echolot` says so on its `config:` line, `(the main checkout's;
+this is a linked worktree)`. A worktree with an `echolot.yml` of its own reads
+that one, and `-c` and `--root` win over the main checkout's. A config `-c` names in a
 folder of a project — a second one kept under `.echolot/` to try another
 window — is that project's: the nearest `echolot.yml` from its folder up, in
 the same checkout, names the project, and its run log, report and kept
