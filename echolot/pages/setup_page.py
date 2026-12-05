@@ -19,7 +19,7 @@ from __future__ import annotations
 from typing import Any, Sequence
 
 from . import kit, start_page
-from .i18n import Html, markup, t
+from .i18n import Html, localised, markup, t
 from .kit import e
 
 CSS = ("setup.css",)
@@ -187,6 +187,7 @@ def parts(found: dict[str, Any] | None, link: start_page.Link) -> dict[str, Any]
     action = link("setup")
     if found is None or not action:
         return None
+    found = localised(found)
     out: dict[str, Any] = {"css": CSS, "js": JS, "instead": None, "before": "", "going": False}
     kind = found.get("state")
     if kind == "offer":

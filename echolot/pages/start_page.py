@@ -4,7 +4,9 @@ the app, the reports there are, and every setting with what stands behind it.
 It is drawn from `echolot.ready.read` and, for the button and a run, from
 `echolot.check.view`, and judges nothing itself: every tone and every sentence
 is in those readings, and the CLI's own words behind a sentence are shown
-under "All settings". `link(name, **params)` gives the address of another
+under "All settings". A sentence of those readings that names its message
+(`words.Said`, #1415) is said in the reader's language (`i18n.localised`):
+the ready lines, the next step, the button and its line, how a run ended. `link(name, **params)` gives the address of another
 page of the same server, or None when the server has no such page: then no
 link, and no button, is drawn.
 
@@ -20,7 +22,7 @@ import math
 from typing import Any, Callable, Sequence
 
 from . import kit
-from .i18n import Html, markup, t
+from .i18n import Html, localised, markup, t
 from .kit import e, lasted
 
 CSS = ("base.css", "start.css")
@@ -513,6 +515,7 @@ def progress(found: dict[str, Any] | None) -> str:
     """What a page that shows a run asks for while it runs: the run as it
     stands now (`live`), and whether it is still running. A piece of markup,
     not a page: `start.js` puts it in place of the one on show."""
+    found = localised(found)
     status = (found or {}).get("status") or "none"
     return (f'<div id="run-now" data-state="{e(status)}" data-said="{e(_plain((found or {}).get("words")))}">'
             f'{live((found or {}).get("rows") or ())}</div>')
@@ -910,6 +913,7 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     (`elsewhere_page.on_start`), under the button, and `far_card` the report
     they made, last in the list of reports (#479).
     """
+    view, check = localised(view), localised(check)
     name = view.get("name")
     step = view["next"]
     app = Html(kit.heading(name or t("start.your_app")))
@@ -959,6 +963,7 @@ def again(choice: dict[str, Any] | None, why: str | None, hint: str, link: Link,
     action, home = link("check"), link("start")
     if not action or choice is None:
         return ""
+    why, hint, running = localised(why), localised(hint), localised(running)
     if running:
         where = f'<a class="btn line" href="{e(home)}">{e(t("start.again.how_far"))}</a>' if home else ""
         return f'<p class="small sub" role="status">{kit.prose(running)}</p>{where}'
