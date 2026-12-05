@@ -1119,7 +1119,7 @@ writes a config.
   `echolot/plain.py` (`FOUND`) that says what its rows found in one sentence.
   `tests/test_plain.py` fails for a detector without any of the four. Write
   the template so that a sentence never claims more than its rows do, and
-  decide in `_on_main` whether its rows are time of the main thread: only those
+  decide in `on_main` whether its rows are time of the main thread: only those
   can need attention by their size. The page (`echolot report --html`) draws
   a line where the check fires for a detector with exactly one `@calibrate`,
   on `self_ms` or `total_ms`: it takes that threshold for a floor under every

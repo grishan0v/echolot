@@ -98,12 +98,12 @@ def test_no_note_where_every_row_is_one_thread() -> None:
 
 def test_the_main_thread_is_main_and_an_older_report_s_is_its_kernel_name() -> None:
     ctx = plain._Ctx(contention())
-    check("`main` is the main thread", plain._on_main(
-        "monitor_contention", pooled("main", 1.0, 1), ctx))
-    check("a row from before #511 under the kernel's name is too", plain._on_main(
-        "monitor_contention", pooled("com.example.app", 1.0, None), ctx))
-    check("a worker that carries the process's name is not", not plain._on_main(
-        "monitor_contention", pooled("com.example.app", 1.0, 1), ctx))
+    check("`main` is the main thread", plain.on_main(
+        "monitor_contention", pooled("main", 1.0, 1), ctx.main))
+    check("a row from before #511 under the kernel's name is too", plain.on_main(
+        "monitor_contention", pooled("com.example.app", 1.0, None), ctx.main))
+    check("a worker that carries the process's name is not", not plain.on_main(
+        "monitor_contention", pooled("com.example.app", 1.0, 1), ctx.main))
 
 
 def test_the_plain_reading_counts_the_threads_of_a_pool() -> None:
