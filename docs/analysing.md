@@ -1776,6 +1776,21 @@ frame the app hands over on. A set where the app handed over in some repeats
 and not in others measured two starts: the header says so and `compare`
 refuses it, as it refuses a `launch+handover` report against a `launch` one.
 
+A window cut by anchors does not run on: it ends where its end anchor does.
+When that anchor is a frame (`Choreographer#doFrame*`, `DrawFrame*`,
+`traversal`) and the frame it closed on was drawn by an activity the app
+then left the same way, after an `activityStart` inside the window, with
+the main thread's next `activityStart` after it, nothing delivered to the
+app between the two and the first activity destroyed once the next was
+under way, the report warns above its findings that the window is the
+screen that handed over and not the one after it. `window.end_anchor.trampoline`
+holds `from` and `to`, where the window closed (`frame_ms`) and where the
+next activity began (`next_ms`), both from the window's start, and, merged,
+in how many repeats (`runs`). The rule reads the main thread alone, so it
+holds on a phone that leaves no launch for `window: launch`, and before
+Android 12, where the trace names no class, it says "a frame" and "another
+activity".
+
 The line ends with the activity the launch ended on, ``The launch ended on
 `org.example.MainActivity`.``, where the trace names it: Android 12 and on
 write a `performCreate:<class>` slice for every activity created, and the

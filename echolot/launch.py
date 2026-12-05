@@ -742,6 +742,86 @@ def _finished(tp, activity: str | None, after: int) -> bool:
     """))
 
 
+# The end anchors that are a frame: a window closed on one ends where some
+# screen drew, and which screen that was is `trampoline`'s question (#1441).
+_FRAME_ENDS = ("Choreographer#doFrame*", "DrawFrame*", "traversal")
+
+
+def trampoline(tp, glob: str, start: int) -> dict[str, Any] | None:
+    """Where a window cut by anchors closed on the frame of an activity the
+    app then left by itself, or None (#1441).
+
+    `bindApplication` to `Choreographer#doFrame*` is the cold start the docs
+    show, and the end takes the first frame after the start. A splash that
+    only forwards draws one, empty, before it starts the main activity and
+    finishes: on a real app the window closed at 151 ms on it, and the main
+    activity's first frame came at 346. Said by the rule `handed_over` reads
+    a launch's chain by, from the main thread alone, since a phone that
+    leaves no launch for `window: launch` is why an anchor window is used:
+    the frame that closed the window, of a name in `_FRAME_ENDS`, came after
+    an `activityStart` inside the window; the main thread's next
+    `activityStart` began after it, with no input to the app between; and
+    the activity the window ended on was finished once that one was under
+    way. `frame_ms` is where the window closed and `next_ms` where the
+    next activity began, both from the window's start.
+    """
+    from fnmatch import fnmatchcase
+
+    from . import names as names_mod
+    closed = tp.query(f"""
+        SELECT ts, ts + dur AS ts_end, dur, name FROM _anchor
+        WHERE {names_mod.matches_sql('name', glob)} AND ts >= {int(start)}
+        ORDER BY ts LIMIT 1
+    """)
+    # One still open when the recording stopped is said as that.
+    if (not closed or closed[0]["dur"] < 0
+            or not any(fnmatchcase(str(closed[0]["name"]), g) for g in _FRAME_ENDS)):
+        return None
+    frame, end = closed[0]["ts"], closed[0]["ts_end"]
+    began = tp.query(f"""
+        SELECT 1 AS n FROM _slice
+        WHERE is_main_thread = 1 AND name = 'activityStart'
+          AND ts >= {int(start)} AND ts < {int(frame)}
+        LIMIT 1
+    """)
+    following = tp.query(f"""
+        SELECT ts, ts + dur AS ts_end FROM _slice
+        WHERE is_main_thread = 1 AND name = 'activityStart' AND ts >= {int(end)}
+        ORDER BY ts LIMIT 1
+    """)
+    if not began or not following:
+        return None
+    nxt, nxt_end = following[0]["ts"], following[0]["ts_end"]
+    left = _created(tp, start, end)
+    if _touched(tp, end, nxt) or not _finished(tp, left, nxt):
+        return None
+    return {"from": left, "to": _created(tp, nxt, nxt_end),
+            "frame_ms": round((end - start) / 1e6, 2),
+            "next_ms": round((nxt - start) / 1e6, 2)}
+
+
+def merged_trampoline(seen: list[dict[str, Any]], total: int) -> dict[str, Any]:
+    """`trampoline` over the repeats it was found in: the activities most of
+    them named, the medians of when, and in how many of the set."""
+    out = _merged_handover([{**t, "first_frame_ms": t["frame_ms"], "after_ms": t["next_ms"]}
+                            for t in seen], total)
+    return {"from": out["from"], "to": out["to"], "frame_ms": out["first_frame_ms"],
+            "next_ms": out["after_ms"], "runs": out["runs"]}
+
+
+def trampoline_said(glob: str, seen: dict[str, Any]) -> str:
+    """What an end anchor that closed on a trampoline's frame did, in a
+    sentence (#1441)."""
+    first = f"{_named(seen.get('from'), None)}'s frame" if seen.get("from") else "a frame"
+    then = _named(seen.get("to"), None) or "another activity"
+    return (f"End anchor `{glob}` closed the window on {first} at "
+            f"{round(seen['frame_ms']):,} ms, and the app went on by itself to {then} at "
+            f"{round(seen['next_ms']):,} ms and finished the one before: the window is "
+            f"the screen that handed over, not the one after it. Anchor the end on a "
+            f"slice of the screen you mean, or use `window: launch`, which runs on "
+            f"through a hand-over.")
+
+
 def _alias(tp, trace: str | None) -> dict[str, str] | None:
     """The activity `collect` started and the one it stands for, by class,
     when the one started is an `<activity-alias>` (#1007): the trace names

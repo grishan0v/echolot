@@ -16,6 +16,13 @@ the scenario had not reached its end when the recording stopped, and the
 window runs to the end of the trace. What the scenario got stuck on is inside
 the window; that it never finished is a finding of its own.
 
+**`window.end_anchor.trampoline`** — the end anchor is a frame, and the frame
+it closed the window on was drawn by an activity the app then left by itself
+for another (`from`, `to`; `frame_ms` where the window closed, `next_ms` where
+the next began). The window is a trampoline's screen, not the start meant:
+a regression in the next activity's `onCreate` does not move it. Fix the
+config: end on a slice of the screen meant, or use `window: launch`.
+
 **`drift.drifts: true`** — the set's runs drift from the first to the last:
 the rows found in every run follow the order of the runs more closely than a
 random order would, `p` at 5% or less (one test for the whole set, against a

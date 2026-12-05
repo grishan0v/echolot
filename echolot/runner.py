@@ -3927,9 +3927,15 @@ def parse_ungranted(out: str) -> list[str]:
     return names
 
 
-def activities_said(results: list[dict]) -> str | None:
+def activities_said(results: list[dict],
+                    anchors: tuple[str | None, str] | None = None) -> str | None:
     """What `collect` says at the end of a launch set whose repeats did not all
     end on the activity started (#909), or None.
+
+    `anchors` are the scenario's start and end, for a window cut by them: such
+    a window does not run until the activity the app went on to drew, as
+    `window: launch` does, but to the first end after the start, which may be
+    the frame of the activity started (#1441).
 
     Repeats that ended on different activities measured two journeys: an app
     that opens the page read last, a login or an onboarding by itself does
@@ -3964,11 +3970,21 @@ def activities_said(results: list[dict]) -> str | None:
             withheld = next((r["ungranted"] for r in results if r.get("ungranted")), None)
             return _dialog_line(only, asked.split("/", 1)[0], withheld,
                                 every=every).removeprefix("[!] ")
+        if anchors is None:
+            return (f"{every} ended on {activity_class(only)}, not on the "
+                    f"{activity_class(asked)} it started: the app went on to it by "
+                    f"itself, and the window runs until it drew. A splash that hands "
+                    f"over does that; a login or an onboarding screen is not the start "
+                    f"you meant to measure")
+        start, end = anchors
+        after = f" after `{start}`" if start else ""
         return (f"{every} ended on {activity_class(only)}, not on the "
                 f"{activity_class(asked)} it started: the app went on to it by "
-                f"itself, and the window runs until it drew. A splash that hands "
-                f"over does that; a login or an onboarding screen is not the start "
-                f"you meant to measure")
+                f"itself. A splash that hands over does that; a login or an "
+                f"onboarding screen is not the start you meant to measure. The "
+                f"window ends at the first `{end}`{after}, which may be "
+                f"{activity_class(asked)}'s, not {activity_class(only)}'s: analyze "
+                f"says when it is")
     # The most repeats' first, the one started where as many ended elsewhere.
     ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0] != asked))
     (most, n_most), rest = ranked[0], ranked[1:]

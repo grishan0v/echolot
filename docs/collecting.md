@@ -319,7 +319,10 @@ splash that hands over to the main activity ends every launch elsewhere, and
 that is the app's start. At the end of the set a `[!]` line counts where the
 launches ended when they did not all end on one activity (`PageActivity in
 repeat 1, MainActivity in the other 9`), or says that every launch ended on
-another activity than the one started.
+another activity than the one started. Under `window: launch` that line says
+the window runs until the activity the app went on to drew. Under a window
+cut by anchors it says where the anchors end it instead, the first end after
+the start, which may be the frame of the activity started.
 
 A launcher that is an `<activity-alias>` is no other activity: `am start -W`
 names the activity behind the alias (`android:targetActivity`), and the first
@@ -873,6 +876,19 @@ scroll is driven by a command, five times each. The same macrobenchmark task
 can serve both with another class in `gradle_args`, and `echolot scan` drafts
 it that way for a benchmark module with several classes: see
 [`gradle`](#gradle--the-macrobenchmark-writes-its-own).
+
+`bindApplication` to `Choreographer#doFrame*` ends on the first frame after
+the start, whichever activity drew it. An app that starts through a
+trampoline, a splash activity that only starts the main one and finishes,
+draws one empty frame of its own first, and the window closes on it: on an
+open-source app at 151 ms, with the main activity's first frame at 346. The
+report then warns above its findings that the end anchor closed the window on
+the frame of an activity the app left by itself, and when the next one began
+(`window.end_anchor.trampoline`), and collect's look at the first repeat says
+the same. End such a window on a slice of the screen you mean, a marker of
+its own or, where the trampoline's frame drew nothing, `traversal`; or use
+`window: launch`, which runs on through a hand-over (see
+[A start the app hands over](analysing.md#a-start-the-app-hands-over)).
 
 Each scenario may carry thresholds of its own. Two journeys of one app can
 differ two- or threefold in how long their slices and waits normally run, so

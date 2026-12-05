@@ -1671,6 +1671,10 @@ def _window_warning_lines(w: dict[str, Any]) -> list[str]:
                 f"scenario had not reached its end when the recording stopped, "
                 f"so the window runs to the end of the trace."
             )
+        elif anchor and anchor.get("trampoline"):
+            seen = anchor["trampoline"]
+            runs = f" In {seen['runs']} repeats." if seen.get("runs") else ""
+            out.append(f"> ⚠️ {launch_mod.trampoline_said(anchor['glob'], seen)}{runs}")
     out.extend(_no_anchor_lines(w))
     out.extend(_restart_lines(w))
     processes = w.get("processes")

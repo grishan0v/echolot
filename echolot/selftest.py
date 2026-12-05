@@ -5021,6 +5021,38 @@ _HANDOVER_CONFIG = {"project": {"package": fixture.APP_NAME, "process": fixture.
                     "scenario": {"name": "startup", "window": "launch"}}
 
 
+@check("anchor window: one closed on a trampoline's frame says the app went on to another "
+       "activity after it")
+def _(report):
+    """`bindApplication` to `Choreographer#doFrame*` is the cold start the
+    docs show. A splash that only forwards draws one empty frame before it
+    starts the main activity and finishes, and the window closed on it: on a
+    real app at 151 ms, with the main activity's first frame at 346, and
+    nothing said so (#1441). The end anchor says whose frame it closed on,
+    and when the next activity began; one that closes on the main
+    activity's frame, after it began, says nothing."""
+    from . import render as render_mod
+
+    def anchored(end: str) -> dict:
+        cfg = {"project": {"package": fixture.APP_NAME, "process": fixture.APP_NAME},
+               "scenario": {"name": "startup", "start": {"name": "bindApplication"},
+                            "end": {"name": end}}}
+        with tempfile.TemporaryDirectory() as tmp:
+            trace = Path(tmp) / "startup_iter000.perfetto-trace"
+            trace.write_bytes(fixture.handover(empty=True))
+            return _analyze(trace, Config(cfg))
+    early = anchored("Choreographer#doFrame*")
+    seen = early["window"]["end_anchor"].get("trampoline")
+    assert seen == {"from": fixture.HANDOVER_SPLASH, "to": fixture.HANDOVER_MAIN,
+                    "frame_ms": 155.3, "next_ms": 460.0}, seen
+    said = (f"End anchor `Choreographer#doFrame*` closed the window on "
+            f"`{fixture.HANDOVER_SPLASH}`'s frame at 155 ms, and the app went on by "
+            f"itself to `{fixture.HANDOVER_MAIN}` at 460 ms")
+    assert said in render_mod.to_markdown(early), render_mod.to_markdown(early)[:1500]
+    late = anchored("traversal")
+    assert "trampoline" not in late["window"]["end_anchor"], late["window"]["end_anchor"]
+
+
 @check("launch window: a start the app hands over after its first frame runs on to the "
        "end of the launch it went on to, and says so")
 def _(report):
