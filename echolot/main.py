@@ -60,6 +60,7 @@ from . import codex, files, flags, layer, plugin, recorder, sandbox, table, when
 from . import project as project_mod
 from .config import (
     DEFAULT_PREFIX,
+    NO_ANCHOR,
     PACKAGE,
     PROCESS,
     WHOLE_TRACE,
@@ -4206,7 +4207,7 @@ def cmd_collect(args) -> int:
         print(f"\n[!] {_aside_said(aside, len(results), iterations)}", file=sys.stderr)
     # Where the launches ended, when not all of them on the activity started
     # (#909).
-    elsewhere = runner.activities_said(results)
+    elsewhere = runner.activities_said(results, anchors=_anchors_of(cfg))
     if elsewhere:
         print(f"\n[!] {elsewhere[0].upper()}{elsewhere[1:]}.", file=sys.stderr)
 
@@ -4215,6 +4216,17 @@ def cmd_collect(args) -> int:
     if n is not None:
         hunt_mod.touch(project, collect=True, n=n)
     return 0
+
+
+def _anchors_of(cfg: Config) -> tuple[str | None, str] | None:
+    """The start and end anchors of a scenario cut by them, for what
+    `collect` says of a launch that went on to another activity (#1441): the
+    start None where the scenario names none. None for a window the scenario
+    names, the launch's or the whole trace, and for one with no end anchor."""
+    if cfg.scenario_window or cfg.scenario_end == NO_ANCHOR:
+        return None
+    start = cfg.scenario_start
+    return (None if start == NO_ANCHOR else start), cfg.scenario_end
 
 
 def _say_left(project: Path, stood: dict[str, Any], how: str) -> None:
@@ -4584,7 +4596,7 @@ def _scenario_ran(cfg: Config, trace: Path, args=None,
     boot = _boot_said(window.get("boot_receivers"))
     if boot:
         notes.append(boot)
-    handed = _handover_said(window)
+    handed = _handover_said(window) or _trampoline_said(end)
     if handed:
         notes.append(handed)
     went_on = _after_said(window)
@@ -4625,6 +4637,17 @@ def _handover_said(window: dict) -> str | None:
             f"{round(h['first_frame_ms']):,} ms, and {round(h['after_ms']):,} ms later the "
             f"app went on by itself to {then}. `window: launch` runs through that launch, "
             f"{round(window.get('duration_ms') or 0):,} ms in all, and analyze says so")
+
+
+def _trampoline_said(end: dict) -> str | None:
+    """What `collect` says when the first repeat's window closed on the frame
+    of a splash that went on by itself to another activity (#1441), or None:
+    the window measured the splash, and analyze says so."""
+    seen = end.get("trampoline")
+    if not seen:
+        return None
+    said = launch_mod.trampoline_said(end["glob"], seen).rstrip(".")
+    return f"repeat 1: {said[0].lower()}{said[1:]}; analyze says so too"
 
 
 def _boot_said(rows: list[dict] | None) -> str | None:

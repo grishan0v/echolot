@@ -357,6 +357,13 @@ scenarios:
       reset_policy: none       # nothing between repeats: the app stays where it is
 ```
 
+`cold_start` ends on the first frame after `bindApplication`, whichever
+activity drew it. An app that starts through a trampoline (a splash that only
+starts the main activity and finishes) draws one empty frame first, and the
+window closes on it; the report warns, as `window.end_anchor.trampoline`. End
+it on a slice of the screen meant, or use `window: launch`, which runs on
+through a hand-over.
+
 A swipe takes its last number as its length in milliseconds: 400 or more,
 since a shorter one lands as a tap on a loaded phone. A scroll may also keep
 no `start` or `end`, and the whole recording is then the scenario, with

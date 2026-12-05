@@ -3047,28 +3047,40 @@ HANDOVER_NEXT_MS = (555, 900)
 HANDOVER_INIT_MS = (380, 560)
 HANDOVER_DESTROYED_MS = 950
 HANDOVER_TAP_MS = 340
+# The splash's frame under `empty`: a trampoline's, which draws nothing.
+HANDOVER_EMPTY_MS = 0.3
 
 
 def handover(*, touched: bool = False, kept: bool = False,
-             splash: str = HANDOVER_SPLASH) -> bytes:
+             splash: str = HANDOVER_SPLASH, empty: bool = False,
+             classes: bool = True) -> bytes:
     """The scene above. `touched` puts a tap on the app at 340, between the
     two launches: the second is a person's doing. `kept` leaves the first
     activity alive, as a screen the app opens over its main one does.
     `splash` is the class the trace names the first activity by:
-    `HANDOVER_ALIAS` for a launcher that is an alias of it."""
+    `HANDOVER_ALIAS` for a launcher that is an alias of it. `empty` makes
+    the splash's frame a trampoline's, 0.3 ms with no `traversal` in it
+    (#1441), and `classes` False leaves out the `performCreate:` and
+    `performDestroy:` that name the activities, as before Android 12."""
+    def named(cls: str, at: float, dur: float, kind: str = "Create") -> list:
+        return [(f"perform{kind}:{cls}", at, dur, [])] if classes else []
+
+    frame = (("Choreographer#doFrame 1", 255, HANDOVER_EMPTY_MS, []) if empty else
+             ("Choreographer#doFrame 1", 255, 40, [("traversal", 256, 38, [])]))
     main = [
         ("bindApplication", 100, 100, []),
-        ("activityStart", 200, 40, [(f"performCreate:{splash}", 202, 36, [])]),
+        ("activityStart", 200, 40, named(splash, 202, 36)),
         ("activityResume", 240, 10, []),
-        ("Choreographer#doFrame 1", 255, 40, [("traversal", 256, 38, [])]),
+        frame,
         *([(_input(HANDOVER_TAP_MS, 0x1A2B), HANDOVER_TAP_MS + 0.5, 2, [])] if touched else []),
-        ("activityStart", 560, 100, [(f"performCreate:{HANDOVER_MAIN}", 565, 90, [])]),
+        ("activityStart", 560, 100, named(HANDOVER_MAIN, 565, 90)),
         ("activityResume", 660, 10, []),
         ("Choreographer#doFrame 2", 840, 50, [("traversal", 841, 48, [])]),
-        *([] if kept else [("activityDestroy", HANDOVER_DESTROYED_MS, 10, [
-            (f"performDestroy:{splash}", HANDOVER_DESTROYED_MS + 1, 8, [])])]),
+        *([] if kept else [("activityDestroy", HANDOVER_DESTROYED_MS, 10,
+                            named(splash, HANDOVER_DESTROYED_MS + 1, 8, "Destroy"))]),
     ]
-    on_cpu = [(100, 250), (255, 295), (HANDOVER_INIT_MS[0], 670), (840, 890),
+    on_cpu = [(100, 250), (255, 255 + (HANDOVER_EMPTY_MS if empty else 40)),
+              (HANDOVER_INIT_MS[0], 670), (840, 890),
               (HANDOVER_DESTROYED_MS, HANDOVER_DESTROYED_MS + 10)]
     if touched:
         on_cpu.append((HANDOVER_TAP_MS, HANDOVER_TAP_MS + 3))

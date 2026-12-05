@@ -1516,6 +1516,11 @@ def _window_info(tp, cfg: Config, procs: list[dict], launch: dict | None = None)
                 f"AND a.ts >= (SELECT ts_start FROM _window) ORDER BY a.ts LIMIT 1")
             if first and first[0]["open"]:
                 window[f"{key}_anchor"]["unfinished"] = True
+            # Closed on the frame of a splash that went on by itself to
+            # another activity (#1441).
+            early = launch_mod.trampoline(tp, glob, window.get("ts_start") or 0)
+            if early:
+                window[f"{key}_anchor"]["trampoline"] = early
     if launch:
         window.update(launch_mod.facts(tp, window, launch))
     window["opened_inside"] = _opened_inside(tp, window)

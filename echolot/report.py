@@ -986,6 +986,11 @@ def _merge_window_checks(reports: list[dict[str, Any]]) -> dict[str, Any]:
         # of its trace, whichever repeat matched least.
         if any(a.get("unfinished") for a in anchors):
             worst["unfinished"] = True
+        # A window closed on a trampoline's frame in any repeat (#1441).
+        early = [a["trampoline"] for a in anchors if a.get("trampoline")]
+        worst.pop("trampoline", None)
+        if early:
+            worst["trampoline"] = launch_mod.merged_trampoline(early, total)
         out[key] = worst
     material = [w["opened_inside"] for w in windows
                 if (w.get("opened_inside") or {}).get("material")]
