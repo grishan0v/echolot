@@ -1422,7 +1422,8 @@ def _window_info(tp, cfg: Config, procs: list[dict], launch: dict | None = None)
     # and defined below `_environment_info` so that a second fact added to
     # this function lands somewhere else in the file — two of them arriving on
     # separate branches should not have to be merged by hand.
-    window["main_thread"] = _main_thread_budget(tp, window)
+    window["main_thread"] = _main_thread_budget(
+        tp, window, launched=launch_mod.is_launch(launch or {}))
     # Read only where the budget found the main thread: with no states of it
     # there is no idle to speak of, and zero would say there was none.
     window["idle"] = _main_thread_idle(tp, window) if window["main_thread"] else None
@@ -2152,7 +2153,7 @@ STATE_BUCKETS = {
 }
 
 
-def _main_thread_budget(tp, window: dict) -> dict | None:
+def _main_thread_budget(tp, window: dict, launched: bool = False) -> dict | None:
     """Where the window went, for the main thread, as time rather than findings.
 
     The report has always been able to say "5 detectors of 12 fired" and never
@@ -2209,41 +2210,26 @@ def _main_thread_budget(tp, window: dict) -> dict | None:
     # than a silent shortfall: it is the difference between "the scenario is
     # explained" and "most of it was not looked at".
     out["accounted_pct"] = round(accounted / duration * 100, 1) if duration else None
-    asleep = _asleep_before(tp, window)
+    asleep = _asleep_before(tp, window, launched)
     if asleep:
         out["asleep_before_ms"] = asleep
     return out
 
 
-def _asleep_before(tp, window: dict) -> float | None:
+def _asleep_before(tp, window: dict, launched: bool = False) -> float | None:
     """How long the main thread slept, from the window's start, in a sleep it
-    was already in when the recording began (#1310).
-
-    The kernel writes a thread's state when the thread is switched or woken,
-    and nothing before. A main thread idle at its message queue since before
-    the recording has no state at all until its first wake: on AntennaPod's
-    episode list, scrolled by a script that started a moment after the
-    recording, that was the first 2.8 s of an 11.1 s window, in each of five
-    recordings, and the report put the quarter it could not account for down
-    to a process that started inside the window, or a hole in the recording.
-    The process was the same one throughout and had been running for minutes.
-
-    Told from those two by the trace itself, and named only when all of it
-    holds: the thread's first state in the whole trace falls inside the
-    window, so there is no earlier one the window could have cut and nothing
-    stopped and resumed; that first state is a wait for a CPU, which a
-    thread enters when it is woken, so it was asleep until then; and neither
-    the thread nor its process was created inside the window — trace_processor
-    gives `start_ts` to a thread whose creation the trace saw, and none to
-    one that was there before it. A cold start inside the window has its
-    process's creation in the trace, and a launch window measures that
-    stretch as its own (`before_process_ms`, launch.py).
-
-    Part of the stretch may be before the scheduler's records begin at all:
-    perfetto turns ftrace on a moment after the recording starts, 2.2 s of
-    the 2.8 on that phone. The thread was asleep when they began and stayed
-    so; before then no thread has a state, and a sleep is still the only
-    reading the trace allows.
+    was already in when the recording began: the stretch to its first state,
+    named only when that state is the first the whole trace holds for the
+    thread and falls inside the window (no earlier state a hole or the
+    window could have cut); when it is a wait for a CPU or, outside a launch
+    window, `Running`, its switch in, states a thread reaches only from
+    runnable; and when neither the thread nor its process has a `start_ts`
+    inside the window (none was created there, a stretch a launch window
+    measures as `before_process_ms`). The kernel
+    writes a thread's state when it is switched or woken, and nothing
+    before, so a thread idle at its message queue has none until then; part
+    of the stretch may precede the scheduler's records altogether, which
+    perfetto turns on a moment after the recording starts.
     """
     start, end = window.get("ts_start"), window.get("ts_end")
     if start is None or end is None:
@@ -2263,7 +2249,12 @@ def _asleep_before(tp, window: dict) -> float | None:
     first = rows[0]
     if first["ts"] is None or first["ts"] <= start:
         return None
-    if first["state"] not in STATE_BUCKETS["waiting_for_cpu"]:
+    # `Running` too: some phones write no wakeup of the main thread at all,
+    # whatever the recording asks for, and its first state is the switch in.
+    # Not in a launch window: a process forked there is switched in first as
+    # well, and a trace without `task_newtask` gives it no `start_ts`.
+    runnable = STATE_BUCKETS["waiting_for_cpu"] + (() if launched else STATE_BUCKETS["on_cpu"])
+    if first["state"] not in runnable:
         return None
     if any(t is not None and t > start for t in (first["thread_start"], first["process_start"])):
         return None
