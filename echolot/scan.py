@@ -92,6 +92,12 @@ _ENTRY = re.compile(
 
 def entries(body: str) -> list[tuple[str, str]]:
     """The named blocks at the top level of a container: (name, body)."""
+    return [(name, inner) for name, inner, _ in _entries(body)]
+
+
+def _entries(body: str) -> list[tuple[str, str, bool]]:
+    """`entries`, each with whether it is written as a bare name, `beta { … }`,
+    rather than as `create("beta") { … }` or `"beta" { … }`."""
     out = []
     i = 0
     while True:
@@ -102,7 +108,7 @@ def entries(body: str) -> list[tuple[str, str]]:
         inner = block(body[m.start():], name) if m.group(3) else _balanced(body, m.end())
         if inner is None:
             break
-        out.append((name, inner))
+        out.append((name, inner, bool(m.group(3))))
         i = m.end() + len(inner)
     return out
 
@@ -794,6 +800,12 @@ _TYPE_ENTRY = re.compile(
 # called `all` (#1034).
 _ALL_TYPES = ("all", "configureEach", "forEach", "onEach", "whenObjectAdded", "matching", "withType")
 _TYPES_WIDE = re.compile(rf"\bbuildTypes\s*\.\s*({'|'.join(_ALL_TYPES)})\b")
+# Other blocks of `android` a Kotlin script may write among the entries of
+# `buildTypes { }`, whose lambda still reaches `android`: `productFlavors { }`
+# there declares flavours, not a build type. A build type of such a name is
+# declared only as `create("lint") { }`.
+_NOT_TYPES = ("productFlavors", "flavorDimensions", "signingConfigs", "defaultConfig", "sourceSets",
+              "buildFeatures", "compileOptions", "packaging", "lint", "testOptions")
 # `matchingFallbacks += "release"`, `+= listOf(…)`, `= ['release']`, `.add(…)`.
 _FALLBACKS = re.compile(r"\bmatchingFallbacks\b\s*(?:\+=|=|\.\s*(?:add|addAll)\s*\()([^\n;]*)")
 # A key a build type sets to something that is no `true` or `false`.
@@ -803,14 +815,18 @@ _TYPE_FLAGS = {"debuggable": "debuggable", "profileable": "profileable", "minify
 def build_type_blocks(text: str) -> tuple[list[tuple[str, str, int]], list[tuple[str, int]]]:
     """The build types a script or a piece of build code configures by name,
     in its order: (name, body, where in the text) for each entry of every
-    `buildTypes { … }` and each `buildTypes.getByName("…") { … }`. And how it
-    configures them in a way not read, with where: `buildTypes.configureEach`,
-    or an `all { … }` among the entries."""
+    `buildTypes { … }` and each `buildTypes.getByName("…") { … }`. An entry
+    that is another block of `android` written by its bare name,
+    `productFlavors { … }`, is none (`_NOT_TYPES`). And how it configures them
+    in a way not read, with where: `buildTypes.configureEach`, or an
+    `all { … }` among the entries."""
     named: list[tuple[str, str, int]] = []
     wide: list[tuple[str, int]] = []
     for m in re.finditer(r"\bbuildTypes\s*\{", text):
         body = _balanced(text, m.end())
-        for name, inner in entries(body or ""):
+        for name, inner, bare in _entries(body or ""):
+            if bare and name in _NOT_TYPES:
+                continue
             if name in _ALL_TYPES:
                 wide.append((f"buildTypes {{ {name} {{ … }} }}", m.start()))
             else:
