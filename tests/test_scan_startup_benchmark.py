@@ -60,6 +60,11 @@ project:
 scenario:
 """
 
+# A draft of echolot's own launches names the command that puts the
+# measured build on the phone; the benchmark's builds and installs it itself.
+LAUNCH_HEAD = HEAD.replace("  _source: derived\n", '  install: "./gradlew :app:installBetaBenchmark"\n'
+                                                   "  _source: derived\n", 1)
+
 TAIL = """\
 
 instrumentation:
@@ -191,7 +196,7 @@ UNCHANGED = {
 def test_every_other_draft_is_byte_for_byte_what_it_was(tmp_path: Path, case: str) -> None:
     classes, expected = UNCHANGED[case]
     text = draft(tmp_path, **classes)
-    check(case, text == HEAD + expected + TAIL, text)
+    check(case, text == (LAUNCH_HEAD if expected is NO_BENCHMARK_DRAFT else HEAD) + expected + TAIL, text)
 
 
 def test_the_repository_of_the_other_scan_tests_drafts_what_it_did(tmp_path: Path) -> None:
@@ -341,7 +346,7 @@ def test_echolot_s_own_launches_beside_the_benchmark_name_the_rule_they_stand_in
     said = ("echolot's own runner, in place of the MacrobenchmarkRule in "
             f"{BENCH_DIR}/StartupBenchmark.kt: force-stop + am start of the launcher in ")
     check("the project's draft with no benchmark, the runner's evidence aside",
-          own == HEAD + NO_BENCHMARK_DRAFT.replace("no MacrobenchmarkRule in the tree; force-stop + am start of the "
+          own == LAUNCH_HEAD + NO_BENCHMARK_DRAFT.replace("no MacrobenchmarkRule in the tree; force-stop + am start of the "
                                                    "launcher in ", said).replace(
               "start the system's chooser\"", "start the system's chooser; it opens the build installed on the phone, "
                                               "and builds and installs nothing\"") + TAIL, own)

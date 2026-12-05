@@ -1159,6 +1159,9 @@ def cmd_analyze(args) -> int:
     if kept is not None:
         print(f"→ {kept}  (this investigation's copy)", file=sys.stderr)
         print(f"[i] {_filed_as(root, kept)}", file=sys.stderr)
+        moved = _compiled_since(root, kept, cfg.value(PACKAGE))
+        if moved is not None:
+            print(f"[!] {moved}", file=sys.stderr)
         again = _answer_again(root, str(cfg.path or args.config), hunt_mod.load(root))
         if again is not None:
             print(f"→ {again}  (this investigation's page stood there: written again "
@@ -1814,6 +1817,38 @@ def _filed_as(project: Path, kept: Path) -> str:
                 f"with it")
     return (f"filed as round {this.round}: `echolot compare` with no arguments "
             f"holds it against round {previous.round} ({previous.path.name})")
+
+
+def _compiled_since(project: Path, kept: Path, package: object) -> str | None:
+    """Where the round just filed ran the app compiled otherwise than the
+    round before it, as `compare` tells two states apart
+    (`compare.compiled_apart`): an install between them compiled it anew.
+    The words say both, and the command that puts the earlier one back
+    where there is one (`compare.compile_back`). None where they agree,
+    where either does not say, or where this is no round after another."""
+    from . import compare as compare_mod
+
+    filed = hunt_mod.rounds(project, hunt_mod.load(project))
+    this = next((f for f in filed if f.path.name == kept.name and f.round), None)
+    previous = next((f for f in filed if this and f.round == this.round - 1), None)
+    if previous is None:
+        return None
+    try:
+        before, after = (json.loads(f.path.read_text(encoding="utf-8")) for f in (previous, this))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return None
+    apart = compare_mod.compiled_apart(before, after)
+    if apart is None:
+        return None
+    was, now = apart
+    back = compare_mod.compile_back((before.get("environment") or {}).get("compile"),
+                                    str(package) if package else None)
+    how = (f"Put it back with `{back}` and record round {this.round} again" if back else
+           f"Install the build the way round {previous.round}'s was installed and record round {this.round} again")
+    return (f"round {this.round} ran the app compiled {now}, and round {previous.round} {was}: an install "
+            f"compiles the app anew, and a row can move for that alone. {how}, or say it in the answer")
 
 
 def _same_scenario(before: dict, after: dict, before_path: Path, after_path: Path) -> None:
@@ -3827,7 +3862,11 @@ def _install_lines(root: Path, cfg: Config | None) -> list[str]:
 
 
 def _install_step(cfg: Config | None, root: Path) -> str:
-    """How to build and install the variant the config measures, by task where known."""
+    """How to build and install the variant the config measures: with the
+    command `project.install` names, the one the agent is told, else by
+    task where known."""
+    if cfg is not None and cfg.install:
+        return f"build and install the app with `{cfg.install}`"
     found = _installs(root, cfg)
     if found:
         return (f"build and install the app with "

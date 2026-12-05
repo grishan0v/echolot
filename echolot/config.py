@@ -284,6 +284,9 @@ ROOT = key("project", "root", TEXT, None,
            "The checkout rows are placed in, from the config's directory.")
 MAPPING = key("project", "mapping", TEXT, None,
               "The build's R8 or ProGuard mapping.txt, from the config's directory.")
+INSTALL = key("project", "install", TEXT, None,
+              "The command that builds the measured build and puts it on the phone, typed in the "
+              "config's folder. The agent started from `echolot ui` is told it, and so is its screen.")
 TP_BINARY = key("toolchain", "tp_binary", TEXT, None,
                 "Your own trace_processor_shell. Usually in local.yml.")
 MAX_ROUNDS = key("loop", "max_rounds", INTEGER, 3,
@@ -791,6 +794,14 @@ class Config:
             return self.runner.get(declared_key.name)
         block = self.get(declared_key.section)
         return block.get(declared_key.name) if isinstance(block, dict) else None
+
+    @property
+    def install(self) -> str | None:
+        """`project.install`: the command that builds and installs the
+        measured build, as the agent and the screen before it starts are
+        told it. None where the config names none."""
+        found = self.value(INSTALL)
+        return (found.strip() or None) if isinstance(found, str) else None
 
     @property
     def temp_prefix(self) -> str:

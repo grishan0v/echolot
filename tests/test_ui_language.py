@@ -661,16 +661,21 @@ def _served(reply: ui.Reply) -> str:
     return reply.body
 
 
-def test_dig_deeper_from_the_report_writes_nothing_past_the_catalog(digging, monkeypatch, marked):
+@pytest.mark.parametrize("install", [None, "./gradlew :app:installRelease", "scripts/install.sh"])
+def test_dig_deeper_from_the_report_writes_nothing_past_the_catalog(digging, monkeypatch, marked, install):
     """The way to it on the report, the screen before it starts, and the
-    same for Codex beside Claude Code."""
+    same for Codex beside Claude Code: with no command that installs the
+    build, with one, and with one the agent may not run."""
     monkeypatch.setattr(dig_mod, "changed_files", lambda root: 2)
+    if install:
+        digging.config(ui_dig.CONFIG.replace("\n\nscenario:", f"\n  install: {install}\n\nscenario:", 1))
     site, _, _ = ui_dig.serving(digging)
     given = Given(monkeypatch, report_page, "render")
     lang = {"Cookie": "echolot-lang=qps"}
     for drawn in (_served(get(site, "report", **lang)),
                   _served(ui_dig.press(site, "dig/ask", ui_dig.ticked("main_thread_waits"), **lang))):
-        left = past_the_catalog(drawn, given.seen + ["Claude Code", "you@example.com", "2.1.300"])
+        left = past_the_catalog(drawn, given.seen + ["Claude Code", "you@example.com", "2.1.300",
+                                                     *([install] if install else [])])
         check("every word is a message, or the run's", not left, left)
 
 

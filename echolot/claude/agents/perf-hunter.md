@@ -546,8 +546,13 @@ the end and the include it brought. Tag every line you add there as well; an
 modes `collect` records the app that is installed on the phone and builds
 nothing, so after `mark --apply` or a marker added by hand, build and install
 the variant the config measures before you record: `--apply` ends with the
-gradle task that does it. In gradle mode the macrobenchmark builds and
-installs the app itself. A round recorded from the old build holds none of
+command that does it, the one `project.install` names where the config names
+one, else the gradle task. In gradle mode the macrobenchmark builds and
+installs the app itself. An install compiles the app anew, and not always
+the way the rounds before it ran: `analyze --hunt` says when a round ran it
+compiled otherwise than the round before, with the `adb shell cmd package
+compile` that puts the earlier state back where one does. Run it and record
+the round again, or say it in the answer. A round recorded from the old build holds none of
 the new markers, and `analyze` says so at the top of the report. That is the
 build, not the trace: build, install, record again, rather than concluding
 without the breakdown the markers were placed for. `collect` reads the build

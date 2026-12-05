@@ -1016,11 +1016,12 @@ def _dig_ask(visit: Visit, params: dict[str, str]) -> Page:
         # client the press would refuse the same (#863).
         why = dig.reasons(offered, client.key)
     agent = dig.adapter(client.key)
-    paths = prefix = None
+    paths = prefix = build = None
     known = visit.st.get("config") or {}
     try:
         cfg = Config.load(known["path"], scenario=known.get("scenario"))
         prefix = cfg.temp_prefix
+        build = dig.build_of(cfg, data)
         paths = dig.allowed(cfg)
         rounds = cfg.value(MAX_ROUNDS) or MAX_ROUNDS.default
         several = len(cfg.scenarios) > 1
@@ -1049,6 +1050,7 @@ def _dig_ask(visit: Visit, params: dict[str, str]) -> Page:
         "back": back or "", "keys": [c["key"] for c in picks], "about": dig.CHANGE if change else None,
         "many": len(picks) > report_page.FOCUS,
         "others": [(name, url) for name, url in others if url], "aside": dig.aside(offered, client.key),
+        "build": build,
     }, site.url, visit.steps(None)))
 
 

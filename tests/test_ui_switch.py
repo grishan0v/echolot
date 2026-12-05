@@ -195,8 +195,12 @@ def test_a_press_switches_to_echolot_s_own_launches_and_keeps_the_file_as_it_was
     new = (project.root / "echolot.yml").read_text(encoding="utf-8")
     kept = (project.root / own_launch.BACKUP).read_text(encoding="utf-8")
     check("the file as it was is kept, to the byte", kept == text)
-    check("the file is the one Set it up writes for echolot's own launches, with the limit",
-          new == own_lines(project, 4500), new)
+    # `project:` stays as it was, byte for byte: the command that installs
+    # the build, which Set it up drafts there, is the person's to add.
+    drafted = "".join(line for line in own_lines(project, 4500).splitlines(keepends=True)
+                      if not line.startswith("  install: "))
+    check("the file is the one Set it up writes for echolot's own launches, with the limit, and its project as it was",
+          new == drafted, new)
     cfg = Config.load(project.root / "echolot.yml")
     check("which loads: the launch, opened by echolot, with the limit", cfg.runner.get("mode") == "launch"
           and cfg.scenario_window == LAUNCH_WINDOW and cfg.scenario_budget_ms == 4500 and cfg.scenario_name == "coldStart")

@@ -28,6 +28,13 @@ project:
   # when the variant to measure is minified; a file the build has not written
   # yet is said, and the report is made without it.
   # mapping: app/build/outputs/mapping/<variant>/mapping.txt
+  # The command that builds the measured build and puts it on the phone, as
+  # typed here. The agent `echolot ui` starts is told it, and so is the screen
+  # before it starts; mark --apply names it as the next step. scan drafts the
+  # install task of the variant it measures, with the four
+  # -Pandroid.injected.signing.* arguments where it reads the build unsigned.
+  # The agent may run only echolot, ./gradlew and adb.
+  # install: ./gradlew :app:installRelease
 
 # Scenario window bounds: a GLOB over the slice name.
 # Both are optional — without them the whole trace is the window.

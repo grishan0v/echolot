@@ -147,7 +147,9 @@ a marker added by hand, `mark --remove` — build and install the variant the
 config measures before the next `collect`, or the round measures the old
 build. `mark --apply` ends with the gradle task that does it, and with the
 four arguments that sign the build where `scan` reads it as unsigned
-([mark](mark.md#what-comes-next-the-build)). When the code
+([mark](mark.md#what-comes-next-the-build)), or with the command
+`project.install` names, where the config names one: `scan` drafts it from
+that same task, and the agent `echolot ui` starts is told it. When the code
 has temporary markers, `collect` reads the build on the phone for them and
 stops before a round that could not hold them
 ([The build on the phone](#the-build-on-the-phone)). `analyze` says it

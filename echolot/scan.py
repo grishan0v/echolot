@@ -6133,6 +6133,14 @@ def skeleton(facts: Facts, *, own_runner: bool = False) -> list[str]:
     if keystore and keystore["keystore"] == "gone":
         why += "; " + _keystore_words(keystore, draft=True).replace('"', "'")
     named = _id_evidence(facts, chosen)
+    # Where the rounds record the build on the phone, the command that puts
+    # the measured build there: the line every other place names first, so
+    # the agent and the screen before it starts say the same. None drafted
+    # where that line is a guess of many, or where nothing installs as the
+    # package.
+    found = installs(Path(), read_id, facts) if read_id and not bench else []
+    install = ([f"  install: {json.dumps('./gradlew ' + found[0].line, ensure_ascii=False)}"]
+               if found and not found[0].guess else [])
     if read_id and chosen and chosen.get("unread"):
         # Part of the package is set where this does not read it (#816): the
         # name below may lack a suffix, and a person picks theirs from what
@@ -6152,6 +6160,7 @@ def skeleton(facts: Facts, *, own_runner: bool = False) -> list[str]:
                f"  package: {read_id}",
                f'  process: "{mask}"',
                *mapping,
+               *install,
                "  _source: derived",
                f'  _evidence: "{named}'
                + (f', variant {chosen["name"]}{plugin}' if chosen else "")

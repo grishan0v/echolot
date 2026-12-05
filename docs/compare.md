@@ -32,6 +32,12 @@ a move by.
 rather than their paths — `collect --hunt` records every round under the same
 names, `<scenario>_iter000…` — and says so on stderr, `[i] filed as round 3: …`
 or `[i] filed as a look, not a round: …`; the investigation's record keeps it.
+A round that ran the app compiled otherwise than the round before it, as the
+`compile` warning below tells them apart, gets a second line: an install
+between them compiled the app anew. `[!] round 2 ran the app compiled …`
+names both states and, for a filter that is not a profile's, the command
+that puts the earlier one back, `adb shell cmd package compile -m verify -f
+<package>`; a profile's no command puts back as it was.
 The line `compare` prints names the two reports it took and their rounds, and
 each look after the older one with why it is one. With fewer than two rounds
 it takes the last two reports, and says what each is. A report filed before
