@@ -2052,19 +2052,30 @@ def _load_report(path: Path) -> dict:
 
 
 def _resolved_config(args) -> None:
-    """`-c` set to the config `main` resolved (#830): the one named, else
-    the nearest `echolot.yml` from here up to the top of the checkout.
+    """`-c` set to the config `main` resolved: the one named, else the
+    nearest `echolot.yml` from here up to the top of the checkout, else, in
+    a linked worktree, the main checkout's, with `--root` the worktree unless
+    it is given.
 
     The agent runs `analyze` inside a macrobenchmark's output directory, and
     `compare` and `report` from the same place; from there, or from `app/`,
-    `analyze` stopped on "config not found" and the other two read the build
-    directory as the project. With none found, `-c` stays as typed, for the
-    error to name it the way it was given.
+    they read the project's config and the project's reports. With none
+    found, `-c` stays as typed, for the error to name it the way it was given.
     """
     found = _where(args)
     if found.found == "above":
         print(f"[i] config: {found.config}, the nearest up the tree", file=sys.stderr)
         args.config = str(found.config)
+    elif found.lent:
+        print(f"[i] config: {_lent_config(found)}", file=sys.stderr)
+        args.config = str(found.config)
+        if hasattr(args, "root") and args.root is None:
+            args.root = str(found.root)
+
+
+def _lent_config(found: project_mod.Project) -> str:
+    """The main checkout's config, read in a linked worktree, and why."""
+    return f"{found.config} (the main checkout's; this is a linked worktree)"
 
 
 def cmd_compare(args) -> int:
@@ -3269,8 +3280,10 @@ def cmd_status(args) -> int:
         lines.append(("cursor", st["cursor_line"]))
     cfg = st["config"]
     if cfg is None:
+        hint = ("; in a linked worktree, name the main checkout's config with "
+                "`-c <path> --root .`" if _where(args).main_checkout is not None else "")
         lines.append(("config", "none — no echolot.yml here or in a folder above it, "
-                                "up to the top of the checkout"))
+                                f"up to the top of the checkout{hint}"))
     elif cfg.get("error"):
         lines.append(("config", f"{Path(cfg['path']).name} does not load: {cfg['error']}"))
     else:
@@ -3282,9 +3295,11 @@ def cmd_status(args) -> int:
         if cfg.get("local"):
             bits.append("local.yml applied")
         # The file given: `-c perf.yml` read as a project's echolot.yml (#719).
-        # And where it was found: from `app/`, the project's one above (#830).
-        lines.append(("config", f"{_where(args).shown(Path(cfg['path']))} · "
-                      + " · ".join(bits)))
+        # And where it was found: from `app/`, the project's one above (#830);
+        # in a linked worktree, the main checkout's.
+        found = _where(args)
+        shown = _lent_config(found) if found.lent else found.shown(Path(cfg["path"]))
+        lines.append(("config", f"{shown} · " + " · ".join(bits)))
         lines += [("anchor", f"! {said}") for said in _anchor_lines(loaded, st)]
     recap = state.next_kind(st) == "resume-or-new"
     lines.append(("hunt", hunt_mod.summary_line(st.get("hunt"), st)))
