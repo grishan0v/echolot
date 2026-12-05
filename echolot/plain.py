@@ -36,7 +36,7 @@ A freeze the system itself recorded (`anr`) is always "needs attention".
 
 Why the numbers are what they are is in the comments by `SHARE` and
 `FLOOR_MS`, and why only the main thread's own time can be red is by
-`_on_main`. The verdict is the launch against `scenario.budget_ms`.
+`on_main`. The verdict is the launch against `scenario.budget_ms`.
 
 `annotate` writes the result into report.json: per detector `plain` and
 `attention`, at the top `verdict`. `render` is the same thing as a list for a
@@ -495,7 +495,7 @@ def where_said(det_id: str, row: dict[str, Any], ctx: _Ctx | None = None, *, mai
     if location in (None, ""):
         return "(no name)"
     if main is None:
-        main = ctx is not None and _on_main(det_id, row, ctx)
+        main = ctx is not None and on_main(det_id, row, ctx.main)
     if det_id in THREAD_ROWS and main:
         return MAIN_SAID
     return thread_said(location) if det_id in THREAD_ROWS | WAKER_ROWS else str(location)
@@ -545,10 +545,6 @@ def on_main(det_id: str, row: dict[str, Any], main: str) -> bool:
     if det_id == "repeated_work":
         return detail.rstrip().endswith(f"— on {main}")
     return False
-
-
-def _on_main(det_id: str, row: dict[str, Any], ctx: _Ctx) -> bool:
-    return on_main(det_id, row, ctx.main)
 
 
 def _counts(det_id: str, row: dict[str, Any]) -> bool:
@@ -651,7 +647,7 @@ def attention(det: dict[str, Any], report: dict[str, Any],
     if ctx.window_ms > 0:
         for row in rows:
             ms = _held(did, row, ctx)
-            if (_every_run(row) and _counts(did, row) and _on_main(did, row, ctx)
+            if (_every_run(row) and _counts(did, row) and on_main(did, row, ctx.main)
                     and ms >= FLOOR_MS and ms >= SHARE * ctx.window_ms):
                 return NEEDS_ATTENTION
     return WORTH_A_LOOK
@@ -674,7 +670,7 @@ _NO_SECTION = "(no section)"
 
 
 def _who(det_id: str, row: dict[str, Any], ctx: _Ctx) -> str:
-    return "The main thread" if _on_main(det_id, row, ctx) else _pool(row)
+    return "The main thread" if on_main(det_id, row, ctx.main) else _pool(row)
 
 
 def _pool(row: dict[str, Any]) -> str:
@@ -736,7 +732,7 @@ def _f_cpu(rows, ctx):
         return _sentence(f"{_who('uninstrumented_cpu', top, ctx)} spent {hum(_value(top))} "
                          f"of processor time {unnamed}", _runs(top, ctx))
     total = sum(_value(r) for r in rows)
-    where = ("the main thread" if _on_main("uninstrumented_cpu", top, ctx)
+    where = ("the main thread" if on_main("uninstrumented_cpu", top, ctx.main)
              else _pool(top))
     return (f"{len(rows)} threads or pools of threads spent {hum(total)} of "
             f"processor time between them {unnamed}. "
@@ -785,7 +781,7 @@ def _f_binder(rows, ctx):
     calls = "calls to the system or to other apps"
     longest = (f" The longest took {hum(float(top['max_ms']))}{_apart(top, ctx)}."
                if top.get("max_ms") else "")
-    if _on_main("binder_txn", top, ctx):
+    if on_main("binder_txn", top, ctx.main):
         out = _sentence(f"The main thread waited {hum(v)} for {calls}", _runs(top, ctx))
         out += longest + _share(v, ctx)
     else:
@@ -803,7 +799,7 @@ def _f_monitor(rows, ctx):
                     f"that another thread held", _runs(top, ctx))
     if top.get("max_ms"):
         out += f" The longest wait was {hum(float(top['max_ms']))}{_apart(top, ctx)}."
-    if _on_main("monitor_contention", top, ctx):
+    if on_main("monitor_contention", top, ctx.main):
         out += _share(v, ctx)
     return out + _also(rows, "more thread waited", "more threads waited", "for locks, too.")
 
@@ -825,7 +821,7 @@ def _f_repeated(rows, ctx):
     out = _sentence(f"{_name(top['location'])} is reached from {places} and costs "
                     f"{hum(v)} together", _runs(top, ctx))
     out += " Each place costs about the same, so the same work may be done more than once."
-    if _on_main("repeated_work", top, ctx):
+    if on_main("repeated_work", top, ctx.main):
         out += _share(v, ctx)
     return out + _also(rows, "more piece of work is", "more pieces of work are", "like it.")
 
@@ -846,7 +842,7 @@ def _f_gc(rows, ctx):
     top = rows[0]
     v = _value(top)
     thread = str(top.get("thread") or top.get("detail") or "")
-    main = _on_main("gc_pressure", top, ctx)
+    main = on_main("gc_pressure", top, ctx.main)
     where = " on the main thread" if main else (f" on {_name(thread_said(thread))}" if thread else "")
     out = _clause(f"Memory clean-up ran {_count(int(top.get('count') or 1), 'time', 'times')}"
                   f"{where}", _runs(top, ctx)) + f": {hum(v)} together"
@@ -863,7 +859,7 @@ def _f_runnable(rows, ctx):
                     f"free processor core for {hum(v)}", _runs(top, ctx))
     if top.get("max_ms"):
         out += f" The longest wait was {hum(float(top['max_ms']))}{_apart(top, ctx)}."
-    if _on_main("runnable_starvation", top, ctx):
+    if on_main("runnable_starvation", top, ctx.main):
         out += _share(v, ctx)
     return out + _also(rows, "more thread waited", "more threads waited", "too.")
 
@@ -875,7 +871,7 @@ def _f_io(rows, ctx):
                     _runs(top, ctx))
     if top.get("max_ms"):
         out += f" The longest wait was {hum(float(top['max_ms']))}{_apart(top, ctx)}."
-    if _on_main("io_wait", top, ctx):
+    if on_main("io_wait", top, ctx.main):
         out += _share(v, ctx)
     return out + _also(rows, "more thread waited", "more threads waited", "for the disk, too.")
 

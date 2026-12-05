@@ -58,5 +58,17 @@ def test_already_resolvable_and_large_estimates():
     report = {"window": {"values": [0.0, 10.0, 20.0, 30.0]}, "detectors": []}
     assert "no more runs estimated beyond 4 a side" in main._runs_for(report, 100.0)
     assert "target equals the measured resolution; no run count estimated" in main._runs_for(report, 30.0)
-    assert "estimate is too large" in main._runs_for(report, 1e-300)
-    assert main._runs_for_duration(" 12.5ms ") == "12.5ms"
+    assert "more runs will not settle it (past 100 a side)" in main._runs_for(report, 1e-300)
+
+
+def test_a_count_past_a_round_of_collect_is_said_as_that():
+    report = {"window": {"values": [0.0, 10.0, 20.0, 30.0]}, "detectors": []}
+    reach = stats.resolves(report["window"]["values"])
+    assert stats.runs_needed(4, 4, reach, 1.0) > stats.SETTLES_UP_TO
+    assert ("Scenario window: more runs will not settle it (past 100 a side)."
+            in main._runs_for(report, 1.0))
+
+
+def test_the_duration_is_read_once_into_milliseconds():
+    assert main._runs_for_duration(" 12.5ms ") == 12.5
+    assert main.build_parser().parse_args(["analyze", "t", "--runs-for", "50ms"]).runs_for == 50.0

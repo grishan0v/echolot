@@ -386,7 +386,7 @@ def _threads(did: str, db: dict[str, Any] | None, da: dict[str, Any] | None,
     knock-on it had on a pool (#595).
     """
     def split(det: dict[str, Any] | None, extra: list[dict[str, Any]], main: bool) -> list[dict[str, Any]]:
-        return [r for r in (det or {}).get("rows") or [] if plain._on_main(did, r, ctx.whose) == main] + [
+        return [r for r in (det or {}).get("rows") or [] if plain.on_main(did, r, ctx.whose.main) == main] + [
             r for r in extra if bool(r.get("_on_main")) == main]
     parts = {"main": (split(db, under[0], True), split(da, under[1], True)),
              "rest": (split(db, under[0], False), split(da, under[1], False))}

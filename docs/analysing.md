@@ -761,6 +761,8 @@ same spread and uses no comparison floor: a floor makes a move harder to
 settle. This is an estimate, not a guarantee. If the target exceeds the
 current resolution, it says no more runs are estimated rather than guessing a
 smaller number; a target equal to the resolution cannot clear the interval.
+A count past a hundred runs a side is said as more runs will not settle it,
+as `compare` says it: that is no round of `collect`.
 Row counts are runs in which the row was found, not necessarily all recordings.
 Four runs are needed for a spread; a row found in fewer runs is said separately.
 Nothing changes in the report or in the number collected.

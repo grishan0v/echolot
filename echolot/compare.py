@@ -161,7 +161,7 @@ def build(before: dict[str, Any], after: dict[str, Any], *,
             calls = _calls(rb, ra, floor_ratio) if counts_calls else None
             if calls is not None:
                 row["calls"] = calls
-            row["on_main"] = plain._on_main(det_id, ra if ra is not None else rb, whose)
+            row["on_main"] = plain.on_main(det_id, ra if ra is not None else rb, whose.main)
             if stacks_said["compared"] and row["change"] in (GREW, SHRANK):
                 inside = _functions_moved((rb or {}).get("functions"),
                                           (ra or {}).get("functions"), temp_prefix)
@@ -486,7 +486,7 @@ def _rank(r: dict[str, Any], news: Callable[[dict[str, Any]], bool]) -> int:
     vanished or did not hold. A 300 ms wait of the main thread on a monitor
     was thirteenth, under the same pool row at −4286 ms (#595). No pool row
     is time the scenario spent: the main thread's is, and a frame's, as the
-    plain reading counts it (`plain._on_main`).
+    plain reading counts it (`plain.on_main`).
 
     Not the main thread first whatever moved there: a cause off it, such as
     threads that burn the CPU, reaches the main thread as small waits, and
