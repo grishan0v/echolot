@@ -122,3 +122,27 @@ def test_a_gradle_run_says_which_knobs_it_ignored(tmp_path, monkeypatch):
     # The benchmark's own perfetto config decides whether a sampler runs, and
     # the report says whether one did.
     assert "runner.sampling" in warned[0], warned[0]
+
+
+def test_a_gradle_run_says_recomposition_tracing_is_not_for_it(tmp_path, monkeypatch):
+    """Recomposition tracing is switched on over adb before a launch, and a
+    macrobenchmark launches the app itself: in this mode it is one of the
+    keys that do not apply, with a line of its own saying where it does."""
+    project = tmp_path / "app"
+    project.mkdir()
+    said: list[str] = []
+    monkeypatch.setattr(runner, "run_command", lambda *a, **kw: runner.Ran(1.0, "", ""))
+    monkeypatch.setattr(runner, "harvest",
+                        lambda *a, **kw: [{"path": tmp_path / "t", "size": 1}])
+
+    runner.collect(
+        package="com.example.app", out_dir=tmp_path / "out", iterations=1,
+        name="startup", log=said.append,
+        section={"mode": "gradle", "gradle_task": ":benchmark:connected",
+                 "project_root": str(project), "recomposition_tracing": True},
+    )
+
+    warned = [line for line in said if "not apply" in line]
+    assert warned and "runner.recomposition_tracing" in warned[0], said
+    assert ("      Recomposition tracing is switched on over adb in launch and "
+            "command modes only, and is never for a benchmark's timings.") in said, said

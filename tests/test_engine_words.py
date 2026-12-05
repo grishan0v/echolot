@@ -26,7 +26,9 @@ engine sentences included, is `test_ui_language.py`'s.
 from __future__ import annotations
 
 import ast
+import copy
 import json
+import pickle
 import re
 import sys
 import time
@@ -38,7 +40,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from echolot import check as check_mod  # noqa: E402
-from echolot import ready  # noqa: E402
+from echolot import ready, when  # noqa: E402
 from echolot.pages import i18n  # noqa: E402
 from echolot.words import Said, joined  # noqa: E402
 from tests.support import check  # noqa: E402
@@ -274,3 +276,25 @@ def test_the_cli_and_json_keep_the_engines_english():
     said = joined([Said("check.end.stopped", "Stopped."), Said("check.end.kept", "2 recordings are kept", n=2)])
     check("json writes the text", json.loads(json.dumps({"t": said})) == {"t": "Stopped. 2 recordings are kept"})
     check("and a string is a string", isinstance(said, str) and said + "!" == "Stopped. 2 recordings are kept!")
+
+
+def test_a_copy_of_a_sentence_keeps_its_message():
+    """`copy` and `pickle` make a `Said` anew from what `__getnewargs__`
+    gives: its key and its text, so that a copy is still said in the
+    reader's language."""
+    said = joined([Said("check.end.stopped", "Stopped."),
+                   Said("check.end.kept", "2 recordings are kept", n=2)])
+    for made in (copy.copy(said), copy.deepcopy(said), pickle.loads(pickle.dumps(said))):
+        check("the text", made == said and type(made) is Said, made)
+        check("and what a page says it with", [(p.key, p.args) for p in made.parts]
+              == [("check.end.stopped", {}), ("check.end.kept", {"n": 2})], made.parts)
+        with i18n.use("ru"):
+            check("so a copy reads in Russian too", i18n.said(made) == i18n.said(said), i18n.said(made))
+
+
+def test_a_time_ahead_of_this_clock_reads_as_the_cli_says_it(monkeypatch):
+    """A report stamped ahead of this computer's clock (the clock was set
+    back since) is said as `when.ago` says it, in no message of its own."""
+    monkeypatch.setattr(when.time, "time", lambda: 1_000_000.0)
+    said = ready._ago(1_000_600.0)
+    check("the CLI's words, as they are", said == "-600s ago" and not isinstance(said, Said), said)
