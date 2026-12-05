@@ -1741,7 +1741,22 @@ refusal says a permission dialog took it and names the command that grants
 the permission (see
 [A permission dialog over the launch](collecting.md#a-permission-dialog-over-the-launch)),
 and otherwise it says `collect` started the app and the platform recorded no
-launch of it.
+launch of it. It sends the reader to `echolot probe` on the trace only where
+the trace stays: `collect`'s look at the first repeat of a round of more than
+one stops the round, and that trace goes with it.
+
+A launch is the app's by its package, read up to the first colon. Android 11
+on a Xiaomi phone with MIUI 13 names its launch `launching:
+<package>:<time it began>`, and Perfetto's startup table took the time as part
+of the package and tied the launch to no process: every such trace read as
+holding another app's launch, named with its time, and `window: launch`
+stopped every round `collect` started (#1409). No Android package name holds a
+colon, so the part before it is the package. Such a launch gives its window,
+and is tied to the app's process the way the library ties the rest, by the
+package and a main thread that resumed an activity inside the launch: the
+startup line has its type and its reasons, and in a process that was started
+again the life the launch started is the one read. A launch named without the
+time reads as it did.
 
 An app that crashes while it starts leaves no launch either: the platform
 cancels it, and the trace's next launch is often the system's dialog saying

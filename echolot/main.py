@@ -4010,7 +4010,8 @@ def cmd_collect(args) -> int:
             on_set_aside=set_aside,
             progress=progress.update,
             planted=planted,
-            check_first=lambda trace: _scenario_ran(cfg, trace, args),
+            # A round of one keeps the trace it stops on (`runner.judge`).
+            check_first=lambda trace: _scenario_ran(cfg, trace, args, kept=iterations == 1),
             check_unmeasured=lambda trace: _crashed_in(cfg, trace, args),
             check_failed=(None if looked is None else
                           lambda traces: _end_reached(cfg, traces, looked, args)),
@@ -4440,7 +4441,8 @@ def _end_reached(cfg: Config, traces: list[Path], looked: tuple[str, str | None]
     return _reached_said(glob, configured, found)
 
 
-def _scenario_ran(cfg: Config, trace: Path, args=None) -> tuple[str | None, str | None]:
+def _scenario_ran(cfg: Config, trace: Path, args=None,
+                  kept: bool = False) -> tuple[str | None, str | None]:
     """Whether the first repeat's scenario got where it was going: `(stop, note)`.
 
     One quick read of the trace `collect` just pulled, with the window
@@ -4453,6 +4455,10 @@ def _scenario_ran(cfg: Config, trace: Path, args=None) -> tuple[str | None, str 
     reason `analyze` would give: a permission dialog that took the first
     launch takes every one after it (#810). Any other trace this cannot read
     says nothing: `analyze` will.
+
+    `kept` is whether the trace stays when the round stops on it, as in a
+    round of one repeat (`runner.judge`). One that goes with the round is
+    named, and nobody is sent to read it.
     """
     try:
         window = _repeat_window(cfg, trace, args)
@@ -4460,7 +4466,7 @@ def _scenario_ran(cfg: Config, trace: Path, args=None) -> tuple[str | None, str 
         # `window: launch` and no launch of the app in the first repeat: a
         # permission dialog that took it takes every launch until it is
         # granted, and no repeat after it would hold a window (#810).
-        return str(e).rstrip("."), None
+        return (str(e) if kept else e.swept).rstrip("."), None
     except (Exception, tpshell.Failed):
         return None, None
     end = window.get("end_anchor") or {}
