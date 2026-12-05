@@ -1,4 +1,4 @@
-"""What a recording that failed or was stopped left behind, and its removal (#1392).
+"""What a recording that failed or was stopped left behind, and its removal.
 
 A round of `collect` that ends badly leaves things in the project and on the
 phone, and nothing ever offered to take them away: half a set under the
@@ -18,14 +18,16 @@ where it is still there, and where it is what echolot writes there.
 
 What is offered and what is not:
 
-- offered at once: a set the round wrote part of, the folder of a first
-  look that was never swept, the macrobenchmark's copies of traces a failed
-  round kept, and on the phone the recordings and the library the round put
-  there that are still on it;
+- offered at once: a set a round that failed or was cut short wrote part
+  of, the folder of a first look that was never swept, the
+  macrobenchmark's copies of traces a failed round kept, and on the phone
+  the recordings and the library the round put there that are still on it;
 - held: the traces a round kept to explain its failure, its `-failed-`
-  folder and the recordings it set aside as not cold. They are read to
-  find out what went wrong, and offered only once a later round of the same
-  scenario passed (`passed`), or when the person asks for everything;
+  folder and the recordings it set aside as not cold, which are read to
+  find out what went wrong; and the part of a set a round that was stopped
+  wrote, which the start page says is kept and offers to read. They are
+  offered only once a later round of the same scenario passed (`passed`),
+  or when the person asks for everything;
 - never: anything a report or an investigation names, a set some later round
   set aside, and any path outside the project's `.echolot/`, the gradle
   project's `build/` folders and the phone paths echolot writes, whatever
@@ -52,7 +54,8 @@ KEEP_ROUNDS = 50
 
 # What an item is, as the lists name it.
 SET, SCRATCH, BUILD, PHONE, KEPT, ASIDE = "set", "scratch", "build", "phone", "kept", "aside"
-# The kinds held until a later round of the scenario passes.
+# The kinds held until a later round of the scenario passes; a stopped
+# round's part of a set is held too (`_held`).
 HELD = (KEPT, ASIDE)
 ENDED_BADLY = ("failed", "stopped", "cut")
 
@@ -88,8 +91,9 @@ class Item:
 @dataclass
 class Found:
     """What the recorded rounds left: `offered`, what may go now; `held`,
-    what explains a failure and waits for a round of its scenario to pass;
-    `unchecked`, phone paths on a phone adb could not reach, by serial."""
+    what explains a failure or a stopped round's recordings that are there
+    to be read, waiting for a round of its scenario to pass; `unchecked`,
+    phone paths on a phone adb could not reach, by serial."""
     offered: list[Item] = field(default_factory=list)
     held: list[Item] = field(default_factory=list)
     unchecked: dict[str, int] = field(default_factory=dict)
@@ -430,6 +434,13 @@ def phone_sizes(serial: str, paths: list[str]) -> dict[str, int] | None:
     return found
 
 
+def _held(item: Item, r: dict[str, Any]) -> bool:
+    """Whether `item` of the round `r` waits for a later round of its
+    scenario to pass: what explains a failure, and the part of a set a
+    round that was stopped wrote, which is there to be read."""
+    return item.kind in HELD or (item.kind == SET and r.get("how") == "stopped")
+
+
 def find(project: Path, everything: bool = False, look: Look | None = None) -> Found:
     """What the rounds that ended badly left that is still there: offered,
     held, and the phone paths no phone answered for. `everything` offers
@@ -449,7 +460,7 @@ def find(project: Path, everything: bool = False, look: Look | None = None) -> F
             if item.key in seen or named.holds(Path(item.path)):
                 continue
             seen.add(item.key)
-            (found.held if item.kind in HELD and not (later or everything) else found.offered).append(item)
+            (found.held if _held(item, r) and not (later or everything) else found.offered).append(item)
         for p in r.get("phone") or []:
             if _PHONE.match(p["path"]):
                 on_phone.setdefault(p["serial"], [])
@@ -570,24 +581,34 @@ WHAT = {SET: "part of a set that never got all its repeats",
 
 
 def lines(found: Found, project: Path, command: str | None = "echolot clean") -> list[str]:
-    """What the terminal says of what was left: the list and the command
-    that removes it, then what is held and until when, then the phones that
-    did not answer. Nothing when nothing is left. `command` None leaves the
-    command out, for `clean` itself, which asks next."""
+    """What the terminal says of what was left: the list, headed by how many
+    entries it has, and the command that removes it; then what is held and
+    until when; then the phones that did not answer. Nothing when nothing
+    is left. `command` None leaves the command out, for `clean` itself,
+    which asks next."""
+    from .words import counted
     out: list[str] = []
     if found.offered:
         out.append(f"Left by recordings that failed or were stopped, of no further use: "
-                   f"{_files(found.files)} ({size_text(found.size)})")
+                   f"{counted(len(found.offered), 'item')} ({size_text(found.size)})")
         for i in found.offered:
             out.append(f"  {shown(i, project)}  {size_text(i.size)}  — {WHAT[i.kind]}")
         if command:
             out.append(f"`{command}` deletes them; it asks first.")
-    if found.held:
-        scenarios = sorted({i.scenario for i in found.held})
-        n, size = sum(i.files for i in found.held), sum(i.size for i in found.held)
+    explain = [i for i in found.held if i.kind != SET]
+    if explain:
+        scenarios = sorted({i.scenario for i in explain})
+        n, size = sum(i.files for i in explain), sum(i.size for i in explain)
         out.append(f"Kept to explain a failure, until a round of {', '.join(scenarios)} passes: "
                    f"{_files(n)} ({size_text(size)}) in "
-                   + ", ".join(shown(i, project) for i in found.held)
+                   + ", ".join(shown(i, project) for i in explain)
+                   + f". `{command or 'echolot clean'} --all` deletes them now.")
+    read = [i for i in found.held if i.kind == SET]
+    if read:
+        scenarios = sorted({i.scenario for i in read})
+        out.append(f"Recorded before a round of {', '.join(scenarios)} was stopped, and kept to be read until a "
+                   f"round of it passes: {counted(len(read), 'recording')} ({size_text(sum(i.size for i in read))}): "
+                   + ", ".join(shown(i, project) for i in read)
                    + f". `{command or 'echolot clean'} --all` deletes them now.")
     for serial, n in found.unchecked.items():
         out.append(f"{_files(n)} a round wrote on {serial} not looked at: the phone did not answer. "

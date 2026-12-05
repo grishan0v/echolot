@@ -1454,10 +1454,11 @@ Six gradle failures come with the one thing that fixes them:
 
 A round that fails or is stopped leaves things behind, in the project and on
 the phone, and `collect` ends it with the list of those that are of no
-further use, each with its size, and the command that deletes them:
+further use, headed by how many entries it has, each with its size, and the
+command that deletes them. After a failed launch round:
 
 ```text
-Left by recordings that failed or were stopped, of no further use: 5 files (12 MB)
+Left by recordings that failed or were stopped, of no further use: 3 items (12 MB)
   .echolot/traces/startup_iter000.perfetto-trace  4 MB  — part of a set that never got all its repeats
   .echolot/traces/startup_iter001.perfetto-trace  4 MB  — part of a set that never got all its repeats
   /data/misc/perfetto-traces/echolot.pftrace on R58M123ABC  4 MB  — on the phone, never pulled or not removed
@@ -1474,9 +1475,10 @@ where it is what echolot writes there.
 
 What can be listed:
 
-- **part of a set**: the traces a stopped or failed launch or command round
-  pulled under the set's names before it ended, with the account beside
-  each. The set before it is in the folder it was set aside into, and stays;
+- **part of a set**: the traces a failed launch or command round, or one
+  whose process was killed, pulled under the set's names before it ended,
+  with the account beside each. The set before it is in the folder it was
+  set aside into, and stays;
 - **a recording that waited for its first look**: the folder the first trace
   waits in (`.<scenario>-first`), left only where the process was killed;
 - **the macrobenchmark's copy**: the traces a failed gradle round wrote in the
@@ -1493,8 +1495,10 @@ What can be listed:
 The traces a failed round kept to explain its failure, its
 `<scenario>-failed-<when>/` folder and the recordings it set aside as not
 cold, are not listed at first: they are what is read to find out what went
-wrong. `collect` says they are held, and until when; they are listed once a
-later round of the same scenario passes. Never listed: a complete set,
+wrong. Nor is the part of a set a stopped round pulled: the round stopped
+by a person kept those recordings, and the start page offers to read them.
+`collect` says they are held, and until when; they are listed once a later
+round of the same scenario passes. Never listed: a complete set,
 reports, a set a later round set aside, any trace a report was read from or
 an investigation filed, and any path outside the project's `.echolot/`, the
 gradle project's `build/` folders and the phone paths above, whatever its
@@ -1502,7 +1506,8 @@ name looks like.
 
 `echolot clean` lists the same and asks before it deletes anything; `--yes`
 deletes without asking, which is needed where there is no terminal,
-`--dry-run` lists alone, and `--all` takes the held traces too. With nothing
+`--dry-run` lists alone, and `--all` takes the held traces and recordings
+too. With nothing
 left over it says so and deletes nothing. The start page of
 [`echolot ui`](ui.md#check-the-app) says the same in a quiet line under
 the run, with the list and **Delete**.

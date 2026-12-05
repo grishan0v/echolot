@@ -485,6 +485,10 @@ so a server started during a wait draws its line from then on.
 analyses nothing. The command in progress is asked to end the way Ctrl-C asks,
 so a recording puts back what it changed on the phone. The page then says
 what was kept: "Stopped. 2 recordings are kept, and nothing was analysed."
+Those recordings are there to be read, and the list of what is of no further
+use, below, does not offer them. The sentence counts what is still on disk:
+a recording deleted since, by `echolot clean --all` or **Delete**, is no
+longer said to be kept.
 
 **One check runs at a time.** A second press, from another tab too, starts
 nothing and is told what is running.
@@ -508,14 +512,15 @@ Ctrl-C in the terminal of `echolot ui` ends a check that is running, the way
 **Stop** does, and the page of the next start says that it was cut short.
 
 **What a stopped or failed recording left** that is of no further use is
-said in one quiet line under the run: "This attempt left 3 files (12 MB)
-that won't help later." A fold under it lists each file, where it is, its
-size and what it is: part of a set that never got all its repeats, the
+said in one quiet line under the run that counts the entries of its list:
+"This attempt left 3 items (12 MB) that won't help later." A fold under it
+lists each entry, where it is, its size and what it is: part of a set that never got all its repeats, the
 macrobenchmark's copy of a recording echolot kept, a recording left on the
 phone. **Delete** removes exactly that list and nothing else, and nothing
 is deleted without the press: a list that changed since the page was drawn,
 or a recording that runs, deletes nothing and says why. The recordings a
-failed round kept to explain its failure are not in the list until a later
+failed round kept to explain its failure, and the ones a stopped round
+recorded, which the page offers to read, are not in the list until a later
 round of the scenario passes; after a run that ended well, the line names
 them as earlier attempts'. What is listed, and what never is, is the same
 as `echolot clean`'s: [What a failed or stopped round

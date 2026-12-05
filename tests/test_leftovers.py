@@ -74,25 +74,46 @@ def _stopped(tmp_path: Path, monkeypatch, capsys) -> tuple[Phone, int, str]:
     return phone, code, capsys.readouterr().err
 
 
-def test_a_round_stopped_halfway_lists_half_its_set_and_the_phones_copy(tmp_path, monkeypatch, capsys):
+def test_a_round_stopped_halfway_lists_the_phones_copy_and_holds_half_its_set(tmp_path, monkeypatch, capsys):
     traces = tmp_path / ".echolot" / "traces"
     old_set(traces)
     phone, code, err = _stopped(tmp_path, monkeypatch, capsys)
     check("stopped", code == 130, err[-600:])
-    check("collect's last word lists what the round left, with sizes",
-          "Left by recordings that failed or were stopped, of no further use: 5 files" in err
-          and ".echolot/traces/startup_iter000.perfetto-trace" in err
-          and ".echolot/traces/startup_iter001.perfetto-trace" in err
-          and f"{runner.DEVICE_TRACE} on {SERIAL}  4 KB" in err
+    offered = err[err.find("Left by"):err.find("`echolot clean` deletes them")]
+    check("collect's last word lists what the round left of no further use, with sizes, counted as listed",
+          "Left by recordings that failed or were stopped, of no further use: 1 item (4 KB)" in offered
+          and f"{runner.DEVICE_TRACE} on {SERIAL}  4 KB" in offered
           and "`echolot clean` deletes them; it asks first." in err, err)
+    check("the recordings it kept to be read are not among them, and are said as held",
+          "startup_iter" not in offered
+          and "Recorded before a round of startup was stopped, and kept to be read until a round of it passes: "
+          "2 recordings" in err, err)
     before = sorted(p.name for p in traces.iterdir() if p.is_dir())
     left = err[err.find("Left by"):]
     check("the complete set before it is not listed", before and before[0] not in left, (before, left))
 
     with recorder.isolated():
+        code = main(["clean", "--dry-run"])
+    out, _ = capsys.readouterr()
+    listed = out[:out.find("Recorded before")]
+    check("--dry-run does not list the held recordings for deletion", code == 0 and "startup_iter" not in listed
+          and "`echolot clean --yes` deletes the 1 above." in out, out)
+    with recorder.isolated():
+        code = main(["clean", "--all", "--dry-run"])
+    out, _ = capsys.readouterr()
+    check("--all does", code == 0 and ".echolot/traces/startup_iter000.perfetto-trace  " in out
+          and ".echolot/traces/startup_iter001.perfetto-trace  " in out
+          and "of no further use: 3 items" in out and "`echolot clean --all --yes` deletes the 3 above." in out, out)
+
+    with recorder.isolated():
         code = main(["clean", "--yes"])
     out, err = capsys.readouterr()
-    check("clean deletes exactly those", code == 0 and "Deleted 5 files" in out, out + err)
+    check("clean deletes the phone's copy alone", code == 0 and "Deleted 1 file " in out
+          and len(list(traces.glob("startup_iter*"))) == 4, out + err)
+    with recorder.isolated():
+        code = main(["clean", "--all", "--yes"])
+    out, err = capsys.readouterr()
+    check("clean --all deletes the held ones", code == 0 and "Deleted 4 files" in out, out + err)
     check("the round's traces and their accounts are gone",
           not list(traces.glob("startup_iter*")), list(traces.iterdir()))
     check("the set before stays whole", [sorted(p.name for p in d.iterdir()) for d in traces.iterdir()
@@ -196,7 +217,7 @@ def test_a_trace_a_report_was_read_from_is_never_offered(tmp_path):
     trace = traces / "startup_iter000.perfetto-trace"
     trace.write_bytes(b"half a set")
     leftovers.ended(tmp_path, {"scenario": "startup", "started": time.time() - 9, "out": str(traces),
-                               "wrote": [str(trace)]}, "stopped")
+                               "wrote": [str(trace)]}, "failed")
     out = tmp_path / ".echolot" / "out"
     out.mkdir()
 
@@ -254,8 +275,8 @@ def test_the_macrobenchmarks_traces_on_the_phone_are_recorded_by_path():
           wrote.phones)
 
 
-def test_the_start_page_offers_what_a_stopped_round_left_and_deletes_exactly_that(project):  # noqa: F811
-    a_run(project.ready(), "collect", end="stopped", done=1)
+def test_the_start_page_offers_what_a_failed_round_left_and_deletes_exactly_that(project):  # noqa: F811
+    a_run(project.ready(), "collect", end="failed", done=1)
     traces = project.root / ".echolot" / "traces"
     traces.mkdir(parents=True, exist_ok=True)
     trace = traces / "coldStart_iter000.perfetto-trace"
@@ -265,12 +286,12 @@ def test_the_start_page_offers_what_a_stopped_round_left_and_deletes_exactly_tha
     whole.mkdir()
     (whole / "coldStart_iter000.perfetto-trace").write_bytes(b"a complete set")
     leftovers.ended(project.root, {"scenario": "coldStart", "started": time.time() - 30, "out": str(traces),
-                                   "wrote": [str(trace)]}, "stopped")
+                                   "wrote": [str(trace)]}, "failed")
     site = site_of(project)
     page = page_of(site)
     said = page.one("div", id="run-left")
-    check("a quiet line under the round, with the count and the size",
-          said.one("p").text == "This attempt left 2 files (3 KB) that won't help later.", said.one("p").text)
+    check("a quiet line under the round, with the count of the list and the size",
+          said.one("p").text == "This attempt left 1 item (3 KB) that won't help later.", said.one("p").text)
     check("the list, with what each is", ".echolot/traces/coldStart_iter000.perfetto-trace" in said.text
           and "part of a set that never got all its repeats" in said.text, said.text)
     token = said.one("input", name="list").attrs["value"]
@@ -338,3 +359,102 @@ def test_what_is_held_and_what_no_phone_answered_for_are_said(tmp_path):
     check("a ledger that does not read is an empty one", not leftovers._read_ledger(tmp_path / "nowhere")["rounds"])
     (tmp_path / leftovers.LEDGER).write_text("[1, 2]", encoding="utf-8")
     check("nor one that is no object", not leftovers.find(tmp_path).offered)
+
+
+def _half_a_set(root: Path, how: str, scenario: str = "startup", n: int = 1) -> list[Path]:
+    """`n` traces of a set a round that ended `how` pulled, each with its
+    account, filed as that round's."""
+    traces = root / ".echolot" / "traces"
+    traces.mkdir(parents=True, exist_ok=True)
+    wrote = []
+    for i in range(n):
+        trace = traces / f"{scenario}_iter{i:03d}.perfetto-trace"
+        trace.write_bytes(b"x" * 2048)
+        recording.write(trace, {"scenario": scenario})
+        wrote.append(trace)
+    leftovers.ended(root, {"scenario": scenario, "started": time.time() - 9, "out": str(traces),
+                           "wrote": [str(t) for t in wrote]}, how)
+    return wrote
+
+
+def _wrote(root: Path, traces: list[Path]) -> None:
+    """The last collect's progress file, as a round that records what it
+    writes leaves it."""
+    said = root / runner.PROGRESS_FILE
+    said.write_text(json.dumps({**json.loads(said.read_text(encoding="utf-8")),
+                                "wrote": [str(t) for t in traces]}), encoding="utf-8")
+
+
+def test_a_stopped_rounds_half_set_is_held_until_a_round_passes(tmp_path):
+    _half_a_set(tmp_path, "stopped")
+    found = leftovers.find(tmp_path)
+    check("held, not offered: the page offers to read it", not found.offered
+          and [i.kind for i in found.held] == ["set"], found)
+    check("--all offers it", [i.kind for i in leftovers.find(tmp_path, everything=True).offered] == ["set"])
+    leftovers.passed(tmp_path, "startup", at=time.time() + 1)
+    found = leftovers.find(tmp_path)
+    check("offered once a later round of the scenario passed",
+          [i.kind for i in found.offered] == ["set"] and not found.held, found)
+
+
+def test_a_failed_rounds_half_set_is_offered_at_once(tmp_path):
+    _half_a_set(tmp_path, "failed")
+    found = leftovers.find(tmp_path)
+    check("offered: nothing offers to read it", [i.kind for i in found.offered] == ["set"] and not found.held, found)
+
+
+def test_the_count_is_of_what_the_list_shows(tmp_path):
+    _half_a_set(tmp_path, "failed", n=2)
+    said = leftovers.lines(leftovers.find(tmp_path), tmp_path)
+    check("two traces, each with its account: two entries, and the heading counts two",
+          said[0] == "Left by recordings that failed or were stopped, of no further use: 2 items (4 KB)"
+          and len([line for line in said if line.startswith("  ")]) == 2, said)
+
+
+def test_a_stopped_rounds_held_set_is_said_as_kept_to_be_read(tmp_path):
+    _half_a_set(tmp_path, "stopped", n=2)
+    said = "\n".join(leftovers.lines(leftovers.find(tmp_path), tmp_path))
+    check("not as of no further use, nor as kept to explain a failure",
+          "no further use" not in said and "explain a failure" not in said, said)
+    check("as kept to be read, until when, and how to take it now",
+          "Recorded before a round of startup was stopped, and kept to be read until a round of it passes: "
+          "2 recordings (4 KB): .echolot/traces/startup_iter000.perfetto-trace, "
+          ".echolot/traces/startup_iter001.perfetto-trace. `echolot clean --all` deletes them now." in said, said)
+
+
+def test_the_start_page_does_not_offer_to_delete_what_it_offers_to_read(project):  # noqa: F811
+    a_run(project.ready(), "collect", end="stopped", done=2, launches=5)
+    _wrote(project.root, _half_a_set(project.root, "stopped", scenario="coldStart", n=2))
+    page = page_of(site_of(project))
+    check("the recordings are kept", page.one("p", id="run-end").text
+          == "Stopped. 2 recordings are kept, and nothing was analysed.", page.one("p", id="run-end").text)
+    check("and offered to read", "Read the recordings" in page.text, page.text)
+    check("and not offered for deletion", not page.all("div", id="run-left"), page.one("div", id="run").text)
+
+
+def test_after_delete_no_line_says_the_deleted_recordings_are_kept(project):  # noqa: F811
+    a_run(project.ready(), "collect", end="failed", done=1)
+    traces = _half_a_set(project.root, "failed", scenario="coldStart")
+    _wrote(project.root, traces)
+    site = site_of(project)
+    page = page_of(site)
+    check("before: kept, and offered", page.one("p", id="run-end").text
+          == "The recording did not finish. 1 recording was finished before that and is kept. Nothing was analysed."
+          and page.all("div", id="run-left"), page.one("div", id="run").text)
+    token = page.one("div", id="run-left").one("input", name="list").attrs["value"]
+    check("deleted", press(site, "left/delete", fields={"list": token}).status == 303 and not traces[0].exists())
+    check("after: no line says it is kept", page_of(site).one("p", id="run-end").text
+          == "The recording did not finish. Nothing was analysed.", page_of(site).one("p", id="run-end").text)
+
+
+def test_a_stopped_line_counts_what_is_still_there(project):  # noqa: F811
+    a_run(project.ready(), "collect", end="stopped", done=2, launches=5)
+    traces = _half_a_set(project.root, "stopped", scenario="coldStart", n=2)
+    _wrote(project.root, traces)
+    traces[1].unlink()
+    check("one of the two is left: one is kept", page_of(site_of(project)).one("p", id="run-end").text
+          == "Stopped. 1 recording is kept, and nothing was analysed.")
+    check("clean --all deletes it", not leftovers.remove(
+        project.root, leftovers.find(project.root, everything=True, look=lambda serial, paths: {}).offered))
+    check("none is left: none is said to be kept", page_of(site_of(project)).one("p", id="run-end").text
+          == "Stopped. Nothing was analysed.", page_of(site_of(project)).one("p", id="run-end").text)
