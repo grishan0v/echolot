@@ -761,12 +761,15 @@ class Build:
     scenario is recorded by a macrobenchmark, whose Gradle task builds and
     installs the app itself and compiles it as the benchmark says;
     `compiled`, the compile state the report's recordings ran with
-    (`environment.compile`); `package`, the package as installed."""
+    (`environment.compile`); `package`, the package as installed;
+    `device`, the one named to record on (`runner.named_device`), which
+    the agent's run has as `ANDROID_SERIAL` (`start`)."""
 
     install: str | None = None
     gradle: bool = False
     compiled: dict[str, Any] | None = None
     package: str | None = None
+    device: str | None = None
 
     @property
     def refused(self) -> str | None:
@@ -781,7 +784,7 @@ class Build:
 
 def build_of(cfg: Config, report: dict[str, Any]) -> Build:
     """The `Build` of the scenario `report` measured, read from `cfg`."""
-    from .runner import MODE
+    from .runner import MODE, named_device
 
     chosen = cfg.scenario_key
     try:
@@ -796,7 +799,7 @@ def build_of(cfg: Config, report: dict[str, Any]) -> Build:
     compiled = (report.get("environment") or {}).get("compile")
     package = cfg.value(PACKAGE)
     return Build(cfg.install, gradle, compiled if isinstance(compiled, dict) else None,
-                 str(package) if package else None)
+                 str(package) if package else None, named_device(cfg))
 
 
 def _installed(n: int, build: Build) -> list[str]:
@@ -816,6 +819,11 @@ def _installed(n: int, build: Build) -> list[str]:
         out = ("- Build and install the app: echolot.yml names no command for it (`project.install`), so find out "
                f"how a signed build of the variant measured{variant} is built and installed: a phone installs no "
                "build that is not signed, and Gradle makes no install task for one.")
+    if build.device:
+        # A command with ANDROID_SERIAL in front matches no rule of the
+        # grant: the run has it in its environment instead (#1442).
+        out += (f" This run has `ANDROID_SERIAL={build.device}` in its environment, so `./gradlew` installs on that "
+                "device alone and `adb` talks to it: run the commands as they are, with nothing in front.")
     analyzed = (f"`echolot analyze --hunt {n}` says when a round ran the app compiled otherwise than the round before "
                 "it: a row can move for that alone, so record that round again compiled alike, or say it in your "
                 "answer.")
@@ -1247,6 +1255,11 @@ def start(project: Path, st: dict[str, Any], lines: list[dict[str, Any]], report
     step = {"id": STEP, "argv": agent.argv(str(client.program), text, paths, project),
             "shown": agent.shown(paths, project), "tree": True, "unset": list(agent.unset),
             "path": [os.fspath(own_bin())]}
+    device = build_of(cfg, report).device
+    if device:
+        # Gradle's install task installs on every connected device unless
+        # this names one (#1442).
+        step["env"] = {"ANDROID_SERIAL": device}
     idle = agent.idle(n)
     if idle:
         step["idle"] = idle

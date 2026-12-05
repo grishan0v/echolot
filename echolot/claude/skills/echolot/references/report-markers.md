@@ -49,7 +49,10 @@ sign it with this computer's debug key. Where more builds install as the
 package than anyone picks from and nothing in the project says which one is
 measured, `install` holds the first alone and `install_guess` says it is a
 guess, why that one, and how to list the others: ask which build the person
-measures before installing it. The markdown says it at the top.
+measures before installing it. Where a device was named to record on,
+`install_device` holds its serial, and the command starts with
+`ANDROID_SERIAL=<serial>`: run it that way, or Gradle installs on every
+connected device. The markdown says it at the top.
 Read nothing about the markers off that round. Build and install the app
 with that command and record again; in gradle mode `collect` builds it, so
 recording again is the whole step. A fresh round that still holds none of

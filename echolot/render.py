@@ -1199,7 +1199,7 @@ def _unbuilt_markers_lines(report: dict[str, Any]) -> list[str]:
                 f"gradle mode `echolot collect` builds the app with {it}, so record "
                 f"again. {still}"]
     lines = u.get("install") or []
-    how = f" with {install_command(lines, u.get('install_guess'))}" if lines else ""
+    how = f" with {install_command(lines, u.get('install_guess'), u.get('install_device'))}" if lines else ""
     return [f"> ⚠️ {head}: the app on the phone was built before {it}. Build and "
             f"install the app{how}, then record again. {still}"]
 
@@ -1232,7 +1232,7 @@ def _removed_markers_lines(report: dict[str, Any], shown: int = 5) -> list[str]:
                 f"gradle mode `echolot collect` builds the app from the code as it is "
                 f"now, so record again."]
     lines = r.get("install") or []
-    how = f" with {install_command(lines, r.get('install_guess'))}" if lines else ""
+    how = f" with {install_command(lines, r.get('install_guess'), r.get('install_device'))}" if lines else ""
     return [f"> ⚠️ {head}: the app on the phone was built before {they} taken out, "
             f"and has none of the changes made to the code since. Build and install "
             f"the app{how}, then record again."]
@@ -1243,15 +1243,18 @@ def _code_markers_lines(report: dict[str, Any]) -> list[str]:
     return [*_unbuilt_markers_lines(report), *_removed_markers_lines(report)]
 
 
-def gradlew(line: str) -> str:
+def gradlew(line: str, device: str | None = None) -> str:
     """`./gradlew :app:installBenchmark`: the command a person copies to put
     a build on the phone, `line` being what follows `./gradlew`
     (`scan.Install.line`). The setup page gives the measured build's this
-    way, and `install_command` gives it first."""
-    return f"`./gradlew {line}`"
+    way, and `install_command` gives it first. With a `device` named
+    (`runner.named_device`), `ANDROID_SERIAL=<serial>` goes in front, so
+    that Gradle installs on that one alone (`runner.pinned`)."""
+    from .runner import pinned
+    return f"`{pinned(f'./gradlew {line}', device)}`"
 
 
-def install_command(lines: list[str], guess: str | None = None) -> str:
+def install_command(lines: list[str], guess: str | None = None, device: str | None = None) -> str:
     """`./gradlew :app:installBenchmark`, and every other build installing as the same package.
 
     Each of `lines` is what follows `./gradlew` for one build, as
@@ -1265,9 +1268,11 @@ def install_command(lines: list[str], guess: str | None = None) -> str:
     written before #1214 keeps the tasks alone, and is said as it was.
     `mark --apply`, `collect` and the report say it the same way, the first
     build as the setup page does. `guess`, `scan.Install.guess`, says that
-    the one build named is a guess, in the page's words (#1215).
+    the one build named is a guess, in the page's words (#1215). `device`,
+    the one named to record on, goes in front of the first as
+    `ANDROID_SERIAL` (`gradlew`), and the words say why last.
     """
-    from .runner import SIGNING
+    from .runner import PINNED_SAID, SIGNING
     from .scan import DEBUG_KEY_SAID, no_debug_key
 
     said = [guess] if guess else []
@@ -1278,7 +1283,9 @@ def install_command(lines: list[str], guess: str | None = None) -> str:
         # Unsigned, or signed with a keystore that is not here (#1225).
         missing = no_debug_key(signed[0])
         said += [missing, DEBUG_KEY_SAID] if missing else [DEBUG_KEY_SAID]
-    return gradlew(lines[0]) + (f" ({'; '.join(said)})" if said else "")
+    if device:
+        said.append(PINNED_SAID)
+    return gradlew(lines[0], device) + (f" ({'; '.join(said)})" if said else "")
 
 
 def _retrace_lines(retrace: dict[str, Any] | None) -> list[str]:

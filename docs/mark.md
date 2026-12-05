@@ -304,6 +304,12 @@ gives, word for word, and `collect` and the report give it the same way.
 Where the config names its own, `project.install`, the line and `collect`
 name that one instead: it is the command the agent `echolot ui` starts is
 told, and `scan` drafts it from the task above.
+Where a device is named to record on (`--device` on `collect`,
+`runner.device`, which the start page's device tiles write to `local.yml`,
+or `ANDROID_SERIAL` in the environment), the command starts with
+`ANDROID_SERIAL=<serial>` and says why: Gradle's install task installs on
+every connected device unless that names one. With none named, it is as
+above.
 In gradle mode the
 macrobenchmark builds and installs the app, and the line says to record.
 `--json` carries the same line as `next`.

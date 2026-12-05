@@ -984,7 +984,9 @@ to, in plain words:
   gradle mode, through the macrobenchmark; and where the config names none,
   that the agent will have to find out how to install a signed build of the
   variant first. A command that starts with anything but `echolot`,
-  `./gradlew` or `adb` is said to be refused.
+  `./gradlew` or `adb` is said to be refused. Where a device is named to
+  record on, the agent's run has `ANDROID_SERIAL` set to it, so `./gradlew`
+  installs on that device alone, and the screen and the request say so.
 - **What it may do without asking**, exactly: `echolot` (any command),
   `./gradlew` (any task), `adb` (any command on the phone), editing files
   under the allowed folders, and writing `.echolot/verdict.json`. It reads the
