@@ -66,7 +66,7 @@ from . import job, moves, plain, state
 from . import render as render_mod
 from . import when as when_mod
 from .check import Refusal, _stops_recording
-from .config import DEFAULT_PREFIX, Config, ConfigError
+from .config import DEFAULT_PREFIX, PACKAGE, Config, ConfigError
 from .mark import allowed_entry
 from .pages import compare_page, report_page
 from .words import is_ms
@@ -753,11 +753,95 @@ def _listed(items: Sequence[str]) -> str:
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
-def facts(n: int, aside: tuple[str, int] | None, ref: Reference | None = None) -> list[str]:
-    """The three facts of the hunt as every client started from the page is
-    told them: the investigation open for it and how to file a round in it,
-    its first evidence, and after which change, with the report it is set
-    against where the page filed one (`ref`), and none otherwise.
+@dataclass(frozen=True)
+class Build:
+    """How the build measured gets on the phone, as the request and the
+    screen before the start say it. `install` is the command
+    `project.install` names, None where it names none; `gradle`, that the
+    scenario is recorded by a macrobenchmark, whose Gradle task builds and
+    installs the app itself and compiles it as the benchmark says;
+    `compiled`, the compile state the report's recordings ran with
+    (`environment.compile`); `package`, the package as installed."""
+
+    install: str | None = None
+    gradle: bool = False
+    compiled: dict[str, Any] | None = None
+    package: str | None = None
+
+    @property
+    def refused(self) -> str | None:
+        """The program `install` starts with, where it is none the agent may
+        run (`COMMANDS`): the command is then refused, as anything else is."""
+        try:
+            first = shlex.split(self.install or "")[:1]
+        except ValueError:
+            first = (self.install or "").split()[:1]
+        return first[0] if first and first[0] not in {name for name, _, _ in COMMANDS} else None
+
+
+def build_of(cfg: Config, report: dict[str, Any]) -> Build:
+    """The `Build` of the scenario `report` measured, read from `cfg`."""
+    from .runner import MODE
+
+    chosen = cfg.scenario_key
+    try:
+        named = report.get("scenario")
+        if named and len(cfg.scenarios) > 1 and named in cfg.scenarios:
+            cfg.select(str(named))
+        gradle = str(cfg.value(MODE)) == "gradle"
+    except ConfigError:
+        gradle = False
+    finally:
+        cfg.scenario_key = chosen
+    compiled = (report.get("environment") or {}).get("compile")
+    package = cfg.value(PACKAGE)
+    return Build(cfg.install, gradle, compiled if isinstance(compiled, dict) else None,
+                 str(package) if package else None)
+
+
+def _installed(n: int, build: Build) -> list[str]:
+    """How a later round's build gets on the phone, and how the app is to
+    be compiled when it is recorded: the facts `facts` adds for `build`."""
+    if build.gradle:
+        return [f"- Build and install the app: `echolot collect --hunt {n}` builds the app and installs it through "
+                "the macrobenchmark's Gradle task, which compiles it as the benchmark says. Install nothing by hand."]
+    if build.install:
+        out = (f"- Build and install the app with `{build.install}`, which `project.install` in echolot.yml names, "
+               "after every change to the code and before `echolot collect`.")
+        if build.refused:
+            out += (f" It starts with `{build.refused}`, which this run may not run: do what it does with "
+                    "`./gradlew` and `adb`.")
+    else:
+        variant = f", the one that installs as `{build.package}`," if build.package else ""
+        out = ("- Build and install the app: echolot.yml names no command for it (`project.install`), so find out "
+               f"how a signed build of the variant measured{variant} is built and installed: a phone installs no "
+               "build that is not signed, and Gradle makes no install task for one.")
+    analyzed = (f"`echolot analyze --hunt {n}` says when a round ran the app compiled otherwise than the round before "
+                "it: a row can move for that alone, so record that round again compiled alike, or say it in your "
+                "answer.")
+    state = compare_mod.compiled_words(build.compiled)
+    back = compare_mod.compile_back(build.compiled, build.package)
+    if back:
+        compiled = (f"- How the app is compiled: the report's recordings ran it compiled {state}. An install "
+                    f"compiles it anew, and not always the same way, so after each install, before `echolot "
+                    f"collect`, put it back with `{back}`. {analyzed}")
+    elif state and " and " not in state:
+        compiled = (f"- How the app is compiled: the report's recordings ran it compiled {state}, from a profile "
+                    "the system holds, which no command puts back as it was: install every build the way theirs "
+                    f"was installed. {analyzed}")
+    else:
+        compiled = f"- How the app is compiled: an install compiles it anew, and not always the same way. {analyzed}"
+    return [out, compiled]
+
+
+def facts(n: int, aside: tuple[str, int] | None, ref: Reference | None = None,
+          build: Build | None = None) -> list[str]:
+    """The facts of the hunt as every client started from the page is told
+    them: the investigation open for it and how to file a round in it, its
+    first evidence, and after which change, with the report it is set
+    against where the page filed one (`ref`), and none otherwise; then,
+    with `build`, how a later round's build gets on the phone and how the
+    app is to be compiled for it (`_installed`).
 
     The evidence is the round after the reference, round 1 with none, and
     every later round records anew: told only not to record the recordings
@@ -808,10 +892,12 @@ def facts(n: int, aside: tuple[str, int] | None, ref: Reference | None = None) -
         "it nothing is filed under it.",
         evidence,
         change,
+        *(_installed(n, build) if build is not None else []),
     ]
 
 
-def unattended(n: int, aside: tuple[str, int] | None, paths: Sequence[str], ref: Reference | None = None) -> str:
+def unattended(n: int, aside: tuple[str, int] | None, paths: Sequence[str], ref: Reference | None = None,
+               build: Build | None = None) -> str:
     """What an agent started from the page is told beyond the request a
     person would copy: that nobody can answer it, which investigation it
     works in, on which recordings and against which report, what it may do,
@@ -823,7 +909,7 @@ def unattended(n: int, aside: tuple[str, int] | None, paths: Sequence[str], ref:
         "Decide with what you have, and say in your answer what you would have asked.",
         # The facts come from one place for every client: Codex's request once
         # kept a copy of its own, and it missed `--hunt` when that came in here.
-        *facts(n, aside, ref),
+        *facts(n, aside, ref, build),
         f"- You may run `echolot`, `./gradlew` and `adb` without asking, and edit files under {where}, and "
         f"`{VERDICT}`. Everything else is refused: git, any other program, any other file. Do not commit "
         "anything.",
@@ -1155,7 +1241,7 @@ def start(project: Path, st: dict[str, Any], lines: list[dict[str, Any]], report
         ref = replace(ref, report=int(filed.stem))
     aside = _aside(project, name, began)
     text = (request_text(project, report, picks, where, cfg.temp_prefix, change, ref) + "\n\n"
-            + agent.unattended(n, aside, paths, ref))
+            + agent.unattended(n, aside, paths, ref, build_of(cfg, report)))
     # The page's own folder first in its PATH: the `echolot` it runs is the
     # page's, as far as its shell keeps that order (`runs_own`).
     step = {"id": STEP, "argv": agent.argv(str(client.program), text, paths, project),
@@ -1586,8 +1672,8 @@ class ClaudeCode:
         return shown(rules(paths))
 
     def unattended(self, n: int, aside: tuple[str, int] | None, paths: Sequence[str],
-                   ref: Reference | None = None) -> str:
-        return unattended(n, aside, paths, ref)
+                   ref: Reference | None = None, build: Build | None = None) -> str:
+        return unattended(n, aside, paths, ref, build)
 
     def idle(self, n: int) -> dict[str, Any] | None:
         return None

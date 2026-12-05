@@ -176,7 +176,8 @@ def shown(project: Path) -> str:
     return shlex.join(command(PROGRAM, "<the request>", project))
 
 
-def unattended(n: int, aside: tuple[str, int] | None, paths: Sequence[str], ref: dig.Reference | None = None) -> str:
+def unattended(n: int, aside: tuple[str, int] | None, paths: Sequence[str], ref: dig.Reference | None = None,
+               build: dig.Build | None = None) -> str:
     """What a Codex started from the page is told beyond the request a person
     would copy: that nobody can answer it and a run that waits is ended, how
     the hunt goes here, which investigation, recordings and reference, what the rules
@@ -188,8 +189,8 @@ def unattended(n: int, aside: tuple[str, int] | None, paths: Sequence[str], ref:
         "your answer what you would have asked.",
         "- /echolot-hunt is Claude Code's command; here `echolot guide hunt` prints the same steps. Run it first, and "
         "follow it.",
-        # The three facts, word for word what Claude Code is told (`dig.facts`).
-        *dig.facts(n, aside, ref),
+        # The facts, word for word what Claude Code is told (`dig.facts`).
+        *dig.facts(n, aside, ref, build),
         f"- The rules in `{codex_mod.RULE_SHOWN}` let `echolot`, `./gradlew` and `adb` out of your sandbox; anything "
         f"else runs inside it, with no network. Edit files under {where}, and `{dig.VERDICT}`, and nothing else: the "
         "page lists every other file you change. Do not commit anything.",
@@ -464,8 +465,8 @@ class Codex:
         return shown(project)
 
     def unattended(self, n: int, aside: tuple[str, int] | None, paths: Sequence[str],
-                   ref: dig.Reference | None = None) -> str:
-        return unattended(n, aside, paths, ref)
+                   ref: dig.Reference | None = None, build: dig.Build | None = None) -> str:
+        return unattended(n, aside, paths, ref, build)
 
     def idle(self, n: int) -> dict[str, Any] | None:
         return idle(n)

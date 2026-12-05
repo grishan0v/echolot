@@ -298,6 +298,9 @@ unsigned the task alone is one `./gradlew` does not have, and a phone
 installs no APK that is not signed. A build that signs gets no arguments:
 they would sign it with another key. The command is the one the setup page
 gives, word for word, and `collect` and the report give it the same way.
+Where the config names its own, `project.install`, the line and `collect`
+name that one instead: it is the command the agent `echolot ui` starts is
+told, and `scan` drafts it from the task above.
 In gradle mode the
 macrobenchmark builds and installs the app, and the line says to record.
 `--json` carries the same line as `next`.

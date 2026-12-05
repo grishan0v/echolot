@@ -1692,6 +1692,30 @@ def compiled_apart(before: dict, after: dict) -> tuple[str, str] | None:
     return was, now
 
 
+# The filters `cmd package compile -m` compiles to that are not a profile's.
+# A profile's state depends on which profile the system held and why it
+# compiled (`_build`): compiled again by hand it is another one, `cmdline`.
+_COMPILES_TO = ("assume-verified", "extract", "verify", "quicken", "space", "speed", "everything")
+
+
+def compile_back(c: dict | None, package: str | None) -> str | None:
+    """The command that compiles `package` the way the compile state `c`
+    (`environment.compile`) says it ran, after an install compiled it
+    anew: the same filter, whatever reason the command then gives it,
+    which is the same code (`compiled_apart`). None for a profile's filter,
+    which no command puts back as it was, for a state that names several
+    or none, and where the package is not known."""
+    f = str((c or {}).get("filter") or "")
+    if not package or f not in _COMPILES_TO:
+        return None
+    return f"adb shell cmd package compile -m {f} -f {package}"
+
+
+def compiled_words(c: dict | None) -> str | None:
+    """A compile state in words, `verify` (cmdline); None for none."""
+    return _compiled(c)
+
+
 def _build(c: dict) -> tuple[str, str | None]:
     """What of a compile state moves the code's speed: the filter, and the
     reason beside a profile's."""

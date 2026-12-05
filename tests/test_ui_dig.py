@@ -490,7 +490,8 @@ def test_the_request_to_copy_is_the_one_the_agent_is_handed_without_what_nobody_
     folder = next(d for d in (project.root / ".echolot" / "traces").iterdir() if d.is_dir())
     aside = (folder.relative_to(project.root).as_posix(),
              sum(1 for f in folder.iterdir() if f.suffix in (".perfetto-trace", ".pftrace")))
-    check("that part is all it adds", handed == copied + "\n\n" + dig.unattended(1, aside, ["app/src/main"]),
+    build = dig.build_of(Config.load(project.root / "echolot.yml"), known())
+    check("that part is all it adds", handed == copied + "\n\n" + dig.unattended(1, aside, ["app/src/main"], None, build),
           handed)
 
 

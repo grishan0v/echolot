@@ -60,6 +60,7 @@ def test_a_suffixed_debug_build_leaves_the_app_named_exactly(tmp_path: Path) -> 
         "project:",
         "  package: com.example.app",
         '  process: "com.example.app"',
+        '  install: "./gradlew :app:installRelease"',
         "  _source: derived",
         '  _evidence: "applicationId in app/build.gradle, variant release — the others: '
         f'debug{EXACT}"'], lines)

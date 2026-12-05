@@ -37,6 +37,7 @@ project:
   process: com.example.app     # GLOB over process.name
   root: ../app                 # the checkout, when the config is kept outside it (default: the config's directory)
   mapping: app/build/outputs/mapping/benchmark/mapping.txt   # a minified build's R8 map
+  install: ./gradlew :app:installBenchmark   # builds the measured build and puts it on the phone
 
 scenario:
   name: coldStart
@@ -141,6 +142,37 @@ tenth of them. Frames named after a mapping, `r8-map-id-<id>`, are named back
 only when that is this mapping's `pg_map_id`. A build that kept its names is
 told by the samples: the mapping names back none of them, and the header
 says the build may not be minified at all, and then it needs no mapping.
+
+### `project.install`
+
+The command that builds the measured build and puts it on the phone, as
+typed in the config's folder. Optional. In launch and command modes
+`collect` records the build that is there, so each round of an investigation
+after a change to the code needs it. The agent `echolot ui` starts is told
+it in its request, and the screen before **Start** names it; where the
+config names none, both say the agent has to find out how a signed build of
+the variant is installed. `mark --apply` and the stop of a `collect` whose
+build lacks the code's markers name it too, in place of the task `scan`
+reads.
+
+`echolot scan` drafts it in launch mode from the build it names first: the
+install task of the variant measured, `./gradlew :app:installRelease`, and
+where `scan` reads that build as unsigned on this computer, the same task
+with the four `-Pandroid.injected.signing.*` arguments that sign it with this
+computer's debug key. It drafts none where it would be a guess among more
+builds than anyone picks from, and none in gradle mode, where the
+macrobenchmark builds and installs the app itself. A project whose release
+signing is done outside its Gradle config writes its own: the task with the
+properties that sign it. The agent may run only `echolot`, `./gradlew` and
+`adb`, and a command that starts with anything else is refused; the screen
+before **Start** says so.
+
+An install compiles the app anew, and not always the way the rounds before
+it ran. The agent's request names the compile state the report's
+recordings ran with and, for a filter that is not a profile's, the command
+that puts it back, `adb shell cmd package compile -m verify -f <package>`;
+`analyze --hunt` says when a round ran the app compiled otherwise than the
+round before it (`[!] round 2 ran the app compiled …`).
 
 ### `scenario.start` / `scenario.end`
 

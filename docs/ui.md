@@ -968,7 +968,12 @@ to, in plain words:
   `loop.max_rounds` rounds; at the end the markers taken out and the answer
   written down. Up to three folders are named in the screen's sentences; more
   are a count there ("the app's 85 source folders"), listed once, in a fold
-  under what it may do.
+  under what it may do. Then how it puts each build on the phone: with the
+  command `project.install` names, which the agent's request names too; in
+  gradle mode, through the macrobenchmark; and where the config names none,
+  that the agent will have to find out how to install a signed build of the
+  variant first. A command that starts with anything but `echolot`,
+  `./gradlew` or `adb` is said to be refused.
 - **What it may do without asking**, exactly: `echolot` (any command),
   `./gradlew` (any task), `adb` (any command on the phone), editing files
   under the allowed folders, and writing `.echolot/verdict.json`. It reads the

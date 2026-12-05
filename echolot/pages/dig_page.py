@@ -192,7 +192,9 @@ def consent(c: dict[str, Any], link: Link, steps: Sequence[tuple[str, str | None
     alone, sent on with Start), `reference` (the report before it, filed in
     the investigation as what it is set against, where there is one), `many` (more were ticked than one question takes), `others`
     (each other client that can start, by name, with the address of its own
-    screen), `aside` (why each other client on this computer cannot), and
+    screen), `aside` (why each other client on this computer cannot),
+    `build` (how the build measured gets on the phone, `dig.Build`, None
+    where the config does not load), and
     what the client's adapter says of itself (`terms`): for
     Claude Code `own_allow` and `budget`, for Codex `trust`, `config`,
     `rules_file`, `other_rules` and `idle`.
@@ -265,6 +267,21 @@ def _does(c: dict[str, Any], where: str) -> str:
     return markup("dig.does", where=Html(where), phone=_phone(c), n=c["rounds"])
 
 
+def _install(c: dict[str, Any]) -> str:
+    """How it puts each build on the phone: through the macrobenchmark, with
+    the command `project.install` names, refused where the agent may not
+    run it, or, where it names none, that the agent has to find out how."""
+    build = c.get("build")
+    if build is None:
+        return ""
+    if build.gradle:
+        return e(t("dig.install.gradle"))
+    if not build.install:
+        return markup("dig.install.none")
+    said = markup("dig.install.named", command=build.install)
+    return said + (" " + markup("dig.install.refused", program=build.refused) if build.refused else "")
+
+
 def _phone_build() -> str:
     return e(t("dig.phone_build"))
 
@@ -288,7 +305,7 @@ def _claude_terms(c: dict[str, Any], where: str, folders: str = "") -> list[str]
     return [
         _block(t("dig.block.who"), markup("dig.claude.who", who=who, account=account, money=money)),
         _block(t("dig.block.how_long"), markup("dig.how_long", stay=_stay())),
-        _block(t("dig.block.does"), _does(c, where)),
+        _block(t("dig.block.does"), _does(c, where), _install(c)),
         _block(t("dig.block.may"),
                '<ul class="dig-may">'
                + "".join(f"<li><code>{e(name)}</code> {e(said)}</li>" for name, _, said in c["commands"])
@@ -320,7 +337,7 @@ def _codex_terms(c: dict[str, Any], where: str, folders: str = "", allowed: str 
     return [
         _block(t("dig.block.who"), markup("dig.codex.who", who=who, how=how)),
         _block(t("dig.block.how_long"), markup("dig.codex.how_long", stay=_stay(), minutes=minutes)),
-        _block(t("dig.block.does"), _does(c, where)),
+        _block(t("dig.block.does"), _does(c, where), _install(c)),
         _block(t("dig.block.may"),
                '<ul class="dig-may">'
                + "".join(f"<li><code>{e(name)}</code> {e(said)}</li>" for name, _, said in c["commands"])
