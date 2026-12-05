@@ -16608,6 +16608,27 @@ def own_environment():
         os.environ.update(saved)
 
 
+@logic("runs-for: a comparison estimate uses the set's spread and needs four runs")
+def _runs_for_check(_report):
+    from . import main, stats
+
+    values = [100.0, 120.0, 180.0, 200.0, 220.0]
+    reach = stats.resolves(values)
+    report = {"window": {"values": values}, "detectors": [{
+        "id": "main_thread_block", "rows": [{
+            "location": "work", "self_ms": 180.0,
+            "spread": {"self_ms": {"values": values, "resolves_ms": reach}},
+        }],
+    }]}
+    needed = stats.runs_needed(len(values), len(values), reach, 50.0)
+    text = main._runs_for(report, 50.0)
+    assert f"Scenario window: about {needed} runs a side." in text, text
+    assert f"main_thread_block / work (self_ms): about {needed} runs a side." in text, text
+    report["window"]["values"] = values[:3]
+    text = main._runs_for(report, 50.0)
+    assert "too few runs" in text and "\n" not in text, text
+
+
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
     """[(check name, None if it passed else why)] — the judging half.
 

@@ -747,6 +747,22 @@ out is out of reach. `reflect` of one session follows the same rule: outside
 a terminal it prints the row `--all` gives that session, and `--full` the
 whole report.
 
+To plan a comparison before collecting its next set, give a positive target
+move in milliseconds:
+
+```bash
+echolot analyze traces/ --runs-for 50ms
+```
+
+After the report, `--runs-for` estimates runs **a side** for the scenario
+window and each main-thread or user-visible row, using the spread the report
+keeps and the same estimator as `compare`. It assumes the next runs have the
+same spread and uses no comparison floor: a floor makes a move harder to
+settle. This is an estimate, not a guarantee. If the current runs already
+resolve the target, it says no more runs are estimated rather than guessing a
+smaller number. Four runs are needed for a spread; a row found in fewer runs
+is said separately. Nothing changes in the report or in the number collected.
+
 ### A set's directory
 
 A directory named to `analyze` or `calibrate` is one set: one scenario, one sitting. A glob
