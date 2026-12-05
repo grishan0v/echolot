@@ -857,6 +857,8 @@ def _type_fields(inner: str) -> dict[str, Any]:
         out["signing"] = signing
         # After `signing`, which drops the name another block gave (#1225).
         out["signing_config"] = _config_name(inner) if signing == "set" else None
+        if signing == _SET_IN_BRANCH:
+            out["signing_if"] = _branch_condition(inner)
     fallbacks =[n for m in _FALLBACKS.finditer(inner) for n in re.findall(r"[\"']([\w-]+)[\"']", m.group(1))]
     if fallbacks:
         out["fallbacks"] = fallbacks
@@ -866,7 +868,7 @@ def _type_fields(inner: str) -> dict[str, Any]:
 # The keys a later block replaces when it sets one of them: a literal suffix
 # and an expression for it are one setting.
 _SAME_SETTING = {"application_id_suffix": ("application_id_suffix_expr", "application_id_suffix_written"),
-                 "signing": ("signing_config",)}
+                 "signing": ("signing_config", "signing_if")}
 
 
 def build_types_of(stext: str, baseline_profile: bool = False,
@@ -893,6 +895,10 @@ def build_types_of(stext: str, baseline_profile: bool = False,
         bt = found.setdefault(name, {"name": name, "application_id_suffix": None, "debuggable": None,
                                      "profileable": None, "minify": None, "init_with": None})
         fields = _type_fields(inner)
+        if fields.get("signing") == _SET_IN_BRANCH and bt.get("signing"):
+            # Where the branch is not taken, what the block before it set stands.
+            for key in ("signing", *_SAME_SETTING["signing"]):
+                fields.pop(key, None)
         for key, value in fields.items():
             if key == "unread":
                 bt.setdefault("unread_flags", []).extend(f"`{w}` in buildTypes.{name}"
@@ -924,22 +930,27 @@ def build_types_of(stext: str, baseline_profile: bool = False,
 
 
 _SIGNING = re.compile(r"(?<![.\w])signingConfig\s*(?:=(?!=)\s*|\s+)([^\n;]+)")
+# A build type's block that sets a signingConfig only in a branch of an `if`.
+_SET_IN_BRANCH = "set in a branch"
 
 
 def _signing(body: str) -> str | None:
     """How a build type's block sets its signingConfig: `set`, `null` where
     it sets none, `null in a branch` where one branch of an `if` sets none
     and another may set one: inside the `if`'s braces, or as the one
-    statement of an `if` or an `else` written without them. None where the
-    block does not say. An unsigned APK does not install, and the gradle
-    runner fails on it."""
-    found = [(m.start(), m.group(1).strip()) for m in _SIGNING.finditer(body)]
+    statement of an `if` or an `else` written without them. `set in a
+    branch` where every signingConfig it sets is in the branch of an `if`
+    that has no `else` (`_bare_if`): where that branch is not taken the
+    block sets none, and what signs the build type otherwise decides
+    (`_signer`). None where the block does not say. An unsigned APK
+    does not install, and the gradle runner fails on it."""
+    found = list(_SIGNING.finditer(body))
     if not found:
         return None
-    nulls = [(pos, value) for pos, value in found if re.search(r"\bnull\b", value)]
+    nulls = [m for m in found if re.search(r"\bnull\b", m.group(1))]
     if not nulls:
-        return "set"
-    pos, value = nulls[0]
+        return _SET_IN_BRANCH if all(_bare_if(body, m) is not None for m in found) else "set"
+    pos, value = nulls[0].start(), nulls[0].group(1).strip()
     # `signingConfig = if (keys) … else null`, or `= null` inside an `if`.
     nested = (body[:pos].count("{") > body[:pos].count("}") or value != "null"
               or _under_if(body[:pos]))
@@ -949,17 +960,61 @@ def _signing(body: str) -> str | None:
 def _under_if(before: str) -> bool:
     """Whether the statement that follows `before` is the one statement of
     an `if (…)` or an `else` written without braces, on its line or the next."""
+    return bool(re.search(r"\belse$", before.rstrip())) or _if_condition(before) is not None
+
+
+def _if_condition(before: str) -> str | None:
+    """Where `before` ends with `if (…)`: what the parentheses hold, its
+    whitespace made single spaces. None where it ends with anything else."""
     before = before.rstrip()
-    if re.search(r"\belse$", before):
-        return True
     if not before.endswith(")"):
-        return False
+        return None
     depth = 0
     for i in range(len(before) - 1, -1, -1):
         depth += {")": 1, "(": -1}.get(before[i], 0)
         if depth == 0:
-            return bool(re.search(r"\bif\s*$", before[:i]))
-    return False
+            return " ".join(before[i + 1:-1].split()) if re.search(r"\bif\s*$", before[:i]) else None
+    return None
+
+
+def _bare_if(body: str, m: re.Match[str]) -> str | None:
+    """The condition, as written, of the `if` with no `else` whose branch
+    holds the signingConfig `m` sets in `body`: the one statement of an
+    `if (…)` written without braces, or one inside the braces of the
+    innermost block around it, where that block is an `if`'s. None where
+    the statement is not in such a branch: at the top of the block, in an
+    `else`, in an `if` that has one, or in a block of another kind
+    (`when`, `apply`)."""
+    if re.search(r"\belse\b", m.group(1)):
+        return None
+    before = body[:m.start()]
+    condition = _if_condition(before)
+    if condition is not None:
+        return None if re.match(r"\s*;?\s*else\b", body[m.end():]) else condition
+    if re.search(r"\belse$", before.rstrip()):
+        return None
+    depth = 0
+    for i in range(len(before) - 1, -1, -1):
+        if before[i] == "}":
+            depth += 1
+        elif before[i] == "{":
+            if depth:
+                depth -= 1
+                continue
+            condition = _if_condition(before[:i])
+            inner = _balanced(body, i + 1) if condition is not None else None
+            if inner is None or re.match(r"\s*else\b", body[i + 2 + len(inner):]):
+                return None
+            return condition
+    return None
+
+
+def _branch_condition(body: str) -> str | None:
+    """The condition of the `if` a block sets its signingConfig in, where
+    it is set in a branch under one condition, as written; None where the
+    conditions differ."""
+    conditions = {_bare_if(body, m) for m in _SIGNING.finditer(body)}
+    return conditions.pop() if len(conditions) == 1 else None
 
 
 # `signingConfigs.release`, `signingConfigs.getByName("release")`,
@@ -2033,8 +2088,11 @@ def baseline_profile_types(found: dict[str, dict[str, Any]]) -> None:
                                            "minify": None, "init_with": bt["name"],
                                            "implicit": True})
             made.update(debuggable=False, profileable=True, added_by=BASELINE_PROFILE, signs_like=bt["name"])
-            if made.get("signing", "").startswith("null"):
-                del made["signing"]
+            # A block of the script's that sets `null`, or sets one only in
+            # a branch of an `if`, leaves the plugin to give it one.
+            if made.get("signing", "set") != "set":
+                for key in ("signing", *_SAME_SETTING["signing"]):
+                    made.pop(key, None)
             if prefix == NON_MINIFIED_PREFIX:
                 made["minify"] = False
 
@@ -4204,13 +4262,29 @@ def _unsure_words(bench: dict) -> str:
 def _signer(name: str, build_types: list[dict]) -> dict | None:
     """The build type whose `signingConfig` the build type `name` is built
     with: its own where it sets one, else the one it starts from with
-    `initWith`, which copies it. None where none in the chain says."""
+    `initWith`, which copies it. One that sets it only in a branch of an
+    `if` is passed over: where the branch is not taken, the one it starts
+    from decides (`_in_branch`). None where none in the chain says."""
     by_name = {b["name"]: b for b in build_types}
     seen: set[str] = set()
     current = by_name.get(name)
     while current is not None and current["name"] not in seen:
         seen.add(current["name"])
-        if current.get("signing"):
+        if current.get("signing") not in (None, _SET_IN_BRANCH):
+            return current
+        current = by_name.get(current.get("init_with") or "")
+    return None
+
+
+def _in_branch(name: str, build_types: list[dict]) -> dict | None:
+    """The first build type in the `initWith` chain of `name` that sets a
+    signingConfig only in a branch of an `if`; None where none does."""
+    by_name = {b["name"]: b for b in build_types}
+    seen: set[str] = set()
+    current = by_name.get(name)
+    while current is not None and current["name"] not in seen:
+        seen.add(current["name"])
+        if current.get("signing") == _SET_IN_BRANCH:
             return current
         current = by_name.get(current.get("init_with") or "")
     return None
@@ -4253,17 +4327,34 @@ def _signed_by_plugin_words(base: str, bt: dict, variant: dict, script: str | No
             f"signingConfig of the one it starts from, `{base}`, and the debug build's where that one has none, as ")
     if not bt.get("signing"):
         return head + f"nothing in {script or 'build.gradle'} or the build code it runs gives buildTypes.{base} one."
-    where = f"buildTypes.{bt['name']} of {(bt.get('set_in') or {}).get('signing') or script or 'build.gradle'}"
+    where = _signing_where(bt, script)
+    if bt["signing"] == _SET_IN_BRANCH:
+        return head + f"{where} may (`signingConfig` only inside {_branch_said(bt)})."
     branch = bt["signing"] == "null in a branch"
     return (head + f"{where} "
             + ("may (`signingConfig = null` in one branch of an `if`)." if branch
                else "does (`signingConfig = null`)."))
 
 
+def _signing_where(bt: dict, script: str | None) -> str:
+    """The build type's block that sets its signingConfig, and the file it is in."""
+    return f"buildTypes.{bt['name']} of {(bt.get('set_in') or {}).get('signing') or script or 'build.gradle'}"
+
+
+def _branch_said(bt: dict, draft: bool = False) -> str:
+    """The `if` a build type sets its signingConfig in, with its condition
+    as written where it is read: in backticks for the output, bare for the
+    draft's evidence."""
+    words = f"if ({bt['signing_if']})" if bt.get("signing_if") else None
+    if draft:
+        return words or "an if"
+    return f"`{words}`" if words else "an `if`"
+
+
 def _unsigned_words(bt: dict, variant: dict, script: str | None, draft: bool = False) -> str:
     """That a variant may be built unsigned, which nothing installs: in the
     output, or for the draft's evidence."""
-    where = f"buildTypes.{bt['name']} of {(bt.get('set_in') or {}).get('signing') or script or 'build.gradle'}"
+    where = _signing_where(bt, script)
     branch = bt["signing"] == "null in a branch"
     if draft:
         return (f"{where} sets signingConfig = null"
@@ -4284,7 +4375,7 @@ def unsigned_said(variant: dict | None, facts: Facts) -> str | None:
         return _unsigned_words(bt, variant, (facts.app or {}).get("build_script"))
     bt = _unset(variant, facts) if variant else None
     if bt:
-        return _unset_words(bt, (facts.app or {}).get("build_script"))
+        return _unset_words(bt, variant, (facts.app or {}).get("build_script"))
     # Signed with a keystore that is not here: it stops at signing, and the
     # same four arguments sign it with the debug key (#1225).
     config = _keystore(variant, facts) if variant else None
@@ -4653,20 +4744,33 @@ def _unset(variant: dict, facts: Facts) -> dict | None:
     `signing_default` read the places that can: not its block, not the one
     it starts from with `initWith`, not `defaultConfig`, and its chain does
     not reach debug, which AGP gives the debug key. AGP builds it unsigned
-    and makes no install task for it. None where any of them gives one, a
-    build type androidx.baselineprofile adds, or where it is not known."""
+    and makes no install task for it. Where a block in that chain sets one
+    only in a branch of an `if`, that block's build type (`_in_branch`):
+    where the branch is not taken, it is built unsigned. None where any of
+    them gives one, a build type androidx.baselineprofile adds, or where it
+    is not known."""
     default = (facts.app or {}).get("signing_default")
     if default is None or default["file"] is not None:
         return None
     bt = next((b for b in facts.build_types if b["name"] == variant["build_type"]), None)
     if bt is None or bt.get("signs_like") or _signer(bt["name"], facts.build_types):
         return None
-    return bt if _config_of(variant, facts.build_types) is None else None
+    if _config_of(variant, facts.build_types) is not None:
+        return None
+    return _in_branch(bt["name"], facts.build_types) or bt
 
 
-def _unset_words(bt: dict, script: str | None, draft: bool = False) -> str:
+def _unset_words(bt: dict, variant: dict, script: str | None, draft: bool = False) -> str:
     """That a variant is built unsigned, since nothing gives its build type
-    a signingConfig: in the output, or for the draft's evidence."""
+    a signingConfig, or may be, where `bt` sets one only in a branch of an
+    `if`: in the output, or for the draft's evidence."""
+    if bt.get("signing") == _SET_IN_BRANCH:
+        where = _signing_where(bt, script)
+        if draft:
+            return (f"{where} sets signingConfig only inside {_branch_said(bt, draft=True)}: where that branch is "
+                    "not taken, the APK is unsigned and does not install")
+        return (f"It may be built unsigned: {where} sets `signingConfig` only inside {_branch_said(bt)}, and "
+                f"where that branch is not taken `{variant['name']}` is unsigned and does not install.")
     none = f"nothing in {script or 'build.gradle'} or the build code it runs gives buildTypes.{bt['name']} a signingConfig"
     if draft:
         return f"{none}: the APK is unsigned and does not install"
@@ -6128,7 +6232,7 @@ def skeleton(facts: Facts, *, own_runner: bool = False) -> list[str]:
         why += "; " + _unsigned_words(unsigned, chosen, where, draft=True)
     unset = _unset(chosen, facts) if chosen and not unsigned else None
     if unset:
-        why += "; " + _unset_words(unset, where, draft=True)
+        why += "; " + _unset_words(unset, chosen, where, draft=True).replace('"', "'")
     keystore = _keystore(chosen, facts) if chosen and not unsigned else None
     if keystore and keystore["keystore"] == "gone":
         why += "; " + _keystore_words(keystore, draft=True).replace('"', "'")

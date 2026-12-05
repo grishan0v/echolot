@@ -280,8 +280,9 @@ is, since AGP copies both along with the rest. Where the app module applies
 the script applies, the plugin's `benchmarkRelease` comes first, and
 its `nonMinifiedRelease`, built without R8 to generate profiles, is never
 named. A build `scan` reads as unsigned on this computer, whose build type
-sets `signingConfig = null`, outright or in one branch of an `if`, or is
-given none by anything, or signs with a keystore, a password or an alias
+sets `signingConfig = null`, outright or in one branch of an `if`, or sets
+one only inside an `if` with no `else`, or is given none by anything, or
+signs with a keystore, a password or an alias
 that is not on this computer, is named
 with the four `-Pandroid.injected.signing.*` arguments that sign it with
 this computer's debug key, and the line says what they are for and what
