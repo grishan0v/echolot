@@ -32,7 +32,10 @@ An issue opened without a template, from `gh` or the API, takes one of the
 two with `--label`; one opened with neither gets `needs-device` and a comment.
 The Copilot coding agent works on a hosted runner, with no device, so it stays
 assigned only to an issue that is `no-device`: the `device` workflow
-unassigns it from any other and says why.
+unassigns it from any other and says why. `no-device` also needs a way to
+check the change: a **How to check it** section, or for a bug **Reproduction
+details**, with something in it. The workflow takes the label off an issue
+without one, with a comment, and Copilot goes with it.
 
 Before filing:
 

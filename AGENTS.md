@@ -22,7 +22,8 @@ An issue says which kind it is by its label: `no-device` can be built from
 the repository alone, `needs-device` cannot. Start only on a `no-device`
 issue. On an issue that is `needs-device`, or has neither label, change no
 files: say in the pull request that the issue needs a device and stop. The
-`device` workflow unassigns Copilot from such an issue as well
+`device` workflow unassigns Copilot from such an issue as well, and takes
+`no-device` off an issue that has no **How to check it** section
 ([docs/planning.md](docs/planning.md#filing-an-issue)).
 
 A `no-device` issue can still turn out to need a device, a real app or a
