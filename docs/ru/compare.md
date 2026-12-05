@@ -2027,7 +2027,7 @@ permissions:
 
 steps:
   # … checkout, запуск устройства, запуск бенчмарка …
-  - uses: grishan0v/echolot@v0.22.0
+  - uses: grishan0v/echolot@v0.23.0
     with:
       traces: app/benchmark/build/outputs/**/StartupBenchmark_startup_iter*.perfetto-trace
 ```
@@ -2136,7 +2136,7 @@ Action по-прежнему не роняет джоб из-за того, чт
 отдельным шагом:
 
 ```yaml
-  - uses: grishan0v/echolot@v0.22.0
+  - uses: grishan0v/echolot@v0.23.0
     id: echolot
     with:
       traces: app/benchmark/build/outputs/**/StartupBenchmark_startup_iter*.perfetto-trace
@@ -2189,7 +2189,7 @@ jobs:
             test: ScrollBenchmark_feed
     steps:
       # … checkout, запуск устройства, запуск ${{ matrix.test }} из бенчмарка …
-      - uses: grishan0v/echolot@v0.22.0
+      - uses: grishan0v/echolot@v0.23.0
         with:
           traces: app/benchmark/build/outputs/**/${{ matrix.test }}_iter*.perfetto-trace
           scenario: ${{ matrix.scenario }}
