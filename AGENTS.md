@@ -30,6 +30,13 @@ trace that is not in the repository or attached to the issue. Then say in the
 pull request what is missing and stop. Do not write findings about a trace
 that was never opened, and do not change a detector without running it.
 
+An issue asks for one change, and its **How to check it** names the test
+([docs/planning.md](docs/planning.md#filing-an-issue)). When an issue asks
+for several changes anyway, build the first one and list the rest under
+"Notes for reviewers". When it leaves a choice open ("or", "e.g."), pick the
+simplest option, say which in the notes, and build it. A `no-device` issue
+does not end in a pull request with no change and no test run.
+
 ## Checks
 
 ```bash

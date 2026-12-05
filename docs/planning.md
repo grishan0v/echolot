@@ -20,7 +20,7 @@ link to it.
 Open an issue from a template: **Feature request** for an improvement,
 **Bug report** for a bug. The template sets the label; an issue about
 documentation alone takes `documentation`. The sections of the feature
-template — the problem, the proposal, the alternatives, the effect on
+template — the problem, the proposal, how to check it, the alternatives, the effect on
 determinism — are what the issue is sorted by later, so a filled template is
 most of the work.
 
@@ -51,6 +51,14 @@ Before filing:
   shape of the thing, and the shape is the same under any name:
   `com.example.app`, `Store`, `collection_load`
   ([#105](https://github.com/grishan0v/echolot/pull/105)).
+- **Ask for one change, and say it one way.** One command, option, page or
+  setting, and what it does. A flag, a config key and a line on the start
+  page are three issues, linked as sub-issues of one parent. Where the
+  proposal would say "or" or "e.g." about what to build, the author chooses,
+  and the other way goes under Alternatives. **How to check it** names the
+  test that shows the change works. An agent that is handed several changes,
+  or a choice left open, reads the code and stops without building any of
+  them, as Copilot did on [#1424](https://github.com/grishan0v/echolot/issues/1424).
 - **Write it in English**, like everything else here.
 
 ## The four fields
