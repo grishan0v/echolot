@@ -67,3 +67,15 @@ def test_every_path_and_heading_a_profile_names_is_there(path):
         elif fragment and page.suffix == ".md" and fragment not in _anchors(page):
             missing.append(target)
     assert not missing, f"{path.name} names what the tree does not have: {', '.join(missing)}"
+
+
+@pytest.mark.parametrize("path", FILES, ids=lambda path: path.name)
+def test_a_profile_runs_the_checks_through_the_script(path):
+    """scripts/check.sh is the one list of what a pull request runs, and
+    tests/test_check_script.py holds it to the workflows. A profile that
+    lists the commands itself goes stale the day one of them changes."""
+    _, body = _profile(path)
+    commands = "\n".join(re.findall(r"```(?:bash|sh)\n(.*?)```", body, re.S))
+    assert not re.search(r"^\s*(pytest|ruff|vulture|diff-cover)\b", commands, re.M), (
+        f"{path.name} lists check commands; run scripts/check.sh instead")
+    assert "scripts/check.sh" in body
