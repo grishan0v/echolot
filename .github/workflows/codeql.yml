@@ -31,9 +31,12 @@ on:
 permissions:
   contents: read
 
+# On main every commit keeps its own run to the end: a merge that cancelled
+# the one before it left that commit with no result and the badge reading
+# "failing" (cancelled is shown as failed).
 concurrency:
   group: codeql-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   analyse:
