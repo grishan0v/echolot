@@ -47,15 +47,15 @@ does not end in a pull request with no change and no test run.
 ## Checks
 
 ```bash
-pip install -e '.[dev]'
-pytest -n auto        # every check, the way CI runs it
-ruff check .
-vulture
+scripts/check.sh            # every check a pull request runs on CI
+scripts/check.sh tests lint # the sections named; --list prints them all
 ```
 
-Run them yourself before saying a change works. CI also fails a pull request
-when fewer than 80% of the lines it changed ran under a test (`diff-cover`;
-the command is in CONTRIBUTING.md).
+Run it yourself before saying a change works, and report the summary line it
+prints. In Copilot's sandbox everything it needs is installed. On another
+machine, a section whose tool is missing fails with the command that installs
+it. CI also fails a pull request when fewer than 80% of the lines it changed
+ran under a test: that is the `coverage` section.
 
 ## What a change carries
 
