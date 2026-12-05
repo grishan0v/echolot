@@ -9434,6 +9434,42 @@ def _(report):
     assert started == [("core/src/com/example/core/MainActivity.kt", True)], (started, pl.notes)
 
 
+@logic("scan: a library's source folders named in a script its script applies are allowed, "
+       "and one it cannot place is said")
+def _(report):
+    """A library the app depends on kept its code in `main/src`, named only
+    in a script its script applied through another. `scan` read the
+    module's script alone and left the library out of
+    `instrumentation.allowed` without a word, and `mark` refused a path no
+    one saw left out (#1444)."""
+    from . import scan
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        files = {
+            "settings.gradle": "include ':app', ':onboarding', ':core'\n",
+            "app/build.gradle": ("apply plugin: 'com.android.application'\nandroid { namespace 'com.example.app' }\n"
+                                 "dependencies {\n    implementation project(':onboarding')\n"
+                                 "    implementation project(':core')\n}\n"),
+            "app/src/main/AndroidManifest.xml": (
+                '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application>'
+                f'<activity android:name=".MainActivity">{_LAUNCHER_FILTER}</activity></application></manifest>\n'),
+            "app/src/main/java/com/example/app/MainActivity.kt": "package com.example.app\n\nclass MainActivity\n",
+            "onboarding/build.gradle": "apply plugin: 'com.android.library'\napply from: 'standalone.gradle'\n",
+            "onboarding/standalone.gradle": "apply from: 'rules.gradle'\n",
+            "onboarding/rules.gradle": "android { sourceSets.main.java.srcDirs = ['main/src'] }\n",
+            "onboarding/main/src/com/example/onboarding/Wizard.kt": "package com.example.onboarding\n\nclass Wizard\n",
+            "core/build.gradle": "apply plugin: 'com.android.library'\napply from: \"$rules/core.gradle\"\n",
+            "core/java/com/example/core/StoreRepository.kt": "package com.example.core\n\nclass StoreRepository\n",
+        }
+        for rel, text in files.items():
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_text(text, encoding="utf-8")
+        facts = scan.describe(root, devices=False)
+    assert facts.allowed == ["app/src/main", "onboarding/main/src"], facts.allowed
+    said = [n for n in facts.notes if n.startswith("instrumentation.allowed has no line for core,")]
+    assert said and '`apply from: "$rules/core.gradle"` in core/build.gradle' in said[0], facts.notes
+
+
 @logic("scan: the app, its variants and the one to measure on, off the build script as text")
 def _(report):
     """The facts setup starts from, which an agent used to read by hand.

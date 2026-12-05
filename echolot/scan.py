@@ -5094,18 +5094,33 @@ def drafted_allowed(root: Path, gradle: Path, facts: Facts) -> list[str]:
     program, a test module, a module the app does not depend on. Where the
     app or what it depends on is not read, every module with sources but
     test modules and build logic, as `allowed_paths` has them, and a note
-    that says why."""
+    that says why.
+
+    A module the app depends on that gets no line, its sources outside
+    `src/` in a folder no script read here names, is named in a note of its
+    own, with the `apply from:` not read where its script has one: it was
+    left out without a word, and `mark` refused a path no one saw left out
+    (#1444)."""
     modules = _Modules(root)
     app = facts.app
     kept, why = app_modules(root, root / app["dir"], modules) if app else (None, "no app module was found")
     tests = test_modules(root, gradle)
-    entries, left = _allowed(root, gradle, kept, tests)
+    entries, left, unplaced = _allowed(root, gradle, kept, tests)
     if kept is None or app is None:
         facts.notes.append("instrumentation.allowed holds every module here with sources, but test modules and "
                            f"build logic: {why}, so which modules the app is built from is not read")
         return entries
-    if not left:
-        return entries
+    if left:
+        _tell_left(root, left, tests, modules, app, facts)
+    if unplaced:
+        _tell_unplaced(root, unplaced, facts)
+    return entries
+
+
+def _tell_left(root: Path, left: list[Path], tests: set[str], modules: _Modules, app: dict[str, Any],
+               facts: Facts) -> None:
+    """The note of `drafted_allowed` that names the modules left out as code
+    the app does not run, by why."""
     told: dict[str, list[str]] = {}
     for d in left:
         rel = mark._rel(d, root)
@@ -5120,7 +5135,24 @@ def drafted_allowed(root: Path, gradle: Path, facts: Facts) -> list[str]:
     facts.notes.append(f"instrumentation.allowed holds the app module, {app['module']}, and the modules it "
                        "depends on, as the build scripts say. Left out, as code the app does not run: "
                        + "; ".join(groups))
-    return entries
+
+
+def _tell_unplaced(root: Path, unplaced: list[Path], facts: Facts) -> None:
+    """The note of `drafted_allowed` that names the modules the app depends
+    on that got no line, `_allowed`'s `unplaced`, with the `apply from:` of
+    their scripts that were not read."""
+    unread: list[str] = []
+    for d in unplaced:
+        script, text = _build_script(d)
+        unread += applied_scripts(root, gradle_build_of(root, d), script, _strip(text))[1]
+    names = [mark._rel(d, root) for d in unplaced]
+    one = len(names) == 1
+    its = "its" if one else "their"
+    facts.notes.append(
+        f"instrumentation.allowed has no line for {', '.join(names)}, though the app depends on "
+        f"{'it' if one else 'them'}. Left out, as {its} sources are outside src/, in a folder no build script "
+        "read here names" + (f"; not read: {'; '.join(unread)}" if unread else "")
+        + f". Add {its} folders to instrumentation.allowed by hand to have markers there")
 
 
 # The source sets of a module that are built into the Android app: `main`,
@@ -5166,15 +5198,18 @@ def allowed_paths(root: Path, gradle: Path | None = None, only: set[Path] | None
 
 
 def _allowed(root: Path, gradle: Path | None, only: set[Path] | None,
-             tests: set[str] | None = None) -> tuple[list[str], list[Path]]:
-    """`allowed_paths`, and the folders of the modules with sources it
-    leaves out, but `buildSrc` and build logic: test modules, and the
-    modules not in `only`. `tests`: `test_modules`, where it was read."""
+             tests: set[str] | None = None) -> tuple[list[str], list[Path], list[Path]]:
+    """`allowed_paths`, the folders of the modules with sources it leaves
+    out, but `buildSrc` and build logic: test modules, and the modules not
+    in `only`; and the folders of the modules in `only` it has no line for
+    though they have sources outside their `src/`, in a folder no script
+    read here names (`unplaced`, #1444). `tests`: `test_modules`, where it
+    was read."""
     gradle = gradle or root
     base = Path(mark._rel(gradle, root)).parts if gradle != root else ()
     tests = test_modules(root, gradle) if tests is None else tests
     logic: dict[tuple[str, ...], bool] = {}
-    named = _source_folders(gradle)
+    named = _source_folders(root, gradle)
     # As parts from the build's folder; one outside it, `..` first, matches no file.
     wanted = None if only is None else {Path(os.path.relpath(d, gradle)).parts for d in only}
     # Each glob with whether each module it covers is in, and the line of
@@ -5182,6 +5217,9 @@ def _allowed(root: Path, gradle: Path | None, only: set[Path] | None,
     under: dict[str, dict[tuple[str, ...], bool]] = {}
     lines: set[str] = set()
     left: set[tuple[str, ...]] = set()
+    placed: set[tuple[str, ...]] = set()
+    unread: set[tuple[str, ...]] = set()
+    owner: dict[Path, tuple[str, ...] | None] = {}
     for path in source_files(gradle):
         parts = path.relative_to(gradle).parts
         i = parts.index("src") if "src" in parts else None
@@ -5192,6 +5230,10 @@ def _allowed(root: Path, gradle: Path | None, only: set[Path] | None,
         else:
             folder = next((d for d in named if d in path.parents), None)
             if folder is None:
+                if wanted is not None:
+                    module = _module_of(path.parent, gradle, owner)
+                    if module is not None and module in wanted and path.parts[len(gradle.parts) + len(module)] != "src":
+                        unread.add(module)
                 continue
             module, entry, glob = named[folder], "/".join(base + folder.relative_to(gradle).parts), None
         if module not in logic:
@@ -5206,6 +5248,7 @@ def _allowed(root: Path, gradle: Path | None, only: set[Path] | None,
             under.setdefault(glob, {})[module] = keep
         if keep:
             lines.add(entry)
+            placed.add(module)
         elif not logic[module]:
             left.add(module)
     for glob, covered in under.items():
@@ -5213,18 +5256,34 @@ def _allowed(root: Path, gradle: Path | None, only: set[Path] | None,
             kept_set = glob.rsplit("/", 1)[1]
             lines -= {"/".join([*base, *m, "src", kept_set]) for m in covered}
             lines.add(glob)
-    return sorted(lines), sorted(gradle.joinpath(*m) for m in left)
+    unplaced = sorted(gradle.joinpath(*m) for m in unread - placed
+                      if m[:1] != ("buildSrc",) and ("/".join(base + m) or ".") not in tests
+                      and not _BUILD_LOGIC.search(_strip(_build_script(gradle.joinpath(*m))[1])))
+    return sorted(lines), sorted(gradle.joinpath(*m) for m in left), unplaced
 
 
-def _source_folders(gradle: Path) -> dict[Path, tuple[str, ...]]:
-    """The folders each module's script names for its `main` sources, but
-    the ones under its `src/main`: folder → the module, as parts from
+def _module_of(folder: Path, gradle: Path, owner: dict[Path, tuple[str, ...] | None]) -> tuple[str, ...] | None:
+    """The module a folder of `gradle`'s build is in, as parts from it: the
+    nearest folder up with a build script. None for the build's own folder
+    with none. `owner` keeps each folder asked."""
+    if folder not in owner:
+        if any((folder / name).is_file() for name in ("build.gradle.kts", "build.gradle")):
+            owner[folder] = folder.relative_to(gradle).parts
+        else:
+            owner[folder] = None if folder == gradle else _module_of(folder.parent, gradle, owner)
+    return owner[folder]
+
+
+def _source_folders(root: Path, gradle: Path) -> dict[Path, tuple[str, ...]]:
+    """The folders each module's script, or a script it applies with `apply
+    from:`, names for its `main` sources, but the ones under its `src/main`:
+    folder → the module, as parts from
     `gradle`. The outer first, so a file in two is counted under the one
     that holds the other."""
     out: dict[Path, tuple[str, ...]] = {}
     for script in mark.build_scripts(gradle):
         module = script.parent.relative_to(gradle).parts
-        for folder in mark.source_sets(script).get("main", mark.SourceSet()).sources:
+        for folder in mark.source_sets(script, root).get("main", mark.SourceSet()).sources:
             try:
                 rel = folder.relative_to(gradle).parts
             except ValueError:
