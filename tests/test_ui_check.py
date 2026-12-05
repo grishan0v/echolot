@@ -1567,6 +1567,19 @@ def test_a_report_of_a_scenario_the_config_no_longer_names_is_no_ones(project):
     check("not adopted", cards["coldStart"].endswith("3 recordings wait to be read."), cards)
 
 
+def test_a_scenario_changed_since_the_state_was_read_says_so_on_its_card(project):
+    """The project's state refuses a config any scenario of which cannot be
+    read, so a card meets one only when the file changed after the state
+    was read: here another scenario's anchor lost its `name` in between.
+    Its card says it cannot tell what that scenario measures."""
+    project.app().config(SEVERAL).agents().doctor()
+    st = state.project_state(project.root)
+    project.config(SEVERAL.replace("start: {name: feed_scroll_start}", "start: {_source: guess}"))
+    cards = {c["name"]: str(c["text"]) for c in check_mod.offer(project.root, st, [])["choices"]}
+    check("the card says so", cards["feedScroll"].startswith("What it measures does not read from the config."), cards)
+    check("and the other card is as ever", cards["coldStart"].startswith("The launch of the app"), cards)
+
+
 def test_a_scenario_the_config_does_not_name_is_refused(project):
     site, echolot = serving(several(project))
     reply = press(site, fields={"what": "record:../../etc"})

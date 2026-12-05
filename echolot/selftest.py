@@ -2359,16 +2359,15 @@ def _(report):
     assert composenames.recompose_wanted({"recomposition_tracing": True})
     assert composenames.wanted({"recomposition_tracing": True}), "it asks for the names too"
     assert composenames.RECOMPOSITION.name in runner.RECORDING_KNOBS
-    try:
-        cli._same_recomposition(recomposed, report, Path("a.json"), Path("b.json"))
-        raise AssertionError("a round with recomposition tracing was compared against one without")
-    except ConfigError as e:
-        assert "a.json was recorded with recomposition tracing, b.json without it" in str(e), str(e)
-    try:
-        cli._same_recomposition(report, recomposed, Path("a.json"), Path("b.json"))
-        raise AssertionError("a round without recomposition tracing was compared against one with it")
-    except ConfigError as e:
-        assert "a.json was recorded without recomposition tracing, b.json with it" in str(e), str(e)
+    refused = []
+    for a, b in ((recomposed, report), (report, recomposed)):
+        try:
+            cli._same_recomposition(a, b, Path("a.json"), Path("b.json"))
+        except ConfigError as e:
+            refused.append(str(e))
+    assert len(refused) == 2, f"a round with it was compared against one without: {refused}"
+    assert "a.json was recorded with recomposition tracing, b.json without it" in refused[0], refused
+    assert "a.json was recorded without recomposition tracing, b.json with it" in refused[1], refused
     cli._same_recomposition(recomposed, recomposed, Path("a.json"), Path("b.json"))
     cli._same_recomposition({"environment": {}}, recomposed, Path("a.json"), Path("b.json"))
 
@@ -13432,6 +13431,11 @@ def _(report):
         routed = next_kind(project_state(project))
         assert routed == "fix-settings", \
             f"an unreadable settings.json routes to {routed!r}"
+        # The start page says the same above the step, which goes on as for
+        # `hunt`: the file is the person's to fix, and nothing waits on it.
+        from .ready import next_step
+        note = next_step(project_state(project), {}, None)["note"]
+        assert note.key == "ready.next.fix_settings" and "does not parse" in note, note
 
 
 def _hook_answer(event):

@@ -82,9 +82,7 @@ class Said(str):
     parts: tuple[Any, ...]
     sep: str
 
-    def __new__(cls, key: str | None, text: str | None = None, /, **args: Any) -> Said:
-        if text is None:
-            key, text = None, key
+    def __new__(cls, key: str | None, text: str, /, **args: Any) -> Said:
         out = super().__new__(cls, text)
         out.key, out.args, out.parts, out.sep = key, args, (), ""
         return out

@@ -29,6 +29,7 @@ from echolot import compare, composenames, render, report, runner  # noqa: E402
 from echolot.runner import RunnerError  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_collect_fake_adb import PACKAGE, SERIAL, FakeAdb  # noqa: E402
+from tests.test_moves import known as known_reports  # noqa: E402
 from tests.test_stabilize import shell  # noqa: E402
 
 ENABLE = "am broadcast -a androidx.tracing.perfetto.action.ENABLE_TRACING_COLD_START"
@@ -551,6 +552,35 @@ def test_an_unanswered_stop_puts_recomposition_tracing_back_as_the_manifest_has_
           app.asked[-5:])
 
 
+def test_recomposition_tracing_on_already_is_left_on(caches) -> None:
+    """The app answers 2: on before this set, so this set did not switch it
+    on and does not switch it off after."""
+    app, said = App(first=0, wire=1, recompose=2), []
+    with names(app, said, recompose=True):
+        pass
+    check("said, and left as it is",
+          "  recomposition tracing: on already in the running app, and left as it is" in said, said)
+    check("no stop after the set", not any(q.startswith(RECOMPOSE_STOP) for q in app.asked), app.asked)
+
+
+class Gone(App):
+    """The device dropped off adb while the set ran: the stop has no answer."""
+
+    def __call__(self, args, stdin=None, timeout=120) -> str:
+        if shell(args).startswith(RECOMPOSE_STOP):
+            raise RunnerError("adb: device 'EXAMPLE0001' not found")
+        return super().__call__(args, stdin, timeout)
+
+
+def test_a_stop_that_cannot_reach_the_device_is_said_and_the_rest_put_back(caches) -> None:
+    app, said = Gone(first=0, wire=1), []
+    with names(app, said, recompose=True):
+        pass
+    check("said as a line, not raised",
+          "  [!] could not put back recomposition tracing: adb: device 'EXAMPLE0001' not found" in said, said)
+    check("and Tracing 2.0 is still stopped after it", any(q.startswith(STOP) for q in app.asked), app.asked)
+
+
 @pytest.mark.parametrize("code, said", [(3, "failed"), (0, "did not answer")])
 def test_a_refused_start_is_a_sentence(caches, code, said) -> None:
     app = App(first=0, wire=1, recompose=code)
@@ -574,6 +604,15 @@ def test_the_report_counts_it_and_compare_says_both_had_it() -> None:
     check("a report from before the key is unknown",
           compare.recomposing({"environment": {}}) is None
           and compare.recomposing({"environment": {"recomposition_tracing": None}}) is False)
+    before, after = known_reports()
+    for side in (before, after):
+        side.setdefault("environment", {})["recomposition_tracing"] = merged
+    text = compare.to_markdown(compare.build(before, after, before_path="b.json", after_path="a.json"))
+    check("two rounds with it: the comparison says so above its table",
+          f"> ⚠️ {compare.RECOMPOSING_SAID}" in text, text[:1500])
+    after["environment"]["recomposition_tracing"] = None
+    text = compare.to_markdown(compare.build(before, after, before_path="b.json", after_path="a.json"))
+    check("one with it alone does not say it", compare.RECOMPOSING_SAID not in text, text[:1500])
 
 
 def test_collect_switches_recomposition_tracing_on_with_the_names(tmp_path, monkeypatch,

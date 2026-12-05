@@ -315,3 +315,36 @@ def test_compare_places_a_block_written_before_where() -> None:
     check("worked out from the rows it keeps", "`runner.warmup: 3`" in text, text)
     line = drift.lines(head["drift"], head)[0]
     check("and so is the report's line", "`runner.warmup: 3`" in line, line)
+
+
+def test_a_report_that_does_not_keep_its_traces_names_the_runs_by_count() -> None:
+    rep = merged(slow_head(12, 12))
+    rep.pop("traces")
+    rep["drift"] = drift.of(rep)
+    check("a head of three", rep["drift"].get("head") == 3, rep["drift"])
+    line = drift.lines(rep["drift"], rep)[0]
+    check("the runs to leave out by their number", "every trace but the first 3 runs" in line, line)
+    check("and no file named", "_iter" not in line, line)
+
+
+# A head of three slow runs, then nine whose order says nothing: each of
+# these rows gives `continues` no way to read the rest along.
+FLAT_REST = [14.0, 15.0, 16.0] + [10.0] * 9
+LEVEL_HEAD = [10.0, 10.0, 10.0, 9.0, 11.0, 10.0, 9.5, 10.5, 10.0, 9.0, 11.0, 10.0]
+
+
+def test_a_row_the_head_sets_no_way_for_adds_nothing_to_continues() -> None:
+    """A row whose rest is the same in every run has no order, and one whose
+    head sits at the median of its rest sets no way to read it in: either
+    leaves the reading of the other rows as it was."""
+    sloped = [[14.0, 15.0, 16.0] + [10.0 - 0.1 * i for i in range(9)]]
+    alone = drift.continues(sloped, 3)
+    check("the falling rest continues its slow head", alone <= drift.LEVEL, alone)
+    check("the same with both kinds of row beside it",
+          drift.continues(sloped + [FLAT_REST, LEVEL_HEAD], 3) == alone)
+    check("with only them, nothing continues", drift.continues([FLAT_REST, LEVEL_HEAD], 3) == 1.0)
+
+
+def test_a_head_before_a_rest_that_does_not_change_is_a_head() -> None:
+    block = drift.head([FLAT_REST] * 30)
+    check("three runs, the rest read as steady", block == {"where": "head", "head": 3, "rest_p": 1.0}, block)
