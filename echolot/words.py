@@ -61,3 +61,42 @@ def as_list(value: Any) -> list[Any]:
 def as_dict(value: Any) -> dict[str, Any]:
     """The object, or an empty one for a value of another kind."""
     return value if isinstance(value, dict) else {}
+
+
+class Said(str):
+    """A sentence of the engine's, in English, that also names the message a
+    page says it with in the reader's language (#1415): `key`, a message of
+    the pages' catalogs, and `args`, its placeholders. It is the English text
+    everywhere a string is read: the CLI, a report, JSON, a test. Only a page
+    asks for `key` (`pages.i18n.said`), and falls back to the text where its
+    language has no such message.
+
+    A value of `args` may be a `Said` too, said in the same language. A
+    sentence made of several is `joined`: no key of its own, its `parts`
+    said one by one with `sep` between them. Any other operation on a
+    `Said` gives a plain string, the English one: a sentence that is built
+    on after it is made is built with `joined`."""
+
+    key: str | None
+    args: dict[str, Any]
+    parts: tuple[Any, ...]
+    sep: str
+
+    def __new__(cls, key: str | None, text: str | None = None, /, **args: Any) -> Said:
+        if text is None:
+            key, text = None, key
+        out = super().__new__(cls, text)
+        out.key, out.args, out.parts, out.sep = key, args, (), ""
+        return out
+
+    def __getnewargs__(self) -> tuple[Any, ...]:
+        return (self.key, str(self))
+
+
+def joined(parts: Any, sep: str = " ") -> Said:
+    """Several sentences, or pieces of one, as one: the English is the parts
+    joined by `sep`, and a page says each part in its own language."""
+    parts = tuple(parts)
+    out = Said(None, sep.join(str(p) for p in parts))
+    out.parts, out.sep = parts, sep
+    return out

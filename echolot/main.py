@@ -1230,15 +1230,16 @@ def _read_set(paths: list[str],
     # set (#921), nor is one the app crashed in while it started (#1123),
     # nor a trace that gives no window at all (#466): left out, and named,
     # while the rest are more than half.
-    reports, unfinished, crashed, no_window = _with_window(read(traces))
+    got = read(traces)
+    reports, unfinished, crashed, no_window = _with_window(got)
     if unfinished:
         print(f"[!] {render_mod.unfinished_said(unfinished, len(reports))}",
               file=sys.stderr)
     if crashed:
         print(f"[!] {render_mod.crashed_said(crashed, len(reports))}", file=sys.stderr)
     if no_window:
-        print(f"[!] {render_mod.no_window_said(no_window, len(reports))}",
-              file=sys.stderr)
+        print(f"[!] {render_mod.no_window_said(no_window, len(reports))}"
+              f"{_mask_said(no_window, got)}", file=sys.stderr)
     # In the order they were recorded, when every trace says when (#848).
     reports = _in_recording_order(reports)
     # A launch that ended on another activity than most of the set's is
@@ -1262,8 +1263,37 @@ def _or_no_window(read: Callable[[str], dict[str, Any]]) -> Callable[[str], dict
         except launch_mod.Crashed as e:
             return {"trace": trace, _CRASHED: str(e), "lived_ms": e.lived_ms}
         except NoWindow as e:
+            from .analyze import CutName
+            if isinstance(e, CutName):
+                return {"trace": trace, _NO_WINDOW: str(e), _CUT_NAME: [e.tail, e.processes]}
             return {"trace": trace, _NO_WINDOW: str(e)}
     return one
+
+
+# The key `_or_no_window` keeps, beside the sentence, the name the kernel cut
+# and how many processes carry it, for a trace left out for the mask alone.
+_CUT_NAME = "cut_name"
+
+
+def _mask_said(no_window: list[dict[str, Any]], got: list[dict[str, Any]]) -> str:
+    """What the left-out line adds for the traces left out for the mask
+    alone: the app's process may be in each, under the name the kernel cut,
+    which more than one process there carries. Empty when there is none.
+    The set goes on without them while the rest are more than half of it,
+    the one rule that stops it, and the line says so: the set is smaller
+    for the mask, not for the recordings."""
+    cut = {r["trace"]: r[_CUT_NAME] for r in got if _CUT_NAME in r}
+    left = [e for e in no_window if e["trace"] in cut]
+    if not left:
+        return ""
+    names = ", ".join(f"`{n}`" for n in render_mod.left_names(left))
+    one = len(left) == 1
+    carried = "; ".join(sorted({f"{n} processes carry `{tail}`"
+                                for tail, n in (cut[e["trace"]] for e in left)}))
+    return (f" {names} {'is' if one else 'are'} left out by the mask, not by what was "
+            f"recorded: {carried}, the mask's last 15 characters, and the name cannot "
+            f"tell which is the app's. A set stops only when half of it or more is left "
+            f"out, so this one goes on without {'it' if one else 'them'}.")
 
 
 def _left_said(left: dict[str, Any]) -> str:
@@ -2052,19 +2082,30 @@ def _load_report(path: Path) -> dict:
 
 
 def _resolved_config(args) -> None:
-    """`-c` set to the config `main` resolved (#830): the one named, else
-    the nearest `echolot.yml` from here up to the top of the checkout.
+    """`-c` set to the config `main` resolved: the one named, else the
+    nearest `echolot.yml` from here up to the top of the checkout, else, in
+    a linked worktree, the main checkout's, with `--root` the worktree unless
+    it is given.
 
     The agent runs `analyze` inside a macrobenchmark's output directory, and
     `compare` and `report` from the same place; from there, or from `app/`,
-    `analyze` stopped on "config not found" and the other two read the build
-    directory as the project. With none found, `-c` stays as typed, for the
-    error to name it the way it was given.
+    they read the project's config and the project's reports. With none
+    found, `-c` stays as typed, for the error to name it the way it was given.
     """
     found = _where(args)
     if found.found == "above":
         print(f"[i] config: {found.config}, the nearest up the tree", file=sys.stderr)
         args.config = str(found.config)
+    elif found.lent:
+        print(f"[i] config: {_lent_config(found)}", file=sys.stderr)
+        args.config = str(found.config)
+        if hasattr(args, "root") and args.root is None:
+            args.root = str(found.root)
+
+
+def _lent_config(found: project_mod.Project) -> str:
+    """The main checkout's config, read in a linked worktree, and why."""
+    return f"{found.config} (the main checkout's; this is a linked worktree)"
 
 
 def cmd_compare(args) -> int:
@@ -3269,8 +3310,10 @@ def cmd_status(args) -> int:
         lines.append(("cursor", st["cursor_line"]))
     cfg = st["config"]
     if cfg is None:
+        hint = ("; in a linked worktree, name the main checkout's config with "
+                "`-c <path> --root .`" if _where(args).main_checkout is not None else "")
         lines.append(("config", "none — no echolot.yml here or in a folder above it, "
-                                "up to the top of the checkout"))
+                                f"up to the top of the checkout{hint}"))
     elif cfg.get("error"):
         lines.append(("config", f"{Path(cfg['path']).name} does not load: {cfg['error']}"))
     else:
@@ -3282,9 +3325,11 @@ def cmd_status(args) -> int:
         if cfg.get("local"):
             bits.append("local.yml applied")
         # The file given: `-c perf.yml` read as a project's echolot.yml (#719).
-        # And where it was found: from `app/`, the project's one above (#830).
-        lines.append(("config", f"{_where(args).shown(Path(cfg['path']))} · "
-                      + " · ".join(bits)))
+        # And where it was found: from `app/`, the project's one above (#830);
+        # in a linked worktree, the main checkout's.
+        found = _where(args)
+        shown = _lent_config(found) if found.lent else found.shown(Path(cfg["path"]))
+        lines.append(("config", f"{shown} · " + " · ".join(bits)))
         lines += [("anchor", f"! {said}") for said in _anchor_lines(loaded, st)]
     recap = state.next_kind(st) == "resume-or-new"
     lines.append(("hunt", hunt_mod.summary_line(st.get("hunt"), st)))

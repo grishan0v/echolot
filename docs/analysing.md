@@ -868,6 +868,20 @@ in the middle of is left out the same way, under `unfinished` (see
 repeat in which the app crashed while it started, under `crashed`, with how
 long its process lived (`lived_ms`).
 
+A name longer than fifteen characters can arrive as its last fifteen alone,
+the name the kernel cut: a round of thirty cold starts of
+`com.example.app.beta` held three with no process but `xample.app.beta`, and
+went on with 27. When the mask matches no process and exactly one carries the
+last fifteen characters of the mask's name, `analyze` reads that one as the
+app's, says so on stderr, and the report's `environment.process_matched` reads
+`process matched by its 15-character name, xample.app.beta`; merged, with
+how many of the recordings it holds for when not all. Two or more such
+processes cannot be told apart by the name the kernel cut: the trace is left
+out as before, with the mask to try, and the `Left out` line on stderr adds
+that the mask left it out, not the recording, and that a set stops only when
+half of it or more is left out. A mask of fifteen characters or fewer takes
+nothing this way, nor does a file cut short.
+
 It holds while the traces with a window are more than half of the set. One
 recording that went wrong is an accident of that recording. Most of a set
 going wrong is a cause the recordings share, a mask, a scenario that starts
@@ -1827,7 +1841,9 @@ how long after the intent, and that the trace holds nothing of the app; the
 trace does not say why, the output of `am start -W` and `adb logcat` do. Under
 `window: launch` and an anchored window alike, and in a set's `Left out` line.
 A process that carries the name's last fifteen characters is the app's under a
-cut name, and keeps the advice about the mask.
+cut name: alone, it is read as the app's (see
+[A trace that gives no window](#a-trace-that-gives-no-window)), and two or more
+keep the advice about the mask.
 
 A launch the recording stopped in the middle of is in the trace with no end,
 and Perfetto's startup table leaves it out: a debug build of a large app that
@@ -2121,9 +2137,16 @@ project's own to rank.
 Which project a command works on is decided once, the same way for every
 command and for the run log: the config `-c` names, else the nearest
 `echolot.yml` from the working directory up to the top of the git checkout,
-else the working directory, as a project not set up yet. So `analyze`,
-`hunt`, `mark` and the rest run from `app/` or a build folder work on the
-project above it, and `echolot` alone prints which. A config `-c` names in a
+else, in a linked worktree (`git worktree add`), the main checkout's
+`echolot.yml`, else the working directory, as a project not set up yet. So
+`analyze`, `hunt`, `mark` and the rest run from `app/` or a build folder work
+on the project above it, and `echolot` alone prints which. The main
+checkout's config read in a worktree is read as `-c <main>/echolot.yml
+--root <worktree>` would read it, and its run log, reports and kept readings
+go into the worktree's own `.echolot/`, so two worktrees do not write into
+one folder; `echolot` says so on its `config:` line, `(the main checkout's;
+this is a linked worktree)`. A worktree with an `echolot.yml` of its own reads
+that one, and `-c` and `--root` win over the main checkout's. A config `-c` names in a
 folder of a project — a second one kept under `.echolot/` to try another
 window — is that project's: the nearest `echolot.yml` from its folder up, in
 the same checkout, names the project, and its run log, report and kept

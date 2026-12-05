@@ -89,6 +89,21 @@ body:
     validations:
       required: true
 
+  - type: dropdown
+    id: device
+    attributes:
+      label: What it takes
+      description: |
+        What building or checking this needs. The answer sets the issue's
+        label, and the Copilot coding agent, which works without a device,
+        takes only `no-device` issues. See
+        [Filing an issue](https://github.com/grishan0v/echolot/blob/main/docs/planning.md#filing-an-issue).
+      options:
+        - "The repository alone: the code, the tests and the traces they make"
+        - "A device, a real app or a recorded trace that is not in the repository"
+    validations:
+      required: true
+
   - type: input
     id: llm
     attributes:

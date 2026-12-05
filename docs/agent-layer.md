@@ -249,7 +249,10 @@ which installs the same files and keeps all of them out of git.
   private install, says which, and names the ways on: `git add -f`, or
   `--shared` in that checkout first. A private `init` keeps the other
   private installs' paths in the block, and says that the paths are hidden
-  in the other checkouts too.
+  in the other checkouts too. A linked worktree with no `echolot.yml` of its
+  own reads the main checkout's, with the worktree as the project, and keeps
+  its own `.echolot/`; with no config in the main checkout either, the
+  `config:` line of `echolot` says to name it with `-c <path> --root .`.
 - **Outside a git repository** there is nothing to keep from git: `init
   --private` says so and installs as usual.
 

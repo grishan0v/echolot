@@ -62,6 +62,7 @@ from .config import LAUNCH as LAUNCH_WINDOW
 from .config import Config, ConfigError
 from .config import PACKAGE
 from .runner import MODE
+from .words import Said, joined
 
 JOB = "setup"
 STEP = "init"
@@ -135,19 +136,23 @@ def draft(facts: scan_mod.Facts | None, own: bool = False) -> dict[str, Any]:
     draft of echolot's own launch runner where the project has a
     macrobenchmark too (`scan.skeleton`'s `own_runner`)."""
     if facts is None:
-        return {"can": False, "plain": "echolot could not read this folder, so it cannot tell which app is here.",
+        return {"can": False, "plain": Said("project_setup.cannot.unread", "echolot could not read this folder, so "
+                                            "it cannot tell which app is here."),
                 "says": []}
     if not facts.app and facts.looked:
+        looked = ready.looked_words(facts.looked)
         # The root of a project whose modules were read is no folder without
         # an app (#1101): it says where echolot looked, and the agent's way
         # stays open.
         return {"can": False, "says": [("echolot scan", note) for note in facts.notes[:1]],
-                "plain": f"echolot read the modules in {ready.looked_words(facts.looked)} and cannot tell which "
-                         "one is the app: no manifest of theirs declares a screen that the launcher opens."}
+                "plain": Said("project_setup.cannot.looked", f"echolot read the modules in {looked} and cannot "
+                              "tell which one is the app: no manifest of theirs declares a screen that the launcher "
+                              "opens.", looked=looked)}
     if not facts.app:
         return {"can": False, "no_app": True, "says": [("echolot scan", note) for note in facts.notes[:1]],
-                "plain": "echolot found no Android app in this folder: no module here has a screen that the "
-                         "launcher opens. Start `echolot ui` in the folder of the app's project."}
+                "plain": Said("project_setup.cannot.no_app", "echolot found no Android app in this folder: no module "
+                              "here has a screen that the launcher opens. Start `echolot ui` in the folder of the "
+                              "app's project.")}
     lines = scan_mod.skeleton(_fresh(facts), own_runner=own)
     text = "\n".join(lines) + "\n"
     raw = _reads(text)
@@ -155,13 +160,14 @@ def draft(facts: scan_mod.Facts | None, own: bool = False) -> dict[str, Any]:
         # A name in the build files that is no plain word can leave a draft
         # that is no config. Nothing is written from it.
         return {"can": False, "says": _said(facts, "app"),
-                "plain": "The config `echolot scan` drafts for this project does not read as one, so the page "
-                         "does not write it."}
+                "plain": Said("project_setup.cannot.draft", "The config `echolot scan` drafts for this project does "
+                              "not read as one, so the page does not write it.")}
     project, scenario = raw["project"], first_scenario(raw)[1]
     if project.get("_source") != "derived":
         return {"can": False, "says": _said(facts, "app") + [("echolot scan", str(project.get("_evidence") or ""))],
-                "plain": "echolot found the app and could not read its name from the build files, the name it "
-                         "installs under on a phone. Without it a recording cannot be told from any other app's."}
+                "plain": Said("project_setup.cannot.package", "echolot found the app and could not read its name "
+                              "from the build files, the name it installs under on a phone. Without it a recording "
+                              "cannot be told from any other app's.")}
     window = scenario.get("window")
     if (window.get("name") if isinstance(window, dict) else window) != LAUNCH_WINDOW:
         # A macrobenchmark that measures something of its own leaves its
@@ -173,24 +179,26 @@ def draft(facts: scan_mod.Facts | None, own: bool = False) -> dict[str, Any]:
         if launch["can"]:
             bench = facts.benchmarks[0]
             names = [c["name"].rsplit(".", 1)[-1] for c in bench.get("classes") or []]
-            launch["benchmark"] = (
-                f"This project's macrobenchmark in `{bench['module']}`"
-                + (f" ({', '.join(f'`{n}`' for n in names[:4])})" if names else "")
-                + " measures something of its own, and where that begins and ends has to be picked from a "
-                  "trial recording. Set up here, echolot opens the app itself and measures how it opens. An "
-                  "agent can set the benchmark up afterwards: the way is under the button.")
+            classes = f" ({', '.join(f'`{n}`' for n in names[:4])})" if names else ""
+            launch["benchmark"] = Said(
+                "project_setup.own_benchmark", f"This project's macrobenchmark in `{bench['module']}`{classes} "
+                "measures something of its own, and where that begins and ends has to be picked from a trial "
+                "recording. Set up here, echolot opens the app itself and measures how it opens. An agent can set "
+                "the benchmark up afterwards: the way is under the button.", module=bench["module"], classes=classes)
             return launch
         # Of what `scan` says of the benchmarks, the module and what each
         # class measures: the lines that say why. The rest is for an agent.
         said = _said(facts, "benchmarks")
         return {"can": False, "says": said[:1] + [line for line in said[1:] if _CLASS_LINE.match(line[1])],
-                "plain": "This project has a macrobenchmark that measures something of its own, and where that "
-                         "begins and ends has to be picked from a trial recording."}
+                "plain": Said("project_setup.cannot.benchmark", "This project has a macrobenchmark that measures "
+                              "something of its own, and where that begins and ends has to be picked from a trial "
+                              "recording.")}
     left = _unfilled(raw)
     if left:
+        keys = ", ".join(f"`{key}`" for key in left)
         return {"can": False, "says": _said(facts, "benchmarks", "notes"),
-                "plain": "The draft has a value echolot could not fill in from the repository: "
-                         + ", ".join(f"`{key}`" for key in left) + "."}
+                "plain": Said("project_setup.cannot.unfilled", "The draft has a value echolot could not fill in from "
+                              f"the repository: {keys}.", keys=keys)}
     chosen = scan_mod.preferred(facts.variants)
     mode = str((raw.get("runner") or {}).get("mode") or "launch")
     # Which of several was taken: the app, with the others' packages where
@@ -334,7 +342,8 @@ def init_writes(project: Path) -> list[dict[str, Any]]:
                 # The project's own file: echolot adds its permission and its
                 # hooks (#1064) and keeps the rest.
                 agent.append((f".claude/{rel}",
-                              "yours already: a permission and two hooks are added to it"))
+                              Said("project_setup.writes.merged", "yours already: a permission and two hooks are "
+                                   "added to it")))
         agent.append((f".claude/{layer.LAYER_MANIFEST}", ""))
     for host in chosen:
         if host.key == "claude" or not host.path:
@@ -344,8 +353,9 @@ def init_writes(project: Path) -> list[dict[str, Any]]:
         elif not (project / host.path).exists():
             agent.append((host.path, ""))
     if agent:
-        groups.append({"title": "For an agent that works with echolot: what it reads to know the tool. "
-                                "You need none of them to check the app from this page.", "files": agent})
+        groups.append({"title": Said("project_setup.writes.agent", "For an agent that works with echolot: what it "
+                                     "reads to know the tool. You need none of them to check the app from this "
+                                     "page."), "files": agent})
     path = project / ".gitignore"
     try:
         text = path.read_text(encoding="utf-8") if path.exists() else ""
@@ -355,11 +365,14 @@ def init_writes(project: Path) -> list[dict[str, Any]]:
     if wanted and (project / ".git").exists():
         # Appended to the project's own file, or the file made where there is none:
         # `ignore.ensure` adds its comment above the rules, after a blank line.
-        note = "" if not path.exists() else "yours already: a comment and " + (
-            "two rules" if len(wanted) > 1 else "one rule") + " are added to it"
-        groups.append({"title": "So that recordings never reach git.", "files": [(".gitignore", note)]})
-    groups.append({"title": "echolot's own notes, in its working folder: which agents it found here, and a log of "
-                            "what it ran.",
+        note = "" if not path.exists() else (
+            Said("project_setup.writes.ignore_rules", "yours already: a comment and two rules are added to it")
+            if len(wanted) > 1 else
+            Said("project_setup.writes.ignore_rule", "yours already: a comment and one rule are added to it"))
+        groups.append({"title": Said("project_setup.writes.git", "So that recordings never reach git."),
+                       "files": [(".gitignore", note)]})
+    groups.append({"title": Said("project_setup.writes.notes", "echolot's own notes, in its working folder: which "
+                                 "agents it found here, and a log of what it ran."),
                    "files": [(hosts.CHOICE_FILE.as_posix(), ""),
                              (job.state_path(Path(), JOB).as_posix(), ""),
                              (job.log_path(Path(), JOB, STEP).as_posix(), ""),
@@ -395,13 +408,14 @@ def _other(st: dict[str, Any], step: dict[str, Any]) -> dict[str, Any]:
     no config, by the door this project chose; where echolot was never set
     up, the way to an agent starts with `echolot init`."""
     if step.get("kind") == "init":
-        return {"text": "Something else, one screen or one action? An agent sets that up, and that way starts in a "
-                        "terminal, with this command.",
+        return {"text": Said("project_setup.other.init", "Something else, one screen or one action? An agent sets "
+                             "that up, and that way starts in a terminal, with this command."),
                 "command": "echolot init",
-                "how": "Run it in the project's folder. `echolot` then says how to ask the agent."}
+                "how": Said("project_setup.other.init_how", "Run it in the project's folder. `echolot` then says how "
+                            "to ask the agent.")}
     ask, how = ready._AGENT[state.door(st)]
-    return {"text": "Something else, one screen or one action? An agent sets that up: it learns from the code how "
-                    "to get there and where the wait begins and ends.",
+    return {"text": Said("project_setup.other.agent", "Something else, one screen or one action? An agent sets that "
+                         "up: it learns from the code how to get there and where the wait begins and ends."),
             "command": "echolot guide setup" if ask == "echolot guide" else ask, "how": how}
 
 
@@ -438,23 +452,30 @@ def _answers(found: dict[str, dict[str, Any]], facts: scan_mod.Facts | None) -> 
     unsigned here. Then echolot's own launch runner, and the benchmark's
     card says why."""
     if BENCHMARK not in found:
-        return [{"name": LAUNCH, "title": "How the app opens", "checked": True, "config": config_text(found[LAUNCH]),
-                 "text": "From the tap on its icon until the first screen is there. echolot can set this up by itself."}]
+        return [{"name": LAUNCH, "title": Said("project_setup.answer.launch", "How the app opens"), "checked": True,
+                 "config": config_text(found[LAUNCH]),
+                 "text": Said("project_setup.answer.launch_text", "From the tap on its icon until the first screen "
+                              "is there. echolot can set this up by itself.")}]
     bench = found[BENCHMARK]
-    build = f"the `{bench['variant']}` build" if bench.get("variant") else "the build it measures"
+    build = (Said("project_setup.answer.variant", f"the `{bench['variant']}` build", variant=bench["variant"])
+             if bench.get("variant") else Said("project_setup.answer.its_build", "the build it measures"))
     unsigned = _unsigned_said(bench, facts) if LAUNCH in found else None
-    out = [{"name": BENCHMARK, "title": "How the app opens, by the project's macrobenchmark",
+    text = Said("project_setup.answer.benchmark_text", "The macrobenchmark builds the app, puts it on the phone and "
+                f"opens it, and echolot reads what it records. It needs {build} to build and sign on this computer, "
+                "and a check takes minutes.", build=build)
+    out = [{"name": BENCHMARK, "title": Said("project_setup.answer.benchmark", "How the app opens, by the project's "
+                                             "macrobenchmark"),
             "checked": unsigned is None, "config": config_text(bench),
-            "text": (f"The macrobenchmark builds the app, puts it on the phone and opens it, and echolot reads what it "
-                     f"records. It needs {build} to build and sign on this computer, and a check takes minutes."
-                     + (f" {unsigned}" if unsigned else ""))}]
+            "text": joined([text, unsigned]) if unsigned else text}]
     if LAUNCH in found:
         own = found[LAUNCH]
-        out.append({"name": LAUNCH, "title": "How the app opens, on the build on your phone",
+        out.append({"name": LAUNCH, "title": Said("project_setup.answer.on_phone", "How the app opens, on the build "
+                                                  "on your phone"),
                     "checked": unsigned is not None, "config": config_text(own),
-                    "text": (f"echolot opens `{own['package']}` as it is installed on the phone, from the tap on its "
-                             "icon until the first screen is there. You install the build you want measured: "
-                             "nothing is built.")})
+                    "text": Said("project_setup.answer.on_phone_text", f"echolot opens `{own['package']}` as it is "
+                                 "installed on the phone, from the tap on its icon until the first screen is there. "
+                                 "You install the build you want measured: nothing is built.",
+                                 package=own["package"])})
     return out
 
 
@@ -477,16 +498,18 @@ def offer(project: Path, config: str, st: dict[str, Any], facts: scan_mod.Facts 
     if not drafted["can"]:
         return {"state": "cannot", "plain": drafted["plain"], "says": drafted["says"],
                 "no_app": bool(drafted.get("no_app"))}
-    writes = [{"title": "What to measure, and how. Its text is below.", "files": [(CONFIG, "")]}]
+    writes = [{"title": Said("project_setup.writes.config", "What to measure, and how. Its text is below."),
+               "files": [(CONFIG, "")]}]
     if runs_init:
         writes += init_writes(project)
     return {
         "state": "offer", "init": runs_init, "package": drafted["package"], "variant": drafted["variant"],
         "script": drafted["script"], "noted": drafted["noted"], "benchmark": drafted.get("benchmark"), "writes": writes,
         "limit": (LIMIT_MIN_S, LIMIT_MAX_S), "other": _other(st, step), "choices": _answers(found, facts),
-        "hint": ("Writes `echolot.yml` and echolot's own files into this project, then checks this computer: "
-                 "about a minute. Nothing in your code changes." if runs_init else
-                 "Writes `echolot.yml` into this project. Nothing in your code changes."),
+        "hint": (Said("project_setup.hint.init", "Writes `echolot.yml` and echolot's own files into this project, "
+                      "then checks this computer: about a minute. Nothing in your code changes.") if runs_init else
+                 Said("project_setup.hint.config", "Writes `echolot.yml` into this project. Nothing in your code "
+                      "changes.")),
     }
 
 
@@ -547,16 +570,20 @@ def first_check(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
     except ConfigError:
         return None
     package = str(cfg.value(PACKAGE) or "")
-    what = f"`{package}`" if package else "the app"
+    what = f"`{package}`" if package else Said("project_setup.first.the_app", "the app")
     if check._on_phone(lines, package or None):
         serial = next(str(line["serial"]) for line in lines if line.get("serial"))
-        return (f"{what} is on the phone, and a check measures the build installed there as it is: echolot opens "
-                "what is installed, and installs nothing. To measure a change to the code, install the new build "
-                f"first. {_install_words(project, cfg, package, facts, once=False, serial=serial)}")
-    text = (f"Before the first check, {what} has to be on the phone as the build you want measured: echolot opens "
-            f"what is installed there, and installs nothing. {_install_words(project, cfg, package, facts)}")
+        how = _install_words(project, cfg, package, facts, once=False, serial=serial)
+        return Said("project_setup.first.on_phone", f"{what} is on the phone, and a check measures the build "
+                    "installed there as it is: echolot opens what is installed, and installs nothing. To measure a "
+                    f"change to the code, install the new build first. {how}", app=what, how=how)
+    how = _install_words(project, cfg, package, facts)
+    text = Said("project_setup.first.install", f"Before the first check, {what} has to be on the phone as the build "
+                f"you want measured: echolot opens what is installed there, and installs nothing. {how}",
+                app=what, how=how)
     if any(line["tone"] == "red" for line in lines[1:2]):
-        text += " And the phone has to be connected: the line marked red says how."
+        text = joined([text, Said("project_setup.first.connect", "And the phone has to be connected: the line "
+                                  "marked red says how.")])
     return text
 
 
@@ -613,10 +640,12 @@ def _install_words(project: Path, cfg: Config, package: str, facts: scan_mod.Fac
     run = "Run that build from Android Studio once" if once else "Run it from Android Studio"
     found = _install_task(project, cfg, package, facts, serial)
     if found is None:
-        return f"{run}."
+        return (Said("project_setup.install.studio_once", f"{run}.") if once
+                else Said("project_setup.install.studio", f"{run}."))
     command = render_mod.gradlew(found.line) + (f" ({found.guess})" if found.guess else "")
     if found.unsigned is None:
-        return f"{run}, or install it with {command} in a terminal."
+        return Said("project_setup.install.or_task_once" if once else "project_setup.install.or_task",
+                    f"{run}, or install it with {command} in a terminal.", command=command)
     missing = scan_mod.no_debug_key(found.line)
     first = f" {missing[:1].upper()}{missing[1:]}." if missing else ""
     return f"{found.unsigned}{first} So install it with {command} in a terminal: {scan_mod.DEBUG_KEY_SAID}."
@@ -638,9 +667,10 @@ def _unsigned_first(cfg: Config, facts: scan_mod.Facts | None) -> str | None:
     said = scan_mod.unsigned_said(chosen, facts)
     if chosen is None or said is None:
         return None
-    return (f"Before the first check: the macrobenchmark builds `{chosen['name']}` and installs it on the phone. "
-            f"{said} The check would then stop before the app is on the phone, after minutes of build. "
-            f"{runner.sign_words()}")
+    sign = runner.sign_words()
+    return Said("project_setup.first.unsigned", f"Before the first check: the macrobenchmark builds "
+                f"`{chosen['name']}` and installs it on the phone. {said} The check would then stop before the app "
+                f"is on the phone, after minutes of build. {sign}", build=chosen["name"], said=said, sign=sign)
 
 
 # ---------------------------------------------------------------------------
@@ -735,14 +765,26 @@ def busy(project: Path) -> bool:
     return run is not None and run["status"] == job.RUNNING
 
 
+# What the row of `echolot init` says after its name, by its state.
+_ROW_NOTE = {"now": Said("project_setup.row.now", "under way, about a minute…"),
+             "done": Said("project_setup.row.done", "done"), "wait": "",
+             "failed": Said("project_setup.row.failed", check._ENDED["failed"]),
+             "stopped": Said("project_setup.row.stopped", check._ENDED["stopped"]),
+             "cut": Said("project_setup.row.cut", check._ENDED["cut"])}
+# What a screen reader hears while a setup runs.
+_GOING = Said("project_setup.going", "Setting up: echolot's own files, and a check of this computer.")
+
+
 def rows(run: dict[str, Any]) -> list[dict[str, str]]:
     """The setup as a list, both rows there from the start: the config, which
     is written before the job starts, and `echolot init`."""
     step = next((s for s in run.get("steps") or [] if s.get("id") == STEP), {})
     how = check._state(run, step)
-    note = {"now": "under way, about a minute…", "done": "done", "wait": ""}.get(how) or check._ENDED.get(how, "")
-    return [{"state": "done", "name": "The config, echolot.yml", "note": "written"},
-            {"state": how, "name": "echolot's own files, and a check of this computer", "note": note}]
+    note = _ROW_NOTE.get(how, "")
+    return [{"state": "done", "name": Said("project_setup.row.config", "The config, echolot.yml"),
+             "note": Said("project_setup.row.written", "written")},
+            {"state": how, "name": Said("project_setup.row.init", "echolot's own files, and a check of this computer"),
+             "note": note}]
 
 
 def _stale(run: dict[str, Any], st: dict[str, Any], now: float) -> bool:
@@ -770,25 +812,28 @@ def reading(project: Path, st: dict[str, Any], run: dict[str, Any] | None,
     status = run["status"]
     if status == job.RUNNING:
         return {"state": "running", "rows": rows(run),
-                "words": "Setting up: echolot's own files, and a check of this computer.",
-                "note": "This takes about a minute: echolot checks on this computer that it computes correctly. "
-                        "The page moves on by itself."}
+                "words": _GOING,
+                "note": Said("project_setup.note", "This takes about a minute: echolot checks on this computer that "
+                             "it computes correctly. The page moves on by itself.")}
     if status == job.DONE or _stale(run, st, time.time() if now is None else now):
         return None
     step = next((s for s in run.get("steps") or [] if s.get("id") == STEP), {})
     cut = status != job.FAILED
     return {
         "state": "ended", "status": status, "rows": rows(run),
-        "title": "Setting up was cut short." if cut else "Setting up did not finish.",
-        "text": ("The process that ran it is gone: `echolot ui` was stopped, the terminal was closed, or the "
-                 "computer went to sleep. `echolot.yml` is written, and echolot's own files may be half there."
+        "title": (Said("project_setup.end.cut", "Setting up was cut short.") if cut
+                  else Said("project_setup.end.failed", "Setting up did not finish.")),
+        "text": (Said("project_setup.end.cut_text", "The process that ran it is gone: `echolot ui` was stopped, the "
+                      "terminal was closed, or the computer went to sleep. `echolot.yml` is written, and echolot's "
+                      "own files may be half there.")
                  if cut else
-                 "`echolot.yml` is written. `echolot init`, which installs echolot's own files and checks this "
-                 "computer, ended with an error."),
+                 Said("project_setup.end.failed_text", "`echolot.yml` is written. `echolot init`, which installs "
+                      "echolot's own files and checks this computer, ended with an error.")),
         "said": None if cut else {"who": step.get("shown") or "echolot init",
                                   "lines": job.said(project, JOB, STEP), "log": step.get("log") or ""},
-        "todo": ("The step under What to do next finishes it." if cut else
-                 "What it says above is the reason. The step under What to do next takes it from here."),
+        "todo": (Said("project_setup.end.cut_todo", "The step under What to do next finishes it.") if cut else
+                 Said("project_setup.end.failed_todo", "What it says above is the reason. The step under What to do "
+                      "next takes it from here.")),
     }
 
 
@@ -813,4 +858,4 @@ def progress(project: Path) -> dict[str, Any] | None:
         return None
     going = run["status"] == job.RUNNING
     return {"status": run["status"], "rows": rows(run),
-            "words": "Setting up: echolot's own files, and a check of this computer." if going else ""}
+            "words": _GOING if going else ""}

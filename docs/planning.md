@@ -24,6 +24,16 @@ template — the problem, the proposal, the alternatives, the effect on
 determinism — are what the issue is sorted by later, so a filled template is
 most of the work.
 
+Both templates also ask what the issue takes, and the answer becomes one of
+two labels. `no-device`: the repository alone is enough, the code, the tests
+and the traces the tests make. `needs-device`: somebody has to run something
+on a device, a real app or a recorded trace that is not in the repository.
+An issue opened without a template, from `gh` or the API, takes one of the
+two with `--label`; one opened with neither gets `needs-device` and a comment.
+The Copilot coding agent works on a hosted runner, with no device, so it stays
+assigned only to an issue that is `no-device`: the `device` workflow
+unassigns it from any other and says why.
+
 Before filing:
 
 - **Search the open issues.** An idea that is already there gets a comment on
@@ -153,7 +163,7 @@ The same steps with `gh`. The board needs the `project` scope on its token:
 `gh auth refresh -s project`.
 
 ```bash
-gh issue create --title "[Feature]: …" --label enhancement --body-file issue.md
+gh issue create --title "[Feature]: …" --label enhancement --label no-device --body-file issue.md
 gh project item-add 1 --owner grishan0v --url <issue URL>
 
 # the ids item-edit asks for

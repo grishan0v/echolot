@@ -227,6 +227,9 @@ def _read_trace(trace, cfg: Config, plan: list[tuple], tp_binary: str | None,
         emulator = recording_mod.kept(Path(trace), "emulator")
         if isinstance(emulator, bool):
             environment["emulator"] = emulator
+        # The app's process taken by the name the kernel cut, not by the mask.
+        if procs[0].get("by_tail"):
+            environment["process_matched"] = f"{CUT_NAME_SAID}{procs[0]['by_tail']}"
         environment["debuggable"] = _debuggable(
             tp, package or str(procs[0].get("name") or "").split(":")[0], trace)
         markers = _markers_info(tp, cfg)
@@ -647,6 +650,43 @@ def _slice_names_info(tp, markers: dict) -> dict[str, dict]:
             for name, row in out.items()}
 
 
+# What the report's environment says of a process taken by the last fifteen
+# characters of the mask's name, the name the kernel cut, rather than by the mask.
+CUT_NAME_SAID = "process matched by its 15-character name, "
+
+
+class CutName(NoWindow):
+    """No process the mask matches, and `processes` of them, two or more,
+    under the mask's last fifteen characters, `tail`: the name the kernel
+    cuts a longer one to. The app's process may be one of them, and the name
+    cannot tell which, so the trace is left out for the mask alone."""
+
+    def __init__(self, message: str, tail: str, processes: int):
+        super().__init__(message)
+        self.tail, self.processes = tail, processes
+
+
+def _matching(tp, glob: str) -> list[dict]:
+    """The processes `glob` matches, by slice count, each with whether it is
+    a fork that has not run a program of its own yet (`forked`)."""
+    return tp.query(f"""
+        SELECT p.upid AS upid, p.pid AS pid, p.name AS name, p.uid AS uid,
+               p.start_ts AS start_ts, p.end_ts AS end_ts,
+               COALESCE(q.name = p.name OR p.name = (
+                   SELECT m.name FROM thread m
+                   WHERE m.upid = q.upid AND m.tid = q.pid), 0) AS forked,
+               COUNT(s.id) AS slices
+        FROM process p
+        LEFT JOIN process q       ON q.upid = p.parent_upid
+        LEFT JOIN thread t        ON t.upid = p.upid
+        LEFT JOIN thread_track tt ON tt.utid = t.utid
+        LEFT JOIN slice s         ON s.track_id = tt.id
+        WHERE p.name GLOB '{sql_value(glob)}'
+        GROUP BY p.upid
+        ORDER BY slices DESC, p.upid
+    """)
+
+
 def _resolve_process(tp, glob: str, trace: str | None = None, *,
                      source: str = "project.process",
                      flag: bool = False,
@@ -678,8 +718,15 @@ def _resolve_process(tp, glob: str, trace: str | None = None, *,
     process name fails on that one, and "no process matches" without a
     filename sent the reader to check a config that is right about fourteen
     of them. It is a `NoWindow`: `analyze` leaves that trace out of the set
-    and names it, rather than stop the other fourteen (#466). A file that is
+    and names it, rather than stop the other fourteen. A file that is
     no trace data at all is still refused (`_require_named_processes`).
+
+    A name longer than the kernel's fifteen characters can arrive cut to its
+    last fifteen. When the mask matches no process and exactly one that is no
+    fork carries the mask's last fifteen characters, that one is read, says
+    so on stderr, and carries `by_tail`, the name it was taken by, for the
+    report's environment. Two or more are a `CutName`: left out, with the
+    advice a trace with none gets. A file cut short takes none by its tail.
 
     `source` is what gave the mask — `project.process`, `--process`, or
     `default` for `names`' own `*` — and every sentence names that one.
@@ -688,22 +735,19 @@ def _resolve_process(tp, glob: str, trace: str | None = None, *,
     `scenario` is the config whose scenario is read, None for a command that
     reads none (`probe`, `names`).
     """
-    rows = tp.query(f"""
-        SELECT p.upid AS upid, p.pid AS pid, p.name AS name, p.uid AS uid,
-               p.start_ts AS start_ts, p.end_ts AS end_ts,
-               COALESCE(q.name = p.name OR p.name = (
-                   SELECT m.name FROM thread m
-                   WHERE m.upid = q.upid AND m.tid = q.pid), 0) AS forked,
-               COUNT(s.id) AS slices
-        FROM process p
-        LEFT JOIN process q       ON q.upid = p.parent_upid
-        LEFT JOIN thread t        ON t.upid = p.upid
-        LEFT JOIN thread_track tt ON tt.utid = t.utid
-        LEFT JOIN slice s         ON s.track_id = tt.id
-        WHERE p.name GLOB '{sql_value(glob)}'
-        GROUP BY p.upid
-        ORDER BY slices DESC, p.upid
-    """)
+    rows = _matching(tp, glob)
+    tail = glob.rstrip("*")[-15:]
+    # A name longer than the kernel keeps can arrive as its last fifteen
+    # characters alone (see below). One process under them, and none under
+    # the mask, is the app's: it is read, and the report says so. Two are
+    # not told apart by the name that was cut, and a cut file is pulled again.
+    by_tail = ([] if rows or len(glob.rstrip("*")) <= 15 or getattr(tp, "cut", None)
+               else [r for r in _matching(tp, f"*{tail}") if not r.get("forked")])
+    if len(by_tail) == 1:
+        rows = [{**by_tail[0], "by_tail": tail}]
+        where = f"{Path(trace).name}: " if trace else ""
+        print(f"[i] {where}{CUT_NAME_SAID}{tail} (pid {by_tail[0]['pid']}).",
+              file=sys.stderr)
     if not rows:
         where = f" {Path(trace).name}" if trace else ""
         _require_named_processes(tp, trace)
@@ -718,7 +762,6 @@ def _resolve_process(tp, glob: str, trace: str | None = None, *,
         # `m.example.myapp` — which a trailing-wildcard glob does not match
         # either. Seen on one trace out of fifteen from a single
         # macrobenchmark round, where the other fourteen carried the full name.
-        tail = glob.rstrip("*")[-15:]
         # The platform's start failed before any process of the app existed
         # (#1157): the config is right, and no mask finds a process that
         # never ran. Not when a process carries the name's last fifteen
@@ -744,6 +787,8 @@ def _resolve_process(tp, glob: str, trace: str | None = None, *,
                         f"the trace has it from comm rather than from the "
                         f"process list, and the head is what was cut — try "
                         f"{again}.")
+        if len(by_tail) > 1:
+            raise CutName(message, tail, len(by_tail))
         raise NoWindow(message)
     rows = [r for r in rows if not r.get("forked")] or rows
     lives = _lives(rows)

@@ -38,6 +38,8 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Iterable, Iterator, Mapping
 
+from ..words import Said
+
 LOCALES = Path(__file__).parent / "locales"
 SOURCE = "en"
 # The setting that names the language where the reader has chosen none: for
@@ -265,6 +267,62 @@ def markup(key: str, **params: Any) -> str:
         return "".join(out)
     return "".join(f"<code>{piece(p, True)}</code>" if i % 2 else piece(p, False)
                    for i, p in enumerate(_TICKS.split(_text(key, params))))
+
+
+# ---------------------------------------------------------------------------
+# the engine's sentences (#1415)
+
+
+def said(text: Any, code: str | None = None) -> Any:
+    """A sentence of the engine's (`words.Said`) in the page's language: its
+    message from that language's catalog, its placeholders filled, each one
+    that is a `Said` said in the same language. In English, and for a key the
+    language has no message for, the engine's own English, as it is: the
+    page in English reads exactly what it read before the engine named its
+    messages. Anything that is not a `Said` comes back as it is."""
+    if not isinstance(text, Said):
+        return text
+    code = code or active()
+    if code == SOURCE:
+        return text
+    return _said(text, code)
+
+
+def _said(text: Said, code: str) -> str:
+    if text.key is None:
+        return text.sep.join(str(_said(p, code) if isinstance(p, Said) else p) for p in text.parts)
+    held = catalog(code).get(text.key) if code == SOURCE or known(code) else None
+    if held is None:
+        return str(text)
+    if isinstance(held, dict):
+        cat = category(code, text.args.get("n"))
+        held = held.get(cat) or next(iter(held.values()))
+    params = {k: _said(v, code) if isinstance(v, Said) else v for k, v in text.args.items()}
+    return _PLACE.sub(lambda m: str(params[m.group(1)]), str(held))
+
+
+def english(text: Said) -> str:
+    """A `Said` as `en.json` says it, for the check that the catalog's
+    English is the engine's to the letter."""
+    return _said(text, SOURCE)
+
+
+def localised(value: Any) -> Any:
+    """What the engine handed a page, with every `Said` in it said in the
+    page's language: through dicts, lists and tuples, anything else as it
+    is. In English, the value itself."""
+    if active() == SOURCE:
+        return value
+    if isinstance(value, Said):
+        return said(value)
+    if isinstance(value, dict):
+        return {k: localised(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [localised(v) for v in value]
+    if isinstance(value, tuple):
+        items = [localised(v) for v in value]
+        return type(value)(*items) if hasattr(value, "_fields") else tuple(items)
+    return value
 
 
 # ---------------------------------------------------------------------------

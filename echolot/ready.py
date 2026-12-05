@@ -48,11 +48,22 @@ from . import scan_cache
 from .config import LAUNCH, NO_ANCHOR, Config, ConfigError
 from .config import PACKAGE
 from .pages import report_page
+from .words import Said, joined
 from .words import counted_in_words as _counted
 
 GREEN, RED, GREY = "green", "red", "grey"
-# A tone is never colour alone: what it means, in words.
-STATE = {GREEN: "ready", RED: "in the way", GREY: "not checked"}
+# A tone is never colour alone: what it means, in words. Each sentence here
+# that a page shows names its message in the pages' catalogs too (`Said`,
+# #1415): a page in another language says it in that one.
+STATE = {GREEN: Said("ready.state.green", "ready"), RED: Said("ready.state.red", "in the way"),
+         GREY: Said("ready.state.grey", "not checked")}
+# The same, as the sentence "All settings" shows behind a line.
+_STATE_SAID = {GREEN: Said("ready.state_said.green", "Ready."), RED: Said("ready.state_said.red", "In the way."),
+               GREY: Said("ready.state_said.grey", "Not checked.")}
+# What each ready line is about, at its start.
+COMPUTER = Said("ready.lead.computer", "This computer")
+PHONE = Said("ready.lead.phone", "The phone")
+APP = Said("ready.lead.app", "The app")
 
 
 @dataclass
@@ -167,13 +178,13 @@ def computer(st: dict, says: dict[str, list[str]]) -> dict[str, Any]:
     behind = [("echolot", f"doctor: {said}") for said in says.get("doctor", [])]
     last = st.get("last_doctor")
     if not last:
-        return _line(GREY, "This computer", "has not been checked yet. `echolot doctor` checks that "
-                     "it computes correctly, and `echolot init` runs the same check.", behind)
+        return _line(GREY, COMPUTER, Said("ready.computer.unchecked", "has not been checked yet. `echolot doctor` "
+                     "checks that it computes correctly, and `echolot init` runs the same check."), behind)
     if (last.get("facts") or {}).get("failed"):
-        return _line(RED, "This computer", "is not ready: its last self-check did not pass, and no "
-                     "report from it can be trusted until one does. Run `echolot doctor` in a terminal "
-                     "and fix what it names.", behind)
-    return _line(GREEN, "This computer", "is ready.", behind)
+        return _line(RED, COMPUTER, Said("ready.computer.failed", "is not ready: its last self-check did not "
+                     "pass, and no report from it can be trusted until one does. Run `echolot doctor` in a "
+                     "terminal and fix what it names."), behind)
+    return _line(GREEN, COMPUTER, Said("ready.computer.ok", "is ready."), behind)
 
 
 def phone(cfg: Config | None, facts: scan_mod.Facts | None, said: dict[str, list[str]],
@@ -216,21 +227,25 @@ def phone(cfg: Config | None, facts: scan_mod.Facts | None, said: dict[str, list
     except runner.SeveralDevices as e:
         if not usable:
             usable = [_device({"serial": s}) for s in e.serials]
-        return {**_line(RED, "The phone", f"is not ready: several devices connected: {', '.join(e.serials)}. "
-                        f"Pick the one to record on under “The phone”, or name it as `runner.device` in `{shown}`.",
+        serials = ", ".join(e.serials)
+        return {**_line(RED, PHONE, Said("ready.phone.several", f"is not ready: several devices connected: {serials}. "
+                                         f"Pick the one to record on under “The phone”, or name it as "
+                                         f"`runner.device` in `{shown}`.", serials=serials, file=shown),
                         behind), "kind": "phone", "choice": choice(None)}
     except runner.RunnerError as e:
-        line = {**_line(RED, "The phone", f"is not ready: {_sentence(e.gist)}", behind), "kind": "phone"}
+        gist = _sentence(e.gist)
+        line = {**_line(RED, PHONE, Said("ready.phone.not_ready", f"is not ready: {gist}", said=gist), behind),
+                "kind": "phone"}
         # A device named that is not there, while others are: one of them
         # may be picked in its place, from the page.
         return {**line, "choice": choice(None)} if wanted and usable else line
     listed = next((d for d in usable if d["serial"] == serial), None) or _device({"serial": serial})
     what = listed["model"] or serial
-    if listed["emulator"]:
-        what += ", an emulator"
+    said = (Said("ready.phone.emulator", f"is connected: {what}, an emulator.", device=what) if listed["emulator"]
+            else Said("ready.phone.connected", f"is connected: {what}.", device=what))
     # The serial, for whoever asks the phone more: the line beside the
     # button, about the app a macrobenchmark replaces (`check.offer`).
-    line = {**_line(GREEN, "The phone", f"is connected: {what}.", behind), "kind": "phone", "serial": serial,
+    line = {**_line(GREEN, PHONE, said, behind), "kind": "phone", "serial": serial,
             "emulator": listed["emulator"]}
     # One device and nothing else attached: nothing to pick, as before.
     if len(usable) > 1 or (usable and others):
@@ -312,45 +327,48 @@ def app(cfg: Config | None, facts: scan_mod.Facts | None, said: dict[str, list[s
     if not found:
         behind += [("echolot scan", s) for s in said.get("notes", [])[:1]]
         if name:
-            return _line(GREY, name, "is named in the config. Its code is not in this folder, so "
-                         "echolot cannot say which build of it to measure.", behind)
+            return _line(GREY, name, Said("ready.app.elsewhere", "is named in the config. Its code is not in this "
+                         "folder, so echolot cannot say which build of it to measure."), behind)
         if facts is not None and facts.looked:
             # The root of a project whose modules were read: it was told that
             # no Android app was in its folder (#1101). Where echolot looked,
             # and how it reads a manifest, instead.
-            return _line(RED, "The app", f"was not found in this project: echolot read the modules in "
-                         f"{looked_words(facts.looked)}, and no manifest of theirs declares a launcher Activity, "
-                         "the screen the launcher opens. It reads a module's `src/main/AndroidManifest.xml`, or "
-                         "the file its build script names with `manifest.srcFile`.", behind)
-        return _line(RED, "The app", "was not found: no Android project with a launcher Activity is in "
-                     "this folder. Start `echolot ui` in the folder of the app's project.", behind)
-    lead = name or "The app"
+            looked = looked_words(facts.looked)
+            return _line(RED, APP, Said("ready.app.no_launcher", f"was not found in this project: echolot read the "
+                         f"modules in {looked}, and no manifest of theirs declares a launcher Activity, the screen "
+                         "the launcher opens. It reads a module's `src/main/AndroidManifest.xml`, or the file its "
+                         "build script names with `manifest.srcFile`.", looked=looked), behind)
+        return _line(RED, APP, Said("ready.app.none", "was not found: no Android project with a launcher Activity "
+                     "is in this folder. Start `echolot ui` in the folder of the app's project."), behind)
+    lead = name or APP
     if traced is False and found.get("profileable"):
         # The edit is made and the build on the phone is older than it: the
         # step left is the build and the install, not the tag (#1306).
-        return _line(RED, lead, "cannot be measured yet: the build of it installed on the phone is neither "
-                     "profileable nor debuggable, and a recording of it shows nothing of the app. "
-                     f"`{found['manifest']}` already has `<profileable android:shell=\"true\" />`, and the "
-                     "build on the phone was made before it: build the app and install it again.", behind)
+        return _line(RED, lead, Said("ready.app.reinstall", "cannot be measured yet: the build of it installed "
+                     "on the phone is neither profileable nor debuggable, and a recording of it shows nothing of "
+                     f"the app. `{found['manifest']}` already has `<profileable android:shell=\"true\" />`, and "
+                     "the build on the phone was made before it: build the app and install it again.",
+                     manifest=found["manifest"]), behind)
     if traced is False:
-        return _line(RED, lead, "cannot be measured yet: the build of it installed on the phone is neither "
-                     "profileable nor debuggable, and a recording of it shows nothing of the app. Add "
-                     "`<profileable android:shell=\"true\" />` inside `<application>` in "
-                     f"`{found['manifest']}`, then build and install it again.", behind)
+        return _line(RED, lead, Said("ready.app.not_traced", "cannot be measured yet: the build of it installed "
+                     "on the phone is neither profileable nor debuggable, and a recording of it shows nothing of "
+                     "the app. Add `<profileable android:shell=\"true\" />` inside `<application>` in "
+                     f"`{found['manifest']}`, then build and install it again.", manifest=found["manifest"]), behind)
     if traced is None and not (found.get("profileable") or found.get("profileable_by")):
-        return _line(RED, lead, "cannot be measured yet: a release-like build of it shows nothing of the "
-                     "app in a recording. Add `<profileable android:shell=\"true\" />` inside "
-                     f"`<application>` in `{found['manifest']}`, then build and install it again.", behind)
+        return _line(RED, lead, Said("ready.app.not_profileable", "cannot be measured yet: a release-like build "
+                     "of it shows nothing of the app in a recording. Add `<profileable android:shell=\"true\" />` "
+                     f"inside `<application>` in `{found['manifest']}`, then build and install it again.",
+                     manifest=found["manifest"]), behind)
     best = scan_mod.preferred(facts.variants)
     if best is None:
-        return _line(GREEN, lead, "can be measured. Which build to take could not be read from "
-                     "its build script.", behind)
+        return _line(GREEN, lead, Said("ready.app.no_variant", "can be measured. Which build to take could not "
+                     "be read from its build script."), behind)
     if best.get("debuggable") is True:
         # `preferred` puts a debuggable variant last: when it comes first,
         # every variant is one.
-        return _line(RED, lead, "has only debuggable builds, and a debuggable build runs slower and "
-                     "differently: what is measured on it is not what a user gets. Add a build type "
-                     "that is not debuggable, the way a `benchmark` one is.", behind)
+        return _line(RED, lead, Said("ready.app.only_debuggable", "has only debuggable builds, and a debuggable "
+                     "build runs slower and differently: what is measured on it is not what a user gets. Add a "
+                     "build type that is not debuggable, the way a `benchmark` one is."), behind)
     chosen = measured(cfg, facts)
     if chosen is None:
         # The config measures a package no variant installs as (#812): what
@@ -360,35 +378,41 @@ def app(cfg: Config | None, facts: scan_mod.Facts | None, said: dict[str, list[s
         # does not read it may be the one that makes the name.
         ids = list(dict.fromkeys(v["application_id"] for v in facts.variants if v.get("application_id")))
         if ids and not any(v.get("unread") for v in facts.variants):
-            return _line(RED, lead, "is not a package this project's build script makes: it makes "
-                         + ", ".join(f"`{i}`" for i in ids[:6]) + ". A phone that answers to the name has "
-                         "another build on it, and what is measured there is not this code. Set "
-                         f"`project.package` in `echolot.yml` to `{best['application_id']}`, the "
-                         f"`{best['name']}` build's, and install that build.", behind)
-        return _line(GREEN, lead, "can be measured. Which of this project's builds installs as it could not "
-                     "be read from its build script.", behind)
+            makes = ", ".join(f"`{i}`" for i in ids[:6])
+            return _line(RED, lead, Said("ready.app.other_package", "is not a package this project's build script "
+                         f"makes: it makes {makes}. A phone that answers to the name has another build on it, and "
+                         "what is measured there is not this code. Set `project.package` in `echolot.yml` to "
+                         f"`{best['application_id']}`, the `{best['name']}` build's, and install that build.",
+                         makes=makes, package=best["application_id"], build=best["name"]), behind)
+        return _line(GREEN, lead, Said("ready.app.unmatched", "can be measured. Which of this project's builds "
+                     "installs as it could not be read from its build script."), behind)
     if chosen.get("debuggable") is True:
-        return _line(RED, lead, f"is the `{chosen['name']}` build, and a debug build runs slower and "
-                     "differently: what is measured on it is not what a user gets. Set `project.package` in "
-                     f"`echolot.yml` to `{best['application_id']}`, the `{best['name']}` build's, and "
-                     "install that build.", behind)
-    text = f"can be measured on the `{chosen['name']}` build."
+        return _line(RED, lead, Said("ready.app.debug", f"is the `{chosen['name']}` build, and a debug build runs "
+                     "slower and differently: what is measured on it is not what a user gets. Set "
+                     f"`project.package` in `echolot.yml` to `{best['application_id']}`, the `{best['name']}` "
+                     "build's, and install that build.", chosen=chosen["name"], package=best["application_id"],
+                     build=best["name"]), behind)
+    text = Said("ready.app.ok", f"can be measured on the `{chosen['name']}` build.", build=chosen["name"])
     if chosen.get("unread"):
         # Part of the package is set where `scan` does not read it (#816):
         # the name may lack a suffix, and an old install of another variant
         # answers to the short one.
-        base = chosen.get("application_id") or lead
-        text += (" Part of its package is set where echolot does not read it, so the build may install "
-                 "under a longer name, and a phone that answers to this one may have another build on "
-                 f"it: `adb shell pm list packages {base}` lists the ones installed.")
+        base = str(chosen.get("application_id") or lead)
+        text = joined([text, Said("ready.app.longer_name", "Part of its package is set where echolot does not "
+                                  "read it, so the build may install under a longer name, and a phone that "
+                                  "answers to this one may have another build on it: "
+                                  f"`adb shell pm list packages {base}` lists the ones installed.", package=base)])
     return _line(GREEN, lead, text, behind)
 
 
 def looked_words(looked: list[str]) -> str:
     """The module folders `scan` read for an app it did not find: three by
     name, the rest counted."""
-    names = ["this folder" if f in ("", ".") else f"`{f}`" for f in looked]
-    return ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+    names = joined([Said("ready.looked.here", "this folder") if f in ("", ".") else f"`{f}`" for f in looked[:3]],
+                   ", ")
+    if len(looked) > 3:
+        return Said("ready.looked.more", f"{names} and {len(looked) - 3} more", names=names, n=len(looked) - 3)
+    return names
 
 
 def measured(cfg: Config | None, facts: scan_mod.Facts) -> dict | None:
@@ -410,11 +434,13 @@ def measured(cfg: Config | None, facts: scan_mod.Facts) -> dict | None:
 
 
 _AGENT = {
-    "claude": ("/echolot", "Paste it into Claude Code opened on this project."),
-    "plugin": (None, "Ask the agent that has echolot's plugin: its echolot skill takes this step."),
-    "any": ("echolot guide", "Run it for your agent: it prints how the agent takes this step."),
+    "claude": ("/echolot", Said("ready.how.claude", "Paste it into Claude Code opened on this project.")),
+    "plugin": (None, Said("ready.how.plugin", "Ask the agent that has echolot's plugin: its echolot skill takes "
+                          "this step.")),
+    "any": ("echolot guide", Said("ready.how.any", "Run it for your agent: it prints how the agent takes this "
+                                  "step.")),
 }
-_TERMINAL = "Run it in a terminal opened in the project's folder, then press Refresh."
+_TERMINAL = Said("ready.how.terminal", "Run it in a terminal opened in the project's folder, then press Refresh.")
 
 
 def next_step(st: dict, says: dict[str, list[str]], cfg: Config | None) -> dict[str, Any]:
@@ -429,23 +455,24 @@ def next_step(st: dict, says: dict[str, list[str]], cfg: Config | None) -> dict[
                             "behind": [("echolot", f"next: {said}") for said in says.get("next", [])]}
     ask, how_agent = _AGENT[state.door(st)]
     if kind == "upgrade":
-        step.update(text="This project's files for the agent were written by a newer echolot than the "
-                         f"one running here. Upgrade it: {layer.UPGRADE}. Then press Refresh.",
+        step.update(text=Said("ready.next.upgrade", "This project's files for the agent were written by a newer "
+                              f"echolot than the one running here. Upgrade it: {layer.UPGRADE}. Then press Refresh.",
+                              command=layer.UPGRADE),
                     how=None)
     elif kind == "init":
         fresh = st.get("layer_verdict") == "absent"
-        step.update(text=("echolot is not set up in this project yet. This installs its files for the "
-                          "agent and checks this computer." if fresh else
-                          "echolot's files in this project are from an older version. This brings them "
-                          "up to date."),
+        step.update(text=(Said("ready.next.init", "echolot is not set up in this project yet. This installs its "
+                               "files for the agent and checks this computer.") if fresh else
+                          Said("ready.next.init_older", "echolot's files in this project are from an older "
+                               "version. This brings them up to date.")),
                     command="echolot init")
     elif kind == "doctor":
-        step.update(text="This computer's last self-check did not pass, so no report made here can be "
-                         "trusted. Run it again and fix what it names.",
+        step.update(text=Said("ready.next.doctor", "This computer's last self-check did not pass, so no report "
+                              "made here can be trusted. Run it again and fix what it names."),
                     command="echolot doctor")
     elif kind == "setup":
-        step.update(text="echolot does not know this app yet: the project has no `echolot.yml`. An agent "
-                         "writes it from the repository and one trial recording.",
+        step.update(text=Said("ready.next.setup", "echolot does not know this app yet: the project has no "
+                              "`echolot.yml`. An agent writes it from the repository and one trial recording."),
                     command=ask if ask != "echolot guide" else "echolot guide setup", how=how_agent)
     elif kind == "fix-config":
         # The reason in the step itself: under All settings alone it is
@@ -453,43 +480,48 @@ def next_step(st: dict, says: dict[str, list[str]], cfg: Config | None) -> dict[
         # pairs with the sentence's; `project_state` already names the file
         # as it is in the project.
         said = str(st["config"]["error"]).replace("`", "'")
-        step.update(text="`echolot.yml` is there and does not load, so nothing can be read from it. "
-                         f"Fix what this names, then press Refresh: {said}",
+        step.update(text=Said("ready.next.fix_config", "`echolot.yml` is there and does not load, so nothing can "
+                              f"be read from it. Fix what this names, then press Refresh: {said}", said=said),
                     how=None)
     elif kind == "resume-or-new":
-        question = (st.get("hunt") or {}).get("question") or "the earlier question"
-        step.update(text=f"An investigation is open: \"{question}\". An agent asks whether to carry on "
-                         "with it or to start a new one.",
+        question = (st.get("hunt") or {}).get("question") or Said("ready.next.earlier_question",
+                                                                   "the earlier question")
+        step.update(text=Said("ready.next.resume", f"An investigation is open: \"{question}\". An agent asks "
+                              "whether to carry on with it or to start a new one.", question=question),
                     command=ask, how=how_agent)
     else:
         if kind == "init-force":
-            step["note"] = ("One thing only you can settle first: some files under `.claude/` differ from "
-                            "the ones this echolot installs and may carry edits made here. `echolot init` "
-                            "lists them, and `echolot init --all` overwrites them: keep the edits with git "
-                            "before that.")
+            step["note"] = Said("ready.next.init_force", "One thing only you can settle first: some files under "
+                                "`.claude/` differ from the ones this echolot installs and may carry edits made "
+                                "here. `echolot init` lists them, and `echolot init --all` overwrites them: keep "
+                                "the edits with git before that.")
         elif kind == "fix-settings":
-            step["note"] = ("`.claude/settings.json` does not parse, so echolot cannot add its permission "
-                            "to it. Fix it by hand when you can; the step below works without it.")
+            step["note"] = Said("ready.next.fix_settings", "`.claude/settings.json` does not parse, so echolot "
+                                "cannot add its permission to it. Fix it by hand when you can; the step below "
+                                "works without it.")
         what, command = state.by_hand(st)
         step["what"] = what
-        scenario = (st.get("config") or {}).get("scenario") or "the scenario"
+        scenario = (st.get("config") or {}).get("scenario") or Said("ready.next.the_scenario", "the scenario")
         if what == "collect":
             mode = ""
             if cfg is not None:
                 with contextlib.suppress(ConfigError):
                     mode = str(cfg.value(runner.MODE))
-            step.update(text=(f"There are no recordings of `{scenario}` yet. This runs its macrobenchmark "
-                              "on the phone and gathers the recordings it writes."
+            step.update(text=(Said("ready.next.collect_gradle", f"There are no recordings of `{scenario}` yet. "
+                                   "This runs its macrobenchmark on the phone and gathers the recordings it "
+                                   "writes.", scenario=scenario)
                               if mode == "gradle" else
-                              f"There are no recordings of `{scenario}` yet. This opens the app on the "
-                              "phone a few times and records each run. Nothing in your code changes."),
+                              Said("ready.next.collect", f"There are no recordings of `{scenario}` yet. This "
+                                   "opens the app on the phone a few times and records each run. Nothing in your "
+                                   "code changes.", scenario=scenario)),
                         command=command)
         else:
             count = (st.get("traces") or {}).get("scenario")
             if count is None:
                 count = (st.get("traces") or {}).get("count")
-            step.update(text=f"The recordings of `{scenario}` are there, {count} of them. This reads them "
-                             "into a report and says in plain words what is fine and what needs attention.",
+            step.update(text=Said("ready.next.analyze", f"The recordings of `{scenario}` are there, {count} of "
+                                  "them. This reads them into a report and says in plain words what is fine and "
+                                  "what needs attention.", scenario=scenario, n=count),
                         command=command)
     return step
 
@@ -698,6 +730,9 @@ def _toolchain(head: str) -> str:
 
 
 _UNIT = {"s": "second", "m": "minute", "h": "hour", "d": "day"}
+# A length of time in words, by its unit, and the same as long ago.
+_SPAN = {"s": "ready.span.s", "m": "ready.span.m", "h": "ready.span.h", "d": "ready.span.d"}
+_AGO = {"s": "ready.ago.s", "m": "ready.ago.m", "h": "ready.ago.h", "d": "ready.ago.d"}
 
 
 def _spelled(short: str) -> str:
@@ -707,17 +742,26 @@ def _spelled(short: str) -> str:
     if not m:
         return str(short)
     n = int(m.group(1))
-    return f"{n} {_UNIT[m.group(2)]}{'' if n == 1 else 's'}"
+    return Said(_SPAN[m.group(2)], f"{n} {_UNIT[m.group(2)]}{'' if n == 1 else 's'}", n=n)
 
 
 def _ago(epoch: float | None) -> str | None:
     """`when.ago` in words: "96 days ago". None for a time that is not known."""
     said = when.ago(epoch)
-    return f"{_spelled(said[:-4])} ago" if said.endswith(" ago") else None
+    if not said.endswith(" ago"):
+        return None
+    m = re.fullmatch(r"(\d+)([smhd])", said[:-4].strip())
+    if not m:
+        return f"{said[:-4]} ago"
+    return Said(_AGO[m.group(2)], f"{_spelled(said[:-4])} ago", n=int(m.group(1)))
 
 
 def _times(n: int) -> str:
-    return {1: "once", 2: "twice"}.get(n) or f"{n} times"
+    if n == 1:
+        return Said("ready.times.once", "once")
+    if n == 2:
+        return Said("ready.times.twice", "twice")
+    return Said("ready.times.many", f"{n} times", n=n)
 
 
 def _report(path: Path) -> dict[str, Any] | None:
@@ -728,6 +772,12 @@ def _report(path: Path) -> dict[str, Any] | None:
     except (ConfigError, OSError, ValueError, TypeError, KeyError, AttributeError):
         return None
     return report if isinstance(report.get("verdict"), dict) else None
+
+
+# How many launches a report was made from, by what one of them is called
+# (`plain._Ctx.noun`): one, spelled out, and more.
+_RUNS = {"launch": ("ready.runs.one_launch", "ready.runs.launch"), "run": ("ready.runs.one_run", "ready.runs.run"),
+         "recording": ("ready.runs.one_recording", "ready.runs.recording")}
 
 
 def report_words(rep: dict, report: dict[str, Any], said: str) -> str:
@@ -742,21 +792,26 @@ def report_words(rep: dict, report: dict[str, Any], said: str) -> str:
     """
     ctx = plain._Ctx(report)
     made = _ago(when.iso_epoch(rep.get("generated_at")))
-    runs = _counted(int(rep.get("runs") or 1), ctx.noun, ctx.plural)
-    out = [f"Made {made} from {runs}." if made else f"Made from {runs}."]
+    n = int(rep.get("runs") or 1)
+    runs = Said(_RUNS.get(ctx.noun, _RUNS["run"])[n != 1], _counted(n, ctx.noun, ctx.plural), n=n)
+    out = [Said("ready.report.made_ago", f"Made {made} from {runs}.", made=made, runs=runs) if made
+           else Said("ready.report.made", f"Made from {runs}.", runs=runs)]
     total, found = rep.get("run"), int(rep.get("fired") or 0)
     if isinstance(total, int) and total > 0:
         if found == 0:
-            out.append("The one check found nothing." if total == 1 else f"None of the {total} checks found anything.")
+            out.append(Said("ready.report.one_nothing", "The one check found nothing.") if total == 1 else
+                       Said("ready.report.none", f"None of the {total} checks found anything.", n=total))
         elif found >= total:
-            out.append("The one check found something." if total == 1 else f"Each of the {total} checks found something.")
+            out.append(Said("ready.report.one_something", "The one check found something.") if total == 1 else
+                       Said("ready.report.each", f"Each of the {total} checks found something.", n=total))
         else:
-            out.append(f"{found} of the {total} checks found something.")
+            out.append(Said("ready.report.some", f"{found} of the {total} checks found something.", found=found,
+                            n=total))
     if "made with --defaults" in said:
-        out.append("It was made on the built-in thresholds, not the config's.")
+        out.append(Said("ready.report.defaults", "It was made on the built-in thresholds, not the config's."))
     elif "made with an older config" in said:
-        out.append("The settings have changed since.")
-    return " ".join(out)
+        out.append(Said("ready.report.older_config", "The settings have changed since."))
+    return joined(out)
 
 
 def latest(st: dict) -> list[dict[str, Any]]:
@@ -773,23 +828,26 @@ def latest(st: dict) -> list[dict[str, Any]]:
         mine = {**usable, "sha": sha} if usable else None
         entry: dict[str, Any] = {"key": name, "scenario": name or (usable or {}).get("scenario"),
                                  "path": None, "verdict": None,
-                                 "plain": "No report yet. It appears here once its recordings are read.",
+                                 "plain": Said("ready.latest.none", "No report yet. It appears here once its "
+                                               "recordings are read."),
                                  "said": cli._report_text(rep, mine, project, "no report yet")}
         if rep:
             report = None if rep.get("error") else _report(rep["path"])
             if report is None:
                 # A file that is there and is no report has no page to open.
-                entry["plain"] = ("A report file is there and does not read. Run `echolot analyze` again "
-                                  "to write it anew.")
+                entry["plain"] = Said("ready.latest.unread", "A report file is there and does not read. Run "
+                                      "`echolot analyze` again to write it anew.")
             else:
                 entry.update(verdict=report["verdict"], path=rep["path"],
                              plain=report_words(rep, report, entry["said"]),
                              notes=report_page.window_notes(report))
                 if name and rep is st.get("old_report"):
                     # Made while the config named this scenario alone (#1311).
-                    entry["plain"] += (f" It is at `{cli._rel_to(rep['path'], project)}`, from before the config "
-                                       f"named several scenarios; the next check of {name} compares with it "
-                                       f"and writes its report to `.echolot/out/{name}/`.")
+                    at = cli._rel_to(rep["path"], project)
+                    entry["plain"] = joined([entry["plain"], Said(
+                        "ready.latest.old", f"It is at `{at}`, from before the config named several scenarios; the "
+                        f"next check of {name} compares with it and writes its report to `.echolot/out/{name}/`.",
+                        path=at, scenario=name)])
         out.append(entry)
     return out
 
@@ -807,16 +865,28 @@ def hunt_words(h: dict[str, Any]) -> str:
     been open or when it ended. The counts are the record's, the length of
     time is `hunt._ran_for`, and the date is `_at`."""
     recorded, kept = int(h.get("collects") or 0), int(h.get("reports") or 0)
-    first = f"The app was recorded {_times(recorded)}" if recorded else "The app was not recorded"
-    first += (" and no report was kept." if not kept else
-              " and one report was kept." if kept == 1 else f" and {kept} reports were kept.")
+    times = _times(recorded)
+    first = (Said("ready.hunt.recorded", f"The app was recorded {times}", times=times) if recorded
+             else Said("ready.hunt.not_recorded", "The app was not recorded"))
+    first = joined([first, Said("ready.hunt.kept_none", " and no report was kept.") if not kept else
+                    Said("ready.hunt.kept_one", " and one report was kept.") if kept == 1 else
+                    Said("ready.hunt.kept", f" and {kept} reports were kept.", n=kept)], "")
     ran = hunt_mod._ran_for(h)
+    span = _spelled(ran) if ran else None
     if (h.get("status") or "open") == "open":
-        second = f"It is open, with {_spelled(ran)} of work so far." if ran else "It is open."
+        second = (Said("ready.hunt.open_for", f"It is open, with {span} of work so far.", span=span) if ran
+                  else Said("ready.hunt.open", "It is open."))
     else:
-        second = ("It ended" + (f" on {_at(h['closed_at'])}" if h.get("closed_at") else "")
-                  + (f", after {_spelled(ran)}" if ran else "") + ".")
-    return f"{first} {second}"
+        at = _at(h["closed_at"]) if h.get("closed_at") else None
+        if at and ran:
+            second = Said("ready.hunt.ended_on_after", f"It ended on {at}, after {span}.", at=at, span=span)
+        elif at:
+            second = Said("ready.hunt.ended_on", f"It ended on {at}.", at=at)
+        elif ran:
+            second = Said("ready.hunt.ended_after", f"It ended, after {span}.", span=span)
+        else:
+            second = Said("ready.hunt.ended", "It ended.")
+    return joined([first, second])
 
 
 def investigations(project: Path) -> list[dict[str, Any]]:
@@ -834,8 +904,10 @@ def investigations(project: Path) -> list[dict[str, Any]]:
             # What its own page shows, for the link to it: the agent's answer
             # (a verdict, or the text it was closed with), the rounds so far
             # of one still open, the rounds of one that was left.
-            "page": ("Agent's answer" if isinstance(h.get("verdict"), dict) or h.get("status") == "concluded"
-                     else "The rounds so far" if (h.get("status") or "open") == "open" else "Its rounds"),
+            "page": (Said("ready.inv.answer", "Agent's answer") if isinstance(h.get("verdict"), dict)
+                     or h.get("status") == "concluded"
+                     else Said("ready.inv.so_far", "The rounds so far") if (h.get("status") or "open") == "open"
+                     else Said("ready.inv.rounds", "Its rounds")),
             "reports": [k for k, data in sorted(filed.items()) if data is not None and "detectors" in data],
             "unread": [k for k, data in sorted(filed.items()) if data is None or "detectors" not in data],
         })
@@ -847,8 +919,8 @@ def behind(ready: list[dict[str, Any]], step: dict[str, Any], says: dict[str, li
     """The rows of "All settings" that are no setting: what `echolot` prints
     behind each sentence the page says in its own words. The three ready
     lines, the next step, the recordings and reports, the investigations."""
-    rows = [{"label": line["lead"], "text": line["state"].capitalize() + ".", "behind": line["behind"]}
-            for line in ready]
+    rows = [{"label": line["lead"], "text": _STATE_SAID.get(line["tone"]) or line["state"].capitalize() + ".",
+             "behind": line["behind"]} for line in ready]
     if step.get("behind"):
         rows.append({"label": "The next step", "text": "", "behind": step["behind"]})
     files = [("echolot", f"{key}: {said}") for key in ("traces", "report", "scenario") for said in says.get(key, [])]
@@ -888,9 +960,9 @@ def repo_read(src: Sources) -> str | None:
     if ago is None:
         return None
     if re.match(r"\d+ seconds? ago", ago):
-        ago = "moments ago" if int(ago.split(" ", 1)[0]) < 10 else ago
-    return (f"echolot read the repository {ago}. It reads it again when a build script, a manifest or the build "
-            "code changes, when a source file comes or goes, and at Refresh.")
+        ago = Said("ready.ago.moments", "moments ago") if int(ago.split(" ", 1)[0]) < 10 else ago
+    return Said("ready.repo_read", f"echolot read the repository {ago}. It reads it again when a build script, a "
+                "manifest or the build code changes, when a source file comes or goes, and at Refresh.", ago=ago)
 
 
 def lines(project: Path, config: str, src: Sources, st: dict | None = None,
@@ -941,13 +1013,14 @@ def read(project: Path, config: str, src: Sources, tp_binary: str | None = None,
         # line's own advice (#556). A project whose modules `scan` read and
         # found no launcher in keeps its step: it is the folder to set up,
         # and an agent can read the build where `scan` cannot (#1101).
-        step.update(text="echolot found no Android app in this folder. Start `echolot ui` in the folder of "
-                         "the app's project.", command=None, how=None, note=None)
+        step.update(text=Said("ready.next.no_app", "echolot found no Android app in this folder. Start "
+                              "`echolot ui` in the folder of the app's project."), command=None, how=None, note=None)
     if step.get("what") == "collect" and any(line["tone"] == RED for line in ready[1:]):
         # `next` does not ask the phone or the repository. A recording does.
         # Kept apart from the step's own note: a page with the button says
         # this beside the button instead.
-        step["red"] = "Fix what is marked red first: a recording needs the phone, and an app that can be measured."
+        step["red"] = Said("ready.next.red", "Fix what is marked red first: a recording needs the phone, and an "
+                           "app that can be measured.")
     past = investigations(project)
     return {
         "project": project, "name": app_name(cfg, facts),

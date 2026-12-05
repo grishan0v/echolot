@@ -1,0 +1,138 @@
+name: device
+
+# Marks every issue with what it takes to build, and keeps the Copilot coding
+# agent off the issues it cannot build.
+#
+# Copilot works on a hosted runner: no Android device, no app to build, no
+# recorded trace, and a firewall in front of the network. Handed a spike that
+# needed all three, it read the repository for an hour and opened a pull
+# request with no changes in it. Nothing on the issue said the work needed a
+# device, so nothing stopped it being assigned.
+#
+# Two labels say it. `no-device`: the repository alone is enough, the code,
+# the tests and the traces the tests make. `needs-device`: a person has to run
+# something, on a device, a real app or a trace that is not in the
+# repository. The issue forms ask the question, required, and this program
+# sets the label from the answer. An issue opened without a form (`gh issue
+# create`, the API) and without either label gets `needs-device` and a comment
+# that says how to change it: an issue nobody has sorted is not one an agent
+# takes on its own.
+#
+# Copilot stays assigned only to an issue that has `no-device` and not
+# `needs-device`. Assigned to any other, or when the label changes under it,
+# it is unassigned, with a comment that says why. AGENTS.md tells the agent
+# the same, for a session that started before this ran.
+#
+# When. `opened` and `edited` read the form's answer; `edited` only when the
+# body changed, so an edit of the title leaves a label set by hand alone.
+# `labeled`, `unlabeled` and `assigned` run the check on Copilot. The program's
+# own changes start no run: GitHub does not start workflows on events its
+# token causes.
+#
+# Why this is safe on an issue anyone can open. `issues` runs this file as the
+# default branch has it, with a token that can write issues and nothing else.
+# Nothing is checked out and no action runs. The program reads the event from
+# the file the runner writes, never from text pasted into the script, and it
+# prints only sentences of its own: a line of an issue body that starts with
+# `::` would be read by the runner as a command, and `gh` runs with its output
+# captured for that reason. tests/test_device.py runs the program against the
+# issue forms and holds this file to all of the above.
+
+on:
+  issues:
+    types: [opened, edited, labeled, unlabeled, assigned]
+
+permissions: {}
+
+# One run at a time per issue, in order: a label added a second after the
+# assignment is the one that counts.
+concurrency:
+  group: device-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  device:
+    name: What it takes
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Label the issue and keep Copilot to what it can build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess, sys
+
+          NEEDS, NONE = "needs-device", "no-device"
+          # The form's question, and the start of each answer to it.
+          QUESTION = "What it takes"
+          ANSWERS = {"The repository alone": NONE, "A device": NEEDS}
+          POLICY = (f"https://github.com/{os.environ['GITHUB_REPOSITORY']}"
+                    "/blob/main/docs/planning.md#filing-an-issue")
+
+          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
+              event = json.load(f)
+          action, issue = event.get("action"), event["issue"]
+          labels = {label["name"] for label in issue.get("labels") or []}
+
+
+          def answered(body):
+              """The label the form's answer asks for, or None when there is no answer."""
+              body = (body or "").replace("\r\n", "\n")
+              found = re.search(rf"^###[ \t]*{re.escape(QUESTION)}[ \t]*\n+(.*)$", body, re.M)
+              said = found.group(1).strip() if found else ""
+              return next((label for start, label in ANSWERS.items() if said.startswith(start)),
+                          None)
+
+
+          add, remove, comments = [], [], []
+          read_body = action == "opened" or (action == "edited" and "body" in event.get("changes", {}))
+          want = answered(issue.get("body")) if read_body else None
+          if want:
+              other = NEEDS if want == NONE else NONE
+              add += [want] if want not in labels else []
+              remove += [other] if other in labels else []
+          elif action == "opened" and not labels & {NEEDS, NONE}:
+              add.append(NEEDS)
+              comments.append(
+                  f"This issue has neither `{NONE}` nor `{NEEDS}`, so it got `{NEEDS}`: "
+                  f"an agent without a device does not take it. When the repository alone "
+                  f"is enough to build it, swap the label for `{NONE}`. Why: {POLICY}")
+          labels = (labels | set(add)) - set(remove)
+
+          copilot = [a["login"] for a in issue.get("assignees") or []
+                     if "copilot" in a["login"].lower()]
+          unassign = copilot if copilot and (NONE not in labels or NEEDS in labels) else []
+          if unassign:
+              comments.append(
+                  f"Copilot was unassigned: it works without a device, and this issue is "
+                  f"not marked `{NONE}`. Assign it again once the issue is `{NONE}` and "
+                  f"not `{NEEDS}`. Why: {POLICY}")
+
+          plan = {"add": add, "remove": remove, "unassign": unassign, "comments": comments}
+          if os.environ.get("DRY_RUN"):
+              print(json.dumps(plan))
+              sys.exit(0)
+
+
+          def gh(method, path, *fields):
+              """One call to the REST API, its output kept off the log."""
+              args = ["gh", "api", "-X", method, f"repos/{os.environ['GITHUB_REPOSITORY']}/{path}"]
+              for field in fields:
+                  args += ["-f", field]
+              subprocess.run(args, check=True, capture_output=True)
+
+
+          number = issue["number"]
+          if add:
+              gh("POST", f"issues/{number}/labels", *[f"labels[]={name}" for name in add])
+          for name in remove:
+              gh("DELETE", f"issues/{number}/labels/{name}")
+          if unassign:
+              gh("DELETE", f"issues/{number}/assignees", *[f"assignees[]={a}" for a in unassign])
+          for text in comments:
+              gh("POST", f"issues/{number}/comments", f"body={text}")
+          print(f"labels added: {add or 'none'}, removed: {remove or 'none'}; "
+                f"Copilot unassigned: {'yes' if unassign else 'no'}")
+          PY
