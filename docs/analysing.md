@@ -991,15 +991,58 @@ four — and `report.json` keeps the block either way:
 "drift": { "runs": 15, "rows": 62, "score": 0.117, "chance": 0.071, "p": 0.026,
            "drifts": true,
            "most": [ { "detector": "io_wait", "location": "com.example.app · main", "rho": 0.74,
-                       "first_ms": 610.3, "last_ms": 687.1 }, … ] }
+                       "first_ms": 610.3, "last_ms": 687.1 }, … ],
+           "where": "through" }
 ```
 
 `drifts` is `null` with no `p` under 8 runs or with no row to read; `most`, the
 three rows that follow the order closest with the median of their first and
-last third of runs, only when it is `true`. Where only the first runs stand
-apart the device was still settling, and the set without them is one state;
-where the values climb or fall all the way, `runner.cooldown` holds the device
-to one temperature. `compare` warns when either side drifts — see
+last third of runs, and `where`, only when it is `true`.
+
+A set that drifts is then asked where, because the remedy differs (#1423). Its
+first run is left out, then two, up to a third of the set and as long as 8
+runs remain, and the rest is put to the same test with the same bar. Where the
+rest no longer drifts, and does not keep going the way the runs left out stood
+apart from it, those runs are a head the device was still settling in
+(`"where": "head"`, `"head": 3`, and the rest's own `p` as `rest_p`), and the
+report ends its warning with what to do:
+
+```text
+… Without its first 3 runs the set no longer drifts (p = 0.782 for the other 9): likely a device still settling. `runner.warmup: 3` launches the app 3 times before the next round and records none of them; the runs already recorded are read without them by naming to `analyze` the traces from `s_iter003.perfetto-trace` on.
+```
+
+[`runner.warmup`](collecting.md#the-first-launch-since-an-install) is for the
+next round. For the one already on disk nothing new is needed: `analyze` reads
+the traces it is named, and the set less its head is the same traces from the
+one named on. Where the rest still drifts however many first runs are left
+out, the drift runs from end to end (`"where": "through"`), and leaving runs
+out does not cure it:
+
+```text
+… Without its first runs, up to 4, it still drifts: likely a drift from end to end, which leaving runs out does not cure. Record the two sides of a comparison by turns, a few runs each (before, after, before, …), so that both see the same drift, or hold the device to one temperature with `runner.cooldown`.
+```
+
+A set of 8 runs cannot lose one and still be judged (`"where": null`), and gets
+the advice that serves either kind: the sides by turns, or `runner.cooldown`.
+
+This is a second look at runs the first test already called drifting, and it
+reads one way only: a rest that clears the bar has not been shown to drift, on
+fewer runs, which is not the same as shown steady. So the words say "likely",
+and `drifts` and `p` stay the set's own. Two things keep the reading from
+leaning on fewer runs alone. The rest must also not keep going the way its
+head stood apart from it, falling where the head stood above it: a test of
+one direction, which a steady slope fails and a settled device passes. Of 40
+seeded sets of 12 runs growing 2% a run, 12 read as a head without it and 2
+with it. And the head is the fewest runs that clear the bar, then each run
+after them that sits nearer the head than the rest: one slow run left at the
+front of the rest is one run out of order, which no test of orders tells from
+chance. Of 27 seeded sets of 12 whose first three runs were slow, and which
+drifted, 7 read as a head of three without that and 24 with it. On a short,
+noisy set a slope can still read as a head, and a run past the head may still
+have been settling. The same set gives the same words every time: the orders
+come from the same seed.
+
+`compare` warns when either side drifts, with the same advice for each — see
 [the comparison](compare.md#runs-that-drift).
 
 The same question in a comparison's units, with the noise of random halves
