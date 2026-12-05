@@ -18,6 +18,12 @@ name: device
 # that says how to change it: an issue nobody has sorted is not one an agent
 # takes on its own.
 #
+# `no-device` also asks for a test to aim at. An issue that carries it has a
+# **How to check it** section, or for a bug **Reproduction details**, with
+# something in it. Without one the label is taken off, with a comment: an
+# agent handed a change and no way to check it read the code for thirty turns
+# and stopped (#1424).
+#
 # Copilot stays assigned only to an issue that has `no-device` and not
 # `needs-device`. Assigned to any other, or when the label changes under it,
 # it is unassigned, with a comment that says why. AGENTS.md tells the agent
@@ -68,6 +74,10 @@ jobs:
           # The form's question, and the start of each answer to it.
           QUESTION = "What it takes"
           ANSWERS = {"The repository alone": NONE, "A device": NEEDS}
+          # The sections that say how a change is checked: the feature form's,
+          # and the bug form's steps to reproduce. An empty optional field of a
+          # form comes out as "_No response_".
+          CHECKS = ("How to check it", "Reproduction details")
           POLICY = (f"https://github.com/{os.environ['GITHUB_REPOSITORY']}"
                     "/blob/main/docs/planning.md#filing-an-issue")
 
@@ -86,6 +96,17 @@ jobs:
                           None)
 
 
+          def checkable(body):
+              """Whether a section of the body says how to check the change, and is not empty."""
+              body = (body or "").replace("\r\n", "\n")
+              for heading in CHECKS:
+                  found = re.search(rf"^#{{1,6}}[ \t]*{re.escape(heading)}[ \t]*\n(.*?)(?=^#{{1,6}}[ \t]|\Z)",
+                                    body, re.M | re.S)
+                  if found and found.group(1).strip() not in ("", "_No response_"):
+                      return True
+              return False
+
+
           add, remove, comments = [], [], []
           read_body = action == "opened" or (action == "edited" and "body" in event.get("changes", {}))
           want = answered(issue.get("body")) if read_body else None
@@ -101,7 +122,18 @@ jobs:
                   f"is enough to build it, swap the label for `{NONE}`. Why: {POLICY}")
           labels = (labels | set(add)) - set(remove)
 
-          copilot = [a["login"] for a in issue.get("assignees") or []
+          if NONE in labels and not checkable(issue.get("body")):
+              if NONE in add:
+                  add.remove(NONE)
+              else:
+                  remove.append(NONE)
+              labels.discard(NONE)
+              comments.append(
+                  f"`{NONE}` was taken off: the issue has no **How to check it** section "
+                  f"(for a bug, **Reproduction details**), so an agent has no test to aim "
+                  f"for. Add the section, then the label again. Why: {POLICY}")
+
+          copilot =[a["login"] for a in issue.get("assignees") or []
                      if "copilot" in a["login"].lower()]
           unassign = copilot if copilot and (NONE not in labels or NEEDS in labels) else []
           if unassign:

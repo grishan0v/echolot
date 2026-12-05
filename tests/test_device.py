@@ -28,6 +28,7 @@ FORMS = sorted((ROOT / ".github" / "ISSUE_TEMPLATE").glob("*_*.yml"))
 NEEDS, NONE = "needs-device", "no-device"
 COPILOT = {"login": "Copilot", "type": "Bot"}
 PERSON = {"login": "someone", "type": "User"}
+CHECKED = "made with gh\n\n## How to check it\n\nA test on a fixture.\n"
 
 
 def _workflow() -> dict:
@@ -60,7 +61,8 @@ def _answers() -> list[str]:
 
 def _body(answer: str) -> str:
     """An issue body the way GitHub renders a filled form."""
-    return f"### Problem to solve\n\nslow\n\n### What it takes\n\n{answer}\n\n### LLM assistance\n\nnone\n"
+    return (f"### Problem to solve\n\nslow\n\n### What it takes\n\n{answer}\n\n"
+            f"### How to check it\n\na test\n\n### LLM assistance\n\nnone\n")
 
 
 def _plan(tmp_path: Path, action: str, *, body: str | None = "", labels=(), assignees=(),
@@ -113,7 +115,7 @@ def test_an_issue_without_a_form_or_a_label_needs_a_device(tmp_path):
 
 
 def test_a_label_given_at_creation_is_kept(tmp_path):
-    plan = _plan(tmp_path, "opened", body="made with gh", labels=[NONE])
+    plan = _plan(tmp_path, "opened", body=CHECKED, labels=[NONE])
     assert plan == {"add": [], "remove": [], "unassign": [], "comments": []}
 
 
@@ -139,7 +141,7 @@ def test_copilot_is_unassigned_from_an_issue_that_is_not_no_device(tmp_path, lab
 
 
 def test_copilot_stays_on_a_no_device_issue(tmp_path):
-    plan = _plan(tmp_path, "assigned", labels=[NONE], assignees=[COPILOT])
+    plan = _plan(tmp_path, "assigned", body=CHECKED, labels=[NONE], assignees=[COPILOT])
     assert plan["unassign"] == [] and plan["comments"] == []
 
 
@@ -170,3 +172,42 @@ def test_the_workflow_runs_with_what_it_needs_and_nothing_more():
     assert "uses" not in step, "no action runs: the step is the program"
     assert "${{" not in step["run"], "the event reaches the program from the file, not the script"
     assert "capture_output=True" in step["run"], "gh's output, which can carry the body, stays off the log"
+
+
+@pytest.mark.parametrize("action", ["opened", "labeled", "edited", "assigned"])
+def test_no_device_without_a_way_to_check_it_is_taken_off(tmp_path, action):
+    plan = _plan(tmp_path, action, body="made with gh, no sections", labels=[NONE],
+                 changes={"body": {"from": "…"}} if action == "edited" else None)
+    assert plan["remove"] == [NONE] and plan["add"] == []
+    assert any("How to check it" in text for text in plan["comments"])
+
+
+@pytest.mark.parametrize("body", [
+    "## How to check it\n\nA test on a fixture.\n",
+    "### How to check it\r\n\r\nA test.\r\n### LLM assistance\r\n\r\nnone\r\n",
+    "### Reproduction details\n\n1. run analyze on the demo set\n",
+])
+def test_a_check_section_keeps_the_label(tmp_path, body):
+    plan = _plan(tmp_path, "labeled", body=body, labels=[NONE])
+    assert plan == {"add": [], "remove": [], "unassign": [], "comments": []}
+
+
+@pytest.mark.parametrize("filled", ["", "_No response_"])
+def test_an_empty_check_section_counts_as_none(tmp_path, filled):
+    body = f"### How to check it\n\n{filled}\n\n### LLM assistance\n\nnone\n"
+    plan = _plan(tmp_path, "labeled", body=body, labels=[NONE])
+    assert plan["remove"] == [NONE]
+
+
+def test_copilot_goes_with_the_label(tmp_path):
+    plan = _plan(tmp_path, "assigned", body="no sections", labels=[NONE], assignees=[COPILOT])
+    assert plan["remove"] == [NONE] and plan["unassign"] == ["Copilot"]
+
+
+def test_every_form_has_a_section_that_says_how_to_check(tmp_path):
+    """An issue filed from either form keeps `no-device`: each asks for one, required."""
+    sections = {"feature_request.yml": "check", "bug_report.yml": "reproduction"}
+    for form in FORMS:
+        found = [item for item in yaml.safe_load(form.read_text(encoding="utf-8"))["body"]
+                 if item.get("id") == sections[form.name]]
+        assert len(found) == 1 and found[0]["validations"]["required"] is True, form.name
