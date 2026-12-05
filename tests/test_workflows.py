@@ -124,8 +124,11 @@ def test_the_package_job_runs_every_check_against_the_installed_artefacts():
     pytest runs them on an editable install, where the checkout answers for a
     pattern the build left out. The `package` job is the one place they run
     against the wheel and the sdist as built, so its doctor is `--full` (#1136).
+    The job runs scripts/check_package.sh, which scripts/check.sh runs too.
     """
     steps = _load(WORKFLOWS / "checks.yml")["jobs"]["package"]["steps"]
-    runs = "\n".join(step.get("run", "") for step in steps)
-    doctors = re.findall(r'"\$venv/bin/echolot" doctor[^)\n]*', runs)
+    runs = [step["run"] for step in steps if "run" in step]
+    assert runs == ["bash scripts/check_package.sh"], runs
+    script = (ROOT / "scripts" / "check_package.sh").read_text(encoding="utf-8")
+    doctors = re.findall(r'"\$venv/bin/echolot" doctor[^)\n]*', script)
     assert doctors == ['"$venv/bin/echolot" doctor -q --full '], doctors

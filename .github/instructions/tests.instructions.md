@@ -20,5 +20,4 @@ applyTo: "tests/**/*.py"
   `echolot/selftest.py`: `@check` when it reads a trace, `@logic` when it
   does not. pytest runs those too.
 - CI fails a pull request when fewer than 80% of its changed lines ran under
-  a test. To see those lines:
-  `pytest -n auto --cov=echolot --cov-report=xml && diff-cover coverage.xml --compare-branch=origin/main`.
+  a test. To see those lines: `scripts/check.sh tests coverage`.
