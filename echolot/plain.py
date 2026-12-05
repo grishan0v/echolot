@@ -510,7 +510,7 @@ _MAIN_TIME = frozenset({
 })
 
 
-def _on_main(det_id: str, row: dict[str, Any], ctx: _Ctx) -> bool:
+def on_main(det_id: str, row: dict[str, Any], main: str) -> bool:
     """Is this row time the main thread spent or lost, rather than the time of
     some other thread?
 
@@ -537,14 +537,18 @@ def _on_main(det_id: str, row: dict[str, Any], ctx: _Ctx) -> bool:
         # `main` since #511. A report written before then names the main
         # thread as the kernel does, and it is the row without `threads`.
         return row.get("location") == MAIN or (
-            "threads" not in row and bool(ctx.main) and row.get("location") == ctx.main)
-    if not ctx.main:
+            "threads" not in row and bool(main) and row.get("location") == main)
+    if not main:
         return False
     if det_id == "gc_pressure":
-        return str(row.get("thread") or detail) == ctx.main
+        return str(row.get("thread") or detail) == main
     if det_id == "repeated_work":
-        return detail.rstrip().endswith(f"— on {ctx.main}")
+        return detail.rstrip().endswith(f"— on {main}")
     return False
+
+
+def _on_main(det_id: str, row: dict[str, Any], ctx: _Ctx) -> bool:
+    return on_main(det_id, row, ctx.main)
 
 
 def _counts(det_id: str, row: dict[str, Any]) -> bool:

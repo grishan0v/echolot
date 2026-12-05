@@ -1145,7 +1145,8 @@ def cmd_analyze(args) -> int:
     if getattr(args, "noise", False):
         _noise(args, reports, cfg, out_dir)
     if getattr(args, "runs_for", None) is not None:
-        print("\n" + _runs_for(rep, args.runs_for))
+        print("\n" + _runs_for(rep, float(args.runs_for[:-2]),
+                               target_text=args.runs_for[:-2]))
     # Outside the investigation nothing below happens: its report is not
     # filed, and the investigation is not renewed as worked on (#498).
     if inside is None:
@@ -1342,7 +1343,7 @@ def _noise_asked(args) -> None:
         raise ConfigError(noise_mod.too_few(len(args.traces)))
 
 
-def _runs_for(report: dict[str, Any], target: float) -> str:
+def _runs_for(report: dict[str, Any], target: float, *, target_text: str | None = None) -> str:
     """Estimate a comparison's runs from the report's per-run spread."""
     from . import merge, plain, stats
 
@@ -1363,12 +1364,13 @@ def _runs_for(report: dict[str, Any], target: float) -> str:
         return (f"about {needed} runs a side" if needed is not None
                 else f"no more runs estimated beyond {len(values)} a side")
 
-    lines = [f"--runs-for {target} ms (assuming the same spread; no comparison floor):",
+    lines = [f"--runs-for {target_text if target_text is not None else target} ms "
+             "(assuming the same spread; no comparison floor):",
              f"Scenario window: {estimate(values, reach)}."]
-    ctx = plain._Ctx(report)
+    main = plain.kernel_name(report)
     for detector in report.get("detectors") or []:
         for row in detector.get("rows") or []:
-            if not plain._on_main(detector["id"], row, ctx):
+            if not plain.on_main(detector["id"], row, main):
                 continue
             metric = merge.metric_of(row)
             spread = (row.get("spread") or {}).get(metric) or {}
@@ -6529,14 +6531,14 @@ def _splits(text: str) -> int:
     return value
 
 
-def _runs_for_duration(text: str) -> float:
-    """A positive duration in milliseconds, written as in `--range`."""
+def _runs_for_duration(text: str) -> str:
+    """A positive number of milliseconds followed by `ms`, such as `50ms`."""
     match = re.fullmatch(r"(\d+(?:\.\d+)?)ms", text.strip())
     value = float(match.group(1)) if match else 0.0
     if not math.isfinite(value) or value <= 0:
         raise argparse.ArgumentTypeError(
             f"{text!r}: give a positive duration in milliseconds, for example 50ms")
-    return value
+    return text.strip()
 
 
 def _at_least_one(text: str) -> int:
