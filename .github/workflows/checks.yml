@@ -30,9 +30,12 @@ permissions:
 # request's run is grouped by its number, not by `github.ref`: when a PR
 # of a stack is merged, GitHub runs it once more with `github.ref` set to
 # main, and in main's group that run cancelled main's own (#693).
+# On main every commit keeps its own run to the end: a merge that cancelled
+# the one before it left that commit with no result and the badge reading
+# "failing" (cancelled is shown as failed).
 concurrency:
   group: checks-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   selfchecks:
