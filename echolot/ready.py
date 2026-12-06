@@ -229,7 +229,7 @@ def phone(cfg: Config | None, facts: scan_mod.Facts | None, said: dict[str, list
             usable = [_device({"serial": s}) for s in e.serials]
         serials = ", ".join(e.serials)
         return {**_line(RED, PHONE, Said("ready.phone.several", f"is not ready: several devices connected: {serials}. "
-                                         f"Pick the one to record on under “The phone”, or name it as "
+                                         f"Pick the one to record on under Phone on the start page, or name it as "
                                          f"`runner.device` in `{shown}`.", serials=serials, file=shown),
                         behind), "kind": "phone", "choice": choice(None)}
     except runner.RunnerError as e:

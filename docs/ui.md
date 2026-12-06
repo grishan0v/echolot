@@ -26,17 +26,26 @@ command line.
 
 ## The start page
 
-**Ready**, three sentences, each after an icon that says the same as its words:
+**Readiness**, a card of three rows, **Computer**, **Phone** and **App**: each
+its icon, its name and a few words under it, such as the phone's model or the
+build to measure. A row that passes ends in a check. Any other row ends in
+**More**, which unfolds the sentence that says what is in the way and what to
+do; on a page that offers **Check computer**, the computer's **More** goes to
+that card instead:
 
-| line | green | red | grey |
+| row | green | red | grey |
 |---|---|---|---|
-| This computer | the last self-check passed | the last self-check did not pass: press **Check computer**, or run `echolot doctor` | no self-check has run here yet |
-| The phone | the one `collect` would record on, by its model | none, several, or one that has not allowed debugging, in the sentence `collect` stops with; for several, what works from the page instead of `collect`'s `--device` | |
-| The app | a recording will show it, and which build to measure | it has no `<profileable android:shell="true" />`, or only debuggable builds | the config names it and its code is not in this folder |
+| Computer | the last self-check passed | the last self-check did not pass: press **Check computer**, or run `echolot doctor` | no self-check has run here yet |
+| Phone | the one `collect` would record on, by its model | none, several, or one that has not allowed debugging, in the sentence `collect` stops with; for several, what works from the page instead of `collect`'s `--device` | |
+| App | a recording will show it, and which build to measure | it has no `<profileable android:shell="true" />`, or only debuggable builds | the config names it and its code is not in this folder |
 
-Red is something in the way, and the sentence says what to do. Grey is
-something echolot cannot tell from here; it stops nothing. **Refresh**
-reads everything anew.
+Red is something in the way, and the row is drawn red. Grey is something
+echolot cannot tell from here; it stops nothing. **Refresh**, at the card's
+head, reads everything anew. While the phone's or the app's row is red, the
+line beside **Check the app** points at that row instead of saying its
+sentence again, and while the self-check card is on the page, at that card;
+a press that reaches the server all the same is refused with the sentence
+whole.
 
 **Whether the app can be traced is the installed build's.** `collect`
 records the build on the phone, so where the phone is connected and has the
@@ -56,12 +65,15 @@ pulled to disk or installed. With no phone, no build of the package on it, or
 a manifest that does not read, the line reads the source manifests, as
 `echolot scan` does.
 
-The phone's line opens with a phone: green while a device is connected and
-in force, grey while none is. **With several devices connected** the line
-shows a row of their icons, one a device, so how many were found reads at a
-glance, and the row is the choice. Each icon is labelled by the device's
-model and serial, and an emulator has an icon of its own, a phone on a
-screen. Pressing an icon writes that device as `runner.device` in
+The phone's row says the model of the device in force, or how many are
+connected. **With several devices connected** the row lists them under it,
+each by its model alone, and the list is the choice: each device is a button
+with a radio's ring at its end, filled on the one in force. While none is,
+the page's head asks to pick a phone to record on. The list is one stop of
+Tab, which comes to the device in force, and the arrow keys move along it.
+Each device is labelled by its model and serial for a screen reader and on
+hover, and an emulator has an icon of its own, a phone on a screen. Pressing a
+device writes that device as `runner.device` in
 `local.yml`, the file beside `echolot.yml` that a serial belongs in, and
 makes the file where there is none, before the first **Set it up** too:
 
@@ -70,14 +82,14 @@ runner:
   device: EXAMPLE0001
 ```
 
-The browser comes back to the start page and the line is green, naming that
-device, with nothing to refresh. The page reads the same file `collect`
+The browser comes back to the start page and the row ends in a check, with
+nothing to refresh. The page reads the same file `collect`
 does, so the CLI records on that device from then on; `--device` and
-`ANDROID_SERIAL` still win over it there. The device in force is marked in
-the row, and another can be pressed later, whenever more than one is
-attached. A device adb lists and cannot use (`unauthorized`, `offline`) is
-a grey icon that presses nothing, with its reason on hover or focus. With
-one device and nothing else attached, there is nothing to pick and no row.
+`ANDROID_SERIAL` still win over it there. The device in force stands on
+the selected surface with a ring, and another can be pressed later, whenever
+more than one is attached. A device adb lists and cannot use (`unauthorized`,
+`offline`) is off: it presses nothing and says why beside its serial. With
+one device and nothing else attached, there is nothing to pick and no list.
 Hovering an icon changes its border and colour; under
 `prefers-reduced-motion: reduce` the change is not animated.
 

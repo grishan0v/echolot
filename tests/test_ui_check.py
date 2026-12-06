@@ -44,6 +44,7 @@ from echolot import job, recorder, selftest, state, ui  # noqa: E402
 from echolot import main as main_mod  # noqa: E402
 from echolot.pages import kit, start_page  # noqa: E402
 from tests import answer_fixture as fx  # noqa: E402
+from tests import browser  # noqa: E402
 from tests import support  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_report_page import known, read  # noqa: E402
@@ -582,18 +583,25 @@ def no_setup(monkeypatch):
 
 
 def blocked(project: Project, site: ui.Site | None = None, echolot: Echolot | None = None) -> str:
-    """The reason beside a disabled button; and a press all the same starts nothing."""
+    """The reason a press is refused, and a press all the same starts
+    nothing. Beside the disabled button the page says it whole, or, where
+    the page shows it elsewhere already, a line that points there (#1458):
+    a ready line's at its row of the Readiness card, a self-check that did
+    not pass at its card."""
     if site is None:
         site, echolot = serving(project)
     page = page_of(site)
     check("the button is there, and disabled", "disabled" in button(page).attrs, button(page).attrs)
-    why = hint(page)
+    beside = hint(page)
     check("the reason is beside it for every reader, not in a tooltip",
           page.one("p", id="check-hint").attrs.get("role") == "status" and "title" not in button(page).attrs)
     before = files(project.root)
     reply = press(site, fields={"what": "record:coldStart"})
-    check("a press that reaches the server all the same is refused with the same reason",
-          reply.status == 409 and read(reply.body).one("p", "lead").text == why, (reply.status, reply.body[:300]))
+    why = read(reply.body).one("p", "lead").text if reply.status == 409 else ""
+    pointers = {f"Not yet: the {row} row under Readiness says what is in the way." for row in ("Phone", "App")}
+    pointers.add("Not yet: the self-check comes first.")
+    check("a press that reaches the server all the same is refused with the reason whole, which the page says "
+          "or points at", reply.status == 409 and (beside == why or beside in pointers), (reply.status, beside, why))
     check("nothing started, nothing written", not echolot.ran and files(project.root) == before)
     return why
 
@@ -740,6 +748,166 @@ def test_check_computer_that_passes_and_one_that_cannot_run(project, monkeypatch
     monkeypatch.setattr(main_mod, "sys", type("Py", (), {"flags": type("Flags", (), {"optimize": 1})}))
     red = read(press(site, "doctor", {"rows": "1"}).body).all("li")
     check("refused, and why", len(red) == 1 and red[0].one("pre").text == main_mod.ASSERTS_SKIPPED, red)
+
+
+# --- the Readiness card: a row for the computer, the phone and the app (#1458) ------------------
+
+# Three devices adb lists: two phones and an emulator.
+THREE = ONE + "EXAMPLE0002          device product:husky model:Pixel_8_Pro device:husky transport_id:3\n" + EMULATOR
+
+
+def readiness(page) -> list[tuple[str, str, str, str]]:
+    """The card's rows: what each is about, its tone, the words under its
+    name, and how it ends: a check, More that unfolds its sentence, or More
+    that goes to another card."""
+    out = []
+    for li in page.one("ul", "ready").all("li"):
+        sub = li.all("span", "rd-sub")
+        end = "check" if li.all("span", "rd-ok") else "fold" if li.all("details") else "link"
+        out.append((li.attrs["data-row"], li.attrs["data-tone"], sub[0].text if sub else "", end))
+    return out
+
+
+def card_of(page, name: str):
+    """The card of the grid that holds a part of the page, by its id."""
+    return page.one("div", "dash-card", data_card=name)
+
+
+COMPUTER, APP_ROW = ("computer", "green", "Self-check passed", "check"), ("app", "green", "The benchmark build", "check")
+
+
+@pytest.mark.parametrize("listing, phone, head", [
+    ("", ("phone", "red", "Not ready", "fold"), "A phone is needed"),
+    (ONE, ("phone", "green", "Pixel_8", "check"), "Ready to check the app"),
+    (THREE, ("phone", "red", "3 devices", "fold"), "Pick a phone to record on"),
+], ids=["no device", "one", "three, none picked"])
+def test_the_readiness_card_has_a_row_for_the_computer_the_phone_and_the_app(project, adb, listing, phone, head):
+    adb.listing = listing
+    site, _ = serving(project.ready())
+    page = page_of(site)
+    check("the head: a phone where none is connected, a pick where several are and none is in force",
+          page.one("h1").text == head, page.one("h1").text)
+    card = card_of(page, "ready")
+    check("the card stands where dash.layout puts it: on the right, beside the check",
+          card in page.all("div", "dash-col")[1].kids and card_of(page, "check") in page.all("div", "dash-col")[0].kids)
+    check("titled, with Refresh at its head", card.one("h2").text == "Readiness"
+          and card.one("a", "rd-again").attrs["href"] == site.url("anew"))
+    check("three rows, each its name and a few words", readiness(page) == [COMPUTER, phone, APP_ROW], readiness(page))
+    row = card.all("li")[1]
+    if phone[1] == "red":
+        check("a phone that is not ready is a red row whose More unfolds why",
+              row.one("summary").one("span", "rd-go").text == "More"
+              and row.one("p", "rd-says").text.startswith("in the way: The phone is not ready: "), row.text)
+        check("the row says nothing the head says", row.one("summary").text.split("in the way:")[-1].strip()
+              not in head and "needed" not in row.one("summary").text, row.one("summary").text)
+        check("the check's card does not say it again: its line points at the row",
+              hint(page) == "Not yet: the Phone row under Readiness says what is in the way."
+              and "EXAMPLE000" not in card_of(page, "check").text, hint(page))
+    else:
+        check("a row that passes ends in a check, its sentence for a screen reader",
+              row.one("p", "rd-says").attrs["class"] == "vh rd-says"
+              and row.one("p", "rd-says").text == "ready: The phone is connected: Pixel_8.", row.text)
+
+
+def test_with_three_devices_the_list_is_one_tab_stop_and_the_one_recorded_on_is_selected(project, adb):
+    adb.listing = THREE
+    project.ready()
+    (project.root / "local.yml").write_text("runner:\n  device: EXAMPLE0002\n", encoding="utf-8")
+    site, _ = serving(project)
+    reply = get(site)
+    page = read(reply.body)
+    check("green: the device local.yml names", readiness(page)[1] == ("phone", "green", "3 devices", "check"),
+          readiness(page))
+    devs = card_of(page, "ready").one("div", "devs")
+    check("one list the arrow keys move along, with the script that moves them",
+          "data-rove" in devs.attrs and "[data-rove]" in reply.body)
+    buttons = devs.all("button")
+    check("each device by its model alone", [b.text for b in buttons] == ["Pixel_8", "Pixel_8_Pro", "sdk_gphone64"],
+          [b.text for b in buttons])
+    check("the one recorded on, and only it, is selected",
+          [b.attrs["aria-pressed"] for b in buttons] == ["false", "true", "false"], [b.attrs for b in buttons])
+    check("no device is a Tab stop of its own before the script makes one of the list",
+          all("tabindex" not in b.attrs for b in buttons))
+
+
+@pytest.fixture(scope="module")
+def chrome():
+    found = browser.find()
+    if found is None:
+        pytest.skip("no Chrome here to run the page")
+    one = browser.Chrome(found)
+    try:
+        yield one
+    finally:
+        one.close()
+
+
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+def test_in_a_browser_tab_comes_to_the_selected_device_and_the_arrows_move_on(chrome, project, adb, dark):
+    adb.listing = THREE
+    project.ready()
+    (project.root / "local.yml").write_text("runner:\n  device: EXAMPLE0002\n", encoding="utf-8")
+    with running(project) as server:
+        tab = chrome.page(1440, 900, reduce=True, dark=dark)
+        try:
+            tab.goto(f"http://{ui.HOST}:{server.site.port}/{server.site.token}/")
+            devs = "[...document.querySelectorAll('.devs button')]"
+            check("one Tab stop: the selected device", tab.eval(f"{devs}.map(b => b.tabIndex)") == [-1, 0, -1])
+            tab.eval(f"{devs}[1].focus()")
+            for kind in ("keyDown", "keyUp"):
+                tab.send("Input.dispatchKeyEvent", {"type": kind, "key": "ArrowDown", "code": "ArrowDown",
+                                                    "windowsVirtualKeyCode": 40})
+            check("down goes to the next device, which takes Tab from then on",
+                  tab.eval(f"{devs}.indexOf(document.activeElement)") == 2
+                  and tab.eval(f"{devs}.map(b => b.tabIndex)") == [-1, -1, 0])
+            look = tab.eval(f"(() => {{ const s = getComputedStyle({devs}[1]), o = getComputedStyle({devs}[0]);"
+                            " return [s.backgroundColor, s.outlineStyle, s.outlineWidth, o.backgroundColor]; })()")
+            hi = tab.eval("getComputedStyle(document.documentElement).getPropertyValue('--hi').trim()")
+            check("the selected device has the selected surface and a 1 px ring; the others no surface",
+                  look[1:3] == ["solid", "1px"] and look[3] == "rgba(0, 0, 0, 0)" and look[0] != look[3] and hi, (look, hi))
+            check("each device that can be picked shows a radio's ring, so it reads as one to pick",
+                  tab.eval(f"{devs}.map(b => !!b.querySelector('.dv-pick') && b.querySelector('.dv-pick')"
+                           ".getBoundingClientRect().width > 0)") == [True, True, True])
+            tab.eval(f"{devs}[0].click()")
+            pressed = None
+            for _ in range(100):
+                try:
+                    pressed = tab.eval(f"document.readyState === 'complete' && {devs}.map(b => b.ariaPressed)")
+                except RuntimeError:
+                    pressed = None  # the page is being replaced
+                if pressed == ["true", "false", "false"]:
+                    break
+                time.sleep(0.05)
+            check("a click picks it: the page comes back with it in force, and local.yml names it",
+                  pressed == ["true", "false", "false"] and "device: EXAMPLE0001" in
+                  (project.root / "local.yml").read_text(encoding="utf-8"), pressed)
+        finally:
+            tab.close()
+
+
+def test_a_computer_that_did_not_pass_goes_to_its_self_check(project):
+    """On a page whose head says the self-check did not pass, the computer's
+    row says nothing the same, and its More goes to the card whose button
+    runs the check: the sentence behind it would send the reader to a
+    terminal."""
+    site, _ = serving(project.app().config().agents().doctor(failed=("the launch window",)))
+    page = page_of(site)
+    check("the head says it", page.one("h1").text == "This computer did not pass its self-check")
+    check("the row is red, with no words of its own, and goes to the card",
+          readiness(page)[0] == ("computer", "red", "", "link")
+          and page.one("ul", "ready").one("a", "rd-go").attrs["href"] == "#doctor"
+          and page.all("article", id="doctor"), readiness(page))
+    check("Check computer is the head's button still", page.one("button", id="doctor-go").attrs.get("form") == "doctor-form")
+    check("and the check's line points at it rather than say the head again",
+          hint(page) == "Not yet: the self-check comes first.", hint(page))
+
+
+def test_a_row_that_is_not_checked_or_says_more_than_it_shows_keeps_its_sentence_behind_more(project):
+    site, _ = serving(project.app().config().agents())
+    page = page_of(site)
+    check("a computer never checked: not checked, and what checks it behind More",
+          readiness(page)[0] == ("computer", "grey", "Not checked yet", "fold")
+          and "echolot doctor" in page.one("ul", "ready").all("li")[0].one("p", "rd-says").text, readiness(page))
 
 
 def test_an_open_investigation(project):

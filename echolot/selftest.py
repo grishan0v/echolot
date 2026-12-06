@@ -16768,13 +16768,15 @@ def _(report):
 # --- the device to record on, and an emulator (#1390) -------------------------
 
 
-@logic("ui: with several devices the start page shows a row of their icons, and pressing one writes runner.device "
-       "to local.yml, its phone green on the next page with nothing to refresh")
+@logic("ui: with several devices the Readiness card lists them by model, one Tab stop, and pressing one writes "
+       "runner.device to local.yml, the phone's row passing on the next page with nothing to refresh")
 def _(report):
     """The page used to name the serials and send the person to edit a file.
     A pick now writes the one line itself, held against the devices adb lists
-    at the press, and the line reads it straight back. The devices are a
-    double here: adb is not asked."""
+    at the press, and the line reads it straight back. The start page draws
+    the line as the phone's row of its Readiness card (#1458): red with More
+    while none is picked, a check once one is. The devices are a double
+    here: adb is not asked."""
     from . import ready, runner, ui
     from . import scan as scan_mod
     attached = [{"serial": "EXAMPLE0001", "state": "device", "model": "Pixel_8"},
@@ -16791,9 +16793,11 @@ def _(report):
                        src=ready.Sources(scan=lambda here: scan_mod.Facts(root=str(here), devices=attached),
                                          pick_device=pick_device))
         page = ui.answer(site, "GET", "/selftest/", {"Host": site.host}).body
-        # A row of icons, one a device, each a button labelled by its model and serial; the phone grey.
+        # A list of one Tab stop, each device a button by its model, labelled by its model and serial; the row red.
         assert page.count('name="serial"') == 2 and 'aria-label="sdk_gphone64, serial emulator-5554, an emulator"' in page
-        assert 'class="ico phone-ico"' in page and 'stroke="var(--grey)"' in page, "the phone line's icon"
+        assert 'class="devs" role="group" aria-labelledby="device-found" data-rove>' in page, "one Tab stop"
+        assert '<li class="rd" data-row="phone" data-tone="red"><details>' in page, "the phone's row, red, with More"
+        assert 'class="dv-pick"' in page, "each device shows a radio's ring"
         line = ready.read(root, "echolot.yml", site.src)["ready"][1]
         assert line["tone"] == "red" and [d["serial"] for d in line["choice"]["devices"]] == [
             "EXAMPLE0001", "emulator-5554"], line
@@ -16807,8 +16811,9 @@ def _(report):
         line = ready.read(root, "echolot.yml", site.src)["ready"][1]
         assert line["tone"] == "green" and line["emulator"] is True and line["choice"]["current"] == "emulator-5554", line
         page = ui.answer(site, "GET", "/selftest/", {"Host": site.host}).body
-        assert 'value="emulator-5554" class="dev dev-on dev-emu" aria-pressed="true"' in page, "the device in force"
-        assert 'stroke="var(--green)"' in page, "the phone is green once one is in force"
+        assert 'value="emulator-5554" class="dv dv-emu" aria-pressed="true"' in page, "the device in force"
+        assert '<li class="rd" data-row="phone" data-tone="green"><div class="rd-row">' in page \
+            and 'class="rd-ok"' in page, "the phone's row ends in a check once one is in force"
 
 
 @logic("an emulator: one line of local.yml changes and no other, a gradle round passes EMULATOR to the "
