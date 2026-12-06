@@ -429,6 +429,9 @@ def _stops_all(st: dict[str, Any], run: dict[str, Any] | None = None) -> str | N
     if kind == "upgrade":
         return Said("check.why.upgrade", "Not yet: this project's files were written by a newer echolot. Upgrade "
                     "it first.")
+    if kind == "init" and st.get("layer_verdict") == "stale":
+        return Said("check.why.init_older", "Not yet: echolot's files in this project are from an older version. "
+                    "The step under What to do next comes first.")
     if kind == "init":
         return Said("check.why.init", "Not yet: echolot is not set up in this project. The step under What to do "
                     "next comes first.")
