@@ -630,17 +630,14 @@
     });
   });
 
-  // The languages: a list that opens over the page, closed by a press anywhere else or by Escape. A choice is a form
-  // to the server, which brings the reader back to this page in the other language; what they did on it goes along
+  // The language: one press, a form to the server, which brings the reader back to this page in the other
+  // language; what they did on it goes along
   // in this tab's storage and is put back once the page is here again: the scroll, the open folds, what is ticked,
   // chosen and typed. The page is drawn from the same pieces in either language, so the n-th fold is the same fold.
   var KEEP = 'echolot-keep', here = location.pathname + location.search;
   function kept(sel) { return E.all(sel).filter(function (el) { return !el.closest('.lang'); }); }
-  E.all('details.lang').forEach(function (d) {
-    document.addEventListener('click', function (ev) { if (d.open && !d.contains(ev.target)) d.open = false; });
-    d.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && d.open) { d.open = false; d.querySelector('summary').focus(); } });
-    var form = d.querySelector('form');
-    if (form) form.addEventListener('submit', function () {
+  E.all('form.lang').forEach(function (form) {
+    form.addEventListener('submit', function () {
       var keep = { at: here, y: window.scrollY, open: [], fields: [] };
       kept('details').forEach(function (x, i) { if (x.open) keep.open.push(i); });
       kept('input, select, textarea').forEach(function (x, i) {

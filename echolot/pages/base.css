@@ -133,9 +133,15 @@ img.appi { display: block; object-fit: contain; }
   font-size: var(--t-xs); font-weight: 500; line-height: 1; }
 /* at the right: the phone, the languages, the theme, All settings */
 .top-r { margin-left: auto; display: flex; align-items: center; gap: var(--s2); }
-.phone { display: inline-flex; align-items: center; gap: var(--s2); height: var(--h-l); padding: 0 var(--s3); border-radius: var(--r-m);
-  background: var(--cell); color: var(--ink); font-size: var(--t-sm); font-weight: 500; white-space: nowrap; }
-.phone .i { color: var(--ink2); }
+/* the phone: its square, green when it is ready and red when it is not, and two lines, the model and the Android version */
+.phone { display: inline-flex; align-items: center; gap: var(--s2); margin-right: var(--s2); font-size: var(--t-sm); line-height: 1.25;
+  white-space: nowrap; }
+.phone .ph-i { flex: none; width: var(--h-l); height: var(--h-l); border-radius: var(--r-m); background: var(--cell); display: grid;
+  place-items: center; color: var(--ink2); }
+.phone.ok .ph-i { color: var(--green); }
+.phone.off .ph-i { background: var(--red-b); color: var(--red); }
+.phone b { display: block; font-weight: 500; color: var(--ink); }
+.phone small { display: block; color: var(--ink2); font-size: var(--t-xs); }
 /* the switch between the themes: a sun in the light theme and a moon in the dark one; All settings beside it */
 .theme, .ib { flex: none; width: var(--h-l); height: var(--h-l); border: 0; border-radius: var(--r-m); background: var(--cell); color: var(--ink2);
   display: grid; place-items: center; cursor: pointer; }
@@ -171,23 +177,9 @@ img.appi { display: block; object-fit: contain; }
     translate: 0 -50%; padding: var(--s1) var(--s2); border-radius: var(--r-s); background: var(--btn); color: var(--btnt); font-size: var(--t-xs);
     pointer-events: none; }
 }
-/* the switch between the languages, before the theme's: the code of the one on show, which opens a list of each by
-   its own name over the page */
-.lang { position: relative; flex: none; }
-.lang > summary { display: inline-flex; align-items: center; gap: var(--s1); height: var(--h-l); padding: 0 var(--s2) 0 var(--s3); border-radius: var(--r-m);
-  background: var(--cell); color: var(--ink2); font-size: var(--t-sm); font-weight: 500; cursor: pointer;
-  list-style: none; }
-.lang > summary::-webkit-details-marker { display: none; }
-.lang > summary:hover, .lang[open] > summary { color: var(--ink); }
-.lang > summary .i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.lang[open] > summary .i { transform: rotate(180deg); }
-.lang-m { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; display: grid; min-width: 168px; padding: var(--s1);
-  border-radius: calc(var(--r-m) + var(--s1)); background: var(--app); border: 1px solid var(--cardb); }
-.lang-m button { display: flex; align-items: center; min-height: var(--h-l); padding: 0 var(--s3); border: 0; border-radius: var(--r-m); background: none;
-  color: var(--ink); font: inherit; font-size: var(--t-sm); text-align: left; cursor: pointer; }
-.lang-m button:hover { box-shadow: inset 0 0 0 999px var(--wash); }
-.lang-m button[aria-current] { font-weight: 500; }
-.lang-m button[aria-current]::after { content: ""; width: 6px; height: 6px; margin-left: auto; border-radius: 50%; background: var(--ink); }
+/* the switch between the languages, before the theme's: one press, the code of the language it switches to */
+.lang { display: contents; }
+.lang .ib { font: inherit; font-size: var(--t-sm); font-weight: 500; }
 main { padding-top: var(--s2); }
 .stack { display: grid; gap: var(--s4); min-width: 0; }
 .stack > * { min-width: 0; }
@@ -198,8 +190,8 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 0; }
   .top { padding-block: 0 var(--s4); gap: var(--s2) var(--s3); }
   .crumb { order: 3; width: 100%; font-size: var(--t-sm); }
   /* the phone keeps its icon; its model is still said to a screen reader */
-  .phone { width: var(--h-l); padding: 0; justify-content: center; }
-  .phone .ph-m { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .phone { margin-right: 0; }
+  .phone .ph-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   /* The rail is a bar at the bottom, each icon with its short name on one line under it; the full name stays the
      icon's name for a screen reader. It is a plain bar on the app's ground, a rule above it, its icons on no card
      of their own. The bar is --bar high above the safe area, and the frame keeps that much room and the safe area
@@ -217,8 +209,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 0; }
   html:has(.rail) .pill { bottom: calc(var(--bar) + var(--s4) + env(safe-area-inset-bottom, 0px)); }
   .gap-6 { gap: var(--s5); }
 }
-@media (pointer: coarse) { .theme, .ib { width: 44px; height: 44px; } .phone { height: 44px; } .lang > summary { height: 44px; }
-  .lang-m button { min-height: 44px; } }
+@media (pointer: coarse) { .theme, .ib, .phone .ph-i { width: 44px; height: 44px; } }
 
 /* a screen of one column: its headline on the ground, every block under it a tile */
 .sheet.stack { gap: var(--s5); }

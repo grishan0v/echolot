@@ -8,7 +8,12 @@
   "top.theme": "Сменить тему",
   "top.theme_light": "Включить светлую тему",
   "top.theme_dark": "Включить тёмную тему",
-  "top.language": "Язык: {name}",
+  "top.language": "Переключить на {name}",
+  "top.phone.unnamed": "Телефон",
+  "top.phone.android": "Android {version}",
+  "top.phone.none": "Нет телефона",
+  "top.phone.connect": "Подключите по USB",
+  "top.phone.not_ready": "Телефон не готов",
 
   "nav.start": "Обзор",
   "nav.report": "Отчёт",

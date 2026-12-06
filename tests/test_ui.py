@@ -151,7 +151,8 @@ class Adb:
     line asks (#1281), from `builds`, a package's binary manifest
     (`selftest._binary_manifest`); the size and SHA-256 of a package's APK,
     which the setup page asks where it would otherwise guess the build, from
-    `apks`, the APK's bytes; nothing else: a page that asked the phone for
+    `apks`, the APK's bytes; the Android version, which the top bar's chip
+    asks, as 14; nothing else: a page that asked the phone for
     more fails its test."""
 
     def __init__(self, monkeypatch):
@@ -180,6 +181,8 @@ class Adb:
                 return "echolot-none\n"
             return (f"echolot-sum {len(apk)} {hashlib.sha256(apk).hexdigest()}  "
                     f"/data/app/~~a==/{package}-b==/base.apk\n")
+        if args[:2] == ["adb", "-s"] and args[3:] == ["shell", "getprop", "ro.build.version.release"]:
+            return "14\n"
         assert args[:2] == ["adb", "devices"], f"the page asked adb for {args}"
         return "List of devices attached\n" + self.listing
 
@@ -595,15 +598,19 @@ def test_the_server_writes_nothing(project, monkeypatch):
 
 def test_the_phone_is_asked_for_the_list_of_devices_and_the_build_of_the_app_and_nothing_else(project, adb):
     """The build of the config's package, which decides the app's line
-    (#1281), in one read; nothing more."""
+    (#1281), in one read, and the phone's Android version for the top bar;
+    nothing more."""
     project.ready().traces().report()
     site = site_of(project)
     for path in ("", "report"):
         get(site, path)
     check("adb was asked", adb.asked)
-    builds = [args for args in adb.asked if args[:2] != ["adb", "devices"]]
+    release = [args for args in adb.asked if args[3:] == ["shell", "getprop", "ro.build.version.release"]]
+    check("for the Android version, once for both pages", release == [["adb", "-s", "EXAMPLE0001", "shell", "getprop",
+                                                                         "ro.build.version.release"]], adb.asked)
+    builds = [args for args in adb.asked if args[:2] != ["adb", "devices"] and args not in release]
     check("for its list, and the app's build alone", all(args[:2] == ["adb", "devices"] and len(args) <= 3
-          for args in adb.asked if args not in builds) and builds and all(
+          for args in adb.asked if args not in builds + release) and builds and all(
           args[:4] == ["adb", "-s", "EXAMPLE0001", "shell"] and f"pm path {APP}" in args[4]
           and "echolot-apk" in args[4] for args in builds), adb.asked)
 
@@ -901,8 +908,10 @@ def test_the_top_bar_names_the_app_the_scenario_and_the_phone(project, adb):
     top = page.one("header", "top")
     check("the app first, then the scenario", top.one("span", "cr-t").text == f"{APP} coldStart"
           and top.one("span", "crumb").one("b").text == APP, top.one("span", "crumb").text)
-    check("the phone by its model alone", top.one("span", "phone").one("span", "ph-m").text == "Pixel_8"
-          and "EXAMPLE0001" not in top.text, top.one("span", "phone").text)
+    chip = top.one("span", "phone")
+    check("the phone by its model and its Android version, ready", chip.one("b").text == "Pixel_8"
+          and chip.one("small").text == "Android 14" and "ok" in chip.attrs["class"] and "EXAMPLE0001" not in top.text,
+          chip.text)
     settings = top.one("a", "ib")
     check("All settings leads to its place on the start page", settings.attrs["href"] == f"/{site.token}/#settings"
           and settings.attrs["aria-label"] == "All settings" and page.one("details", id="settings"))
@@ -910,8 +919,17 @@ def test_the_top_bar_names_the_app_the_scenario_and_the_phone(project, adb):
     report = read(get(site, "report").body).one("header", "top")
     check("from the report as well", report.one("a", "ib").attrs["href"] == f"/{site.token}/#settings"
           and report.one("span", "crumb").one("b").text == APP)
+    check("and the phone with it", report.one("span", "phone").one("b").text == "Pixel_8"
+          and report.one("span", "phone").one("small").text == "Android 14", report.text)
     adb.listing = ""
-    check("no phone, no chip", not read(get(site_of(project)).body).one("header", "top").all("span", "phone"))
+    for path in ("", "report"):
+        chip = read(get(site_of(project), path).body).one("header", "top").one("span", "phone")
+        check(f"/{path}: no phone, said in red, and how to connect one", "off" in chip.attrs["class"]
+              and chip.one("b").text == "No phone" and chip.one("small").text == "Connect it by USB", chip.text)
+    adb.listing = LOCKED
+    chip = read(get(site_of(project), "report").body).one("header", "top").one("span", "phone")
+    check("a phone adb lists and cannot use is not ready", chip.one("b").text == "Phone not ready"
+          and not chip.all("small"), chip.text)
 
 
 # A made-up icon for the made-up app: a square and a letter's stroke.
@@ -1787,7 +1805,8 @@ STATES = {
     "left": ("Investigation left unfinished", "Its rounds"),
 }
 # The rail to the other pages, All settings, and the switch between the languages: a page on disk has none (#1368).
-STEPS_NAV = re.compile(r'<nav class="rail".*?</nav>|<details class="lang".*?</details>|<a class="ib" href="[^"]*#settings".*?</a>',
+STEPS_NAV = re.compile(r'<nav class="rail".*?</nav>|<form method="post" action="[^"]*" class="lang".*?</form>'
+                       r'|<a class="ib" href="[^"]*#settings".*?</a>|<span class="phone [^"]*">.*?(?=<form|<button type="button")',
                        re.S)
 # The place the answer's page keeps for a button, with whatever the server put there.
 BUTTON = re.compile(r'(<div class="rowf" id="check-again-action">).*?(</div>)', re.S)

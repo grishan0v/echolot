@@ -79,5 +79,5 @@ def render(found: dict[str, Any], link: start_page.Link, steps: kit.Steps = ()) 
                 f'</p></section>{press}')
     head = (f'<div class="stack gap-3"><h1 class="h1">{e(title)}</h1><p class="lead">{kit.prose(lead)}</p></div>')
     main = f'<main><div class="col stack gap-6 sheet" id="switch">{head}{body}</div></main>'
-    page = f'<div class="page no-dock">{kit.topbar([title], steps)}{main}</div>'
+    page = f'<div class="page no-dock">{kit.topbar([None, None, title], steps)}{main}</div>'
     return kit.document(f"echolot: {title}", page, css=CSS, js=JS, policy=kit.SERVED)
