@@ -865,7 +865,7 @@ def test_with_script_off_the_field_is_a_form(project):
 def test_all_settings_says_the_limit_is_the_one_thing_it_changes(project):
     written(project)
     page = page_of(served(project)[0])
-    intro = page.one("details", id="settings").all("p", "small")[0].text
+    intro = page.one("div", id="settings").all("p", "small")[0].text
     check("the fold's first sentence names the limit and its line: the number of launches is beside the button (#1331)",
           "Nothing here is changed from the page but the time limit, in the one line of echolot.yml that holds it"
           in intro and "launches" not in intro, intro)
@@ -917,7 +917,7 @@ def test_without_the_address_of_the_limit_the_pages_are_as_they_were(project, mo
     check("no field, and the row says which line to edit", not page.all("form", id=FORM)
           and "A line under scenario: in echolot.yml sets one" in setting(page, "Time limit").text)
     check("nothing beside the verdict", not page_of(site, "report").all("section", id=limit_page.ID))
-    check("and the fold's sentence is as it was", "and the time limit" not in page.one("details", id="settings").text)
+    check("and the fold's sentence is as it was", "and the time limit" not in page.one("div", id="settings").text)
 
 
 def test_the_limits_own_styles_keep_to_the_tokens():

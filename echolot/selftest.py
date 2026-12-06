@@ -15837,7 +15837,14 @@ def _(report):
                         "verdict": rep["verdict"], "plain": "Measured on 3 launches.", "notes": notes}],
             "investigations": []}
     cards = start_page._reports(view, lambda *a, **k: "/report")
-    callouts = re.findall(r'<div class="callout">(<svg.*?</svg>)<p class="small">(.*?)</p></div>', cards)
+    # On the start page the notes are behind More, in a drawer (#1504): one
+    # line stays, with the warning icon while one of them warns.
+    card, drawer = cards.split("<!--drawer-->")
+    assert card.endswith(f'<div class="callout">{kit.icon("yellow")}<p class="small">How it was measured '
+                         '<a class="dr-o" id="more-notes-0-at" href="#more-notes-0" aria-haspopup="dialog" '
+                         'aria-controls="more-notes-0" aria-label="More: How it was measured">More'
+                         + kit.drawn("chev") + "</a>"), card
+    callouts = re.findall(r'<div class="callout">(<svg.*?</svg>)<p class="small">(.*?)</p></div>', drawer)
     assert [(icon, text[:9]) for icon, text in callouts] == [
         (kit.note_icon(False), "Read from"), (kit.icon("yellow"), "Left out:")], callouts
     assert kit.note_icon(False) != kit.icon("yellow") and kit.note_icon(True) == kit.icon("yellow")
@@ -17559,7 +17566,7 @@ def _ui_check_computer_check(_report):
 
 
 @logic("ui: the start page's head holds its one primary button, the press of the form in its card, and each part "
-       "of the page stands once in the grid, the ones no card names under it; its figures read as the verdict's")
+       "of the page stands once in the grid, at the first card that names it; its figures read as the verdict's")
 def _dash_head_check(_report):
     from .pages import dash, start_page
 
@@ -17581,10 +17588,9 @@ def _dash_head_check(_report):
     parts = {"check": "<i>check</i>", "ready": "<i>ready</i>", "reports": "<i>reports</i>", "next": "<i>next</i>",
              "dig": ""}
     grid = start_page._grid(lay.cards, parts, "")
-    assert all(grid.count(html) == 1 for html in parts.values() if html), grid
-    order = [grid.index(parts[name]) for name in ("check", "reports", "ready", "next")]
-    assert order == sorted(order), grid
-    assert 'class="dash-cols"' in grid and grid.index("<i>next</i>") > grid.rindex("dash-col"), grid
+    assert all(grid.count(parts[name]) == 1 for name in ("check", "reports", "ready")), grid
+    order = [grid.index(parts[name]) for name in ("check", "reports", "ready")]
+    assert order == sorted(order) and 'class="dash-cols"' in grid, grid
     # The figures say a time and its limit as the verdict does: seconds from
     # 100 ms on, milliseconds under, and a count as it is.
     kpis = (dash.Kpi("dash.kpi.took.launch", 1919.4, "took"), dash.Kpi("dash.kpi.limit", 500, "limit"),
@@ -17592,6 +17598,49 @@ def _dash_head_check(_report):
     assert start_page._kpi_values(kpis) == ["1.9 s", "0.5 s", "3"], start_page._kpi_values(kpis)
     kpis = (dash.Kpi("dash.kpi.took.run", 61.6, "took"), dash.Kpi("dash.kpi.limit", 80, "limit"))
     assert start_page._kpi_values(kpis) == ["62 ms", "80 ms"], start_page._kpi_values(kpis)
+
+
+@logic("ui: the start page draws only the cards its layout names, keeps Check again where no card has the "
+       "check's form, opens All settings from the gear, and says the note before a first check in one line")
+def _dash_only_its_cards_check(_report):
+    """#1504: a part no card of `dash.layout` named followed the grid, as
+    wide as both columns, and All settings followed that: `setup` was 2457
+    px tall at 1440. Now a part no card names is not drawn. The answer has
+    no Check card, so the head's Check again is a form of its own that sends
+    the choice the page is about. All settings is a drawer the gear opens,
+    and the note before a first check keeps one line, the rest behind More."""
+    from .pages import dash, kit, setup_page, start_page
+
+    def link(name, **_):
+        return f"/{name}"
+
+    cards = dash.Cards(("setup",), ("ready",))
+    parts = {"setup": "<i>setup</i>", "ready": "<i>ready</i>", "check": "<i>check</i>", "reports": "<i>reports</i>",
+             "investigations": "<i>investigations</i>", "dig": "", "next": ""}
+    grid = start_page._grid(cards, parts, "")
+    assert re.findall(r"<i>(\w+)</i>", grid) == ["setup", "ready"], grid
+    assert [card for column in start_page.drawn_parts(cards, parts) for card, _ in column] == ["setup", "ready"]
+    # Nothing on the left: the right takes its place, as one column.
+    grid = start_page._grid(dash.Cards(("causes",), ("investigation",)), parts, "")
+    assert 'class="dash-cols one"' in grid and grid.count("dash-col\"") == 1 and "<i>investigations</i>" in grid, grid
+    answer = dash.Layout(dash.ANSWER, dash.Headline("dash.head.answer", {}),
+                         dash.Primary("dash.primary.check_again", "check"), (),
+                         dash.Cards(("causes",), ("investigation",)), frozenset())
+    chosen = {"do": "record", "name": "coldStart", "asks": True, "launches": 5}
+    button, id_ = start_page._primary(answer, link, None, set(), chosen)
+    assert id_ == "dash-go" and 'action="/check"' in button and "disabled" not in button, button
+    assert ('name="what" value="record:coldStart"' in button and 'name="launches" value="5"' in button), button
+    button, _ = start_page._primary(answer, link, None, set(), {**chosen, "do": "read", "asks": False})
+    assert 'value="read:coldStart"' in button and "launches" not in button, button
+    settings = start_page._settings({"settings": [], "behind": [], "project": "/work/app"})
+    assert settings.startswith('<!--drawer--><div class="drawer" id="settings"') and "<details" not in settings, settings
+    bar = kit.topbar(["com.example.app"], [("start", "Overview", "/t/", True)])
+    assert 'href="/t/#settings" id="settings-at"' in bar, bar
+    note = setup_page._first("Before the first check, `com.example.app` has to be on the phone.",
+                             "project_setup.first.install")
+    page, drawer = note.split("<!--drawer-->")
+    assert "Install the build to measure on the phone first." in page and 'href="#more-first"' in page, page
+    assert "has to be on the phone" not in page and "has to be on the phone" in drawer, drawer
 
 
 @logic("ui: while a check records, the line under the head counts the launch under way, or a round's launches "

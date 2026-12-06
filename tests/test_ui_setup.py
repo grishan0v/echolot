@@ -821,8 +821,9 @@ def test_a_config_with_no_scenario_gets_the_lines_to_add(project):
     check("a button copies them, and Refresh reads the file anew",
           page.one("button", data_setup_copy="setup-lines").text == "Copy the lines" and "Then press Refresh." in page.one(
               "section", id="setup").text)
-    check("there is no form of setup, and the button of the config that is there keeps its place",
-          not page.all("form", id="setup-form") and page.one("button", id="check-go").text == "Check the app")
+    check("there is no form of setup, and no check to press before the lines are in: the head's button is Refresh",
+          not page.all("form", id="setup-form") and not page.all("button", id="check-go")
+          and page.one("a", id="dash-go").text == "Refresh")
     check("anything else is the agent's, by its own command and not the step's",
           page.one("code", id="setup-agent").text == "echolot guide setup")
     check("one thing to do first, not two", not page.all("aside", id="setup-first"))
@@ -845,9 +846,17 @@ def test_a_config_with_no_scenario_and_a_runner_of_its_own(project):
 
 # --- before the first check ------------------------------------------------------------------------
 
+def first_note(page) -> str:
+    """The note before the first check, whole: the Check card keeps one line
+    of it, and More opens the rest in a drawer (#1504)."""
+    aside = page.one("aside", id="setup-first")
+    check("one line and More stay on the page", aside.one("a", "dr-o").attrs["href"] == "#more-first", aside.text)
+    return page.one("div", id="more-first").one("div", "dr-b").text
+
+
 def test_what_comes_before_the_first_check(project, adb):
     site = site_of(project.ready())
-    note = page_of(site).one("aside", id="setup-first").text
+    note = first_note(page_of(site))
     check("the build that is measured has to be on the phone, and how it gets there", note == (
         f"Before the first check, {APP} has to be on the phone as the build you want measured: echolot opens what is "
         "installed there, and installs nothing. Run that build from Android Studio once, or install it with "
@@ -856,13 +865,13 @@ def test_what_comes_before_the_first_check(project, adb):
           "can be measured on the benchmark build" in lines(page_of(site))["The app"][1])
     check("the button is there and ready", "disabled" not in page_of(site).one("button", id="check-go").attrs)
     adb.listing = ""
-    note = page_of(site).one("aside", id="setup-first").text
+    note = first_note(page_of(site))
     check("with no phone, the note says the same: the phone is the Readiness card's to say (#1458)",
           note.endswith("./gradlew :app:installBenchmark in a terminal.")
           and lines(page_of(site))["The phone"][0] == "red", note)
     adb.listing = "EXAMPLE0001          device product:shiba model:Pixel_8 device:shiba transport_id:1\n"
     adb.apps.add(APP)
-    note = page_of(site).one("aside", id="setup-first").text
+    note = first_note(page_of(site))
     check("with the app on the phone, that it is, and that a check measures it as it is", note == (
         f"{APP} is on the phone, and a check measures the build installed there as it is: echolot opens what is "
         "installed, and installs nothing. To measure a change to the code, install the new build first. Run it from "
@@ -883,7 +892,7 @@ def test_a_recording_that_made_none_leaves_the_build_to_put_on_the_phone(project
     said = {"scenario": "coldStart", "started": time.time() - 60, "finished": time.time() - 30, "exit": 2, "done": 0,
             "error": "the scenario command returned 1"}
     (log / "collect.json").write_text(json.dumps(said), encoding="utf-8")
-    check("the note is there", page_of(site).one("aside", id="setup-first").text.startswith(
+    check("the note is there", first_note(page_of(site)).startswith(
         f"Before the first check, {APP} has to be on the phone"))
     (log / "collect.json").write_text(json.dumps({**said, "finished": None, "pid": os.getpid()}), encoding="utf-8")
     check("not while a recording runs", not page_of(site).all("aside", id="setup-first"))
@@ -896,7 +905,7 @@ def test_a_build_that_may_come_out_unsigned_is_installed_signed(project, tmp_pat
     unsigned_repo(project.root)
     facts = scan_mod.describe(project.root, devices=False)
     project.config(setup_mod.config_text(setup_mod.draft(facts, own=True))).agents().doctor()
-    note = page_of(site_of(project)).one("aside", id="setup-first").text
+    note = first_note(page_of(site_of(project)))
     check("the build the config measures, not another flavour's benchmark build",
           "./gradlew :app:installInternalRelease -P" in note and "Benchmark" not in note, note)
     check("why, in scan's words, and every argument that signs it", "It may be built unsigned: buildTypes.release of "
@@ -921,7 +930,7 @@ def _unsigned_release(project: Project, app: str = UNSIGNED_APP) -> str:
 def test_a_macrobenchmark_whose_build_may_be_unsigned_says_so_before_the_first_check(project, tmp_path, monkeypatch):
     monkeypatch.setenv("ANDROID_USER_HOME", str(tmp_path / "android-home"))
     config = _unsigned_release(project)
-    note = page_of(site_of(project)).one("aside", id="setup-first").text
+    note = first_note(page_of(site_of(project)))
     check("which build is installed, and that it may not install, in scan's words", note.startswith(
         "Before the first check: the macrobenchmark builds internalRelease and installs it on the phone. It may be "
         "built unsigned: buildTypes.release of app/build.gradle sets signingConfig = null in one branch of an if, "
@@ -946,13 +955,13 @@ def test_a_build_that_is_always_unsigned_is_said_to_be(project):
             }""", "            signingConfig = null")
     check("the fixture changed", always != UNSIGNED_APP)
     _unsigned_release(project, app=always)
-    note = page_of(site_of(project)).one("aside", id="setup-first").text
+    note = first_note(page_of(site_of(project)))
     check("it is, not it may be", "It is built unsigned: buildTypes.release of app/build.gradle sets "
           "signingConfig = null, and an unsigned APK does not install." in note, note)
 
 
 def test_a_config_whose_code_is_elsewhere_names_no_task(project):
-    note = page_of(site_of(project.config().agents().doctor())).one("aside", id="setup-first").text
+    note = first_note(page_of(site_of(project.config().agents().doctor())))
     check("said without a task it cannot know", note.endswith("Run that build from Android Studio once."), note)
 
 

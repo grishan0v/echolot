@@ -662,8 +662,8 @@ def test_stopped_with_markers_left_says_what_hunt_counts_and_takes_them_out(proj
     start = page(get(site, ""))
     check("the start page says the agent ended and its investigation is open", "The agent the page started has "
           "ended, and its investigation is still open." in start.one("div", id="dig-on").text)
-    check("and Check the app waits, saying why", "the investigation the page started is still open" in
-          start.one("p", id="check-hint").text and "disabled" in start.one("button", id="check-go").attrs)
+    check("and there is no check to press while it is open: the page is the investigation's (#1504)",
+          not start.all("section", id="check") and start.one("div", "dash").attrs["data-state"] == "hunting")
 
     reply = press(site, "dig/unmark")
     check("the removal is a press of its own", reply.status == 303 and echolot.ran[-1][:2] == ["mark", "--remove"],
@@ -678,7 +678,8 @@ def test_stopped_with_markers_left_says_what_hunt_counts_and_takes_them_out(proj
     record = hunt_mod.find(project.root, "1")
     check("closed with what came of it", record["status"] == "concluded" and record["conclusion"]
           == "Stopped from echolot ui, after 2 rounds, with no answer. Closed from echolot ui.", record)
-    check("then Check the app can run", "disabled" not in page(get(site, "")).one("button", id="check-go").attrs)
+    check("then the start page is the report's again, no longer the investigation's",
+          page(get(site, "")).one("div", "dash").attrs["data-state"] == "regress")
     check("and there is nothing more to close", press(site, "dig/close").status == 409)
 
 
@@ -913,8 +914,8 @@ def test_an_agent_running_keeps_a_check_from_starting_and_the_start_page_says_wh
     on = start.one("div", id="dig-on")
     check("the start page says an agent is at work, and what it does", on.text.startswith(
         "An agent is digging deeper. Building the app.") and on.one("a").attrs["href"] == f"/{site.token}/hunt/1/answer")
-    check("Check the app is disabled, saying why", "disabled" in start.one("button", id="check-go").attrs
-          and start.one("p", id="check-hint").text.startswith("Not now: an agent is digging into this app"))
+    check("there is no check to press: the page is the agent's, and its button is Stop (#1504)",
+          not start.all("section", id="check") and start.one("div", "dash-head").one("button").text == "Stop")
     reply = press(site, "check", {"what": "record:coldStart"})
     check("and a press of it is refused", reply.status == 409 and "an agent is digging" in reply.body)
 
@@ -1066,8 +1067,8 @@ def test_a_client_that_did_not_start_leaves_no_investigation_open(project):
     record = hunt_mod.find(project.root, "1")
     check("the investigation it was to work in was closed, saying why", record["status"] == "concluded"
           and record["conclusion"].startswith("Not started: echolot ui could not start Claude Code"), record)
-    check("so Check the app is not held back by it", "disabled" not in page(get(site, "")).one(
-        "button", id="check-go").attrs)
+    check("so the start page is not held back by it: it is the report's again", page(get(site, "")).one(
+        "div", "dash").attrs["data-state"] == "regress")
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not here to parse the scripts")

@@ -306,7 +306,8 @@ def test_the_start_page_offers_what_a_failed_round_left_and_deletes_exactly_that
 
 
 def test_a_run_that_ended_well_says_earlier_attempts_left_it(project):  # noqa: F811
-    a_run(project.ready(), "analyze", end="done", done=3)
+    # A run that ended well left a report: its card is the run's (#1504).
+    a_run(project.ready().traces().report(), "analyze", end="done", done=3)
     traces = project.root / ".echolot" / "traces"
     kept = traces / "coldStart-failed-20261201-101010"
     kept.mkdir(parents=True)

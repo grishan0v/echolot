@@ -176,9 +176,22 @@ def _ended(found: dict[str, Any]) -> str:
             f'{start_page._said(found["said"])}<p class="small sub measure">{kit.prose(found["todo"])}</p></section>')
 
 
-def _first(text: str) -> str:
-    """What comes before the first check: a note beside the page, not a step of it."""
-    return f'<aside class="callout" id="setup-first">{kit.icon("yellow")}<p class="small">{kit.prose(text)}</p></aside>'
+# The one line the note before the first check keeps on the page, by the
+# message of the whole note (`project_setup`): More opens the rest.
+_FIRST_LINE = {"project_setup.first.on_phone": "setup.first.line.on_phone",
+               "project_setup.first.install": "setup.first.line.install",
+               "project_setup.first.unsigned": "setup.first.line.unsigned"}
+
+
+def _first(text: str, key: str | None = None) -> str:
+    """What comes before the first check: a note beside the page, not a step
+    of it. One line of it stays (`key` names the whole note's message), and
+    More opens the whole note in a drawer."""
+    title = t("setup.first.title")
+    line = t(_FIRST_LINE[key]) if key in _FIRST_LINE else title
+    more = kit.drawer("first", title, f"<p>{kit.prose(text)}</p>")
+    return (f'<aside class="callout" id="setup-first">{kit.icon("yellow")}<p class="small">{e(line)} {more}</p>'
+            '</aside>')
 
 
 def parts(found: dict[str, Any] | None, link: start_page.Link, icon: str | None = None) -> dict[str, Any] | None:
@@ -191,6 +204,7 @@ def parts(found: dict[str, Any] | None, link: start_page.Link, icon: str | None 
     action = link("setup")
     if found is None or not action:
         return None
+    first_key = getattr(found.get("first"), "key", None)
     found = localised(found)
     kind = found.get("state")
     out: dict[str, Any] = {"css": CSS, "js": JS, "instead": None, "before": "", "going": False, "state": kind}
@@ -205,7 +219,7 @@ def parts(found: dict[str, Any] | None, link: start_page.Link, icon: str | None 
     elif kind == "ended":
         out["before"] = _ended(found)
     if found.get("first"):
-        out["before"] += _first(found["first"])
+        out["before"] += _first(found["first"], first_key)
     return out if out["instead"] or out["before"] else None
 
 

@@ -859,10 +859,12 @@ def _count(offer: dict[str, Any], choice: dict[str, Any] | None) -> str:
 
 
 def _check(found: dict[str, Any], step: dict[str, Any], link: Link, far_html: str = "", above: str = "",
-           table: bool = False) -> str:
-    """The Check card: the choice of a scenario when there are several, the
-    number of launches and how long a press takes (`_form`), and at its foot
-    the fold that reads recordings from elsewhere (`far_html`). `above` is
+           table: bool = False, note: str = "") -> str:
+    """The Check card: what comes before the first check (`note`, setup's
+    `before` where the state has no card of setup's), the choice of a
+    scenario when there are several, the number of launches and how long a
+    press takes (`_form`), and at its foot the fold that reads recordings
+    from elsewhere (`far_html`). `above` is
     the route of the head's button, whose press the card does not repeat.
     While a run goes there is none: nothing in it could be pressed then, and
     the run's card and the head say what runs."""
@@ -870,7 +872,7 @@ def _check(found: dict[str, Any], step: dict[str, Any], link: Link, far_html: st
     if run and run["status"] == "running":
         return ""
     several = len(offer["choices"]) > 1
-    parts = []
+    parts = [note]
     if several:
         parts.append(_choices(offer, table))
     if step.get("note") and "what" in step:
@@ -1079,11 +1081,10 @@ def _spread_card(rep: dict[str, Any] | None, kpis: Sequence[dash.Kpi]) -> str:
 
 
 def _reports(view: dict[str, Any], link: Link, far_card: str = "", own: bool = True) -> str:
-    """The last report of each scenario, the report of recordings from
-    elsewhere (`far_card`), then every investigation with the reports it
-    filed. A report opens; what does not read is said, not linked. Not
-    `own` where the Scenarios card has the scenarios' reports (`_scenarios`):
-    then the rest alone, and nothing where there is none."""
+    """The last report of each scenario, then the report of recordings from
+    elsewhere (`far_card`). A report opens; what does not read is said, not
+    linked. Not `own` where the Scenarios card has the scenarios' reports
+    (`_scenarios`): then the rest alone, and nothing where there is none."""
     several = len(view["latest"]) > 1
     cards = []
     for rep in view["latest"] if own else ():
@@ -1098,10 +1099,17 @@ def _reports(view: dict[str, Any], link: Link, far_card: str = "", own: bool = T
         warning = verdict.get("warning")
         warned = (f'<div class="callout">{kit.icon("red")}<p class="small">{kit.prose(warning)}</p></div>'
                   if warning else "")
-        # And what the CLI says of the window beside its length (#927).
-        # The info line with the info icon, a warning with the warning one, as the report page draws them (#1167).
-        warned += "".join(f'<div class="callout">{kit.note_icon(warns)}<p class="small">{kit.prose(note)}</p></div>'
-                          for warns, note in map(kit.marked, rep.get("notes") or []))
+        # And what the CLI says of the window beside its length (#927): one
+        # line, and More opens the notes. The info line with the info icon, a
+        # warning with the warning one, as the report page draws them (#1167).
+        notes = [kit.marked(note) for note in rep.get("notes") or []]
+        if notes:
+            said = "".join(f'<div class="callout">{kit.note_icon(warns)}<p class="small">{kit.prose(note)}</p></div>'
+                           for warns, note in notes)
+            title = t("start.reports.notes")
+            more = kit.drawer(f"notes-{len(cards)}", title, said)
+            warned += (f'<div class="callout">{kit.note_icon(any(warns for warns, _ in notes))}'
+                       f'<p class="small">{e(title)} {more}</p></div>')
         cards.append(
             f'<li class="rep"><div class="rowf">{kit.verdict_pill(verdict.get("level"))}{name}</div>{warned}'
             f'<p class="measure">{e(verdict.get("text") or "")}</p>'
@@ -1109,19 +1117,24 @@ def _reports(view: dict[str, Any], link: Link, far_card: str = "", own: bool = T
             f'<div class="rowf"><a class="btn line" href="{e(href)}">{e(t("start.see_report"))}</a></div></li>')
     if far_card:
         cards.append(far_card)
+    if not cards:
+        return ""
+    return (f'<section class="stack gap-3" aria-labelledby="reps-h"><h2 class="h2" id="reps-h">'
+            f'{e(t("start.reports.title"))}</h2><ul class="reps">{"".join(cards)}</ul></section>')
+
+
+def _investigations(view: dict[str, Any], link: Link) -> str:
+    """Every investigation with the reports it filed, newest first, or that
+    the file that lists them does not load. Nothing where there is none."""
     past = "".join(_investigation(inv, link) for inv in view["investigations"])
     damaged = view.get("hunt_unreadable")
+    if not past and not damaged:
+        return ""
     lost = f'<p class="small measure">{kit.prose(damaged)}.</p>' if damaged else ""
     listed = f'<ul class="invs">{past}</ul>' if past else ""
     more = kit.drawer("investigations", t("start.invs.title"), f'<p>{e(t("start.invs.lead"))}</p>')
-    earlier = (f'<div class="stack gap-3"><div class="rowf"><h3 class="h3">{e(t("start.invs.title"))}</h3>{more}</div>'
-               f'{lost}{listed}</div>' if past or lost else "")
-    if not cards and not earlier:
-        return ""
-    listing = (f'<div class="stack gap-3"><h2 class="h2" id="reps-h">{e(t("start.reports.title"))}</h2>'
-               f'<ul class="reps">{"".join(cards)}</ul></div>' if cards else "")
-    labelled = ' aria-labelledby="reps-h"' if cards else ""
-    return f'<section class="stack gap-5"{labelled}>{listing}{earlier}</section>'
+    return (f'<section class="stack gap-3" aria-labelledby="invs-h"><div class="rowf"><h2 class="h2" id="invs-h">'
+            f'{e(t("start.invs.title"))}</h2>{more}</div>{lost}{listed}</section>')
 
 
 def _investigation(inv: dict[str, Any], link: Link) -> str:
@@ -1166,11 +1179,11 @@ def _repo_read(view: dict[str, Any]) -> str:
 
 def _settings(view: dict[str, Any], launches: Sequence[tuple[str, str]] = (),
               limit: dict[str, Any] | None = None) -> str:
-    """The fold: where the number of launches beside the button starts and
-    the commands the button runs (`launches`), every setting the page reads,
-    then what `echolot` prints behind the sentences the page says in its own
-    words. All but the time limit (`limit`, `limit_page.setting`) is
-    read-only."""
+    """All settings, a drawer the gear of the top bar opens (`kit.panel`):
+    where the number of launches beside the button starts and the commands
+    the button runs (`launches`), every setting the page reads, then what
+    `echolot` prints behind the sentences the page says in its own words. All
+    but the time limit (`limit`, `limit_page.setting`) is read-only."""
     rows = list(launches or ())
     for row in [*view["settings"], *view["behind"]]:
         more = "".join(f'<pre class="yaml" tabindex="0">{e(text)}</pre>' if "\n" in text
@@ -1191,9 +1204,7 @@ def _settings(view: dict[str, Any], launches: Sequence[tuple[str, str]] = (),
     intro = markup("start.settings.intro_limit" if limit and not limit.get("keep") else "start.settings.intro")
     intro = f'<p class="small sub measure">{intro}</p>'
     folder = f'<p class="small sub">{markup("start.settings.read_from", project=view["project"])}{_repo_read(view)}</p>'
-    return ('<div class="start-set"><details class="tg big" id="settings"><summary>' + kit.TW
-            + f'<span>{e(t("start.settings.title"))}</span></summary><div class="tg-b">{intro}{kit.pairs(rows, "props settings")}'
-            f'{folder}</div></details></div>')
+    return kit.panel("settings", t("start.settings.title"), f'{intro}{kit.pairs(rows, "props settings")}{folder}')
 
 
 # ---------------------------------------------------------------------------
@@ -1201,17 +1212,23 @@ def _settings(view: dict[str, Any], launches: Sequence[tuple[str, str]] = (),
 
 # What stands for each card of `dash.layout` until the card is drawn as one
 # of its own: the parts of the page as it was. A part stands once, at the
-# first card that names it; one that no card names follows the grid, as
-# wide as both columns, in the order of `_REST`, so nothing the page says
-# is lost on the way. The run's card has the Check card under it, whose form
-# the head's Check again sends, and holds a wait for the phone as a row.
+# first card that names it, and one that no card names is not drawn: the
+# page shows its state's cards and nothing under them, and what else there
+# is to read is a page of the rail, a drawer or All settings away. The run's
+# card has the Check card under it, whose form the head's Check again sends,
+# and holds a wait for the phone as a row; it says what a comparison found,
+# so it stands for the card of before and after too, and a run that ended is
+# said under the Launches card of the report it left. The Check card has the
+# next step under it where that step is not the button's: on a page that
+# reads only, the command a person types in place of the press.
 _PARTS: dict[str, tuple[str, ...]] = {
     "setup": ("setup", "next"), "doctor": ("next",), "ready": ("ready",),
-    "check": ("check",), "run": ("run", "check"), "cooling": ("run",), "launches": ("launches",),
-    "scenarios": ("scenarios", "reports"), "board": ("reports",), "investigations": ("reports",),
-    "investigation": ("dig",), "for_agent": ("dig",), "causes": ("dig",),
+    "check": ("check", "next"), "run": ("run", "check"), "cooling": ("run",), "launches": ("launches", "run"),
+    "scenarios": ("scenarios", "reports"), "board": ("reports",), "investigations": ("investigations",),
+    "investigation": ("dig", "investigations"), "for_agent": ("dig",), "causes": ("dig",), "compare": ("run",),
 }
-_REST = ("setup", "dig", "run", "check", "next", "ready", "scenarios", "reports")
+# The part that holds each form of `_OWN_FORM`.
+_FORM_PART = {"check": "check", "setup": "setup", "doctor": "next"}
 
 # A press of the primary action that is a form's, by its route: the form it
 # submits and the id of its button. The check's and setup's forms are drawn
@@ -1285,12 +1302,18 @@ def _dig_href(view: dict[str, Any], check: dict[str, Any] | None, link: Link) ->
     return link("answer-of", n=open_["n"]) if open_ else None
 
 
-def _primary(lay: dash.Layout, link: Link, href: str | None, forms: set[str]) -> tuple[str, str]:
+def _primary(lay: dash.Layout, link: Link, href: str | None, forms: set[str],
+             choice: dict[str, Any] | None = None, why: str | None = None) -> tuple[str, str]:
     """The page's one primary button and its id: a form's own where its
     card has the form (`forms`), a form of its own where the press sends
     nothing else, a link where the press is made on another page (`href`),
     and off where nothing on this page can make it now. A form's button that
-    is off now stays the form's, which its card's script turns on."""
+    is off now stays the form's, which its card's script turns on.
+
+    A check whose card the state does not draw is a form of its own too: it
+    sends the choice the page is about (`choice`), and where that choice
+    takes a number of launches, the one it starts at. Off, it says why on
+    hover (`why`), since no card under it says that."""
     p = lay.primary
     label = e(t(p.key))
     off = "" if p.enabled else " disabled"
@@ -1298,9 +1321,14 @@ def _primary(lay: dash.Layout, link: Link, href: str | None, forms: set[str]) ->
         form, id_, hint = _OWN_FORM[p.target]
         return (f'<button type="submit" form="{form}" class="btn primary" id="{id_}" aria-describedby="{hint}" '
                 f'data-dash{off}>{label}</button>', id_)
-    action = link(p.target) if p.target in _BARE else None
+    action = link(p.target) if p.target in _BARE or (p.target == "check" and choice) else None
     if action and p.enabled:
-        return (f'<form method="post" action="{e(action)}"><button type="submit" class="btn primary" '
+        sent = ""
+        if p.target == "check" and choice:
+            sent = f'<input type="hidden" name="what" value="{e(choice["do"] + ":" + choice["name"])}">'
+            if choice.get("asks"):
+                sent += f'<input type="hidden" name="launches" value="{e(str(choice["launches"]))}">'
+        return (f'<form method="post" action="{e(action)}">{sent}<button type="submit" class="btn primary" '
                 f'id="{_GO}">{label}</button></form>', _GO)
     if p.target == "dig-ask" and href and p.enabled:
         return f'<a class="btn primary" id="{_GO}" href="{e(href)}">{label}</a>', _GO
@@ -1308,27 +1336,37 @@ def _primary(lay: dash.Layout, link: Link, href: str | None, forms: set[str]) ->
     if anew:
         return (f'<a class="btn primary" id="{_GO}" href="{e(anew)}" title="{e(t("start.refresh_hint"))}">'
                 f'{label}</a>', _GO)
-    return f'<button type="button" class="btn primary" id="{_GO}" disabled>{label}</button>', _GO
+    said = f' title="{e(why.replace("`", ""))}"' if why and p.target == "check" else ""
+    return f'<button type="button" class="btn primary" id="{_GO}"{said} disabled>{label}</button>', _GO
 
 
-def _grid(cards: dash.Cards, parts: dict[str, str], kpis: str) -> str:
-    """The cards in their columns, the parts no card names under them, as
-    wide as both. With nothing on the right the left runs under both, and
-    the figures keep the left column's width."""
+def drawn_parts(cards: dash.Cards, parts: dict[str, str]) -> tuple[list[tuple[str, str]], ...]:
+    """The cards of the layout that have something to draw, each with the
+    part it draws (`_PARTS`): the left column's, the right one's and those
+    as wide as both. A part stands once, at the first card that names it."""
     placed: set[str] = set()
 
-    def drawn(ids: Sequence[str]) -> list[str]:
+    def drawn(ids: Sequence[str]) -> list[tuple[str, str]]:
         out = []
         for card in ids:
             for name in _PARTS.get(card, ()):
                 if name not in placed and parts.get(name):
                     placed.add(name)
-                    out.append(f'<div class="dash-card" data-card="{e(card)}">{parts[name]}</div>')
+                    out.append((card, name))
         return out
 
-    left, right, wide = drawn(cards.left), drawn(cards.right), drawn(cards.wide)
-    wide += [f'<div class="dash-card" data-part="{name}">{parts[name]}</div>'
-             for name in _REST if name not in placed and parts.get(name)]
+    return drawn(cards.left), drawn(cards.right), drawn(cards.wide)
+
+
+def _grid(cards: dash.Cards, parts: dict[str, str], kpis: str) -> str:
+    """The cards in their columns, and under them those as wide as both.
+    With nothing on the right the left runs under both, and the figures keep
+    the left column's width; with nothing on the left the right takes its
+    place."""
+    left, right, wide = ([f'<div class="dash-card" data-card="{e(card)}">{parts[name]}</div>' for card, name in column]
+                         for column in drawn_parts(cards, parts))
+    if not left:
+        left, right = right, []
     one = " one" if not right else ""
     cols = (f'<div class="dash-cols{one}"><div class="dash-col">{kpis}{"".join(left)}</div>'
             + (f'<div class="dash-col">{"".join(right)}</div>' if right else "") + "</div>")
@@ -1395,6 +1433,10 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
         on_page = bool(doctor) and "what" not in step and not dig_html and stopped_by == "check.why.doctor"
         check = _pointed(check, view["ready"], on_page)
     target = layout.primary.target
+    named = {*layout.cards.left, *layout.cards.right, *layout.cards.wide}
+    # Setup's note before the first check, where the state has no card of
+    # setup's, is the Check card's.
+    first = (setup or {}).get("before") or "" if "setup" not in named and not (setup or {}).get("instead") else ""
     parts: dict[str, str] = {}
     forms: set[str] = set()
     launches: list[tuple[str, str]] = []
@@ -1402,7 +1444,8 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     if check is not None and link("check"):
         going = bool(check["run"]) and check["run"]["status"] == "running"
         launches = [row for row in (_launches(check["offer"]), _commands(check["offer"])) if row]
-        parts["check"] = _check(check, step, link, far_html, above=target or "", table=len(view["latest"]) > 1)
+        parts["check"] = _check(check, step, link, far_html, above=target or "", table=len(view["latest"]) > 1,
+                                note=first)
         parts["run"] = _run_card(check, link, above=target or "", head=layout.headline.key)
         if not going:
             forms.add("check")
@@ -1424,7 +1467,7 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
             # Setting up stands in place of the button and the next step.
             parts.pop("check", None), parts.pop("next", None)
             forms.discard("check")
-        parts["setup"] = setup.get("instead") or setup.get("before") or ""
+        parts["setup"] = "" if first and parts.get("check") else setup.get("instead") or setup.get("before") or ""
         if setup.get("state") == "offer":
             forms.add("setup")
         css += tuple(setup.get("css") or ())
@@ -1443,7 +1486,17 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     parts["scenarios"] = _scenarios(view, link, titles) if several else ""
     parts["reports"] = _reports(view, link, far_card, own=not several)
     parts["launches"] = _spread_card(dash.report_of((check or {}).get("offer") or {}, view["latest"]), layout.kpis)
-    button, go_id = _primary(layout, link, _dig_href(view, check, link), forms)
+    parts["investigations"] = _investigations(view, link)
+    on_page = {name for column in drawn_parts(layout.cards, parts) for _, name in column}
+    if view.get("hunt_unreadable") and "investigations" not in on_page and "reports" in on_page:
+        # A hunt.json that does not load is said where the reports are, when
+        # the state has no card of investigations to say it in (#580).
+        parts["reports"] += f'<p class="small measure">{kit.prose(view["hunt_unreadable"])}.</p>'
+    forms = {form for form in forms if _FORM_PART[form] in on_page}
+    choices = ((check or {}).get("offer") or {}).get("choices") or ()
+    chosen = next((c for c in choices if c.get("chosen")), choices[0] if choices else None)
+    button, go_id = _primary(layout, link, _dig_href(view, check, link), forms, chosen,
+                             _why((check or {}).get("offer") or {}, chosen))
     sub = _subtitle(layout, view, check)
     head = (f'<div class="dash-head"><div class="dash-tt"><h1 class="h1">{e(t(layout.headline.key))}</h1>'
             + (f'<p class="dash-sub">{" · ".join(f"<span>{kit.heading(x)}</span>" for x in sub)}</p>' if sub else "")

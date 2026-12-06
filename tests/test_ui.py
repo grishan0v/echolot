@@ -54,7 +54,7 @@ from echolot import main as main_mod  # noqa: E402
 from echolot import plain, ready, recorder, runner, selftest, ui  # noqa: E402
 from echolot import scan as scan_mod  # noqa: E402
 from echolot import when as when_mod  # noqa: E402
-from echolot.pages import answer_page, i18n, kit, start_page  # noqa: E402
+from echolot.pages import answer_page, dash, i18n, kit, start_page  # noqa: E402
 from tests import answer_fixture as fx  # noqa: E402
 from tests import browser  # noqa: E402
 from tests import support  # noqa: E402
@@ -64,6 +64,8 @@ from tests.test_report_page import SCHEME, _blocks, entry, known, level_of, make
 ROOT = Path(__file__).resolve().parent.parent
 PAGES = Path(echolot.__file__).resolve().parent / "pages"
 APP = "com.example.app"
+# A limit the fixture's launch of 1.9 s is within: the report is fine, and the start page has its Check card.
+WITHIN = 2500.0
 
 MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -235,10 +237,12 @@ class Project:
             (folder / f"{scenario}_iter{i:03d}.perfetto-trace").write_bytes(b"x")
         return self
 
-    def report(self, where: str = ".echolot/out", data: dict | None = None) -> "Project":
+    def report(self, where: str = ".echolot/out", data: dict | None = None, within: bool = False) -> "Project":
+        """A report: of 1.9 s over its limit of 0.5 s, or `within` one of
+        2.5 s, where the start page has the Check card (#1504)."""
         folder = self.root / where
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / "report.json").write_text(json.dumps(data or known()), encoding="utf-8")
+        (folder / "report.json").write_text(json.dumps(data or known(budget=WITHIN if within else 500.0)), encoding="utf-8")
         return self
 
     def hunt(self, n: int, question: str, status: str = "concluded", reports: int = 1, current: bool = False,
@@ -731,11 +735,12 @@ def test_a_page_is_one_entry_and_its_link_appears_with_it(project, monkeypatch):
     """A page of the server is one entry in its table of routes: with the
     entry come its step in the top bar and the links to it, and without it
     there is neither. No link leads nowhere."""
-    project.ready().report().hunt(1, "why is it slow", verdict={"causes": []})
+    project.ready().report().hunt(1, "why is it slow", "open", current=True, verdict={"causes": []})
     site = site_of(project)
     page = read(get(site).body)
     check("the answer is a step", [a.text for a in ways(page)] == ["Overview", "Report", "Agent's answer"])
-    check("and the investigation links to it", [a.text for a in page.one("ul", "invs").all("a")] == ["Agent's answer", "Report 1"])
+    links = [a.text for a in page.one("ul", "invs").all("a")]
+    check("and the investigation links to it", links == ["Agent's answer", "Report 1"], links)
     monkeypatch.setattr(ui, "ROUTES", [r for r in ui.ROUTES if not r.name.startswith("answer")])
     page = read(get(site).body)
     check("without its routes: no step", [a.text for a in ways(page)] == ["Overview", "Report"])
@@ -775,8 +780,9 @@ def test_every_link_of_every_page_leads_to_a_page(project):
         queue += [a.attrs["href"].split("#")[0] for a in read(reply.body).all("a")
                   if not a.attrs.get("href", "#").startswith("#")]
     opened = {href.replace(f"/{site.token}/", "") for href in seen}
-    check("the start, Refresh, each scenario's report, and every investigation's page and reports",
-          opened == {"", "anew", "report", "report/coldStart", "report/feedScroll", "answer", "hunt/1/answer",
+    # An investigation is open: the start page is its, with no Readiness and no Scenarios (#1504).
+    check("the start, the report, and every investigation's page and reports",
+          opened == {"", "report", "report/coldStart", "answer", "hunt/1/answer",
                      "hunt/2/answer", "hunt/1/report/1", "hunt/1/report/2", "hunt/2/report/1"}, sorted(opened))
 
 
@@ -913,8 +919,8 @@ def test_the_top_bar_names_the_app_the_scenario_and_the_phone(project, adb):
           and chip.one("small").text == "Android 14" and "ok" in chip.attrs["class"] and "EXAMPLE0001" not in top.text,
           chip.text)
     settings = top.one("a", "ib")
-    check("All settings leads to its place on the start page", settings.attrs["href"] == f"/{site.token}/#settings"
-          and settings.attrs["aria-label"] == "All settings" and page.one("details", id="settings"))
+    check("All settings opens its drawer on the start page", settings.attrs["href"] == f"/{site.token}/#settings"
+          and settings.attrs["aria-label"] == "All settings" and "drawer" in page.one("div", id="settings").attrs["class"])
     check("beside the theme", top.one("button", "theme"))
     report = read(get(site, "report").body).one("header", "top")
     check("from the report as well", report.one("a", "ib").attrs["href"] == f"/{site.token}/#settings"
@@ -967,7 +973,7 @@ def test_the_apps_icon_stands_beside_its_id_from_this_server(project):
     """The icon setup wrote (#1475) is an `<img>` of this server's, in the top
     bar and in the app's row of Readiness, and the server sends the file as
     it is, an image that runs and fetches nothing."""
-    site = site_of(project.ready().report())
+    site = site_of(project.ready())
     path = with_icon(project)
     said = marks(read(get(site).body))
     icon = ("img", f"/{site.token}/app-icon", "")
@@ -987,7 +993,7 @@ def test_the_apps_icon_stands_beside_its_id_from_this_server(project):
 def test_with_no_icon_the_apps_letter_stands_in_its_place(project):
     """No icon was written: the first letter of the id's last part, on a
     surface and hidden from a screen reader, and no address to ask for."""
-    site = site_of(project.ready().report())
+    site = site_of(project.ready())
     said = marks(read(get(site).body))
     letter = ("letter", "A", "true")
     check("in the crumb and the app's row", said == {"crumb": letter, "readiness": letter}, said)
@@ -1051,6 +1057,76 @@ def test_at_a_phones_width_the_setup_question_keeps_to_the_screen(chrome, projec
             ends = tab.eval("['#theme', '.top .ib', '#setup-go'].map(q => document.querySelector(q)"
                             ".getBoundingClientRect().right)")
             check("the theme, All settings and Set it up stand inside it", all(0 < r <= 390 for r in ends), ends)
+        finally:
+            tab.close()
+
+
+@pytest.mark.parametrize("state", sorted(dash.STATES))
+def test_the_start_page_draws_the_cards_of_its_layout_and_nothing_else(project, adb, monkeypatch, state):
+    """#1504: a part that no card of `dash.layout` names followed the grid,
+    as wide as both columns, so `setup` showed a check that failed long ago,
+    the reports, the investigations and All settings under its two cards.
+    Now the grid holds the layout's cards, in its order, and nothing else;
+    a card drawn twice holds two of its parts (the run's card, the Check card
+    under it)."""
+    from tests import test_ui_start_here as start_here
+    seen = {}
+    grid = start_page._grid
+
+    def kept(cards, parts, kpis):
+        seen.update(cards=cards, drawn=start_page.drawn_parts(cards, parts))
+        return grid(cards, parts, kpis)
+    monkeypatch.setattr(start_page, "_grid", kept)
+    body = get(start_here._site(project, adb, state)).body
+    page = read(body)
+    check("the page is in the state", page.one("div", "dash").attrs["data-state"] == state)
+    cards = seen["cards"]
+    ids = [*cards.left, *cards.right, *cards.wide]
+    drawn = [n.attrs.get("data-card") for n in page.one("div", "dash-grid").walk()
+             if "dash-card" in (n.attrs.get("class") or "").split()]
+    check("every card on the page is one of the layout's", drawn and set(drawn) <= set(ids), (drawn, ids))
+    left, right, wide = seen["drawn"]
+    check("in the layout's order, each with what it has to draw", drawn == [card for card, _ in (*left, *right, *wide)],
+          (drawn, seen["drawn"]))
+    check("and no part follows them", "data-part=" not in body)
+    check("All settings is not on the page but a drawer the gear opens",
+          'class="drawer" id="settings"' in body and 'id="settings"' not in body.split("<main>")[1].split("</main>")[0])
+
+
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+@pytest.mark.parametrize("state", ["ready", "setup"])
+def test_ready_and_setup_fit_one_screen(chrome, project, state, dark):
+    """#1504: `setup` was 2457 px tall at 1440. Each state of the start page
+    fits one 1440 × 900 screen: the cards of its layout, and every
+    explanation longer than a line behind More."""
+    project.ready() if state == "ready" else project.app()
+    with running(project) as server:
+        tab = chrome.page(1440, 900, reduce=True, dark=dark)
+        try:
+            tab.goto(f"http://{ui.HOST}:{server.site.port}/{server.site.token}/")
+            check("the page is in the state", tab.eval("document.querySelector('.dash').dataset.state") == state)
+            tall = tab.eval("document.documentElement.scrollHeight")
+            check("no taller than the screen", tall <= 900, tall)
+        finally:
+            tab.close()
+
+
+def test_the_gear_opens_all_settings_over_the_page(chrome, project):
+    """All settings is a drawer of the start page: the gear opens it over
+    the page, Escape closes it, and the focus goes back to the gear."""
+    project.ready()
+    with running(project) as server:
+        tab = chrome.page(1440, 900, reduce=True)
+        try:
+            tab.goto(f"http://{ui.HOST}:{server.site.port}/{server.site.token}/")
+            check("closed at first", not tab.eval("document.getElementById('settings').classList.contains('on')"))
+            tab.eval("document.getElementById('settings-at').click()")
+            opened = tab.eval("new Promise(r => setTimeout(() => r([document.getElementById('settings').classList"
+                              ".contains('on'), document.activeElement.classList.contains('dr-x')]), 50))")
+            check("the gear opens it, Close has the focus", opened == [True, True], opened)
+            tab.eval("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))")
+            back = tab.eval("[document.getElementById('settings').classList.contains('on'), document.activeElement.id]")
+            check("Escape closes it, and the gear has the focus again", back == [False, "settings-at"], back)
         finally:
             tab.close()
 
@@ -1230,16 +1306,18 @@ def test_a_report_card_says_a_run_and_what_the_cli_says_of_its_window(project):
     rep = make([entry("main_thread_waits", [row("worker", 700.0)])], duration=23600.0, startup=False, runs=5)
     rep["window"] |= {"duration_ms_min": 9000.0, "duration_ms_max": 30000.0,
                       "start_anchor": {"glob": "browse_start", "matches": 5}, "end_anchor": None}
-    card = start(project.ready().report(data=plain.annotate(rep))).one("li", "rep")
+    page = start(project.ready().report(data=plain.annotate(rep)))
+    card = page.one("li", "rep")
     check("a run, not a launch", "The run takes 23.6 s" in card.text and "launch takes" not in card.text, card.text)
-    check("with the lines report.md writes of its window", "Repeat windows diverged 3.3x" in card.text
-          and "No end anchor in the scenario" in card.text, card.text)
+    notes = page.one("div", id="more-notes-0").text
+    check("with the lines report.md writes of its window, behind More (#1504)", "Repeat windows diverged 3.3x" in notes
+          and "No end anchor in the scenario" in notes and card.one("a", "dr-o").attrs["href"] == "#more-notes-0", notes)
 
 
 def test_a_config_whose_code_is_elsewhere(project):
-    page = start(project.config().agents().doctor().report())
-    tone, text = lines(page)["The app"]
+    tone, text = lines(start(project.config().agents().doctor()))["The app"]
     check("not known is grey, never red: the reports still open", tone == "grey" and "not in this folder" in text, text)
+    page = start(project.report())
     check("and the report is offered", [a.text for a in page.all("a", "btn") if "primary" not in a.attrs["class"]]
           == ["See the report"], [a.text for a in page.all("a", "btn")])
 
@@ -1315,7 +1393,7 @@ def test_a_first_visit(project, adb, reads_only):
     check("the step is init", command == "echolot init" and "not set up in this project yet" in text, (text, command))
     check("the settings say there is no config, and show what scan would start one from",
           "None yet" in setting(page, "Config").text and "window: {name: launch" in setting(page, "A config to start from").text)
-    check("no report, said once", "No report yet" in page.text)
+    check("no card of reports before there is one (#1504)", "No report yet" not in page.text and not page.all("ul", "reps"))
     check("the path ahead is there from the first visit, quiet where nothing is to show yet",
           [a.text for a in ways(page)] == ["Overview"]
           and [s.text for s in off(page)] == ["Report", "Agent's answer", "Comparison"])
@@ -1412,7 +1490,11 @@ def test_the_page_says_what_echolot_says(project, monkeypatch, build, press):
     # there is no config yet, setting the project up.
     by_hand = build in ("record", "analyze", "several", "first", "setup")
     shown = [s for s in page.all("section") if s.attrs.get("aria-labelledby") == "next-h"]
-    check("the step the button takes is not said twice", bool(shown) == (not press or not by_hand), build)
+    # The step stands under the Check card, setup's or the self-check's: a
+    # state whose layout has none of them (a report, an investigation) does
+    # not say it on the page (#1504).
+    under = page.one("div", "dash").attrs["data-state"] in ("setup", "pc_failed", "no_phone", "ready")
+    check("the step the button takes is not said twice", bool(shown) == ((not press or not by_hand) and under), build)
     check("and `next`'s own line is under All settings all the same", "next: " in setting(page, "The next step").text)
     _, command = next_of(page) if shown else (None, None)
     if command and command.startswith("echolot "):
@@ -1423,10 +1505,11 @@ def test_an_open_investigation_is_the_agents_to_resume(project):
     project.ready().traces().report()
     project.hunt(1, "why <i>is</i> it slow", "open", current=True, touched_at="2026-11-11T09:30:00+00:00")
     page = start(project)
-    text, command = next_of(page)
-    check("the question, as text", 'An investigation is open: "why <i>is</i> it slow"' in text
-          and not page.one("div", "dash-grid").all("i"), text)
-    check("and the agent's way in", command == "echolot guide", command)
+    question = page.one("ul", "invs").one("li").all("p")[1].text
+    check("the page is the investigation's, its question as text", question == "why <i>is</i> it slow"
+          and page.one("div", "dash").attrs["data-state"] == "hunting" and not page.one("div", "dash-grid").all("i"),
+          question)
+    check("and the agent's way in, under All settings", "echolot guide" in setting(page, "The next step").text)
 
 
 def test_a_layer_edited_here_does_not_stop_the_step(project):
@@ -1458,8 +1541,9 @@ def test_the_command_copies_as_it_is_written(project, reads_only):
 
 def test_all_settings_of_a_launch_window(project):
     page = start(project.ready())
-    check("it is a fold, closed", page.one("details", id="settings").attrs.get("open") is None)
-    fold = page.one("details", id="settings")
+    fold = page.one("div", id="settings")
+    check("it is a drawer, which the gear opens", fold.attrs["class"] == "drawer" and fold.attrs["role"] == "dialog"
+          and fold.one("h2").text == "All settings")
     # The config is one written by hand, and its limit is on a line of its
     # own: the page sets it as it sets the limit of a file it wrote (#818).
     check("nothing in it can be changed but the time limit: the number of launches is beside the button (#1331)",
@@ -1549,7 +1633,7 @@ def test_a_project_that_runs_a_macrobenchmark(project, adb):
 
 def test_a_project_with_several_scenarios(project):
     project.app().config(SEVERAL).agents().doctor().traces("feedScroll")
-    project.report(".echolot/out/feedScroll")
+    project.report(".echolot/out/feedScroll", within=True)
     site = site_of(project)
     page = read(get(site).body)
     check("the page is about the first, and says so", "names 2 scenarios. This page is about coldStart"
@@ -1597,10 +1681,12 @@ def scenario_report(name: str, duration: float, budget: float | None, hours: int
 
 def test_several_scenarios_are_a_table_of_their_last_reports(project):
     """#1460: a row for each scenario, with its pill, a bar to its limit
-    and the time the head says, when it was recorded, and Report."""
+    and the time the head says, when it was recorded, and Report. The page
+    is about the first, within its limit: over it, the page's cards are the
+    checks and the agent's, and no table (#1504)."""
     project.app().config(THREE).agents().doctor()
-    project.report(".echolot/out/coldStart", scenario_report("coldStart", 1920.0, 500.0, 2))
-    project.report(".echolot/out/feedScroll", scenario_report("feedScroll", 300.0, 500.0, 26))
+    project.report(".echolot/out/coldStart", scenario_report("coldStart", 300.0, 500.0, 26))
+    project.report(".echolot/out/feedScroll", scenario_report("feedScroll", 1920.0, 500.0, 2))
     project.report(".echolot/out/openCart", scenario_report("openCart", 480.0, None, 5))
     site = site_of(project)
     page = read(get(site).body)
@@ -1611,13 +1697,13 @@ def test_several_scenarios_are_a_table_of_their_last_reports(project):
           [r.attrs["data-scenario"] for r in rows] == ["coldStart", "feedScroll", "openCart"], [r.text for r in rows])
     check("each with the id in mono", [r.one("span", "mono").text for r in rows] == ["coldStart", "feedScroll", "openCart"])
     check("and the report's pill", [r.one("span", "st").text for r in rows]
-          == ["Over the limit", "Within the limit", "No time limit"], [r.text for r in rows])
+          == ["Within the limit", "Over the limit", "No time limit"], [r.text for r in rows])
     check("over the limit, the bar is full and red; within, as far as the time goes",
-          rows[0].one("span", "sc-bar").attrs["class"] == "sc-bar over" and "width:100.0%" in rows[0].one("i").attrs["style"]
-          and rows[1].one("span", "sc-bar").attrs["class"] == "sc-bar" and "width:60.0%" in rows[1].one("i").attrs["style"],
+          rows[1].one("span", "sc-bar").attrs["class"] == "sc-bar over" and "width:100.0%" in rows[1].one("i").attrs["style"]
+          and rows[0].one("span", "sc-bar").attrs["class"] == "sc-bar" and "width:60.0%" in rows[0].one("i").attrs["style"],
           [r.raw() for r in rows[:2]])
     check("the times as the head and the verdict say them; with no limit, no bar",
-          [r.one("span", "sc-v").text for r in rows] == ["1.9 s · 3.8×", "0.3 s", "0.5 s"] and not rows[2].all("span", "sc-bar"),
+          [r.one("span", "sc-v").text for r in rows] == ["0.3 s", "1.9 s · 3.8×", "0.5 s"] and not rows[2].all("span", "sc-bar"),
           [r.text for r in rows])
     check("how many times the limit is red, as the bar is", rows[0].one("span", "sc-x").text == "· 3.8×"
           and ".sc-x { color: var(--red); }" in page.one("style").text and not rows[1].all("span", "sc-x"))
@@ -1630,8 +1716,8 @@ def test_several_scenarios_are_a_table_of_their_last_reports(project):
           and drawer.one("h2").text == "Other scenario" and "scenarios:" in drawer.text and "/echolot" in drawer.text,
           other.attrs)
     check("over the limit, how many times the limit it takes, as the report's verdict says it",
-          "3.8 times as long" in get(site, "report/coldStart").body, rows[0].text)
-    check("when each was recorded", [r.one("td", "sc-at").text for r in rows] == ["2 hours ago", "26 hours ago", "5 hours ago"],
+          "3.8 times as long" in get(site, "report/feedScroll").body, rows[1].text)
+    check("when each was recorded", [r.one("td", "sc-at").text for r in rows] == ["26 hours ago", "2 hours ago", "5 hours ago"],
           [r.text for r in rows])
     links = [r.one("a", "sc-go") for r in rows]
     check("Report opens each one's own report", [a.attrs["href"] for a in links]
@@ -1671,20 +1757,21 @@ def test_the_scenarios_table_keeps_to_the_screen(chrome, project, width):
 def test_over_the_limit_a_row_says_how_many_times_the_limit_it_takes(project):
     """Every row over its limit has a full red bar, so the bar alone does not
     tell 1.9 s against 0.5 s from 0.6 s against 0.5 s: the ratio beside the
-    time does, rounded as the verdict's sentence rounds it."""
+    time does, rounded as the verdict's sentence rounds it. The page is
+    about the first, at its limit: over it, the page has no table (#1504)."""
     project.app().config(THREE).agents().doctor()
-    project.report(".echolot/out/coldStart", scenario_report("coldStart", 1919.0, 520.0, 2))
+    project.report(".echolot/out/coldStart", scenario_report("coldStart", 500.0, 500.0, 2))
     project.report(".echolot/out/feedScroll", scenario_report("feedScroll", 640.0, 500.0, 2))
-    project.report(".echolot/out/openCart", scenario_report("openCart", 500.0, 500.0, 2))
+    project.report(".echolot/out/openCart", scenario_report("openCart", 1919.0, 520.0, 2))
     rows = start(project).one("table", "sc").one("tbody").all("tr")
     said = [r.one("span", "sc-v").text for r in rows]
     check("the time and the ratio the verdict says: 1.92 s against 0.52 s, 3.7 times as long",
-          said[0] == "1.92 s · 3.7×" and json.loads((project.root / ".echolot/out/coldStart/report.json").read_text())
+          said[2] == "1.92 s · 3.7×" and json.loads((project.root / ".echolot/out/openCart/report.json").read_text())
           ["verdict"]["text"].endswith("takes 1.92 s. You allowed 0.52 s, so it takes 3.7 times as long."), said)
     check("a little over says it too", said[1] == "0.6 s · 1.3×", said)
-    check("at the limit, within it: no ratio", said[2] == "0.5 s", said)
-    check("both bars full", [r.one("i").attrs["style"] for r in rows[:2]] == ["width:100.0%"] * 2)
-    ru = read(get(site_of(project), **{"Accept-Language": "ru"}).body).one("table", "sc").one("tbody").all("tr")[0]
+    check("at the limit, within it: no ratio", said[0] == "0.5 s", said)
+    check("both bars full", [r.one("i").attrs["style"] for r in rows[1:]] == ["width:100.0%"] * 2)
+    ru = read(get(site_of(project), **{"Accept-Language": "ru"}).body).one("table", "sc").one("tbody").all("tr")[2]
     ru = ru.one("span", "sc-v").text
     check("and in Russian, in its own units", ru == "1.92 с · 3.7×", ru)
 
@@ -1701,7 +1788,7 @@ def test_one_scenario_has_no_table(project):
 def test_no_report_yet(project):
     site = site_of(project.ready().traces())
     page = read(get(site).body)
-    check("said once, with nothing to open", "No report yet" in page.one("ul", "reps").text
+    check("no card of reports while there is none, and nothing to open (#1504)", not page.all("ul", "reps")
           and [a.text for a in page.all("a", "btn")] == [])
     reply = get(site, "report")
     check("its address is a page that says so", reply.status == 404 and "No report yet" in reply.body)
@@ -1844,11 +1931,12 @@ def berlin(monkeypatch):
 def test_one_moment_reads_the_same_on_the_start_page_and_the_answer_page(project, berlin):
     """In local time with its zone, on both pages: the answer page said UTC,
     two hours off what the start page and hunt --show said (#734)."""
-    project.ready().report()
+    # Within its limit, with two investigations: the page has the card of them (#1504).
+    project.ready().report(within=True).hunt(4, "and before that", reports=1)
     project.hunt(5, "why is it slow", reports=1, conclusion="the lock is held over a read",
                  opened_at="2026-10-15T15:38:00+00:00", closed_at="2026-10-15T15:42:03+00:00")
     site = site_of(project)
-    start = read(get(site).body).one("ul", "invs").one("li").text
+    start = next(li.text for li in read(get(site).body).one("ul", "invs").all("li") if li.text.startswith("#5"))
     check("the start page says when it opened and ended, with the zone",
           "2026-10-15 17:38 CEST" in start and "It ended on 2026-10-15 17:42 CEST" in start, start)
     reply = get(site, "hunt/5/answer")
@@ -1994,9 +2082,15 @@ def test_an_investigations_page_in_each_state(project, demo_report, state):
     served = NOTE.sub("", BUTTON.sub(r"\1\2", STEPS_NAV.sub("", last.body))).replace(kit.SERVED, kit._POLICY)
     check("but for the path, the button, what a served page may do and its clock, it is the page hunt --show --html writes",
           served == on_disk)
-    start_links = read(get(site).body).one("ul", "invs").one("li").all("a")
-    check("the start page's link says what it leads to", start_links[0].text == link
-          and start_links[0].attrs["href"] == f"/{site.token}/hunt/{fx.N}/answer", [a.text for a in start_links])
+    first = read(get(site).body)
+    if state.startswith("open"):
+        # Open, the start page is the investigation's, and its card lists it (#1504).
+        start_links = first.one("ul", "invs").one("li").all("a")
+        check("the start page's link says what it leads to", start_links[0].text == link
+              and start_links[0].attrs["href"] == f"/{site.token}/hunt/{fx.N}/answer", [a.text for a in start_links])
+    else:
+        check("ended, the start page has no card of it: the rail leads to it",
+              not first.all("ul", "invs") and item(first, "Agent's answer").attrs["href"] == f"/{site.token}/answer")
     if state in ("many", "one", "text"):
         check("with the line that checks the app again", fx.AGAIN in page.text, page.text[-400:])
 
@@ -2048,7 +2142,7 @@ def test_a_name_from_the_project_cannot_become_markup(project):
     project.app().agents().doctor().traces().report()
     project.config(ANCHORS.replace("adb shell am start -W -n com.example.app/.MainActivity",
                                    "echo '<script>alert(1)</script>' `x`"))
-    project.hunt(1, nasty, conclusion=nasty)
+    project.hunt(1, nasty, "open", current=True, conclusion=nasty)
     body = get(site_of(project)).body
     page = read(body)
     check("one script and one style, the page's own", len(page.all("script")) == 2 and len(page.all("style")) == 1
@@ -2102,11 +2196,13 @@ def test_the_script_parses():
 
 
 def test_what_a_reader_gets_with_script_switched_off(project):
-    site = site_of(project.ready().traces().report())
+    site = site_of(project.ready())
     page = read(get(site).body)
     form = page.one("form", id="check-form")
-    check("the button is a form's: a press is sent as it is", form.attrs["method"] == "post"
-          and form.attrs["action"] == f"/{site.token}/check" and form.one("button", id="check-go").attrs["type"] == "submit")
+    go = page.one("button", id="check-go")
+    check("the button is a form's, the head's: a press is sent as it is", form.attrs["method"] == "post"
+          and form.attrs["action"] == f"/{site.token}/check" and go.attrs["type"] == "submit"
+          and go.attrs["form"] == "check-form")
     check("with what it is about written into it", form.one("input", type="hidden").attrs == {
         "type": "hidden", "name": "what", "value": "record:coldStart"})
     check("and the number of launches is its field, checked by the browser before a press is sent",
@@ -2114,12 +2210,13 @@ def test_what_a_reader_gets_with_script_switched_off(project):
     needs = [n for n in page.walk() if "needs-js" in (n.attrs.get("class") or "").split()]
     check("nothing on the page needs script but the switch of the theme, which is not shown without it",
           [n.attrs.get("id") for n in needs] == ["theme"], [n.tag for n in needs])
-    check("Refresh, See the report and the head's Dig deeper are links",
-          {a.text for a in page.all("a", "btn")} == {"See the report", "Dig deeper"}
-          and page.one("a", "rd-again").attrs["aria-label"] == "Refresh",
+    check("Refresh is a link, and with no report there is nothing else to open",
+          not page.all("a", "btn") and page.one("a", "rd-again").attrs["aria-label"] == "Refresh",
           {a.text for a in page.all("a", "btn")})
     check("a page that shows no run does not load itself again", "http-equiv=\"refresh\"" not in get(site).body)
-    check("and All settings is a fold of the browser's own", page.one("details", id="settings").all("summary")[0].text == "All settings")
+    check("and All settings opens by its address, which shows it with script off as well",
+          page.one("a", id="settings-at").attrs["href"].endswith("#settings") and page.one("div", id="settings").one("a", "dr-x")
+          .attrs["href"] == "#settings-at")
 
 
 # --- the command ------------------------------------------------------------------------------

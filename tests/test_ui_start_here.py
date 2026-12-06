@@ -103,19 +103,19 @@ def test_tests_that_compile_the_app_differently_read_apart(project):
         ("pageLoad", None, "A stretch the app's code marks at both ends. Not checked yet.", False)], cards)
     check("the three lines read differently", len({c[0] for c in cards}) == len(cards), cards)
     check("one mark", len(page.all("span", "opt-start")) == 1)
-    runs = [pre.text for pre in page.one("details", id="settings").all("pre", "yaml")]
+    runs = [pre.text for pre in page.one("div", id="settings").all("pre", "yaml")]
     check("what a press runs is the chosen one's", runs[0] == "echolot collect -c echolot.yml --scenario baselineProfile"
-          and "The button runs these for baselineProfile" in page.one("details", id="settings").text, runs)
+          and "The button runs these for baselineProfile" in page.one("div", id="settings").text, runs)
 
 
 def test_an_open_investigation_keeps_the_page_on_its_scenario(project):
+    """The page of an open investigation has no Check card to choose in
+    (#1504): its top bar and the line under its head name the scenario."""
     project.hunt(1, "why is it slow without compilation", "open", current=True, scenario="noCompilation")
-    cards = _cards(_page(project, COMPILED))
-    check("its scenario is chosen, and the mark stays where to start",
-          [(c[0], c[3]) for c in cards] == [
-              ("The launch without the baseline profile", False),
-              ("The launch, as users get it from the Play Store Start here", False),
-              ("The launch with nothing compiled ahead of time", True), ("pageLoad", False)], cards)
+    page = _page(project, COMPILED)
+    check("the page is the investigation's", page.one("div", "dash").attrs["data-state"] == "hunting")
+    check("and it is about its scenario", page.one("span", "crumb").all("span", "mono")[-1].text == "noCompilation"
+          and page.one("p", "dash-sub").all("span")[-1].text == "noCompilation", page.one("p", "dash-sub").text)
 
 
 def test_tests_that_start_the_app_differently(project):
@@ -259,10 +259,8 @@ def test_a_project_with_older_files_hears_to_bring_them_up_to_date(project):
         words, again = i18n.t("dash.head.update"), i18n.t("start.refresh")
     check("the head names the step", page.one("h1").text == words, page.one("h1").text)
     check("and no first check", "first check" not in head.text, head.text)
-    with i18n.use("en"):
-        older = i18n.t("check.why.init_older")
-    check("the check's card says the files are older, not that echolot is not set up",
-          older in page.text and "is not set up" not in page.text, page.text)
+    check("there is no Check card to press (#1504), and nothing says echolot is not set up",
+          not page.all("section", id="check") and "is not set up" not in page.text, page.text)
     primary = [n for n in page.walk() if "primary" in (n.attrs.get("class") or "").split()]
     check("the press reads the project anew", len(primary) == 1 and primary[0].tag == "a"
           and primary[0].text == again and primary[0].attrs["href"].endswith("/anew"),

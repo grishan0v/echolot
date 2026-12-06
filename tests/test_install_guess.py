@@ -36,6 +36,7 @@ from tests.test_mark_edits import write  # noqa: E402
 from tests.test_report_page import read  # noqa: E402
 from tests.test_ui import LAUNCH as UI_LAUNCH  # noqa: E402
 from tests.test_ui import Adb, Project, get, site_of  # noqa: E402
+from tests.test_ui_setup import first_note  # noqa: E402
 
 FOUR = ("alpha", "internal", "play", "zeta")
 BY_NAME = ("a guess: 4 `benchmark` builds install as `com.example.app`, and nothing in the project says "
@@ -140,10 +141,11 @@ def _built(root: Path, flavour: str, apk: bytes) -> Path:
 
 
 def _first(project: Project) -> str:
-    """What the setup page says before the first check."""
+    """What the setup page says before the first check, whole: one line of
+    it on the page, the rest in the drawer More opens (#1504)."""
     reply = get(site_of(project))
     check("the start page is drawn", reply.status == 200, reply.body[:300])
-    return read(reply.body).one("aside", id="setup-first").text
+    return first_note(read(reply.body))
 
 
 # The guess as the page's text reads, its code spans drawn as code.

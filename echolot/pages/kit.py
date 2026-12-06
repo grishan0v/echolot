@@ -391,8 +391,8 @@ def topbar(crumbs: Sequence[str | None], steps: Steps = (), phone: dict[str, Any
     a check records on (`phone_chip`: `phone`, or on a served page the one
     `phone_from` reads), and at the right the language, the theme and All
     settings; under it, on a page `echolot ui` serves, the rail of the other
-    pages (`rail`). All settings is a place on the start page, and is there
-    where the rail leads to it. `icon` is the app's mark (`app_mark`), drawn
+    pages (`rail`). All settings is a drawer of the start page (`panel`),
+    which the gear opens there and from every other page. `icon` is the app's mark (`app_mark`), drawn
     before its id."""
     # A space either side of the slash: the line breaks there, between two
     # names, and never inside one ("col / dStart", #825).
@@ -405,7 +405,8 @@ def topbar(crumbs: Sequence[str | None], steps: Steps = (), phone: dict[str, Any
     if phone is None and (read := _PHONE.get()) is not None:
         phone = read()
     start = next((href for key, _, href, _ in steps if key == "start" and href is not None), None)
-    settings = (f'<a class="ib" href="{e(start)}#settings" aria-label="{e(t("top.settings"))}">{drawn("settings")}</a>'
+    settings = (f'<a class="ib" href="{e(start)}#settings" id="settings-at" aria-label="{e(t("top.settings"))}">'
+                f'{drawn("settings")}</a>'
                 if start is not None else "")
     return (f'<header class="top"><span class="brand">{MARK}<span>echolot</span></span>'
             + (f'<span class="crumb">{crumb}</span>' if crumb else "")
@@ -644,12 +645,21 @@ def drawer(ident: str, title: str, body_html: str, label: str = "") -> str:
 
     `label` is the link's text where it says more than More, "Other
     scenario", and then names the drawer itself."""
-    did = e(f"more-{ident}")
-    back = f'href="#{did}-at" data-close'
-    return (f'<a class="dr-o" id="{did}-at" href="#{did}" aria-haspopup="dialog" aria-controls="{did}"'
+    did = f"more-{ident}"
+    at = e(did)
+    return (f'<a class="dr-o" id="{at}-at" href="#{at}" aria-haspopup="dialog" aria-controls="{at}"'
             + ("" if label else f' aria-label="{e(t("kit.more_about", what=title))}"')
-            + f'>{e(label or t("kit.more"))}{drawn("chev")}</a>'
-            f'<!--drawer--><div class="drawer" id="{did}" role="dialog" aria-labelledby="{did}-h">'
+            + f'>{e(label or t("kit.more"))}{drawn("chev")}</a>' + panel(did, title, body_html))
+
+
+def panel(did: str, title: str, body_html: str) -> str:
+    """The drawer alone, with the id `did`, for a link elsewhere to open:
+    an address that names it opens it (`base.js`), and focus goes back to
+    the element whose id is `did` with `-at` after it, where Close leads
+    with script switched off. `drawer` draws one with its More link."""
+    did = e(did)
+    back = f'href="#{did}-at" data-close'
+    return (f'<!--drawer--><div class="drawer" id="{did}" role="dialog" aria-labelledby="{did}-h">'
             f'<a class="dr-sh" {back} tabindex="-1" aria-hidden="true"></a><div class="dr-p">'
             f'<div class="dr-h"><h2 class="dr-t" id="{did}-h">{e(title)}</h2><a class="ib dr-x" {back} '
             f'aria-label="{e(t("kit.close"))}">{drawn("close")}</a></div><div class="dr-b">{body_html}</div></div>'

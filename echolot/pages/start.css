@@ -1,7 +1,7 @@
 /* The start page of `echolot ui` as a dashboard (`dash.layout`): the head (the headline, the line of its numbers
    under it and the one primary button), then the grid. The grid is two columns, the left one wider; the figures
    stand on the left column's four columns, at the top, level with the title of the first card on the right; the
-   cards as wide as both follow, then all settings. One column from 1120 px down, the figures on two from 760. */
+   cards as wide as both follow, and nothing else: All settings is a drawer. One column from 1120 px down, the figures on two from 760. */
 
 /* the link to the primary action: the first stop of Tab, out of sight until it has the focus */
 .skip { position: fixed; left: var(--s4); top: var(--s4); z-index: 20; display: inline-flex; align-items: center;
@@ -29,7 +29,6 @@
 .dash-card > * { min-width: 0; }
 /* a card's title is the card's size, not a section's */
 .dash-card .h2 { font-size: var(--t-md); line-height: 1.3; letter-spacing: 0; }
-.start-set { background: var(--card); border: 1px solid var(--cardb); border-radius: var(--r-l); padding: var(--s4); }
 
 /* the figures: each over its label, on four columns */
 .dash-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s5); }
