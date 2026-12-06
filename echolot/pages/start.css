@@ -422,3 +422,30 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
   .sc tbody td.sc-to { grid-column: 1 / -1; width: auto; }
   .sc tbody td.sc-to:empty { display: none; }
 }
+
+/* Launches, beside the checks of a report: the fastest, the median and the slowest in cells, the median larger; then
+   how the main thread spent the window, a thin bar of its states' shares and their key, one neutral scale from the
+   strongest ink to the track in the order the report names them (blue is a run under way, so no state wears it). */
+.ln-head { display: grid; gap: 2px; min-height: var(--h-s); }
+.ln-sub { margin: 0; color: var(--ink2); font-size: var(--t-xs); }
+.ln-cells { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.ln-c { min-height: 64px; border-radius: var(--r-m); background: var(--cell); padding: var(--s3); display: flex; flex-direction: column;
+  justify-content: space-between; color: var(--ink2); font-size: var(--t-xs); }
+.ln-c b { color: var(--ink); font-size: var(--t-sm); font-weight: 500; }
+.ln-c.ln-md b { font-size: var(--t-xl); font-weight: 400; line-height: 1.15; }
+.ln-l { margin: 0; color: var(--ink2); font-size: var(--t-xs); }
+.ln-bar { display: flex; gap: 2px; height: 6px; border-radius: var(--r-o); overflow: hidden; }
+.ln-bar i { display: block; min-width: 2px; height: 100%; }
+.ln-key { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); margin: 0; padding: 0; list-style: none; color: var(--ink2);
+  font-size: var(--t-xs); }
+.ln-key li { display: inline-flex; align-items: center; gap: var(--s2); }
+.ln-key b { color: var(--ink); font-weight: 500; }
+.ln-sw { width: 8px; height: 8px; border-radius: var(--r-o); flex: none; }
+.ln-on { background: var(--fill); }
+.ln-sleep { background: color-mix(in srgb, var(--fill) 64%, var(--track)); }
+.ln-wait { background: color-mix(in srgb, var(--fill) 32%, var(--track)); }
+.ln-kernel { background: var(--track); }
+/* Beside Launches the two columns end level: the last card of each grows to the taller column's end. */
+.dash-cols:has([data-card="launches"]) { align-items: stretch; }
+.dash-cols:has([data-card="launches"]) > .dash-col > .dash-card:last-child { flex-grow: 1; }
+@media (max-width: 760px) { .ln-c { min-height: 52px; padding: var(--s2); } }

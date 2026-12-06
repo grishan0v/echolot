@@ -261,7 +261,9 @@ def _report(rep: dict[str, Any], run: dict[str, Any], offer: dict[str, Any], man
     """A report on disk: within its limit, or over it. The figures are the
     verdict's, named by what it measured: the launch (or the run, or the
     recording) and the limit; and, after a run of the page's own, how many
-    checks need attention."""
+    checks need attention. Beside the checks, the Launches card: the
+    fastest, the median and the slowest launch, and how the main thread
+    spent the window."""
     verdict = rep["verdict"]
     budget, ratio = verdict.get("budget_ms"), verdict.get("ratio")
     took = rep.get("took_ms")
@@ -277,12 +279,14 @@ def _report(rep: dict[str, Any], run: dict[str, Any], offer: dict[str, Any], man
     numbers = {"scenario": rep.get("scenario")}
     if verdict.get("level") == _OVER:
         return Layout(REGRESS, Headline("dash.head.regress", numbers), Primary("dash.primary.dig", "dig-ask"),
-                      tuple(kpis), Cards(("board",), ("for_agent", "compare")), many)
+                      tuple(kpis), Cards(("board",), ("for_agent", "launches", "compare")), many)
     several = SCENARIOS in many
     right = ("launches", "investigations") if INVESTIGATIONS in many else ("launches",)
+    # Check again is the Check card's form, with the number of launches to
+    # record: it stays on the page, under the columns.
     return Layout(REPORT_OK, Headline("dash.head.report_ok", numbers), _check_press(offer, "check_again"),
                   tuple(kpis), Cards(("scenarios",) if several else ("board",), right,
-                                     ("board",) if several else ()), many)
+                                     ("board", "check") if several else ("check",)), many)
 
 
 def _hunting(dig: dict[str, Any], many: frozenset[str], going: bool) -> Layout:

@@ -992,6 +992,82 @@ def _to_limit(rep: dict[str, Any]) -> str:
             f'<span class="sc-v">{e(said)}</span></span>')
 
 
+# The main thread's states on the Launches card, in the report's order and
+# by the report's words for them (`report_page._STATES`), each with its colour.
+_STATES = (("on_cpu", "ln-on"), ("sleeping", "ln-sleep"), ("waiting_for_cpu", "ln-wait"), ("in_kernel", "ln-kernel"))
+
+
+def _beside(times: Sequence[float], head: str) -> list[str]:
+    """Times in the unit, and with the digits, the head says its time in
+    (`head`, as `plain` says it: "1.2 s", "480 ms"): the median the head
+    says reads the same in a cell, and two launches may then read alike
+    (#1482 wrote one median in two precisions on the comparison)."""
+    number, unit = head.split(" ")
+    digits = len(number.split(".")[1]) if "." in number else 0
+    return [_said_ms(f"{ms / 1000 if unit == 's' else ms:.{digits}f} {unit}") for ms in times]
+
+
+def _one_unit(times: Sequence[float]) -> list[str]:
+    """Times in one unit, the one `plain.hum` says the largest in: seconds
+    from 100 ms on, to a tenth, and to as many more digits, up to whole
+    milliseconds, as keep each time above zero from reading as none."""
+    if max(times) < 100:
+        return [_said_ms(plain.hum(ms)) for ms in times]
+    least = min(ms for ms in times if ms > 0)
+    digits = next((d for d in (1, 2) if round(least / 1000, d) > 0), 3)
+    return [_said_ms(f"{ms / 1000:.{digits}f} s") for ms in times]
+
+
+def _head_time(kpis: Sequence[dash.Kpi]) -> str | None:
+    """The time the head says, as `plain` says it (`_kpi_values`): against
+    its limit where there is one. None where the head says no time."""
+    took = next((k.value for k in kpis if k.unit == "took"), None)
+    limit = next((k.value for k in kpis if k.unit == "limit"), None)
+    if took is None or took <= 0:
+        return None
+    return plain.hum_against(took, limit, round(took / limit, 3))[0] if limit else plain.hum(took)
+
+
+def _spread_card(rep: dict[str, Any] | None, kpis: Sequence[dash.Kpi]) -> str:
+    """The Launches card of the report the page is about: the fastest, the
+    median and the slowest launch in cells (`ready.latest`'s `spread`), in
+    the unit and with the digits of the head's time (`_beside`), so the
+    median reads as the head does; under them how the main thread spent the
+    window, one bar of its states' shares, and their key, its times in one
+    unit (`_one_unit`). Nothing where the report has neither."""
+    if rep is None:
+        return ""
+    head = _head_time(kpis)
+    cells = ""
+    if rep.get("spread"):
+        words, times = zip(*rep["spread"], strict=True)
+        cells = "".join(
+            f'<li class="ln-c{" ln-md" if said == "median" else ""}"><span>{e(t("report.runs." + said))}</span>'
+            f'<b>{e(x)}</b></li>' for said, x in zip(words, _beside(times, head or plain.hum(max(times))), strict=True))
+        cells = f'<ul class="ln-cells" style="--n:{len(times)}">{cells}</ul>'
+    budget = rep.get("main_thread") or {}
+    window = float(budget.get("window_ms") or 0)
+    bar = ""
+    if window > 0:
+        shown = [(k, cls, float(budget.get(k) or 0)) for k, cls in _STATES if float(budget.get(k) or 0) > 0]
+        segs = "".join(f'<i class="{cls}" style="flex:{ms:.2f} 1 0"></i>' for _, cls, ms in shown)
+        key = "".join(f'<li><i class="ln-sw {cls}"></i>{e(t("report.state." + k))} <b>{e(x)}</b></li>'
+                      for (k, cls, _), x in zip(shown, _one_unit([ms for *_, ms in shown]), strict=True))
+        spent = t("report.mt.title", took=_said_ms(head or plain.hum(window)))
+        bar = (f'<p class="ln-l">{e(t("dash.launches.main"))}</p>'
+               f'<div class="ln-bar" role="img" aria-label="{e(spent)}">{segs}</div><ul class="ln-key">{key}</ul>')
+    if not (cells or bar):
+        return ""
+    noun = rep.get("noun") if rep.get("noun") in dash.NOUNS else "run"
+    budget_ms = (rep.get("verdict") or {}).get("budget_ms")
+    sub = [t(f"report.head.runs.{noun}", n=rep["runs"]) if rep.get("runs") else "",
+           t("report.head.limit", limit=_said_ms(plain.hum_limit(budget_ms)))
+           if isinstance(budget_ms, (int, float)) and budget_ms > 0 else ""]
+    return (f'<section class="stack gap-3" id="spread" aria-labelledby="ln-h"><div class="ln-head">'
+            f'<h2 class="t-title" id="ln-h">{e(t(f"dash.launches.title.{noun}"))}</h2>'
+            f'<p class="ln-sub">{e(" · ".join(x for x in sub if x))}</p></div>{cells}{bar}</section>')
+
+
 def _reports(view: dict[str, Any], link: Link, far_card: str = "", own: bool = True) -> str:
     """The last report of each scenario, the report of recordings from
     elsewhere (`far_card`), then every investigation with the reports it
@@ -1121,7 +1197,7 @@ def _settings(view: dict[str, Any], launches: Sequence[tuple[str, str]] = (),
 # the head's Check again sends, and holds a wait for the phone as a row.
 _PARTS: dict[str, tuple[str, ...]] = {
     "setup": ("setup", "next"), "doctor": ("next",), "ready": ("ready",),
-    "check": ("check",), "run": ("run", "check"), "cooling": ("run",), "launches": ("run", "check"),
+    "check": ("check",), "run": ("run", "check"), "cooling": ("run",), "launches": ("launches",),
     "scenarios": ("scenarios", "reports"), "board": ("reports",), "investigations": ("reports",),
     "investigation": ("dig",), "for_agent": ("dig",), "causes": ("dig",),
 }
@@ -1356,6 +1432,7 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     titles = {c["name"]: c["title"] for c in ((check or {}).get("offer") or {}).get("choices") or () if c.get("title")}
     parts["scenarios"] = _scenarios(view, link, titles) if several else ""
     parts["reports"] = _reports(view, link, far_card, own=not several)
+    parts["launches"] = _spread_card(dash.report_of((check or {}).get("offer") or {}, view["latest"]), layout.kpis)
     button, go_id = _primary(layout, link, _dig_href(view, check, link), forms)
     sub = _subtitle(layout, view, check)
     head = (f'<div class="dash-head"><div class="dash-tt"><h1 class="h1">{e(t(layout.headline.key))}</h1>'

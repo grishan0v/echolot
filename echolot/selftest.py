@@ -17390,6 +17390,47 @@ def _dash_report_check(_report):
     assert out.state == dash.READY, out.state
 
 
+@check("ui: the dashboard's Launches card says the report's fastest, median and slowest launch in the unit "
+       "of the head's time, and how its main thread spent the window")
+def _(report):
+    """The card beside the checks of a report (#1505): the start page put
+    the launch-count form there, and no figure of the launches. The fixture's
+    report is made three launches here, its main thread as trace_processor
+    read it, and read back as the start page reads a report on disk."""
+    import json
+    from . import plain, ready, state
+    from .pages import dash, i18n, start_page
+    w = report["window"]
+    low, mid, high = w["duration_ms"] - 40, w["duration_ms"], w["duration_ms"] + 260
+    rep = plain.annotate({**report, "budget_ms": 2000.0, "runs": 3, "traces": ["a", "b", "c"],
+                          "window": {**w, "duration_ms_min": low, "duration_ms_max": high}})
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "report.json"
+        path.write_text(json.dumps(rep), encoding="utf-8")
+        latest = ready.latest({"project": Path(tmp), "config": None, "report": state._report(path)})
+    assert latest[0]["spread"] == [("fastest", low), ("median", mid), ("slowest", high)], latest[0].get("spread")
+    view = {"ready": [], "next": {"kind": "collect"}, "investigations": []}
+    offer = {"why": None, "choices": [{"name": "coldStart", "chosen": True, "do": "record", "why": None}]}
+    out = dash.layout(view, {"offer": offer, "run": None}, None, None, latest)
+    assert out.state == dash.REPORT_OK and "launches" in out.cards.right and "check" in out.cards.wide, out
+    with i18n.use("en"):
+        card = start_page._spread_card(latest[0], out.kpis)
+        head = start_page._kpi_values(out.kpis)[0]
+    said = re.findall(r'<li class="ln-c[^"]*"><span>(\w+)</span><b>([\d.]+) (s|ms)</b></li>', card)
+    assert [x[0] for x in said] == ["fastest", "median", "slowest"], card
+    # The median as the head writes it, though the fastest then reads as it.
+    assert {x[2] for x in said} == {head.split(" ")[1]} and [x[1] for x in said] == ["1.0", "1.0", "1.3"], \
+        (said, head)
+    assert f"{said[1][1]} {said[1][2]}" == head, (said, head)
+    # The key in one unit, the largest time's: no "88 ms" beside "0.8 s".
+    units = re.findall(r'</i>[^<]*<b>[\d.]+ (s|ms)</b></li>', card)
+    assert len(set(units)) == 1, units
+    budget = w["main_thread"]
+    keyed = re.findall(r'<i class="ln-sw (ln-\w+)"></i>', card)
+    assert keyed == [cls for k, cls in start_page._STATES if budget.get(k)], (keyed, budget)
+    assert 'role="img" aria-label="How the main thread spent the 1.0 s"' in card, card
+
+
 @logic("ui: the dashboard's head names the step that sets a project up: echolot's files to bring up to date, "
        "echolot to upgrade or the config to fix, and the project to set up only where it has no config yet")
 def _dash_setup_head_check(_report):

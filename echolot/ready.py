@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import analyze
+from .files import runs as _runs
 from . import config as config_mod
 from . import hunt as hunt_mod
 from . import installed as installed_mod
@@ -848,9 +849,12 @@ def latest(st: dict) -> list[dict[str, Any]]:
     has several, None for the one report. `plain` is what the page says of
     it, `said` the line `echolot` prints, kept for "All settings". A report
     that reads also gives what its window is (`noun`: launch, run or
-    recording), how long it took (`took_ms`) and how long ago its
-    recordings were made (`at`, words; else when it was written, and None
-    where neither is known). A file there that is no report is `unread`; a
+    recording), how long it took (`took_ms`), how long ago its recordings
+    were made (`at`, words; else when it was written, and None where
+    neither is known), how many there are (`runs`), the fastest, the median
+    and the slowest of them (`spread`, as `report_page.spread` gives them)
+    and how the main thread spent the window (`main_thread`, the report's
+    own, None where it has none). A file there that is no report is `unread`; a
     report from before the config named several scenarios says where it is
     and where the next one goes (`old`), in `plain` as well."""
     project, known = st["project"], st.get("config")
@@ -880,6 +884,8 @@ def latest(st: dict) -> list[dict[str, Any]]:
                 entry.update(verdict=report["verdict"], path=rep["path"],
                              plain=report_words(rep, report, entry["said"]),
                              notes=report_page.window_notes(report), noun=ctx.noun, took_ms=ctx.window_ms,
+                             runs=_runs(report), spread=report_page.spread(report),
+                             main_thread=(report.get("window") or {}).get("main_thread") or None,
                              at=_ago(when.iso_epoch(report.get("recorded_at") or report.get("generated_at"))))
                 if name and rep is st.get("old_report"):
                     # Made while the config named this scenario alone (#1311).
