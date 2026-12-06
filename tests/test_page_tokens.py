@@ -126,7 +126,8 @@ def test_the_sheets_take_type_radii_and_motion_from_the_tokens():
 def test_the_served_pages_are_set_in_outfit_and_ask_no_other_host(project, dark):  # noqa: F811 - the fixture of test_ui
     project.ready().report().hunt(1, "What holds the first screen back?", current=True)
     theme = tokens.colours("dark" if dark else "light")
-    ground = "rgb({}, {}, {})".format(*(int(v) for v in theme["--app2"][:3]))
+    stage = "rgb({}, {}, {})".format(*(int(v) for v in theme["--stage"][:3]))
+    frame = "linear-gradient(rgb({}, {}, {}), rgb({}, {}, {}))".format(*(int(v) for v in theme["--app"][:3] + theme["--app2"][:3]))
     ink = "rgb({}, {}, {})".format(*(int(v) for v in theme["--ink"][:3]))
     chrome = browser.Chrome(CHROME)
     try:
@@ -142,9 +143,10 @@ def test_the_served_pages_are_set_in_outfit_and_ask_no_other_host(project, dark)
                       tab.eval("document.fonts.check('400 14px Outfit') && document.fonts.check('500 14px Outfit')")
                       and tab.eval("[...document.fonts].filter(f => f.family.replace(/\"/g, '') === 'Outfit'"
                                    " && f.status === 'loaded').length") >= 1)
-                check(f"{name}: on the theme's ground, in its ink",
+                check(f"{name}: in the theme's frame on its stage, in its ink",
                       (tab.eval("getComputedStyle(document.documentElement).backgroundColor"),
-                       tab.eval("getComputedStyle(document.body).color")) == (ground, ink))
+                       tab.eval("getComputedStyle(document.querySelector('.page')).backgroundImage"),
+                       tab.eval("getComputedStyle(document.body).color")) == (stage, frame, ink))
                 asked = tab.requests()
                 elsewhere = [u for u in asked if urlsplit(u).scheme != "data" and urlsplit(u).hostname != ui.HOST]
                 check(f"{name}: no request leaves the server it came from", asked and not elsewhere, elsewhere)
