@@ -15522,6 +15522,23 @@ def _(report):
     assert "opacity" not in "".join(re.findall(r"\.rl\b[^{}]*\{([^{}]*)\}", kit.asset("base.css")))
 
 
+@logic("pages: More leads to its drawer by an address, and the drawer is set outside the page, "
+       "with Close leading back to More")
+def _(report):
+    """A drawer (#1456) is drawn where its More is and set by `kit.document`
+    after the page, so a page made inert under it leaves the drawer alive.
+    More is a link to the drawer's id, and Close and the scrim are links back
+    to More: with script switched off the address alone opens and closes it."""
+    from .pages import kit
+    drawn = kit.document("t", '<div class="page"><p>Before ' + kit.drawer("x", "About x", "<p>Long.</p>")
+                         + " after.</p></div>", css=(), js=())
+    page, rest = drawn.split("<body>\n", 1)[1].split("</div>\n", 1)
+    assert '<a class="dr-o" id="more-x-at" href="#more-x"' in page and 'aria-controls="more-x"' in page, page
+    assert 'class="drawer"' not in page and "<!--drawer-->" not in drawn, drawn
+    assert rest.startswith('<div class="drawer" id="more-x" role="dialog" aria-labelledby="more-x-h">'), rest
+    assert rest.count('href="#more-x-at" data-close') == 2 and "<p>Long.</p>" in rest, rest
+
+
 def _narrow_launch() -> dict:
     """A launch of the four main-thread states, read from a directory, with
     one recording left out for giving no window: what the three checks of
