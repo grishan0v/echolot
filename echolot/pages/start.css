@@ -1,25 +1,55 @@
-/* The start page of `echolot ui`, as tiles: the headline across the top, then
-   the button that checks the app, the next step and the reports in tiles of
-   their own beside what is ready, all settings under ready. One column below
-   900 px, in the order headline, ready, check, next, reports, settings. */
+/* The start page of `echolot ui` as a dashboard (`dash.layout`): the head (the headline, the line of its numbers
+   under it and the one primary button), then the grid. The grid is two columns, the left one wider; the figures
+   stand on the left column's four columns, at the top, level with the title of the first card on the right; the
+   cards as wide as both follow, then all settings. One column from 1120 px down, the figures on two from 760. */
 
 /* a page with no pill at the bottom needs no room for one */
 .page.no-dock { padding-bottom: var(--s8); }
 
-/* Ready may be taller than the headline: it runs on beside the check, and the
-   settings follow it, so no gap opens under the headline. */
-.start { display: grid; grid-template-columns: minmax(0, 1fr) 380px; grid-template-rows: auto auto 1fr;
-  grid-template-areas: "head head" "body ready" "body set"; gap: var(--s5); align-items: start; }
-.start > * { min-width: 0; }
-.start-head { grid-area: head; padding: var(--s2) var(--s1) var(--s3); }
-.start-head h1 { font-size: var(--t-2xl); line-height: 1.15; letter-spacing: -.025em; max-width: 24ch; }
-.start-ready { grid-area: ready; }
-.start-body { grid-area: body; gap: var(--s5); }
-.start-set { grid-area: set; }
-.start-ready, .start-set, .start-body > section, .start-body > .dig {
-  background: var(--card); border: 1px solid var(--cardb); border-radius: var(--r-l); padding: var(--s4); }
-@media (max-width: 900px) {
-  .start { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "head" "ready" "body" "set"; }
+/* the link to the primary action: the first stop of Tab, out of sight until it has the focus */
+.skip { position: fixed; left: var(--s4); top: var(--s4); z-index: 20; display: inline-flex; align-items: center;
+  min-height: var(--h-l); padding: 0 var(--s4); border-radius: var(--r-m); background: var(--btn); color: var(--btnt);
+  text-decoration: none; translate: 0 calc(-100% - var(--s8)); }
+.skip:focus-visible { translate: none; }
+
+.dash { display: grid; gap: var(--s6); min-width: 0; }
+.dash > * { min-width: 0; }
+.dash-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s4) var(--s6); padding: var(--s2) var(--s1) 0; }
+.dash-tt { flex: 1 1 360px; min-width: 0; }
+.dash-tt h1 { font-size: var(--t-2xl); line-height: 1.15; letter-spacing: -.025em; }
+.dash-sub { margin-top: var(--s1); color: var(--ink2); font-size: var(--t-md); overflow-wrap: anywhere; }
+.dash-act { display: flex; gap: var(--s3); }
+.dash-act :is(a, button) { min-height: var(--h-l); }
+
+.dash-grid { display: grid; gap: var(--s5); min-width: 0; }
+.dash-cols { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); gap: var(--s5); align-items: start; }
+.dash-col { display: flex; flex-direction: column; gap: var(--s5); min-width: 0; }
+/* with nothing on the right the cards run under both columns; the figures keep the left one */
+.dash-cols.one > .dash-col { display: contents; }
+.dash-cols.one > .dash-col > * { grid-column: 1 / -1; }
+.dash-cols.one > .dash-col > .dash-kpis { grid-column: 1; }
+.dash-card { background: var(--card); border: 1px solid var(--cardb); border-radius: var(--r-l); padding: var(--s4);
+  display: grid; gap: var(--s5); min-width: 0; }
+.dash-card > * { min-width: 0; }
+.start-set { background: var(--card); border: 1px solid var(--cardb); border-radius: var(--r-l); padding: var(--s4); }
+
+/* the figures: each over its label, on four columns */
+.dash-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s5); padding: 0 var(--s1); }
+.dash-kpi { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: var(--s1); min-width: 0; }
+.dash-kpi dd { margin: 0; font-size: var(--t-xl); line-height: 1.15; font-weight: 500; white-space: nowrap; }
+.dash-kpi dt { color: var(--ink2); font-size: var(--t-xs); }
+/* beside a card, the figures stand on the line of its title: the card's border and padding above them */
+@media (min-width: 1121px) { .dash-cols:not(.one) .dash-kpis { padding-top: calc(var(--s4) + 1px); } }
+@media (max-width: 1120px) {
+  .dash-cols, .dash-cols.one { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .dash-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); }
+}
+@media (max-width: 699px) {
+  .dash { gap: var(--s5); }
+  .dash-tt h1 { font-size: var(--t-xl); }
+  .dash-act, .dash-act form, .dash-act :is(a, button) { width: 100%; }
 }
 
 /* ready: three sentences, each after its icon */

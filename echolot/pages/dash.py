@@ -33,6 +33,9 @@ _SETTING_UP = ("upgrade", "init", "setup", "fix-config")
 _CUT = ("failed", "stopped", "interrupted")
 # The level of a report's verdict that holds a launch over its limit (`plain`).
 _OVER = "needs_attention"
+# What a report's window is, as the plain reading names it: the figure the
+# verdict judges is the launch's, the run's or the whole recording's.
+NOUNS = ("launch", "run", "recording")
 
 # The amounts a card is about, each "many" from two on.
 DEVICES, SCENARIOS, INVESTIGATIONS, ROUNDS = "devices", "scenarios", "investigations", "rounds"
@@ -57,7 +60,9 @@ class Primary:
 
 @dataclass(frozen=True)
 class Kpi:
-    """A figure in the row under the headline: its label, value and unit."""
+    """A figure in the row under the headline: its label, value and unit.
+    The units "took" and "limit" are milliseconds the page says as the
+    verdict says a time against its limit."""
     key: str
     value: int | float
     unit: str | None = None
@@ -102,7 +107,7 @@ def layout(view: dict[str, Any], check: dict[str, Any] | None, setup: dict[str, 
     step_kind = (view.get("next") or {}).get("kind")
     many = _many(view, offer, dig, reports)
     status = run.get("status")
-    focus = _focus(offer, reports)
+    focus = report_of(offer, reports)
 
     if status == "running":
         return _recording(run, many)
@@ -130,7 +135,9 @@ def layout(view: dict[str, Any], check: dict[str, Any] | None, setup: dict[str, 
         return _hunting(dig or {}, many, going=False)
     if focus is not None:
         return _report(focus, run, offer, many)
-    if any(line.get("kind") == "phone" and line.get("tone") == "red" for line in view.get("ready") or ()):
+    # Recordings that wait to be read need no phone: the press reads them.
+    if (any(line.get("kind") == "phone" and line.get("tone") == "red" for line in view.get("ready") or ())
+            and _chosen(offer).get("do") != "read"):
         return Layout(NO_PHONE, Headline("dash.head.no_phone", {}), _check_press(offer, "check", force_off=True),
                       (), Cards(("check",), ("ready",)), many)
     left = ("check", "scenarios") if SCENARIOS in many else ("check",)
@@ -152,7 +159,7 @@ def _many(view: dict[str, Any], offer: dict[str, Any], dig: dict[str, Any] | Non
     return frozenset(name for name, n in counts.items() if n > 1)
 
 
-def _focus(offer: dict[str, Any], reports: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
+def report_of(offer: dict[str, Any], reports: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
     """The report the page is about: the chosen scenario's, else the first
     that reads. None where no report reads."""
     readable = [rep for rep in reports if rep.get("path") is not None and isinstance(rep.get("verdict"), dict)]
@@ -160,13 +167,19 @@ def _focus(offer: dict[str, Any], reports: Sequence[dict[str, Any]]) -> dict[str
     return next((rep for rep in readable if rep.get("key") == chosen), readable[0] if readable else None)
 
 
+def _chosen(offer: dict[str, Any]) -> dict[str, Any]:
+    """The choice a press makes: the chosen one, else the first."""
+    choices = offer.get("choices") or ()
+    return next((c for c in choices if c.get("chosen")), choices[0] if choices else {})
+
+
 def _check_press(offer: dict[str, Any], key: str, force_off: bool = False) -> Primary:
     """The button that checks the app: Read where the chosen scenario's
-    recordings wait to be read, and off where something keeps a press from
-    running (`check.offer`'s `why`)."""
+    recordings wait to be read, after a run as before one, and off where
+    something keeps a press from running (`check.offer`'s `why`)."""
     choices = offer.get("choices") or ()
-    chosen = next((c for c in choices if c.get("chosen")), choices[0] if choices else {})
-    if key == "check" and chosen.get("do") == "read":
+    chosen = _chosen(offer)
+    if chosen.get("do") == "read":
         key = "read"
     off = force_off or bool(offer.get("why") or chosen.get("why")) or not choices
     return Primary(f"dash.primary.{key}", "check", enabled=not off)
@@ -178,30 +191,23 @@ def _launches(run: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]
 
 
 def _recording(run: dict[str, Any], many: frozenset[str]) -> Layout:
-    """A check under way: which launch of how many, and how long it has run."""
+    """A check under way: which launch of how many. No figures: the line
+    under the headline says the launch, and the run's card each one."""
     launches, round_ = _launches(run)
-    kpis: list[Kpi] = []
     numbers: dict[str, Any] = {}
     if round_ is not None:
         cells = round_.get("cells") or {}
         if cells.get("of"):
             numbers = {"done": cells.get("done") or 0, "n": cells["of"]}
-            kpis += [Kpi("dash.kpi.recorded", numbers["done"]), Kpi("dash.kpi.launches", cells["of"])]
-        under = round_
-    else:
+    elif launches:
         under = next((r for r in launches if r.get("state") == "now"), None)
-        if launches:
-            at = under["launch"] if under else sum(1 for r in launches if r.get("state") == "done")
-            numbers = {"launch": at, "n": len(launches)}
-            kpis += [Kpi("dash.kpi.launch", at), Kpi("dash.kpi.launches", len(launches))]
-    elapsed = (under or {}).get("elapsed")
-    if isinstance(elapsed, int) and not isinstance(elapsed, bool):
-        kpis.append(Kpi("dash.kpi.elapsed", elapsed, "s"))
+        at = under["launch"] if under else sum(1 for r in launches if r.get("state") == "done")
+        numbers = {"launch": at, "n": len(launches)}
     left = ["run"]
     if any(r.get("cool") and r.get("state") == "now" for r in run.get("rows") or ()):
         left.append("cooling")
     return Layout(RECORDING, Headline("dash.head.recording" if numbers else "dash.head.running", numbers),
-                  Primary("dash.primary.stop", "check-stop", enabled=not run.get("stopping")), tuple(kpis),
+                  Primary("dash.primary.stop", "check-stop", enabled=not run.get("stopping")), (),
                   Cards(tuple(left), ("ready",) if DEVICES in many else (),
                         ("scenarios",) if SCENARIOS in many else ()), many)
 
@@ -220,18 +226,22 @@ def _failed(run: dict[str, Any], offer: dict[str, Any], many: frozenset[str]) ->
 
 def _report(rep: dict[str, Any], run: dict[str, Any], offer: dict[str, Any], many: frozenset[str]) -> Layout:
     """A report on disk: within its limit, or over it. The figures are the
-    verdict's (the window against the limit) and, after a run of the page's
-    own, how many checks need attention."""
+    verdict's, named by what it measured: the launch (or the run, or the
+    recording) and the limit; and, after a run of the page's own, how many
+    checks need attention."""
     verdict = rep["verdict"]
     budget, ratio = verdict.get("budget_ms"), verdict.get("ratio")
-    took = round(budget * ratio) if isinstance(budget, (int, float)) and isinstance(ratio, (int, float)) else None
+    took = rep.get("took_ms")
+    if not isinstance(took, (int, float)) and isinstance(budget, (int, float)) and isinstance(ratio, (int, float)):
+        took = budget * ratio
     kpis = []
-    if took is not None:
-        kpis += [Kpi("dash.kpi.window", took, "ms"), Kpi("dash.kpi.limit", budget, "ms")]
+    if isinstance(took, (int, float)) and isinstance(budget, (int, float)):
+        noun = rep.get("noun") if rep.get("noun") in NOUNS else "run"
+        kpis += [Kpi(f"dash.kpi.took.{noun}", took, "took"), Kpi("dash.kpi.limit", budget, "limit")]
     attention = next((n for kind, n, *_ in run.get("counts") or () if kind == "red"), None)
     if attention is not None:
         kpis.append(Kpi("dash.kpi.attention", attention))
-    numbers = {"scenario": rep.get("scenario")} | ({"ms": took, "limit": budget} if took is not None else {})
+    numbers = {"scenario": rep.get("scenario")}
     if verdict.get("level") == _OVER:
         return Layout(REGRESS, Headline("dash.head.regress", numbers), Primary("dash.primary.dig", "dig-ask"),
                       tuple(kpis), Cards(("board",), ("for_agent", "compare")), many)
@@ -248,8 +258,7 @@ def _hunting(dig: dict[str, Any], many: frozenset[str], going: bool) -> Layout:
     rounds = int(dig.get("rounds") or 0)
     primary = (Primary("dash.primary.stop", "dig-stop", enabled=not dig.get("stopping")) if going
                else Primary("dash.primary.dig", "dig-ask"))
-    return Layout(HUNTING, Headline("dash.head.hunting", {"round": rounds}), primary,
-                  (Kpi("dash.kpi.rounds", rounds),) if rounds else (),
+    return Layout(HUNTING, Headline("dash.head.hunting", {"round": rounds}), primary, (),
                   Cards(("investigation",), ("for_agent", "compare")), many)
 
 
@@ -257,6 +266,5 @@ def _answer(dig: dict[str, Any], offer: dict[str, Any], many: frozenset[str]) ->
     """The agent's answer: the causes, the investigation beside them, and
     before and after under both once there are several rounds to set apart."""
     rounds = int(dig.get("rounds") or 0)
-    return Layout(ANSWER, Headline("dash.head.answer", {"rounds": rounds}), _check_press(offer, "check_again"),
-                  (Kpi("dash.kpi.rounds", rounds),) if rounds else (),
+    return Layout(ANSWER, Headline("dash.head.answer", {"rounds": rounds}), _check_press(offer, "check_again"), (),
                   Cards(("causes",), ("investigation",), ("compare",) if ROUNDS in many else ()), many)

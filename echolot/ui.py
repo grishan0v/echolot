@@ -122,7 +122,7 @@ from . import hunt as hunt_mod
 from . import main as cli
 from .config import Config, ConfigError
 from .config import MAX_ROUNDS
-from .pages import answer_page, compare_page, kit, report_page, start_page
+from .pages import answer_page, compare_page, dash, kit, report_page, start_page
 from .pages import setup_page
 from .pages import doctor_page
 from .pages import switch_page
@@ -277,8 +277,9 @@ def _start(visit: Visit, params: dict[str, str]) -> Page:
             site.project, site.config, view["facts"])
     # Setting the project up, where the server takes that press: the question
     # in place of a button that has nothing to press yet.
-    setup = setup_page.parts(project_setup.view(site.project, site.config, visit.st, view["facts"], view["next"],
-                                                view["ready"]), site.url) if site.url("setup") else None
+    set_up = (project_setup.view(site.project, site.config, visit.st, view["facts"], view["next"], view["ready"])
+              if site.url("setup") else None)
+    setup = setup_page.parts(set_up, site.url)
     if setup and setup.get("instead"):
         found = None
     # The time limit under All settings, where the server takes that press,
@@ -286,8 +287,8 @@ def _start(visit: Visit, params: dict[str, str]) -> Page:
     # own meanwhile.
     limit = (None if setup and setup.get("instead") else
              limit_page.setting(time_limit.view(site.project, site.config, visit.st), site.url))
-    digging = (dig_page.on_start(dig.view(site.project, visit.st, procs=site.procs, count=False), site.url)
-               if site.url("dig") else "")
+    agent = dig.view(site.project, visit.st, procs=site.procs, count=False) if site.url("dig") else None
+    digging = dig_page.on_start(agent, site.url) if agent is not None else ""
     # Recordings made elsewhere (#479): the folder to look in, under the
     # button and while it is there, and the report they made.
     look = site.url("look")
@@ -295,10 +296,13 @@ def _start(visit: Visit, params: dict[str, str]) -> Page:
     far = (elsewhere_page.on_start(look, frozen=bool(found["run"]) and found["run"]["status"] == job.RUNNING,
                                    folder=kept.get("folder") or "")
            if look and found is not None and found["offer"]["choices"] else "")
+    # The state the page is in and its cards, from the same readings.
+    layout = dash.layout(view, found, set_up, agent, view["latest"])
     return Page(start_page.render(view, site.url, visit.steps("start"), check=found, setup=setup, limit=limit,
                                   dig_html=digging, far_html=far,
                                   far_card=elsewhere_page.card(elsewhere.latest(site.project), site.url),
-                                  doctor=doctor_page.pc_failed(visit.st, view["next"], site.url)))
+                                  doctor=doctor_page.pc_failed(visit.st, view["next"], site.url),
+                                  layout=layout))
 
 
 def _anew(visit: Visit, params: dict[str, str]) -> Page:

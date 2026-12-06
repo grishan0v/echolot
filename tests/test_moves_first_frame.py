@@ -216,8 +216,8 @@ def test_the_page_draws_both_lines_and_the_limit_across_the_whole_alone():
     check("the limit is a line across the whole launch alone", [len(r.all("i", "thr")) for r in lanes] == [1, 1, 0, 0])
     check("and the key says so", fig.one("p", "key").all("span")[-1].text
           == "your limit, 4.5 s, on the whole launch", fig.one("p", "key").text)
-    fold = next(d for d in page.all("details") if d.one("summary").text == "How a movement is decided")
-    check("how a movement is decided says it", "A launch that runs past its first frame, to the app's "
+    fold = page.one("aside", "ov").one("details", "foot")
+    check("how a movement is decided, under the overview's Details, says it", "A launch that runs past its first frame, to the app's "
           "reportFullyDrawn, is judged to that first frame as well" in fold.text, fold.text)
     one = read(compare_page.render(moves.annotate(
         compare_mod.build(launches(BUILD, by=launch_mod.LAUNCH), launches(WAIT, by=launch_mod.LAUNCH),

@@ -15635,6 +15635,47 @@ def _(report):
     assert '<div class="dots" data-rove' in page and "[data-rove]" in page, "rove"
 
 
+@logic("compare page: each card says what it shows, and what explains it waits in the page under a closed "
+       "Details, but for why a move its figures show is not counted; the counts of the movements are one Tab stop")
+def _(report):
+    """The comparison on the dashboard's cards (#1466): what a colour means,
+    how many checks there are and how a movement is decided, what a check's
+    figures add up to, what a fine check said and what each button does next
+    fold under Details, `<details>` that open without script, so the page is
+    shorter and holds every sentence it held."""
+    from . import compare as compare_mod
+    from . import moves
+    from .pages import compare_page
+
+    def rep(ms: float, rows: list[dict]) -> dict:
+        return {"schema": 2, "scenario": "coldStart", "budget_ms": 500.0, "runs": 3,
+                "window": {"process": "com.example.app", "duration_ms": ms, "duration_ms_min": ms - 20,
+                           "duration_ms_max": ms + 60, "startup": {"type": "cold", "dur_ms": ms}},
+                "detectors": [{"id": "gc_pressure", "title": "GC", "params": {}, "rows": [], "checked": True},
+                              {"id": "main_thread_waits", "title": "waits", "params": {}, "rows": rows,
+                               "checked": True}]}
+    before = rep(1920.0, [{"location": "main", "runs": "3/3", "total_ms": 300.0}])
+    after = rep(2420.0, [{"location": "main", "runs": "3/3", "total_ms": 800.0}])
+    cmp = moves.annotate(compare_mod.build(before, after, before_path="b.json", after_path="a.json"), before, after)
+    page = compare_page.render(cmp, ahead={"report": "/t/report"})
+    folds = re.findall(r'<details class="tg foot"><summary>.*?</details>', page, re.S)
+    assert len(folds) == 3 and all("Details" in f for f in folds), len(folds)
+    said = " ".join(folds)
+    for words in ("A colour on this page says", "the ones that got worse first", "How a movement is decided",
+                  "Every check as it stands after"):
+        assert words in said, words
+    tile = re.search(r'<article class="tile chk .*?</article>', page, re.S)
+    assert tile and tile.group(0).index('class="c-said"') > tile.group(0).index('<details class="more">'), "said"
+    rows = re.findall(r'<details class="grp-r".*?</details>', page, re.S)
+    assert rows and all('class="grp-s"' not in r.split("</summary>")[0] for r in rows), rows[:1]
+    assert '<nav class="legend" data-rove' in page and "[data-rove]" in page, "rove"
+    # A sum that moved and is not called a change says why beside the figures, outside the fold.
+    held = {"item": {"uncounted": "overlap"}, "movement": moves.NO_CHANGE, "before": {"ms": 200.0},
+            "after": {"ms": 50.0}}
+    assert compare_page._resolved(held, "launch") == '<p class="c-held">Launches overlap, so not counted.</p>'
+    assert compare_page._resolved({**held, "after": {"ms": 200.0}}, "launch") == "", "figures alike"
+
+
 @logic("answer page: each card says what it shows, what explains it waits in the page under a closed Details, "
        "and what it shows reads right without them")
 def _(report):
@@ -17035,7 +17076,8 @@ def _dash_report_check(_report):
                 phone["tone"] = tone
                 out = dash.layout(view, {"offer": offer, "run": run}, None, None, report(level))
                 assert out.state == want, (level, run, tone, out.state)
-                assert out.headline.numbers.get("ms") == 600, out.headline
+                took = out.kpis[0]
+                assert took.key == "dash.kpi.took.run" and abs(took.value - 600) < 1e-6, out.kpis
     # A file that is there and does not read is no report: the page is ready.
     unread = [{"key": None, "scenario": "coldStart", "path": None, "verdict": None}]
     phone["tone"] = "green"
@@ -17085,6 +17127,42 @@ def _ui_check_computer_check(_report):
         reply = ui.answer(site, "POST", "/selftest/doctor", sent, b"")
         assert reply.status == 303 and dict(reply.headers).get("Location") == "/selftest/", reply
         assert len(asked) == 4, asked
+
+
+@logic("ui: the start page's head holds its one primary button, the press of the form in its card, and each part "
+       "of the page stands once in the grid, the ones no card names under it; its figures read as the verdict's")
+def _dash_head_check(_report):
+    from .pages import dash, start_page
+
+    def link(name, **_):
+        return f"/{name}"
+
+    lay = dash.Layout(dash.READY, dash.Headline("dash.head.ready", {}), dash.Primary("dash.primary.check", "check"),
+                      (), dash.Cards(("check", "scenarios"), ("ready",)), frozenset())
+    button, id_ = start_page._primary(lay, link, None, {"check"})
+    assert id_ == "check-go" and 'form="check-form"' in button and "btn primary" in button, button
+    # With no form drawn, the button is there, and off.
+    button, id_ = start_page._primary(lay, link, None, set())
+    assert id_ == "dash-go" and "disabled" in button, button
+    # Stop sends nothing but itself: a form of its own, to the route's address.
+    stop = dash.Layout(dash.RECORDING, dash.Headline("dash.head.running", {}),
+                       dash.Primary("dash.primary.stop", "check-stop"), (), dash.Cards(("run",)), frozenset())
+    button, id_ = start_page._primary(stop, link, None, {"check"})
+    assert id_ == "dash-go" and 'action="/check-stop"' in button and "disabled" not in button, button
+    parts = {"check": "<i>check</i>", "ready": "<i>ready</i>", "reports": "<i>reports</i>", "next": "<i>next</i>",
+             "dig": ""}
+    grid = start_page._grid(lay.cards, parts, "")
+    assert all(grid.count(html) == 1 for html in parts.values() if html), grid
+    order = [grid.index(parts[name]) for name in ("check", "reports", "ready", "next")]
+    assert order == sorted(order), grid
+    assert 'class="dash-cols"' in grid and grid.index("<i>next</i>") > grid.rindex("dash-col"), grid
+    # The figures say a time and its limit as the verdict does: seconds from
+    # 100 ms on, milliseconds under, and a count as it is.
+    kpis = (dash.Kpi("dash.kpi.took.launch", 1919.4, "took"), dash.Kpi("dash.kpi.limit", 500, "limit"),
+            dash.Kpi("dash.kpi.attention", 3))
+    assert start_page._kpi_values(kpis) == ["1.9 s", "0.5 s", "3"], start_page._kpi_values(kpis)
+    kpis = (dash.Kpi("dash.kpi.took.run", 61.6, "took"), dash.Kpi("dash.kpi.limit", 80, "limit"))
+    assert start_page._kpi_values(kpis) == ["62 ms", "80 ms"], start_page._kpi_values(kpis)
 
 
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:

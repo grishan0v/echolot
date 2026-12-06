@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""The number of launches beside the start page's button, in a headless Chrome
+"""The number of launches of the start page's button, in a headless Chrome
 where one is found (`tests/browser.py`), served by the real server (#1331):
 
-  - it stands beside the button at a phone's width and a laptop's, and the
-    page does not scroll sideways;
+  - it stands in the card that checks the app, under the head that holds the
+    button, at a phone's width and a laptop's, and the page does not scroll
+    sideways;
   - with script, the line beside the button and the command a press runs
     follow the number typed, and a number that is none is said in that line
     and marked on the field;
@@ -69,7 +70,7 @@ RUNS = "document.querySelector('pre[data-n]').textContent"
 
 
 @pytest.mark.parametrize("width, height", [(375, 812), (1280, 800)])
-def test_the_field_stands_beside_the_button(chrome, project, width, height):
+def test_the_field_stands_under_the_button(chrome, project, width, height):
     with running(project.ready()) as server:
         tab = chrome.page(width, height, reduce=True)
         try:
@@ -81,13 +82,7 @@ def test_the_field_stands_beside_the_button(chrome, project, width, height):
                                  ".map(el => { const r = el.getBoundingClientRect(); "
                                  "return [r.left, r.top, r.right, r.bottom, r.width]; })")
             check("the field is shown", field[4] > 0, field)
-            beside = field[2] <= go[0] and abs((field[1] + field[3]) - (go[1] + go[3])) < 12
-            above = field[3] <= go[1] and abs(field[0] - go[0]) < 1 and go[1] - field[3] <= 16
-            if width >= 700:
-                check("on the button's line, before it", beside, (field, go))
-            else:
-                check("before the button: on its line, or just above it where the line is too short",
-                      beside or above, (field, go))
+            check("the button is the head's, above the card with the field", go[3] <= field[1], (field, go))
         finally:
             tab.close()
 

@@ -36,7 +36,7 @@ from echolot import compare as compare_mod  # noqa: E402
 from echolot import moves, recorder  # noqa: E402
 from echolot import report as report_mod  # noqa: E402
 from echolot.main import main  # noqa: E402
-from echolot.pages import compare_page, kit  # noqa: E402
+from echolot.pages import compare_page, i18n, kit  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_moves import entry, known, report, row, steady  # noqa: E402
 from tests.test_report_page import SCHEME, outside, own_face, read  # noqa: E402
@@ -74,7 +74,7 @@ def title_of(node):
 
 
 def said_of(node):
-    return (node.all("p", "c-said") or node.all("span", "grp-s"))[0]
+    return (node.all("p", "c-said") or node.all("p", "grp-s"))[0]
 
 
 def pill_of(node):
@@ -279,7 +279,12 @@ def test_what_a_colour_means_is_said_once_where_the_first_pill_is():
     check("in words: the three directions, and that the report means something else",
           "green got better, red got worse, grey was not called a change" in said[0].text
           and "On the report, and beside the notes above, a colour says how much attention" in said[0].text, said[0].text)
-    check("in the verdict's own block, under its pill", said[0].parent is page.one("h1").parent)
+    fold = said[0].parent.parent
+    block = page.one("h1").parent
+    check("in the verdict's own block, under its pill, folded closed under its Details at the block's foot",
+          fold.tag == "details" and "foot" in fold.attrs["class"] and fold.one("summary").text == "Details"
+          and fold.parent is block and [k for k in block.kids if not isinstance(k, str)][-1] is fold
+          and "open" not in fold.attrs)
 
 
 def test_a_verdict_with_nothing_to_note_has_no_list():
@@ -407,6 +412,50 @@ def test_the_figures_of_a_check():
           (odd.one("span", "ba-b").text, odd.one("span", "ba-a").text) == ("at times", "nothing"))
 
 
+def held_of(node):
+    """The line a check's card keeps in sight under its figures, outside its Details, or None."""
+    lines = [p for p in node.kids if not isinstance(p, str) and p.tag == "p" and "c-held" in p.attrs.get("class", "")]
+    return lines[0].text if lines else None
+
+
+def test_a_pill_that_seems_to_say_otherwise_than_the_figures_says_why_in_sight():
+    cmp = comparison(*every_movement())
+    page = read(compare_page.render(cmp))
+    rows = rows_of(page)
+    check("figures that moved, called no change: why, under them, outside the fold",
+          held_of(rows["mv-binder_txn"]) == "Launches overlap, so not counted."
+          and not rows["mv-binder_txn"].one("details", "more").all("p", "c-held"), rows["mv-binder_txn"].raw()[:600])
+    check("the reading says why, as a word", {c["id"]: c.get("uncounted") for c in cmp["plain"]["checks"]
+                                               if c["movement"] == moves.NO_CHANGE} == {"binder_txn": "overlap"})
+    check("a pill the figures agree with has no line",
+          [k for k, r in rows.items() if r.tag == "article" and held_of(r)] == ["mv-binder_txn"])
+    same = page_of(*known())
+    check("nor figures that read the same", held_of(rows_of(same)["mv-main_thread_block"]) is None
+          and same.one("article", id="check-mv-main_thread_block").one("span", "ba-a").text == "0.5 s")
+    with i18n.use("ru"):
+        ru = read(compare_page.render(cmp))
+    check("in every language", held_of(rows_of(ru)["mv-binder_txn"]) == "Запуски перекрываются — не в счёт.")
+
+
+def test_the_demo_says_why_a_change_too_small_is_not_counted(demo):
+    rows = rows_of(read(compare_page.render(demo)))
+    got = {k[3:]: held_of(r) for k, r in rows.items() if r.tag == "article" and held_of(r)}
+    check("under a share of itself, and under a share of the launch", got == {
+        "frame_jank": "Under 20%, so not counted.", "monitor_contention": "Under 5% of the launch, so not counted."}, got)
+
+
+def test_a_check_judged_by_its_main_thread_says_so_in_sight():
+    from echolot.selftest import _cold_starts
+    from tests.test_compare_rank import WAIT_AFTER, WAIT_BEFORE
+    before, after = _cold_starts(WAIT_BEFORE), _cold_starts(WAIT_AFTER)
+    cmp = moves.annotate(compare_mod.build(before, after, before_path="a.json", after_path="b.json"), before, after)
+    card = rows_of(read(compare_page.render(cmp)))["mv-monitor_contention"]
+    check("worse, while the whole sum went down: the main thread's, in sight",
+          (card.one("span", "ba-b").text, card.one("span", "ba-a").text, pill_of(card).text, held_of(card))
+          == ("8.6 s", "4.7 s", "Worse", "On the main thread: 20 ms → 0.4 s."),
+          (card.one("span", "ba-b").text, card.one("span", "ba-a").text, pill_of(card).text, held_of(card)))
+
+
 def test_the_checks_with_nothing_to_say_are_rows_of_a_tile():
     rows = rows_of(page_of(*every_movement()))
     quiet = {did[3:] for did, r in rows.items() if r.tag == "details"}
@@ -509,7 +558,11 @@ def test_a_check_with_no_rows_says_that_it_has_none_and_why():
 
 def test_how_a_movement_is_decided_says_the_rule_with_its_numbers():
     page = page_of(*every_movement())
-    fold = next(d for d in page.all("details") if d.one("summary").text == "How a movement is decided")
+    fold = page.one("aside", "ov").one("details", "foot")
+    check("under the overview's Details, closed", fold.one("summary").text == "Details" and "open" not in fold.attrs)
+    check("how many checks there are, then the rule under its heading",
+          fold.one("div", "tg-b").all("p")[0].text.startswith("7 checks, the ones that got worse first.")
+          and fold.one("h4").text == "How a movement is decided", fold.text)
     names = [li.one("b").text for li in fold.all("li")]
     check("a sentence per movement", names == ["Better, worse", "Gone, new", "No change", "Not compared", "Fine both times",
                                              "Not checked"])
@@ -613,7 +666,7 @@ def test_the_page_is_made_of_the_shared_pieces_in_order():
     check("each is written in whole, in the order named", at == sorted(at))
     check("every one of them is inside the package", all((PAGES / n).is_file() for n in compare_page.CSS + compare_page.JS))
     check("the base, the tiles and its own", compare_page.CSS == ("base.css", "tiles.css", "compare.css")
-          and compare_page.JS == ("base.js",))
+          and compare_page.JS == ("base.js", "rove.js"))
 
 
 def test_the_pieces_of_another_page_keep_their_bytes(demo_report):

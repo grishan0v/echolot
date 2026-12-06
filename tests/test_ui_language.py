@@ -53,6 +53,7 @@ from tests.test_report_page import entry, known, make, read, row  # noqa: E402
 from tests.test_ui import Adb, Project, get, site_of, ways  # noqa: E402
 from tests.test_ui_check import a_run  # noqa: E402
 from tests.test_ui_setup import STATES as SETUP_STATES  # noqa: E402
+from tests import test_ui_start_here as start_here  # noqa: E402
 
 PAGES = Path(i18n.__file__).resolve().parent
 ROOT = PAGES.parent.parent
@@ -168,7 +169,7 @@ def test_a_message_fills_its_placeholders_and_escapes_what_it_is_given():
         built = i18n.Html('<a href="#x">here</a>')
         check("a piece the page built goes in as it is", i18n.markup("start.kept.far", n=2, link=built)
               == '<a href="#x">here</a>, below, reads them: the folder is filled in.')
-        check("an apostrophe of the words stays one", "Let's" in i18n.markup("start.title", app="it"))
+        check("an apostrophe of the words stays one", "Agent's" in i18n.markup("nav.answer"))
 
 
 @pytest.mark.parametrize("n, en, ru", [
@@ -255,7 +256,7 @@ def test_the_start_page_in_russian(project):
     page = read(get(site, **{"Cookie": "echolot-lang=ru"}).body)
     steps = [a.text for a in ways(page)]
     check("the rail", steps == ["Обзор", "Отчёт"], steps)
-    check("the headline", page.one("h1").text.startswith("Посмотрим, как быстро работает"), page.one("h1").text)
+    check("the headline", page.one("h1").text == "За пределами лимита", page.one("h1").text)
     check("the reports", "Отчёты" in [h.text for h in page.all("h2")], [h.text for h in page.all("h2")])
     check("the part that checks the app", page.one("section", id="check").attrs["aria-label"] == "Проверить приложение")
 
@@ -524,6 +525,18 @@ def test_check_computer_writes_nothing_past_the_catalog(project, monkeypatch, ma
         check("the rows: every word is a message, or the checks'", not left, left)
 
 
+@pytest.mark.parametrize("state", list(start_here.HEADS))
+def test_the_head_of_each_state_writes_nothing_past_the_catalog(project, adb, monkeypatch, marked, state):
+    """The headline, the line under it, the figures and the primary button of
+    each state `dash.layout` names (#1457)."""
+    site = start_here._site(project, adb, state)
+    given = Given(monkeypatch, start_page, "render")
+    page = _drawn(site)
+    check("the page is in the state", f'data-state="{state}"' in page, state)
+    left = past_the_catalog(page, given.seen + ["Claude Code"])
+    check("every word is a message, or the project's and the engine's", not left, left)
+
+
 @pytest.mark.parametrize("state", list(SETUP_STATES))
 def test_setting_a_project_up_writes_nothing_past_the_catalog(project, monkeypatch, marked, state):
     SETUP_STATES[state](project)
@@ -706,6 +719,60 @@ def test_every_message_the_report_held_is_still_on_it(project, keyed):
     project.ready().traces().report()
     shown |= _keys(get(site_of(project), "report", Cookie="echolot-lang=qpk").body)
     check("every message the report held is on it", REPORT_KEYS <= shown, sorted(REPORT_KEYS - shown))
+
+
+def _compare_pages() -> list[str]:
+    """The comparison drawn on disk in the states its cards differ in: checks
+    that moved every way, read again since, with what a served page offers
+    next; every movement there is; both rounds an emulator's; and work only
+    one side has, in a note with its names folded."""
+    from tests.test_compare_page import every_movement
+    from tests.test_one_sided_names import JIT, side
+    emulated = [json.loads(json.dumps(r)) for r in every_movement()]
+    for r in emulated:
+        r["environment"] = {"emulator": True}
+    return [compare_page.render(comparison(*moves_known()), again={"at": "2026-03-02T10:00:00+00:00", "hunt": 3},
+                                ahead={"report": "/t/report", "check": "",
+                                       "dig": {"action": "/t/dig", "fields": "", "titles": ["A check"]}}),
+            compare_page.render(comparison(*every_movement())),
+            compare_page.render(comparison(*emulated)),
+            compare_page.render(comparison(side([{"common": 30.0}] * 3), side([{"common": 30.0, JIT: 6.0}] * 3)))]
+
+
+# Every message the comparison held before its tiles became the dashboard's cards (#1466), in the states of
+# `_compare_pages` and served: a shorter page folds them under Details, and deletes none.
+COMPARE_KEYS = frozenset({
+    "answer.again.lead", "check.about.minute_half", "check.hint.launches", "cmp.after", "cmp.again.at",
+    "cmp.again.holds_made", "cmp.again.read", "cmp.again.who_hunt", "cmp.ahead.agent", "cmp.ahead.check",
+    "cmp.ahead.report", "cmp.ahead.report_said", "cmp.ahead.title", "cmp.ahead.worse", "cmp.became.gone",
+    "cmp.became.larger", "cmp.became.new", "cmp.became.same", "cmp.became.smaller", "cmp.before",
+    "cmp.colours_noted", "cmp.dig_worse", "cmp.doc_title", "cmp.doc_title_of", "cmp.emulator", "cmp.fig.came",
+    "cmp.fig.gone", "cmp.fig.nothing", "cmp.key.limit", "cmp.name", "cmp.names", "cmp.norows.none",
+    "cmp.norows.unchecked", "cmp.ov.better", "cmp.ov.label", "cmp.ov.same", "cmp.ov.worse", "cmp.quiet.fine",
+    "cmp.quiet.unchecked", "cmp.rows.all", "cmp.rows.title", "cmp.rule.better.launch", "cmp.rule.better.run",
+    "cmp.rule.better_k", "cmp.rule.gone", "cmp.rule.gone_k", "cmp.rule.same.launch", "cmp.rule.same.run",
+    "cmp.rule.tail.launch", "cmp.rule.tail.run", "cmp.rule.title", "cmp.rule.unchecked", "cmp.rule.uncompared",
+    "cmp.runs.launch", "cmp.runs.run", "cmp.section.said", "cmp.section.title", "cmp.side.after",
+    "cmp.side.after_only", "cmp.side.before", "cmp.side.each_one.run", "cmp.side.fine", "cmp.side.kinds",
+    "cmp.side.level", "cmp.side.ran", "cmp.tech.title", "cmp.tip.not_found", "cmp.tip.value", "cmp.vh.after",
+    "cmp.vh.before", "cmp.win.title.launch", "cmp.win.title.run", "kit.details", "kit.less", "level.fine",
+    "level.needs_attention", "level.not_checked", "level.worth_a_look", "move.better", "move.fine_both",
+    "move.gone", "move.new", "move.no_change", "move.not_checked", "move.not_compared", "move.worse", "nav.after",
+    "nav.answer", "nav.report", "nav.start", "report.checks_n", "report.key.each.launch", "report.key.each.run",
+    "report.key.median", "report.rule.fine", "report.tip.each.launch", "report.tip.each.run", "report.tip.median",
+    "report.unit.median", "report.why", "start.again.button", "start.see_report", "top.language", "top.rail",
+    "top.theme", "top.theme_dark", "top.theme_light"})
+
+
+def test_every_message_the_comparison_held_is_still_on_it(project, keyed):
+    """Folded or not, each is in the page: `<details>` holds its body in the
+    markup, and a reader opens it."""
+    from tests.test_ui_after import compared
+    with i18n.use(keyed):
+        shown = set().union(*(_keys(p) for p in _compare_pages()))
+    compared(project.ready())
+    shown |= _keys(get(site_of(project), "after", Cookie="echolot-lang=qpk").body)
+    check("every message the comparison held is on it", COMPARE_KEYS <= shown, sorted(COMPARE_KEYS - shown))
 
 
 # Every message the answer page held before its tiles became the dashboard's cards (#1467), in every state of

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """A package name in a page's heading breaks after one of its dots, never
-inside a part (#1131).
+inside a part (#1131). On the start page the package is in the line under
+the headline.
 
 A heading's `overflow-wrap: anywhere` breaks a word only where its line has
 no other place to break, and a package name is one word to it: the start page
@@ -44,12 +45,13 @@ def test_the_start_page_heading_writes_the_package_with_its_breaks(project) -> N
     project.ready().config(LAUNCH.replace(APP, LONG))
     body = get(site_of(project)).body
     body = body.decode() if isinstance(body, bytes) else body
-    check("the start page's heading", "how fast com.<wbr>example.<wbr>mobile.<wbr>android is</h1>" in body,
-          body[body.find("<h1"):body.find("</h1>") + 5])
+    at = body.find('<p class="dash-sub">')
+    check("the line under the start page's headline", "<span>com.<wbr>example.<wbr>mobile.<wbr>android</span>"
+          in body[at:body.find("</p>", at)], body[at:body.find("</p>", at) + 4])
 
 
-# The heading's text line by line, as the browser laid it out.
-LINES = """(() => { const h = document.querySelector('h1'), out = []; let cur = '', top = null;
+# The line under the headline, line by line, as the browser laid it out.
+LINES = """(() => { const h = document.querySelector('.dash-sub'), out = []; let cur = '', top = null;
   const walk = document.createTreeWalker(h, NodeFilter.SHOW_TEXT);
   for (let n; (n = walk.nextNode());) for (let i = 0; i < n.length; i++) {
     const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 1);
@@ -85,6 +87,6 @@ def test_at_a_phones_width_and_a_laptops_the_package_breaks_at_a_dot(chrome, pro
         lines = tab.eval(LINES)
     finally:
         tab.close()
-    check("the heading says the whole name", "".join(lines) == f"Let's see how fast {LONG} is", lines)
+    check("the line says the whole name", "".join(lines).startswith(f"{LONG} · "), lines)
     ends = [line for line in lines[:-1] if not line.endswith((" ", "."))]
     check("every line ends at a space or after a dot", not ends, lines)

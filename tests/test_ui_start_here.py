@@ -1,12 +1,19 @@
 #!/usr/bin/env python3
-"""The start page's cards for a benchmark's tests that start the app or
-compile it in different ways: each says how in words, with the test's name
-under that, and the one closest to what users run is marked as the place to
-start and chosen when the page opens.
+"""Where the start page starts.
+
+Its head, in each state `dash.layout` names (#1457): the headline in one
+line, the one primary button of the state, which no card repeats, and the
+link to that button as the first stop of Tab.
+
+The cards for a benchmark's tests that start the app or compile it in
+different ways: each says how in words, with the test's name under that, and
+the one closest to what users run is marked as the place to start and chosen
+when the page opens.
 """
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -14,9 +21,12 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from echolot import plain, ui  # noqa: E402
+from echolot.pages import dash, i18n  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_ui import HEAD, SEVERAL, Adb, Project, get, site_of  # noqa: E402
-from tests.test_report_page import read  # noqa: E402
+from tests.test_ui_check import a_run  # noqa: E402
+from tests.test_report_page import entry, make, read  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -25,8 +35,12 @@ def quiet(monkeypatch):
 
 
 @pytest.fixture
-def project(tmp_path, monkeypatch) -> Project:
-    Adb(monkeypatch)
+def adb(monkeypatch) -> Adb:
+    return Adb(monkeypatch)
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch, adb) -> Project:
     monkeypatch.chdir(tmp_path)
     return Project(tmp_path)
 
@@ -128,3 +142,117 @@ def test_a_config_without_tests_is_as_it_was(project):
     cards = _cards(_page(project, SEVERAL))
     check("no mark and no second line", [(c[0], c[1]) for c in cards] == [("coldStart", None), ("feedScroll", None)],
           cards)
+
+
+# --- the head: one state of `dash.layout` at a time (#1457) ----------------------------------
+
+def _hunted(project: Project, end: str | None, verdict: bool = False) -> ui.Site:
+    """An agent the page started, at work (`end` None) or ended, in an
+    investigation that has its answer where `verdict` says so."""
+    from tests import test_ui_dig as ui_dig
+    ui_dig.a_dig(project, end=end)
+    if verdict:
+        path = project.root / ".echolot" / "hunt.json"
+        record = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps({**record, "verdict": {"conclusion": "StoreRepository.load waits"}}), encoding="utf-8")
+    return ui_dig.serving(project)[0]
+
+
+def _within(project: Project) -> Project:
+    """A report whose launch, 1.2 s, is within its limit of 2 s."""
+    return project.ready().traces().report(data=plain.annotate(make([entry("gc_pressure", [])], duration=1200.0,
+                                                                    budget=2000.0)))
+
+
+def _site(project: Project, adb, state: str) -> ui.Site:
+    if state == dash.SETUP:
+        return site_of(project.app())
+    if state == dash.PC_FAILED:
+        return site_of(project.ready().doctor(failed=("frame_jank",)))
+    if state == dash.NO_PHONE:
+        adb.listing = ""
+        return site_of(project.ready())
+    if state == dash.READY:
+        return site_of(project.ready())
+    if state == dash.RECORDING:
+        a_run(project.ready(), "collect", done=1)
+        return site_of(project)
+    if state == dash.REC_FAILED:
+        a_run(project.ready(), "collect", done=1, end="failed")
+        return site_of(project)
+    if state == dash.REPORT_OK:
+        return site_of(_within(project))
+    if state == dash.REGRESS:
+        return site_of(project.ready().traces().report())
+    if state == dash.HUNTING:
+        return _hunted(_dug(project), end=None)
+    return _hunted(_dug(project), end="done", verdict=True)
+
+
+def _dug(project: Project) -> Project:
+    """A project an agent can dig in: the layer `init` installs, too."""
+    from echolot import dig
+    from tests import test_ui_dig as ui_dig
+    project.app().config(ui_dig.CONFIG).agents().doctor().traces().report()
+    for rel in dig.LAYER:
+        (project.root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (project.root / rel).write_text("the layer echolot init installs\n", encoding="utf-8")
+    return project
+
+
+# What each state's head says, by its key, and its primary button's.
+HEADS = {
+    dash.SETUP: ("dash.head.setup", "dash.primary.setup"),
+    dash.PC_FAILED: ("dash.head.pc_failed", "dash.primary.doctor"),
+    dash.NO_PHONE: ("dash.head.no_phone", "dash.primary.check"),
+    dash.READY: ("dash.head.ready", "dash.primary.check"),
+    dash.RECORDING: ("dash.head.recording", "dash.primary.stop"),
+    dash.REC_FAILED: ("dash.head.rec_failed_at", "dash.primary.check_again"),
+    dash.REPORT_OK: ("dash.head.report_ok", "dash.primary.check_again"),
+    dash.REGRESS: ("dash.head.regress", "dash.primary.dig"),
+    dash.HUNTING: ("dash.head.hunting", "dash.primary.stop"),
+    dash.ANSWER: ("dash.head.answer", "dash.primary.check_again"),
+}
+# What takes the focus at Tab: a link, a control that is not off, or one given a place in the order.
+FOCUSABLE = ("a", "button", "input", "select", "textarea", "summary")
+
+
+def _focusable(node) -> bool:
+    if node.attrs.get("tabindex") not in (None, "-1"):
+        return True
+    if node.tag == "a":
+        return "href" in node.attrs
+    return node.tag in FOCUSABLE and "disabled" not in node.attrs and node.attrs.get("type") != "hidden"
+
+
+@pytest.mark.parametrize("state", list(HEADS))
+def test_the_head_says_the_state_in_one_line_with_one_primary_button_after_the_skip_link(project, adb, state):
+    reply = get(_site(project, adb, state))
+    check("the start page is drawn", reply.status == 200, reply.body[:300])
+    page = read(reply.body)
+    head, said = HEADS[state]
+    with i18n.use("en"):
+        words, label = i18n.t(head), i18n.t(said)
+    check("the page is in the state", page.one("div", "dash").attrs["data-state"] == state,
+          page.one("div", "dash").attrs)
+    check("the headline is the state's, in one line", page.one("h1").text == words and "\n" not in page.one("h1").text,
+          page.one("h1").text)
+    primary = [n for n in page.walk() if "primary" in (n.attrs.get("class") or "").split()]
+    check("one primary button, in the head, the state's", len(primary) == 1 and primary[0].text == label
+          and primary[0] in page.one("div", "dash-head").walk(), [(n.tag, n.text) for n in primary])
+    first = next(n for n in page.walk() if _focusable(n))
+    check("the first stop of Tab is the link to it", first.attrs.get("class") == "skip"
+          and first.attrs["href"] == "#" + primary[0].attrs["id"] and first.text == "To the main action", first.attrs)
+
+
+@pytest.mark.parametrize("state", [dash.REPORT_OK, dash.REGRESS])
+def test_the_head_s_figures_name_what_was_measured_and_read_as_the_verdict_says_them(project, adb, state):
+    """The launch and its limit, beside the card whose verdict says them:
+    one number reads the same in both places."""
+    page = read(get(_site(project, adb, state)).body)
+    figures = page.one("dl", "dash-kpis")
+    named = [dt.text for dt in figures.all("dt")][:2]
+    said = [dd.text for dd in figures.all("dd")][:2]
+    verdict = page.one("li", "rep").all("p", "measure")[0].text
+    check("named by what was measured", named == ["launch", "limit"], named)
+    check("said as the verdict says them", all(f" {x}" in verdict for x in said), (said, verdict))
