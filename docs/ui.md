@@ -566,7 +566,7 @@ to `before.json` beside it first. What `compare` writes stays where it writes
 it, `comparison.md`, `comparison.json` and `comparison.html` beside the report.
 The start page says what came of it in the words of the comparison's
 [plain reading](compare.md#a-plain-reading), "Faster by 0.7 s. The launch went
-from 2.1 s to 1.4 s, 33% less. Measured on 3 launches before and 3 after.",
+from 2.12 s to 1.42 s, 33% less. Measured on 3 launches before and 3 after.",
 and **See what changed** leads to the page of the comparison, **After the
 fix**.
 
