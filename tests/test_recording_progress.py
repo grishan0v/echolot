@@ -289,8 +289,8 @@ def test_the_page_draws_a_cell_for_each_launch_and_the_stages_of_the_one_under_w
                spent={"stop": 1.0, "cool": 0.0, "trace": 1.6, "open": 1.9},
                took=[{"s": {"stop": 1.0, "cool": 0.0, "trace": 1.5, "open": 2.0, "record": 10.0, "save": 4.0}}])
     page = page_of(check_mod.rows(a_run(), file, now=now))
-    check("which launch, and its stage with the time in it", page.one("p", "lx-fig").text == "Launch 2 of 3"
-          and page.one("p", "lx-now").text == "Recording 3 s", page.one("div", "lx-h").raw())
+    check("no head of its own: the page's head says which launch, the stages which stage",
+          not page.all("div", "lx-h"), page.raw())
     cells = page.one("ol", "lx-cells").all("li")
     check("a cell a launch, each saying what it is to a reader who does not see it",
           [li.one("span", "vh").text for li in cells] == ["Launch 1: recorded", "Launch 2: under way", "Launch 3: to come"])
@@ -301,9 +301,10 @@ def test_the_page_draws_a_cell_for_each_launch_and_the_stages_of_the_one_under_w
     ladder = page.one("ol", "ladder")
     check("its stages, the one under way named as the step", [li.attrs["class"] for li in ladder.all("li")]
           == ["done", "done", "done", "done", "now", "wait"]
-          and ladder.one("li", aria_current="step").one("span", "ld-n").text == "Recording: under way", ladder.raw())
+          and ladder.one("li", aria_current="step").one("span", "ld-n").text == "Recording: under way"
+          and ladder.one("li", aria_current="step").one("time").text == "3 s", ladder.raw())
     check("a stage with no wait says so", ladder.all("li")[1].one("span", "ld-t").text == "no wait")
-    check("the trace's own clock under the recording", "7 s left of the 12 s trace" in ladder.text, ladder.text)
+    check("the trace's own clock under the recording", "7 s left of 12 s" in ladder.text, ladder.text)
     check("how many stages there are, for a phone that shows two of them",
           page.one("p", "ld-k").text == "Stage 5 of 6")
     check("the steps after the launches are the list", [li.one("b").text for li in page.one("ol", "run").all("li")]
@@ -357,7 +358,7 @@ def test_a_launch_recorded_warmer_than_its_target_carries_a_mark():
 
 def test_a_file_of_an_older_collect_draws_the_launches_without_their_stages():
     page = page_of(check_mod.rows(a_run(), own(done=1), now=T0 + 30))
-    check("the cells and the launch, as collect counts them", page.one("p", "lx-fig").text == "Launch 2 of 3"
+    check("the cells, as collect counts them", not page.all("p", "lx-fig")
           and [li.attrs["class"] for li in page.one("ol", "lx-cells").all("li")] == ["done", "now", "wait"])
     check("the launch says what it always said, and no stages", page.one("p", "lx-now").text == "Recording"
           and not page.all("ol", "ladder"))
@@ -398,9 +399,7 @@ def test_a_launch_that_did_not_finish_keeps_its_stages_as_they_stood(how, said, 
 
 def test_once_the_run_ended_the_page_draws_the_cells_and_the_stages_it_ended_in():
     page = page_of(check_mod.rows(an_ended_run("failed"), own(**RECORDING), now=T0 + 3600))
-    check("which launch, and how it ended", page.one("p", "lx-fig").text == "Launch 2 of 3"
-          and page.one("p", "lx-now").text == "Did not finish" and "failed" in page.one("p", "lx-now").attrs["class"],
-          page.one("div", "lx-h").raw())
+    check("no head of its own: the page's head says where it stopped short", not page.all("div", "lx-h"), page.raw())
     cells = page.one("ol", "lx-cells").all("li")
     check("a cell a launch, as the run left them", [li.attrs["class"] for li in cells] == ["done", "failed", "wait"]
           and cells[1].one("span", "vh").text == "Launch 2: did not finish")
@@ -409,7 +408,7 @@ def test_once_the_run_ended_the_page_draws_the_cells_and_the_stages_it_ended_in(
           [li.attrs["class"] for li in ladder.all("li")] == ["done", "done", "done", "done", "failed", "wait"]
           and ladder.all("li")[4].one("span", "ld-n").text == "Recording: did not finish"
           and ladder.all("li")[4].one("time").text == "5 s", ladder.raw())
-    check("nothing is said to be under way", not ladder.all("li", aria_current="step") and "left of the" not in ladder.text
+    check("nothing is said to be under way", not ladder.all("li", aria_current="step") and " left of " not in ladder.text
           and not page.all("div", "cool"), ladder.raw())
     check("how many stages, for a phone that shows two of them", page.one("p", "ld-k").text == "Stage 5 of 6")
     stopped = page_of(check_mod.rows(an_ended_run("stopped"), own(done=3, stages=LAUNCH_STAGES), now=T0 + 3600))

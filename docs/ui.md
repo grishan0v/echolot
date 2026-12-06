@@ -439,10 +439,15 @@ macrobenchmark's round waits once, before its task, where `max_c` is set.
 A press that reaches the server all the same is held against the project as
 it stands at that moment, and refused with the same sentence.
 
-**A run in progress** takes the button's place: **Stop**, which launch it is
-("Launch 2 of 5") with the stage it is in and how long it has been in it, a
-cell for each launch, the stages of the launch under way, and a list with a
-row for reading the recordings and, when a comparison follows, one for that.
+**A run in progress** changes the head: which launch it is ("Launch 2 of 5")
+under its headline, and **Stop** for its button. The card **Launches** under
+it has a cell for each launch, the stages of the launch under way, each with
+how long it has been in it, and a list with a row for reading the recordings
+and, when a comparison follows, one for that. It has no button of its own,
+and does not count the launch again. The cell under way fills; the ones to
+come are outlined and empty, and the one under way says, when its recording
+runs, how much of the trace is left ("7 s left of 12 s"). The card **Check**
+is not on the page while it runs: nothing in it could be pressed then.
 A launch goes through its stages in order: closing the app, cooling down
 (with `runner.cooldown`), starting the trace, opening the app (or running the
 scenario), recording, and saving the trace. Each says what it took, and the
@@ -459,12 +464,13 @@ recordings does, says how long that step has run, to the second. While it
 runs, the mark in the top bar pings slowly. You can watch the phone meanwhile:
 the app opens and closes by itself.
 
-**A wait for the phone to cool** (`runner.cooldown`) is said in numbers: the
-reading, the target and the sensor; the readings so far on a chart as wide as
-the wait's limit; how long it has waited, and that it waits at most
-`timeout_s` (3 min), or less once the reading stops falling, and then records
-the launch as the phone is; the reading before the set the target comes from;
-and why it waits. A launch recorded warmer than its target keeps an amber dot
+**A wait for the phone to cool** (`runner.cooldown`) is said in a row of its
+own under the stages, in numbers: the reading and the target; how long it has
+waited, and that it waits at most `timeout_s` (3 min), or less once the
+reading stops falling, and then records the launch as the phone is. Its fold
+**Details** holds the readings so far on a chart as wide as the wait's limit,
+the sensor, the reading before the set the target comes from, and why it
+waits. A launch recorded warmer than its target keeps an amber dot
 on its cell.
 
 A macrobenchmark's round is one block: its name with the time since the press,
@@ -520,20 +526,22 @@ nothing and is told what is running.
 |---|---|
 | finished | "Done. The short version:", how many checks stand at each level, **See the report** and **Check again** |
 | was stopped | what was kept |
-| failed | which step did not finish and what was kept; then the command as you would type it, the last lines it printed, as it printed them, and the file with all of them; for a macrobenchmark, also `.echolot/log/gradle.log`, everything its task printed |
+| failed | which step did not finish and what was kept; then a red row with the last line the command printed and the command as you would type it, and its fold **Output** with the last lines as it printed them and the file with all of them; for a macrobenchmark, also `.echolot/log/gradle.log`, everything its task printed |
 | was cut short from outside (`echolot ui` stopped, the terminal closed, the computer asleep) | that it was cut short, and what was kept. A run whose process is gone is never shown as still running |
 
 Above that sentence the run stays drawn the way it was while it went: a cell
 for each launch, and for a launch that did not finish, its stages as they
-stood when it ended, what each took and the one it ended in marked, with how
-it ended beside "Launch 3 of 5". A macrobenchmark's round says the same of
+stood when it ended, what each took and the one it ended in marked, and
+its cell marked "!". Where a launch failed, the head says where the recording
+stopped short ("At launch 3, after 2 launches recorded") and the card says no
+sentence of the end under it. A macrobenchmark's round says the same of
 itself.
 
 Ctrl-C in the terminal of `echolot ui` ends a check that is running, the way
 **Stop** does, and the page of the next start says that it was cut short.
 
 **What a stopped or failed recording left** that is of no further use is
-said in one quiet line under the run that counts the entries of its list:
+said in a row of the run's card, **Delete** at its end, that counts the entries of its list:
 "This attempt left 3 items (12 MB) that won't help later." A fold under it
 lists each entry, where it is, its size and what it is: part of a set that never got all its repeats, the
 macrobenchmark's copy of a recording echolot kept, a recording left on the
@@ -624,8 +632,8 @@ reads them without the phone. Type the folder they are in, as a path on this
 computer (`~/Downloads/benchmark-results`, a path from the project's folder,
 or a whole one), and press **Look in this folder**. A browser cannot hand a
 path to a local server through a file field, only the bytes, so the field is
-text. While a check runs, the field and its button wait, and a line beside
-them says so.
+text. While a check runs, the fold is not on the start page, with the rest
+of the card **Check**: it waits for the check to finish.
 
 Looking analyses nothing. The next screen says what the folder holds, by
 the names of its files:
@@ -701,8 +709,9 @@ makes of the numbers. The page reads this from each scenario's
 here** and is the one chosen when the page opens, unless an open
 investigation is about another.
 
-**The number of launches** for one press is the field **Launches** beside
-the button, a whole number from 1 to 20. The browser holds back a press with
+**The number of launches** for one press is the field **Launches** in the
+card **Check**, with **−** and **+** on either side when script is on, a
+whole number from 1 to 20; the two stop at its ends. The browser holds back a press with
 anything else, with script on or off, and the server refuses it again on a
 press that records launches; a press that reads recordings, or runs a
 macrobenchmark, takes no number and is not held to one. It

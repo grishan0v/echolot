@@ -216,19 +216,26 @@ def _launches(run: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]
     return [r for r in rows if r.get("launch")], next((r for r in rows if r.get("round")), None)
 
 
+def recording_numbers(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """The numbers the headline of a check under way names, from its rows
+    (`check.rows`): the launch under way and how many (`launch`, `n`), or a
+    round's launches recorded and how many it makes (`done`, `n`); none
+    where nothing is counted."""
+    launches, round_ = _launches({"rows": rows})
+    if round_ is not None:
+        cells = round_.get("cells") or {}
+        return {"done": cells.get("done") or 0, "n": cells["of"]} if cells.get("of") else {}
+    if launches:
+        under = next((r for r in launches if r.get("state") == "now"), None)
+        at = under["launch"] if under else sum(1 for r in launches if r.get("state") == "done")
+        return {"launch": at, "n": len(launches)}
+    return {}
+
+
 def _recording(run: dict[str, Any], many: frozenset[str]) -> Layout:
     """A check under way: which launch of how many. No figures: the line
     under the headline says the launch, and the run's card each one."""
-    launches, round_ = _launches(run)
-    numbers: dict[str, Any] = {}
-    if round_ is not None:
-        cells = round_.get("cells") or {}
-        if cells.get("of"):
-            numbers = {"done": cells.get("done") or 0, "n": cells["of"]}
-    elif launches:
-        under = next((r for r in launches if r.get("state") == "now"), None)
-        at = under["launch"] if under else sum(1 for r in launches if r.get("state") == "done")
-        numbers = {"launch": at, "n": len(launches)}
+    numbers = recording_numbers(run.get("rows") or ())
     left = ["run"]
     if any(r.get("cool") and r.get("state") == "now" for r in run.get("rows") or ()):
         left.append("cooling")

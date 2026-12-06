@@ -15704,6 +15704,38 @@ def _(report):
     assert kit.asset("base.css").count('--sans: "Outfit",') == 1
 
 
+@logic("pages: the app is a lit frame on the darker stage, a secondary button is filled and only one that "
+       "cannot be pressed has a ring, a card's title is 16 px and the page's title 30 px at weight 400")
+def _(report):
+    """The glass of the dashboard (#1487): stage, frame, card and cell are
+    four layers, and the cards read as glass only on the frame. A ring of
+    `--ink2` says a button cannot be pressed, so no button that can wears it;
+    a field in a card is the cell's glass, not an outline."""
+    from .pages import kit
+    base = kit.asset("base.css")
+
+    def rule(sheet: str, selector: str) -> str:
+        found = re.search(r"(?:^|[}\n])\s*" + re.escape(selector) + r"\s*\{([^{}]*)\}", sheet)
+        assert found, selector
+        return found.group(1)
+    assert "background: var(--stage)" in rule(base, "html:has(> body > .page)")
+    frame = rule(base, ".page")
+    for said in ("max-width: 1440px", "linear-gradient(180deg, var(--app), var(--app2))",
+                 "border: 1px solid var(--cardb)", "border-radius: var(--r-l)"):
+        assert said in frame, (said, frame)
+    assert "background: var(--cell)" in rule(base, ".btn") and "box-shadow" not in rule(base, ".btn")
+    assert "inset 0 0 0 1px var(--ink2)" in rule(base, ".btn:disabled, .btn.primary:disabled")
+    assert ".btn.line" not in base
+    rings = [sel.strip() for name in ("start.css", "limit.css", "elsewhere.css")
+             for sel, body in re.findall(r"([^{}]*)\{([^{}]*)\}", kit.asset(name))
+             if re.search(r"\binput\b", sel) and ":disabled" not in sel and "box-shadow: inset 0 0 0 1" in body]
+    assert not rings, rings
+    title = rule(base, ".h1")
+    assert "font-weight: 400" in title and "letter-spacing: -.01em" in title, title
+    assert "font-size: var(--t-md)" in rule(base, ".tile .h2, .sheet > * + * .h2")
+    assert "font-size: var(--t-md)" in rule(kit.asset("start.css"), ".dash-card .h2")
+
+
 @logic("report page: each card says what it shows, and what explains it waits in the page under a closed "
        "Details; the squares of the checks are one Tab stop")
 def _(report):
@@ -17290,6 +17322,30 @@ def _dash_head_check(_report):
     assert start_page._kpi_values(kpis) == ["1.9 s", "0.5 s", "3"], start_page._kpi_values(kpis)
     kpis = (dash.Kpi("dash.kpi.took.run", 61.6, "took"), dash.Kpi("dash.kpi.limit", 80, "limit"))
     assert start_page._kpi_values(kpis) == ["62 ms", "80 ms"], start_page._kpi_values(kpis)
+
+
+@logic("ui: while a check records, the line under the head counts the launch under way, or a round's launches "
+       "recorded, and the run's card counts it no more and has no button of its own")
+def _dash_run_card_check(_report):
+    from .pages import dash, start_page
+
+    rows = [{"launch": 1, "state": "done", "part": 1.0}, {"launch": 2, "state": "now", "part": 0.4},
+            {"launch": 3, "state": "wait", "part": 0.0}]
+    assert dash.recording_numbers(rows) == {"launch": 2, "n": 3}, dash.recording_numbers(rows)
+    assert start_page._recording_sub(dash.recording_numbers(rows)) == "Launch 2 of 3"
+    # Between launches, the one last recorded; a round, its launches written.
+    between = [dict(r, state="done") if r["launch"] < 3 else r for r in rows]
+    assert dash.recording_numbers(between) == {"launch": 2, "n": 3}, dash.recording_numbers(between)
+    round_ = [{"round": "startup", "state": "now", "cells": {"of": 20, "done": 7}}]
+    assert start_page._recording_sub(dash.recording_numbers(round_)) == "7 of 20 launches recorded", round_
+    assert dash.recording_numbers(()) == {} and start_page._recording_sub({}) == ""
+    cells = start_page._cells(rows, None)
+    assert [c.split('"')[1] for c in cells.split("<li class=")[1:]] == ["done", "now", "wait"], cells
+    assert "Launch 2 of 3" not in cells and "btn primary" not in cells, cells
+    # While it runs, the Check card has nothing to show for one scenario
+    # with no fold for recordings from elsewhere: no card at all.
+    going = {"offer": {"choices": [{"what": "record:coldStart"}]}, "run": {"status": "running"}}
+    assert start_page._check(going, {}, lambda name, **_: f"/{name}") == ""
 
 
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:

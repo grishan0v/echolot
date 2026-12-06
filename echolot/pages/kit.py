@@ -535,6 +535,12 @@ _PATHS = {
     # the rows of the start page's Readiness card besides the phone: a screen on its stand, a box
     "computer": "M3.3 4.2h13.4v9.2H3.3zM7.5 16.7h5M10 13.4v3.3",
     "app": "M10 2.9 16.4 6.4v7.2L10 17.1 3.6 13.6V6.4L10 2.9ZM3.6 6.4 10 9.9l6.4-3.5M10 9.9v7.2",
+    # the start page's run: fewer and more launches, the phone cooling down, what a run left, what a command printed
+    "minus": "M5 10h10",
+    "plus": "M10 5v10M5 10h10",
+    "thermo": "M8.4 11.6V4.4a1.6 1.6 0 0 1 3.2 0v7.2a3.2 3.2 0 1 1-3.2 0ZM10 8.2v5.4",
+    "folder": "M2.9 5.4a1.2 1.2 0 0 1 1.2-1.2h3.6l1.7 1.9h6.5a1.2 1.2 0 0 1 1.2 1.2v8.3a1.2 1.2 0 0 1-1.2 1.2H4.1a1.2 1.2 0 0 1-1.2-1.2z",
+    "printed": "M3.3 4.2h13.4v11.6H3.3zM6.2 8l2.4 2-2.4 2M10.4 12.4h3.4",
     # the checks
     "main_thread_waits": "M6 3h8M6 17h8M7 3c0 3.6 6 4.4 6 7s-6 3.4-6 7M13 3c0 3.6-6 4.4-6 7s6 3.4 6 7",
     "uninstrumented_cpu": "M10 17.2a7.2 7.2 0 1 0 0-14.4 7.2 7.2 0 0 0 0 14.4ZM7.9 8a2.1 2.1 0 1 1 2.9 1.9c-.5.3-.8.7-.8 1.3v.4M10 14v.1",

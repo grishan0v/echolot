@@ -323,7 +323,7 @@ def test_the_theme_switch_changes_the_theme_and_says_which_it_leads_to(chrome, r
         tab.eval("document.getElementById('theme').click()")
         tab.eval(REST)
         check("pressed, the page is dark", tab.eval("document.documentElement.dataset.theme") == "dark"
-              and tab.eval("getComputedStyle(document.documentElement).backgroundColor") == "rgb(23, 22, 21)")
+              and tab.eval("getComputedStyle(document.documentElement).backgroundColor") == "rgb(13, 13, 13)")
         check("and it offers the light one",
               tab.eval("document.getElementById('theme').getAttribute('aria-label')") == "Switch to the light theme")
         check("the choice holds for this tab", tab.eval("sessionStorage.getItem('echolot-theme')") == "dark")
@@ -423,7 +423,8 @@ def running_page(tmp_path_factory) -> tuple[str, list[str]]:
     first = _found(*MOMENTS[0])
     view = {**first, "stopping": False, "note": "You can watch the phone: the app opens and closes by itself."}
     links = {"check-state": "/the-token/check/state", "check-stop": "/the-token/check/stop"}
-    body = (f'<div class="page no-dock"><main><div class="wide"><section id="check">'
+    body = (f'<div class="page no-dock"><main><div class="wide"><div class="dash-head"><p class="dash-sub">'
+            f'<span>Launch 2 of 3</span></p></div><section id="check">'
             f'{start_page._run(view, lambda name, **kw: links.get(name))}</section></div></main></div>')
     page = kit.document("echolot: a recording", body, css=start_page.CSS, js=start_page.JS, policy=kit.SERVED)
     path = tmp_path_factory.mktemp("running") / "start.html"
@@ -448,9 +449,9 @@ SHOWN = """(() => { const look = el => el ? [...el.querySelectorAll('.lx-cells l
                                                    (375, 812, True)])
 def test_a_recording_under_way_is_put_in_place_answer_by_answer(chrome, running_page, width, height, reduce):
     """The page asks once a second and puts each answer in place piece by piece, in the page's motion: a
-    stage that ends lands its mark, a launch recorded rings once, the stage's name changes over, the launch's
-    number rolls, a reading's dot glides. Once the answers stop changing, the run on show is the server's
-    last drawing of it, to the word, and nothing went wrong on the way."""
+    stage that ends lands its mark, a launch recorded rings once, the line under the headline that names the
+    launch changes over, a reading's dot glides. Once the answers stop changing, the run on show is the
+    server's last drawing of it, to the word, and nothing went wrong on the way."""
     url, answers = running_page
     tab = chrome.page(width, height, reduce=reduce)
     try:
@@ -464,8 +465,9 @@ def test_a_recording_under_way_is_put_in_place_answer_by_answer(chrome, running_
         check("every answer was asked for, a second apart", asked > len(answers), asked)
         shown, last = tab.eval(SHOWN)
         check("the run on show is the last answer: its cells, its stages and its words", shown == last, (shown, last))
-        check("the launch under way is the third", tab.eval(
-            "document.querySelector('.lx-fig b').textContent") == "3", tab.eval("document.querySelector('.lx-fig').outerHTML"))
+        check("the launch under way is the third, in its cell and under the headline", tab.eval(
+            "[...document.querySelectorAll('.lx-cells li')].map(li => li.className).join() + ' / '"
+            " + document.querySelector('.dash-sub > span').textContent") == "done,done,now / Launch 3 of 3")
         check("the sentence for a reader who does not see it says the same",
               tab.eval("document.getElementById('run-said').textContent")
               == "A check of coldStart is running: launch 3 of 3, starting the trace.")

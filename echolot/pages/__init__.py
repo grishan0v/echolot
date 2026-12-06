@@ -3,8 +3,8 @@
 A page is one file that opens from disk: no network, nothing fetched, its
 face (Outfit, from `fonts/`) written into it, inline SVG, plain CSS and a
 little script. The same input gives the same bytes. A page is cards of warm
-glass on a light grey ground: `base.css` has the tokens every size and colour
-comes from, and `kit` has the pieces.
+glass in the app's frame, which stands on a darker stage: `base.css` has the
+tokens every size and colour comes from, and `kit` has the pieces.
 
 What a page is made of is kept apart from the page, so that the next one is
 arranged from the same pieces:

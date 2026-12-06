@@ -438,13 +438,13 @@ def test_after_delete_no_line_says_the_deleted_recordings_are_kept(project):  # 
     _wrote(project.root, traces)
     site = site_of(project)
     page = page_of(site)
-    check("before: kept, and offered", page.one("p", id="run-end").text
-          == "The recording did not finish. 1 recording was finished before that and is kept. Nothing was analysed."
+    check("before: recorded, and offered", page.one("p", "dash-sub").text == "At launch 2, after 1 launch recorded"
           and page.all("div", id="run-left"), page.one("div", id="run").text)
     token = page.one("div", id="run-left").one("input", name="list").attrs["value"]
     check("deleted", press(site, "left/delete", fields={"list": token}).status == 303 and not traces[0].exists())
-    check("after: no line says it is kept", page_of(site).one("p", id="run-end").text
-          == "The recording did not finish. Nothing was analysed.", page_of(site).one("p", id="run-end").text)
+    check("after: no line says it is there", not page_of(site).all("p", id="run-end")
+          and "already here" not in page_of(site).one("p", id="check-hint").text,
+          page_of(site).one("p", id="check-hint").text)
 
 
 def test_a_stopped_line_counts_what_is_still_there(project):  # noqa: F811
