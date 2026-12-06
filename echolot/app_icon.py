@@ -50,6 +50,7 @@ from . import scan as scan_mod
 FOLDER = Path(".echolot") / "out"
 NAME = "app-icon"
 SUFFIXES = (".svg", ".png")
+_KIND = {".svg": "image/svg+xml", ".png": "image/png"}
 
 _ANDROID = "{http://schemas.android.com/apk/res/android}"
 _SVG = "http://www.w3.org/2000/svg"
@@ -119,6 +120,16 @@ def read(root: Path, facts: scan_mod.Facts | None) -> Icon:
         return _icon(value, res, root)
     except _Unbuilt as e:
         return Icon(reason=str(e))
+
+
+def written(root: Path) -> tuple[Path, str] | None:
+    """The icon an earlier setup wrote under `root`, and its media type, as
+    `echolot ui` serves it; None where there is none."""
+    for suffix in SUFFIXES:
+        path = root / FOLDER / (NAME + suffix)
+        if path.is_file():
+            return path, _KIND[suffix]
+    return None
 
 
 def save(root: Path, facts: scan_mod.Facts | None) -> dict[str, Any]:

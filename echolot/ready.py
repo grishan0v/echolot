@@ -466,7 +466,7 @@ def next_step(st: dict, says: dict[str, list[str]], cfg: Config | None) -> dict[
                                "files for the agent and checks this computer.") if fresh else
                           Said("ready.next.init_older", "echolot's files in this project are from an older "
                                "version. This brings them up to date.")),
-                    command="echolot init")
+                    command="echolot init", older=not fresh)
     elif kind == "doctor":
         step.update(text=Said("ready.next.doctor", "This computer's last self-check did not pass, so no report "
                               "made here can be trusted. Run it again and fix what it names."),

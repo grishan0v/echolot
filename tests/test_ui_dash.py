@@ -77,10 +77,35 @@ def test_setup(many):
     assert (out.primary.key, out.primary.target, out.primary.enabled) == ("dash.primary.setup", "setup", True)
     assert out.cards == cards(("setup",), ("ready",))
     assert (dash.DEVICES in out.many) is many
+    # Setting up runs already: its button, off.
+    out = dash.layout(view(many, step="init"), None, {"state": "running"}, None, [])
+    assert out.state == dash.SETUP and out.headline.key == "dash.head.setup"
+    assert (out.primary.key, out.primary.target, out.primary.enabled) == ("dash.primary.setup", None, False)
     # A step to set the project up with nothing on the page to press: a
-    # command to copy.
+    # command to copy, and the page read anew after it.
     out = dash.layout(view(many, step="init"), None, None, None, [])
-    assert out.state == dash.SETUP and out.primary.target is None and not out.primary.enabled
+    assert out.state == dash.SETUP and out.headline.key == "dash.head.setup"
+    assert (out.primary.key, out.primary.target, out.primary.enabled) == ("start.refresh", "refresh", True)
+
+
+@pytest.mark.parametrize("step, older, head", [
+    ("upgrade", False, "dash.head.upgrade"),
+    ("init", True, "dash.head.update"),
+    ("fix-config", False, "dash.head.fix_config"),
+])
+def test_a_project_set_up_before_hears_the_step_that_is_due(step, older, head):
+    """A config and a report, and a step to set the project up: the head says
+    that step, not the setting up of a project before its first check
+    (#1485). Set it up is not there to press."""
+    seen = view(step=step)
+    seen["next"]["older"] = older
+    out = dash.layout(seen, check(), None, None, reports())
+    assert out.state == dash.SETUP and out.headline.key == head
+    assert (out.primary.key, out.primary.target, out.primary.enabled) == ("start.refresh", "refresh", True)
+    # Where the page offers to set it up, which writes the config and
+    # echolot's files at once, it is the project to set up.
+    out = dash.layout(seen, check(), {"state": "offer"}, None, [])
+    assert out.headline.key == "dash.head.setup" and out.primary.target == "setup"
 
 
 @AMOUNTS

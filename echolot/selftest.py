@@ -15569,6 +15569,30 @@ def _(report):
     assert rest.count('href="#more-x-at" data-close') == 2 and "<p>Long.</p>" in rest, rest
 
 
+@logic("pages: the app's mark is its icon from the server that drew the page, else the first letter of its id's "
+       "last part, and stands before the id in the top bar")
+def _(report):
+    """The app's mark (#1475): the icon setup wrote, by the address of the
+    server that serves it, at 20 px and with no words of its own, the id
+    beside it saying which app it is; with no icon, the first letter of the
+    id's last part on a surface, hidden from a screen reader. A page that
+    names no app has none, and a top bar with no mark is as it was. The
+    served pages' policy lets an image come from that server and from no
+    other."""
+    from .pages import kit
+    img = kit.app_mark("com.example.app", "/t/app-icon")
+    assert img == '<img class="appi" src="/t/app-icon" alt="" width="20" height="20">', img
+    letters = {name: kit.app_mark(name, None) for name in ("com.example.notes", "com.example._2go", "app.", "")}
+    assert letters == {"com.example.notes": '<span class="appi ltr" aria-hidden="true">N</span>',
+                       "com.example._2go": '<span class="appi ltr" aria-hidden="true">2</span>',
+                       "app.": '<span class="appi ltr" aria-hidden="true">A</span>', "": ""}, letters
+    bar = kit.topbar(["com.example.app", "coldStart"], icon=img)
+    assert (f'<span class="crumb">{img}<span class="cr-t"><b>com.example.app</b> <i aria-hidden="true"></i> '
+            'coldStart</span></span>') in bar, bar
+    assert 'class="crumb"' not in kit.topbar([], icon=img)
+    assert "img-src 'self'" in kit.SERVED and "img-src" not in kit._POLICY, kit.SERVED
+
+
 def _narrow_launch() -> dict:
     """A launch of the four main-thread states, read from a directory, with
     one recording left out for giving no window: what the three checks of
@@ -17167,6 +17191,29 @@ def _dash_report_check(_report):
     phone["tone"] = "green"
     out = dash.layout(view, {"offer": offer, "run": None}, None, None, unread)
     assert out.state == dash.READY, out.state
+
+
+@logic("ui: the dashboard's head names the step that sets a project up: echolot's files to bring up to date, "
+       "echolot to upgrade or the config to fix, and the project to set up only where it has no config yet")
+def _dash_setup_head_check(_report):
+    from .pages import dash
+
+    ready = [{"tone": "green"}, {"kind": "phone", "tone": "green"}, {"tone": "green"}]
+    offer = {"why": None, "choices": [{"name": "coldStart", "chosen": True, "do": "record", "why": None}]}
+    report = [{"key": None, "scenario": "coldStart", "path": "report.json",
+               "verdict": {"level": "fine", "budget_ms": 500, "ratio": 0.5}}]
+    for step, head in (({"kind": "init", "older": True}, "dash.head.update"),
+                       ({"kind": "upgrade"}, "dash.head.upgrade"),
+                       ({"kind": "fix-config"}, "dash.head.fix_config")):
+        view = {"ready": ready, "next": step, "investigations": []}
+        out = dash.layout(view, {"offer": offer, "run": None}, None, None, report)
+        assert (out.state, out.headline.key) == (dash.SETUP, head), (step, out.headline)
+        # The step is made elsewhere: no Set it up to press.
+        assert out.primary.target == "refresh", (step, out.primary)
+    # No config yet: the page offers to set the project up.
+    view = {"ready": ready, "next": {"kind": "setup"}, "investigations": []}
+    out = dash.layout(view, None, {"state": "offer"}, None, [])
+    assert (out.headline.key, out.primary.target) == ("dash.head.setup", "setup"), out
 
 
 @logic("ui: Check computer runs doctor's checks for the project and answers with a row for each that failed, "
