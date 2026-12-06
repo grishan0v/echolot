@@ -343,6 +343,31 @@ def test_a_press_sets_the_project_up_and_the_page_is_the_buttons(project):
           and f"next: {step}".replace("`", "") in setting(page, "The next step").text, (step, setting(page, "The next step").text))
 
 
+def test_a_press_writes_the_apps_icon_beside_the_reports_and_the_page_lists_it(project):
+    """The icon is read where `scan` read the app, once, at the press
+    (`echolot/app_icon.py`): the page names the file before it, and the
+    run's facts say where it came from."""
+    root = project.app().root
+    main = root / "app" / "src" / "main"
+    manifest = main / "AndroidManifest.xml"
+    manifest.write_text(manifest.read_text(encoding="utf-8").replace(
+        '<application android:name=".App">', '<application android:name=".App" android:icon="@mipmap/ic_launcher">'),
+        encoding="utf-8")
+    for density in ("hdpi", "xxxhdpi"):
+        (main / "res" / f"mipmap-{density}").mkdir(parents=True)
+        (main / "res" / f"mipmap-{density}" / "ic_launcher.png").write_bytes(density.encode())
+    site, _ = serving(project)
+    fold = page_of(site).one("details", id="setup-writes")
+    check("the page names the icon among the files a press writes", ".echolot/out/app-icon.png" in listed(page_of(site))
+          and "The app's icon, read from its sources" in fold.text, listed(page_of(site)))
+    with recorder.isolated():
+        check("taken", set_up(site).status == 303)
+        noted = recorder.facts().get("app_icon")
+    check("the densest one is written", (root / ".echolot" / "out" / "app-icon.png").read_bytes() == b"xxxhdpi")
+    check("and the run says where it came from", noted == {
+        "file": ".echolot/out/app-icon.png", "from": "app/src/main/res/mipmap-xxxhdpi/ic_launcher.png"}, noted)
+
+
 @pytest.mark.parametrize("typed, ms", [("2.5", 2500), ("2", 2000), ("0,5", 500), (" 3 ", 3000), ("0.1", 100), ("60", 60000),
                                         ("1.234", 1234), ("", None)])
 def test_a_limit_is_written_as_the_scenarios_budget(project, typed, ms):

@@ -1285,6 +1285,7 @@ file before the press:
 | `echolot.yml` | the config `echolot scan` drafts for the answer chosen, created and never written over |
 | what `echolot init` writes | the files for an agent, lines in `.gitignore`, `.echolot/hosts.json`: only where echolot was never set up here |
 | `.echolot/log/setup.json`, `setup.init.log` | that run of `init`: its state, and what it printed |
+| `.echolot/out/app-icon.png` or `app-icon.svg` | the app's icon, read from the app module's sources for the variant the config measures: the densest PNG, or an SVG of an adaptive icon, cut to the 72 of its 108 that a launcher shows, with rounded corners. Where none can be drawn there, a library's icon or a gradient, no file is written, and why is the `app_icon` fact of the `echolot ui` run in `.echolot/log/runs.jsonl` |
 
 **Set the limit** writes one file, `echolot.yml`, and one line of it: the
 scenario's `budget_ms` line, or that line added where there was none. Nothing
