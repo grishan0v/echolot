@@ -17700,6 +17700,20 @@ def _dash_run_card_check(_report):
     assert start_page._check(going, {}, lambda name, **_: f"/{name}") == ""
 
 
+@logic("ui: beside Launches the columns' last cards grow to end level, and what they hold keeps its own height at "
+       "the card's top, so the Launches card's cells do not stretch (#1518)")
+def _launches_cells_check(_report):
+    import re as re_
+
+    from .pages import kit
+
+    css = kit.asset("start.css")
+    grows = re_.search(r'\.dash-cols:has\(\[data-card="launches"\]\) > \.dash-col > \.dash-card:last-child \{([^}]*)\}',
+                       css)
+    assert grows and "flex-grow: 1" in grows.group(1), "the last cards grow"
+    assert "align-content: start" in grows.group(1), grows.group(1)
+
+
 @logic("ui: the verdict's pill and sentence are said in the page's language, from the report's figures; in English "
        "they are the file's words to the letter, and a report another version wrote keeps its own (#1513)")
 def _verdict_said_check(_report):
