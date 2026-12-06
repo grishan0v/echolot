@@ -41,10 +41,8 @@
   E.hideTip = hide;
 
   // An address that names a place inside a fold opens the fold, and every
-  // fold around it, and brings the place into view: All settings in the top
-  // bar leads to `#settings`, a fold of the start page, from every page and
-  // from the start page itself. A browser opens such a fold by itself only
-  // where it finds the place by text, not by its id.
+  // fold around it, and brings the place into view. A browser opens such a
+  // fold by itself only where it finds the place by text, not by its id.
   function reach() {
     var el = location.hash.length > 1 && document.getElementById(decodeURIComponent(location.hash.slice(1)));
     if (!el || !el.closest) return;

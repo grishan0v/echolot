@@ -252,11 +252,15 @@ def test_a_sentence_and_what_fills_it_are_said_in_russian():
 
 def test_the_russian_start_page_says_the_engines_sentences_in_russian(project):
     """What the test drive found in English on a Russian page (#1415): the
-    ready lines, the button, the line beside it, the stop line."""
+    ready lines, the button, the line beside it, the stop line. The ready
+    lines are on the page of a project ready to check: a run that stopped
+    has no card of them (#1504)."""
     project.ready().traces(n=2)
+    ready = get(site_of(project), Cookie="echolot-lang=ru").body
+    check("the ready lines", "готов." in ready and "is ready." not in ready)
     a_run(project, "collect", done=2, end="stopped")
     page = get(site_of(project), Cookie="echolot-lang=ru").body
-    for said in ("готов.", "Прочитать записи", "Остановлено.", "Сохранены 2 записи, ничего не проанализировано.",
+    for said in ("Прочитать записи", "Остановлено.", "Сохранены 2 записи, ничего не проанализировано.",
                  "2 записи уже здесь. Чтение займёт"):
         check(f"{said!r} is on the page", said in page, said)
     for said in ("Read the recordings", "recordings are already here", "is ready.", "and nothing was analysed"):

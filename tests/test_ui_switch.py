@@ -214,7 +214,7 @@ def test_a_press_switches_to_echolot_s_own_launches_and_keeps_the_file_as_it_was
     check("the start page's button is echolot's own launches now", page.one("button", id="check-go").text == "Check the app"
           and "launches" in page.one("p", id="check-hint").text and not page.all("div", id="run-switch"),
           page.one("p", id="check-hint").text)
-    note = page.one("aside", id="setup-first").text
+    note = page.one("div", id="more-first").one("div", "dr-b").text
     check("and before the first check, how the build gets on the phone, signed", note.startswith(
         "Before the first check, com.example.app has to be on the phone") and ":app:installInternalRelease -P" in note,
           note)

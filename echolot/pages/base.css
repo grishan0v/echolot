@@ -99,11 +99,13 @@ code { padding: 1px var(--s1); border-radius: var(--r-s); background: var(--cell
 svg.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
 /* The frame: the app is a panel lit from above, a hairline at its edge, on the darker stage; on it the glass of the
-   cards reads as glass. A page with the pill at its foot keeps room for it in the frame (`kit.pill`). */
+   cards reads as glass. A page with the pill at its foot keeps room for it in the frame (`kit.pill`). The frame is at
+   least as tall as the screen less the stage around it: a page shorter than that ends in the frame, not on the stage. */
 html:has(> body > .page) { background: var(--stage); }
 body:has(> .page) { padding: var(--s4) var(--s6) var(--s6); }
 .page { max-width: 1440px; margin-inline: auto; padding: var(--s5) var(--gutter-r) var(--s8) var(--gutter-l);
-  background: linear-gradient(180deg, var(--app), var(--app2)); border: 1px solid var(--cardb); border-radius: var(--r-l); }
+  background: linear-gradient(180deg, var(--app), var(--app2)); border: 1px solid var(--cardb); border-radius: var(--r-l);
+  min-height: calc(100vh - var(--s4) - var(--s6)); }
 .page.no-dock { padding-bottom: var(--s5); }
 .page .wide { max-width: none; }
 @media (max-width: 760px) {
@@ -157,7 +159,7 @@ img.appi { display: block; object-fit: contain; }
    nothing to show yet is off: --ink2 and no surface, never opacity. An icon's name shows beside it on hover and on
    keyboard focus alike. */
 .page:has(> .rail) { --rail: calc(var(--h-l) + 2 * var(--s1)); display: grid; grid-template-columns: var(--rail) minmax(0, 1fr);
-  column-gap: var(--s5); align-items: start; }
+  column-gap: var(--s5); align-items: start; align-content: start; }
 .page:has(> .rail) > * { grid-column: 2; }
 .page:has(> .rail) > .top { grid-column: 1 / -1; }
 .page:has(> .rail) .brand { margin-left: calc((var(--rail) - 30px) / 2); }

@@ -215,7 +215,7 @@ def test_a_reading_that_fails_is_not_kept(project):
 def test_the_start_page_says_when_the_repository_was_read(project):
     site = site_of(project.ready())
     page = read(get(site).body)
-    said = page.one("details", id="settings").text
+    said = page.one("div", id="settings").text
     check("under All settings, with what reads it again",
           "echolot read the repository moments ago. It reads it again when a build script, a manifest or the "
           "build code changes, when a source file comes or goes, and at Refresh." in said, said)
@@ -223,7 +223,7 @@ def test_the_start_page_says_when_the_repository_was_read(project):
     page = read(get(site_of(project, ready.Sources(scan=lambda root: facts,
                                                    pick_device=lambda serial: "EXAMPLE0001"))).body)
     check("nothing is said where every page reads it",
-          "echolot read the repository" not in page.one("details", id="settings").text)
+          "echolot read the repository" not in page.one("div", id="settings").text)
 
 
 def test_the_stamp_walks_what_scan_walks(project):

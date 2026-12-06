@@ -582,8 +582,9 @@ def test_before_any_round_a_macrobenchmark_takes_often_a_few_minutes(tmp_path, m
 def test_after_a_round_the_line_says_its_count_and_its_time(tmp_path, monkeypatch):
     root = a_project(tmp_path, traces=20)
     # Read already: the button records again, and reading the recordings
-    # after it takes what the default says, 2.5 s each.
-    Project(root).report()
+    # after it takes what the default says, 2.5 s each. Within its limit, the
+    # page has the Check card beside the report (#1504).
+    Project(root).report(within=True)
     _log(root, _collected(380_000), _collected(900_000, exit_=2), _collected(5_000, scenario="scroll"))
     said = _hint(root, monkeypatch)
     check("20 the last time, 380 s and 20 readings of 2.5 s: about 7 minutes", "which decides how many launches it "

@@ -317,7 +317,7 @@ def test_the_address_of_a_press_read_starts_nothing(project, path):
 # --- Read them ------------------------------------------------------------------------------------
 
 def test_read_them_makes_a_report_of_their_own_and_the_scenarios_stays(project):
-    project.ready().report()
+    project.ready().report(within=True)
     mine = (project.root / ".echolot" / "out" / "report.json").read_bytes()
     site, echolot = serving(project)
     folder = recordings(project.root.parent / "ci", *[f"coldStart_iter{i:03d}.perfetto-trace" for i in range(4)])

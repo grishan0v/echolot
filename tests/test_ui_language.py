@@ -252,11 +252,11 @@ def test_every_page_the_server_draws_has_the_switch_in_its_language(project):
 
 
 def test_the_start_page_in_russian(project):
-    site = site_of(project.ready().traces().report())
+    site = site_of(project.ready().traces().report(within=True))
     page = read(get(site, **{"Cookie": "echolot-lang=ru"}).body)
     steps = [a.text for a in ways(page)]
     check("the rail", steps == ["Обзор", "Отчёт"], steps)
-    check("the headline", page.one("h1").text == "За пределами лимита", page.one("h1").text)
+    check("the headline", page.one("h1").text == "В пределах лимита", page.one("h1").text)
     check("the reports", "Отчёты" in [h.text for h in page.all("h2")], [h.text for h in page.all("h2")])
     check("the part that checks the app", page.one("h2", id="check-h").text == "Проверка")
 
@@ -829,7 +829,8 @@ def test_every_message_the_answer_held_is_still_on_it(keyed, demo_report):
 
 def _start_keys(tmp_path: Path, monkeypatch) -> set[str]:
     """Every message the start page holds in the states of `START_STATES`
-    and of `start_here.HEADS`, with several devices to pick from, and in
+    and of `start_here.HEADS`, with several devices to pick from, after a
+    check within its limit, and in
     the offer of the build on the phone after a macrobenchmark's round that
     wrote no trace: drawn in a language that names its keys."""
     shown: set[str] = set()
@@ -839,7 +840,12 @@ def _start_keys(tmp_path: Path, monkeypatch) -> set[str]:
     def several(p: Project, adb: Adb) -> ui.Site:
         adb.listing = ONE + EMULATOR
         return site_of(p.ready())
-    for name, site in [*pages, ("several devices", several)]:
+
+    def within(p: Project, adb: Adb) -> ui.Site:
+        adb.listing = ONE
+        a_run(p.ready().traces().report(within=True), "analyze", done=3, end="done")
+        return site_of(p)
+    for name, site in [*pages, ("several devices", several), ("a check within its limit", within)]:
         root = tmp_path / re.sub(r"\W+", "-", name)
         root.mkdir()
         monkeypatch.chdir(root)
@@ -852,13 +858,16 @@ def _start_keys(tmp_path: Path, monkeypatch) -> set[str]:
 # Every message the start page held before its long explanations went into the drawers More opens (#1456), in the
 # states of `_start_keys`: what explains a part at length moved, and none is deleted. The run's card (#1459) says
 # no launch count and no sentence of a failed recording's end of its own: the line under the head says them. While a
-# check runs there is no Check card, so no line that its fold for a folder waits.
+# check runs there is no Check card, so no line that its fold for a folder waits. A state draws only the cards its
+# layout names (#1504): the Check card's own button and the reasons it gives only where the head's button is another
+# one (the label, a self-check that failed, a project not set up, an agent digging), the step that resumes an
+# investigation and the empty Reports card are in no state; the head's button says them.
 START_KEYS = frozenset({
     "check.about.minute", "check.about.minute_half", "check.end.analyze_kept", "check.end.done_short",
     "check.fail.analyze", "check.hint.four_a_side",
-    "check.hint.launches", "check.hint.then", "check.label.again", "check.label.first", "check.note.watch",
+    "check.hint.launches", "check.hint.then", "check.note.watch",
     "check.tally.green", "check.tally.grey", "check.tally.red", "check.tally.yellow", "check.todo.fix",
-    "check.why.digging", "check.why.hunt_left", "check.why.init", "dash.<wbr>sub.<wbr>answer",
+    "check.why.hunt_left", "dash.<wbr>sub.<wbr>answer",
     "dash.<wbr>sub.<wbr>hunting", "dash.<wbr>sub.<wbr>rec_failed_at", "dash.<wbr>sub.<wbr>recording",
     "dash.<wbr>sub.<wbr>setup", "dash.head.answer", "dash.head.hunting", "dash.head.no_phone", "dash.head.pc_failed",
     "dash.head.pick_phone", "dash.head.ready", "dash.head.rec_failed", "dash.head.rec_failed_at",
@@ -877,9 +886,9 @@ START_KEYS = frozenset({
     "project_setup.hint.init", "project_setup.install.or_task_once", "project_setup.other.init",
     "project_setup.other.init_how", "project_setup.writes.agent", "project_setup.writes.config",
     "project_setup.writes.notes", "ready.ago.moments", "ready.app.none", "ready.app.ok", "ready.computer.ok",
-    "ready.computer.unchecked", "ready.how.any", "ready.hunt.kept_one", "ready.hunt.open", "ready.hunt.recorded",
-    "ready.inv.answer", "ready.inv.so_far", "ready.latest.none", "ready.lead.app", "ready.lead.computer",
-    "ready.lead.phone", "ready.next.no_app", "ready.next.resume", "ready.phone.connected", "ready.phone.not_ready",
+    "ready.computer.unchecked", "ready.hunt.kept_one", "ready.hunt.open", "ready.hunt.recorded",
+    "ready.inv.answer", "ready.inv.so_far", "ready.lead.app", "ready.lead.computer",
+    "ready.lead.phone", "ready.next.no_app", "ready.phone.connected", "ready.phone.not_ready",
     "ready.phone.several", "ready.repo_read", "ready.report.made", "ready.report.one_nothing", "ready.report.some",
     "ready.runs.launch", "ready.state.green", "ready.state.grey", "ready.state.red", "ready.state_said.green",
     "ready.state_said.grey", "ready.state_said.red", "ready.times.once", "setup.app.found_in_variant",
@@ -888,8 +897,7 @@ START_KEYS = frozenset({
     "start.cell.done", "start.cell.failed", "start.cell.launch", "start.cell.now", "start.cell.wait",
     "start.cells_label", "start.choices", "start.commands.label", "start.commands.text", "start.count.label",
     "start.count.wrong", "start.device.emulator_note", "start.device.found_pick", "start.device.label",
-    "start.device.label_emulator", "start.device.writes", "start.ended.failed", "start.form.check",
-    "start.form.why_doctor", "start.form.why_row", "start.inv.open_now", "start.inv.page_label", "start.inv.report",
+    "start.device.label_emulator", "start.device.writes", "start.ended.failed", "start.form.why_row", "start.inv.open_now", "start.inv.page_label", "start.inv.report",
     "start.inv.report_label", "start.invs.lead",
     "start.invs.title", "start.launch.recording", "start.launches.how", "start.launches.label", "start.launches.where",
     "start.next", "start.ready_label", "start.refresh", "start.refresh_hint", "start.reports.title", "start.said.log",

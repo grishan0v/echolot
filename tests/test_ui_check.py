@@ -50,7 +50,7 @@ from tests.support import check  # noqa: E402
 from tests.test_report_page import known, read  # noqa: E402
 from tests.test_ui import (  # noqa: E402
     ANCHORS, APP, BENCHMARK, DEBUG_ONLY, EMULATOR, HEAD, LAUNCH, LOCKED, ONE, SEVERAL, Adb, Project, get, lines,
-    running, setting, site_of, ways,
+    WITHIN, running, setting, site_of, ways,
 )
 
 SLOW = LAUNCH + "\nrunner:\n  mode: launch\n  iterations: 5\n  duration_ms: 20000\n"
@@ -111,12 +111,16 @@ class Echolot:
     `fail` names a command that ends badly with `says`; `fail_at` is the
     launch `collect` stops at; `stop_at` is the launch after which `collect`
     is still running when the job looks, and `pressed` is called then.
+    The report `analyze` writes holds a launch of 1.9 s against 0.5 s, of
+    `window` with no verdict; or, with a `budget`, a launch of 1.9 s or of
+    `window` against it.
     """
 
     def __init__(self, root: Path, *, fail: str | None = None, says: str = "", fail_at: int = 0,
-                 stop_at: int | None = None, pressed=None, window: float | None = None, mode: str = "launch"):
+                 stop_at: int | None = None, pressed=None, window: float | None = None, mode: str = "launch",
+                 budget: float | None = None):
         self.root, self.fail, self.says, self.fail_at = root, fail, says, fail_at
-        self.stop_at, self.pressed, self.window, self.mode = stop_at, pressed, window, mode
+        self.stop_at, self.pressed, self.window, self.mode, self.budget = stop_at, pressed, window, mode, budget
         self.ran: list[list[str]] = []
 
     def __call__(self, argv, **kw):
@@ -169,10 +173,10 @@ class Echolot:
         scenario = self._named(args, "--scenario")
         folder = self.root / ".echolot" / "out" / (scenario or "")
         folder.mkdir(parents=True, exist_ok=True)
-        data = known()
+        data = known() if self.budget is None else known(budget=self.budget, duration=self.window or 1920.0)
         if scenario:
             data["scenario"] = scenario
-        if self.window:
+        if self.window and self.budget is None:
             data["window"]["duration_ms"] = self.window
             del data["verdict"]
         (folder / "report.json").write_text(json.dumps(data), encoding="utf-8")
@@ -409,7 +413,7 @@ def test_the_number_of_launches_is_beside_the_button(project):
     check("what a press of it records and how long it takes is said with it",
           "check-hint" in field.attrs["aria-describedby"].split(), field.attrs)
     check("All settings has no field of its own for it",
-          not page.one("details", id="settings").all("input", id="launches"))
+          not page.one("div", id="settings").all("input", id="launches"))
     row = setting(page, "Launches in one check")
     check("All settings says where the number starts and what a comparison needs",
           "Set beside the button, from 1 to 20." in row.text
@@ -448,7 +452,7 @@ def test_the_fewest_and_the_most_launches_are_taken(project, launches):
 def test_the_number_of_the_last_check_of_a_scenario_is_where_the_field_starts(project):
     """Check again after ten launches records ten, so the comparison sets ten
     against ten. Kept in the job's own file, nowhere else (#1331)."""
-    site, echolot = serving(project.ready())
+    site, echolot = serving(project.ready(), budget=WITHIN)
     before = (project.root / "echolot.yml").read_bytes()
     check("ten launches are pressed", press(site, fields={"what": "record:coldStart", "launches": "10"}).status == 303)
     page = page_of(site)
@@ -484,7 +488,7 @@ def test_a_last_run_that_chose_no_number_for_the_scenario_leaves_the_configs(pro
 def test_a_macrobenchmark_has_no_field_for_the_number(project):
     page = page_of(site_of(project.app().config(BENCHMARK).agents().doctor()))
     check("its test decides how many launches it takes", not page.all("input", id="launches"))
-    check("and All settings does not offer one", "Launches in one check" not in page.one("details", id="settings").text)
+    check("and All settings does not offer one", "Launches in one check" not in page.one("div", id="settings").text)
 
 
 # A scenario of echolot's own launches beside a macrobenchmark's test.
@@ -531,7 +535,7 @@ def test_with_several_scenarios_each_says_its_own_number(project):
     several(project)
     with open(project.root / "echolot.yml", "a", encoding="utf-8") as f:
         f.write("\nrunner:\n  iterations: 4\n")
-    site, echolot = serving(project)
+    site, echolot = serving(project, budget=WITHIN)
     press(site, fields={"what": "record:coldStart", "launches": "12"})
     page = page_of(site)
     offers = json.loads(page.one("form", id="check-form").attrs["data-offers"])
@@ -596,21 +600,30 @@ def blocked(project: Project, site: ui.Site | None = None, echolot: Echolot | No
     nothing. Beside the disabled button the page says it whole, or, where
     the page shows it elsewhere already, a line that points there (#1458):
     a ready line's at its row of the Readiness card, a self-check that did
-    not pass at its card."""
+    not pass at its card. A state whose layout has no Check card (setting
+    up, a self-check that did not pass, an investigation open) has no check
+    to press: its head's
+    button takes the step that comes first (#1504)."""
     if site is None:
         site, echolot = serving(project)
     page = page_of(site)
-    check("the button is there, and disabled", "disabled" in button(page).attrs, button(page).attrs)
-    beside = hint(page)
-    check("the reason is beside it for every reader, not in a tooltip",
-          page.one("p", id="check-hint").attrs.get("role") == "status" and "title" not in button(page).attrs)
+    beside = None
+    if page.all("form", id="check-form"):
+        check("the button is there, and disabled", "disabled" in button(page).attrs, button(page).attrs)
+        beside = hint(page)
+        check("the reason is beside it for every reader, not in a tooltip",
+              page.one("p", id="check-hint").attrs.get("role") == "status" and "title" not in button(page).attrs)
+    else:
+        check("no Check card and no check to press: the head's button is the state's own",
+              not page.all("button", id="check-go") and not page.all("section", id="check"), page.one("div", "dash").attrs)
     before = files(project.root)
     reply = press(site, fields={"what": "record:coldStart"})
     why = read(reply.body).one("p", "lead").text if reply.status == 409 else ""
     pointers = {f"Not yet: the {row} row under Readiness says what is in the way." for row in ("Phone", "App")}
     pointers.add("Not yet: the self-check comes first.")
     check("a press that reaches the server all the same is refused with the reason whole, which the page says "
-          "or points at", reply.status == 409 and (beside == why or beside in pointers), (reply.status, beside, why))
+          "or points at", reply.status == 409 and (beside is None or beside == why or beside in pointers),
+          (reply.status, beside, why))
     check("nothing started, nothing written", not echolot.ran and files(project.root) == before)
     return why
 
@@ -964,8 +977,7 @@ def test_a_computer_that_did_not_pass_goes_to_its_self_check(project):
           and page.one("ul", "ready").one("a", "rd-go").attrs["href"] == "#doctor"
           and page.all("article", id="doctor"), readiness(page))
     check("Check computer is the head's button still", page.one("button", id="doctor-go").attrs.get("form") == "doctor-form")
-    check("and the check's line points at it rather than say the head again",
-          hint(page) == "Not yet: the self-check comes first.", hint(page))
+    check("and the Check card is not drawn: the state's layout has none (#1504)", not page.all("section", id="check"))
 
 
 def test_a_row_that_is_not_checked_or_says_more_than_it_shows_keeps_its_sentence_behind_more(project):
@@ -1121,7 +1133,7 @@ def test_a_grey_line_stops_nothing(project):
 # --- a press, to its end ------------------------------------------------------------------------
 
 def test_a_press_records_reads_and_shows_the_short_version(project):
-    site, echolot = serving(project.ready())
+    site, echolot = serving(project.ready(), budget=WITHIN)
     reply = press(site, fields={"what": "record:coldStart"})
     check("the browser is sent to the start page, where the run is", reply.status == 303 and reply.body == ""
           and dict(reply.headers)["Location"] == f"/{site.token}/", (reply.status, reply.headers))
@@ -1140,21 +1152,21 @@ def test_a_press_records_reads_and_shows_the_short_version(project):
     see = page.one("form", id="check-form").one("a", "btn")
     check("See the report is beside the form, a plain button", see.text == "See the report" and "line" in see.attrs["class"]
           and see.attrs["href"] == f"/{site.token}/report" and get(site, "report").status == 200)
-    check("and Check again stands beside it, a plain button: over its limit, the head's is Dig deeper",
-          button(page).text == "Check again" and button(page).attrs["class"] == "btn line"
-          and page.one("a", id="dash-go").text == "Dig deeper", button(page).attrs)
+    check("and Check again is the head's button, the form's: within its limit there is no Dig deeper",
+          button(page).text == "Check again" and button(page).attrs["class"] == "btn primary"
+          and button(page).attrs["form"] == "check-form" and not page.all("a", id="dash-go"), button(page).attrs)
     check("a page that shows a run that ended does not load itself again", "http-equiv" not in get(site).body.split("</head>")[0]
           .replace('http-equiv="Content-Security-Policy"', ""))
 
 
 def test_check_again_compares_with_the_report_before_it(project):
-    project.ready().traces().report()
+    project.ready().traces().report(within=True)
     earlier = (project.root / ".echolot" / "out" / "report.json").read_bytes()
-    site, echolot = serving(project, window=1500.0)
+    site, echolot = serving(project, window=1500.0, budget=WITHIN)
     page = page_of(site)
-    check("once a report exists the button is Check again, beside the head's Dig deeper of a report over its limit",
-          button(page).text == "Check again" and "line" in button(page).attrs["class"]
-          and page.one("a", id="dash-go").text == "Dig deeper")
+    check("once a report exists the head's button is Check again, the form's",
+          button(page).text == "Check again" and "primary" in button(page).attrs["class"]
+          and button(page).attrs["form"] == "check-form")
     check("and the line says a comparison follows: five against three is enough to tell a change (#825)", hint(page) == (
         "5 launches, about a minute and a half, then a comparison with the report before it. Nothing in your code "
         "changes."), hint(page))
@@ -1211,7 +1223,7 @@ def test_a_run_that_ended_is_history_once_something_newer_happened(project):
     os.utime(report, (later, later))        # `analyze` by hand, a minute on
     page = page_of(site)
     check("a report written since: the run is not shown as the state of things", not page.all("ol", "run")
-          and button(page).text == "Check again" and page.one("h1").text == "Over its limit")
+          and page.one("a", id="dash-go").text == "Dig deeper" and page.one("h1").text == "Over its limit")
     os.utime(report, (later - 3600, later - 3600))
     kept = (project.root / ".echolot" / "log" / "collect.json").read_bytes()
     (project.root / ".echolot" / "log" / "collect.json").write_text(json.dumps({
@@ -1859,7 +1871,7 @@ def test_recordings_that_are_there_are_read_without_the_phone(project, adb):
 
 
 def test_recordings_newer_than_the_report_wait_to_be_read_and_can_be_left(project):
-    project.ready().report().traces(n=3)
+    project.ready().report(within=True).traces(n=3)
     hour = time.time() - 3600
     os.utime(project.root / ".echolot" / "out" / "report.json", (hour, hour))
     site, echolot = serving(project)
@@ -1889,10 +1901,12 @@ def test_reading_where_there_is_nothing_to_read_is_refused(project):
 # --- several scenarios --------------------------------------------------------------------------
 
 def several(project: Project) -> Project:
+    """Two scenarios: coldStart's report, within its limit, so the page has
+    its Check card (#1504), and feedScroll's recordings waiting."""
     project.app().config(SEVERAL).agents().doctor()
     project.traces("feedScroll", n=2)
     made = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat(timespec="seconds")
-    return project.report(".echolot/out/coldStart", data={**known(), "generated_at": made})
+    return project.report(".echolot/out/coldStart", data={**known(budget=WITHIN), "generated_at": made})
 
 
 def test_several_scenarios_are_choice_cards(project):
@@ -1916,8 +1930,8 @@ def test_several_scenarios_are_choice_cards(project):
               ("radio", "what", "check-form", "record:coldStart", True), ("radio", "what", "check-form", "read:feedScroll", False)])
     check("the cards carry the choice, so the form has no hidden one",
           not page.one("form", id="check-form").all("input", type="hidden"))
-    check("with script off the button cannot follow the choice: it says what holds for every card",
-          button(page).text == "Start")
+    check("the head's button is the form's, Check again for the report the page is about",
+          button(page).attrs["form"] == "check-form" and button(page).text == "Check again")
     check("and the line says where to look", hint(page) == "Each choice says where it stands. Nothing in your code changes.")
     offers = json.loads(page.one("form", id="check-form").attrs["data-offers"])
     check("the script has each choice's own button and line", {k: (v["label"], v["anew"]) for k, v in offers.items()} == {
@@ -1952,9 +1966,9 @@ def test_a_report_from_before_the_config_named_several_is_its_scenarios(project)
     turned the config into `scenarios:`. That report is coldStart's (#1311)."""
     project.app().config(LAUNCH).agents().doctor().traces("coldStart", n=3)
     made = (datetime.now(timezone.utc) - timedelta(minutes=6)).isoformat(timespec="seconds")
-    project.report(data={**known(), "generated_at": made}).config(SEVERAL).traces("feedScroll", n=2)
+    project.report(data={**known(budget=WITHIN), "generated_at": made}).config(SEVERAL).traces("feedScroll", n=2)
     earlier = (project.root / ".echolot" / "out" / "report.json").read_bytes()
-    site, echolot = serving(project)
+    site, echolot = serving(project, budget=WITHIN)
     page = page_of(site)
     cards = {c.one("span", "opt-t").text: c.one("span", "opt-d").text for c in page.one("div", "opts").all("label", "opt")}
     check("its card says what it measures and no more: the Scenarios table says when it was checked",
@@ -1963,7 +1977,7 @@ def test_a_report_from_before_the_config_named_several_is_its_scenarios(project)
     card = page.one("section", id="scenarios")
     row = card.one("tr", data_scenario="coldStart")
     check("the report is listed under its scenario, with where it is and where the next one goes",
-          row.one("span", "st").text == "Over the limit" and row.one("a", "sc-go").attrs["href"].endswith("/report/coldStart")
+          row.one("span", "st").text == "Within the limit" and row.one("a", "sc-go").attrs["href"].endswith("/report/coldStart")
           and ".echolot/out/report.json" in card.text and "writes its report to .echolot/out/coldStart/" in card.text,
           card.text)
     offers = json.loads(page.one("form", id="check-form").attrs["data-offers"])
@@ -2056,7 +2070,7 @@ def test_check_again_from_the_answer_records_the_number_the_start_page_starts_at
     """After a check of ten from the start page, the answer's Check again
     records ten too, and says so beside it: the two pages offer one number
     for one scenario, and the comparison sets ten against ten."""
-    site, echolot = serving(answered(project, demo_report))
+    site, echolot = serving(answered(project, demo_report), budget=WITHIN)
     check("ten launches pressed on the start page",
           press(site, fields={"what": "record:coldStart", "launches": "10"}).status == 303)
     note = read(get(site, "answer").body).one("p", id="again-note")
@@ -2403,7 +2417,7 @@ def test_a_number_of_launches_in_the_config_that_is_no_number(project, demo_repo
     number, as a terminal runs it, writes "five" into its progress file
     before it stops and says so."""
     hunt, reports = fx.states(demo_report)["many"]
-    project.app().config(LAUNCH + "\nrunner:\n  iterations: five\n").agents().doctor().traces().report()
+    project.app().config(LAUNCH + "\nrunner:\n  iterations: five\n").agents().doctor().traces().report(within=True)
     project.investigation(hunt, reports)
     site = site_of(project)
     check("the start page counts with its own three", hint(page_of(site)).startswith("3 launches, about a minute"))

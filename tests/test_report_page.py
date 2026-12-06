@@ -96,8 +96,9 @@ CPU = [row("worker_pool_0", 500.0, detail="99.0% of CPU outside slices", spread=
        row("Sync Worker", 300.0, runs="2/3", detail="97.0% of CPU outside slices", spread=spread(290.0, 310.0))]
 
 
-def known(**kw):
-    """A launch of 1.9 s against 0.5 s: one red, two yellow, two fine, one that could not look."""
+def known(budget: float = 500.0, duration: float = 1920.0, **kw):
+    """A launch of 1.9 s against 0.5 s (or `duration` against `budget`): one red, two yellow, two fine, one that
+    could not look."""
     return plain.annotate(make([
         entry("gc_pressure", []),
         entry("io_wait", [], checked=False,
@@ -108,7 +109,7 @@ def known(**kw):
         entry("uninstrumented_cpu", copy.deepcopy(CPU), params={"min_running_ms": 50, "max_covered_pct": 50}),
         entry("monitor_contention", []),
         entry("main_thread_waits", copy.deepcopy(WAITS), params={"min_total_ms": 16, "lock_glob": "*contention*"}),
-    ], duration=1920.0, budget=500.0, **kw))
+    ], duration=duration, budget=budget, **kw))
 
 
 # --- the page, read back ------------------------------------------------------------------
