@@ -337,12 +337,15 @@ def test_the_whole_window_before_and_after():
     lanes = fig.all("div", "cr")[1:]
     check("in the verdict's tile, beside its words", any(f is fig for f in page.one("article", "cmp-h").all("div", "cmp-fig")))
     check("a row before and a row after", [r.one("div", "cr-n").text for r in lanes] == ["Before", "After"])
-    check("each with its median and its range", [r.one("div", "cr-v").one("b").text for r in lanes] == ["2.12 s", "1.42 s"]
-          and lanes[0].one("div", "cr-v").all("span")[0].text == "2.0 s – 2.2 s")
+    check("each with its median and its range, in the verdict's form", [r.one("div", "cr-v").one("b").text for r in lanes]
+          == ["2.12 s", "1.42 s"] and lanes[0].one("div", "cr-v").all("span")[0].text == "1.97 – 2.17 s")
+    ticks = [s.text for s in fig.one("div", "ticks").all("span")]
+    check("and the axis in the same unit", ticks == ["0", "0.6", "1.2", "1.8", "2.4"]
+          and fig.one("span", "ax-u").text == "s, median", ticks)
     check("before is drawn in the soft neutral, after in the colour of measured time",
           "var(--track)" in lanes[0].one("i", "bar").attrs["style"]
           and "var(--track)" not in lanes[1].one("i", "bar").attrs["style"])
-    check("a dot per launch", [len(r.all("i", "dot")) for r in lanes] == [3, 3])
+    check("a dot per launch, launches on one spot one dot", [len(r.all("i", "dot")) for r in lanes] == [2, 1])
     check("the time limit is a line through both", [len(r.all("i", "thr")) for r in lanes] == [1, 1])
     key = [s.text for s in fig.one("p", "key").all("span")]
     check("and the key names it", key == ["median", "each launch", "your limit, 0.52 s"], key)
@@ -396,7 +399,8 @@ def test_a_movement_is_an_icon_and_a_word_never_colour_alone():
         "main_thread_block": ("Worse", "red", 1), "repeated_work": ("New", "red", 1),
         "main_thread_waits": ("Gone", "green", 1), "uninstrumented_cpu": ("Better", "green", 1),
         "binder_txn": ("No change", "grey", 1)}, got)
-    groups = {t.attrs["id"]: (t.one("h3").text, t.attrs["class"].split()[3], len(t.one("div", "t-head").all("svg")))
+    groups = {t.attrs["id"]: (t.one("h3").text, next(c for c in t.attrs["class"].split() if c.startswith("lv-")),
+                              len(t.one("div", "t-head").all("svg")))
               for t in page.all("article", "grp")}
     check("the ones with nothing to say under a tile named by their movement, in its tint, with an icon", groups == {
         "group-fine": ("Fine both times · 1", "lv-green", 1), "group-unchecked": ("Not checked · 1", "lv-grey", 1)},
@@ -415,9 +419,9 @@ def test_the_figures_of_a_check():
     got = {did[3:]: (r.one("span", "ba-b").text, r.one("span", "ba-a").text)
            for did, r in rows_of(page).items() if r.tag == "article"}
     check("a time, and nothing for a side that found none", got == {
-        "main_thread_block": ("0.3 s", "0.9 s"), "repeated_work": ("nothing", "0.2 s"),
-        "main_thread_waits": ("0.7 s", "nothing"), "uninstrumented_cpu": ("0.9 s", "0.2 s"),
-        "binder_txn": ("0.2 s", "50 ms")}, got)
+        "main_thread_block": ("304 ms", "858 ms"), "repeated_work": ("nothing", "244 ms"),
+        "main_thread_waits": ("704 ms", "nothing"), "uninstrumented_cpu": ("908 ms", "204 ms"),
+        "binder_txn": ("200 ms", "50 ms")}, got)
     check("a check with no figure to give shows none",
           not any(r.all("div", "ba") for r in rows_of(page).values() if r.tag == "details"))
     cells = rows_of(page)["mv-binder_txn"]
@@ -448,8 +452,9 @@ def test_a_pill_that_seems_to_say_otherwise_than_the_figures_says_why_in_sight()
     check("a pill the figures agree with has no line",
           [k for k, r in rows.items() if r.tag == "article" and held_of(r)] == ["mv-binder_txn"])
     same = page_of(*known())
-    check("nor figures that read the same", held_of(rows_of(same)["mv-main_thread_block"]) is None
-          and same.one("article", id="check-mv-main_thread_block").one("span", "ba-a").text == "0.5 s")
+    check("and figures that differ by a little, said in one unit", held_of(rows_of(same)["mv-main_thread_block"])
+          == "Under 20%, so not counted."
+          and same.one("article", id="check-mv-main_thread_block").one("span", "ba-a").text == "513 ms")
     with i18n.use("ru"):
         ru = read(compare_page.render(cmp))
     check("in every language", held_of(rows_of(ru)["mv-binder_txn"]) == "Запуски перекрываются — не в счёт.")
@@ -459,7 +464,9 @@ def test_the_demo_says_why_a_change_too_small_is_not_counted(demo):
     rows = rows_of(read(compare_page.render(demo)))
     got = {k[3:]: held_of(r) for k, r in rows.items() if r.tag == "article" and held_of(r)}
     check("under a share of itself, and under a share of the launch", got == {
-        "frame_jank": "Under 20%, so not counted.", "monitor_contention": "Under 5% of the launch, so not counted."}, got)
+        "frame_jank": "Under 20%, so not counted.", "main_thread_block": "Under 20%, so not counted.",
+        "monitor_contention": "Under 5% of the launch, so not counted.",
+        "uninstrumented_cpu": "Under 20%, so not counted."}, got)
 
 
 def test_a_check_judged_by_its_main_thread_says_so_in_sight():
@@ -470,7 +477,7 @@ def test_a_check_judged_by_its_main_thread_says_so_in_sight():
     card = rows_of(read(compare_page.render(cmp)))["mv-monitor_contention"]
     check("worse, while the whole sum went down: the main thread's, in sight",
           (card.one("span", "ba-b").text, card.one("span", "ba-a").text, pill_of(card).text, held_of(card))
-          == ("8.6 s", "4.7 s", "Worse", "On the main thread: 20 ms → 0.4 s."),
+          == ("8.64 s", "4.66 s", "Worse", "On the main thread: 20.5 ms → 350 ms."),
           (card.one("span", "ba-b").text, card.one("span", "ba-a").text, pill_of(card).text, held_of(card)))
 
 
@@ -546,8 +553,8 @@ def test_a_row_of_the_comparison_is_two_lanes_before_above_after():
     lanes = {r.one("span", "mono").text: r for r in chart.all("div", "cr")[1:]}
     kept, gone = lanes["worker_pool_0"], lanes["worker_pool_1"]
     check("a row on both sides has a bar and its dots in each lane",
-          [len(kept.all("i", "bar", )), len(kept.one("div", "two").all("i", "b")), len(kept.one("div", "two").all("i", "a"))] == [2, 4, 4])
-    check("a row that is gone has the lane before alone", len(gone.one("div", "two").all("i", "b")) == 4
+          [len(kept.all("i", "bar", )), len(kept.one("div", "two").all("i", "b")), len(kept.one("div", "two").all("i", "a"))] == [2, 2, 2])
+    check("a row that is gone has the lane before alone", len(gone.one("div", "two").all("i", "b")) == 2
           and not gone.one("div", "two").all("i", "a"))
     check("the figures say from what to what, and what became of the row",
           (kept.one("div", "cr-v").one("b").text, kept.one("div", "cr-v").one("span").text) == ("504 → 204 ms", "smaller")
@@ -666,7 +673,7 @@ def test_light_and_dark_and_a_phone():
           and ':root[data-theme="dark"]' in css)
     check("on a narrow screen the head is one column, and the checks are one under the other",
           "@media (max-width: 999px) { .cmp-h { grid-template-columns: minmax(0, 1fr); } }" in css
-          and ".checks, .grid, .c-side { grid-template-columns: minmax(0, 1fr); }" in css)
+          and ".flow { grid-template-columns: minmax(0, 1fr); }" in css)
 
 
 def test_every_colour_is_a_token():

@@ -176,3 +176,73 @@ def test_every_gap_of_the_report_is_a_step_of_the_scale():
             if abs(float(px)) not in SCALE and value.strip() not in ("-1px", "calc(38px + var(--s3))"):
                 off.append(f"{prop}: {value.strip()}")
     check("every gap, margin and padding is a step of the scale or a token", not off, off)
+
+
+# What a page's cards measure at 1440: the space between the cards of `main`
+# (and of the comparison's stack), every card the checks' grid holds, and the
+# two columns of the checks' section with where each ends.
+CLOSES_UP = r"""
+(() => {
+  const r = e => e.getBoundingClientRect();
+  const gaps = [];
+  for (const box of document.querySelectorAll('main, main > .cmp, .folds')) {
+    const kids = [...box.children].filter(k => k.checkVisibility() && r(k).height > 0);
+    // the page's head stands 32 above the grid, and is no card
+    for (let i = 1; i < kids.length; i++) if (![kids[i], kids[i - 1]].some(k => k.matches('.pg-head')))
+      gaps.push(Math.round(r(kids[i]).top - r(kids[i - 1]).bottom));
+  }
+  // the report's grid beside its column, or the comparison's one grid, the counts in it
+  const grid = document.querySelector('.grid, .flow'), gr = r(grid);
+  const sideNode = document.querySelector('.c-side, .flow > .ov'), side = r(sideNode);
+  const boxes = [...grid.children].map(r);
+  // a row is full where the cards that cross its top line, the counts' among them, fill the width
+  const full = [...new Set(boxes.map(b => Math.round(b.top)))].map(t => {
+    const crossing = new Map(boxes.filter(b => b.top <= t + 1 && b.bottom >= t + 1).map(b => [Math.round(b.left), b.width]));
+    return [t, [...crossing.values()].reduce((w, x) => w + x, 0) + 24 * (crossing.size - 1)];
+  });
+  const beside = boxes.filter(b => b.top < side.bottom && b.left > side.right);
+  // how far below its last line a card reaches: what it grew past its content
+  const grown = [...document.querySelectorAll('.flow > .tile')].map(t =>
+    Math.round(r(t).bottom - r(t.lastElementChild).bottom - 16));
+  const rows = [...document.querySelectorAll('.grid > .grp, .flow > .grp')].map(g => {
+    const list = r(g.querySelector('.grp-list')), row = r(g.querySelector('.grp-r'));
+    return [Math.round(list.width), Math.round(row.width)];
+  });
+  return {gaps, full, width: Math.round(gr.width), grown, rows,
+          ends: [Math.round(side.bottom), Math.round(Math.max(...beside.map(b => b.bottom)))]};
+})()
+"""
+
+
+def closes_up(tab: "browser.Tab", where: str) -> None:
+    """Every card 24 from the next, no half of a row of the grid empty, the
+    column of the counts ending with the cards beside it, no card of the
+    comparison's grid stretched past what it holds, and a group's row as
+    wide as its list."""
+    got = tab.eval(CLOSES_UP)
+    check(f"{where}: 24 between the blocks of the page", got["gaps"] and set(got["gaps"]) <= {24}, got["gaps"])
+    check(f"{where}: every row of the grid is full", all(w >= got["width"] - 2 for _, w in got["full"]),
+          (got["full"], got["width"]))
+    check(f"{where}: the counts' column ends with the cards beside it", abs(got["ends"][0] - got["ends"][1]) <= 64,
+          got["ends"])
+    check(f"{where}: no card grows more than 64 past what it holds", all(g <= 64 for g in got["grown"]), got["grown"])
+    check(f"{where}: a group's rows fill its width", all(row >= list_w - 2 for list_w, row in got["rows"]
+                                                         if list_w < 2 * row), got["rows"])
+
+
+def test_the_report_closes_up_with_no_gap_or_hole(chrome, tmp_path):
+    """Its caveat 24 above the first row and its technical report 24 under
+    the checks; an odd card of the checks spans its row; a group of one row
+    takes a column beside it; the overview and the agent end with the grid."""
+    rep = a_report()
+    rep["environment"] = {"emulator": True}
+    page = tmp_path / "report.html"
+    page.write_text(report_page.render(rep), encoding="utf-8")
+    tab = chrome.page(1440, 900, reduce=True)
+    try:
+        tab.goto(page.as_uri())
+        closes_up(tab, "report")
+        check("the not-checked group of one row sits beside the last check", tab.eval(
+            "document.querySelector('.grid > .grp:not(.wide)')?.previousElementSibling.classList.contains('chk')"))
+    finally:
+        tab.close()

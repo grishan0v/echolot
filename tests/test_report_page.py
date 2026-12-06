@@ -507,11 +507,11 @@ def test_a_row_per_check_the_ones_that_need_the_reader_first():
     page = page_of(known())
     rows = rows_of(page)
     check("one for each detector", len(rows) == 6)
-    check("red, then yellow by what it found, then fine, then not checked",
+    check("red, then yellow by what it found, then the groups, one of a single row before a longer one",
           list(rows) == ["main_thread_waits", "uninstrumented_cpu", "binder_txn",
-                         "gc_pressure", "monitor_contention", "io_wait"], list(rows))
+                         "io_wait", "gc_pressure", "monitor_contention"], list(rows))
     check("each with its level's group", [r.attrs["data-group"] for r in rows.values()]
-          == ["red", "yellow", "yellow", "green", "green", "grey"])
+          == ["red", "yellow", "yellow", "grey", "green", "green"])
     check("one that found something is a tile of its own, one that did not a row in its group's",
           [r.tag for r in rows.values()] == ["article"] * 3 + ["details"] * 3
           and rows["gc_pressure"].parent.parent.attrs["id"] == "group-green"

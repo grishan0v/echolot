@@ -212,7 +212,9 @@ def test_the_page_draws_both_lines_and_the_limit_across_the_whole_alone():
           == "The whole launch and its first frame, before and after")
     check("a row for each side of each line", [r.one("div", "cr-n").text for r in lanes]
           == ["Whole launch, before", "Whole launch, after", "First frame, before", "First frame, after"])
-    check("with their medians", [r.one("div", "cr-v").one("b").text for r in lanes] == ["4.4 s", "4.6 s", "2.8 s", "3.3 s"])
+    medians = [r.one("div", "cr-v").one("b").text for r in lanes]
+    check("with their medians, in the unit of the axis", medians == ["4.4 s", "4.6 s", "2.8 s", "3.3 s"]
+          and fig.one("span", "ax-u").text.startswith("s"), medians)
     check("the limit is a line across the whole launch alone", [len(r.all("i", "thr")) for r in lanes] == [1, 1, 0, 0])
     check("and the key says so", fig.one("p", "key").all("span")[-1].text
           == "your limit, 4.5 s, on the whole launch", fig.one("p", "key").text)

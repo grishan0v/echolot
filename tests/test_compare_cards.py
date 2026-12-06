@@ -33,7 +33,7 @@ from echolot.pages import compare_page, i18n, kit, tokens  # noqa: E402
 from tests import browser  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_compare_page import comparison, every_movement  # noqa: E402
-from tests.test_report_cards import SCALE, same  # noqa: E402
+from tests.test_report_cards import SCALE, closes_up, same  # noqa: E402
 from tests.test_report_page import entry, row  # noqa: E402
 from tests.test_moves import report  # noqa: E402
 
@@ -79,9 +79,9 @@ def test_the_comparison_is_drawn_on_cards_in_each_theme(chrome, tmp_path, dark):
               len(folds) == 3 and not any(opened for opened, _ in folds), folds)
         said = tab.eval("[...document.querySelectorAll('.chk .c-said')].map(p => p.checkVisibility())")
         check(f"{theme}: a check's card is its figures, its sentence waits under Details", said and not any(said), said)
-        wide = tab.eval("[...document.querySelectorAll('.grid > .wide')].map(t => Math.round(t.getBoundingClientRect().width))"
-                        " .concat(Math.round(document.querySelector('.grid').getBoundingClientRect().width))")
-        check(f"{theme}: a group of names alone still fills the grid's row", len(set(wide)) == 1, wide)
+        rows = tab.eval("[...document.querySelectorAll('.flow > .grp')].map(g => [g.querySelector('.grp-list'),"
+                        " g.querySelector('.grp-r')].map(n => Math.round(n.getBoundingClientRect().width)))")
+        check(f"{theme}: a group's one row is as wide as its card", rows and all(a == b for a, b in rows), rows)
         shot = tab.screenshot()
         width, height = struct.unpack(">II", shot[16:24])
         check(f"{theme}: a picture of the whole page", shot[:8] == b"\x89PNG\r\n\x1a\n" and width == 1280 and height > 900,
@@ -124,13 +124,15 @@ def test_a_fold_opens_to_what_it_holds(chrome, tmp_path):
         shut = tab.eval(f"document.querySelector('{body}').checkVisibility()")
         tab.eval("document.querySelector('.cmp-h details.foot > summary').click()")
         said = tab.eval(f"document.querySelector('{body}').innerText")
-        check("closed, it is not shown; opened, it says the After was read again and what a colour means",
-              shut is False and "Read again at" in said and "A colour on this page says which way something moved" in said,
+        check("closed, it is not shown; opened, it says what Dig deeper ticks, that the After was read again and what "
+              "a colour means", shut is False and "What got worse: Heavy work on the main thread" in said
+              and "Read again at" in said and "A colour on this page says which way something moved" in said,
               (shut, said))
         tab.eval("document.querySelector('#next details.foot > summary').click()")
         said = tab.eval("document.querySelector('#next details.foot .tg-b').innerText")
-        check("what next says what each of its buttons does", "What got worse: Heavy work on the main thread" in said
-              and "The report." in said and "Changed the code? Check the app again." in said, said)
+        check("what next says what each of its buttons does, and repeats no primary of the page",
+              "What got worse" not in said and "The report." in said and "Changed the code? Check the app again." in said
+              and not tab.eval("document.querySelector('#next .btn.primary')"), said)
     finally:
         tab.close()
 
@@ -194,3 +196,17 @@ def test_every_gap_of_the_comparison_is_a_step_of_the_scale():
            for prop, value in re.findall(r"((?:gap|margin|padding)[a-z-]*)\s*:\s*([^;}]+)", css)
            for px in re.findall(r"(-?\d+(?:\.\d+)?)px", value) if abs(float(px)) not in SCALE]
     check("every gap, margin and padding is a step of the scale or a token", not off, off)
+
+
+def test_the_comparison_closes_up_with_no_gap_or_hole(chrome, tmp_path):
+    """The verdict, the checks, what next and the folds 24 apart; the cards
+    of the checks pair up, the first spanning its row where they are odd;
+    the overview ends with the grid."""
+    page = tmp_path / "comparison.html"
+    page.write_text(a_page(), encoding="utf-8")
+    tab = chrome.page(1440, 900, reduce=True)
+    try:
+        tab.goto(page.as_uri())
+        closes_up(tab, "comparison")
+    finally:
+        tab.close()

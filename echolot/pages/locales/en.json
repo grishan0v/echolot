@@ -431,6 +431,7 @@
   "report.norows.failed": "No rows: the check could not run.",
   "report.error": "The error: `{error}`",
   "report.unit.median": "ms, median",
+  "cmp.unit.s_median": "s, median",
   "report.key.median": "median",
   "report.key.fires": "where the check fires",
   "report.failed_repeats": "Failed in {k} of {n} repeats: {error}. The rows are from the others.",

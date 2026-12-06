@@ -23,10 +23,12 @@
 /* a section's heading, on the ground above its tiles */
 .sec-h { display: grid; gap: var(--s1); margin: 28px 0 14px; }
 
-/* the checks: a column that sums them up and sticks, beside a grid of tiles;
-   a tile that is opened takes the grid's whole width */
-.checks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5); align-items: start; }
-.c-side { display: grid; gap: var(--s5); position: sticky; top: 16px; }
+/* the checks: a column that sums them up beside a grid of tiles, the two
+   as tall as each other, their cards growing to end together; a tile that is
+   opened takes the grid's whole width. Which tiles span the grid is the
+   page's (`kit.spans`), so that no half of a row stays empty. */
+.checks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5); }
+.c-side { display: grid; gap: var(--s5); }
 .grid { grid-column: 2 / 4; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s5); }
 .grid > .wide, .grid > .none, .grid > .tile:has(> details.more[open]) { grid-column: 1 / -1; }
 /* a wide tile fills its row: `.wide`'s auto margins would shrink it to its words, which a row of names alone is short of */
@@ -75,6 +77,8 @@ details[open] > summary .more-w .l { display: inline; }
 
 /* rows of a tile that open */
 .grp-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s1) var(--s5); }
+/* a group of one row, and a group in a column of the grid, list their rows in one column */
+.grp-list:has(> :only-child), .grid > .grp:not(.wide) .grp-list { grid-template-columns: minmax(0, 1fr); }
 .grp-r > summary { position: relative; list-style: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--s3); align-items: start; padding: 10px;
   margin: 0 -10px; border-radius: var(--r-m); cursor: pointer; }
 .grp-r > summary::-webkit-details-marker { display: none; }
@@ -115,7 +119,7 @@ details[open] > summary .more-w .l { display: inline; }
 /* the widths */
 @media (max-width: 1099px) {
   .checks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .c-side { position: static; grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .c-side { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .grid { grid-column: 1 / -1; }
 }
 @media (max-width: 760px) {

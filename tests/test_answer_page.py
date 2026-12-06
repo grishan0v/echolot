@@ -475,13 +475,14 @@ def test_details_shows_the_rows_a_cause_cites_from_the_round_they_were_measured_
     check("a detector's row says its round and the check it is a row of, in the report's plain words",
           rows["inflate"]["subs"] == ['round 1 · the check "Heavy work on the main thread"', "com.example.app"],
           rows["inflate"]["subs"])
-    check("drawn by the column the report judges it by, with a dot per launch",
-          rows["inflate"]["figure"] == "223 ms" and rows["inflate"]["dots"] == 5)
+    check("drawn by the column the report judges it by, with a dot per launch, launches on one spot one dot",
+          rows["inflate"]["figure"] == "223 ms" and rows["inflate"]["dots"] == 4
+          and len(rows["inflate"]["tip"][2].split(" · ")) == 5, rows["inflate"])
     marker = rows["AGENTTMP_bind_item_cards"]
     check("a marker's row says it is one of the agent's, from its round",
           marker["subs"][0] == "round 2 · a temporary marker", marker["subs"])
     check("and is drawn by the time between its two ends, its own work a tooltip away",
-          marker["figure"] == "237 ms" and marker["dots"] == 5
+          marker["figure"] == "237 ms" and marker["dots"] == 3
           and "of that, its own work: 38.40 ms" in marker["tip"], marker)
     check("the figures are the reports', not copied into the record",
           "236.9" not in json.dumps(hunt) and reports[2]["markers"]["rows"][0]["total_ms"] == 236.9)

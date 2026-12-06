@@ -4,8 +4,9 @@
    step of the scale in base.css (4 · 8 · 12 · 16 · 24 · 32); what explains a
    card waits under its Details, at the card's foot (tiles.css). */
 
-/* the page: the tiles one under the other */
-.cmp { gap: var(--s4); }
+/* the page: the tiles one under the other, 24 apart as every card is, the folds at the end included */
+.cmp { gap: var(--s5); }
+.cmp > .folds { margin-top: 0; }
 
 /* the head: what the verdict says on the left, the window drawn on the right */
 .cmp-h { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: var(--s5) var(--s6); align-items: start; }
@@ -15,6 +16,27 @@
 .cmp-h .h1 { max-width: 24ch; }
 .cmp-fig { display: grid; gap: var(--s1); padding-top: var(--s1); }
 @media (max-width: 999px) { .cmp-h { grid-template-columns: minmax(0, 1fr); } }
+
+/* What changed: its name as a meta line over one grid of three columns. The counts keep their natural height at the
+   top of the first column, and the cards flow beside and under them, each in the place `kit.areas` gives it in
+   `--at`, so every row is full. A card grows to its row only while no card of the grid is open; an open one keeps
+   its Details in one column. Where the grid has two columns, the counts take its width and the cards pair up by
+   `.wide` (`kit.spans`); at a phone's width, one column. */
+.moved > .grp-k { margin-bottom: var(--s3); }
+.flow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5); }
+.flow > .ov { grid-area: 1 / 1 / span 2 / 2; align-self: start; }
+.flow > .tile[style] { grid-area: var(--at); }
+.flow > .wide { margin-inline: 0; }
+.flow:has(> .tile > details.more[open]) { align-items: start; }
+.flow .more-b { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 1099px) {
+  .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .flow > .ov, .flow > .tile[style] { grid-area: auto; }
+  .flow > .ov, .flow > .tile[style].wide { grid-column: 1 / -1; }
+}
+@media (max-width: 699px) {
+  .flow { grid-template-columns: minmax(0, 1fr); }
+}
 
 /* under the verdict: an icon and a sentence whose first words are bold */
 .notes { display: grid; gap: var(--s2); max-width: 68ch; }
@@ -27,6 +49,8 @@
 .ba-b { font-size: var(--t-xl); line-height: 1.15; font-weight: 500; color: var(--ink2); }
 .ba-a { font-size: var(--t-2xl); line-height: 1.15; font-weight: 500; letter-spacing: -.025em; }
 .ba-to { display: inline-flex; color: var(--ink2); }
+/* a side said in words, "nothing", "at times": text, not a figure */
+.ba .ba-w { font-size: var(--t-md); line-height: 1.3; font-weight: 400; letter-spacing: 0; color: var(--ink2); }
 .ba-to .i { width: 20px; height: 20px; }
 /* where the pill seems to say otherwise than the figures: why, in a line under them */
 .c-held { margin: calc(-1 * var(--s1)) 0 0; font-size: var(--t-sm); color: var(--ink2); }

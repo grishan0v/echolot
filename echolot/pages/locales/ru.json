@@ -431,6 +431,7 @@
   "report.norows.failed": "Строк нет: проверка не смогла запуститься.",
   "report.error": "Ошибка: `{error}`",
   "report.unit.median": "ms, медиана",
+  "cmp.unit.s_median": "s, медиана",
   "report.key.median": "медиана",
   "report.key.fires": "где срабатывает проверка",
   "report.failed_repeats": "Упала в {k} из {n} повторов: {error}. Строки — из остальных.",
