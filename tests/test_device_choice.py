@@ -83,12 +83,9 @@ def offered(page) -> list[tuple[str, bool]]:
             if b.attrs.get("name") == "serial"]
 
 
-def phone_icon(page) -> str:
-    """The colour of the phone line's icon."""
-    item = next(li for li in page.one("ul", "ready").all("li") if "The phone" in li.text)
-    svg = item.all("svg")[0]
-    check("the phone line opens with a phone", "phone-ico" in svg.attrs.get("class", ""), svg.attrs)
-    return "green" if "var(--green)" in str(svg.kids[0].attrs) else "grey"
+def phone_row(page) -> str:
+    """The tone of the phone's row in the Readiness card (#1458)."""
+    return next(li for li in page.one("ul", "ready").all("li") if li.attrs["data-row"] == "phone").attrs["data-tone"]
 
 
 # --- the choice on the phone line ---------------------------------------------------
@@ -104,17 +101,21 @@ def test_several_devices_are_offered_and_a_pick_is_green_with_no_refresh(project
     check("each device is offered, none checked", offered(page) == [("EXAMPLE0001", False), ("emulator-5554", False)],
           offered(page))
     buttons = [b for b in page.one("form", id="device-pick").all("button")]
-    check("each an icon labelled by its model and serial, the emulator as one",
+    check("each labelled by its model and serial, the emulator as one",
           [b.attrs["aria-label"] for b in buttons] == ["Pixel_8, serial EXAMPLE0001",
                                                         "sdk_gphone64, serial emulator-5554, an emulator"],
           [b.attrs for b in buttons])
-    check("the emulator has an icon of its own", "dev-emu" in buttons[1].attrs["class"] and "emulator" in buttons[1].text,
+    check("and shown by its model alone (#1458)", [b.text for b in buttons] == ["Pixel_8", "sdk_gphone64"],
+          [b.text for b in buttons])
+    check("the emulator has an icon of its own", "dv-emu" in buttons[1].attrs["class"]
+          and len(buttons[1].one("svg").kids) != len(buttons[0].one("svg").kids), buttons[1].attrs)
+    check("how many were found, the list's name for a screen reader", page.one("p", id="device-found").text
+          .startswith("2 devices found. Press the one to record on."), page.one("p", id="device-found").text)
+    check("with what an emulator's timings are, on it", "its timings do not describe a phone" in buttons[1].attrs["title"],
           buttons[1].attrs)
-    check("how many were found, at the head of the row", page.one("p", id="device-found").text
-          == "2 devices found. Press the one to record on.", page.one("p", id="device-found").text)
-    check("with what an emulator's timings are", "its timings do not describe a phone" in text, text)
-    check("and where the pick goes", "runner.device in local.yml" in text, text)
-    check("the phone is grey: none is connected for echolot yet", phone_icon(page) == "grey")
+    said = page.one("p", id="device-found").text
+    check("and where the pick goes, with the list's name", "runner.device in local.yml" in said, said)
+    check("the phone's row is red: none is connected for echolot yet", phone_row(page) == "red")
 
     reply = pick(site, "EXAMPLE0001")
     check("taken: back to the start page", reply.status == 303 and reply.headers[0][1].endswith("/the-token-of-a-test/"),
@@ -126,7 +127,7 @@ def test_several_devices_are_offered_and_a_pick_is_green_with_no_refresh(project
     check("green on the next page, with no Refresh", tone == "green"
           and text.startswith("ready: The phone is connected: Pixel_8."), text)
     check("no emulator warning on a phone", not page.all("span", id="emulator-warning"))
-    check("the phone is green", phone_icon(page) == "green")
+    check("the phone's row is green", phone_row(page) == "green")
     check("and the device can be changed from the same row, the one in force marked",
           offered(page) == [("EXAMPLE0001", True), ("emulator-5554", False)], offered(page))
 
@@ -170,13 +171,13 @@ def test_one_device_shows_no_choice(project, adb):
     tone, text = lines(page)["The phone"]
     check("as before: green, and nothing to pick", (tone, text) == ("green", "ready: The phone is connected: Pixel_8."), text)
     check("no row", not page.all("form", id="device-pick"))
-    check("a green phone", phone_icon(page) == "green")
+    check("a green phone", phone_row(page) == "green")
 
 
-def test_no_device_is_a_grey_phone(project, adb):
+def test_no_device_is_a_red_phone(project, adb):
     adb.listing = ""
     page = page_of(site_of(project.ready()))
-    check("grey, and its state said in words", phone_icon(page) == "grey"
+    check("red, and its state said in words", phone_row(page) == "red"
           and lines(page)["The phone"][1].startswith("in the way: The phone is not ready"))
     check("no row", not page.all("form", id="device-pick"))
 
@@ -187,11 +188,12 @@ def test_one_usable_device_and_one_that_is_not_says_why_it_is_not_there(project,
     tone, text = lines(page)["The phone"]
     check("green, the one there is", tone == "green", text)
     check("the row offers that one, marked", offered(page) == [("EXAMPLE0001", True)], offered(page))
-    off = page.one("form", id="device-pick").one("span", "dev-off")
+    off = page.one("form", id="device-pick").one("button", "dv-off")
     why = "EXAMPLE0003: debugging is not allowed on its screen yet"
-    check("the other is a grey icon that presses nothing, its reason on hover and focus",
-          off.attrs.get("tabindex") == "0" and off.attrs.get("title") == why and off.attrs.get("aria-label") == why
-          and off.one("span", "dev-tip").text == why, off.attrs)
+    check("the other is off and presses nothing, in the list the arrow keys move along, why beside it",
+          off.attrs.get("type") == "button" and off.attrs.get("aria-disabled") == "true"
+          and off.attrs.get("title") == why and off.attrs.get("aria-label") == why
+          and off.one("span", "dv-why").text == "debugging is not allowed on its screen yet", off.attrs)
     check("and both are counted", "2 devices found" in page.one("p", id="device-found").text)
 
 

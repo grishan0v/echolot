@@ -452,6 +452,9 @@ _PATHS = {
     "compare": "M3.3 16.7h13.4M5 9.2h3.3v7.5H5zM11.7 4.2h3.3v12.5h-3.3z",
     "phone": "M7.4 2.5h5.2a1.6 1.6 0 0 1 1.6 1.6v11.8a1.6 1.6 0 0 1-1.6 1.6H7.4a1.6 1.6 0 0 1-1.6-1.6V4.1a1.6 1.6 0 0 1 1.6-1.6ZM9.2 14.8h1.6",
     "settings": "M3.5 6h7M14.5 6h2M3.5 14h2M9.5 14h7M12.5 4v4M7.5 12v4",
+    # the rows of the start page's Readiness card besides the phone: a screen on its stand, a box
+    "computer": "M3.3 4.2h13.4v9.2H3.3zM7.5 16.7h5M10 13.4v3.3",
+    "app": "M10 2.9 16.4 6.4v7.2L10 17.1 3.6 13.6V6.4L10 2.9ZM3.6 6.4 10 9.9l6.4-3.5M10 9.9v7.2",
     # the checks
     "main_thread_waits": "M6 3h8M6 17h8M7 3c0 3.6 6 4.4 6 7s-6 3.4-6 7M13 3c0 3.6-6 4.4-6 7s6 3.4 6 7",
     "uninstrumented_cpu": "M10 17.2a7.2 7.2 0 1 0 0-14.4 7.2 7.2 0 0 0 0 14.4ZM7.9 8a2.1 2.1 0 1 1 2.9 1.9c-.5.3-.8.7-.8 1.3v.4M10 14v.1",

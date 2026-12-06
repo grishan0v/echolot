@@ -300,18 +300,14 @@ def off(page) -> list:
 
 
 def lines(page) -> dict[str, tuple[str, str]]:
-    """The ready sentences by what each is about: its tone, and what it says."""
+    """The rows of the Readiness card by what each is about: its tone, and
+    its sentence, the line's state before it, whether behind More or for a
+    screen reader beside its check (#1458)."""
+    names = {"computer": "This computer", "phone": "The phone", "app": "The app"}
     out = {}
     for item in page.one("ul", "ready").all("li"):
-        # The tone the line is drawn in; the phone's line draws a phone, in green or grey (#1390).
-        tone = item.attrs.get("data-tone") or re.search(r"var\(--(red|green|grey)\)",
-                                                        str(item.one("svg").kids[0].attrs)).group(1)
-        text = item.text
-        for name in ("This computer", "The phone"):
-            if name in text:
-                out[name] = (tone, text)
-        if "This computer" not in text and "The phone" not in text:
-            out["The app"] = (tone, text)
+        said = item.all("p", "rd-says")
+        out[names[item.attrs["data-row"]]] = (item.attrs["data-tone"], said[0].text if said else "")
     return out
 
 
@@ -927,7 +923,7 @@ def test_everything_ready(project):
 def test_a_level_is_never_colour_alone(project, adb):
     adb.listing = ""
     page = start(project.app().config().agents())
-    words = [item.one("span", "vh").text for item in page.one("ul", "ready").all("li")]
+    words = [item.all("span", "vh")[0].text for item in page.one("ul", "ready").all("li")]
     check("each sentence says its state to a reader who cannot see the icon",
           words == ["not checked:", "in the way:", "ready:"], words)
     check("and every icon is hidden from that reader", all(s.attrs.get("aria-hidden") == "true" for s in page.all("svg")))
@@ -975,7 +971,9 @@ def test_several_phones_before_the_setup_and_local_yml_names_one(project, adb):
     check("Refresh", get(site, "anew").status == 303)
     tone, text = lines(read(get(site).body))["The phone"]
     check("green, the one local.yml names", tone == "green"
-          and text.startswith("ready: The phone is connected: Pixel_8.") and "the marked one is recorded on" in text, text)
+          and text.startswith("ready: The phone is connected: Pixel_8."), text)
+    found = read(get(site).body).one("p", id="device-found").text
+    check("and marked in the list under the rows", "the marked one is recorded on" in found, found)
     check("and still no echolot.yml", not (project.root / "echolot.yml").exists())
 
 
@@ -1001,11 +999,13 @@ def test_several_phones_and_the_config_names_one(project, adb):
     adb.listing = ONE + EMULATOR
     project.ready()
     (project.root / "local.yml").write_text("runner:\n  device: emulator-5554\n", encoding="utf-8")
-    tone, text = lines(start(project))["The phone"]
+    page = start(project)
+    tone, text = lines(page)["The phone"]
     check("the one collect would record on", tone == "green"
           and text.startswith("ready: The phone is connected: sdk_gphone64, an emulator."), text)
+    warning = page.one("span", id="emulator-warning").text
     check("with the warning an emulator carries (#1390)",
-          "Timings on an emulator do not describe a phone: the CPU, GPU and scheduler are the host's." in text, text)
+          "Timings on an emulator do not describe a phone: the CPU, GPU and scheduler are the host's." in warning, warning)
 
 
 def test_a_phone_that_has_not_allowed_debugging(project, adb):
@@ -1125,8 +1125,12 @@ def test_the_self_check_never_ran_failed_and_passed(project):
     check("never: not known, and what checks it", tone == "grey" and "echolot doctor" in text, text)
     project.doctor(failed=("the launch window",))
     page = start(project)
-    tone, text = lines(page)["This computer"]
-    check("failed: red, no report is to be trusted", tone == "red" and "did not pass" in text, text)
+    row = next(li for li in page.one("ul", "ready").all("li") if li.attrs["data-row"] == "computer")
+    check("failed: red, and More goes to the self-check's card, which runs it",
+          row.attrs["data-tone"] == "red" and row.one("a", "rd-go").attrs["href"] == "#doctor"
+          and page.all("article", id="doctor"), row.attrs)
+    check("which says no report is to be trusted", "no report made on this computer can be trusted"
+          in page.one("article", id="doctor").text)
     check("and the next step is the self-check, pressed on the page",
           page.one("form", id="doctor-form").attrs["action"] == "/the-token-of-a-test/doctor")
     check("status's own line is behind it", "1 check(s) FAILED" in setting(page, "This computer").text)
@@ -1802,11 +1806,12 @@ def test_the_start_pages_own_styles_keep_to_the_tokens_and_to_themselves():
     shared = "".join(kit.asset(n) for n in ("base.css", "tiles.css", "picks.css", "report.css", "answer.css"))
     theirs = set(re.findall(r"\.([a-z][a-z0-9-]*)", re.sub(r"/\*.*?\*/", "", shared, flags=re.S)))
     # A class the start page styles and another sheet styles too is one it
-    # means to build on (`mo` is the page's motion, on the root, and `beating`
-    # the loop of a page that waits); any other meeting of the two is an
-    # accident. The answer's own sheet is never in the same page, and is held
-    # to the same: a name means one thing in the package.
-    meant = {"page", "ico", "rowf", "mo", "beating"} & mine
+    # means to build on (`mo` is the page's motion, on the root, `beating`
+    # the loop of a page that waits, and `i` a drawn icon); any other
+    # meeting of the two is an accident. The answer's own sheet is never in
+    # the same page, and is held to the same: a name means one thing in the
+    # package.
+    meant = {"page", "ico", "rowf", "mo", "beating", "i"} & mine
     check("no class of it is another sheet's by accident", not (mine & theirs) - meant, sorted((mine & theirs) - meant))
     check("the tokens are the shared ones", not _blocks(css, ":root {"))
 

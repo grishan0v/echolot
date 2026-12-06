@@ -52,37 +52,50 @@
   .dash-act, .dash-act form, .dash-act :is(a, button) { width: 100%; }
 }
 
-/* ready: three sentences, each after its icon */
-.ready { display: grid; gap: 10px; font-size: var(--t-sm); line-height: 1.5; }
-.ready li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; }
-.ready .ico { margin-top: 3px; }
-.ready span { overflow-wrap: anywhere; }
+/* Readiness: a row for this computer, the phone and the app, each its icon, its name over a few words, and a check
+   or More at its end; More unfolds the row's sentence under it. A red row is drawn on the red ground. The phone's
+   row holds the devices adb found: a column of one Tab stop, the one recorded on on the selected surface. */
+.rd-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+.rd-again { min-height: var(--h-s); padding: 0 var(--s3); font-size: var(--t-sm); }
+.ready { display: grid; gap: var(--s2); }
+.rd { border-radius: var(--r-m); background: var(--cell); }
+.rd-row { display: flex; align-items: center; gap: var(--s3); padding: var(--s3); border-radius: var(--r-m); }
+.rd-row > svg.i { color: var(--ink2); }
+.rd-tx { flex: 1; display: grid; min-width: 0; line-height: 1.3; }
+.rd-tx b { font-weight: 500; font-size: var(--t-sm); }
+.rd-sub { color: var(--ink2); font-size: var(--t-xs); overflow-wrap: anywhere; }
+.rd-ok { display: inline-flex; color: var(--green); }
+.rd-go { display: inline-flex; align-items: center; gap: var(--s1); margin-left: auto; color: var(--ink);
+  font-size: var(--t-xs); text-decoration: none; white-space: nowrap; }
+.rd-go svg.i { width: 16px; height: 16px; rotate: -90deg; }
+.rd details > summary { list-style: none; cursor: pointer; }
+.rd details > summary::-webkit-details-marker { display: none; }
+.rd details > summary:hover { box-shadow: inset 0 0 0 999px var(--wash); }
+.rd details[open] .rd-go svg.i { rotate: 0deg; }
+.rd-says { margin: 0; padding: 0 var(--s3) var(--s3) calc(var(--s3) * 2 + 20px); font-size: var(--t-sm); line-height: 1.5;
+  overflow-wrap: anywhere; }
+.rd[data-tone="red"] { background: var(--red-b); }
+.rd[data-tone="red"] :is(.rd-row > svg.i, .rd-sub, .rd-go) { color: var(--red); }
+.rd > :is(.dev-warn, .dev-pick) { margin: 0 var(--s3) var(--s3); }
 
-/* the device to record on, under the phone line, and the warning on an emulator */
-.dev-warn { display: block; margin-top: var(--s2); padding: var(--s2) var(--s3); border-radius: var(--r-m);
+/* the device to record on, and the warning on an emulator */
+.dev-warn { display: block; padding: var(--s2) var(--s3); border-radius: var(--r-m); font-size: var(--t-sm);
   color: var(--amber); background: var(--amber-b); }
-.dev-pick { margin-top: var(--s3); }
-.dev-found { margin: 0; color: var(--ink2); }
-.dev-row { display: flex; flex-wrap: wrap; gap: var(--s2); }
-.dev { position: relative; display: grid; justify-items: center; align-content: start; gap: 2px; width: 92px;
-  padding: var(--s2) var(--s1); border: 1px solid var(--track); border-radius: var(--r-m);
-  background: none; color: var(--ink2); font: inherit; font-size: var(--t-xs); line-height: 1.3;
-  text-align: center; cursor: pointer; }
-.dev:hover { border-color: var(--ink2); color: var(--ink); }
-.dev.dev-on { border-color: var(--green); color: var(--green); background: var(--green-b); cursor: default; }
-.dev.dev-on::after { content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%;
-  background: var(--green); }
-.dev.dev-off { color: var(--grey); border-style: dashed; cursor: help; }
-.dev-i { width: 28px; height: 28px; }
-.dev-name { max-width: 100%; overflow-wrap: break-word; }
-.dev-tag { padding: 0 6px; border-radius: var(--r-o); color: var(--amber); background: var(--amber-b); }
-.dev-tip { position: absolute; z-index: 2; left: 50%; bottom: calc(100% + 6px); width: max-content; max-width: 220px;
-  padding: var(--s1) var(--s2); border-radius: var(--r-s); color: var(--ink); background: var(--app);
-  border: 1px solid var(--cardb); transform: translateX(-50%); visibility: hidden; opacity: 0; pointer-events: none; }
-.dev.dev-off:hover .dev-tip, .dev.dev-off:focus .dev-tip, .dev.dev-off:focus-visible .dev-tip { visibility: visible; opacity: 1; }
+.devs { display: flex; flex-direction: column; gap: var(--s1); margin-left: calc(var(--s3) + 20px - var(--s2)); }
+.dv { display: flex; align-items: center; gap: var(--s3); min-height: var(--h-s); padding: var(--s1) var(--s2);
+  border: 0; border-radius: var(--r-s); background: none; color: var(--ink2); font: inherit; font-size: var(--t-sm);
+  line-height: 1.3; text-align: left; cursor: pointer; }
+.dv:not(.dv-off):hover { box-shadow: inset 0 0 0 999px var(--wash); color: var(--ink); }
+.dv[aria-pressed="true"] { background: var(--hi); color: var(--ink); cursor: default; }
+.dv[aria-pressed="true"]:not(:focus-visible) { outline: 1px solid var(--ink2); outline-offset: -1px; }
+.dv.dv-off { cursor: help; }
+.dev-i { width: 20px; height: 20px; flex: none; }
+.dv-name { min-width: 0; overflow-wrap: anywhere; }
+.dv-why { margin-left: auto; font-size: var(--t-xs); text-align: right; }
 @media (prefers-reduced-motion: no-preference) {
-  .dev { transition: border-color var(--d-fast) var(--ease), color var(--d-fast) var(--ease), background-color var(--d-fast) var(--ease); }
-  .dev-tip { transition: opacity var(--d-fast) var(--ease), visibility var(--d-fast); }
+  .dv, .rd details > summary { transition: background-color var(--d-fast) var(--ease), box-shadow var(--d-fast) var(--ease),
+    color var(--d-fast) var(--ease); }
+  .rd-go svg.i { transition: rotate var(--d-fast) var(--ease); }
 }
 
 /* the last reports, and the investigations with what each filed: rows of a tile */

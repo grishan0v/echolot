@@ -27,7 +27,7 @@ from .i18n import Html, localised, markup, t
 from .kit import e, lasted
 
 CSS = ("base.css", "start.css")
-JS = ("base.js", "start.js")
+JS = ("base.js", "start.js", "rove.js")
 
 Link = Callable[..., "str | None"]
 Steps = kit.Steps
@@ -43,33 +43,90 @@ _RING, _NOW = '<i class="ring"></i>', '<i class="beat"></i>'
 _ROW_ICON = {"done": "green", "failed": "red", "stopped": "grey", "cut": "grey"}
 
 
-def _ready(view: dict[str, Any], again: str, pick: str | None = None) -> str:
-    """The three sentences, each after its icon, and Refresh, a plain button:
-    the page's one primary button is in its head. Refresh reads the
-    repository anew as well, where the server keeps what `scan` read of it
-    (#931). `pick` is where a device picked under the phone line is sent,
-    for a server that takes the press (#1390). The phone's line opens with a
-    phone, green while one is connected and in force, grey while none is;
-    its state is said in words beside it, as every line's."""
-    lines = view["ready"]
-    items = "".join(
-        f'<li data-tone="{e(line["tone"])}">{_phone(line["tone"] == "green") if line.get("kind") == "phone" else kit.icon(line["tone"])}'
-        f'<span><span class="vh">{e(line["state"])}: </span>'
-        f'<b>{e(line["lead"])}</b> {kit.prose(line["text"])}{_on_emulator(line)}{_devices(line, pick)}</span></li>'
-        for line in lines)
-    button = f'<a class="btn line" href="{e(again)}">{e(t("start.refresh"))}</a>'
-    return (f'<div class="start-ready stack gap-3"><ul class="ready" aria-label="{e(t("start.ready_label"))}">{items}</ul>'
-            f'<div class="rowf">{button}<span class="small sub">{e(t("start.refresh_hint"))}</span></div></div>')
+# The rows of the Readiness card, in the order of `ready.read`'s lines, each
+# by its name and the drawn icon it opens with.
+_ROWS = (("computer", "computer"), ("phone", "phone"), ("app", "app"))
+# A green line whose sentence says no more than its row does: the check
+# stands for it. Any other line keeps its sentence behind More.
+_PLAIN = frozenset({"ready.computer.ok", "ready.phone.connected", "ready.phone.emulator", "ready.app.ok"})
+
+Message = tuple[str | None, dict[str, Any]]
 
 
-def _phone(on: bool) -> str:
-    """The phone line's icon, of a level's size: a phone, in the green of
-    what is ready while one is connected, in grey while none is."""
-    ink = "var(--green)" if on else "var(--grey)"
-    return (f'<svg class="ico phone-ico" viewBox="0 0 16 16" aria-hidden="true">'
-            f'<rect x="4" y="1.5" width="8" height="13" rx="1.9" fill="{"var(--green-b)" if on else "none"}" '
-            f'stroke="{ink}" stroke-width="1.5"/><path d="M7 11.9h2" stroke="{ink}" stroke-width="1.5" '
-            f'stroke-linecap="round"/></svg>')
+def said_of(view: dict[str, Any]) -> list[Message]:
+    """The message of each ready line's sentence and its placeholders, read
+    before the page says the lines in its language (`i18n.localised`),
+    which leaves a plain string: `_readiness` draws a row from them."""
+    return [(getattr(line["text"], "key", None), dict(getattr(line["text"], "args", None) or {}))
+            for line in view["ready"]]
+
+
+def _readiness(view: dict[str, Any], said: Sequence[Message], again: str, pick: str | None = None,
+               state: str = "", doctor: bool = False) -> str:
+    """The Readiness card: a row for this computer, the phone and the app,
+    each its name and a few words under it (`_short`), and Refresh, a plain
+    button at its head: the page's one primary button is in the page's head.
+    Refresh reads the repository anew as well, where the server keeps what
+    `scan` read of it (#931).
+
+    A green row whose sentence says no more than the row ends in a check,
+    the sentence there for a screen reader. Any other row ends in More,
+    which unfolds the sentence; a red computer's goes to its self-check
+    card instead where the page has one (`doctor`), which runs the check
+    the sentence would send to a terminal. A red row is drawn red. The
+    phone's row holds a green emulator's warning (`_on_emulator`) and the
+    devices adb found, where there is a choice (`_devices`).
+    `state` is the page's (`dash.layout`): a row says nothing its head says."""
+    rows = []
+    for (name, icon), line, (key, args) in zip(_ROWS, view["ready"], said, strict=True):
+        tone = line["tone"]
+        short = _short(name, line, key, args, state)
+        plain = tone == "green" and key in _PLAIN
+        state_said = "" if plain else f'<span class="vh">{e(line["state"])}: </span>'
+        words = (f'<span class="rd-tx">{state_said}<b>{e(t("dash.ready." + name))}</b>'
+                 + (f'<span class="rd-sub">{short}</span>' if short else "") + "</span>")
+        sentence = f'<span class="vh">{e(line["state"])}: </span><b>{e(line["lead"])}</b> {kit.prose(line["text"])}'
+        more = f'<span class="rd-go">{e(t("dash.ready.more"))}{kit.drawn("chev")}</span>'
+        if plain:
+            row = (f'<div class="rd-row">{kit.drawn(icon)}{words}<span class="rd-ok">{kit.drawn("fine")}</span>'
+                   f'<p class="vh rd-says">{sentence}</p></div>')
+        elif name == "computer" and tone == "red" and doctor:
+            row = (f'<div class="rd-row">{kit.drawn(icon)}{words}'
+                   f'<a class="rd-go" href="#doctor">{e(t("dash.ready.more"))}{kit.drawn("chev")}</a></div>')
+        else:
+            row = (f'<details><summary class="rd-row">{kit.drawn(icon)}{words}{more}</summary>'
+                   f'<p class="rd-says">{sentence}</p></details>')
+        under = (_on_emulator(line) + _devices(line, pick)) if name == "phone" else ""
+        rows.append(f'<li class="rd" data-row="{name}" data-tone="{e(tone)}">{row}{under}</li>')
+    button = (f'<a class="btn line rd-again" href="{e(again)}" title="{e(t("start.refresh_hint"))}">'
+              f'{e(t("start.refresh"))}</a>')
+    return (f'<section class="start-ready stack gap-3" aria-labelledby="ready-h">'
+            f'<div class="rd-head"><h2 class="t-title" id="ready-h">{e(t("dash.ready.title"))}</h2>{button}</div>'
+            f'<ul class="ready" aria-label="{e(t("start.ready_label"))}">{"".join(rows)}</ul></section>')
+
+
+def _short(name: str, line: dict[str, Any], key: str | None, args: dict[str, Any], state: str) -> str:
+    """What a row says under its name, as markup, by the line's tone: the
+    few words of its sentence that matter at a glance. A connected phone is
+    its model, or how many are connected where there are several; the app,
+    its build where the line names the one measured. A red computer says
+    nothing on a page whose head says its self-check did not pass."""
+    tone = line["tone"]
+    if tone == "grey":
+        return e(t("dash.ready.not_checked"))
+    if name == "computer":
+        if tone == "green":
+            return e(t("dash.ready.computer_ok"))
+        return "" if state == dash.PC_FAILED else e(t("dash.ready.computer_failed"))
+    if name == "phone":
+        choice = line.get("choice") or {}
+        if tone == "green":
+            n = len(choice.get("devices") or ()) + len(choice.get("others") or ())
+            return e(t("dash.ready.phones", n=n)) if n > 1 else _breakable(str(line.get("model") or line.get("serial") or ""))
+        return e(t("dash.ready.phone_pick" if choice.get("devices") else "dash.ready.phone_not_ready"))
+    if tone == "green":
+        return markup("dash.ready.app_build", build=args["build"]) if key == "ready.app.ok" else e(t("dash.ready.app_ok"))
+    return e(t("dash.ready.app_not_ready"))
 
 
 # The devices of the choice, as the icons of a row (#1390): a phone, and an
@@ -105,45 +162,45 @@ def _on_emulator(line: dict[str, Any]) -> str:
 
 
 def _devices(line: dict[str, Any], pick: str | None) -> str:
-    """The devices adb found, under the phone line, where it has a choice
-    and the server takes the press (#1390): a row of icons, one a device, so
-    that how many there are reads at a glance, and the row is the choice
-    itself. Pressing a device's icon records on it; the one in force is
-    marked (`aria-pressed`); an emulator has an icon of its own. A device adb
-    lists and cannot use is a grey icon that presses nothing, its reason on
-    hover or focus. Every icon is labelled by the model and the serial."""
+    """The devices adb found, under the phone's row, where it has a choice
+    and the server takes the press (#1390): a list, one a device, each by its
+    model alone, and the list is the choice itself. It is one Tab stop, the
+    arrow keys move along it (`rove.js`). Pressing a device records on it;
+    the one in force is marked (`aria-pressed`), on the selected surface; an
+    emulator has an icon of its own. A device adb lists and cannot use is
+    off and presses nothing, why beside it. Every device is labelled by its
+    model and serial, which tells two of one model apart, and an emulator
+    also by what its timings are. Where the pick is written is said to a
+    screen reader with how many were found; a sighted reader finds it in
+    the phone's sentence, behind More, while none is picked."""
     choice = line.get("choice")
     if not choice or not pick:
         return ""
     current = choice.get("current")
     devices = list(choice.get("devices") or ())
     others = list(choice.get("others") or ())
-    icons = []
+    items = []
     for d in devices:
         serial, emulator = str(d["serial"]), bool(d.get("emulator"))
         name = str(d.get("model") or serial)
         label = t("start.device.label_emulator" if emulator else "start.device.label", model=name, serial=serial)
         on = serial == current
-        badge = f'<span class="dev-tag">{e(t("start.device.emulator"))}</span>' if emulator else ""
-        icons.append(f'<button type="submit" name="serial" value="{e(serial)}" class="dev{" dev-on" if on else ""}'
-                     f'{" dev-emu" if emulator else ""}" aria-pressed="{"true" if on else "false"}" aria-label="{e(label)}" '
-                     f'title="{e(label)}">{_device_icon("emulator" if emulator else "phone")}'
-                     f'<span class="dev-name">{_breakable(name)}</span>{badge}</button>')
+        title = f'{label}\n{t("start.device.emulator_note")}' if emulator else label
+        items.append(f'<button type="submit" name="serial" value="{e(serial)}" class="dv{" dv-emu" if emulator else ""}" '
+                     f'aria-pressed="{"true" if on else "false"}" aria-label="{e(label)}" title="{e(title)}">'
+                     f'{_device_icon("emulator" if emulator else "phone")}<span class="dv-name">{_breakable(name)}</span>'
+                     f'</button>')
     for o in others:
-        serial = str(o["serial"])
-        why = t("start.device.off", serial=serial, state=_state(o.get("state") or ""))
-        icons.append(f'<span class="dev dev-off" tabindex="0" role="img" aria-label="{e(why)}" title="{e(why)}">'
-                     f'{_device_icon("phone")}<span class="dev-name">{_breakable(serial)}</span>'
-                     f'<span class="dev-tip" aria-hidden="true">{e(why)}</span></span>')
-    said = []
-    if any(d.get("emulator") for d in devices):
-        said.append(f'<p class="small sub">{markup("start.device.emulator_note")}</p>')
-    said.append(f'<p class="small sub">{markup("start.device.writes", file=choice.get("file") or "local.yml")}</p>')
+        serial, state = str(o["serial"]), _state(o.get("state") or "")
+        why = t("start.device.off", serial=serial, state=state)
+        items.append(f'<button type="button" class="dv dv-off" aria-disabled="true" aria-label="{e(why)}" title="{e(why)}">'
+                     f'{_device_icon("phone")}<span class="dv-name">{_breakable(serial)}</span>'
+                     f'<span class="dv-why" aria-hidden="true">{e(state)}</span></button>')
     found = t("start.device.found" if current else "start.device.found_pick", n=len(devices) + len(others))
-    return (f'<form method="post" action="{e(pick)}" class="dev-pick stack gap-2" id="device-pick">'
-            f'<p class="small dev-found" id="device-found">{e(found)}</p>'
-            f'<div class="dev-row" role="group" aria-labelledby="device-found">{"".join(icons)}</div>'
-            f'{"".join(said)}</form>')
+    writes = markup("start.device.writes", file=choice.get("file") or "local.yml")
+    return (f'<form method="post" action="{e(pick)}" class="dev-pick" id="device-pick">'
+            f'<p class="vh" id="device-found">{e(found)} {writes}</p>'
+            f'<div class="devs" role="group" aria-labelledby="device-found" data-rove>{"".join(items)}</div></form>')
 
 
 def _state(state: str) -> str:
@@ -1074,6 +1131,7 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     if layout is None:
         setup_state = {"state": setup["state"]} if setup and setup.get("state") else None
         layout = dash.layout(view, check, setup_state, None, view.get("latest") or ())
+    said = said_of(view)
     view, check = localised(view), localised(check)
     name = view.get("name")
     step = view["next"]
@@ -1117,7 +1175,8 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     if far_html or far_card:
         css += ("elsewhere.css",)
     parts["dig"] = dig_html
-    parts["ready"] = _ready(view, link("anew") or link("start") or "", link("device"))
+    parts["ready"] = _readiness(view, said, link("anew") or link("start") or "", link("device"), layout.state,
+                                doctor=bool(doctor and parts.get("next") == doctor.get("html")))
     parts["reports"] = _reports(view, link, far_card)
     button, go_id = _primary(layout, link, _dig_href(view, check, link), forms)
     sub = _subtitle(layout, view, check)
