@@ -1955,10 +1955,12 @@ def test_a_report_from_before_the_config_named_several_is_its_scenarios(project)
     cards = {c.one("span", "opt-t").text: c.one("span", "opt-d").text for c in page.one("div", "opts").all("label", "opt")}
     check("its card says it was checked, and no recordings wait",
           cards["coldStart"] == "The launch of the app, as the phone records it. Last checked 6 minutes ago.", cards)
-    reps = page.one("ul", "reps").text
+    card = page.one("section", id="scenarios")
+    row = card.one("tr", data_scenario="coldStart")
     check("the report is listed under its scenario, with where it is and where the next one goes",
-          "No report yet" not in reps.split("feedScroll")[0] and ".echolot/out/report.json" in reps
-          and "writes its report to .echolot/out/coldStart/" in reps, reps)
+          row.one("span", "st").text == "Over the limit" and row.one("a", "sc-go").attrs["href"].endswith("/report/coldStart")
+          and ".echolot/out/report.json" in card.text and "writes its report to .echolot/out/coldStart/" in card.text,
+          card.text)
     offers = json.loads(page.one("form", id="check-form").attrs["data-offers"])
     check("its button is Check again", offers["record:coldStart"]["label"] == "Check again", offers["record:coldStart"])
     check("pressed", press(site, fields={"what": "record:coldStart", "launches": "3"}).status == 303)
@@ -1970,8 +1972,8 @@ def test_a_report_from_before_the_config_named_several_is_its_scenarios(project)
     page = page_of(site)
     check("the comparison ran to its end", rows(page)[-1] == ("done", "Comparing with the report before it", "done"),
           rows(page))
-    reps = page.one("ul", "reps").text
-    check("the page now lists the new one, and says no more of the old place", "writes its report to" not in reps, reps)
+    card = page.one("section", id="scenarios").text
+    check("the page now lists the new one, and says no more of the old place", "writes its report to" not in card, card)
 
 
 def test_a_report_of_a_scenario_the_config_no_longer_names_is_no_ones(project):

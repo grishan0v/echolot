@@ -51,7 +51,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import echolot  # noqa: E402
 from echolot import main as main_mod  # noqa: E402
-from echolot import ready, recorder, runner, selftest, ui  # noqa: E402
+from echolot import plain, ready, recorder, runner, selftest, ui  # noqa: E402
 from echolot import scan as scan_mod  # noqa: E402
 from echolot import when as when_mod  # noqa: E402
 from echolot.pages import answer_page, i18n, kit, start_page  # noqa: E402
@@ -1562,10 +1562,10 @@ def test_a_project_with_several_scenarios(project):
           [c.attrs for c in cards])
     check("and what a press runs names its scenario",
           setting(page, "What a press runs").all("pre")[0].text == "echolot collect -c echolot.yml -n 5 --scenario coldStart")
-    reports = page.one("ul", "reps").all("li")
-    check("each scenario's last report, or that it has none",
-          reports[0].text.startswith("coldStart No report yet.") and reports[1].one("a").attrs["href"].endswith("/report/feedScroll"),
-          [r.text for r in reports])
+    rows = page.one("table", "sc").one("tbody").all("tr")
+    check("each scenario's last report, or that it has none", [r.attrs["data-scenario"] for r in rows]
+          == ["coldStart", "feedScroll"] and "No report yet" in rows[0].text and not rows[0].all("a")
+          and rows[1].one("a").attrs["href"].endswith("/report/feedScroll"), [r.text for r in rows])
     check("the first scenario has no report, so Report leads nowhere yet",
           [a.text for a in ways(page)] == ["Overview"]
           and "Report" in [s.text for s in off(page)])
@@ -1580,6 +1580,110 @@ def test_a_project_with_several_scenarios(project):
     check("with an investigation open, the page is about its scenario", "This page is about feedScroll" in setting(page, "Config").text
           and "min_frames 2, built-in is 3" in each["frame_jank"] and each["frame_jank"].endswith("set for this scenario"),
           each["frame_jank"])
+
+
+THREE = SEVERAL + """  openCart:
+    start: {name: cart_open_start}
+    end: {name: cart_open_end}
+"""
+
+
+def scenario_report(name: str, duration: float, budget: float | None, hours: int) -> dict:
+    """A report of one scenario: its launch, its limit, and when it was recorded."""
+    data = plain.annotate(make([entry("gc_pressure", [])], duration=duration, budget=budget))
+    made = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat(timespec="seconds")
+    return {**data, "scenario": name, "generated_at": made, "recorded_at": made}
+
+
+def test_several_scenarios_are_a_table_of_their_last_reports(project):
+    """#1460: a row for each scenario, with its pill, a bar to its limit
+    and the time the head says, when it was recorded, and Report."""
+    project.app().config(THREE).agents().doctor()
+    project.report(".echolot/out/coldStart", scenario_report("coldStart", 1920.0, 500.0, 2))
+    project.report(".echolot/out/feedScroll", scenario_report("feedScroll", 300.0, 500.0, 26))
+    project.report(".echolot/out/openCart", scenario_report("openCart", 480.0, None, 5))
+    site = site_of(project)
+    page = read(get(site).body)
+    card = page.one("section", id="scenarios")
+    check("the card is the Scenarios one", card.one("h2").text == "Scenarios", card.text)
+    rows = card.one("table", "sc").one("tbody").all("tr")
+    check("three rows, one a scenario, in the config's order",
+          [r.attrs["data-scenario"] for r in rows] == ["coldStart", "feedScroll", "openCart"], [r.text for r in rows])
+    check("each with the id in mono", [r.one("span", "mono").text for r in rows] == ["coldStart", "feedScroll", "openCart"])
+    check("and the report's pill", [r.one("span", "st").text for r in rows]
+          == ["Over the limit", "Within the limit", "No time limit"], [r.text for r in rows])
+    check("over the limit, the bar is full and red; within, as far as the time goes",
+          rows[0].one("span", "sc-bar").attrs["class"] == "sc-bar over" and "width:100.0%" in rows[0].one("i").attrs["style"]
+          and rows[1].one("span", "sc-bar").attrs["class"] == "sc-bar" and "width:60.0%" in rows[1].one("i").attrs["style"],
+          [r.raw() for r in rows[:2]])
+    check("the times as the head and the verdict say them; with no limit, no bar",
+          [r.one("span", "sc-v").text for r in rows] == ["1.9 s · 3.8×", "0.3 s", "0.5 s"] and not rows[2].all("span", "sc-bar"),
+          [r.text for r in rows])
+    check("over the limit, how many times the limit it takes, as the report's verdict says it",
+          "3.8 times as long" in get(site, "report/coldStart").body, rows[0].text)
+    check("when each was recorded", [r.one("td", "sc-at").text for r in rows] == ["2 hours ago", "26 hours ago", "5 hours ago"],
+          [r.text for r in rows])
+    links = [r.one("a", "sc-go") for r in rows]
+    check("Report opens each one's own report", [a.attrs["href"] for a in links]
+          == [f"/{site.token}/report/{name}" for name in ("coldStart", "feedScroll", "openCart")]
+          and all(get(site, a.attrs["href"].split("/", 2)[2]).status == 200 for a in links), [a.attrs for a in links])
+    check("and says whose it is", [a.attrs["aria-label"] for a in links]
+          == ["Report of coldStart", "Report of feedScroll", "Report of openCart"])
+    check("the links are one Tab stop", "data-rove" in card.one("tbody").attrs)
+    check("in place of the list of reports", not page.all("ul", "reps"))
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_the_scenarios_table_keeps_to_the_screen(chrome, project, width):
+    """At a desk a row is one line; at a phone's width it is three: the name
+    and the pill, the bar and the time, when and Report. Nothing runs past
+    the screen."""
+    project.app().config(THREE).agents().doctor()
+    for name, took, budget in (("coldStart", 380.0, 500.0), ("feedScroll", 640.0, 500.0), ("openCart", 480.0, None)):
+        project.report(f".echolot/out/{name}", scenario_report(name, took, budget, 2))
+    with running(project) as server:
+        tab = chrome.page(width, 900, reduce=True)
+        try:
+            tab.goto(f"http://{ui.HOST}:{server.site.port}/{server.site.token}/")
+            past = tab.eval(f"{PAST_SCREEN}({width})")
+            check("nothing runs past the screen", past == [] and tab.eval("document.documentElement.scrollWidth") <= width, past)
+            # A line is the cells whose middles stand within a few pixels of each other.
+            lines = tab.eval("[...document.querySelectorAll('table.sc tbody tr')].map(tr => [...tr.children]"
+                             ".filter(c => c.firstChild).map(c => { const r = c.firstElementChild ? "
+                             "c.firstElementChild.getBoundingClientRect() : c.getBoundingClientRect(); "
+                             "return r.top + r.height / 2; }).sort((a, b) => a - b)"
+                             ".filter((y, i, ys) => !i || y - ys[i - 1] > 4).length)")
+            check("a row is one line at a desk, three on a phone", lines == [1 if width > 760 else 3] * 3, lines)
+        finally:
+            tab.close()
+
+
+def test_over_the_limit_a_row_says_how_many_times_the_limit_it_takes(project):
+    """Every row over its limit has a full red bar, so the bar alone does not
+    tell 1.9 s against 0.5 s from 0.6 s against 0.5 s: the ratio beside the
+    time does, rounded as the verdict's sentence rounds it."""
+    project.app().config(THREE).agents().doctor()
+    project.report(".echolot/out/coldStart", scenario_report("coldStart", 1919.0, 520.0, 2))
+    project.report(".echolot/out/feedScroll", scenario_report("feedScroll", 640.0, 500.0, 2))
+    project.report(".echolot/out/openCart", scenario_report("openCart", 500.0, 500.0, 2))
+    rows = start(project).one("table", "sc").one("tbody").all("tr")
+    said = [r.one("span", "sc-v").text for r in rows]
+    check("the time and the ratio the verdict says: 1.92 s against 0.52 s, 3.7 times as long",
+          said[0] == "1.92 s · 3.7×" and json.loads((project.root / ".echolot/out/coldStart/report.json").read_text())
+          ["verdict"]["text"].endswith("takes 1.92 s. You allowed 0.52 s, so it takes 3.7 times as long."), said)
+    check("a little over says it too", said[1] == "0.6 s · 1.3×", said)
+    check("at the limit, within it: no ratio", said[2] == "0.5 s", said)
+    check("both bars full", [r.one("i").attrs["style"] for r in rows[:2]] == ["width:100.0%"] * 2)
+    ru = read(get(site_of(project), **{"Accept-Language": "ru"}).body).one("table", "sc").one("tbody").all("tr")[0]
+    ru = ru.one("span", "sc-v").text
+    check("and in Russian, in its own units", ru == "1.92 с · 3.7×", ru)
+
+
+def test_one_scenario_has_no_table(project):
+    project.ready().traces().report()
+    page = start(project)
+    check("no Scenarios card", not page.all("table", "sc") and not page.all("section", id="scenarios"))
+    check("the report is the list's, as before", len(page.one("ul", "reps").all("li", "rep")) == 1)
 
 
 # --- the reports ------------------------------------------------------------------------------

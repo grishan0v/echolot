@@ -387,3 +387,38 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
   .mo .beating .lx-cells li.now > i { animation: m-breath 1600ms ease-in-out infinite alternate; }
   .mo .beating .cool-dot::before { animation: m-breath 1600ms ease-in-out infinite alternate; }
 }
+
+/* Scenarios, where the config names several: a row for the last report of each, its name over its id, the pill, a
+   bar of the time to the limit with the time, how long ago it was recorded, and Report. The numbers stand right.
+   From 760 px down a row is three lines: the name and the pill, the bar, then when and Report. */
+.sc-head { display: grid; gap: 2px; min-height: var(--h-s); }
+.sc-sub { margin: 0; color: var(--ink2); font-size: var(--t-xs); }
+.sc { width: 100%; border-collapse: collapse; font-size: var(--t-sm); }
+.sc th[scope="col"] { padding: 0 var(--s2) var(--s2); color: var(--ink2); font-size: var(--t-xs); font-weight: 400; text-align: left; }
+.sc tbody :is(th, td) { padding: var(--s3) var(--s2); border-top: 1px solid var(--line); vertical-align: middle; text-align: left; }
+.sc tr > :first-child { padding-left: 0; }
+.sc tr > :last-child { padding-right: 0; }
+.sc-n { font-weight: 400; }
+.sc-nm, .sc-id { display: block; overflow-wrap: anywhere; }
+.sc-id { color: var(--ink2); font-size: var(--t-xs); }
+.sc-to { width: 34%; }
+.sc-p { display: flex; align-items: center; gap: var(--s2); }
+.sc-bar { flex: 1; height: 6px; border-radius: var(--r-o); background: var(--track); overflow: hidden; }
+.sc-bar i { display: block; height: 100%; border-radius: var(--r-o); background: var(--fill); }
+.sc-bar.over i { background: var(--red); }
+.sc-v { min-width: 48px; margin-left: auto; color: var(--ink2); text-align: right; white-space: nowrap; }
+.sc-st, .sc-at { white-space: nowrap; }
+.sc-at { color: var(--ink2); font-size: var(--t-xs); }
+.sc .sc-go-c { text-align: right; white-space: nowrap; }
+.sc-go { display: inline-flex; align-items: center; gap: var(--s1); min-height: var(--h-s); color: var(--ink2);
+  text-decoration: none; white-space: nowrap; }
+.sc-go:hover { color: var(--ink); }
+.sc-go svg.i { width: 16px; height: 16px; rotate: -90deg; }
+@media (max-width: 760px) {
+  .sc thead { display: none; }
+  .sc tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s2);
+    padding: var(--s3) 0; border-top: 1px solid var(--line); }
+  .sc tbody :is(th, td) { padding: 0; border: 0; }
+  .sc tbody td.sc-to { grid-column: 1 / -1; width: auto; }
+  .sc tbody td.sc-to:empty { display: none; }
+}

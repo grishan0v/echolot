@@ -925,13 +925,82 @@ def _commands(offer: dict[str, Any]) -> tuple[str, str] | None:
     return t("start.commands.label"), f"<p>{said}</p>{lines}"
 
 
-def _reports(view: dict[str, Any], link: Link, far_card: str = "") -> str:
+def _scenarios(view: dict[str, Any], link: Link, titles: dict[str, str]) -> str:
+    """The Scenarios card, where the config names several: a row for the
+    last report of each. Its name, the words of a benchmark's test where
+    there are some (`titles`) with the scenario's id under them; how the
+    report stands against the limit, the verdict's pill; a bar of the time
+    to the limit with the time as the head says it (`_to_limit`); how long
+    ago it was recorded; and Report, which opens it. A report not made yet,
+    or a file that does not read, is said in the pill and opens nothing.
+    The rows' links are one Tab stop (`rove.js`). A report from before the
+    config named several scenarios says under the table where it is and
+    where the next one goes (`ready.latest`'s `old`)."""
+    rows = []
+    for rep in view["latest"]:
+        key = rep["key"] or rep.get("scenario") or ""
+        title = titles.get(key)
+        name = (f'<span class="sc-nm">{e(title)}</span><span class="sc-id mono">{e(key)}</span>' if title
+                else f'<span class="sc-nm mono">{e(key)}</span>')
+        verdict = rep.get("verdict")
+        reads = rep.get("path") is not None and isinstance(verdict, dict)
+        href = (link("report-of", scenario=rep["key"]) if rep["key"] else link("report")) if reads else None
+        if reads:
+            pill, bar = kit.verdict_pill(verdict.get("level")), _to_limit(rep)
+        else:
+            said = t("dash.scenarios.unread" if rep.get("unread") else "dash.scenarios.none")
+            pill, bar = f'<span class="st grey">{kit.icon("grey")}{e(said)}</span>', ""
+        go = (f'<a class="sc-go" href="{e(href)}" aria-label="{e(t("dash.scenarios.report_of", scenario=key))}">'
+              f'{e(t("dash.scenarios.report"))}{kit.drawn("chev")}</a>' if href else "")
+        rows.append(f'<tr data-scenario="{e(key)}"><th scope="row" class="sc-n">{name}</th><td class="sc-st">{pill}</td>'
+                    f'<td class="sc-to">{bar}</td><td class="sc-at">{e(rep.get("at") or "")}</td>'
+                    f'<td class="sc-go-c">{go}</td></tr>')
+    head = "".join(f'<th scope="col"{cls}>{e(t(k)) if k else ""}</th>' for k, cls in (
+        ("dash.scenarios.name", ""), ("dash.scenarios.status", ""), ("dash.scenarios.to_limit", ""),
+        ("dash.scenarios.when", ""), ("", ' class="sc-go-c"')))
+    old = "".join(f'<p class="small sub measure"><b>{e(rep["key"])}</b> {kit.prose(rep["old"])}</p>'
+                  for rep in view["latest"] if rep.get("old"))
+    return (f'<section class="stack gap-3" id="scenarios" aria-labelledby="sc-h"><div class="sc-head">'
+            f'<h2 class="t-title" id="sc-h">{e(t("dash.scenarios.title"))}</h2>'
+            f'<p class="sc-sub">{e(t("dash.scenarios.sub"))}</p></div>'
+            f'<table class="sc"><thead><tr>{head}</tr></thead><tbody data-rove>{"".join(rows)}</tbody></table>'
+            f'{old}</section>')
+
+
+def _to_limit(rep: dict[str, Any]) -> str:
+    """How far a report's time goes to its limit: a bar, red over the limit,
+    and the time as the head says it (`_kpi_values`). Over the limit the bar
+    is full, and how many times the limit the time is stands beside it, the
+    verdict's ratio to one decimal, as its sentence says it ("3.8 times as
+    long"). With no limit, the time alone; with no time, nothing."""
+    verdict = rep["verdict"]
+    budget, ratio, took = verdict.get("budget_ms"), verdict.get("ratio"), rep.get("took_ms")
+    has = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool)  # noqa: E731
+    if not has(took) and has(budget) and has(ratio):
+        took = budget * ratio
+    if not has(took):
+        return ""
+    if not has(budget) or budget <= 0:
+        return f'<span class="sc-p"><span class="sc-v">{e(_said_ms(plain.hum(took)))}</span></span>'
+    ratio = ratio if has(ratio) else round(took / budget, 3)
+    said = _said_ms(plain.hum_against(took, budget, ratio)[0])
+    if took > budget:
+        said = t("dash.scenarios.over", took=said, n=f"{ratio:.1f}")
+    over = " over" if verdict.get("level") == plain.NEEDS_ATTENTION else ""
+    return (f'<span class="sc-p"><span class="sc-bar{over}" aria-hidden="true">'
+            f'<i style="width:{min(100.0, took / budget * 100):.1f}%"></i></span>'
+            f'<span class="sc-v">{e(said)}</span></span>')
+
+
+def _reports(view: dict[str, Any], link: Link, far_card: str = "", own: bool = True) -> str:
     """The last report of each scenario, the report of recordings from
     elsewhere (`far_card`), then every investigation with the reports it
-    filed. A report opens; what does not read is said, not linked."""
+    filed. A report opens; what does not read is said, not linked. Not
+    `own` where the Scenarios card has the scenarios' reports (`_scenarios`):
+    then the rest alone, and nothing where there is none."""
     several = len(view["latest"]) > 1
     cards = []
-    for rep in view["latest"]:
+    for rep in view["latest"] if own else ():
         href = link("report-of", scenario=rep["key"]) if rep["key"] else link("report")
         verdict = rep.get("verdict")
         if rep.get("path") is None or verdict is None or not href:
@@ -952,7 +1021,8 @@ def _reports(view: dict[str, Any], link: Link, far_card: str = "") -> str:
             f'<p class="measure">{e(verdict.get("text") or "")}</p>'
             f'<p class="small sub measure">{kit.prose(rep["plain"])}</p>'
             f'<div class="rowf"><a class="btn line" href="{e(href)}">{e(t("start.see_report"))}</a></div></li>')
-    cards.append(far_card)
+    if far_card:
+        cards.append(far_card)
     past = "".join(_investigation(inv, link) for inv in view["investigations"])
     damaged = view.get("hunt_unreadable")
     lost = f'<p class="small measure">{kit.prose(damaged)}.</p>' if damaged else ""
@@ -960,9 +1030,12 @@ def _reports(view: dict[str, Any], link: Link, far_card: str = "") -> str:
     more = kit.drawer("investigations", t("start.invs.title"), f'<p>{e(t("start.invs.lead"))}</p>')
     earlier = (f'<div class="stack gap-3"><div class="rowf"><h3 class="h3">{e(t("start.invs.title"))}</h3>{more}</div>'
                f'{lost}{listed}</div>' if past or lost else "")
-    return (f'<section class="stack gap-5" aria-labelledby="reps-h"><div class="stack gap-3">'
-            f'<h2 class="h2" id="reps-h">{e(t("start.reports.title"))}</h2><ul class="reps">{"".join(cards)}</ul></div>'
-            f'{earlier}</section>')
+    if not cards and not earlier:
+        return ""
+    listing = (f'<div class="stack gap-3"><h2 class="h2" id="reps-h">{e(t("start.reports.title"))}</h2>'
+               f'<ul class="reps">{"".join(cards)}</ul></div>' if cards else "")
+    labelled = ' aria-labelledby="reps-h"' if cards else ""
+    return f'<section class="stack gap-5"{labelled}>{listing}{earlier}</section>'
 
 
 def _investigation(inv: dict[str, Any], link: Link) -> str:
@@ -1049,10 +1122,10 @@ def _settings(view: dict[str, Any], launches: Sequence[tuple[str, str]] = (),
 _PARTS: dict[str, tuple[str, ...]] = {
     "setup": ("setup", "next"), "doctor": ("next",), "ready": ("ready",),
     "check": ("check",), "run": ("run", "check"), "cooling": ("run",), "launches": ("run", "check"),
-    "scenarios": ("reports",), "board": ("reports",), "investigations": ("reports",),
+    "scenarios": ("scenarios", "reports"), "board": ("reports",), "investigations": ("reports",),
     "investigation": ("dig",), "for_agent": ("dig",), "causes": ("dig",),
 }
-_REST = ("setup", "dig", "run", "check", "next", "ready", "reports")
+_REST = ("setup", "dig", "run", "check", "next", "ready", "scenarios", "reports")
 
 # A press of the primary action that is a form's, by its route: the form it
 # submits and the id of its button. The check's and setup's forms are drawn
@@ -1279,7 +1352,10 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     parts["ready"] = _readiness(view, said, link("anew") or link("start") or "", link("device"), layout.state,
                                 doctor=bool(doctor and parts.get("next") == doctor.get("html")), head=layout.headline.key,
                                 mark=mark)
-    parts["reports"] = _reports(view, link, far_card)
+    several = len(view["latest"]) > 1
+    titles = {c["name"]: c["title"] for c in ((check or {}).get("offer") or {}).get("choices") or () if c.get("title")}
+    parts["scenarios"] = _scenarios(view, link, titles) if several else ""
+    parts["reports"] = _reports(view, link, far_card, own=not several)
     button, go_id = _primary(layout, link, _dig_href(view, check, link), forms)
     sub = _subtitle(layout, view, check)
     head = (f'<div class="dash-head"><div class="dash-tt"><h1 class="h1">{e(t(layout.headline.key))}</h1>'
