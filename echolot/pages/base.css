@@ -111,6 +111,15 @@ svg.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor;
 .crumb { color: var(--ink2); font-size: var(--t-sm); min-width: 0; overflow-wrap: anywhere; }
 .crumb b { color: var(--ink); font-weight: 500; }
 .crumb i::before { content: "/"; font-style: normal; color: var(--ink2); padding: 0 2px; }
+.crumb:has(> .appi) { display: flex; align-items: center; gap: var(--s2); }
+.cr-t { min-width: 0; }
+/* the app beside its id, read from its sources: 20 px with a gap of 8, so the text after it stays on the line at 40;
+   with no icon, the first letter of its name on a surface. In a row of Readiness it keeps the row's gap, the one its
+   drawn icons have, so the names of the rows start on one line. */
+.appi { width: 20px; height: 20px; flex: none; border-radius: var(--r-s); }
+img.appi { display: block; object-fit: contain; }
+.appi.ltr { display: grid; place-items: center; background: var(--hi); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line);
+  font-size: var(--t-xs); font-weight: 500; line-height: 1; }
 /* at the right: the phone, the languages, the theme, All settings */
 .top-r { margin-left: auto; display: flex; align-items: center; gap: var(--s2); }
 /* the phone: its square, green when it is ready and red when it is not, and two lines, the model and the Android version */

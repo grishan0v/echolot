@@ -104,12 +104,13 @@ def command(cid: str, text: str, said: str) -> str:
 # one font a page reads is written into it (`data:`), from the package.
 _POLICY = ("default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
            "font-src data:; base-uri 'none'; form-action 'none'")
-# A page that `echolot ui` serves may do two things more, both with the
+# A page that `echolot ui` serves may do three things more, all with the
 # server it came from and with no other: send it a form (a button that starts
-# a check is one), and ask it again how far a run is. A page written to disk
-# has no server, and keeps the policy above.
+# a check is one), ask it again how far a run is, and show the app's icon it
+# serves (`app_mark`). A page written to disk has no server, and keeps the
+# policy above.
 SERVED = ("default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
-          "font-src data:; base-uri 'none'; form-action 'self'; connect-src 'self'")
+          "font-src data:; img-src 'self'; base-uri 'none'; form-action 'self'; connect-src 'self'")
 
 # The face of every page: Outfit, its two weights the pages use, as the
 # Outfit project publishes them for the web (`fonts/webfonts/` of its
@@ -367,20 +368,40 @@ def phone_chip(phone: dict[str, Any] | None) -> str:
             f'<span class="ph-t"><span class="vh">{e(t("top.phone"))} </span>{lines}</span></span>')
 
 
-def topbar(crumbs: Sequence[str | None], steps: Steps = (), phone: dict[str, Any] | None = None) -> str:
+def app_mark(name: str | None, href: str | None) -> str:
+    """The app beside its id: its icon at 20 px from the server that drew
+    the page (`href`), or, where there is none, the first letter of its name
+    on a surface. Nothing for a page that names no app. Either is drawn for
+    the eye alone: the id beside it says which app it is.
+
+    echolot reads no `android:label`, so the letter is that of the id's last
+    part, the one that names the app: `com.example.notes` is N."""
+    if not name:
+        return ""
+    if href:
+        return f'<img class="appi" src="{e(href)}" alt="" width="20" height="20">'
+    part = name.rsplit(".", 1)[-1] or name
+    letter = next((c for c in part if c.isalnum()), part[:1])
+    return f'<span class="appi ltr" aria-hidden="true">{e(letter.upper())}</span>'
+
+
+def topbar(crumbs: Sequence[str | None], steps: Steps = (), phone: dict[str, Any] | None = None, icon: str = "") -> str:
     """The bar at the top: the mark, where this page is about (the app's id,
     then the scenario, both in mono, then words of the page's own), the phone
     a check records on (`phone_chip`: `phone`, or on a served page the one
     `phone_from` reads), and at the right the language, the theme and All
     settings; under it, on a page `echolot ui` serves, the rail of the other
     pages (`rail`). All settings is a place on the start page, and is there
-    where the rail leads to it."""
+    where the rail leads to it. `icon` is the app's mark (`app_mark`), drawn
+    before its id."""
     # A space either side of the slash: the line breaks there, between two
     # names, and never inside one ("col / dStart", #825).
     app, scenario, *words = [*crumbs, None, None][:max(len(crumbs), 2)]
     named = ([f'<b class="mono">{e(app)}</b>'] if app else []) + ([f'<span class="mono">{e(scenario)}</span>'] if scenario else []) \
         + [e(w) for w in words if w]
     crumb = ' <i aria-hidden="true"></i> '.join(named)
+    if crumb and icon:
+        crumb = f'{icon}<span class="cr-t">{crumb}</span>'
     if phone is None and (read := _PHONE.get()) is not None:
         phone = read()
     start = next((href for key, _, href, _ in steps if key == "start" and href is not None), None)
