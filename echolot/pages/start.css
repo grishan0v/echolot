@@ -104,6 +104,40 @@
   .rd-go svg.i { transition: rotate var(--d-fast) var(--ease); }
 }
 
+/* Check: the number of launches between Fewer and More, and how long a press takes beside it. With script off the
+   two are not drawn and the field is typed in. */
+.step { display: inline-flex; align-items: center; gap: var(--s1); padding: var(--s1); border-radius: calc(var(--r-m) + var(--s1));
+  background: var(--cell); }
+.step-b { display: inline-grid; place-items: center; width: var(--h-s); height: var(--h-s); padding: 0; border: 0;
+  border-radius: var(--r-m); background: none; color: var(--ink); cursor: pointer; }
+.step-b[hidden] { display: none; }
+.step-b:hover:not(:disabled) { box-shadow: inset 0 0 0 999px var(--wash); }
+.step-b:disabled { color: var(--ink2); cursor: default; }
+.step-b:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.step-b svg.i { width: 16px; height: 16px; }
+.go-n .step input { width: 52px; height: var(--h-s); background: var(--hi); box-shadow: none; }
+@media (pointer: coarse) { .step-b { width: 44px; height: 44px; } .go-n .step input { height: 44px; } }
+
+/* the run's card: what a command printed, what a run left and the other way to measure are rows of the Readiness
+   card's kind; the first one unfolds what was printed, the second the list of what is left */
+details.rd > summary { list-style: none; cursor: pointer; }
+details.rd > summary::-webkit-details-marker { display: none; }
+details.rd > summary:hover { box-shadow: inset 0 0 0 999px var(--wash); }
+details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
+.rd-last { font-family: var(--mono); font-size: var(--t-xs); font-weight: 400; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.rd[data-tone="red"] .rd-last { color: var(--red); }
+.rd-p { font-size: var(--t-sm); line-height: 1.4; }
+#run-left-delete, #run-switch-go { min-height: var(--h-s); padding: 0 var(--s3); font-size: var(--t-sm); }
+.rd-row > :is(a, form) { flex: none; margin-left: auto; }
+.rd-in { padding: 0 var(--s3) var(--s3) calc(var(--s3) * 2 + 20px); font-size: var(--t-sm); }
+#run-switch .rd-row { flex-wrap: wrap; }
+#run-switch .rd-tx { flex: 1 1 18rem; }
+.rd-says .printed { max-width: none; }
+/* the line under the headline that names the launch changes over in place (`motion.say`) */
+.dash-sub { position: relative; }
+.dash-sub > span { display: inline-block; }
+
 /* the last reports, and the investigations with what each filed: rows of a tile */
 .reps, .invs { display: grid; }
 .rep { display: grid; gap: var(--s2); padding: var(--s4) 0; border-top: 1px solid var(--line); }
@@ -208,7 +242,7 @@
 
 /* a recording under way: the launch and its stage, a cell for each launch,
    the stages of the one under way, a wait for the phone in numbers */
-.lx { display: grid; gap: 14px; max-width: var(--col); container-type: inline-size; }
+.lx { display: grid; gap: var(--s3); container-type: inline-size; }
 .lx-h { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s1) var(--s4); }
 .lx-fig { display: flex; align-items: baseline; gap: 7px; color: var(--ink2); font-size: var(--t-sm); }
 .lx-fig b { color: var(--ink); font-size: var(--t-2xl); line-height: 1; font-weight: 500;
@@ -222,19 +256,32 @@
 /* once the run ended: how the launch that did not finish, or the round, ended */
 .lx-now.failed > span { color: var(--red); }
 .lx-now:is(.done, .stopped, .cut) > span { color: var(--ink); }
-.lx-cells { display: flex; flex-wrap: wrap; gap: 6px; --cell-w: 40px; }
-.lx-cells.lx-many { --cell-w: 26px; gap: 5px; }
-.lx-cells li { position: relative; width: var(--cell-w); height: var(--cell-w); border-radius: var(--r-m); background: var(--cell);
-  box-shadow: inset 0 0 0 1.5px var(--track); overflow: hidden; display: grid; place-items: center; }
-.lx-cells.lx-many li { border-radius: var(--r-m); }
+/* a cell a launch, as wide as the row shares out and as tall as a button and a half: its number at the top, a tick
+   or a `!` at the bottom. Recorded is filled; under way is the selected surface with its ring, and fills from the
+   bottom as far as the launch is; to come is an outline, empty; the one that did not finish is red. Many launches
+   are small squares with no number. */
+.lx-cells { display: grid; grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); gap: var(--s2); }
+.lx-cells.lx-many { grid-template-columns: repeat(auto-fit, minmax(24px, 1fr)); gap: var(--s1); }
+.lx-cells li { position: relative; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start;
+  height: 56px; padding: var(--s2); border-radius: var(--r-m); background: none; box-shadow: inset 0 0 0 1px var(--track);
+  overflow: hidden; }
+.lx-cells.lx-many li { height: 24px; padding: 0; justify-content: center; align-items: center; }
+.lx-k { position: relative; color: var(--ink2); font-size: var(--t-xs); line-height: 1; font-variant-numeric: tabular-nums; }
+.lx-many .lx-k { display: none; }
 .lx-cells li > i { position: absolute; inset: 0; background: var(--fill); transform-origin: 50% 100%; }
-.lx-cells li > svg { position: relative; width: 60%; height: 60%; fill: none; stroke: var(--btnt); stroke-width: 2.2;
-  stroke-linecap: round; stroke-linejoin: round; }
-.lx-cells li > b { position: relative; color: var(--app); font-weight: 500; }
-.lx-cells li.now { background: var(--hi); box-shadow: inset 0 0 0 1px var(--ink2); }
-.lx-cells li.now > i { background: var(--ink2); }
+.lx-cells li > svg { position: relative; align-self: flex-end; width: 18px; height: 18px; fill: none; stroke: var(--btnt);
+  stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.lx-many li > svg { align-self: center; width: 14px; height: 14px; }
+.lx-cells li > b { position: relative; align-self: flex-end; color: var(--red); font-weight: 600; line-height: 1; }
+.lx-many li > b { align-self: center; }
 .lx-cells li.done { box-shadow: none; }
-.lx-cells li.failed { box-shadow: none; background: var(--red); }
+.lx-cells li.done .lx-k { color: var(--btnt); }
+.lx-cells li.now { background: var(--hi); box-shadow: inset 0 0 0 1px var(--ink2); }
+.lx-cells li.now > i { background: color-mix(in srgb, var(--ink) 12%, var(--hi)); }
+.lx-cells li.now .lx-k { color: var(--ink); font-weight: 500; }
+.lx-cells li.failed { background: var(--red-b); box-shadow: inset 0 0 0 1px var(--red); }
+.lx-cells li.failed .lx-k { color: var(--red); }
+.lx-cells li:is(.stopped, .cut) { box-shadow: inset 0 0 0 1px var(--ink2); }
 .lx-cells li:is(.failed, .stopped, .cut) > i { display: none; }
 .lx-cells li > u.warm { position: absolute; top: 4px; right: 4px; width: 9px; height: 9px; border-radius: 50%;
   background: var(--amber); box-shadow: 0 0 0 1.5px var(--ink2); }
@@ -287,14 +334,28 @@
   .lx-fig b { font-size: var(--t-2xl); }
 }
 /* a wait for the phone: the reading against the target, and the readings so far */
-.cool { display: grid; gap: var(--s2); padding: 14px var(--s4); border-radius: var(--r-m); background: var(--cell);
+/* a wait for the phone: a row under the stages, its icon, the reading against the target over how long it has waited,
+   and Details, which unfolds the readings so far and why it waits */
+.cool { display: grid; gap: var(--s2); padding: var(--s3); border-radius: var(--r-m); background: var(--cell);
   font-size: var(--t-sm); line-height: 1.45; }
-.cool-fig { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
-.cool-c { font-size: var(--t-md); font-weight: 500; }
-.cool-c b { font-size: var(--t-2xl); line-height: 1.1; font-weight: 500; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.cool-row { display: flex; align-items: flex-start; gap: var(--s3); }
+.cool-row > svg.i { flex: none; margin-top: 2px; color: var(--ink2); }
+.cool-tx { display: grid; gap: 2px; min-width: 0; }
+.cool-fig { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--s2); }
+.cool-c { font-weight: 500; }
+.cool-c b { font-weight: 500; font-variant-numeric: tabular-nums; }
 .cool-to { color: var(--ink2); }
-.cool-to b { color: var(--green); }
-.cool-src { flex-basis: 100%; color: var(--ink2); font-size: var(--t-xs); }
+.cool-to b { color: var(--ink); font-weight: 500; }
+.cool-t { color: var(--ink2); font-size: var(--t-xs); }
+.cool-src { color: var(--ink2); font-size: var(--t-xs); }
+.cool-more > summary { list-style: none; display: inline-flex; align-items: center; gap: var(--s1); min-height: var(--h-s);
+  margin-left: calc(20px + var(--s3)); padding: 0 var(--s2); margin-block: -4px; border-radius: var(--r-m); color: var(--ink);
+  font-size: var(--t-xs); cursor: pointer; }
+.cool-more > summary::-webkit-details-marker { display: none; }
+.cool-more > summary:hover { box-shadow: inset 0 0 0 999px var(--wash); }
+.cool-more > summary svg.i { width: 16px; height: 16px; }
+.cool-more[open] > summary svg.i { rotate: 180deg; }
+.cool-b { display: grid; gap: var(--s2); padding: var(--s2) 0 0 calc(20px + var(--s3)); }
 .cool-g { position: relative; height: 72px; container-type: size; margin-top: 22px; border-right: 1.5px dashed var(--track); }
 .cool-g svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .cool-tl { stroke: var(--green); stroke-width: 1.5; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; }
@@ -308,7 +369,7 @@
 .cool-dot::before { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--fill); }
 .cool-ax { display: flex; justify-content: space-between; color: var(--ink2); font-size: var(--t-xs); margin-top: -2px; }
 .cool-w { font-weight: 500; font-variant-numeric: tabular-nums; }
-.cool-flat { padding-left: 10px; box-shadow: inset 2px 0 0 var(--amber); }
+.cool-flat { margin-left: calc(20px + var(--s3)); padding-left: 10px; box-shadow: inset 2px 0 0 var(--amber); font-size: var(--t-xs); }
 .cool-rest, .cool-why { color: var(--ink2); font-size: var(--t-xs); }
 /* While the phone works, the launch under way and the stage under way breathe; a fill moves on as far as the run got,
    gliding at an even pace within a step and settling when a step ends; a reading's dot glides to the next (`start.js`). */

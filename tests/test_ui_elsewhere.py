@@ -121,20 +121,18 @@ def test_no_folder_is_asked_for_where_there_is_no_button(project):
     check("a project with no config has no way to read recordings yet", not page.all("div", id="elsewhere"))
 
 
-def test_while_a_check_runs_the_folder_cannot_be_looked_in(project):
+def test_while_a_check_runs_the_folder_waits_off_the_page(project):
+    """Nothing in the Check card can be pressed while a check runs, so the
+    card is not drawn, and the fold for a folder with it."""
     project.ready()
     a_run(project, "collect", done=1)
     page = page_of(site_of(project))
-    field = page.one("input", name="folder")
-    check("the field and its button wait", "disabled" in field.attrs
-          and "disabled" in page.one("div", id="elsewhere").one("button").attrs)
-    said = page.one("p", id="far-wait")
-    check("and a line beside them says until when, which the field names as its own",
-          said.text == "Waits for the check to finish." and field.attrs["aria-describedby"] == "far-h far-wait", said.text)
+    check("no Check card, no field for a folder", not page.all("section", id="check")
+          and not page.all("input", name="folder"))
     project.root.joinpath(".echolot", "log", "check.json").unlink()
     page = page_of(site_of(project))
-    check("with no check running, the line is not there",
-          not page.all("p", id="far-wait") and "disabled" not in page.one("input", name="folder").attrs)
+    check("with no check running, the field is there to fill",
+          "disabled" not in page.one("input", name="folder").attrs)
 
 
 # --- a look ---------------------------------------------------------------------------------------

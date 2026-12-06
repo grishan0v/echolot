@@ -213,10 +213,11 @@ def page_of(site: ui.Site):
 
 def rows(page) -> list[tuple[str, str, str]]:
     """A run as a list: each step's state, its name and what is said after
-    it. The launches are cells, and the stage under way is said beside
-    "Launch k of n" (a macrobenchmark's, beside its name), as is how the
-    launch that did not finish ended once the run did; each is read back
-    here as the row it stands for. The steps after them are the list itself."""
+    it. The launches are cells, each saying what it is to a reader who does
+    not see it; a launch under way whose `collect` names no stages says what
+    it is doing over the cells (a macrobenchmark's, beside its name), and
+    each is read back here as the row it stands for. The steps after them
+    are the list itself."""
     run = page.one("div", id="run")
     out = []
     head = run.all("p", "lx-now")
@@ -229,8 +230,12 @@ def rows(page) -> list[tuple[str, str, str]]:
     else:
         for cells in run.all("ol", "lx-cells"):
             launches = cells.all("li")
-            out += [(li.attrs["class"], f"Launch {i} of {len(launches)}",
-                     {"done": "recorded", "wait": ""}.get(li.attrs["class"], note)) for i, li in enumerate(launches, 1)]
+            for i, li in enumerate(launches, 1):
+                how = li.attrs["class"]
+                said = {"done": "recorded", "wait": ""}.get(how)
+                if said is None:
+                    said = note if how == "now" and note else li.one("span", "vh").text.split(": ", 1)[1]
+                out.append((how, f"Launch {i} of {len(launches)}", said))
     for ol in run.all("ol", "run"):
         out += [(li.attrs["class"], li.one("b").text, li.all("span")[-1].text) for li in ol.all("li")]
     return out
@@ -390,8 +395,12 @@ def test_the_number_of_launches_is_beside_the_button(project):
     form = page.one("form", id="check-form")
     field = form.one("input", id="launches")
     check("the field is the form's own, and its button is the head's", [n.attrs.get("id") for n in form.walk()
-          if n.tag in ("input", "button") and n.attrs.get("type") != "hidden"] == ["launches"]
+          if n.tag in ("input", "button") and n.attrs.get("type") not in ("hidden", "button")] == ["launches"]
           and button(page).attrs["form"] == "check-form", [n.tag for n in form.walk()])
+    steps = form.one("span", "step").all("button")
+    check("Fewer and More either side of it, for script to show and nothing to send", [
+        (b.attrs["aria-label"], b.attrs["data-step"], "hidden" in b.attrs, b.attrs.get("name")) for b in steps]
+          == [("Fewer launches", "-1", True, None), ("More launches", "1", True, None)], steps)
     check("it is named by a label a reader sees", form.one("label", **{"for": "launches"}).text == "Launches")
     check("a whole number from 1 to 20, the browser's to check before a press is sent",
           {k: field.attrs.get(k) for k in ("type", "name", "min", "max", "step", "inputmode", "value")} == {
@@ -1179,8 +1188,9 @@ def test_a_run_ticks_its_launches_off_from_collects_own_file(project, done, expe
     check("a launch recorded has its tick, the one under way and those to come have none, and each says so to a reader",
           [bool(li.all("svg")) for li in cells] == [state == "done" for state, _, _ in expected[:3]]
           and [li.one("span", "vh").text for li in cells][done] == f"Launch {done + 1}: under way", cells)
-    check("which launch is under way, in a figure, and the steps after the launches wait, as rings",
-          page.one("p", "lx-fig").text == f"Launch {done + 1} of 3"
+    check("which launch is under way, in the line under the headline and nowhere else, and the steps after the "
+          "launches wait, as rings", page.one("p", "dash-sub").text == f"Launch {done + 1} of 3"
+          and not page.all("p", "lx-fig") and f"Launch {done + 1} of 3" not in page.one("div", id="run").text
           and all(li.all("i", "ring") for li in page.one("ol", "run").all("li")))
     check("the phone may be watched", note in page.one("p", id="run-note").text)
     stop = [f for f in page.all("form") if f.attrs["action"] == f"/{site.token}/check/stop"]
@@ -1271,7 +1281,7 @@ def test_what_the_page_of_a_run_asks_for_while_it_runs(project):
     piece = read(reply.body).one("div", id="run-now")
     check("the run as it stands, and that it runs", reply.status == 200 and piece.attrs["data-state"] == "running"
           and [li.attrs["class"] for li in piece.one("ol", "lx-cells").all("li")] == ["done", "now", "wait"]
-          and piece.one("p", "lx-fig").text == "Launch 2 of 3", reply.body[:300])
+          and piece.attrs["data-sub"] == "Launch 2 of 3" and not piece.all("p", "lx-fig"), reply.body[:300])
     check("with the sentence for a reader who does not see it", piece.attrs["data-said"]
           == "A check of coldStart is running: launch 2 of 3, recording.")
     check("the same run the page was drawn with", piece.raw() == page_of(site).one("div", id="run-live").raw())
@@ -1379,8 +1389,10 @@ def test_a_recording_that_fails_shows_what_collect_said(project):
     site, echolot = serving(project.ready(), fail="collect", says=said)
     press(site, fields={"what": "record:coldStart"})
     page = page_of(site)
-    check("a sentence of the page's own first", page.one("p", id="run-end").text
-          == "The recording did not finish. Nothing was analysed.", page.one("p", id="run-end").text)
+    check("the head says where it stopped short, and the run's card does not say it again",
+          page.one("h1").text == "The recording stopped short"
+          and page.one("p", "dash-sub").text == "At launch 1, after 0 launches recorded"
+          and not page.all("p", id="run-end"), page.one("section", id="run-card").text)
     check("then the command, as a person would type it", page.one("div", id="run").all("code")[0].text
           == "echolot collect -c echolot.yml -n 5")
     check("and what it said, in its own words, as text", page.one("pre", "printed").raw()
@@ -1404,15 +1416,105 @@ def test_a_run_that_ended_is_drawn_as_it_was_while_it_went(project):
     page = page_of(site_of(project))
     check("the cells, the launch that did not finish marked", [li.attrs["class"] for li in
                                                                page.one("ol", "lx-cells").all("li")]
-          == ["done", "failed", "wait"] and page.one("p", "lx-fig").text == "Launch 2 of 3")
+          == ["done", "failed", "wait"] and page.one("p", "dash-sub").text == "At launch 2, after 1 launch recorded")
     stages = page.one("ol", "ladder").all("li")
     check("and its stages as they stood, with what the one it ended in took", [li.attrs["class"] for li in stages]
           == ["done", "done", "failed", "wait", "wait"] and stages[2].one("time").text == "3 s", page.one("ol", "ladder").raw())
-    check("then what the page says of the end", page.one("p", id="run-end").text
-          == "The recording did not finish. 1 recording was finished before that and is kept. Nothing was analysed.",
-          page.one("p", id="run-end").text)
+    check("and no sentence of the end under them: the head says it", not page.all("p", id="run-end"),
+          page.one("div", id="run").text)
     check("a run that ended asks for nothing", "data-poll" not in page.one("div", id="run").attrs
           and not page.all("div", id="run-live"))
+
+
+_STAGES = ["stop", "cool", "trace", "open", "record", "save"]
+_TOOK = {"s": {"stop": 1.0, "cool": 0.0, "trace": 1.5, "open": 2.0, "record": 12.0, "save": 4.0}}
+
+
+def _staged(project: Project, **fields) -> None:
+    """The run's `collect.json` with the stages of a launch, as a `collect`
+    that names them writes it, and two launches already recorded."""
+    said = project.root / ".echolot" / "log" / "collect.json"
+    said.write_text(json.dumps({**json.loads(said.read_text()), "stages": _STAGES, "took": [_TOOK, _TOOK], **fields}),
+                    encoding="utf-8")
+
+
+def _no_button_of_its_own(card) -> bool:
+    """The head holds the page's one primary button: the run's card has none,
+    and no button that starts a check."""
+    return not card.all("button", "primary") and not card.all("a", "primary") and not card.all(id="check-go")
+
+
+def test_the_run_card_while_recording_fills_the_launch_under_way_and_outlines_the_rest(project):
+    a_run(project.ready(), "collect", done=2, launches=5, ago=60)
+    now = time.time()
+    _staged(project, stage="record", stage_at=now - 3, traced_at=now - 5, trace_s=12.0,
+            spent={"stop": 1.0, "cool": 0.0, "trace": 1.6, "open": 1.9})
+    page = page_of(site_of(project))
+    card = page.one("section", id="run-card")
+    cells = card.one("ol", "lx-cells").all("li")
+    check("five cells: two recorded, the one under way, two to come",
+          [li.attrs["class"] for li in cells] == ["done", "done", "now", "wait", "wait"], card.raw())
+    check("a recorded cell has its tick, one to come is empty",
+          cells[0].all("svg") and not cells[3].all("svg") and "scaleY(0.0000)" in cells[3].one("i").attrs["style"])
+    check("the one under way fills by what is left of the trace, and says it",
+          cells[2].attrs["title"] == "7 s left of 12 s"
+          and "scaleY(0.0000)" not in cells[2].one("i").attrs["style"], cells[2].raw())
+    check("the stages of the launch under way are under the cells",
+          [li.attrs["class"] for li in card.one("ol", "ladder").all("li")] == ["done", "done", "done", "done", "now",
+                                                                              "wait"])
+    check("the head counts the launch, the card does not count it again",
+          page.one("p", "dash-sub").text == "Launch 3 of 5" and "Launch 3 of 5" not in card.text, card.text)
+    check("the card has no button of its own: the head's Stop is the one", _no_button_of_its_own(card)
+          and page.one("div", "dash-head").all("button"), card.raw())
+
+
+def test_the_run_card_while_the_phone_cools_says_it_in_a_row_of_its_own(project):
+    config = project.ready().root / "echolot.yml"
+    config.write_text(config.read_text() + "\nrunner:\n  cooldown: {max_c: 38}\n", encoding="utf-8")
+    a_run(project, "collect", done=2, launches=5, ago=90)
+    now = time.time()
+    _staged(project, stage="cool", stage_at=now - 40, spent={"stop": 1.0}, cooling_sensor="cpu", cooling_c=38.4,
+            cooling_target_c=36.0, cooling_rest_c=34.0, cooling_since=now - 40, cooling_limit_s=180)
+    card = page_of(site_of(project)).one("section", id="run-card")
+    cool = card.one("div", "cool")
+    check("the row says the temperature now and the one it waits for",
+          cool.one("span", "cool-c").text == "38.4 °C" and "36.0 °C" in cool.one("span", "cool-to").text, cool.raw())
+    check("and the ladder does not say it again under its stage",
+          "°C" not in card.one("ol", "ladder").text, card.one("ol", "ladder").raw())
+    check("the cells still show the launch it waits before", [li.attrs["class"] for li in
+                                                             card.one("ol", "lx-cells").all("li")][2] == "now")
+    check("and no button of its own", _no_button_of_its_own(card))
+
+
+def test_the_run_card_after_a_launch_failed_marks_it_and_folds_what_the_command_printed(project):
+    from tests.test_leftovers import _half_a_set, _wrote
+
+    a_run(project.ready(), "collect", end="failed", done=2, launches=5, ago=60)
+    now = time.time()
+    _staged(project, stage="open", stage_at=now - 6, finished=now - 4, exit=2,
+            spent={"stop": 1.0, "cool": 0.0, "trace": 1.6})
+    log = job.log_path(project.root, "check", "collect")
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text("echolot collect: launch 3 of 5\nadb: Error type 3\n"
+                   "Error: Activity class {com.example.app/.MainActivity} does not exist.\n", encoding="utf-8")
+    _wrote(project.root, _half_a_set(project.root, "failed", scenario="coldStart", n=2))
+    page = page_of(site_of(project))
+    card = page.one("section", id="run-card")
+    cells = card.one("ol", "lx-cells").all("li")
+    check("the launch that failed is marked, the ones after it are outlined",
+          [li.attrs["class"] for li in cells] == ["done", "done", "failed", "wait", "wait"]
+          and cells[2].one("b").text == "!", card.one("ol", "lx-cells").raw())
+    printed = card.one("details", id="run-printed")
+    check("the last line the command printed is the row, all of it is in the fold",
+          printed.one("b", "rd-last").text == "Error: Activity class {com.example.app/.MainActivity} does not exist."
+          and printed.one("pre", "printed").raw().startswith("echolot collect: launch 3 of 5"), printed.raw())
+    check("with the command that printed it", printed.one("span", "rd-sub").one("code").text
+          == "echolot collect -c echolot.yml", printed.raw())
+    check("what the attempt left is a row with its Delete", card.one("div", id="run-left").all(id="run-left-delete"))
+    check("the head says where it stopped short, the card does not", not card.all("p", id="run-end")
+          and page.one("p", "dash-sub").text == "At launch 3, after 2 launches recorded", card.text)
+    check("and no button of its own: the head holds it", _no_button_of_its_own(card)
+          and page.one("div", "dash-head").all("button", "primary"), card.raw())
 
 
 def test_a_macrobenchmark_whose_apk_did_not_install_shows_the_reason_and_the_fix_whole(project, tmp_path, monkeypatch):
@@ -1552,8 +1654,8 @@ def test_a_recording_that_fails_midway_keeps_what_it_recorded(project):
     site, _ = serving(project.ready(), fail="collect", fail_at=2, says="repeat 3 of 3: the screen went dark.")
     press(site, fields={"what": "record:coldStart"})
     page = page_of(site)
-    check("two were finished and are kept", page.one("p", id="run-end").text == (
-        "The recording did not finish. 2 recordings were finished before that and are kept. Nothing was analysed."))
+    check("two were finished, and the head says so", page.one("p", "dash-sub").text
+          == "At launch 3, after 2 launches recorded" and not page.all("p", id="run-end"))
     check("the third is the one that failed", [r[0] for r in rows(page)] == ["done", "done", "failed", "wait", "wait", "wait"])
 
 
@@ -1844,10 +1946,11 @@ def test_a_scenario_the_config_does_not_name_is_refused(project):
     check("and a press that asks for something else is no press", reply.status == 400 and not echolot.ran)
 
 
-def test_the_cards_are_held_while_a_run_is_on(project):
+def test_no_choice_is_offered_while_a_run_is_on(project):
     a_run(several(project), "analyze", do="read", scenario="feedScroll")
     page = page_of(site_of(project))
-    check("no choice can be made under a run", all("disabled" in c.attrs for c in page.one("div", "opts").all("input")))
+    check("no choice can be made under a run: the Check card waits for it to end",
+          not page.all("section", id="check") and not page.all("div", "opts") and not page.all("input", name="what"))
 
 
 def test_the_press_with_no_fields_is_the_page_s_own_scenario(project):
