@@ -1132,6 +1132,7 @@
   "check.card.unchecked": "Not checked yet.",
   "check.why.upgrade": "Not yet: this project's files were written by a newer echolot. Upgrade it first.",
   "check.why.init": "Not yet: echolot is not set up in this project. The step under What to do next comes first.",
+  "check.why.init_older": "Not yet: echolot's files in this project are from an older version. The step under What to do next comes first.",
   "check.why.doctor": "Not yet: this computer's last self-check did not pass, so no report made here could be trusted. The step under What to do next comes first.",
   "check.why.setup": "Not yet: echolot does not know this app. It needs an `echolot.yml`, and the step under What to do next writes one.",
   "check.why.fix_config": "Not yet: `echolot.yml` does not load. What to do next names the line to fix.",

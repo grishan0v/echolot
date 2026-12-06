@@ -258,6 +258,10 @@ def test_a_project_with_older_files_hears_to_bring_them_up_to_date(project):
         words, again = i18n.t("dash.head.update"), i18n.t("start.refresh")
     check("the head names the step", page.one("h1").text == words, page.one("h1").text)
     check("and no first check", "first check" not in head.text, head.text)
+    with i18n.use("en"):
+        older = i18n.t("check.why.init_older")
+    check("the check's card says the files are older, not that echolot is not set up",
+          older in page.text and "is not set up" not in page.text, page.text)
     primary = [n for n in page.walk() if "primary" in (n.attrs.get("class") or "").split()]
     check("the press reads the project anew", len(primary) == 1 and primary[0].tag == "a"
           and primary[0].text == again and primary[0].attrs["href"].endswith("/anew"),
