@@ -106,9 +106,12 @@ def test_a_macrobenchmark_check_that_wrote_no_trace_offers_the_build_on_the_phon
     site = failed(project)
     page = read(get(site).body)
     offer = page.one("div", id="run-switch")
-    check("beside the failure, in plain words", "Or measure the build that is on the phone." in offer.text
-          and "nothing is built, signed or installed on this computer" in offer.text
-          and "The next screen shows what that changes in echolot.yml before anything does." in offer.text, offer.text)
+    more = page.one("div", id="more-switch").text
+    check("beside the failure, in plain words, what it does in the drawer its More opens (#1456)",
+          "Or measure the build that is on the phone." in offer.text
+          and offer.one("a", id="more-switch-at").attrs["href"] == "#more-switch"
+          and "nothing is built, signed or installed on this computer" in more
+          and "The next screen shows what that changes in echolot.yml before anything does." in more, more)
     go = offer.one("a", id="run-switch-go")
     check("a link to the screen, not a press", go.text == "Measure the build on the phone instead"
           and go.attrs["href"] == f"/{site.token}/switch", go.attrs)

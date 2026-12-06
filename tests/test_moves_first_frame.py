@@ -111,7 +111,7 @@ def test_its_revert_reads_as_faster_and_the_limit_says_what_it_is_on():
     check("faster, by the first frame", v["movement"] == moves.FASTER and v["by"] == moves.BY_STARTUP
           and v["headline"] == "Faster to the first frame by 396 ms, under 20%", v)
     check("with the whole launch beside it", "The whole launch, to the app's reportFullyDrawn, moved less, from "
-          "4.6 s to 4.5 s, 1% less: the time after the first frame went from 1.2 s to 1.6 s." in v["text"], v["text"])
+          "4.59 s to 4.54 s, 1% less: the time after the first frame went from 1.2 s to 1.6 s." in v["text"], v["text"])
     note = {n["id"]: n for n in got["notes"]}["budget"]
     check("still over the limit, which is on the whole launch", note["title"] == "Still over the limit."
           and note["text"] == "The launch takes 4.54 s. You allowed 4.50 s, so it runs 1% over. The limit is on "

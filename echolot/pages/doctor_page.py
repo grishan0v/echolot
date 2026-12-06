@@ -34,7 +34,8 @@ def pc_failed(st: dict[str, Any], step: dict[str, Any], link: Link) -> dict[str,
         return None
     facts = (st.get("last_doctor") or {}).get("facts") or {}
     failed = [(name, None) for name in facts.get("failed") or () if isinstance(name, str)]
-    head = kit.tile_head("checks", e(t("doctor.title")), t("doctor.sub"))
+    head = kit.tile_head("checks", e(t("doctor.title")),
+                         right_html=kit.drawer("doctor", t("doctor.title"), f'<p>{e(t("doctor.sub"))}</p>'))
     button = f'<form method="post" action="{e(action)}" id="doctor-form"></form>'
     html = (f'<article class="tile doc" id="doctor" data-state="{dash.PC_FAILED}">{head}'
             f'<div id="doctor-rows" aria-live="polite">{_rows(failed, facts.get("checks"))}</div>{button}</article>')

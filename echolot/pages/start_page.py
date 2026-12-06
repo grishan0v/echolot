@@ -693,9 +693,11 @@ def _run(run: dict[str, Any], link: Link, stop_above: bool = False) -> str:
 def _switch(href: str) -> str:
     """After a macrobenchmark's round that wrote no trace, the other way,
     which builds nothing (#1173): a sentence, and the screen that shows what
-    it changes in `echolot.yml` before anything is changed."""
+    it changes in `echolot.yml` before anything is changed. What that way
+    does waits in its drawer."""
+    more = kit.drawer("switch", t("start.more.switch"), f'<p>{markup("start.switch.text")}</p>')
     return (f'<div class="callout" id="run-switch">{kit.icon("grey")}<div class="stack gap-2">'
-            f'<p class="small measure"><b>{e(t("start.switch.lead"))}</b> {markup("start.switch.text")}</p>'
+            f'<p class="small measure"><b>{e(t("start.switch.lead"))}</b> {more}</p>'
             f'<div class="rowf"><a class="btn line" href="{e(href)}" id="run-switch-go">{e(t("start.switch.go"))}'
             '</a></div></div></div>')
 
@@ -902,8 +904,9 @@ def _reports(view: dict[str, Any], link: Link, far_card: str = "") -> str:
     damaged = view.get("hunt_unreadable")
     lost = f'<p class="small measure">{kit.prose(damaged)}.</p>' if damaged else ""
     listed = f'<ul class="invs">{past}</ul>' if past else ""
-    earlier = (f'<div class="stack gap-3"><h3 class="h3">{e(t("start.invs.title"))}</h3>'
-               f'<p class="small sub measure">{e(t("start.invs.lead"))}</p>{lost}{listed}</div>' if past or lost else "")
+    more = kit.drawer("investigations", t("start.invs.title"), f'<p>{e(t("start.invs.lead"))}</p>')
+    earlier = (f'<div class="stack gap-3"><div class="rowf"><h3 class="h3">{e(t("start.invs.title"))}</h3>{more}</div>'
+               f'{lost}{listed}</div>' if past or lost else "")
     return (f'<section class="stack gap-5" aria-labelledby="reps-h"><div class="stack gap-3">'
             f'<h2 class="h2" id="reps-h">{e(t("start.reports.title"))}</h2><ul class="reps">{"".join(cards)}</ul></div>'
             f'{earlier}</section>')

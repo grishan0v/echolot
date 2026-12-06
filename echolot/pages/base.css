@@ -269,6 +269,30 @@ details.tg.big > summary { font-size: var(--t-md); color: var(--ink); min-height
 details.tg.big > .tg-b { padding-top: var(--s3); gap: var(--s4); }
 @media (pointer: coarse) { details.tg > summary, details.tg.big > summary { min-height: 44px; } }
 
+/* More, and the drawer it opens (`kit.drawer`): a panel at the top right of the page over the scrim, as tall as what it says, set outside the page
+   by `kit.document`. With script off it shows while the address names it, and Close and the scrim are links back to
+   More; with script on `base.js` opens it as a modal (`on`), and the page under it is inert. */
+.dr-o { display: inline-flex; align-items: center; gap: 2px; padding: 0 var(--s1) 0 var(--s2); border-radius: var(--r-s);
+  color: var(--ink2); font-weight: 500; text-decoration: none; white-space: nowrap; }
+.dr-o:hover { color: var(--ink); box-shadow: inset 0 0 0 999px var(--wash); }
+.dr-o .i { width: 16px; height: 16px; transform: rotate(-90deg); }
+.t-head > .dr-o { margin-top: 2px; font-size: var(--t-sm); }
+p > .dr-o:only-child { margin-left: calc(-1 * var(--s2)); }
+.drawer { display: none; position: fixed; inset: 0; z-index: 50; }
+.no-js .drawer:target, .drawer.on { display: block; }
+html:has(.drawer.on), .no-js:has(.drawer:target) { overflow: hidden; }
+.dr-sh { position: absolute; inset: 0; background: var(--scrim); cursor: default; }
+.dr-p { position: absolute; top: var(--s4); right: var(--s4); max-height: calc(100% - 2 * var(--s4) - env(safe-area-inset-bottom, 0px));
+  width: min(420px, calc(100% - 2 * var(--s4))); display: flex; flex-direction: column; gap: var(--s3); padding: var(--s5);
+  overflow: auto; overscroll-behavior: contain; border-radius: var(--r-l); background: var(--app); border: 1px solid var(--cardb); }
+.dr-h { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+.dr-t { font-size: var(--t-md); line-height: 1.15; font-weight: 500; overflow-wrap: anywhere; text-wrap: balance; }
+.dr-b { display: grid; gap: var(--s3); color: var(--ink2); min-width: 0; }
+.dr-b > * { min-width: 0; }
+@media (max-width: 699px) {
+  .dr-p { top: var(--s3); right: var(--s3); max-height: calc(100% - 2 * var(--s3) - env(safe-area-inset-bottom, 0px)); width: calc(100% - 2 * var(--s3)); padding: var(--s4); }
+}
+
 /* what is in progress: a ring with a dot in it, which breathes while the page waits (`base.css`, "Motion") */
 .beat { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--blue-b);
   box-shadow: inset 0 0 0 1.5px var(--blue); }
@@ -502,6 +526,9 @@ code.at { overflow-wrap: break-word; }
   /* a fold, a row that opens, a tile that is one fold: what it holds unrolls */
   .mo details.tg[open] > .tg-b, .mo .grp-r[open] > .grp-b, .mo .tech > details[open] > .tech-b {
     animation: m-unroll var(--d) var(--ease) backwards; animation-delay: 90ms; }
+  /* a drawer slides in from the right over its scrim */
+  .mo .drawer.on > .dr-p { animation: m-slide var(--d) var(--ease) backwards; }
+  .mo .drawer.on > .dr-sh { animation: m-fade var(--d) var(--ease) backwards; }
 
   /* waiting: the mark pings slowly, one ping every 1.8 s, and what is in progress breathes; opacity only, and only
      while the page is looked at and they are on screen (`motion.loop`) */
@@ -527,6 +554,7 @@ code.at { overflow-wrap: break-word; }
 @keyframes m-wake { 0% { transform: none; } 35% { transform: scale(1.045); } 100% { transform: none; } }
 @keyframes m-row { from { opacity: 0; transform: translateX(var(--row-x, -8px)); } }
 @keyframes m-unroll { from { opacity: 0; transform: translateY(-6px); } }
+@keyframes m-slide { from { opacity: 0; transform: translateX(30px); } }
 @keyframes m-up { from { opacity: 0; transform: translateY(6px); } }
 @keyframes m-focus { from { outline-offset: 7px; outline-color: transparent; } }
 @keyframes m-sonar { 0% { opacity: .16; } 22% { opacity: 1; } 60%, 100% { opacity: .16; } }
@@ -537,7 +565,7 @@ code.at { overflow-wrap: break-word; }
 }
 
 @media print {
-  .needs-js, .theme, .lang { display: none !important; }
+  .needs-js, .theme, .lang, .dr-o { display: none !important; }
   html, body { background: var(--app); }
   .tile { break-inside: avoid; }
 }
