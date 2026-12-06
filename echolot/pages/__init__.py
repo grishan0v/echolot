@@ -1,9 +1,10 @@
 """Pages for a person: the report, and what comes after it, as HTML.
 
 A page is one file that opens from disk: no network, nothing fetched, its
-face (Mona Sans, from `fonts/`) written into it, inline SVG, plain CSS and a
-little script. The same input gives the same bytes. A page is tiles on a soft
-ground: `base.css` says how colour is spent, and `kit` has the pieces.
+face (Outfit, from `fonts/`) written into it, inline SVG, plain CSS and a
+little script. The same input gives the same bytes. A page is cards of warm
+glass on a light grey ground: `base.css` has the tokens every size and colour
+comes from, and `kit` has the pieces.
 
 What a page is made of is kept apart from the page, so that the next one is
 arranged from the same pieces:
@@ -14,7 +15,7 @@ arranged from the same pieces:
                     one fold, a chart, the tick, the tile that leads to the
                     agent, its pill, the request
     base.css/.js    tokens, type, tiles, levels, folds, buttons, charts, the tooltip
-    fonts/          Mona Sans, two files as Google Fonts serves them, and OFL.txt
+    fonts/          Outfit 400 and 500, as its project publishes them, and OFL.txt
     tiles.css       what the pages of measurements share: the checks beside
                     the tile that sums them up, a tile that opens in place,
                     rows that open, a tile that is one fold, Markdown as HTML

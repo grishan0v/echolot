@@ -68,7 +68,7 @@ def _phone(on: bool) -> str:
     what is ready while one is connected, in grey while none is."""
     ink = "var(--green)" if on else "var(--grey)"
     return (f'<svg class="ico phone-ico" viewBox="0 0 16 16" aria-hidden="true">'
-            f'<rect x="4" y="1.5" width="8" height="13" rx="1.9" fill="{"var(--green-soft)" if on else "none"}" '
+            f'<rect x="4" y="1.5" width="8" height="13" rx="1.9" fill="{"var(--green-b)" if on else "none"}" '
             f'stroke="{ink}" stroke-width="1.5"/><path d="M7 11.9h2" stroke="{ink}" stroke-width="1.5" '
             f'stroke-linecap="round"/></svg>')
 

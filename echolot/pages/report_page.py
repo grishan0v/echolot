@@ -479,7 +479,7 @@ _STATES = (("on_cpu", "report.state.on_cpu", "s-on"), ("sleeping", "report.state
 # The narrowest the bar is while it shows names inside it: under 700 px the page leaves them to the key (`report.css`),
 # and at 700 px the bar is what is left of 700 after the page's gutters (2 x 24), the tile's padding (2 x 24), the well's
 # (2 x 18) and a scrollbar: some 550 px, less the gaps between its segments. A name is written inside a segment only where
-# it fits there whole at that width: the bar's face (Mona Sans, 13.5 px, semibold) runs about 5.3 px a character in
+# it fits there whole at that width: the bar's face (Outfit, 14 px, medium) runs about 6.5 px a character in
 # Chrome, counted here as 7 to leave room for a fallback face, plus the segment's own padding (2 x 12). The key under
 # the bar has every state whole all the same (#1167).
 _BAR_PX, _BAR_CHAR_PX, _BAR_PAD_PX = 540, 7.0, 24

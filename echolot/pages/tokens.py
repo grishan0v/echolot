@@ -1,0 +1,88 @@
+"""The colour tokens of `base.css`, read back from the sheet, and how far apart
+a word and the ground it is set on are, in WCAG's contrast ratio.
+
+A theme's tokens are its block on `:root` in `base.css`: the first one for
+the light theme, the one on `:root[data-theme="dark"]` for the dark one. A
+ground that is glass (`--card`, `--cell`) is laid over what is under it, as
+the browser lays it, before a word is measured on it.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Sequence
+
+from . import kit
+
+THEMES = ("light", "dark")
+# Where a word stands: the app's ground at its top and at its foot, a card on
+# either, a cell on a card, and the selected surface. Each is a stack of
+# tokens, the lowest first.
+GROUNDS: tuple[tuple[str, ...], ...] = (
+    ("--app",), ("--app2",), ("--app", "--card"), ("--app2", "--card"),
+    ("--app", "--card", "--cell"), ("--app2", "--card", "--cell"), ("--hi",))
+LEVELS = ("red", "amber", "green", "grey", "blue")
+MINIMUM = 4.5
+
+_OPENERS = {"light": ":root {", "dark": ':root[data-theme="dark"] {'}
+_HEX = re.compile(r"#([0-9a-fA-F]{6})\b")
+_RGBA = re.compile(r"rgba\(\s*(\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\s*\)")
+
+Colour = tuple[float, float, float, float]
+
+
+def colours(theme: str) -> dict[str, Colour]:
+    """The colour tokens of a theme: each name and its red, green, blue (0 to
+    255) and alpha (0 to 1)."""
+    css = kit.asset("base.css")
+    start = css.index("{", css.index(_OPENERS[theme])) + 1
+    out = {}
+    for name, value in re.findall(r"(--[a-z0-9-]+):\s*([^;]+);", css[start:css.index("}", start)]):
+        if m := _HEX.fullmatch(value.strip()):
+            h = m.group(1)
+            out[name] = (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), 1.0)
+        elif m := _RGBA.fullmatch(value.strip()):
+            out[name] = (float(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4)))
+    return out
+
+
+def ground(theme: str, stack: Sequence[str]) -> Colour:
+    """What the browser draws where the tokens of `stack` lie one over the
+    other, the lowest first: one opaque colour."""
+    tok = colours(theme)
+    r, g, b, _ = tok[stack[0]]
+    for name in stack[1:]:
+        fr, fg, fb, a = tok[name]
+        r, g, b = fr * a + r * (1 - a), fg * a + g * (1 - a), fb * a + b * (1 - a)
+    return (r, g, b, 1.0)
+
+
+def _luminance(c: Colour) -> float:
+    def lin(v: float) -> float:
+        v /= 255
+        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+    return 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
+
+
+def contrast(word: Colour, on: Colour) -> float:
+    """WCAG's contrast ratio of two opaque colours, 1 to 21."""
+    a, b = sorted((_luminance(word), _luminance(on)), reverse=True)
+    return (a + 0.05) / (b + 0.05)
+
+
+def pairs(theme: str) -> list[tuple[str, str, float]]:
+    """Every word a page sets on a ground, as (word, ground, ratio): ink and
+    ink2 on each ground of `GROUNDS` (ink alone on the selected surface,
+    where the second line takes the first colour), each level's word on its
+    own pale ground, the button's word on the button, a word on a bar's fill
+    and on its track."""
+    tok = colours(theme)
+    out = []
+    for stack in GROUNDS:
+        under = ground(theme, stack)
+        for word in ("--ink",) if stack == ("--hi",) else ("--ink", "--ink2"):
+            out.append((word, " over ".join(reversed(stack)), contrast(tok[word], under)))
+    for word, on in [*((f"--{x}", f"--{x}-b") for x in LEVELS),
+                     ("--btnt", "--btn"), ("--btnt", "--fill"), ("--ink", "--track")]:
+        out.append((word, on, contrast(tok[word], tok[on])))
+    return out

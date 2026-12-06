@@ -328,9 +328,9 @@ def _figures(c: dict[str, Any]) -> str:
     """What a check found, added up, before and after, the after large. The
     arrow is a picture: a screen reader hears which figure is which."""
     return (f'<div class="ba"><span class="vh">{e(t("cmp.vh.before"))} </span>'
-            f'<span class="ba-b">{kit.fig(_figure(c, c["before"]))}</span>'
+            f'<span class="ba-b">{e(_figure(c, c["before"]))}</span>'
             f'<span class="ba-to" aria-hidden="true">{kit.drawn("arrow")}</span>'
-            f'<span class="vh">{e(t("cmp.vh.after"))} </span><span class="ba-a">{kit.fig(_figure(c, c["after"]))}</span></div>')
+            f'<span class="vh">{e(t("cmp.vh.after"))} </span><span class="ba-a">{e(_figure(c, c["after"]))}</span></div>')
 
 
 def _side_face(face: Any, metric: str) -> dict[str, Any] | None:

@@ -4,74 +4,74 @@
    tiles.css. */
 
 /* the top: the launch, two thirds; the time limit, a third */
-.hero { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.hero { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5); }
 .launch { grid-column: span 2; }
 .launch:only-child { grid-column: 1 / -1; }
-.warn { flex-direction: row; align-items: flex-start; gap: 14px; margin-bottom: 16px; }
+.warn { flex-direction: row; align-items: flex-start; gap: 14px; margin-bottom: var(--s4); }
 .warn p + p { margin-top: 6px; }
 /* a package's or a file's name is one word, often longer than a phone's line */
 .warn p { overflow-wrap: anywhere; }
-.links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.links-k { font-size: 13px; color: var(--ink-2); }
+.links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.links-k { font-size: var(--t-sm); color: var(--ink2); }
 
 .v { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px 28px; align-items: end; }
 .v-say { display: grid; gap: 10px; justify-items: start; }
-.v-h { display: grid; gap: 4px; }
-.v-lead { font-size: 17px; line-height: 1.3; font-weight: 600; color: var(--ink-2); }
-.v-num { font-size: 76px; line-height: .92; font-weight: 600; font-stretch: 112.5%; letter-spacing: -.03em; }
-.v-plain { font-size: var(--t-xl); line-height: 1.25; font-weight: 700; }
-.v-say .lead { font-size: 15.5px; max-width: 62ch; }
-.runs { display: grid; gap: 8px; justify-items: end; }
+.v-h { display: grid; gap: var(--s1); }
+.v-lead { font-size: var(--t-md); line-height: 1.3; font-weight: 500; color: var(--ink2); }
+.v-num { font-size: var(--t-2xl); line-height: 1.15; font-weight: 500; letter-spacing: -.03em; }
+.v-plain { font-size: var(--t-xl); line-height: 1.15; font-weight: 500; }
+.v-say .lead { font-size: var(--t-sm); max-width: 62ch; }
+.runs { display: grid; gap: var(--s2); justify-items: end; }
 .runs-p { display: flex; align-items: flex-end; gap: 10px; height: 92px; }
-.runs-p span { display: grid; justify-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-2); border-radius: 10px; }
-.runs-p i { display: block; width: 34px; border-radius: 9px; background: var(--time-2); }
-.runs-p .med i { background: var(--time); }
-.runs-p .med { color: var(--ink); font-weight: 600; }
-.runs-k { font-size: 12.5px; color: var(--ink-2); text-align: right; max-width: 24ch; }
+.runs-p span { display: grid; justify-items: center; gap: 6px; font-size: var(--t-xs); color: var(--ink2); border-radius: var(--r-m); }
+.runs-p i { display: block; width: 34px; border-radius: var(--r-m); background: var(--track); }
+.runs-p .med i { background: var(--fill); }
+.runs-p .med { color: var(--ink); font-weight: 500; }
+.runs-k { font-size: var(--t-xs); color: var(--ink2); text-align: right; max-width: 24ch; }
 
 /* The well keeps to its tile: the bar shrinks to it rather than widening it to its labels, and the line beside the
    heading goes under it where the two do not fit on one. */
 .mt { grid-template-columns: minmax(0, 1fr); }
-.mt-h { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; align-items: baseline; }
-.mt-t { font-weight: 600; }
-.mt-s { font-size: 13.5px; color: var(--ink-2); }
+.mt-h { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px var(--s4); align-items: baseline; }
+.mt-t { font-weight: 500; }
+.mt-s { font-size: var(--t-sm); color: var(--ink2); }
 .seg { display: flex; gap: 3px; height: 40px; }
-.seg i { display: flex; align-items: center; min-width: 6px; border-radius: 10px; padding: 0 12px; overflow: hidden; white-space: nowrap;
-  font-style: normal; font-size: 13.5px; font-weight: 600; line-height: 1; }
+.seg i { display: flex; align-items: center; min-width: 6px; border-radius: var(--r-m); padding: 0 var(--s3); overflow: hidden; white-space: nowrap;
+  font-style: normal; font-size: var(--t-sm); font-weight: 500; line-height: 1; }
 .seg .s-small { padding: 0; }
-.s-on { background: var(--time); color: var(--on-time); }
-.s-sleep { background: var(--time-2); color: var(--on-time-2); }
-.s-wait { background: var(--time-3); }
-.s-kernel { background: var(--time-4); }
-.seg-k { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 13.5px; color: var(--ink-2); }
-.seg-k li { display: inline-flex; align-items: center; gap: 8px; }
-.seg-k b { color: var(--ink); font-weight: 600; }
+.s-on { background: var(--fill); color: var(--btnt); }
+.s-sleep { background: var(--track); color: var(--ink); }
+.s-wait { background: var(--blue); }
+.s-kernel { background: var(--grey); }
+.seg-k { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: var(--t-sm); color: var(--ink2); }
+.seg-k li { display: inline-flex; align-items: center; gap: var(--s2); }
+.seg-k b { color: var(--ink); font-weight: 500; }
 
-.lim-draw { display: grid; gap: 4px; }
-.lim-bar { position: relative; height: 12px; border-radius: 99px; background: var(--hair); margin: 6px 0; }
-.lim-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 99px; background: var(--tint); }
+.lim-draw { display: grid; gap: var(--s1); }
+.lim-bar { position: relative; height: 12px; border-radius: var(--r-o); background: var(--line); margin: 6px 0; }
+.lim-bar i { position: absolute; inset: 0 auto 0 0; border-radius: var(--r-o); background: var(--tint); }
 .lim-bar b { position: absolute; top: -6px; bottom: -6px; width: 2px; margin-left: -1px; background: var(--ink); border-radius: 2px; }
 /* the limit's label above the bar, the launch's under it: a line each, so the two never meet */
-.lim-k { position: relative; height: 18px; font-size: 12.5px; color: var(--ink-2); }
+.lim-k { position: relative; height: 18px; font-size: var(--t-xs); color: var(--ink2); }
 .lim-k span { position: absolute; top: 0; white-space: nowrap; }
 .lim-k .end { transform: translateX(-100%); }
 
 .dots { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
-.dots a { position: relative; aspect-ratio: 1; border-radius: 8px; background: var(--tint-soft); box-shadow: inset 0 0 0 1.5px var(--tint); }
+.dots a { position: relative; aspect-ratio: 1; border-radius: var(--r-m); background: var(--tint-soft); box-shadow: inset 0 0 0 1.5px var(--tint); }
 .dots a.lv-red, .dots a.lv-yellow, .dots a.lv-green { background: var(--tint); box-shadow: none; }
 /* a square can send a faint ring as it lands */
 .dots a::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 1.5px var(--tint); opacity: 0; pointer-events: none; }
-.runs-c { display: inline-flex; align-items: center; min-height: 26px; padding: 2px 10px; border-radius: 999px; background: var(--well);
-  color: var(--ink-2); font-size: 13px; font-weight: 500; white-space: nowrap; }
+.runs-c { display: inline-flex; align-items: center; min-height: 26px; padding: 2px 10px; border-radius: var(--r-o); background: var(--cell);
+  color: var(--ink2); font-size: var(--t-sm); font-weight: 500; white-space: nowrap; }
 .mb { display: grid; gap: 10px; }
-.mb-r { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 12px; align-items: baseline; }
-.mb-n { font-family: var(--mono); font-size: 12.5px; font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
+.mb-r { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px var(--s3); align-items: baseline; }
+.mb-n { font-family: var(--mono); font-size: var(--t-xs); font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
 /* a row named in words, not by the name the trace gives it: the main thread */
-.mb-n.mb-w { font-family: inherit; font-size: 13.5px; }
-.mb-v { font-size: 13px; color: var(--ink-2); white-space: nowrap; }
-.mb-t { grid-column: 1 / -1; position: relative; height: 8px; border-radius: 99px; background: var(--tint-soft); }
-.mb-t i { position: absolute; inset: 0 auto 0 0; min-width: 8px; border-radius: 99px; background: var(--tint); }
-.mb-more { font-size: 13px; color: var(--ink-2); }
+.mb-n.mb-w { font-family: inherit; font-size: var(--t-sm); }
+.mb-v { font-size: var(--t-sm); color: var(--ink2); white-space: nowrap; }
+.mb-t { grid-column: 1 / -1; position: relative; height: 8px; border-radius: var(--r-o); background: var(--tint-soft); }
+.mb-t i { position: absolute; inset: 0 auto 0 0; min-width: 8px; border-radius: var(--r-o); background: var(--tint); }
+.mb-more { font-size: var(--t-sm); color: var(--ink2); }
 
 /* The arrival of the report (`base.css`, "Motion"): the launch's bars rise from nothing, the main thread's time is
    drawn from the left, the limit's mark comes first and the launch grows past it, the squares land one after
@@ -83,33 +83,33 @@
 .mb-t i, .lim-bar i { clip-path: inset(0 round 99px); }
 .seg { clip-path: inset(-6px round 10px); }
 @media (prefers-reduced-motion: no-preference) {
-  .arrive [data-arrive] .runs-p i { animation: m-rise var(--t-draw) var(--e-out) backwards; animation-delay: 180ms; }
+  .arrive [data-arrive] .runs-p i { animation: m-rise var(--d) var(--ease) backwards; animation-delay: 180ms; }
   .arrive [data-arrive] .runs-p span:nth-child(2) i { animation-delay: 220ms; }
   .arrive [data-arrive] .runs-p span:nth-child(3) i { animation-delay: 260ms; }
-  .arrive [data-arrive] .runs-p span { animation: m-fade var(--t-state) var(--e-out) backwards; animation-delay: 220ms; }
-  .arrive [data-arrive] .seg { animation: m-wipe var(--t-draw) var(--e-out) backwards; animation-delay: 240ms; }
-  .arrive [data-arrive] .seg-k { animation: m-fade var(--t-state) var(--e-out) backwards; animation-delay: 400ms; }
-  .arrive [data-arrive] .lim-bar b { animation: m-mark var(--t-state) var(--e-out) backwards; animation-delay: 160ms; }
-  .arrive [data-arrive] .lim-bar i { animation: m-grow var(--t-draw) var(--e-out) backwards; animation-delay: 220ms; }
-  .arrive [data-arrive] .lim-k { animation: m-fade var(--t-state) var(--e-out) backwards; animation-delay: 420ms; }
-  .arrive [data-arrive] .dots a { animation: m-land 360ms var(--e-out) backwards; animation-delay: calc(200ms + var(--n, 0) * 14ms); }
-  .arrive [data-arrive] .dots a::after { animation: m-echo-sq 380ms var(--e-out) backwards; animation-delay: calc(240ms + var(--n, 0) * 14ms); }
+  .arrive [data-arrive] .runs-p span { animation: m-fade var(--d) var(--ease) backwards; animation-delay: 220ms; }
+  .arrive [data-arrive] .seg { animation: m-wipe var(--d) var(--ease) backwards; animation-delay: 240ms; }
+  .arrive [data-arrive] .seg-k { animation: m-fade var(--d) var(--ease) backwards; animation-delay: 400ms; }
+  .arrive [data-arrive] .lim-bar b { animation: m-mark var(--d) var(--ease) backwards; animation-delay: 160ms; }
+  .arrive [data-arrive] .lim-bar i { animation: m-grow var(--d) var(--ease) backwards; animation-delay: 220ms; }
+  .arrive [data-arrive] .lim-k { animation: m-fade var(--d) var(--ease) backwards; animation-delay: 420ms; }
+  .arrive [data-arrive] .dots a { animation: m-land var(--d) var(--ease) backwards; animation-delay: calc(200ms + var(--n, 0) * 14ms); }
+  .arrive [data-arrive] .dots a::after { animation: m-echo-sq 380ms var(--ease) backwards; animation-delay: calc(240ms + var(--n, 0) * 14ms); }
   /* squares the first screen does not hold land the first time they come into view, once */
   .arrive [data-arrive] .dots.m-later a, .arrive [data-arrive] .dots.m-later a::after { animation: none; }
-  .mo .dots.m-land a { animation: m-land 360ms var(--e-out) backwards; animation-delay: calc(var(--n, 0) * 14ms); }
-  .mo .dots.m-land a::after { animation: m-echo-sq 380ms var(--e-out) backwards; animation-delay: calc(40ms + var(--n, 0) * 14ms); }
-  .arrive [data-arrive] .mb-t i { animation: m-grow 420ms var(--e-out) backwards;
+  .mo .dots.m-land a { animation: m-land var(--d) var(--ease) backwards; animation-delay: calc(var(--n, 0) * 14ms); }
+  .mo .dots.m-land a::after { animation: m-echo-sq 380ms var(--ease) backwards; animation-delay: calc(40ms + var(--n, 0) * 14ms); }
+  .arrive [data-arrive] .mb-t i { animation: m-grow var(--d) var(--ease) backwards;
     animation-delay: calc(min(var(--i, 0) * 40ms, 200ms) + 110ms + var(--r, 0ms)); }
   .arrive [data-arrive] .mb-r:nth-child(2) { --r: 40ms; }
   .arrive [data-arrive] .mb-r:nth-child(3) { --r: 80ms; }
   /* the launch time waits for its roll; if the script never comes, it shows at 0.9 s all the same */
   .arrive .v-num:not(.odo) { animation: m-hold 1ms 900ms backwards; }
-  .mo .dots a { transition: transform var(--t-quick) var(--e-out); }
+  .mo .dots a { transition: transform var(--d-fast) var(--ease); }
   .mo .dots a:hover { transform: scale(1.1); }
 }
 
 /* the technical report, at the end */
-.tech-wrap { margin-top: 16px; }
+.tech-wrap { margin-top: var(--s4); }
 
 /* the widths */
 @media (max-width: 1099px) {
@@ -119,7 +119,6 @@
 @media (max-width: 699px) {
   .hero { grid-template-columns: minmax(0, 1fr); }
   .v { grid-template-columns: minmax(0, 1fr); }
-  .v-num { font-size: 64px; }
   .runs { justify-items: start; }
   .runs-k { text-align: left; }
   /* at a phone's width the states' names are left to the key under the bar, which has each of them whole */
@@ -132,4 +131,4 @@
 /* a check the last comparison found worse: what it is worse than, leading to the comparison */
 .c-since { margin: -4px 0 0; }
 .since { text-decoration: none; }
-a.since:hover { background: var(--hover); }
+a.since:hover { box-shadow: inset 0 0 0 999px var(--wash); }

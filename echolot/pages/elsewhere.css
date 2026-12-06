@@ -2,12 +2,12 @@
    folder, and the screen that says what the folder holds. */
 
 .far-form { display: grid; gap: var(--s2); max-width: var(--col); }
-.far-label { font-weight: 600; }
+.far-label { font-weight: 500; }
 .far-row { gap: var(--s2) var(--s3); }
-.far-row input { flex: 1 1 18rem; min-width: 0; height: 44px; padding: 0 14px; border: 0; border-radius: 12px;
-  background: var(--tile); box-shadow: inset 0 0 0 1.5px var(--control); font: 400 var(--t-sm)/1.4 var(--mono); }
-.far-row input:focus-visible { outline: 0; box-shadow: inset 0 0 0 2px var(--accent); }
-.far-row input:disabled { opacity: .45; }
+.far-row input { flex: 1 1 18rem; min-width: 0; height: 44px; padding: 0 14px; border: 0; border-radius: var(--r-m);
+  background: var(--cell); box-shadow: inset 0 0 0 1.5px var(--ink2); font: 400 var(--t-sm)/1.4 var(--mono); }
+.far-row input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.far-row input:disabled { background: none; color: var(--ink2); }
 @media (pointer: coarse) { .far-row input { height: 44px; } }
 .far-inside { display: grid; }
 .far-inside .btn { font-family: var(--mono); font-size: var(--t-sm); }

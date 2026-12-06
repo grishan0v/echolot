@@ -1,0 +1,153 @@
+"""The tokens every page of `echolot ui` is drawn with (#1454): the colours
+of the light and the dark theme, the type, the radii, the motion, and the
+face, Outfit, written into the page.
+
+What holds without a browser: the colour tokens are the ones the design
+chose, every word reads at 4.5:1 or more on its ground in both themes, and
+the pages' sheets take every type size, radius and drop of a shadow from
+the tokens. What holds in one: the pages a project serves are set in Outfit
+in both themes, on the theme's ground, and ask nothing of any host but the
+server they came from.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import echolot  # noqa: E402
+from echolot import ui  # noqa: E402
+from echolot.pages import kit, tokens  # noqa: E402
+from tests import browser  # noqa: E402
+from tests.support import check  # noqa: E402
+from tests.test_page_motion import WELCOME, declarations, rules  # noqa: E402
+from tests.test_ui import Project, adb, project, quiet, running  # noqa: E402, F401
+
+PAGES = Path(echolot.__file__).resolve().parent / "pages"
+SHEETS = sorted(p.name for p in PAGES.glob("*.css"))
+CHROME = browser.find()
+
+# The colours as the design chose them: light, then dark.
+CHOSEN = {
+    "--stage": ("#a9a8a7", "#0d0d0d"), "--app": ("#ebe8e6", "#1b1a19"), "--app2": ("#e5e2e0", "#171615"),
+    "--card": ("rgba(255, 255, 255, .40)", "rgba(255, 255, 255, .045)"),
+    "--cardb": ("rgba(255, 255, 255, .75)", "rgba(255, 255, 255, .07)"),
+    "--cell": ("rgba(255, 255, 255, .62)", "rgba(255, 255, 255, .06)"), "--hi": ("#ffffff", "#4a4744"),
+    "--ink": ("#1a1a1a", "#f1efed"), "--ink2": ("#5a5653", "#b0aca8"),
+    "--line": ("rgba(0, 0, 0, .07)", "rgba(255, 255, 255, .08)"),
+    "--btn": ("#0e0e0e", "#f1efed"), "--btnt": ("#ffffff", "#111111"),
+    "--track": ("#dcd9d6", "#4a4744"), "--fill": ("#2a2a2a", "#e8e6e3"),
+    "--red-b": ("#f4dada", "#3d2323"), "--red": ("#a33333", "#f59a9a"),
+    "--amber-b": ("#f4e7cb", "#3a3020"), "--amber": ("#71520f", "#ebc982"),
+    "--green-b": ("#d5ebe5", "#1d3230"), "--green": ("#0b6a5c", "#7fd6c4"),
+    "--grey-b": ("#e3e0dd", "#2c2a29"), "--grey": ("#57534f", "#b3aea9"),
+    "--blue-b": ("#dfe5f8", "#252b40"), "--blue": ("#3d52ad", "#a9b9f7"),
+    "--wash": ("rgba(0, 0, 0, .05)", "rgba(255, 255, 255, .06)"),
+}
+
+
+# A radius: a pill's, a control's, a card's, round; a group's, its control's and the gap around it; a circle, a
+# parent's, none, or the hairline end of a tick.
+RADIUS = r"var\(--r-[smlo]\)|calc\(var\(--r-m\) \+ var\(--s1\)\)|50%|inherit|0|[23]px"
+
+
+def _rgb(value: str) -> tuple[float, float, float, float]:
+    if value.startswith("#"):
+        return (int(value[1:3], 16), int(value[3:5], 16), int(value[5:7], 16), 1.0)
+    r, g, b, a = re.findall(r"[\d.]+", value)
+    return (float(r), float(g), float(b), float(a))
+
+
+@pytest.mark.parametrize("theme", tokens.THEMES)
+def test_the_colours_are_the_ones_chosen(theme):
+    got = tokens.colours(theme)
+    at = tokens.THEMES.index(theme)
+    wrong = {name: (got.get(name), want[at]) for name, want in CHOSEN.items() if got.get(name) != _rgb(want[at])}
+    check(f"every colour of the {theme} theme is the one chosen", not wrong, wrong)
+
+
+@pytest.mark.parametrize("theme", tokens.THEMES)
+def test_every_word_reads_on_its_ground(theme):
+    measured = tokens.pairs(theme)
+    check("ink and ink2 on every ground, a level's word on its ground, the button's word on the button",
+          {(w, g) for w, g, _ in measured} >= {("--ink", "--card over --app"), ("--ink2", "--card over --app"),
+                                               ("--red", "--red-b"), ("--amber", "--amber-b"), ("--green", "--green-b"),
+                                               ("--grey", "--grey-b"), ("--blue", "--blue-b"), ("--btnt", "--btn")},
+          measured)
+    low = [(w, g, round(r, 2)) for w, g, r in measured if r < tokens.MINIMUM]
+    check(f"each at 4.5:1 or more in the {theme} theme", not low, low)
+
+
+def test_the_ratio_is_wcag_s():
+    black, white, grey = (0, 0, 0, 1.0), (255, 255, 255, 1.0), (118, 118, 118, 1.0)
+    check("black on white is 21:1, and either way round", round(tokens.contrast(black, white), 2) == 21.0
+          and tokens.contrast(white, black) == tokens.contrast(black, white))
+    check("a colour on itself is 1:1", tokens.contrast(grey, grey) == 1.0)
+    check("#767676 on white is the lightest grey that passes", 4.5 <= tokens.contrast(grey, white) < 4.6)
+    check("glass is laid over what is under it", tokens.ground("light", ("--app", "--card"))[:3]
+          == tuple(0.4 * 255 + 0.6 * v for v in _rgb(CHOSEN["--app"][0])[:3]))
+
+
+def test_the_sheets_take_type_radii_and_motion_from_the_tokens():
+    sizes, radii, shadows, moving = [], [], [], []
+    for sheet in SHEETS:
+        for around, selector, body in rules(kit.asset(sheet)):
+            for name, value in declarations(body):
+                where = f"{sheet}: {selector} {{ {name}: {value} }}"
+                if name == "font-size" and not re.fullmatch(r"var\(--t-(xs|sm|md|xl|2xl)\)|[\d.]+em|0|inherit", value):
+                    sizes.append(where)
+                if name == "border-radius" and not (re.fullmatch(RADIUS, value)
+                                                     or all(re.fullmatch(RADIUS, v) for v in value.split())):
+                    radii.append(where)
+                if name == "box-shadow" and any(not re.match(r"(inset |0 0 0 [\d.]+px |none$)", part.strip())
+                                                for part in re.split(r",(?![^(]*\))", value)):
+                    shadows.append(where)
+                if name == "transition" and value != "none" and WELCOME not in around:
+                    moving.append(where)
+    check("every type size is one of 12, 14, 16, 24 and 30", not sizes, sizes)
+    check("every radius is a pill's, a control's, a card's or round", not radii, radii)
+    check("no shadow drops: a ring or a wash inside the box, and nothing else", not shadows, shadows)
+    check("and nothing changes over time where the reader asked for less motion", not moving, moving)
+    base = kit.asset("base.css")
+    check("one curve, 150 ms for a press and 250 ms for a thing coming in or going out",
+          "--d-fast: 150ms;" in base and "--d: 250ms;" in base and "--ease: cubic-bezier(.2, .8, .2, 1);" in base)
+    check("focus is a ring of ink",
+          ":focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }" in base)
+
+
+@pytest.mark.skipif(CHROME is None, reason="no Chrome here to open the pages in")
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+def test_the_served_pages_are_set_in_outfit_and_ask_no_other_host(project, dark):  # noqa: F811 - the fixture of test_ui
+    project.ready().report().hunt(1, "What holds the first screen back?", current=True)
+    theme = tokens.colours("dark" if dark else "light")
+    ground = "rgb({}, {}, {})".format(*(int(v) for v in theme["--app2"][:3]))
+    ink = "rgb({}, {}, {})".format(*(int(v) for v in theme["--ink"][:3]))
+    chrome = browser.Chrome(CHROME)
+    try:
+        with running(project) as server:
+            for path in ("", "report", "answer"):
+                tab = chrome.page(1280, 900, reduce=True, dark=dark, watch=True)
+                tab.goto(f"http://{ui.HOST}:{server.site.port}/{server.site.token}/{path}")
+                tab.eval("document.fonts.ready.then(() => true)")
+                name = path or "start"
+                check(f"{name}: the body is set in Outfit",
+                      tab.eval("getComputedStyle(document.body).fontFamily").startswith("Outfit,"))
+                check(f"{name}: and Outfit is there, both weights, from the page itself",
+                      tab.eval("document.fonts.check('400 14px Outfit') && document.fonts.check('500 14px Outfit')")
+                      and tab.eval("[...document.fonts].filter(f => f.family.replace(/\"/g, '') === 'Outfit'"
+                                   " && f.status === 'loaded').length") >= 1)
+                check(f"{name}: on the theme's ground, in its ink",
+                      (tab.eval("getComputedStyle(document.documentElement).backgroundColor"),
+                       tab.eval("getComputedStyle(document.body).color")) == (ground, ink))
+                asked = tab.requests()
+                elsewhere = [u for u in asked if urlsplit(u).scheme != "data" and urlsplit(u).hostname != ui.HOST]
+                check(f"{name}: no request leaves the server it came from", asked and not elsewhere, elsewhere)
+                tab.close()
+    finally:
+        chrome.close()

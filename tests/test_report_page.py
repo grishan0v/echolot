@@ -323,24 +323,23 @@ def test_the_browser_is_told_to_hold_the_page_to_it():
 
 
 def test_the_one_thing_a_page_reads_besides_itself_is_its_own_face():
-    """Mona Sans, written into the page from the package (#1092): two faces,
-    each a file of `pages/fonts` as data, under the licence that ships beside
-    them, whose notice every page carries."""
+    """Outfit, written into the page from the package (#1454): its two
+    weights, each a file of `pages/fonts` as data, under the licence that
+    ships beside them, whose notice every page carries."""
     faces = kit.fonts()
     sources = re.findall(r"url\(([^)]*)\)", faces)
     check("two faces, and nothing else a style loads", len(sources) == 2 and faces.count("@font-face") == 2, faces[:200])
-    for source, name in zip(sources, ("MonaSans-text.woff2", "MonaSans-figures.woff2"), strict=True):
+    for source, (name, _) in zip(sources, kit.FACES, strict=True):
         check(f"{name}: written in as data", source.startswith("data:font/woff2;base64,"), source[:40])
         check(f"{name}: the package's file, byte for byte",
               base64.b64decode(source.split(",", 1)[1]) == (PAGES / "fonts" / name).read_bytes())
-    check("the figures' face holds only what a figure says, digits and units",
-          "unicode-range: U+20, U+2E, U+30-39, U+4E, U+65, U+6D-6F, U+73;" in faces)
+    check("the weights the pages use, 400 and 500, and no other",
+          re.findall(r"font-weight: (\d+);", faces) == ["400", "500"] and [w for _, w in kit.FACES] == [400, 500])
     licence = (PAGES / "fonts" / "OFL.txt").read_text(encoding="utf-8")
-    check("the licence ships beside the files", licence.startswith("Copyright 2022 The Mona Sans Project Authors")
+    check("the licence ships beside the files", licence.startswith("Copyright 2021 The Outfit Project Authors")
           and "SIL OPEN FONT LICENSE Version 1.1" in licence)
     check("and every page says whose face it is", kit.FONT_NOTICE in report_page.render(known()))
-    check("no rule asks for the face's tabular figures, which are drawn for code",
-          all("tabular-nums" not in kit.asset(n) for n in report_page.CSS))
+    check("every figure on the page is tabular", "font-variant-numeric: tabular-nums;" in kit.asset("base.css"))
 
 
 NASTY = '"><script src=https://example.com/x.js></script><img src=x onerror=alert(1)>`</template>&amp;'
@@ -1318,7 +1317,7 @@ def test_the_pieces_ship_with_the_package():
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     check("the wheel is told to carry them", '"pages/*.css"' in pyproject and '"pages/*.js"' in pyproject)
     check("and the face with its licence", '"pages/fonts/*.woff2"' in pyproject and '"pages/fonts/OFL.txt"' in pyproject
-          and all((PAGES / "fonts" / n).is_file() for n in ("MonaSans-text.woff2", "MonaSans-figures.woff2", "OFL.txt")))
+          and all((PAGES / "fonts" / n).is_file() for n in ("Outfit-Regular.woff2", "Outfit-Medium.woff2", "OFL.txt")))
 
 
 def test_the_page_is_made_of_the_shared_pieces_in_order():

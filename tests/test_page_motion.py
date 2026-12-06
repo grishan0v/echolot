@@ -323,7 +323,7 @@ def test_the_theme_switch_changes_the_theme_and_says_which_it_leads_to(chrome, r
         tab.eval("document.getElementById('theme').click()")
         tab.eval(REST)
         check("pressed, the page is dark", tab.eval("document.documentElement.dataset.theme") == "dark"
-              and tab.eval("getComputedStyle(document.body).backgroundColor") == "rgb(5, 5, 6)")
+              and tab.eval("getComputedStyle(document.documentElement).backgroundColor") == "rgb(23, 22, 21)")
         check("and it offers the light one",
               tab.eval("document.getElementById('theme').getAttribute('aria-label')") == "Switch to the light theme")
         check("the choice holds for this tab", tab.eval("sessionStorage.getItem('echolot-theme')") == "dark")

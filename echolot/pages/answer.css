@@ -3,29 +3,29 @@
    again. */
 
 /* the page: the tiles one under the other */
-.ans { gap: 16px; }
+.ans { gap: var(--s5); }
 
 /* the head: the state, the answer and, where it names one, the piece it
    found against the rest of the window */
 .ans-h { gap: 14px; }
 .ans-h .h1 { max-width: 38ch; }
 .ans-h .lead, .ans-h .measure { max-width: 72ch; }
-.piece { padding-top: 8px; }
+.piece { padding-top: var(--s2); }
 
 /* a cause: what it is and what it costs on the left, where it is, what to do
    and what that wins back on the right; under Details how sure the agent is
    and the measurements it stands on */
-.causes { display: grid; gap: 16px; }
+.causes { display: grid; gap: var(--s5); }
 .cause-top { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 20px 40px; }
 .cause-top > * { min-width: 0; }
-.cause-l { display: grid; gap: 12px; align-content: start; justify-items: start; }
-.cause .t-title { font-size: var(--t-lg); line-height: 1.3; text-wrap: pretty; }
-.cause .of { color: var(--ink-2); font-size: var(--t-sm); line-height: 1.45; }
+.cause-l { display: grid; gap: var(--s3); align-content: start; justify-items: start; }
+.cause .t-title { font-size: var(--t-md); line-height: 1.3; text-wrap: pretty; }
+.cause .of { color: var(--ink2); font-size: var(--t-sm); line-height: 1.45; }
 .cause-r .do { --label: 7.5rem; }
 .at-l { display: block; }
 .at-l + .at-l { margin-top: 6px; }
-.est { display: inline-flex; align-items: center; min-height: 28px; margin-right: 10px; padding: 2px 12px; border-radius: 999px;
-  background: var(--well); box-shadow: inset 0 0 0 1px var(--hair-2); font-weight: 600; white-space: nowrap; }
+.est { display: inline-flex; align-items: center; min-height: 28px; margin-right: 10px; padding: 2px var(--s3); border-radius: var(--r-o);
+  background: var(--cell); box-shadow: inset 0 0 0 1px var(--track); font-weight: 500; white-space: nowrap; }
 .cause .more-b { grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); }
 .cause .more-txt:empty { display: none; }
 .cause .more-txt:empty + .more-m { grid-column: 1 / -1; }
@@ -34,25 +34,25 @@
 /* what the agent wrote, a line to a line */
 .said { display: grid; gap: var(--s2); max-width: 68ch; }
 .said li { position: relative; padding-left: 18px; overflow-wrap: anywhere; }
-.said li::before { content: ""; position: absolute; left: 4px; top: .7em; width: 5px; height: 5px; border-radius: 50%; background: var(--ink-3); }
+.said li::before { content: ""; position: absolute; left: 4px; top: .7em; width: 5px; height: 5px; border-radius: 50%; background: var(--ink2); }
 .sure { display: grid; gap: var(--s3); max-width: 68ch; }
-.sure p { color: var(--ink-2); font-size: var(--t-sm); overflow-wrap: anywhere; }
+.sure p { color: var(--ink2); font-size: var(--t-sm); overflow-wrap: anywhere; }
 .gone { overflow-wrap: anywhere; }
 
 /* the rounds of an investigation, the oldest first */
 .timeline { display: grid; gap: var(--s4); max-width: var(--col); }
-.timeline > li { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: 4px 16px; }
-.timeline .when { color: var(--ink-2); font-size: var(--t-sm); padding-top: 2px; }
-.repcard { margin-top: var(--s2); padding: 12px 14px; border-radius: 14px; background: var(--well); display: grid; gap: 6px; font-size: var(--t-sm); }
+.timeline > li { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: var(--s1) var(--s4); }
+.timeline .when { color: var(--ink2); font-size: var(--t-sm); padding-top: 2px; }
+.repcard { margin-top: var(--s2); padding: var(--s3) 14px; border-radius: var(--r-m); background: var(--cell); display: grid; gap: 6px; font-size: var(--t-sm); }
 .repcard > * { min-width: 0; overflow-wrap: anywhere; }
-.repcard code { background: var(--hover); }
-.meter-h { justify-content: space-between; gap: 4px 12px; }
-.meter { height: 8px; border-radius: 99px; background: var(--hair); overflow: hidden; }
-.meter i { display: block; height: 100%; background: var(--time); border-radius: 99px; }
+.repcard code { background: var(--cell); }
+.meter-h { justify-content: space-between; gap: var(--s1) var(--s3); }
+.meter { height: 8px; border-radius: var(--r-o); background: var(--line); overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--fill); border-radius: var(--r-o); }
 @media (max-width: 560px) { .timeline > li { grid-template-columns: minmax(0, 1fr); } .timeline .when:empty { display: none; } }
 
 /* the command that checks the app again, and the place for a button that can */
 .cmd { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s2) var(--s3); max-width: var(--col); }
-.cmd-t { flex: 1 1 16rem; min-width: 0; margin: 0; padding: 10px 14px; border-radius: 14px; background: var(--well);
+.cmd-t { flex: 1 1 16rem; min-width: 0; margin: 0; padding: 10px 14px; border-radius: var(--r-m); background: var(--cell);
   font: 400 var(--t-sm)/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 #check-again-action:empty { display: none; }

@@ -384,8 +384,8 @@ def test_what_was_measured_and_what_was_estimated_never_look_the_same(states):
           cost.one("span", "n-big").text == "223 ms"
           and cost.one("span", "of").text == "measured: of the main thread's own work, as inflate measured it", cost.text)
     big = rows["cause-2"].one("span", "n-big")
-    check("a range as it was given, its word in the text face",
-          big.text == "62 to 66 ms" and [w.text for w in big.all("span", "nw")] == ["to"]
+    check("a range as it was given",
+          big.text == "62 to 66 ms" and not big.all("span")
           and rows["cause-2"].one("span", "of").text == "measured: the main thread spent waiting")
     back = cell(rows["cause-1"], "Expected back")
     check("what is expected back is a chip of its own, said in words to be an estimate, and never large",
