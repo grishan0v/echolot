@@ -583,7 +583,7 @@ def _tick(v: float) -> str:
 
 
 def chart(rows: Sequence[dict[str, Any]], top: float, *, mark: float | None = None,
-          unit: str = "ms, median", title: str = "") -> str:
+          unit: str = "ms, median", title: str = "", rove: bool = False) -> str:
     """One form for every chart: a row per thing measured, its name and its
     figures on one line, under them a bar on a track from a common baseline
     and a dot per run.
@@ -600,6 +600,9 @@ def chart(rows: Sequence[dict[str, Any]], top: float, *, mark: float | None = No
     The colour is set on that bar alone and not by a class, because the
     stylesheet is written into every page: a page with no such row keeps the
     bytes it had.
+
+    With `rove` the rows that take focus are one Tab stop, moved along with
+    the arrow keys (`rove.js`), for a page that loads it.
     """
     out = [f'<p class="chart-h">{e(title)}</p>' if title else "",
            '<div class="cr ax" aria-hidden="true"><span></span><div class="ticks">'
@@ -617,7 +620,7 @@ def chart(rows: Sequence[dict[str, Any]], top: float, *, mark: float | None = No
         out.append(f'<div class="cr"{focus}><div class="cr-n">{name}{subs}</div><div class="cr-v"><b>{e(r["figure"])}</b>{notes}</div>'
                    f'<div class="cr-p">{"" if r.get("unmarked") else line}<i class="bar" '
                    f'style="width:{_pct(r["value"], top)}{fill}"></i>{dots}</div></div>')
-    return f'<div class="chart">{"".join(out)}</div>'
+    return f'<div class="chart"{" data-rove" if rove else ""}>{"".join(out)}</div>'
 
 
 def chart_key(bar: str = "median", dot: str | None = None, mark: str | None = None) -> str:

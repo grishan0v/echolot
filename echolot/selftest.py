@@ -15676,6 +15676,35 @@ def _(report):
     assert compare_page._resolved({**held, "after": {"ms": 200.0}}, "launch") == "", "figures alike"
 
 
+@logic("answer page: each card says what it shows, what explains it waits in the page under a closed Details, "
+       "and what it shows reads right without them")
+def _(report):
+    """The answer on the dashboard's cards (#1467): how a cause happens, how
+    sure the agent is, what an estimate is, how the causes are ordered, what
+    "No reference" means at length and what checking again does fold under
+    Details, `<details>` that open without script. What stays on a card's
+    face reads right alone: an estimate is called one beside its chip, and
+    "No reference" says in a line that the causes are not shown to be what
+    changed, or stands alone where there is no cause."""
+    from .pages import answer_page
+    cause = {"title": "Every item card is inflated", "mechanism": "Each `inflate` runs on the main thread.",
+             "where": ["app/ItemCard.kt:22"], "fix": "Reuse one layout.", "cost_ms": 223, "expected_ms": [120, 160],
+             "confidence": "high", "evidence": []}
+    hunt = {"n": 1, "status": "concluded", "question": "why is cold start slow", "verdict_check": {"against": None},
+            "verdict": {"summary": "One screen is built before the first frame.", "causes": [cause]}}
+    page = answer_page.render(hunt, {}, again="echolot collect")
+    face = re.sub(r"<details.*?</details>", "", page, flags=re.S)
+    folded = " ".join(re.findall(r"<details.*?</details>", page, re.S))
+    for words in ("runs on the main thread", "How sure", "The agent&#x27;s estimate, not a measurement.",
+                  "One cause.", "Nothing was recorded before the change", "Check the app again: this records it"):
+        assert words in folded and words not in face, words
+    assert '<span class="est">120 to 160&nbsp;ms</span><span class="small sub">estimate</span>' in face, "estimate"
+    assert "<b>No reference.</b> The causes are where it spends its time; none is shown" in face, "no reference"
+    assert '<div class="chart" data-rove' not in page and "[data-tip]" in page, "rove"
+    bare = answer_page.render({**hunt, "verdict": {**hunt["verdict"], "causes": []}}, {})
+    assert "<b>No reference.</b></p>" in bare, "no cause, no causes to speak of"
+
+
 @logic("pages: a number and its unit are joined by a no-break space on a page, and the CLI's words keep "
        "the plain space")
 def _(report):

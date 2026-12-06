@@ -132,8 +132,8 @@ def record(verdict: dict[str, Any] | None = None, status: str = "concluded", rep
 
 
 # The path a served page has in its top bar: (label, href, is this page).
-STEPS = [("Start", "#start", False), ("Report", "#report", False), ("Agent's answer", "#answer", True),
-         ("Comparison", "#after", False)]
+STEPS = [("start", "Start", "#start", False), ("report", "Report", "#report", False),
+         ("answer", "Agent's answer", "#answer", True), ("after", "Comparison", "#after", False)]
 
 AGAIN = ("echolot collect && echolot analyze .echolot/traces/coldStart_iter*.perfetto-trace "
          f"&& echolot compare .echolot/hunts/{N}/reports/001.json")

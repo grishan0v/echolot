@@ -775,6 +775,56 @@ def test_every_message_the_comparison_held_is_still_on_it(project, keyed):
     check("every message the comparison held is on it", COMPARE_KEYS <= shown, sorted(COMPARE_KEYS - shown))
 
 
+# Every message the answer page held before its tiles became the dashboard's cards (#1467), in every state of
+# `answer_fixture.states`, on disk with a command to copy and without one, and as a served page draws it: a shorter
+# page folds them under Details, and deletes none.
+ANSWER_KEYS = frozenset({
+    "answer.about", "answer.about.asked", "answer.about.closed", "answer.about.closed_after", "answer.about.files",
+    "answer.about.files_k", "answer.about.files_n", "answer.about.gone", "answer.about.in_all",
+    "answer.about.opened", "answer.about.rounds", "answer.about.scenario", "answer.about.since",
+    "answer.about.title", "answer.about.touched", "answer.after", "answer.again.command", "answer.again.file",
+    "answer.again.lead", "answer.against.none", "answer.against.none_title", "answer.behind",
+    "answer.claim.none_added", "answer.claim.removed", "answer.confidence.high", "answer.confidence.medium",
+    "answer.count.recording", "answer.count.report", "answer.count.round", "answer.count.row", "answer.do.back",
+    "answer.do.estimate", "answer.do.what", "answer.do.where", "answer.doc_title_of", "answer.fact.fired",
+    "answer.fact.markers", "answer.fact.no_markers", "answer.fact.recorded.launch", "answer.fact.takes.launch",
+    "answer.folds.rounds", "answer.folds.ruled_out", "answer.found.free_one", "answer.found.legend",
+    "answer.found.many", "answer.found.one", "answer.found.title", "answer.free.no_measure", "answer.free.said",
+    "answer.free.title", "answer.gone_at", "answer.head.open_lead", "answer.how_sure", "answer.left.abandoned",
+    "answer.lists.also", "answer.lists.ruled_out", "answer.loop.empty", "answer.loop.fills", "answer.loop.one",
+    "answer.measured", "answer.meter", "answer.mk.clean_claim", "answer.mk.clean_title", "answer.nothing.text",
+    "answer.nothing.title", "answer.piece.else.launch", "answer.piece.median.launch", "answer.piece.note",
+    "answer.piece.rest.launch", "answer.piece.round", "answer.piece.share.launch", "answer.range", "answer.round",
+    "answer.round_cites", "answer.round_source", "answer.rounds.none", "answer.rounds.so_far",
+    "answer.rounds_so_far", "answer.rounds_went", "answer.source.check", "answer.source.temporary",
+    "answer.state.finished", "answer.state.left", "answer.state.open", "answer.text_only", "answer.tip.own",
+    "answer.trust.changed", "answer.trust.costs", "answer.trust.looked", "answer.trust.looked_k",
+    "answer.trust.lost", "answer.trust.lost_then", "answer.trust.lost_title", "answer.trust.not_measured",
+    "answer.trust.nothing_against", "answer.trust.points", "answer.trust.there", "answer.trust.there_title",
+    "answer.trust.title", "answer.trust.unsaid", "kit.copied", "kit.copy", "kit.details", "kit.less",
+    "kit.place.in", "kit.selected_copy", "nav.short.after", "nav.short.answer", "nav.short.report",
+    "nav.short.start", "report.k_of_n.launch", "report.key.each.launch", "report.key.median", "report.tip.count",
+    "report.tip.each.launch", "report.tip.found_in.launch", "report.tip.longest_any.launch", "report.tip.median",
+    "report.tip.share_of", "report.unit.median", "top.rail", "top.settings", "top.theme", "top.theme_dark",
+    "top.theme_light"})
+
+
+def test_every_message_the_answer_held_is_still_on_it(keyed, demo_report):
+    """Folded or not, each is in the page: `<details>` holds its body in the
+    markup, and a reader opens it. The two short lines the cards say in its
+    place are on it too."""
+    with i18n.use(keyed):
+        shown: set[str] = set()
+        for hunt, reports in fx.states(demo_report).values():
+            for again in (fx.AGAIN, None):
+                shown |= _keys(answer_page.render(hunt, reports, again=again))
+            shown |= _keys(answer_page.render(hunt, reports, again=fx.AGAIN, steps=fx.STEPS, local_time=True,
+                                              action_html='<button type="button" class="btn primary">x</button>'))
+    check("every message the answer held is on it", ANSWER_KEYS <= shown, sorted(ANSWER_KEYS - shown))
+    check("and the lines that say in short what its Details say at length",
+          {"answer.against.none_short", "answer.do.estimate_k"} <= shown)
+
+
 def test_a_moment_in_perfetto_ui_writes_nothing_past_the_catalog(monkeypatch, marked):
     given = Given(monkeypatch)
     moment = timeline_mod.Moment("the longest occurrence", "main_thread_waits", "worker_pool_#", 0,
