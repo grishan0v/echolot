@@ -50,7 +50,7 @@ from tests import test_ui_dig as ui_dig  # noqa: E402
 from tests.test_moves import known as moves_known  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_report_page import entry, known, make, read, row  # noqa: E402
-from tests.test_ui import Adb, Project, get, site_of, ways  # noqa: E402
+from tests.test_ui import EMULATOR, ONE, Adb, Project, get, site_of, ways  # noqa: E402
 from tests.test_ui_check import a_run  # noqa: E402
 from tests.test_ui_setup import STATES as SETUP_STATES  # noqa: E402
 from tests import test_ui_start_here as start_here  # noqa: E402
@@ -823,6 +823,83 @@ def test_every_message_the_answer_held_is_still_on_it(keyed, demo_report):
     check("every message the answer held is on it", ANSWER_KEYS <= shown, sorted(ANSWER_KEYS - shown))
     check("and the lines that say in short what its Details say at length",
           {"answer.against.none_short", "answer.do.estimate_k"} <= shown)
+
+
+def _start_keys(tmp_path: Path, monkeypatch) -> set[str]:
+    """Every message the start page holds in the states of `START_STATES`
+    and of `start_here.HEADS`, with several devices to pick from, and in
+    the offer of the build on the phone after a macrobenchmark's round that
+    wrote no trace: drawn in a language that names its keys."""
+    shown: set[str] = set()
+    pages = [*((f"start {s}", lambda p, adb, s=s: site_of(START_STATES[s](p))) for s in START_STATES),
+             *((f"head {s}", lambda p, adb, s=s: start_here._site(p, adb, s)) for s in start_here.HEADS)]
+
+    def several(p: Project, adb: Adb) -> ui.Site:
+        adb.listing = ONE + EMULATOR
+        return site_of(p.ready())
+    for name, site in [*pages, ("several devices", several)]:
+        root = tmp_path / re.sub(r"\W+", "-", name)
+        root.mkdir()
+        monkeypatch.chdir(root)
+        shown |= _keys(get(site(Project(root), Adb(monkeypatch)), Cookie="echolot-lang=qpk").body)
+    with i18n.use("qpk"):
+        shown |= _keys(kit.document("t", start_page._switch("/t/switch"), css=(), js=()))
+    return shown
+
+
+# Every message the start page held before its long explanations went into the drawers More opens (#1456), in the
+# states of `_start_keys`: what explains a part at length moved, and none is deleted.
+START_KEYS = frozenset({
+    "check.about.minute", "check.about.minute_half", "check.end.analyze_kept", "check.end.done_short",
+    "check.fail.analyze", "check.fail.collect", "check.fail.collect_kept", "check.hint.four_a_side",
+    "check.hint.launches", "check.hint.then", "check.label.again", "check.label.first", "check.note.watch",
+    "check.tally.green", "check.tally.grey", "check.tally.red", "check.tally.yellow", "check.todo.fix",
+    "check.why.digging", "check.why.hunt_left", "check.why.init", "dash.<wbr>sub.<wbr>answer",
+    "dash.<wbr>sub.<wbr>hunting", "dash.<wbr>sub.<wbr>rec_failed_at", "dash.<wbr>sub.<wbr>recording",
+    "dash.<wbr>sub.<wbr>setup", "dash.head.answer", "dash.head.hunting", "dash.head.no_phone", "dash.head.pc_failed",
+    "dash.head.pick_phone", "dash.head.ready", "dash.head.rec_failed", "dash.head.rec_failed_at",
+    "dash.head.recording", "dash.head.regress", "dash.head.report_ok", "dash.head.setup", "dash.kpi.attention",
+    "dash.kpi.limit", "dash.kpi.took.launch", "dash.kpis", "dash.primary.check", "dash.primary.check_again",
+    "dash.primary.dig", "dash.primary.doctor", "dash.primary.setup", "dash.primary.stop", "dash.ready.app",
+    "dash.ready.app_build", "dash.ready.app_not_ready", "dash.ready.computer", "dash.ready.computer_ok",
+    "dash.ready.more", "dash.ready.not_checked", "dash.ready.phone", "dash.ready.phone_not_ready", "dash.ready.phones",
+    "dash.ready.title", "dash.skip", "dig.on.lead", "doctor.failed_of", "doctor.press", "doctor.running", "doctor.sub",
+    "doctor.title", "elsewhere.folder_label", "elsewhere.lead", "elsewhere.look", "elsewhere.placeholder",
+    "elsewhere.title", "elsewhere.waits", "kit.copied", "kit.copy", "kit.selected", "kit.selected_copy", "limit.again",
+    "limit.before", "limit.behind.lead", "limit.behind.text", "limit.does.change", "limit.range_off", "limit.seconds",
+    "limit.set", "limit.was.some", "nav.after", "nav.answer", "nav.report", "nav.short.after", "nav.short.answer",
+    "nav.short.report", "nav.short.start", "nav.start", "project_setup.answer.launch",
+    "project_setup.answer.launch_text", "project_setup.cannot.no_app", "project_setup.first.install",
+    "project_setup.hint.init", "project_setup.install.or_task_once", "project_setup.other.init",
+    "project_setup.other.init_how", "project_setup.writes.agent", "project_setup.writes.config",
+    "project_setup.writes.notes", "ready.ago.moments", "ready.app.none", "ready.app.ok", "ready.computer.ok",
+    "ready.computer.unchecked", "ready.how.any", "ready.hunt.kept_one", "ready.hunt.open", "ready.hunt.recorded",
+    "ready.inv.answer", "ready.inv.so_far", "ready.latest.none", "ready.lead.app", "ready.lead.computer",
+    "ready.lead.phone", "ready.next.no_app", "ready.next.resume", "ready.phone.connected", "ready.phone.not_ready",
+    "ready.phone.several", "ready.repo_read", "ready.report.made", "ready.report.one_nothing", "ready.report.some",
+    "ready.runs.launch", "ready.state.green", "ready.state.grey", "ready.state.red", "ready.state_said.green",
+    "ready.state_said.grey", "ready.state_said.red", "ready.times.once", "setup.app.found_in_variant",
+    "setup.app.lead", "setup.cannot.lead", "setup.cannot.title", "setup.going", "setup.limit.hint", "setup.says",
+    "setup.writes.new", "setup.writes.same_init", "setup.writes.text", "setup.writes.title", "start.again.how_far",
+    "start.cell.done", "start.cell.failed", "start.cell.launch", "start.cell.now", "start.cell.wait",
+    "start.cells_label", "start.choices", "start.commands.label", "start.commands.text", "start.count.label",
+    "start.count.wrong", "start.device.emulator_note", "start.device.found_pick", "start.device.label",
+    "start.device.label_emulator", "start.device.writes", "start.ended.failed", "start.form.check",
+    "start.form.why_doctor", "start.form.why_row", "start.head.launch", "start.head.of", "start.head.recorded",
+    "start.inv.open_now", "start.inv.page_label", "start.inv.report", "start.inv.report_label", "start.invs.lead",
+    "start.invs.title", "start.launch.recording", "start.launches.how", "start.launches.label", "start.launches.where",
+    "start.next", "start.ready_label", "start.refresh", "start.refresh_hint", "start.reports.title", "start.said.log",
+    "start.said.nothing", "start.said.who", "start.see_report", "start.settings.each", "start.settings.intro",
+    "start.settings.intro_limit", "start.settings.read_from", "start.settings.title", "start.step.analyze",
+    "start.step.done", "start.switch.go", "start.switch.lead", "start.switch.text", "start.then_label", "top.language",
+    "top.phone", "top.rail", "top.settings", "top.theme", "top.theme_dark", "top.theme_light", "unit.s"})
+
+
+def test_every_message_the_start_page_held_is_still_on_it(tmp_path, monkeypatch, keyed):
+    """Each is in the page's markup: a drawer that is closed holds its body
+    there, and More opens it."""
+    shown = _start_keys(tmp_path, monkeypatch)
+    check("every message the start page held is on it", START_KEYS <= shown, sorted(START_KEYS - shown))
 
 
 def test_a_moment_in_perfetto_ui_writes_nothing_past_the_catalog(monkeypatch, marked):

@@ -8,7 +8,8 @@ ids are the ones `base.js` and `picks.js` look for.
 A page is tiles on a soft ground (`tile_head`, `icon_tile`, `figure`), in
 Outfit, which `document` writes into the page from `fonts/`. A tile opens
 in place (`more`) or is one fold (`closed_tile`): `<details>`, which need no
-script.
+script. What explains a part at length waits in a drawer (`drawer`), opened
+from a More link where the explanation was.
 """
 
 from __future__ import annotations
@@ -101,12 +102,13 @@ def command(cid: str, text: str, said: str) -> str:
 # one font a page reads is written into it (`data:`), from the package.
 _POLICY = ("default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
            "font-src data:; base-uri 'none'; form-action 'none'")
-# A page that `echolot ui` serves may do two things more, both with the
+# A page that `echolot ui` serves may do three things more, all with the
 # server it came from and with no other: send it a form (a button that starts
-# a check is one), and ask it again how far a run is. A page written to disk
-# has no server, and keeps the policy above.
+# a check is one), ask it again how far a run is, and show the app's icon it
+# serves (`app_mark`). A page written to disk has no server, and keeps the
+# policy above.
 SERVED = ("default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
-          "font-src data:; base-uri 'none'; form-action 'self'; connect-src 'self'")
+          "font-src data:; img-src 'self'; base-uri 'none'; form-action 'self'; connect-src 'self'")
 
 # The face of every page: Outfit, its two weights the pages use, as the
 # Outfit project publishes them for the web (`fonts/webfonts/` of its
@@ -218,7 +220,15 @@ def document(title: str, body_html: str, *, css: Iterable[str], js: Iterable[str
     scripts ask for words (`W('key')`), `i18n.js` goes first among them,
     with the messages they ask for written into it from the catalog: a
     script holds no sentence of its own.
+
+    Every drawer the body holds (`drawer`) is taken out of the place it was
+    drawn in and set after the body's own markup, outside the page: a page
+    under an open drawer is made inert as a whole, and the drawer is no part
+    of it.
     """
+    body = keep_units(body_html)
+    drawers = _DRAWN.findall(body)
+    body = _DRAWN.sub("", body) + "".join(f"\n{d}" for d in drawers)
     style = "\n".join([fonts(), *(asset(name) for name in css)])
     sources = [asset(name) for name in js]
     keys = i18n.script_keys(sources)
@@ -231,7 +241,7 @@ def document(title: str, body_html: str, *, css: Iterable[str], js: Iterable[str
         f'<meta http-equiv="Content-Security-Policy" content="{policy or _POLICY}">\n'
         '<meta name="color-scheme" content="light dark">\n'
         f"<title>{e(title)}</title>\n{head_html}"
-        f"<style>\n{style}\n</style>\n{HEAD_SCRIPT}</head>\n<body>\n{keep_units(body_html)}\n"
+        f"<style>\n{style}\n</style>\n{HEAD_SCRIPT}</head>\n<body>\n{body}\n"
         f"<script>\n{script}\n</script>\n</body>\n</html>\n")
 
 
@@ -318,16 +328,36 @@ def rail(steps: Steps) -> str:
     return f'<nav class="rail" aria-label="{e(t("top.rail"))}"><div class="grp">{"".join(items)}</div></nav>'
 
 
-def topbar(crumbs: Sequence[str | None], steps: Steps = (), phone: str | None = None) -> str:
+def app_mark(name: str | None, href: str | None) -> str:
+    """The app beside its id: its icon at 20 px from the server that drew
+    the page (`href`), or, where there is none, the first letter of its name
+    on a surface. Nothing for a page that names no app. Either is drawn for
+    the eye alone: the id beside it says which app it is.
+
+    echolot reads no `android:label`, so the letter is that of the id's last
+    part, the one that names the app: `com.example.notes` is N."""
+    if not name:
+        return ""
+    if href:
+        return f'<img class="appi" src="{e(href)}" alt="" width="20" height="20">'
+    part = name.rsplit(".", 1)[-1] or name
+    letter = next((c for c in part if c.isalnum()), part[:1])
+    return f'<span class="appi ltr" aria-hidden="true">{e(letter.upper())}</span>'
+
+
+def topbar(crumbs: Sequence[str | None], steps: Steps = (), phone: str | None = None, icon: str = "") -> str:
     """The bar at the top: the mark, where this page is about (the app, then
     the scenario), the phone a check records on by its model, and at the
     right the languages, the theme and All settings; under it, on a page
     `echolot ui` serves, the rail of the other pages (`rail`). All settings
-    is a place on the start page, and is there where the rail leads to it."""
+    is a place on the start page, and is there where the rail leads to it.
+    `icon` is the app's mark (`app_mark`), drawn before its id."""
     # A space either side of the slash: the line breaks there, between two
     # names, and never inside one ("col / dStart", #825).
     named = [e(c) for c in crumbs if c]
     crumb = ' <i aria-hidden="true"></i> '.join([f"<b>{named[0]}</b>", *named[1:]] if named else [])
+    if crumb and icon:
+        crumb = f'{icon}<span class="cr-t">{crumb}</span>'
     chip = (f'<span class="phone">{drawn("phone")}<span class="vh">{e(t("top.phone"))} </span>'
             f'<span class="ph-m">{e(phone)}</span></span>') if phone else ""
     start = next((href for key, _, href, _ in steps if key == "start" and href is not None), None)
@@ -535,6 +565,32 @@ def more(body_html: str, chip_html: str = "") -> str:
     return (f'<details class="more"><summary>{chip_html}<span class="more-w"><span class="o">{e(t("kit.details"))}</span>'
             f'<span class="l">{e(t("kit.less"))}</span>{drawn("chev")}</span></summary><div class="more-b">{body_html}</div>'
             '</details>')
+
+
+# A drawer as `drawer` marks it, for `document` to take out of its place.
+_DRAWN = re.compile(r"<!--drawer-->(.*?)<!--/drawer-->", re.S)
+
+
+def drawer(ident: str, title: str, body_html: str) -> str:
+    """A More link, and the drawer it opens: a panel at the right of the
+    page with its title, Close, and what explains a part at length
+    (`body_html`, markup). Both are drawn where the explanation was, and
+    `document` sets the drawer outside the page.
+
+    With script switched off the link is an address in the page: the drawer
+    shows while the address names it (`:target`), and Close, or a press
+    beside the panel, goes back to the link. With script on, `base.js` opens
+    it over the page as a modal: the page under it is inert, Escape closes
+    it, and focus goes back to the link that opened it."""
+    did = e(f"more-{ident}")
+    back = f'href="#{did}-at" data-close'
+    return (f'<a class="dr-o" id="{did}-at" href="#{did}" aria-haspopup="dialog" aria-controls="{did}" '
+            f'aria-label="{e(t("kit.more_about", what=title))}">{e(t("kit.more"))}{drawn("chev")}</a>'
+            f'<!--drawer--><div class="drawer" id="{did}" role="dialog" aria-labelledby="{did}-h">'
+            f'<a class="dr-sh" {back} tabindex="-1" aria-hidden="true"></a><div class="dr-p">'
+            f'<div class="dr-h"><h2 class="dr-t" id="{did}-h">{e(title)}</h2><a class="ib dr-x" {back} '
+            f'aria-label="{e(t("kit.close"))}">{drawn("close")}</a></div><div class="dr-b">{body_html}</div></div>'
+            '</div><!--/drawer-->')
 
 
 def closed_tile(icon_name: str, title: str, body_html: str, sub: str = "", ident: str = "") -> str:

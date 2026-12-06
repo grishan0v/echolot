@@ -67,16 +67,19 @@ What it will and will not answer:
   check is one the report on disk has, a client named in an address is one
   the page starts; an agent's command line is built from the config and the
   report alone.
-- It serves the pages it draws and nothing else, but for one kind of file:
-  a recording a report of the project names, for the page that opens a
-  moment of that report in Perfetto UI (#132). It is asked for by the
-  report and the moment's place among the report's, never by a path, and a
-  file that does not begin as a Perfetto trace begins is not sent. There is
-  one table of routes, no route reads a file by a path taken from the
-  address, and no page fetches anything from elsewhere: a served page may
-  send a form to this server and ask it how far a run is (`kit.SERVED`),
-  and the server sends that policy as a header too. A page written to disk
-  keeps the strict one.
+- It serves the pages it draws and nothing else, but for two kinds of
+  file. One is a recording a report of the project names, for the page that
+  opens a moment of that report in Perfetto UI (#132). It is asked for by
+  the report and the moment's place among the report's, never by a path,
+  and a file that does not begin as a Perfetto trace begins is not sent.
+  The other is the app's icon setup wrote beside the reports
+  (`app_icon.written`), at one address of its own, for the pages to show
+  beside the app's id; as an image it draws and runs nothing. There is one
+  table of routes, no route reads a file by a path taken from the address,
+  and no page fetches anything from elsewhere: a served page may send a
+  form to this server, ask it how far a run is and show the icon it serves
+  (`kit.SERVED`), and the server sends that policy as a header too. A page
+  written to disk keeps the strict one.
 - The page that opens a moment holds Perfetto UI (ui.perfetto.dev) in a
   frame, and its policy lets it frame that and nothing else
   (`timeline_page.POLICY`). The trace's bytes go from this server to that
@@ -112,7 +115,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 from urllib.parse import parse_qs, quote, unquote
 
-from . import check, elsewhere, job, ready, recorder, state
+from . import app_icon, check, elsewhere, job, ready, recorder, state
 from . import timeline as timeline_mod
 from . import project_setup
 from . import own_launch
@@ -258,7 +261,8 @@ class Page:
     status: int = 200
     location: str | None = None     # where the browser is sent instead, after a form
     policy: str | None = None       # a content policy other than `kit.SERVED`, sent as the header
-    file: Path | None = None        # a recording sent as it is, in place of a page (#132)
+    file: Path | None = None        # a recording or the app's icon, sent as it is, in place of a page (#132)
+    kind: str | None = None         # the file's media type; None is a recording's, raw bytes
     headers: tuple[tuple[str, str], ...] = ()   # beside the location: the language's cookie
 
 
@@ -279,7 +283,8 @@ def _start(visit: Visit, params: dict[str, str]) -> Page:
     # in place of a button that has nothing to press yet.
     set_up = (project_setup.view(site.project, site.config, visit.st, view["facts"], view["next"], view["ready"])
               if site.url("setup") else None)
-    setup = setup_page.parts(set_up, site.url)
+    icon = _icon(site)
+    setup = setup_page.parts(set_up, site.url, icon)
     if setup and setup.get("instead"):
         found = None
     # The time limit under All settings, where the server takes that press,
@@ -302,7 +307,7 @@ def _start(visit: Visit, params: dict[str, str]) -> Page:
                                   dig_html=digging, far_html=far,
                                   far_card=elsewhere_page.card(elsewhere.latest(site.project), site.url),
                                   doctor=doctor_page.pc_failed(visit.st, view["next"], site.url),
-                                  layout=layout))
+                                  layout=layout, icon=icon))
 
 
 def _anew(visit: Visit, params: dict[str, str]) -> Page:
@@ -318,6 +323,26 @@ def _anew(visit: Visit, params: dict[str, str]) -> Page:
 
 def _nothing(visit: Visit, title: str, text: str, status: int = 404) -> Page:
     return Page(start_page.notice(title, text, visit.site.url("start"), visit.steps(None)), status)
+
+
+# The policy of the icon itself: an SVG may hold its bitmap as a `data:`
+# image (`app_icon`). It draws, and runs and fetches nothing.
+ICON_POLICY = "default-src 'none'; img-src data:; style-src 'unsafe-inline'"
+
+
+def _app_icon(visit: Visit, params: dict[str, str]) -> Page:
+    """The app's icon setup wrote beside the reports, as it is on disk;
+    no page where there is none."""
+    found = app_icon.written(visit.site.project)
+    if found is None:
+        return _nothing(visit, t("ui.no_page.title"), t("ui.no_page.text"))
+    return Page("", file=found[0], kind=found[1], policy=ICON_POLICY)
+
+
+def _icon(site: Site) -> str | None:
+    """The address of the app's icon, for a page to show beside the app's
+    id (`kit.app_mark`); None where setup wrote none."""
+    return site.url("app-icon") if app_icon.written(site.project) else None
 
 
 # How long the language chosen with the switch is remembered, in seconds: a year.
@@ -1247,6 +1272,7 @@ ROUTES: list[Route] = [
     Route("dig-with-of", "dig/with/{client}/start/{scenario}", _dig_start, method="POST", home=_dig_from),
     # The switch between the languages (#1368).
     Route("lang", "lang", _language, method="POST"),
+    Route("app-icon", "app-icon", _app_icon),
 ]
 
 # A part of an address that names something. Numbers are digits; a name is
@@ -1391,7 +1417,8 @@ def _drawn(site: Site, method: str, rest: str, route: Route | None, params: dict
     if page.location:
         return Reply(page.status, "", "text/plain; charset=utf-8", (("Location", page.location),) + page.headers)
     if page.file is not None:
-        return Reply(page.status, "", "application/octet-stream", file=page.file)
+        own = (("Content-Security-Policy", page.policy + "; frame-ancestors 'none'"),) if page.policy else ()
+        return Reply(page.status, "", page.kind or "application/octet-stream", own, file=page.file)
     if page.policy:
         return Reply(page.status, page.html, headers=(("Content-Security-Policy", page.policy + "; frame-ancestors 'none'"),))
     return Reply(page.status, page.html)

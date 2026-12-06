@@ -56,6 +56,7 @@ from echolot import scan as scan_mod  # noqa: E402
 from echolot import when as when_mod  # noqa: E402
 from echolot.pages import answer_page, i18n, kit, start_page  # noqa: E402
 from tests import answer_fixture as fx  # noqa: E402
+from tests import browser  # noqa: E402
 from tests import support  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_report_page import SCHEME, _blocks, entry, known, level_of, make, outside, own_face, read, row, rows_of  # noqa: E402
@@ -537,6 +538,7 @@ ASKS_ITS_SERVER = {"script: fetch(", "script: location.replace"}
 
 def test_the_pages_reach_this_server_and_nothing_else_and_the_browser_is_told_so(project):
     project.ready().traces().report().hunt(1, "why is it slow", reports=2)
+    with_icon(project)
     with running(project) as server:
         site = server.site
         for name, path in (("start", ""), ("report", "report"), ("an archived report", "hunt/1/report/2"),
@@ -546,8 +548,10 @@ def test_the_pages_reach_this_server_and_nothing_else_and_the_browser_is_told_so
             own = re.escape(f"/{site.token}/")
             # A link and a form of the page lead to this server, by an address
             # that begins with its token; a form is no more than that.
+            # The one image is the app's icon, from this server (#1475).
             strangers = [found for found in outside(body)
-                         if not re.fullmatch(rf"<(a href|form action)='{own}[^']*'>", found) and found != "<form>"]
+                         if not re.fullmatch(rf"<(a href|form action)='{own}[^']*'>", found)
+                         and found not in ("<form>", "<img>", f"<img src='/{site.token}/app-icon'>")]
             asks = ASKS_ITS_SERVER if name in ("start", "no page") else set()
             check(f"{name}: nothing loads and nothing reaches out", set(strangers) <= asks, strangers)
             check(f"{name}: no address of another place anywhere in it", not SCHEME.search(own_face(body)),
@@ -555,8 +559,9 @@ def test_the_pages_reach_this_server_and_nothing_else_and_the_browser_is_told_so
             policy = headers["Content-Security-Policy"]
             check(f"{name}: the policy is sent, the page's own and no frame",
                   "default-src 'none'" in policy and "frame-ancestors 'none'" in policy and "http" not in policy, policy)
-            check(f"{name}: a form and a question go to this server alone",
-                  "form-action 'self'" in policy and "connect-src 'self'" in policy and "*" not in policy, policy)
+            check(f"{name}: a form, a question and an image go to this server alone",
+                  "form-action 'self'" in policy and "connect-src 'self'" in policy and "img-src 'self'" in policy
+                  and "*" not in policy, policy)
             check(f"{name}: and is in the page as well",
                   read(body).one("meta", http_equiv="Content-Security-Policy").attrs["content"] in policy)
             check(f"{name}: nothing is kept, sniffed or passed on to another place",
@@ -564,6 +569,11 @@ def test_the_pages_reach_this_server_and_nothing_else_and_the_browser_is_told_so
                   and headers["Referrer-Policy"] == "same-origin" and headers["X-Frame-Options"] == "DENY", headers)
             check(f"{name}: the server does not say what it runs on",
                   "Python" not in headers.get("Server", "") and "BaseHTTP" not in headers.get("Server", ""), headers)
+        status, headers, body = ask(server, f"/{site.token}/app-icon")
+        check("the icon is sent as it is, as an image", status == 200 and body == ICON_SVG
+              and headers["Content-Type"] == "image/svg+xml" and headers["X-Content-Type-Options"] == "nosniff", headers)
+        check("under its own policy alone", headers["Content-Security-Policy"] == ui.ICON_POLICY + "; frame-ancestors 'none'",
+              headers["Content-Security-Policy"])
 
 
 def snapshot(root: Path) -> dict[str, tuple[int, int]]:
@@ -888,7 +898,7 @@ def test_the_top_bar_names_the_app_the_scenario_and_the_phone(project, adb):
     site = site_of(project.ready().report())
     page = read(get(site).body)
     top = page.one("header", "top")
-    check("the app first, then the scenario", top.one("span", "crumb").text == f"{APP} coldStart"
+    check("the app first, then the scenario", top.one("span", "cr-t").text == f"{APP} coldStart"
           and top.one("span", "crumb").one("b").text == APP, top.one("span", "crumb").text)
     check("the phone by its model alone", top.one("span", "phone").one("span", "ph-m").text == "Pixel_8"
           and "EXAMPLE0001" not in top.text, top.one("span", "phone").text)
@@ -901,6 +911,129 @@ def test_the_top_bar_names_the_app_the_scenario_and_the_phone(project, adb):
           and report.one("span", "crumb").one("b").text == APP)
     adb.listing = ""
     check("no phone, no chip", not read(get(site_of(project)).body).one("header", "top").all("span", "phone"))
+
+
+# A made-up icon for the made-up app: a square and a letter's stroke.
+ICON_SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72"><rect width="72" height="72" rx="6" '
+            'fill="#3d5afe"/><path d="M24 50 36 20l12 30" stroke="#ffffff" stroke-width="6" fill="none"/></svg>')
+
+
+def with_icon(project: Project, suffix: str = ".svg", data: bytes = ICON_SVG.encode()) -> Path:
+    """The icon setup writes beside the reports (`echolot/app_icon.py`)."""
+    path = project.root / ".echolot" / "out" / f"app-icon{suffix}"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return path
+
+
+def marks(page) -> dict:
+    """The app's mark in each place it stands: the top bar's crumb, the app's
+    row of Readiness and who the app is in the setup's question, where the
+    page has it. Each is the `<img>`'s address, or the letter in its place."""
+    places = {"crumb": page.one("header", "top").all("span", "crumb"),
+              "readiness": [li for li in page.all("li", "rd") if li.attrs.get("data-row") == "app"],
+              "what we check": page.all("div", id="setup-app")}
+    out = {}
+    for name, found in places.items():
+        if not found:
+            continue
+        img = found[0].all("img", "appi")
+        letter = found[0].all("span", "appi")
+        out[name] = ("img", img[0].attrs["src"], img[0].attrs["alt"]) if img else \
+            ("letter", letter[0].text, letter[0].attrs.get("aria-hidden")) if letter else None
+    return out
+
+
+def test_the_apps_icon_stands_beside_its_id_from_this_server(project):
+    """The icon setup wrote (#1475) is an `<img>` of this server's, in the top
+    bar and in the app's row of Readiness, and the server sends the file as
+    it is, an image that runs and fetches nothing."""
+    site = site_of(project.ready().report())
+    path = with_icon(project)
+    said = marks(read(get(site).body))
+    icon = ("img", f"/{site.token}/app-icon", "")
+    check("in the crumb and the app's row, with no words of its own", said == {"crumb": icon, "readiness": icon}, said)
+    reply = get(site, "app-icon")
+    check("the file as it is, an SVG", reply.status == 200 and reply.file == path and reply.kind == "image/svg+xml",
+          (reply.status, reply.kind))
+    policy = dict(reply.headers)["Content-Security-Policy"]
+    check("under a policy of its own: it draws, and runs and fetches nothing",
+          policy == ui.ICON_POLICY + "; frame-ancestors 'none'" and "script-src" not in policy, policy)
+    path.unlink()
+    png = with_icon(project, ".png", b"\x89PNG\r\n\x1a\n")
+    reply = get(site, "app-icon")
+    check("a PNG as a PNG", reply.file == png and reply.kind == "image/png", reply.kind)
+
+
+def test_with_no_icon_the_apps_letter_stands_in_its_place(project):
+    """No icon was written: the first letter of the id's last part, on a
+    surface and hidden from a screen reader, and no address to ask for."""
+    site = site_of(project.ready().report())
+    said = marks(read(get(site).body))
+    letter = ("letter", "A", "true")
+    check("in the crumb and the app's row", said == {"crumb": letter, "readiness": letter}, said)
+    check("no image anywhere on the page", not read(get(site).body).all("img"))
+    check("and the icon's address has no page", get(site, "app-icon").status == 404)
+
+
+def test_what_we_check_names_the_app_with_its_icon_or_its_letter(project):
+    """The setup's question says who the app is with its mark: the icon an
+    earlier setup wrote, else the letter."""
+    site = site_of(project.app())
+    said = marks(read(get(site).body))
+    check("the letter, before a setup wrote any icon",
+          said.get("what we check") == ("letter", "A", "true") and said["crumb"] == said["what we check"], said)
+    with_icon(project)
+    said = marks(read(get(site).body))
+    check("the icon, once one is there", said.get("what we check") == ("img", f"/{site.token}/app-icon", "")
+          and said["crumb"] == said["what we check"], said)
+
+
+@pytest.fixture(scope="module")
+def chrome():
+    found = browser.find()
+    if found is None:
+        pytest.skip("no Chrome here to run the page")
+    one = browser.Chrome(found)
+    try:
+        yield one
+    finally:
+        one.close()
+
+
+# Every box a reader sees whose right edge passes the screen's, `vw` wide: what they would have to scroll sideways
+# to read. The screen's width is the one asked for: on a phone's, Chrome widens `innerWidth` to a page that is wider.
+PAST_SCREEN = """(vw => {
+  return [...document.querySelectorAll('body *')].filter(el => !el.closest('.vh, details:not([open]), [hidden], pre'))
+    .map(el => { const r = el.getBoundingClientRect();
+      return r.width && r.right > vw + 0.5 ? `${el.tagName.toLowerCase()}.${[...el.classList].join('.')} ${Math.round(r.right)}` : null; })
+    .filter(Boolean); })"""
+
+
+@pytest.mark.parametrize("icon", [True, False], ids=["icon", "letter"])
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+def test_at_a_phones_width_the_setup_question_keeps_to_the_screen(chrome, project, icon, dark):
+    """The setup's question at 390 px, with the app's mark before "Is this
+    your app?" and the long names in code beside it: the page is as wide as
+    the screen and no wider, nothing a reader sees runs past it, and the top
+    bar keeps its theme and All settings."""
+    project.app()
+    if icon:
+        with_icon(project)
+    with running(project) as server:
+        tab = chrome.page(390, 844, reduce=True, dark=dark)
+        try:
+            tab.goto(f"http://{ui.HOST}:{server.site.port}/{server.site.token}/")
+            check("the question is on the page", tab.eval("!!document.querySelector('#setup-app .found .appi')"))
+            sizes = tab.eval("[document.documentElement.scrollWidth, innerWidth]")
+            check("no wider than the screen", sizes[0] <= 390 and sizes[1] == 390, sizes)
+            past = tab.eval(f"{PAST_SCREEN}(390)")
+            check("nothing a reader sees runs past it", past == [], past)
+            ends = tab.eval("['#theme', '.top .ib', '#setup-go'].map(q => document.querySelector(q)"
+                            ".getBoundingClientRect().right)")
+            check("the theme, All settings and Set it up stand inside it", all(0 < r <= 390 for r in ends), ends)
+        finally:
+            tab.close()
 
 
 # --- the start page: ready -------------------------------------------------------------------
@@ -1128,8 +1261,9 @@ def test_the_self_check_never_ran_failed_and_passed(project):
     check("failed: red, and More goes to the self-check's card, which runs it",
           row.attrs["data-tone"] == "red" and row.one("a", "rd-go").attrs["href"] == "#doctor"
           and page.all("article", id="doctor"), row.attrs)
-    check("which says no report is to be trusted", "no report made on this computer can be trusted"
-          in page.one("article", id="doctor").text)
+    check("which says no report is to be trusted, in the drawer its More opens (#1456)",
+          "no report made on this computer can be trusted" in page.one("div", id="more-doctor").text
+          and page.one("article", id="doctor").one("a", id="more-doctor-at").attrs["href"] == "#more-doctor")
     check("and the next step is the self-check, pressed on the page",
           page.one("form", id="doctor-form").attrs["action"] == "/the-token-of-a-test/doctor")
     check("status's own line is behind it", "1 check(s) FAILED" in setting(page, "This computer").text)
