@@ -4,34 +4,34 @@
 
 /* a page with no bar at the bottom needs no room for one */
 .page.no-dock { padding-bottom: var(--s8); }
-a.lnk { color: var(--accent-ink); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; }
+a.lnk { color: var(--ink); font-weight: 500; text-decoration: underline; text-decoration-thickness: 1px; }
 
 /* the checks a request is about: an icon and a title each */
 .dig-list, .dig-picks { display: grid; gap: 6px; }
 .dig-list li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; overflow-wrap: anywhere; }
-.dig-list .ico { margin-top: 4px; }
+.dig-list .ico { margin-top: var(--s1); }
 
 /* where script is off: the same checks as boxes of a form */
 .dig-no-js { max-width: var(--col); }
 .dig-pick { display: grid; grid-template-columns: 20px auto minmax(0, 1fr); align-items: center; gap: 0 10px; min-height: 36px;
   cursor: pointer; overflow-wrap: anywhere; }
-.dig-pick input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.dig-pick input { width: 18px; height: 18px; margin: 0; accent-color: var(--btn); }
 @media (pointer: coarse) { .dig-pick { min-height: 44px; } }
 
 /* what a person agrees to: a heading and a few sentences each, in a tile as
    wide as the others, its lines kept to a reading length */
-.dig-block { display: grid; gap: var(--s2); padding-top: var(--s4); border-top: 1px solid var(--hair); }
+.dig-block { display: grid; gap: var(--s2); padding-top: var(--s4); border-top: 1px solid var(--line); }
 .dig-block > * { max-width: 68ch; }
 .dig-block:first-child { padding-top: 0; border-top: 0; }
 .dig-block p, .dig-block li { overflow-wrap: anywhere; }
-.dig-may { display: grid; gap: 4px; padding-left: 18px; list-style: disc; }
-.dig-may li::marker { color: var(--ink-3); }
+.dig-may { display: grid; gap: var(--s1); padding-left: 18px; list-style: disc; }
+.dig-may li::marker { color: var(--ink2); }
 /* the folders it may edit, where they are too many to name in a sentence: one list, in a fold */
 .dig-folders { display: grid; gap: 2px; padding-left: 18px; list-style: disc; font-size: var(--t-sm); }
-.dig-folders li::marker { color: var(--ink-3); }
+.dig-folders li::marker { color: var(--ink2); }
 .dig-go { gap: var(--s3); }
 .dig-go .btn.primary { min-height: 52px; padding: 14px 28px; font-size: var(--t-md); }
-.dig-cmd { margin: 0; padding: 10px 14px; border-radius: 14px; background: var(--well); font: 400 var(--t-xs)/1.6 var(--mono);
+.dig-cmd { margin: 0; padding: 10px 14px; border-radius: var(--r-m); background: var(--cell); font: 400 var(--t-xs)/1.6 var(--mono);
   white-space: pre-wrap; overflow-wrap: anywhere; max-width: var(--col); }
 
 /* a reason with its ways past it: a way a line, with a bullet where there is more than one, and its command
@@ -42,16 +42,16 @@ a.lnk { color: var(--accent-ink); font-weight: 600; text-decoration: underline; 
 .dig-ways.one { padding-left: 0; list-style: none; }
 .dig-ways li { min-width: 0; }
 .dig-ways li > * + * { margin-top: var(--s2); }
-.dig-ways li::marker { color: var(--ink-3); }
+.dig-ways li::marker { color: var(--ink2); }
 
 /* the agent at work, on its investigation's page as wide as the tiles around it: what it does now, with a dot that
    breathes, and Stop; its lines keep a reading length */
-.dig { position: relative; padding: 20px 24px; border-radius: var(--r-tile); background: var(--tile); box-shadow: var(--lift); }
+.dig { position: relative; padding: var(--s4); border-radius: var(--r-l); background: var(--card); border: 1px solid var(--cardb); }
 .dig > * { min-width: 0; max-width: 68ch; }
 .dig-now { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: center; gap: 0 10px; }
 .dig-now p { overflow-wrap: anywhere; }
 .dig .btn.press { min-height: 44px; padding: 10px 20px; }
-.dig-said { margin: 0; padding: 10px 14px; border-radius: 14px; background: var(--well); font: 400 var(--t-xs)/1.6 var(--mono);
+.dig-said { margin: 0; padding: 10px 14px; border-radius: var(--r-m); background: var(--cell); font: 400 var(--t-xs)/1.6 var(--mono);
   white-space: pre-wrap; overflow-wrap: anywhere; }
 .dig-files { display: grid; gap: 2px; font-size: var(--t-sm); }
 .dig-files li { overflow-wrap: anywhere; }

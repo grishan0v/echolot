@@ -221,8 +221,8 @@ echolot = [
     # skill mechanism to install it into.
     "guide/*.md",
     # What a page for a person is made of (`echolot/pages`): the styles and
-    # the scripts written into every report.html, and its face, Mona Sans,
-    # with the licence it ships under.
+    # the scripts written into every report.html, and its face, Outfit, with
+    # the licence it ships under.
     "pages/*.css",
     "pages/*.js",
     # The words of the pages, one catalog per language (#1368).

@@ -1,5 +1,6 @@
 """A headless Chrome for the tests that need a page to run: what the page's
-motion leaves behind, and what a tick moves.
+motion leaves behind, what a tick moves, and what a page asks the network
+for.
 
 Chrome is driven over its DevTools protocol through two pipes
 (`--remote-debugging-pipe`: commands in on fd 3, answers out on fd 4, each a
@@ -96,12 +97,16 @@ class Chrome:
         return json.loads(one)
 
     def page(self, width: int, height: int, *, reduce: bool = False, dark: bool = False,
-             script: bool = True) -> "Tab":
+             script: bool = True, watch: bool = False) -> "Tab":
+        """A new tab at that size, in the light or the dark scheme. `watch`
+        notes every request it sends (`Tab.requests`)."""
         target = self.send("Target.createTarget", {"url": "about:blank"})["targetId"]
         session = self.send("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
         tab = Tab(self, target, session)
         tab.send("Page.enable")
         tab.send("Runtime.enable")
+        if watch:
+            tab.send("Network.enable")
         tab.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": 1,
                                                         "mobile": width < 700})
         tab.send("Emulation.setEmulatedMedia", {"features": [
@@ -148,6 +153,12 @@ class Tab:
                 return
             self.chrome.events.append(self.chrome._next())
         raise TimeoutError(url)
+
+    def requests(self) -> list[str]:
+        """The address of every request the tab sent since it was last opened
+        (`goto`), the page's own first; for a tab opened to watch them."""
+        return [e["params"]["request"]["url"] for e in self.chrome.events
+                if e.get("method") == "Network.requestWillBeSent" and e.get("sessionId") == self.session]
 
     def eval(self, expression: str) -> Any:
         """The value of an expression in the page, a promise awaited."""

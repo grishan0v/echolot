@@ -6,7 +6,7 @@ The classes are the ones `base.css`, `tiles.css` and `picks.css` style, and the
 ids are the ones `base.js` and `picks.js` look for.
 
 A page is tiles on a soft ground (`tile_head`, `icon_tile`, `figure`), in
-Mona Sans, which `document` writes into the page from `fonts/`. A tile opens
+Outfit, which `document` writes into the page from `fonts/`. A tile opens
 in place (`more`) or is one fold (`closed_tile`): `<details>`, which need no
 script.
 """
@@ -108,30 +108,28 @@ _POLICY = ("default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-in
 SERVED = ("default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
           "font-src data:; base-uri 'none'; form-action 'self'; connect-src 'self'")
 
-# The face of every page: Mona Sans, two files of it as Google Fonts serves
-# them, unmodified (its licence reserves the name "Mona" for the face as its
-# authors made it). The text in its Latin subset at normal width; the big
-# figures semi-expanded, in a file that holds only the characters a figure
-# uses. Both go into the page whole, so the same input still gives the same
-# bytes. `fonts/OFL.txt` is the licence they ship under.
-# The notice names no address: a page names none (the licence that ships
-# beside the files does, and so does the font's own metadata).
-FONT_NOTICE = ('/* Mona Sans. Copyright 2022 The Mona Sans Project Authors, with Reserved Font Name "Mona". '
+# The face of every page: Outfit, its two weights the pages use, as the
+# Outfit project publishes them for the web (`fonts/webfonts/` of its
+# repository), unmodified. It sets Latin; a word in another script takes the
+# system's face (`base.css`, `--sans`). Both files go into the page whole, so
+# the same input still gives the same bytes. `fonts/OFL.txt` is the licence
+# they ship under. The notice names no address: a page names none (the
+# licence that ships beside the files does, and so does the font's own
+# metadata).
+FONT_NOTICE = ("/* Outfit. Copyright 2021 The Outfit Project Authors. "
                "Licensed under the SIL Open Font License, Version 1.1, which ships with echolot as "
                "echolot/pages/fonts/OFL.txt. */")
-_FACES = (("MonaSans-text.woff2", "100%", ""),
-          ("MonaSans-figures.woff2", "112.5%", "U+20, U+2E, U+30-39, U+4E, U+65, U+6D-6F, U+73"))
+FACES = (("Outfit-Regular.woff2", 400), ("Outfit-Medium.woff2", 500))
 
 
 @functools.lru_cache(maxsize=1)
 def fonts() -> str:
     """The @font-face rules of the page's face, each file written in as data."""
     rules = [FONT_NOTICE]
-    for name, stretch, chars in _FACES:
+    for name, weight in FACES:
         data = base64.b64encode((HERE / "fonts" / name).read_bytes()).decode("ascii")
-        only = f" unicode-range: {chars};" if chars else ""
-        rules.append(f'@font-face {{ font-family: "Mona Sans"; src: url(data:font/woff2;base64,{data}) format("woff2"); '
-                     f"font-weight: 400 700; font-stretch: {stretch}; font-style: normal; font-display: swap;{only} }}")
+        rules.append(f'@font-face {{ font-family: "Outfit"; src: url(data:font/woff2;base64,{data}) format("woff2"); '
+                     f"font-weight: {weight}; font-style: normal; font-display: swap; }}")
     return "\n".join(rules)
 
 
@@ -164,7 +162,7 @@ HEAD_SCRIPT = """<script>
   var hold = function (vt) { if (vt) [vt.updateCallbackDone, vt.ready, vt.finished].forEach(function (p) { if (p) p.then(null, function () { /* given up */ }); }); };
   hold(document.activeViewTransition);
   window.addEventListener('pagereveal', function (ev) { hold(ev.viewTransition); });
-  if (document.fonts) { document.fonts.load('semi-expanded 600 76px "Mona Sans"', '0123456789.s'); document.fonts.load('400 16px "Mona Sans"'); }
+  if (document.fonts) { document.fonts.load('400 14px "Outfit"'); document.fonts.load('500 14px "Outfit"'); }
   if (!window.matchMedia || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   r.classList.add('mo');
   if (document.visibilityState !== 'visible' || !window.requestAnimationFrame) return;
@@ -317,13 +315,13 @@ WORD = {NEEDS_ATTENTION: "level.needs_attention", WORTH_A_LOOK: "level.worth_a_l
 
 _SHAPE = {
     "red": ('<circle cx="8" cy="8" r="7" fill="var(--red)"/>'
-            '<path d="M8 4.3v4.4" stroke="var(--glyph)" stroke-width="1.8" stroke-linecap="round"/>'
-            '<circle cx="8" cy="11.4" r="1.05" fill="var(--glyph)"/>'),
+            '<path d="M8 4.3v4.4" stroke="var(--app)" stroke-width="1.8" stroke-linecap="round"/>'
+            '<circle cx="8" cy="11.4" r="1.05" fill="var(--app)"/>'),
     "yellow": ('<path d="M8 1.7 15 14H1L8 1.7Z" fill="var(--amber)" stroke="var(--amber)" stroke-width="1.2" stroke-linejoin="round"/>'
-               '<path d="M8 6.1v3.6" stroke="var(--glyph-amber)" stroke-width="1.6" stroke-linecap="round"/>'
-               '<circle cx="8" cy="11.9" r=".95" fill="var(--glyph-amber)"/>'),
+               '<path d="M8 6.1v3.6" stroke="var(--app)" stroke-width="1.6" stroke-linecap="round"/>'
+               '<circle cx="8" cy="11.9" r=".95" fill="var(--app)"/>'),
     "green": ('<circle cx="8" cy="8" r="7" fill="var(--green)"/>'
-              '<path d="m4.7 8.3 2.2 2.2 4.4-4.8" stroke="var(--glyph)" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'),
+              '<path d="m4.7 8.3 2.2 2.2 4.4-4.8" stroke="var(--app)" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'),
     "grey": ('<circle cx="8" cy="8" r="6.2" fill="none" stroke="var(--grey)" stroke-width="1.6"/>'
              '<path d="M5.2 8h5.6" stroke="var(--grey)" stroke-width="1.6" stroke-linecap="round"/>'),
 }
@@ -457,24 +455,9 @@ def tile_head(icon_name: str, title_html: str, sub: str = "", *, right_html: str
             + (f'<p class="t-sub">{e(sub)}</p>' if sub else "") + f"</div>{right_html}</div>")
 
 
-# What the figures' face holds besides the digits: the space, the point and
-# the letters of a unit. A word with a letter it lacks ("to", "about", "at
-# times") is set whole in the text face, at its own width: half a word in one
-# face and half in the other reads as a fault.
-_FACE = frozenset(" .0123456789Nemnos")
-_WORDS = re.compile(r"([A-Za-z]+)")
-
-
-def fig(value: str) -> str:
-    """A figure's text as markup, each word the figures' face cannot set
-    whole in the text face."""
-    return "".join(f'<span class="nw">{e(part)}</span>' if part.isalpha() and not set(part) <= _FACE else e(part)
-                   for part in _WORDS.split(value) if part)
-
-
 def figure(value: str, of_html: str = "", chip_html: str = "") -> str:
     """A tile's big figure, what it is of (already markup), and a chip."""
-    return (f'<div class="num-row"><span class="n-big">{fig(value)}</span>'
+    return (f'<div class="num-row"><span class="n-big">{e(value)}</span>'
             + (f'<span class="of">{of_html}</span>' if of_html else "") + chip_html + "</div>")
 
 
@@ -585,7 +568,7 @@ def chart(rows: Sequence[dict[str, Any]], top: float, *, mark: float | None = No
         notes = "".join(f"<span>{e(n)}</span>" for n in r.get("notes") or () if n)
         tip = r.get("tip")
         focus = f' tabindex="0" data-tip="{e(chr(10).join(tip))}"' if tip else ""
-        fill = ";background:var(--time-2)" if r.get("quiet") else ""
+        fill = ";background:var(--track)" if r.get("quiet") else ""
         out.append(f'<div class="cr"{focus}><div class="cr-n">{name}{subs}</div><div class="cr-v"><b>{e(r["figure"])}</b>{notes}</div>'
                    f'<div class="cr-p">{"" if r.get("unmarked") else line}<i class="bar" '
                    f'style="width:{_pct(r["value"], top)}{fill}"></i>{dots}</div></div>')
@@ -717,12 +700,12 @@ def ask(head: str, tail: str, *, start_html: str = "", starts: bool = False) -> 
 
 _STATE = {
     "found": ('<circle cx="8" cy="8" r="7" fill="var(--ink)"/>'
-              '<circle cx="8" cy="8" r="3.9" fill="none" stroke="var(--tile)" stroke-width="1.5"/>'
-              '<circle cx="8" cy="8" r="1.4" fill="var(--tile)"/>'),
-    "open": ('<circle cx="8" cy="8" r="6.2" fill="none" stroke="var(--ink-2)" stroke-width="1.6"/>'
-             '<circle cx="8" cy="8" r="2.2" fill="var(--ink-2)"/>'),
-    "left": ('<circle cx="8" cy="8" r="6.2" fill="none" stroke="var(--ink-2)" stroke-width="1.6"/>'
-             '<path d="M5.2 8h5.6" stroke="var(--ink-2)" stroke-width="1.6" stroke-linecap="round"/>'),
+              '<circle cx="8" cy="8" r="3.9" fill="none" stroke="var(--app)" stroke-width="1.5"/>'
+              '<circle cx="8" cy="8" r="1.4" fill="var(--app)"/>'),
+    "open": ('<circle cx="8" cy="8" r="6.2" fill="none" stroke="var(--ink2)" stroke-width="1.6"/>'
+             '<circle cx="8" cy="8" r="2.2" fill="var(--ink2)"/>'),
+    "left": ('<circle cx="8" cy="8" r="6.2" fill="none" stroke="var(--ink2)" stroke-width="1.6"/>'
+             '<path d="M5.2 8h5.6" stroke="var(--ink2)" stroke-width="1.6" stroke-linecap="round"/>'),
 }
 STATES = tuple(_STATE)
 
@@ -806,7 +789,7 @@ MOVE_TONE = {"better": "green", "gone": "green", "worse": "red", "new": "red", "
 # A movement's word, by its key in the catalog.
 MOVE_WORD = {m: f"move.{m}" for m in ("better", "gone", "worse", "new", "no_change", "fine_both", "not_checked",
                                       "not_compared", "slower", "faster")}
-_ARROW = 'stroke="var(--glyph)" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"'
+_ARROW = 'stroke="var(--app)" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"'
 _MOVE = {
     # an arrow down: less time
     "better": f'<circle cx="8" cy="8" r="7" fill="var(--green)"/><path d="M8 4.4v6.6M5.2 8.4 8 11.2l2.8-2.8" {_ARROW}/>',

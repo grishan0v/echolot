@@ -317,8 +317,8 @@ def test_the_whole_window_before_and_after():
     check("each with its median and its range", [r.one("div", "cr-v").one("b").text for r in lanes] == ["2.1 s", "1.4 s"]
           and lanes[0].one("div", "cr-v").all("span")[0].text == "2.0 s – 2.2 s")
     check("before is drawn in the soft neutral, after in the colour of measured time",
-          "var(--time-2)" in lanes[0].one("i", "bar").attrs["style"]
-          and "var(--time-2)" not in lanes[1].one("i", "bar").attrs["style"])
+          "var(--track)" in lanes[0].one("i", "bar").attrs["style"]
+          and "var(--track)" not in lanes[1].one("i", "bar").attrs["style"])
     check("a dot per launch", [len(r.all("i", "dot")) for r in lanes] == [3, 3])
     check("the time limit is a line through both", [len(r.all("i", "thr")) for r in lanes] == [1, 1])
     key = [s.text for s in fig.one("p", "key").all("span")]
@@ -403,9 +403,8 @@ def test_the_figures_of_a_check():
           and cells.one("span", "ba-to").attrs["aria-hidden"] == "true")
     odd = page_of(report([entry("main_thread_waits", [row("worker_pool_#", 456.0, of=3)])]),
                   report([entry("main_thread_waits")]))
-    check("findings no typical launch has are `at times`, its words in the text face",
-          (odd.one("span", "ba-b").text, odd.one("span", "ba-a").text) == ("at times", "nothing")
-          and [w.text for w in odd.one("span", "ba-b").all("span", "nw")] == ["at", "times"])
+    check("findings no typical launch has are `at times`",
+          (odd.one("span", "ba-b").text, odd.one("span", "ba-a").text) == ("at times", "nothing"))
 
 
 def test_the_checks_with_nothing_to_say_are_rows_of_a_tile():

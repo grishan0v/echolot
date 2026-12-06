@@ -15498,6 +15498,23 @@ def _(report):
     assert kit.note_icon(False) != kit.icon("yellow") and kit.note_icon(True) == kit.icon("yellow")
 
 
+@logic("pages: every word a page sets reads at 4.5:1 or more on its ground, in the light theme and the dark, "
+       "and the pages' face is Outfit, its two weights written into the page")
+def _(report):
+    """The pages' colours are the tokens of `base.css` (#1454): warm glass
+    cards, ink in two strengths, a black button, a pale ground for each
+    level's word. A token changed by hand could take a pair of them under
+    WCAG's 4.5:1 in one theme only; `tokens.pairs` measures every pair a
+    page sets text in, glass laid over what is under it, in both."""
+    from .pages import kit, tokens
+    for theme in tokens.THEMES:
+        low = [(word, on, round(ratio, 2)) for word, on, ratio in tokens.pairs(theme) if ratio < tokens.MINIMUM]
+        assert not low, (theme, low)
+    faces = kit.fonts()
+    assert faces.count('font-family: "Outfit"') == 2 and "font-weight: 400;" in faces and "font-weight: 500;" in faces, faces[:300]
+    assert kit.asset("base.css").count('--sans: "Outfit",') == 1
+
+
 @logic("pages: a number and its unit are joined by a no-break space on a page, and the CLI's words keep "
        "the plain space")
 def _(report):
@@ -16039,7 +16056,7 @@ def _(report):
     css = kit.asset("start.css")
     wide = css[css.index("@container (min-width: 560px)"):]
     assert "grid-template-rows: subgrid" in wide and "grid-auto-columns: minmax(0, 1fr)" in wide, wide[:400]
-    assert ".ld-n::after { content: attr(data-n); font-weight: 600; visibility: hidden;" in css
+    assert ".ld-n::after { content: attr(data-n); font-weight: 500; visibility: hidden;" in css
 
 
 @logic("ui: every stage, step and time of a run on the start page is said in the reader's language, "

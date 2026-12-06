@@ -1438,9 +1438,9 @@ request ([Dig deeper from the page](ui.md#dig-deeper-from-the-page)).
 What holds for the file:
 
 - **One file, nothing fetched.** The styles and the script are written into
-  it, the icons are inline SVG, and so is its face, Mona Sans: two files that
+  it, the icons are inline SVG, and so is its face, Outfit: two files that
   ship with echolot, under the SIL Open Font License
-  (`echolot/pages/fonts/OFL.txt`), as Google Fonts serves them. It names no
+  (`echolot/pages/fonts/OFL.txt`), as the Outfit project publishes them. It names no
   address, and it carries a Content-Security-Policy that refuses any and lets
   a font come from the page itself and from nowhere else, so it opens from
   disk, from a CI artefact or from an attachment.

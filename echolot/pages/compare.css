@@ -3,29 +3,28 @@
    chart that holds a before and an after. */
 
 /* the page: the tiles one under the other */
-.cmp { gap: 16px; }
+.cmp { gap: var(--s4); }
 
 /* the head: what the verdict says on the left, the window drawn on the right */
-.cmp-h { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 24px 40px; align-items: start; }
+.cmp-h { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: var(--s5) 40px; align-items: start; }
 .cmp-h > * { min-width: 0; }
-.cmp-say { display: grid; gap: 12px; justify-items: start; }
+.cmp-say { display: grid; gap: var(--s3); justify-items: start; }
 .cmp-say > * { max-width: 100%; }
 .cmp-h .h1 { max-width: 24ch; }
-.cmp-fig { display: grid; gap: 4px; padding-top: 4px; }
+.cmp-fig { display: grid; gap: var(--s1); padding-top: var(--s1); }
 @media (max-width: 999px) { .cmp-h { grid-template-columns: minmax(0, 1fr); } }
 
 /* under the verdict: an icon and a sentence whose first words are bold */
 .notes { display: grid; gap: var(--s2); max-width: 68ch; }
 .notes li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; }
-.notes .ico { margin-top: 4px; }
+.notes .ico { margin-top: var(--s1); }
 .notes p { overflow-wrap: anywhere; }
 
 /* a check's findings added up, before and after: the after large */
-.ba { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
-.ba-b { font-size: 22px; line-height: 1.1; font-weight: 600; font-stretch: 112.5%; color: var(--ink-2); }
-.ba-a { font-size: 34px; line-height: 1; font-weight: 600; font-stretch: 112.5%; letter-spacing: -.025em; }
-.ba .nw { font-stretch: 100%; letter-spacing: -.01em; }
-.ba-to { display: inline-flex; color: var(--ink-3); }
+.ba { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); }
+.ba-b { font-size: var(--t-xl); line-height: 1.15; font-weight: 500; color: var(--ink2); }
+.ba-a { font-size: var(--t-2xl); line-height: 1.15; font-weight: 500; letter-spacing: -.025em; }
+.ba-to { display: inline-flex; color: var(--ink2); }
 .ba-to .i { width: 20px; height: 20px; }
 
 /* what a report said of a check, then its level there in words */
@@ -33,8 +32,8 @@
 .side > * { min-width: 0; overflow-wrap: anywhere; }
 
 /* two lanes on one axis: before above, after below */
-.cr-p.two { height: 36px; border-radius: 14px; }
+.cr-p.two { height: 36px; border-radius: var(--r-m); }
 .two .bar { bottom: auto; height: 8px; }
-.two .bar.b { top: 7px; background: var(--time-2); } .two .bar.a { top: 21px; }
-.two .dot { margin-top: 0; } .two .dot.b { top: 6px; box-shadow: inset 0 0 0 2.5px var(--ink-2); } .two .dot.a { top: 20px; }
-.k-bar.b { background: var(--time-2); }
+.two .bar.b { top: 7px; background: var(--track); } .two .bar.a { top: 21px; }
+.two .dot { margin-top: 0; } .two .dot.b { top: 6px; box-shadow: inset 0 0 0 2.5px var(--ink2); } .two .dot.a { top: 20px; }
+.k-bar.b { background: var(--track); }
