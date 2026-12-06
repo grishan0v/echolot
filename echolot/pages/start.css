@@ -52,19 +52,24 @@
   .dash-act, .dash-act form, .dash-act :is(a, button) { width: 100%; }
 }
 
-/* Readiness: a row for this computer, the phone and the app, each its icon, its name over a few words, and a check
-   or More at its end; More unfolds the row's sentence under it. A red row is drawn on the red ground. The phone's
-   row holds the devices adb found: a column of one Tab stop, the one recorded on on the selected surface. */
+/* Readiness: this computer, the phone and the app. A line that passes is a tick, its name beside a check; one that
+   needs a look opens as a row ahead of them: a 16 px icon at 12 and the name over a few words at 40, and More at its
+   end, which unfolds the row's sentence under it. A red row is drawn on the red ground. Refresh is an icon button. */
 .rd-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
-.rd-again { min-height: var(--h-s); padding: 0 var(--s3); font-size: var(--t-sm); }
-.ready { display: grid; gap: var(--s2); }
+.rd-again { width: var(--h-s); height: var(--h-s); }
+.rd-again svg.i { width: 16px; height: 16px; }
+.ready { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
 .rd { border-radius: var(--r-m); background: var(--cell); }
+.ready > .rd { flex: 1 0 100%; }
+.ready > .rd-tick { flex: none; display: inline-flex; align-items: center; gap: var(--s1); background: none; color: var(--ink2);
+  font-size: var(--t-sm); }
+.rd-tick svg.i { width: 16px; height: 16px; }
 .rd-row { display: flex; align-items: center; gap: var(--s3); padding: var(--s3); border-radius: var(--r-m); }
-.rd-row > svg.i { color: var(--ink2); }
+.rd-row > svg.i { width: 16px; height: 16px; color: var(--ink2); }
 .rd-tx { flex: 1; display: grid; min-width: 0; line-height: 1.3; }
 .rd-tx b { font-weight: 500; font-size: var(--t-sm); }
 .rd-sub { color: var(--ink2); font-size: var(--t-xs); overflow-wrap: anywhere; }
-.rd-ok { display: inline-flex; color: var(--green); }
+.rd-ok { display: inline-flex; }
 .rd-go { display: inline-flex; align-items: center; gap: var(--s1); margin-left: auto; color: var(--ink);
   font-size: var(--t-xs); text-decoration: none; white-space: nowrap; }
 .rd-go svg.i { width: 16px; height: 16px; rotate: -90deg; }
@@ -72,21 +77,25 @@
 .rd details > summary::-webkit-details-marker { display: none; }
 .rd details > summary:hover { box-shadow: inset 0 0 0 999px var(--wash); }
 .rd details[open] .rd-go svg.i { rotate: 0deg; }
-.rd-says { margin: 0; padding: 0 var(--s3) var(--s3) calc(var(--s3) * 2 + 20px); font-size: var(--t-sm); line-height: 1.5;
+.rd-says { margin: 0; padding: 0 var(--s3) var(--s3) calc(var(--s3) * 2 + 16px); font-size: var(--t-sm); line-height: 1.5;
   overflow-wrap: anywhere; }
 .rd[data-tone="red"] { background: var(--red-b); }
 .rd[data-tone="red"] :is(.rd-row > svg.i, .rd-sub, .rd-go) { color: var(--red); }
-.rd > :is(.dev-warn, .dev-pick) { margin: 0 var(--s3) var(--s3); }
+.rd > .dev-warn { margin: 0 var(--s3) var(--s3); }
 
-/* the device to record on, and the warning on an emulator */
+/* the device to record on, and the warning on an emulator. The devices are a group of 32 px rows on the cell, the one
+   recorded on on the selected surface; a device's icon stands at 12 and its name at 40, as a row's do. Inside the
+   phone's row the group takes the row's ground. */
 .dev-warn { display: block; padding: var(--s2) var(--s3); border-radius: var(--r-m); font-size: var(--t-sm);
   color: var(--amber); background: var(--amber-b); }
-.devs { display: flex; flex-direction: column; gap: var(--s2); margin-left: calc(20px + var(--s3)); }
-.dv { display: flex; align-items: center; gap: var(--s3); min-height: var(--h-l); padding: var(--s1) var(--s3);
-  border: 0; border-radius: var(--r-m); background: none; color: var(--ink2); font: inherit; font-size: var(--t-sm);
+.devs { display: flex; flex-direction: column; gap: var(--s1); padding: var(--s1); border-radius: calc(var(--r-s) + var(--s1));
+  background: var(--cell); }
+.rd > .dev-pick .devs { padding-top: 0; background: none; }
+.dv { display: flex; align-items: center; gap: var(--s3); min-height: var(--h-s); padding: var(--s1) var(--s2);
+  border: 0; border-radius: var(--r-s); background: none; color: var(--ink2); font: inherit; font-size: var(--t-sm);
   line-height: 1.3; text-align: left; cursor: pointer; }
-.dv:not(.dv-off) { box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); }
-.dv:not(.dv-off):hover { box-shadow: inset 0 0 0 1px var(--ink2), inset 0 0 0 999px var(--wash); }
+.dv:not(.dv-off) { color: var(--ink); }
+.dv:not(.dv-off):hover { box-shadow: inset 0 0 0 999px var(--wash); }
 .dv[aria-pressed="true"] { background: var(--hi); box-shadow: none; cursor: default; }
 .dv[aria-pressed="true"]:hover { box-shadow: none; }
 /* a radio's ring at the end of a device that can be picked, filled on the one recorded on */
@@ -95,7 +104,7 @@
 .dv[aria-pressed="true"] .dv-pick { box-shadow: inset 0 0 0 1.5px var(--ink), inset 0 0 0 4px var(--hi), inset 0 0 0 8px var(--ink); }
 .dv[aria-pressed="true"]:not(:focus-visible) { outline: 1px solid var(--ink2); outline-offset: -1px; }
 .dv.dv-off { cursor: help; }
-.dev-i { width: 20px; height: 20px; flex: none; }
+.dev-i { width: 16px; height: 16px; flex: none; }
 .dv-name { min-width: 0; overflow-wrap: anywhere; }
 .dv-why { margin-left: auto; font-size: var(--t-xs); text-align: right; }
 @media (prefers-reduced-motion: no-preference) {

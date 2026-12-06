@@ -63,6 +63,7 @@
   "dash.kpi.attention": {"one": "needs attention", "other": "need attention"},
   "dash.unit.ms": "{n} ms",
   "dash.ready.title": "Readiness",
+  "dash.ready.all": "All ready",
   "dash.ready.computer": "Computer",
   "dash.ready.phone": "Phone",
   "dash.ready.app": "App",

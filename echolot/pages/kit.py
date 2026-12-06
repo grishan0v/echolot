@@ -445,6 +445,7 @@ _PATHS = {
     "close": "M5.5 5.5l9 9M14.5 5.5l-9 9",
     "out": "M11 4h5v5M16 4l-7 7M14 12.2V16H4V6h3.8",
     "copy": "M7.2 7.2h9v9h-9zM3.8 12.8V3.8h9",
+    "refresh": "M16.7 9.2a6.7 6.7 0 1 0-1.9 4.7M16.7 3.3v5.9h-5.9",
     "dot": "M10 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z",
     # the pages of the rail, and the top bar's phone and settings
     "overview": "M3.5 3.5h5v5h-5zM11.5 3.5h5v5h-5zM3.5 11.5h5v5h-5zM11.5 11.5h5v5h-5z",

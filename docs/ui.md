@@ -26,9 +26,10 @@ command line.
 
 ## The start page
 
-**Readiness**, a card of three rows, **Computer**, **Phone** and **App**: each
-its icon, its name and a few words under it, such as the phone's model or the
-build to measure. A row that passes ends in a check. Any other row ends in
+**Readiness**, a card of three lines, **Computer**, **Phone** and **App**. A
+line that passes is a tick beside its name; where all three pass, the card is
+titled **All ready** and holds one line of ticks. Any other line opens as a
+row above the ticks: its icon, its name and a few words under it, and
 **More**, which unfolds the sentence that says what is in the way and what to
 do; on a page that offers **Check computer**, the computer's **More** goes to
 that card instead:
@@ -40,8 +41,8 @@ that card instead:
 | App | a recording will show it, and which build to measure | it has no `<profileable android:shell="true" />`, or only debuggable builds | the config names it and its code is not in this folder |
 
 Red is something in the way, and the row is drawn red. Grey is something
-echolot cannot tell from here; it stops nothing. **Refresh**, at the card's
-head, reads everything anew. While the phone's or the app's row is red, the
+echolot cannot tell from here; it stops nothing. **Refresh**, the round arrow
+at the card's head, reads everything anew. While the phone's or the app's row is red, the
 line beside **Check the app** points at that row instead of saying its
 sentence again, and while the self-check card is on the page, at that card;
 a press that reaches the server all the same is refused with the sentence

@@ -63,6 +63,7 @@
   "dash.kpi.attention": {"one": "требует внимания", "few": "требуют внимания", "many": "требуют внимания"},
   "dash.unit.ms": "{n} мс",
   "dash.ready.title": "Готовность",
+  "dash.ready.all": "Всё готово",
   "dash.ready.computer": "Компьютер",
   "dash.ready.phone": "Телефон",
   "dash.ready.app": "Приложение",
