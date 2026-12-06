@@ -195,6 +195,23 @@ def hum_limit(ms: float) -> str:
     return f"{ms:g} ms"
 
 
+def hum_beside(ms: float, took_ms: float, limit_ms: float | None) -> str:
+    """A time of the window said in the form the verdict says `took_ms` in
+    against its limit (`hum_against`): the same unit and as many digits,
+    where that form has more than `hum` gives. A comparison said the launch
+    "went from 2.1 s to 1.4 s" and, a line below, "takes 1.42 s. You allowed
+    0.52 s", one median in two ways (#1482). As `hum` without a limit, or
+    where the verdict says `took_ms` as `hum` does."""
+    if not limit_ms or limit_ms <= 0 or took_ms <= 0 or ms <= 0:
+        return hum(ms)
+    took = hum_against(took_ms, limit_ms, round(took_ms / limit_ms, 3))[0]
+    if took == hum(took_ms):
+        return hum(ms)
+    number, unit = took.split(" ")
+    digits = len(number.split(".")[1]) if "." in number else 0
+    return f"{ms / 1000 if unit == 's' else ms:.{digits}f} {unit}"
+
+
 def _ms_of(said: str) -> float:
     number, unit = said.split(" ")
     return float(number) * (1000 if unit == "s" else 1)

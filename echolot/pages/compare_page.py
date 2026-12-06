@@ -35,6 +35,7 @@ One file, nothing fetched, and the same comparison gives the same bytes.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any
 
 from .. import compare as compare_mod
@@ -240,10 +241,12 @@ def _ahead(ahead: dict[str, Any]) -> str:
             + kit.fold(t("kit.details"), "".join(said), "foot") + "</section>")
 
 
-def _window_row(name: str, side: dict[str, Any], noun: str, plural: str, quiet: bool) -> tuple[dict[str, Any], list[float]]:
+def _window_row(name: str, side: dict[str, Any], noun: str, plural: str, quiet: bool,
+                say: Callable[[float], str] = plain.hum) -> tuple[dict[str, Any], list[float]]:
     """One side of the window as a row of a chart. A report keeps the median,
     the fastest and the slowest launch: with three launches those are all of
-    them, with more they are the two ends."""
+    them, with more they are the two ends. `say` says the median, as the
+    verdict above says it."""
     ms, low, high, runs = float(side["ms"]), float(side["low_ms"]), float(side["high_ms"]), side.get("runs") or 1
     if runs == 1:
         dots, notes = [ms], [_n("report.one", noun)]
@@ -255,7 +258,7 @@ def _window_row(name: str, side: dict[str, Any], noun: str, plural: str, quiet: 
         tip = [name, t("report.tip.median", value=kit.exact(ms)),
                _n("report.tip.each", noun, values=" · ".join(kit.exact(v) for v in dots)) if runs == 3 else
                _n("cmp.tip.ends", noun, low=kit.exact(low), high=kit.exact(high), n=runs)]
-    return ({"name": name, "mono": False, "value": ms, "dots": dots, "figure": plain.hum(ms),
+    return ({"name": name, "mono": False, "value": ms, "dots": dots, "figure": say(ms),
              "notes": notes, "tip": tip, "quiet": quiet}, [ms, low, high])
 
 
@@ -276,15 +279,22 @@ def _window(reading: dict[str, Any]) -> str:
     first = w.get("startup") if isinstance(w.get("startup"), dict) else {}
     fb, fa = first.get("before") or {}, first.get("after") or {}
     two = isinstance(fb, dict) and isinstance(fa, dict) and _measured(fb, fa)
-    before, seen_b = _window_row(_n("cmp.win.whole_before", noun) if two else t("cmp.before"), b, noun, plural, quiet=True)
-    after, seen_a = _window_row(_n("cmp.win.whole_after", noun) if two else t("cmp.after"), a, noun, plural, quiet=False)
+    budget = w.get("budget_ms") if _is_number(w.get("budget_ms")) and w["budget_ms"] > 0 else None
+
+    def say(ms: float) -> str:
+        # The whole window's median in the form the note of the limit says the one after in (#1482).
+        return plain.hum_beside(ms, float(a["ms"]), budget)
+
+    before, seen_b = _window_row(_n("cmp.win.whole_before", noun) if two else t("cmp.before"), b, noun, plural,
+                                 quiet=True, say=say)
+    after, seen_a = _window_row(_n("cmp.win.whole_after", noun) if two else t("cmp.after"), a, noun, plural,
+                                quiet=False, say=say)
     rows, seen = [before, after], seen_b + seen_a
     if two:
         for name, side, quiet in ((t("cmp.win.first_before"), fb, True), (t("cmp.win.first_after"), fa, False)):
             row, values = _window_row(name, side, noun, plural, quiet=quiet)
             rows.append({**row, "unmarked": True})
             seen += values
-    budget = w.get("budget_ms") if _is_number(w.get("budget_ms")) and w["budget_ms"] > 0 else None
     top = kit.nice_top(max(seen + ([budget] if budget else [])))
     exact = b.get("runs") == 3 and a.get("runs") == 3
     several = (b.get("runs") or 1) > 1 or (a.get("runs") or 1) > 1

@@ -271,6 +271,24 @@ def test_the_verdict_is_the_readings_and_the_notes_follow_it():
     check("each with the icon of how much attention it needs", all(n.all("svg") for n in notes))
 
 
+def test_the_median_after_is_written_one_way_beside_its_limit():
+    """#1482: the sentence under the headline said the launch went "to 1.4 s",
+    the note under it that it "takes 1.42 s", and the chart's figure 1.4 s
+    again. One median is said in one form on the page: the note's, which
+    gives it the digits of the limit (0.52 s) and of the ratio beside it."""
+    page = page_of(*every_movement())
+    went = re.search(r"went from (\S+ s) to (\S+ s)", page.one("p", "lead").text)
+    takes = re.search(r"takes (\S+ s)\.", page.one("ul", "notes").all("li")[0].text)
+    lanes = page.one("div", "cmp-fig").all("div", "cr")[1:]
+    figures = [r.one("div", "cr-v").one("b").text for r in lanes]
+    check("the sentence and the note say the median after alike", went and takes
+          and went.group(2) == takes.group(1) == "1.42 s", (went and went.groups(), takes and takes.group(1)))
+    check("the median before in the same form, in the sentence and on the chart",
+          went.group(1) == figures[0] == "2.12 s" and figures[1] == takes.group(1), (went.groups(), figures))
+    check("and the ratio is the quotient of what is written", "2.7 times as long" in page.one("ul", "notes").text
+          and f"{1.42 / 0.52:.1f}" == "2.7")
+
+
 def test_what_a_colour_means_is_said_once_where_the_first_pill_is():
     text = compare_page.render(comparison(*every_movement()))
     page = read(text)
@@ -319,7 +337,7 @@ def test_the_whole_window_before_and_after():
     lanes = fig.all("div", "cr")[1:]
     check("in the verdict's tile, beside its words", any(f is fig for f in page.one("article", "cmp-h").all("div", "cmp-fig")))
     check("a row before and a row after", [r.one("div", "cr-n").text for r in lanes] == ["Before", "After"])
-    check("each with its median and its range", [r.one("div", "cr-v").one("b").text for r in lanes] == ["2.1 s", "1.4 s"]
+    check("each with its median and its range", [r.one("div", "cr-v").one("b").text for r in lanes] == ["2.12 s", "1.42 s"]
           and lanes[0].one("div", "cr-v").all("span")[0].text == "2.0 s – 2.2 s")
     check("before is drawn in the soft neutral, after in the colour of measured time",
           "var(--track)" in lanes[0].one("i", "bar").attrs["style"]
