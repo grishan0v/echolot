@@ -633,7 +633,7 @@ def _said(said: dict[str, Any] | None, todo: Any = "") -> str:
 
 def _kept(kept: dict[str, Any], far: bool) -> str:
     """Where a macrobenchmark round that failed kept the recordings it made,
-    and, where the page has Analyse trace files, that it reads them: its
+    and, where the page has Trace files from elsewhere, that it reads them: its
     field holds the folder already (`check.kept_round`). Then what the
     recordings of each test that failed say of the scenario's end, as
     `collect` said it, named by test where there are several."""
@@ -736,26 +736,31 @@ def own_count() -> str:
     return t("start.card.own_count")
 
 
-def _card(c: dict[str, Any], field: bool = False) -> str:
+def _card(c: dict[str, Any], field: bool = False, table: bool = False) -> str:
     """One scenario's card: its name, or what it measures in words with the
     name under that; the mark of the one to start with; and the sentence
     that says what it measures and where it stands. A macrobenchmark's card
     says, while the form has the field of the number (`field`), that a press
-    of it does not use that number (`own_count`)."""
+    of it does not use that number (`own_count`). The names of the marks
+    that cut its stretch stand in a quiet line under the sentence. Beside
+    the Scenarios table (`table`), whose Recorded column says when each was
+    checked, a scenario that was says what it measures alone."""
     start = f' <span class="opt-start">{e(t("start.card.start_here"))}</span>' if c.get("start") else ""
     named = f'<span class="opt-n"><code>{e(c["name"])}</code></span>' if c.get("title") else ""
-    text = f'{c["text"]} {own_count()}' if field and c.get("mode") == "gradle" else c["text"]
+    text = c["measures"] if table and c.get("checked") and c.get("measures") else c["text"]
+    text = f'{text} {own_count()}' if field and c.get("mode") == "gradle" else text
+    marks = f'<span class="opt-m">{kit.prose(c["marks"])}</span>' if c.get("marks") else ""
     return (f'<label class="opt"><input type="radio" name="what" form="check-form" value="{e(c["do"] + ":" + c["name"])}"'
             f'{" checked" if c["chosen"] else ""}><span class="rd"></span>'
             f'<span class="opt-t">{e(c.get("title") or c["name"])}{start}</span>{named}'
-            f'<span class="opt-d">{kit.prose(text)}</span></label>')
+            f'<span class="opt-d">{kit.prose(text)}</span>{marks}</label>')
 
 
-def _choices(offer: dict[str, Any]) -> str:
+def _choices(offer: dict[str, Any], table: bool = False) -> str:
     """One card per scenario of the config, when it names several. A radio:
     the one the page is about is chosen."""
     field = any(c.get("asks") for c in offer["choices"])
-    cards = "".join(_card(c, field) for c in offer["choices"])
+    cards = "".join(_card(c, field, table) for c in offer["choices"])
     return (f'<div class="stack gap-3"><h2 class="h2" id="q-what">{e(t("start.choices"))}</h2>'
             f'<div class="opts" role="radiogroup" aria-labelledby="q-what">{cards}</div></div>')
 
@@ -853,7 +858,8 @@ def _count(offer: dict[str, Any], choice: dict[str, Any] | None) -> str:
             f'{step("1", "dash.check.more", "plus")}</span></div>')
 
 
-def _check(found: dict[str, Any], step: dict[str, Any], link: Link, far_html: str = "", above: str = "") -> str:
+def _check(found: dict[str, Any], step: dict[str, Any], link: Link, far_html: str = "", above: str = "",
+           table: bool = False) -> str:
     """The Check card: the choice of a scenario when there are several, the
     number of launches and how long a press takes (`_form`), and at its foot
     the fold that reads recordings from elsewhere (`far_html`). `above` is
@@ -866,7 +872,7 @@ def _check(found: dict[str, Any], step: dict[str, Any], link: Link, far_html: st
     several = len(offer["choices"]) > 1
     parts = []
     if several:
-        parts.append(_choices(offer))
+        parts.append(_choices(offer, table))
     if step.get("note") and "what" in step:
         parts.append(f'<div class="callout">{kit.icon("yellow")}<p class="small">{kit.prose(step["note"])}</p></div>')
     scenario = (run or {}).get("scenario")
@@ -960,9 +966,11 @@ def _scenarios(view: dict[str, Any], link: Link, titles: dict[str, str]) -> str:
         ("dash.scenarios.when", ""), ("", ' class="sc-go-c"')))
     old = "".join(f'<p class="small sub measure"><b>{e(rep["key"])}</b> {kit.prose(rep["old"])}</p>'
                   for rep in view["latest"] if rep.get("old"))
-    return (f'<section class="stack gap-3" id="scenarios" aria-labelledby="sc-h"><div class="sc-head">'
+    other = kit.drawer("scenario", t("dash.scenarios.other"), f'<p>{markup("dash.scenarios.other_text")}</p>',
+                       label=t("dash.scenarios.other"))
+    return (f'<section class="stack gap-3" id="scenarios" aria-labelledby="sc-h"><div class="sc-top"><div class="sc-head">'
             f'<h2 class="t-title" id="sc-h">{e(t("dash.scenarios.title"))}</h2>'
-            f'<p class="sc-sub">{e(t("dash.scenarios.sub"))}</p></div>'
+            f'<p class="sc-sub">{e(t("dash.scenarios.sub"))}</p></div>{other}</div>'
             f'<table class="sc"><thead><tr>{head}</tr></thead><tbody data-rove>{"".join(rows)}</tbody></table>'
             f'{old}</section>')
 
@@ -984,12 +992,14 @@ def _to_limit(rep: dict[str, Any]) -> str:
         return f'<span class="sc-p"><span class="sc-v">{e(_said_ms(plain.hum(took)))}</span></span>'
     ratio = ratio if has(ratio) else round(took / budget, 3)
     said = _said_ms(plain.hum_against(took, budget, ratio)[0])
+    said = e(said)
     if took > budget:
-        said = t("dash.scenarios.over", took=said, n=f"{ratio:.1f}")
+        times = Html(f'<span class="sc-x">{e(t("dash.scenarios.times", n=f"{ratio:.1f}"))}</span>')
+        said = markup("dash.scenarios.over", took=Html(said), times=times)
     over = " over" if verdict.get("level") == plain.NEEDS_ATTENTION else ""
     return (f'<span class="sc-p"><span class="sc-bar{over}" aria-hidden="true">'
             f'<i style="width:{min(100.0, took / budget * 100):.1f}%"></i></span>'
-            f'<span class="sc-v">{e(said)}</span></span>')
+            f'<span class="sc-v">{said}</span></span>')
 
 
 # The main thread's states on the Launches card, in the report's order and
@@ -1392,7 +1402,7 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     if check is not None and link("check"):
         going = bool(check["run"]) and check["run"]["status"] == "running"
         launches = [row for row in (_launches(check["offer"]), _commands(check["offer"])) if row]
-        parts["check"] = _check(check, step, link, far_html, above=target or "")
+        parts["check"] = _check(check, step, link, far_html, above=target or "", table=len(view["latest"]) > 1)
         parts["run"] = _run_card(check, link, above=target or "", head=layout.headline.key)
         if not going:
             forms.add("check")
@@ -1450,7 +1460,8 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
 # What keeps a check from starting, said on the overview as the step under
 # What to do next (`check._stops_all`), and said on another page as what
 # that page can say: the overview has the step, and a link leads there.
-_ON_OVERVIEW = {"check.why.init": "again.why.init", "check.why.doctor": "again.why.doctor",
+_ON_OVERVIEW = {"check.why.init": "again.why.init", "check.why.init_older": "again.why.init_older",
+                "check.why.doctor": "again.why.doctor",
                 "check.why.setup": "again.why.setup", "check.why.fix_config": "again.why.fix_config"}
 
 

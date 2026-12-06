@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Analyse trace files: `echolot ui` reads recordings from a folder elsewhere (#479).
+"""Trace files from elsewhere: `echolot ui` reads recordings from a folder elsewhere (#479).
 
 What is pinned here:
 
@@ -108,7 +108,7 @@ def test_the_start_page_asks_for_a_folder_under_the_button(project):
     site = site_of(project.ready())
     page = page_of(site)
     fold = page.one("div", id="elsewhere")
-    check("a fold under the button", fold.one("summary").text == "Analyse trace files", fold.text)
+    check("a fold under the button", fold.one("summary").text == "Trace files from elsewhere", fold.text)
     form = fold.one("form")
     check("a form of the server's own that looks in the folder typed",
           form.attrs["action"] == f"/{site.token}/elsewhere/look" and form.attrs["method"] == "post"
@@ -436,5 +436,5 @@ def test_the_report_of_its_own_says_where_it_came_from(project):
 
 def test_no_report_of_its_own_yet(project):
     reply = get(site_of(project.ready()), "elsewhere")
-    check("a page that says how one comes", reply.status == 404 and "Analyse trace files" in reply.body, reply.status)
+    check("a page that says how one comes", reply.status == 404 and "Trace files from elsewhere" in reply.body, reply.status)
     check("the server is the one routes table", ui.find("GET", "elsewhere")[0].name == "elsewhere-report")

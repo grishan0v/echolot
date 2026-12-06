@@ -100,7 +100,7 @@ def test_tests_that_compile_the_app_differently_read_apart(project):
          "The benchmark clears what the phone compiled ahead of time, so the app's code is compiled only as it "
          "runs: the slowest case, like the first launches after an install with no profile. Not checked yet.",
          False),
-        ("pageLoad", None, "The stretch from bindApplication to app.pageLoad. Not checked yet.", False)], cards)
+        ("pageLoad", None, "A stretch the app's code marks at both ends. Not checked yet.", False)], cards)
     check("the three lines read differently", len({c[0] for c in cards}) == len(cards), cards)
     check("one mark", len(page.all("span", "opt-start")) == 1)
     runs = [pre.text for pre in page.one("details", id="settings").all("pre", "yaml")]

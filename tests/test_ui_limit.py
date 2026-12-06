@@ -46,6 +46,7 @@ from echolot import fixture, job, plain, project_setup, recorder, time_limit, ui
 from echolot import main as main_mod  # noqa: E402
 from echolot.config import Config  # noqa: E402
 from echolot.pages import kit, limit_page, report_page, start_page  # noqa: E402
+from tests import browser  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_report_page import REACHING_OUT, _blocks, known, make, read  # noqa: E402
 from tests.test_ui import HEAD as HEAD_OF_TESTS  # noqa: E402
@@ -737,6 +738,46 @@ def test_a_report_made_with_the_limit_in_force_says_nothing_more(project):
     card = page.one("article", "lim-tile")
     check("the card has the limit, allowed, with the launch drawn against it",
           figure_of(card) == ("0.5 s", "allowed") and card.all("div", "lim-draw"), figure_of(card))
+
+
+def test_what_sets_the_limit_is_a_fold_of_the_card_closed_unless_the_report_is_behind(project, adb):
+    adb.listing = ""
+    written(project, "0.5")
+    project.traces().report(data=known())
+    site, _ = served(project)
+    card = page_of(site, "report").one("article", "lim-tile")
+    fold = card.one("details", "lim-f")
+    check("the field is in a fold of the card, closed, named for what it does",
+          "open" not in fold.attrs and fold.one("summary").text == "Change the limit" and fold.all("form", id=FORM), fold.attrs)
+    check("a press comes back to the limit's address, which opens the fold (limit.js)",
+          "location.hash" in kit.asset("limit.js"))
+    check("changed", set_limit(site, "1.5", page_of(site, "report")).status == 303)
+    fold = page_of(site, "report").one("article", "lim-tile").one("details", "lim-f")
+    check("a report made with another limit keeps it open: the note that says so is in it",
+          "open" in fold.attrs and fold.all("div", id=f"{limit_page.ID}-was"), fold.attrs)
+    check("taken off", set_limit(site, "", page_of(site, "report")).status == 303)
+    project.report(data=no_limit_report())
+    fold = page_of(site, "report").one("article", "lim-tile").one("details", "lim-f")
+    check("with none set, the fold sets one", fold.one("summary").text == "Set a limit", fold.one("summary").text)
+
+
+@pytest.mark.skipif(browser.find() is None, reason="no Chrome here to open the page in")
+def test_the_limits_card_is_about_as_tall_as_the_launchs_beside_it(project, adb, tmp_path):
+    written(project, "0.5")
+    project.traces().report(data=known())
+    page = tmp_path / "report.html"
+    page.write_text(get(served(project)[0], "report").body, encoding="utf-8")
+    chrome = browser.Chrome(browser.find())
+    try:
+        tab = chrome.page(1440, 900, reduce=True)
+        tab.goto(page.as_uri())
+        tall = tab.eval("[...document.querySelectorAll('article.launch, article.lim-tile')]"
+                        ".map(n => [n.className.split(' ')[1], n.getBoundingClientRect().height, n.getBoundingClientRect().top])")
+        (_, launch, at), (_, limit, beside) = sorted(tall, key=lambda r: r[0] != "launch")
+        check("the two stand side by side, the limit's card within a gap of the launch's height, its field folded",
+              abs(at - beside) < 1 and abs(limit - launch) <= 24, tall)
+    finally:
+        chrome.close()
 
 
 @pytest.mark.parametrize("typed, said", [("2", ("2.0 s", "set")), ("", None)])

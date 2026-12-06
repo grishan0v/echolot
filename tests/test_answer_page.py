@@ -476,13 +476,13 @@ def test_details_shows_the_rows_a_cause_cites_from_the_round_they_were_measured_
           rows["inflate"]["subs"] == ['round 1 · the check "Heavy work on the main thread"', "com.example.app"],
           rows["inflate"]["subs"])
     check("drawn by the column the report judges it by, with a dot per launch, launches on one spot one dot",
-          rows["inflate"]["figure"] == "223 ms" and rows["inflate"]["dots"] == 4
+          rows["inflate"]["figure"] == "223 ms" and rows["inflate"]["dots"] == 5
           and len(rows["inflate"]["tip"][2].split(" · ")) == 5, rows["inflate"])
     marker = rows["AGENTTMP_bind_item_cards"]
     check("a marker's row says it is one of the agent's, from its round",
           marker["subs"][0] == "round 2 · a temporary marker", marker["subs"])
     check("and is drawn by the time between its two ends, its own work a tooltip away",
-          marker["figure"] == "237 ms" and marker["dots"] == 3
+          marker["figure"] == "237 ms" and marker["dots"] == 5
           and "of that, its own work: 38.40 ms" in marker["tip"], marker)
     check("the figures are the reports', not copied into the record",
           "236.9" not in json.dumps(hunt) and reports[2]["markers"]["rows"][0]["total_ms"] == 236.9)
@@ -1099,6 +1099,23 @@ def test_the_answer_opens_with_a_head_of_the_answer_its_numbers_and_check_again(
     check("the causes' group is named by a meta line, not a section's heading",
           page.one("section", id="causes").one("h2", "grp-k").text == "What it found, and what to do")
     check("the estimate is the tinted pill, with no ring", page.all("span", "est")[0].attrs["class"] == "st plain est")
+
+
+_ENGLISH = json.loads((Path(__file__).resolve().parent.parent / "echolot" / "pages" / "locales" / "en.json")
+                      .read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("key", sorted(k for k, v in _ENGLISH.items()
+                                       if k.startswith("check.why.") and "What to do next" in str(v)))
+def test_no_reason_names_what_to_do_next_on_another_page_without_a_link_to_it(key):
+    from echolot.pages import start_page
+    from echolot.words import Said
+
+    def link(name, **kw):
+        return {"check": "/t/check", "start": "/t/"}.get(name)
+    said = read(start_page.again({"name": "coldStart"}, Said(key, _ENGLISH[key]), "hint", link, 3)).one("p", "go-hint")
+    check(f"{key}: the step is the overview's, named and linked, and What to do next is not said",
+          "What to do next" not in said.text and said.one("a").attrs["href"] == "/t/", said.text)
 
 
 def test_check_again_on_another_page_names_the_overview_and_leads_to_it():

@@ -15,6 +15,8 @@ the dark one, in a headless Chrome where one is found (`tests/browser.py`):
     them;
   - the line over a round's meter, in every catalog, stays one line beside
     its figure on a phone;
+  - no two rings of a chart run together, at either width, and a part of
+    the share bar is as wide as its share;
   - every gap, margin and padding of `answer.css` is a step of the scale.
 """
 
@@ -167,6 +169,49 @@ def test_the_meter_of_a_round_is_one_line_on_a_phone_in_every_language(chrome, s
                             " return s.getClientRects().length === 1 && Math.abs(s.getBoundingClientRect().top"
                             " - b.getBoundingClientRect().top) < 8 && s.getBoundingClientRect().height < 30; })()")
             check(f"{code}: {words!r} and its figure stand on one line at 390 px", fits is True, fits)
+    finally:
+        tab.close()
+
+
+# Every drawn ring of every chart, its Details open: the rings of one chart
+# that a 10 px ring and a 1 px gap would not keep apart, centre to centre.
+_TOUCHING = """(() => { document.querySelectorAll('details').forEach(d => d.open = true);
+  const out = [];
+  for (const p of document.querySelectorAll('.cr-p')) {
+    const at = [...p.querySelectorAll('.dot')].map(d => d.getBoundingClientRect()).filter(r => r.width > 0).map(r => [r.x + r.width / 2, r.y + r.height / 2]);
+    for (let i = 0; i < at.length; i++) for (let j = i + 1; j < at.length; j++)
+      if (Math.hypot(at[i][0] - at[j][0], at[i][1] - at[j][1]) < 10.5) out.push([p.offsetWidth, at[i], at[j]]);
+  }
+  return out; })()"""
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_no_two_rings_of_a_chart_run_together(chrome, states, tmp_path, width):
+    page = tmp_path / "answer.html"
+    page.write_text(served(states), encoding="utf-8")
+    tab = chrome.page(width, 900, reduce=True)
+    try:
+        tab.goto(page.as_uri())
+        touching = tab.eval(_TOUCHING)
+        check(f"at {width} px each launch near another steps up or down from it, so no two rings read as one shape",
+              touching == [], touching)
+    finally:
+        tab.close()
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_a_part_of_the_share_bar_is_as_wide_as_its_share(chrome, tmp_path, width):
+    bar = kit.split([{"value": 97.0, "figure": "1.0 s", "name_html": "a"}, {"value": 3.0, "figure": "30 ms", "name_html": "b"}])
+    page = tmp_path / "split.html"
+    page.write_text(kit.document("split", f'<main><div class="tile">{bar}</div></main>', css=answer_page.CSS, js=()),
+                    encoding="utf-8")
+    tab = chrome.page(width, 600, reduce=True)
+    try:
+        tab.goto(page.as_uri())
+        got = tab.eval("(() => { const s = document.querySelector('.split'), w = s.getBoundingClientRect().width;"
+                       " return [...s.children].map(i => [i.getBoundingClientRect().width, parseFloat(i.style.width) / 100 * w]); })()")
+        check(f"at {width} px each part is within 2 px of its share of the bar, and at least 2 px",
+              len(got) == 2 and all(abs(drawn - share) <= 2 for drawn, share in got) and got[1][0] >= 2, got)
     finally:
         tab.close()
 

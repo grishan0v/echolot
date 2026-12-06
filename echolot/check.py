@@ -397,16 +397,33 @@ def _unread(project: Path, files: list[str] | None, report: dict[str, Any] | Non
 
 
 def _measures(cfg: Config) -> str:
-    """What a scenario measures, in one sentence for its card."""
+    """What a scenario measures, in one sentence for its card, in words: the
+    names of its marks are `_marks`', under it."""
     try:
         if cfg.scenario_window == LAUNCH:
             return Said("check.card.launch", "The launch of the app, as the phone records it.")
         first, last = cfg.scenario_start, cfg.scenario_end
     except ConfigError:
         return Said("check.card.unread", "What it measures does not read from the config.")
-    opens = Said("check.card.opens", "the start of the recording") if first == NO_ANCHOR else f"`{first}`"
-    closes = Said("check.card.closes", "the end of the recording") if last == NO_ANCHOR else f"`{last}`"
-    return Said("check.card.stretch", f"The stretch from {opens} to {closes}.", opens=opens, closes=closes)
+    if first == NO_ANCHOR and last == NO_ANCHOR:
+        return Said("check.card.whole", "The whole recording.")
+    if first == NO_ANCHOR:
+        return Said("check.card.to_mark", "From the start of the recording to a mark in the app's code.")
+    if last == NO_ANCHOR:
+        return Said("check.card.from_mark", "From a mark in the app's code to the end of the recording.")
+    return Said("check.card.marked", "A stretch the app's code marks at both ends.")
+
+
+def _marks(cfg: Config) -> str | None:
+    """The marks in the code that cut a scenario's stretch, by their names,
+    for the line under what it measures; None for a scenario no mark cuts."""
+    try:
+        if cfg.scenario_window == LAUNCH:
+            return None
+        names = [f"`{a}`" for a in (cfg.scenario_start, cfg.scenario_end) if a != NO_ANCHOR]
+    except ConfigError:
+        return None
+    return Said("check.card.marks", f"In the code: {' → '.join(names)}", marks=" → ".join(names)) if names else None
 
 
 def _stands(unread: int, report: dict[str, Any] | None) -> str:
@@ -568,7 +585,10 @@ def offer(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
             # scenario's name alone does not tell its siblings apart (`title`,
             # the name then below it), and the sentence under that.
             "title": None, "start": False, "stands": _stands(unread, report),
-            "text": joined([_measures(cfg), _stands(unread, report)]),
+            "text": joined([_measures(cfg), _stands(unread, report)]), "marks": _marks(cfg),
+            # What it measures alone, for a card beside the Scenarios table,
+            # whose Recorded column says when it was last checked.
+            "measures": _measures(cfg), "checked": not unread and _reads(report),
             "hints": hints,
             "hint": hints.get(str(n)) or hint(do, mode, None, section, unread=unread, before=before,
                                                      each_s=each_s, package=package,
@@ -1546,7 +1566,7 @@ def kept_round(project: Path, run: dict[str, Any], collect: dict[str, Any] | Non
                since: float) -> dict[str, Any] | None:
     """Where a macrobenchmark's round of this run kept the traces it wrote
     before it failed (`runner.keep_failed`), and how many are in it: a path
-    from the project's folder where it is inside it, as Analyse trace files
+    from the project's folder where it is inside it, as Trace files from elsewhere
     takes one. None where the round kept none: then its build, its signing
     or its install stopped it before the benchmark wrote a trace.
 

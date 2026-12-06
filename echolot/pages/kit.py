@@ -630,7 +630,7 @@ def more(body_html: str, chip_html: str = "") -> str:
 _DRAWN = re.compile(r"<!--drawer-->(.*?)<!--/drawer-->", re.S)
 
 
-def drawer(ident: str, title: str, body_html: str) -> str:
+def drawer(ident: str, title: str, body_html: str, label: str = "") -> str:
     """A More link, and the drawer it opens: a panel at the right of the
     page with its title, Close, and what explains a part at length
     (`body_html`, markup). Both are drawn where the explanation was, and
@@ -640,11 +640,15 @@ def drawer(ident: str, title: str, body_html: str) -> str:
     shows while the address names it (`:target`), and Close, or a press
     beside the panel, goes back to the link. With script on, `base.js` opens
     it over the page as a modal: the page under it is inert, Escape closes
-    it, and focus goes back to the link that opened it."""
+    it, and focus goes back to the link that opened it.
+
+    `label` is the link's text where it says more than More, "Other
+    scenario", and then names the drawer itself."""
     did = e(f"more-{ident}")
     back = f'href="#{did}-at" data-close'
-    return (f'<a class="dr-o" id="{did}-at" href="#{did}" aria-haspopup="dialog" aria-controls="{did}" '
-            f'aria-label="{e(t("kit.more_about", what=title))}">{e(t("kit.more"))}{drawn("chev")}</a>'
+    return (f'<a class="dr-o" id="{did}-at" href="#{did}" aria-haspopup="dialog" aria-controls="{did}"'
+            + ("" if label else f' aria-label="{e(t("kit.more_about", what=title))}"')
+            + f'>{e(label or t("kit.more"))}{drawn("chev")}</a>'
             f'<!--drawer--><div class="drawer" id="{did}" role="dialog" aria-labelledby="{did}-h">'
             f'<a class="dr-sh" {back} tabindex="-1" aria-hidden="true"></a><div class="dr-p">'
             f'<div class="dr-h"><h2 class="dr-t" id="{did}-h">{e(title)}</h2><a class="ib dr-x" {back} '
@@ -704,20 +708,57 @@ def _pct(v: float, top: float) -> str:
 
 
 # How close two of a row's dots may stand, as a share of the axis, before
-# they are drawn as one: a dot is a 10 px ring, a chart's axis on a card about
-# 500 px, and two rings less than 15 px apart read as one shape, "oo".
-DOT_ROOM = 0.03
+# they are drawn as one: on the widest axis a page draws, about 540 px, 1% is
+# 5 px, two 10 px rings on one spot.
+DOT_ROOM = 0.01
+# How close two drawn dots may be, as a share of the axis, and still touch on
+# the narrowest axis a page draws, about 100 px: a ring and a gap, 14 px.
+# Dots this near each other carry their distances, and the stylesheet steps
+# them up and down the page where the axis it draws is too short to hold
+# them side by side (`.dot`, `--gp`, `--gn`, `--s`).
+DOT_NEAR = 0.15
 
 
 def apart(values: Sequence[float], top: float) -> list[float]:
     """A row's dots that are drawn: one for each launch, but one for launches
-    that land within `DOT_ROOM` of the axis of each other, whose rings would
-    run together into one shape. The tooltip keeps every value."""
+    that land within `DOT_ROOM` of the axis of each other, on one spot. The
+    tooltip keeps every value."""
     out: list[float] = []
     for v in sorted(values):
         if not out or (v - out[-1]) / (top or 1) >= DOT_ROOM:
             out.append(v)
     return out
+
+
+# Which way a dot steps from its neighbour, by the lane it is in, for the
+# first, third... dot of a run of near ones and for the second, fourth...:
+# on a lane of its own one up and the next down; in the lane before, above
+# the lane after, the second steps up, away from it; in the lane after, down.
+_STEP = {"": (-1, 1), "b": (0, -1), "a": (0, 1)}
+
+
+def dots(values: Sequence[float], top: float, lane: str = "") -> str:
+    """A row's launches as rings on its axis (`apart`), each that stands
+    within `DOT_NEAR` of another stepped up or down from it (`_STEP`), so
+    that two launches a few pixels apart on a narrow axis are two rings and
+    never one shape, "oo". A ring that the step would still put on the ring
+    two before it, at the same height, is not drawn: `--g2` is its distance
+    to that one. The stylesheet does both, and only at a width where the
+    rings would touch; the tooltip keeps every value."""
+    drawn = apart(values, top)
+    share = [(b - a) / (top or 1) for a, b in zip(drawn, drawn[1:], strict=False)]
+    out, run = [], 0
+    for i, v in enumerate(drawn):
+        gp = share[i - 1] if i and share[i - 1] < DOT_NEAR else None
+        gn = share[i] if i < len(share) and share[i] < DOT_NEAR else None
+        run = run + 1 if gp is not None else 0
+        side = _STEP[lane][run % 2]
+        near = [("s", side), ("gp", gp), ("gn", gn)] if side and (gp is not None or gn is not None) else []
+        if run >= 2:
+            near.append(("g2", share[i - 2] + share[i - 1]))
+        style = "".join(f";--{k}:{g:.4f}" if isinstance(g, float) else f";--{k}:{g}" for k, g in near if g is not None)
+        out.append(f'<i class="dot{" " + lane if lane else ""}" style="left:{_pct(v, top)}{style}"></i>')
+    return "".join(out)
 
 
 def spans(cards: Sequence[int | None]) -> list[bool]:
@@ -816,14 +857,14 @@ def chart(rows: Sequence[dict[str, Any]], top: float, *, mark: float | None = No
     for r in rows:
         name = f'<span class="mono">{e(r["name"])}</span>' if r.get("mono", True) else f'<span>{e(r["name"])}</span>'
         subs = "".join(f'<span class="cr-s">{e(s)}</span>' for s in r.get("subs") or () if s)
-        dots = "".join(f'<i class="dot" style="left:{_pct(v, top)}"></i>' for v in apart(r.get("dots") or (), top))
+        rings = dots(r.get("dots") or (), top)
         notes = "".join(f"<span>{e(n)}</span>" for n in r.get("notes") or () if n)
         tip = r.get("tip")
         focus = f' tabindex="0" data-tip="{e(chr(10).join(tip))}"' if tip else ""
         fill = ";background:var(--track)" if r.get("quiet") else ""
         out.append(f'<div class="cr"{focus}><div class="cr-n">{name}{subs}</div><div class="cr-v"><b>{e(r["figure"])}</b>{notes}</div>'
                    f'<div class="cr-p">{"" if r.get("unmarked") else line}<i class="bar" '
-                   f'style="width:{_pct(r["value"], top)}{fill}"></i>{dots}</div></div>')
+                   f'style="width:{_pct(r["value"], top)}{fill}"></i>{rings}</div></div>')
     return f'<div class="chart"{" data-rove" if rove else ""}>{"".join(out)}</div>'
 
 
@@ -1111,8 +1152,7 @@ def chart2(rows: Sequence[dict[str, Any]], top: float, *, unit: str = "ms, media
             got = r.get(side)
             if not got:
                 continue
-            lanes += f'<i class="bar {lane}" style="width:{_pct(got["value"], top)}"></i>' + "".join(
-                f'<i class="dot {lane}" style="left:{_pct(v, top)}"></i>' for v in apart(got.get("dots") or (), top))
+            lanes += f'<i class="bar {lane}" style="width:{_pct(got["value"], top)}"></i>' + dots(got.get("dots") or (), top, lane)
         said = "".join(f"<span>{e(n)}</span>" for n in r.get("notes") or () if n)
         tip = r.get("tip")
         focus = f' tabindex="0" data-tip="{e(chr(10).join(tip))}"' if tip else ""
