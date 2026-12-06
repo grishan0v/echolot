@@ -2,8 +2,6 @@
    work on its investigation's page, and the form a report shows where script
    is off. The tick box, the request's text and the callout are the shared ones. */
 
-/* a page with no bar at the bottom needs no room for one */
-.page.no-dock { padding-bottom: var(--s8); }
 a.lnk { color: var(--ink); font-weight: 500; text-decoration: underline; text-decoration-thickness: 1px; }
 
 /* the checks a request is about: an icon and a title each */

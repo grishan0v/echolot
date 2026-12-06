@@ -3,9 +3,6 @@
    stand on the left column's four columns, at the top, level with the title of the first card on the right; the
    cards as wide as both follow, then all settings. One column from 1120 px down, the figures on two from 760. */
 
-/* a page with no pill at the bottom needs no room for one */
-.page.no-dock { padding-bottom: var(--s8); }
-
 /* the link to the primary action: the first stop of Tab, out of sight until it has the focus */
 .skip { position: fixed; left: var(--s4); top: var(--s4); z-index: 20; display: inline-flex; align-items: center;
   min-height: var(--h-l); padding: 0 var(--s4); border-radius: var(--r-m); background: var(--btn); color: var(--btnt);
@@ -14,9 +11,8 @@
 
 .dash { display: grid; gap: var(--s6); min-width: 0; }
 .dash > * { min-width: 0; }
-.dash-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s4) var(--s6); padding: var(--s2) var(--s1) 0; }
+.dash-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s4) var(--s6); padding: var(--s2) 0 0; }
 .dash-tt { flex: 1 1 360px; min-width: 0; }
-.dash-tt h1 { font-size: var(--t-2xl); line-height: 1.15; letter-spacing: -.025em; }
 .dash-sub { margin-top: var(--s1); color: var(--ink2); font-size: var(--t-md); overflow-wrap: anywhere; }
 .dash-act { display: flex; gap: var(--s3); }
 .dash-act :is(a, button) { min-height: var(--h-l); }
@@ -31,10 +27,12 @@
 .dash-card { background: var(--card); border: 1px solid var(--cardb); border-radius: var(--r-l); padding: var(--s4);
   display: grid; gap: var(--s5); min-width: 0; }
 .dash-card > * { min-width: 0; }
+/* a card's title is the card's size, not a section's */
+.dash-card .h2 { font-size: var(--t-md); line-height: 1.3; letter-spacing: 0; }
 .start-set { background: var(--card); border: 1px solid var(--cardb); border-radius: var(--r-l); padding: var(--s4); }
 
 /* the figures: each over its label, on four columns */
-.dash-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s5); padding: 0 var(--s1); }
+.dash-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s5); }
 .dash-kpi { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: var(--s1); min-width: 0; }
 .dash-kpi dd { margin: 0; font-size: var(--t-xl); line-height: 1.15; font-weight: 500; white-space: nowrap; }
 .dash-kpi dt { color: var(--ink2); font-size: var(--t-xs); }
@@ -48,7 +46,6 @@
 }
 @media (max-width: 699px) {
   .dash { gap: var(--s5); }
-  .dash-tt h1 { font-size: var(--t-xl); }
   .dash-act, .dash-act form, .dash-act :is(a, button) { width: 100%; }
 }
 
@@ -174,9 +171,9 @@
 .go-n[hidden] { display: none; }
 .go-l { font-size: var(--t-sm); font-weight: 500; }
 .field input, .go-n input { width: 76px; height: 44px; padding: 0 10px; text-align: center; border: 0; border-radius: var(--r-m); background: var(--cell);
-  box-shadow: inset 0 0 0 1.5px var(--ink2); font-size: var(--t-md); font-weight: 500; color: var(--ink); }
+  font-size: var(--t-md); font-weight: 500; color: var(--ink); }
 .field input:focus-visible, .go-n input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-.field input:disabled { background: none; color: var(--ink2); }
+.field input:disabled { background: none; color: var(--ink2); box-shadow: inset 0 0 0 1px var(--ink2); }
 /* the arrows a number field draws would crowd two digits: the arrow keys still step it */
 .go-n input { -moz-appearance: textfield; appearance: textfield; }
 .go-n input::-webkit-inner-spin-button, .go-n input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
