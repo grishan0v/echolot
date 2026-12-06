@@ -1018,7 +1018,7 @@ def _subtitle(lay: dash.Layout, view: dict[str, Any], check: dict[str, Any] | No
         return [t("dash.sub.hunting", round=n["round"])]
     if key == "dash.head.answer" and n.get("rounds"):
         return [t("dash.sub.answer", n=n["rounds"])]
-    if lay.state == dash.SETUP:
+    if key == "dash.head.setup":
         return [t("dash.sub.setup")]
     chosen = next((c["name"] for c in ((check or {}).get("offer") or {}).get("choices") or () if c.get("chosen")), None)
     return [str(x) for x in (view.get("name"), chosen or view.get("scenario")) if x]
@@ -1083,6 +1083,10 @@ def _primary(lay: dash.Layout, link: Link, href: str | None, forms: set[str]) ->
                 f'id="{_GO}">{label}</button></form>', _GO)
     if p.target == "dig-ask" and href and p.enabled:
         return f'<a class="btn primary" id="{_GO}" href="{e(href)}">{label}</a>', _GO
+    anew = link("anew") or link("start") if p.target == "refresh" else None
+    if anew:
+        return (f'<a class="btn primary" id="{_GO}" href="{e(anew)}" title="{e(t("start.refresh_hint"))}">'
+                f'{label}</a>', _GO)
     return f'<button type="button" class="btn primary" id="{_GO}" disabled>{label}</button>', _GO
 
 

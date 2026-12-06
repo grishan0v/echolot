@@ -25,6 +25,7 @@ from echolot import plain, ui  # noqa: E402
 from echolot.pages import dash, i18n  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_ui import HEAD, SEVERAL, Adb, Project, get, site_of  # noqa: E402
+from tests.test_agent_layer_routes import _layer  # noqa: E402
 from tests.test_ui_check import a_run  # noqa: E402
 from tests.test_report_page import entry, make, read  # noqa: E402
 
@@ -243,6 +244,24 @@ def test_the_head_says_the_state_in_one_line_with_one_primary_button_after_the_s
     first = next(n for n in page.walk() if _focusable(n))
     check("the first stop of Tab is the link to it", first.attrs.get("class") == "skip"
           and first.attrs["href"] == "#" + primary[0].attrs["id"] and first.text == "To the main action", first.attrs)
+
+
+def test_a_project_with_older_files_hears_to_bring_them_up_to_date(project):
+    """A config and a report, and echolot's files written by an older echolot:
+    the head says to bring them up to date, as the step under it does, and
+    nothing of a first check (#1485). The press reads the project anew."""
+    project.app().config().agents("claude").doctor().traces().report()
+    _layer(project.root, "stale")
+    page = read(get(site_of(project)).body)
+    head = page.one("div", "dash-head")
+    with i18n.use("en"):
+        words, again = i18n.t("dash.head.update"), i18n.t("start.refresh")
+    check("the head names the step", page.one("h1").text == words, page.one("h1").text)
+    check("and no first check", "first check" not in head.text, head.text)
+    primary = [n for n in page.walk() if "primary" in (n.attrs.get("class") or "").split()]
+    check("the press reads the project anew", len(primary) == 1 and primary[0].tag == "a"
+          and primary[0].text == again and primary[0].attrs["href"].endswith("/anew"),
+          [(n.tag, n.text, n.attrs) for n in primary])
 
 
 @pytest.mark.parametrize("state", [dash.REPORT_OK, dash.REGRESS])
