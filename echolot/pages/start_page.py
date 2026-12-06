@@ -29,7 +29,7 @@ CSS = ("base.css", "start.css")
 JS = ("base.js", "start.js")
 
 Link = Callable[..., "str | None"]
-Steps = Sequence[tuple[str, str | None, bool]]
+Steps = kit.Steps
 
 # How often the page of a run asks again where script is off, in seconds.
 # With script on the list is asked for once a second and redrawn in place.
@@ -953,9 +953,16 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     body = f'<div class="start-body stack gap-6">{dig_html}{body}{_reports(view, link, far_card)}</div>'
     main = (f'<main><div class="wide start">{head}{_ready(view, link("anew") or link("start") or "", lead, link("device"))}{body}'
             f'{_settings(view, launches, limit)}</div></main>')
-    page = f'<div class="page no-dock">{kit.topbar([name, view.get("scenario")], steps)}{main}</div>'
+    page = f'<div class="page no-dock">{kit.topbar([name, view.get("scenario")], steps, _model(view))}{main}</div>'
     return kit.document("echolot" + (f": {name}" if name else ""), page, css=css, js=js, policy=kit.SERVED,
                         head_html=_REFRESH if going else "")
+
+
+def _model(view: dict[str, Any]) -> str | None:
+    """The model of the phone a check records on, for the top bar's chip:
+    where the phone's line is green and adb gave one."""
+    return next((line.get("model") for line in view["ready"] if line.get("kind") == "phone"
+                 and line["tone"] == "green"), None)
 
 
 def again(choice: dict[str, Any] | None, why: str | None, hint: str, link: Link, hunt: Any,

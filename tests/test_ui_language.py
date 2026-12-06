@@ -50,7 +50,7 @@ from tests import test_ui_dig as ui_dig  # noqa: E402
 from tests.test_moves import known as moves_known  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_report_page import entry, known, make, read, row  # noqa: E402
-from tests.test_ui import Adb, Project, get, site_of  # noqa: E402
+from tests.test_ui import Adb, Project, get, site_of, ways  # noqa: E402
 from tests.test_ui_check import a_run  # noqa: E402
 from tests.test_ui_setup import STATES as SETUP_STATES  # noqa: E402
 
@@ -253,8 +253,8 @@ def test_every_page_the_server_draws_has_the_switch_in_its_language(project):
 def test_the_start_page_in_russian(project):
     site = site_of(project.ready().traces().report())
     page = read(get(site, **{"Cookie": "echolot-lang=ru"}).body)
-    steps = [a.text for a in page.one("nav", "steps").all("a")]
-    check("the path", steps == ["Старт", "Отчёт"], steps)
+    steps = [a.text for a in ways(page)]
+    check("the rail", steps == ["Обзор", "Отчёт"], steps)
     check("the headline", page.one("h1").text.startswith("Посмотрим, как быстро работает"), page.one("h1").text)
     check("the reports", "Отчёты" in [h.text for h in page.all("h2")], [h.text for h in page.all("h2")])
     check("the part that checks the app", page.one("section", id="check").attrs["aria-label"] == "Проверить приложение")
@@ -692,8 +692,8 @@ REPORT_KEYS = frozenset({
     "report.tech.before_process_sub", "report.tech.every_row", "report.tech.of_window", "report.tech.sub",
     "report.tech.title", "report.tech.where", "report.tip.count", "report.tip.each.launch",
     "report.tip.found_in.launch", "report.tip.in_trace", "report.tip.longest_any.launch", "report.tip.median",
-    "report.tip.share", "report.tip.share_of", "report.unit.median", "report.why", "top.language", "top.steps",
-    "top.theme", "top.theme_dark", "top.theme_light"})
+    "report.tip.share", "report.tip.share_of", "report.unit.median", "report.why", "top.language", "top.rail",
+    "top.settings", "top.theme", "top.theme_dark", "top.theme_light"})
 
 
 def test_every_message_the_report_held_is_still_on_it(project, keyed):

@@ -27,7 +27,7 @@ One file, nothing fetched, and the same comparison gives the same bytes.
 from __future__ import annotations
 
 import re
-from typing import Any, Sequence
+from typing import Any
 
 from .. import compare as compare_mod
 from .. import files, moves, plain
@@ -598,7 +598,7 @@ def _technical(cmp: dict[str, Any]) -> str:
     return kit.closed_tile("doc", t("cmp.tech.title"), f'<div class="md">{written}</div>')
 
 
-def render(cmp: dict[str, Any], *, steps: Sequence[tuple[str, str | None, bool]] = (),
+def render(cmp: dict[str, Any], *, steps: kit.Steps = (),
            policy: str | None = None, again: dict[str, Any] | None = None,
            ahead: dict[str, Any] | None = None) -> str:
     """The page for a comparison, as one self-contained HTML document.

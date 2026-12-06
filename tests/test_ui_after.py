@@ -32,7 +32,7 @@ from echolot.pages import kit  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_compare_page import every_movement  # noqa: E402
 from tests.test_report_page import read  # noqa: E402
-from tests.test_ui import SEVERAL, Adb, Project, get, site_of  # noqa: E402
+from tests.test_ui import SEVERAL, Adb, Project, get, off, site_of, ways  # noqa: E402
 
 
 def run(*argv):
@@ -76,20 +76,21 @@ def test_the_after_page_is_the_page_compare_writes(project):
     page = read(reply.body)
     check("it is drawn", reply.status == 200 and page.one("h1").text == "Faster by 0.7 s")
     check("as a step of the path, the one the reader is on",
-          [a.text for a in page.one("nav", "steps").all("a")] == ["Start", "Report", "Comparison"]
-          and page.one("nav", "steps").one("a", aria_current="page").text == "Comparison")
+          [a.text for a in ways(page)] == ["Overview", "Report", "Comparison"]
+          and page.one("nav", "rail").one("a", aria_current="page").text == "Comparison")
     check("under the server's policy", page.one("meta", http_equiv="Content-Security-Policy").attrs["content"] == kit.SERVED)
     on_disk = read((folder / "comparison.html").read_text(encoding="utf-8"))
     checks = lambda p: [n.text for n in p.walk() if "data-id" in n.attrs]  # noqa: E731
     check("the same page as the file, check for check", checks(page) == checks(on_disk) and checks(page)
           and page.one("p", "lead").text == on_disk.one("p", "lead").text)
     ids = {n.attrs["id"] for n in page.walk() if "id" in n.attrs}
-    away = [a for a in page.all("a") if not a.attrs["href"].startswith("#")]
+    links = [a.attrs["href"] for a in page.all("a") if "href" in a.attrs]
+    away = [h.split("#")[0] for h in links if not h.startswith("#")]
     check("every link that leaves it leads to a page of the server, and every other to a check on it",
-          all(get(site, a.attrs["href"].split(f"/{site.token}/", 1)[1]).status == 200 for a in away)
-          and all(a.attrs["href"][1:] in ids for a in page.all("a") if a.attrs["href"].startswith("#")))
+          all(get(site, h.split(f"/{site.token}/", 1)[1]).status == 200 for h in away)
+          and all(h[1:] in ids for h in links if h.startswith("#")))
     start = read(get(site).body)
-    check("and the start page has the step", "Comparison" in [a.text for a in start.one("nav", "steps").all("a")])
+    check("and the start page has the step", "Comparison" in [a.text for a in ways(start)])
 
 
 def test_a_regression_is_a_comparison_not_a_fix(project):
@@ -98,9 +99,9 @@ def test_a_regression_is_a_comparison_not_a_fix(project):
     with a regression planted on purpose, before any fix (#1131)."""
     compared(project.ready(), worse=True)
     page = read(get(site_of(project), "after").body)
-    steps = [a.text for a in page.one("nav", "steps").all("a")]
+    steps = [a.text for a in ways(page)]
     check("the comparison found it slower", page.one("h1").text.startswith("Slower"), page.one("h1").text)
-    check("and the step is named for what it is", steps == ["Start", "Report", "Comparison"]
+    check("and the step is named for what it is", steps == ["Overview", "Report", "Comparison"]
           and "After the fix" not in steps, steps)
 
 
@@ -115,18 +116,18 @@ def test_no_comparison_no_step_and_a_page_that_says_so(project):
     site = site_of(project)
     reply = get(site, "after")
     check("there is nothing to show yet", reply.status == 404 and "No comparison yet" in reply.body)
-    steps = [a.text for a in read(get(site).body).one("nav", "steps").all("a")]
-    check("and no step leads there", steps == ["Start", "Report"], steps)
+    steps = [a.text for a in ways(read(get(site).body))]
+    check("and no step leads there", steps == ["Overview", "Report"], steps)
 
 
 def leads_after(site) -> bool:
-    """Whether the start page's path leads to Comparison. With nothing to
-    show the step is still there, said quietly with no address."""
-    steps = read(get(site).body).one("nav", "steps")
-    later = [s.text for s in steps.all("span", "later")]
+    """Whether the start page's rail leads to Comparison. With nothing to
+    show the page is still there, off and with no address."""
+    page = read(get(site).body)
+    later = [a.text for a in off(page)]
     check("a step with nothing to show is said, with no address", "Comparison" in later
-          or "Comparison" in [a.text for a in steps.all("a")], later)
-    return "Comparison" in [a.text for a in steps.all("a")]
+          or "Comparison" in [a.text for a in ways(page)], later)
+    return "Comparison" in [a.text for a in ways(page)]
 
 def test_a_comparison_written_without_its_reading_is_not_a_page(project):
     compared(project.ready(), flags=())
@@ -159,7 +160,7 @@ def test_a_comparison_of_two_other_reports_is_not_this_ones(project):
     reply = get(site, "after")
     check("a comparison of other reports written here is not what changed in this one",
           reply.status == 404 and "No comparison yet" in reply.body, reply.status)
-    check("and no step leads there", "Comparison" not in [a.text for a in read(get(site).body).one("nav", "steps").all("a")])
+    check("and no step leads there", "Comparison" not in [a.text for a in ways(read(get(site).body))])
     for broken in (None, "abc"):
         found["after"] = broken
         (folder / "comparison.json").write_text(json.dumps(found), encoding="utf-8")

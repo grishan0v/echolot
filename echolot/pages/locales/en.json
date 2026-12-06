@@ -2,13 +2,15 @@
   "@name": "English",
   "@plural": [["one", "n = 1"], ["other", ""]],
 
-  "top.steps": "Steps",
+  "top.rail": "Pages",
+  "top.phone": "The phone:",
+  "top.settings": "All settings",
   "top.theme": "Switch the theme",
   "top.theme_light": "Switch to the light theme",
   "top.theme_dark": "Switch to the dark theme",
   "top.language": "Language: {name}",
 
-  "nav.start": "Start",
+  "nav.start": "Overview",
   "nav.report": "Report",
   "nav.answer": "Agent's answer",
   "nav.after": "Comparison",

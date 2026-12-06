@@ -15432,6 +15432,28 @@ def _(report):
     assert "Tick the 3 that need attention and press" in report_page.render(three)
 
 
+@logic("pages: the rail leads to each page with something to show, and says the rest off by "
+       "aria-disabled, with no address")
+def _(report):
+    """The top bar of `echolot ui` draws the rail of its pages (#1455): the
+    page on show is `aria-current`, a page with something to show is a link
+    to it, and one with nothing yet keeps its place and is off, by
+    `aria-disabled` and no address, never by a look of its own. The top bar
+    names the app first, then the scenario, and the phone by its model, and
+    leads to All settings on the start page."""
+    from .pages import kit
+    bar = kit.topbar(["com.example.app", "coldStart"],
+                     [("start", "Overview", "/t/", True), ("report", "Report", "/t/report", False),
+                      ("answer", "Answer", None, False), ("after", "Comparison", None, False)], phone="Pixel_8")
+    icons = re.findall(r'<a class="rl"([^>]*)>.*?<span class="lb">([^<]*)</span></a>', bar)
+    assert [(said, "href" in at, "aria-current" in at, 'aria-disabled="true"' in at) for at, said in icons] == [
+        ("Overview", True, True, False), ("Report", True, False, False),
+        ("Answer", False, False, True), ("Comparison", False, False, True)], icons
+    assert '<span class="crumb"><b>com.example.app</b> <i aria-hidden="true"></i> coldStart</span>' in bar, bar
+    assert '<span class="ph-m">Pixel_8</span>' in bar and 'href="/t/#settings"' in bar, bar
+    assert "opacity" not in "".join(re.findall(r"\.rl\b[^{}]*\{([^{}]*)\}", kit.asset("base.css")))
+
+
 def _narrow_launch() -> dict:
     """A launch of the four main-thread states, read from a directory, with
     one recording left out for giving no window: what the three checks of

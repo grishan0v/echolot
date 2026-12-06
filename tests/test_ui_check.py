@@ -49,7 +49,7 @@ from tests.support import check  # noqa: E402
 from tests.test_report_page import known, read  # noqa: E402
 from tests.test_ui import (  # noqa: E402
     ANCHORS, APP, BENCHMARK, DEBUG_ONLY, EMULATOR, HEAD, LAUNCH, LOCKED, ONE, SEVERAL, Adb, Project, get, lines,
-    running, setting, site_of,
+    running, setting, site_of, ways,
 )
 
 SLOW = LAUNCH + "\nrunner:\n  mode: launch\n  iterations: 5\n  duration_ms: 20000\n"
@@ -946,8 +946,8 @@ def test_check_again_compares_with_the_report_before_it(project):
     check("and a link leads to the page of the comparison", link.attrs["href"] == f"/{site.token}/after")
     after = read(get(site, "after").body)
     check("which says the same, as a page", after.one("h1").text == "Faster by 0.4 s"
-          and [a.text for a in after.one("nav", "steps").all("a")] == ["Start", "Report", "Comparison"]
-          and after.one("nav", "steps").one("a", aria_current="page").text == "Comparison")
+          and [a.text for a in ways(after)] == ["Overview", "Report", "Comparison"]
+          and after.one("nav", "rail").one("a", aria_current="page").text == "Comparison")
 
 
 def test_the_link_to_the_comparison_appears_with_its_page(project, monkeypatch):

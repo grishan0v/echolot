@@ -1055,7 +1055,7 @@ def _no_script(served: bool) -> str:
 
 
 def render(report: dict[str, Any], where: str | None = None, last: bool = True, *,
-           steps: Sequence[tuple[str, str | None, bool]] = (), crumb: str | None = None,
+           steps: kit.Steps = (), crumb: str | None = None,
            policy: str | None = None, limit: dict[str, Any] | None = None,
            dig: dict[str, Any] | None = None, timeline: Any = None, worse: dict[str, Any] | None = None,
            compared: str | None = None, since: str | None = None) -> str:
