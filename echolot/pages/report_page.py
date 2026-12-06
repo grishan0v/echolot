@@ -40,11 +40,13 @@ from .. import render as render_mod
 from .. import timeline as timeline_mod
 from ..tp import load_detectors
 from . import kit, md
+from . import i18n
 from .i18n import markup, message, t
 from .kit import e
 from ..files import runs as _runs
 from ..plain import found_in as _seen
 from ..plain import with_reading as _read
+from ..words import Said, joined
 from ..words import is_number as _is_number
 
 CSS = ("base.css", "tiles.css", "picks.css", "report.css")
@@ -462,6 +464,29 @@ def _group(kind: str, items: list[dict[str, Any]], ctx: Any, several: bool, link
 _LEAD = re.compile(r"(.*?\btakes) (\S+ (?:ms|s))\.?$")
 
 
+def _told(report: dict[str, Any], ctx: Any) -> tuple[str, str, str, str]:
+    """The verdict in the page's language (#1513): its first sentence with no
+    full stop, the words of it before the time and the time, where it says
+    one ("The launch takes", "1.9 s"), and the sentences after it. A verdict
+    another version wrote is its own English, split where its sentences
+    end."""
+    text = plain.said_verdict(report, ctx).get("text") or ""
+    parts = text.parts if isinstance(text, Said) and text.key is None else (text,) if isinstance(text, Said) else ()
+    if parts:
+        first = parts[0]
+        headline = str(i18n.said(first)).strip().rstrip(".")
+        rest = str(i18n.said(joined(parts[1:]))) if len(parts) > 1 else ""
+        took = str(i18n.said(first.args.get("took")) or "") if isinstance(first, Said) and first.key and \
+            first.key.startswith("plain.verdict.takes.") else ""
+        words = headline[:-len(took)].strip() if took and headline.endswith(took) else ""
+        return headline, words, took if words else "", rest
+    m = _FIRST_SENTENCE.fullmatch(str(text).strip())
+    headline, rest = (m.group(1), m.group(2)) if m else (str(text).strip(), "")
+    headline = headline.rstrip(".")
+    found = _LEAD.fullmatch(headline)
+    return headline, found.group(1) if found else "", found.group(2) if found else "", rest
+
+
 def spread(report: dict[str, Any]) -> list[tuple[str, float]]:
     """The launches' times as a reader is shown them, each by its word in
     `report.runs.*`: the fastest, the median and the slowest, or the fastest
@@ -554,15 +579,12 @@ def _launch(report: dict[str, Any], ctx: Any, link_html: str, note: str = "") ->
     the button; under Details the rest of the verdict, how the window was
     measured and what the main thread is."""
     v = report.get("verdict") or {}
-    text = str(v.get("text") or "").strip()
-    m = _FIRST_SENTENCE.fullmatch(text)
-    headline, rest = (m.group(1), m.group(2)) if m else (text, "")
+    _, _, took, rest = _told(report, ctx)
     warning = v.get("warning")
     # How the window was measured is a range of recordings' lengths when the
     # window is the recording, and says nothing of the scenario.
     measured = "" if warning else _measured(report, ctx)
-    found = _LEAD.fullmatch(headline)
-    took = found.group(2) if found else plain.hum(ctx.window_ms)
+    took = took or plain.hum(ctx.window_ms)
     spent = _main_thread(report, took)
     told = "".join(f'<p class="small sub">{e(said)}</p>'
                    for said in (rest, measured, t("report.mt.sub") if spent else "") if said)
@@ -581,11 +603,8 @@ def _head(report: dict[str, Any], ctx: Any, hot: int, again: str = "") -> str:
     deeper where a check found something, which leads to the tile that
     starts it, else Check again where the page can start one (`again`)."""
     v = report.get("verdict") or {}
-    text = str(v.get("text") or "").strip()
-    m = _FIRST_SENTENCE.fullmatch(text)
-    headline = (m.group(1) if m else text).rstrip(".")
-    found = _LEAD.fullmatch(headline)
-    title = (f'{kit.heading(found.group(1))} <span class="pg-num">{e(found.group(2))}</span>' if found
+    headline, words, took, _ = _told(report, ctx)
+    title = (f'{kit.heading(words)} <span class="pg-num">{e(took)}</span>' if took
              else kit.heading(headline or t("report.doc_title")))
     budget = v.get("budget_ms")
     sub = [kit.verdict_word(v.get("level")) if v.get("level") else "",
@@ -637,9 +656,7 @@ def _limit_tile(report: dict[str, Any], limit: dict[str, Any] | None = None) -> 
                 else f'<p class="lim-none">{e(t("report.limit.none_set"))}</p>')
     elif has:
         top = max(budget, window) * 1.08
-        text = str(v.get("text") or "")
-        found = _LEAD.fullmatch((_FIRST_SENTENCE.fullmatch(text.strip()) or [None, text])[1] or "")
-        took = found.group(2) if found else plain.hum(window)
+        took = _told(report, plain._Ctx(report))[2] or plain.hum(window)
         at, upto = budget / top * 100, window / top * 100
         drawn = t("report.limit.label", took=took, limit=plain.hum_limit(budget))
         body = (kit.figure(plain.hum_limit(budget), e(t("report.limit.allowed")))

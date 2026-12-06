@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from . import kit
-from .i18n import t
+from .i18n import said, t
 from .kit import e
 from .start_page import CSS as START_CSS
 from .start_page import JS as START_JS
@@ -135,6 +135,6 @@ def card(latest: dict[str, Any] | None, link: Link) -> str:
         return (f'<li class="rep empty"><p class="sub"><b>{e(t("elsewhere.card"))}</b> {kit.prose(latest["plain"])}</p>'
                 '</li>')
     return (f'<li class="rep"><div class="rowf">{kit.verdict_pill(verdict.get("level"))}{name}</div>'
-            f'<p class="measure">{e(verdict.get("text") or "")}</p>'
+            f'<p class="measure">{e(said(verdict.get("text")) or "")}</p>'
             f'<p class="small sub measure">{kit.prose(latest["plain"])}</p>'
             f'<div class="rowf"><a class="btn line" href="{e(href)}">{e(t("start.see_report"))}</a></div></li>')

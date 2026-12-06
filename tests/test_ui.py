@@ -1826,6 +1826,29 @@ def test_no_report_yet(project):
     check("with the way back", read(reply.body).one("a", "btn").attrs["href"] == f"/{site.token}/")
 
 
+def test_the_reports_verdict_is_said_in_the_pages_language(project):
+    """The Reports card's pill and its line, and the report's head, follow the
+    page's language: the sentence is read anew from the report's figures
+    with the catalog's messages, and not printed as the file's English
+    (#1513)."""
+    project.ready().traces().report()
+    site = site_of(project)
+    card = read(get(site, **{"Accept-Language": "ru"}).body).one("ul", "reps").one("li")
+    check("the pill is Russian", card.one("span", "st").text == "За пределами лимита", card.text)
+    check("and so is the line", card.all("p", "measure")[0].text
+          == "Запуск длится 1.9 с. Вы задали 0.5 с, так что это в 3.8 раза дольше.", card.text)
+    check("no English verdict is left on the card", not any(
+        said in card.text for said in ("Over the limit", "The launch takes", "You allowed", "times as long")),
+          card.text)
+    head = read(get(site, "report", **{"Accept-Language": "ru"}).body)
+    check("the report's head says it in Russian too, its time apart",
+          head.one("h1").text == "Запуск длится 1.9 с" and head.one("h1").one("span", "pg-num").text == "1.9 с"
+          and head.one("p", "pg-sub").all("span")[0].text == "За пределами лимита", head.one("h1").text)
+    english = read(get(site).body).one("ul", "reps").one("li")
+    check("in English the card says what the file says", english.all("p", "measure")[0].text
+          == "The launch takes 1.9 s. You allowed 0.5 s, so it takes 3.8 times as long.", english.text)
+
+
 def test_the_report_is_drawn_from_the_file_when_it_is_asked_for(project):
     project.ready().traces().report()
     (project.root / ".echolot" / "out" / "report.html").write_text("<p>an old page on disk</p>", encoding="utf-8")

@@ -63,6 +63,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import check, job, project_setup, ready, sets, state, tp, when
+from . import plain as plain_mod
 from .config import ConfigError
 from .words import counted_in_words as _counted
 
@@ -535,4 +536,4 @@ def latest(project: Path) -> dict[str, Any] | None:
     plain = (f"Made {made} from {_counted(runs, 'recording', 'recordings')}{where}, with the window of "
              f"`{report.get('scenario') or 'the scenario'}`. A report of its own: your scenarios' reports stay as "
              "they were.") if made else "A report of its own: your scenarios' reports stay as they were."
-    return {"path": path, "verdict": report["verdict"], "plain": plain}
+    return {"path": path, "verdict": plain_mod.said_verdict(report), "plain": plain}

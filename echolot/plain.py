@@ -57,6 +57,7 @@ from typing import Any, Callable
 from . import launch as launch_mod
 from .merge import metric_of, said_surfaces
 from .tp import load_detectors
+from .words import Said, joined
 from .words import counted as _count
 
 NEEDS_ATTENTION = "needs_attention"
@@ -91,10 +92,13 @@ FLOOR_MS = 150.0
 # colours, but it judges one thing, the window against the time limit, and
 # the checks judge their rows: a red "Needs attention" above a list with no
 # check that needs attention read as a contradiction (#824). So the headline
-# says which limit it is about.
-VERDICT_WORD = {NEEDS_ATTENTION: "Over the limit", WORTH_A_LOOK: "A little over",
-                FINE: "Within the limit", NO_LIMIT: "No time limit",
-                NOT_CHECKED: "Not checked"}
+# says which limit it is about. Each word names its message, so that a page
+# says it in the reader's language (#1513).
+VERDICT_WORD = {NEEDS_ATTENTION: Said("plain.verdict.word.needs_attention", "Over the limit"),
+                WORTH_A_LOOK: Said("plain.verdict.word.worth_a_look", "A little over"),
+                FINE: Said("plain.verdict.word.fine", "Within the limit"),
+                NO_LIMIT: Said("plain.verdict.word.no_limit", "No time limit"),
+                NOT_CHECKED: Said("plain.verdict.word.not_checked", "Not checked")}
 
 
 def verdict_word(level: Any) -> str:
@@ -1148,26 +1152,28 @@ def _budget(report: dict[str, Any]) -> float | None:
     return float(value)
 
 
-def _handover(report: dict[str, Any]) -> str:
+def _handover(report: dict[str, Any]) -> Said | None:
     """The sentence after "The launch takes …" for a start the app handed
     over after its first frame (#1008): the time a person waited runs through
     it, and the first screen's frame is said with its time, so that neither
-    number is mistaken for the other. Empty for any other window."""
+    number is mistaken for the other. None for any other window."""
     h = (report.get("window") or {}).get("handover")
     if not isinstance(h, dict) or not isinstance(h.get("first_frame_ms"), (int, float)):
-        return ""
+        return None
     def short(cls: Any) -> str:
         return str(cls).rsplit(".", 1)[-1] if cls else ""
-    first, then = short(h.get("from")) or "the first screen", short(h.get("to")) or "the next"
-    return (f" It runs past {first}'s first frame at {hum(float(h['first_frame_ms']))}: "
-            f"the app went on to {then} by itself, and the start was not over.")
+    first = short(h.get("from")) or Said("plain.verdict.first_screen", "the first screen")
+    then = short(h.get("to")) or Said("plain.verdict.next_screen", "the next")
+    at = _time(hum(float(h["first_frame_ms"])))
+    return Said("plain.verdict.handover", f"It runs past {first}'s first frame at {at}: the app went on to "
+                f"{then} by itself, and the start was not over.", first=first, at=at, then=then)
 
 
-def _after(report: dict[str, Any], ctx: _Ctx) -> str:
+def _after(report: dict[str, Any], ctx: _Ctx) -> Said | None:
     """The sentence after "The launch takes …" when the app went on drawing
     after the frame the window closed on: the window may be shorter than
     the wait, and the time limit is held against the window all the same.
-    Empty when what came after is too little to matter.
+    None when what came after is too little to matter.
 
     The stretch is measured in the repeats whose window closed on a first
     frame. Where that is some of them only, as in a set whose other repeats
@@ -1176,16 +1182,78 @@ def _after(report: dict[str, Any], ctx: _Ctx) -> str:
     had: the warning beside it (`launch.mixed_lines`) says the rest."""
     went_on = (report.get("window") or {}).get("after")
     if not isinstance(went_on, dict) or not went_on.get("material"):
-        return ""
+        return None
     frames = int(went_on.get("frames") or 0)
-    drew = (f"drew {frames} more frame{'s' if frames != 1 else ''} over "
-            f"{hum(float(went_on.get('ms') or 0))}" if frames else "went on working")
+    ms = _time(hum(float(went_on.get("ms") or 0)))
+    drew = (Said("plain.verdict.drew", f"drew {frames} more frame{'s' if frames != 1 else ''} over {ms}",
+                 n=frames, ms=ms) if frames else Said("plain.verdict.went_on", "went on working"))
     seen = _of(went_on.get("runs") or "")
     if seen and seen[0] < seen[1]:
-        return (f" In {seen[0]} of the {seen[1]} {ctx.plural} the app {drew} after the first frame "
-                f"the window closes on: if the screen was not ready at that frame, the wait was longer.")
-    return (f" It closes on a first frame, and the app {drew} after it: if the screen "
-            f"was not ready at that frame, the wait was longer.")
+        some, of = seen
+        rest = (f"the app {drew} after the first frame the window closes on: if the screen was not ready at "
+                f"that frame, the wait was longer.")
+        if ctx.noun == "launch":
+            return Said("plain.verdict.after_some.launch", f"In {some} of the {of} launches {rest}",
+                        some=some, n=of, drew=drew)
+        if ctx.noun == "run":
+            return Said("plain.verdict.after_some.run", f"In {some} of the {of} runs {rest}",
+                        some=some, n=of, drew=drew)
+        return Said("plain.verdict.after_some.recording", f"In {some} of the {of} recordings {rest}",
+                    some=some, n=of, drew=drew)
+    return Said("plain.verdict.after", f"It closes on a first frame, and the app {drew} after it: if the screen "
+                f"was not ready at that frame, the wait was longer.", drew=drew)
+
+
+def _time(said: str) -> Said:
+    """A time as `hum` says it ("1.9 s", "480 ms"), with the message a page
+    says its unit with (#1513)."""
+    number, _, unit = said.partition(" ")
+    if unit == "s":
+        return Said("plain.unit.s", said, n=number)
+    return Said("plain.unit.ms", said, n=number)
+
+
+def _takes(noun: str, took: Said) -> Said:
+    """The verdict's first sentence, "The launch takes 1.9 s.", one message
+    for each thing a window can be (`_Ctx.noun`)."""
+    if noun == "launch":
+        return Said("plain.verdict.takes.launch", f"The launch takes {took}.", took=took)
+    if noun == "run":
+        return Said("plain.verdict.takes.run", f"The run takes {took}.", took=took)
+    return Said("plain.verdict.takes.recording", f"The recording takes {took}.", took=took)
+
+
+def _unmeasured(ctx: _Ctx) -> Said:
+    """What a verdict with no window to judge says first."""
+    if ctx.noun == "launch":
+        return Said("plain.verdict.unmeasured.launch", "This recording has no measured launch to judge.")
+    if ctx.noun == "run":
+        return Said("plain.verdict.unmeasured.run", "This recording has no measured run to judge.")
+    return Said("plain.verdict.unmeasured.recording", "This recording has no measured recording to judge.")
+
+
+def _past(report: dict[str, Any], ctx: _Ctx, budget: float | None) -> Said:
+    """The verdict on a window that is not the scenario's (`window_warning`).
+
+    The window is the recording's, and its length says nothing about the
+    scenario: neither "the launch takes 18.8 s" nor a red "9.4 times as
+    long" against a limit. The platform's own start, when the trace holds
+    one, is the platform's number, and is said as that."""
+    parts: list[Any] = [Said("plain.verdict.no_measured.launch", "There is no measured launch to judge.")
+                        if ctx.kind == "launch" else
+                        Said("plain.verdict.no_measured.run", "There is no measured run to judge.")]
+    if budget:
+        limit = _time(hum_limit(budget))
+        parts.append(Said("plain.verdict.not_scenarios_limit", f"Its window is not the scenario's, so it is not "
+                          f"held against the time limit of {limit}.", limit=limit))
+    else:
+        parts.append(Said("plain.verdict.not_scenarios", "Its window is not the scenario's."))
+    startup = (report.get("window") or {}).get("startup") or {}
+    start_ms = startup.get("dur_ms") if isinstance(startup, dict) else None
+    if isinstance(start_ms, (int, float)) and not isinstance(start_ms, bool) and start_ms > 0:
+        took = _time(hum(float(start_ms)))
+        parts.append(Said("plain.verdict.platform_start", f"The platform measured the start at {took}.", took=took))
+    return joined(parts)
 
 
 def verdict(report: dict[str, Any], ctx: _Ctx | None = None) -> dict[str, Any]:
@@ -1195,48 +1263,61 @@ def verdict(report: dict[str, Any], ctx: _Ctx | None = None) -> dict[str, Any]:
     instead of calling the launch fine: green always means "looked at, and
     fine". A window that is not the scenario's (`window_warning`) is not
     judged at all, and `warning` carries what to read first.
+
+    `text` is a `words.Said` made of the sentences' messages (#1513): the
+    English sentence everywhere a string is read, and the reader's language
+    on a page.
     """
     ctx = ctx or _Ctx(report)
     budget = _budget(report)
     warning = window_warning(report)
     if warning:
-        # The window is the recording's, and its length says nothing about the
-        # scenario: neither "the launch takes 18.8 s" nor a red "9.4 times as
-        # long" against a limit. The platform's own start, when the trace
-        # holds one, is the platform's number, and is said as that.
-        rest = "Its window is not the scenario's"
-        rest += f", so it is not held against the time limit of {hum_limit(budget)}." if budget else "."
-        startup = (report.get("window") or {}).get("startup") or {}
-        start_ms = startup.get("dur_ms") if isinstance(startup, dict) else None
-        if isinstance(start_ms, (int, float)) and not isinstance(start_ms, bool) and start_ms > 0:
-            rest += f" The platform measured the start at {hum(float(start_ms))}."
         return {"level": NOT_CHECKED, "budget_ms": budget, "ratio": None, "warning": warning,
-                "text": f"There is no measured {ctx.kind} to judge. {rest}"}
+                "text": _past(report, ctx, budget)}
     if ctx.window_ms <= 0:
         return {"level": NOT_CHECKED, "budget_ms": budget, "ratio": None, "warning": None,
-                "text": f"This recording has no measured {ctx.noun} to judge."}
-    handed = _handover(report) + _after(report, ctx)
+                "text": _unmeasured(ctx)}
+    handed = [s for s in (_handover(report), _after(report, ctx)) if s]
     if budget is None:
-        lead = f"The {ctx.noun} takes {hum(ctx.window_ms)}.{handed}"
         return {"level": NO_LIMIT, "budget_ms": None, "ratio": None, "warning": None,
-                "text": f"{lead} No time limit is set, so there is nothing to compare it with."}
+                "text": joined([_takes(ctx.noun, _time(hum(ctx.window_ms))), *handed,
+                                Said("plain.verdict.no_limit",
+                                     "No time limit is set, so there is nothing to compare it with.")])}
     # The key, and what is said from it: the sentence's ratio is `verdict.ratio`
     # rounded to one decimal, never the rounded window over the rounded budget
     # ("1.9 s" over "0.5 s" is 3.8 where 1919 ms over 520 ms is 3.7).
     ratio = round(ctx.window_ms / budget, 3)
-    took, limit = hum_against(ctx.window_ms, budget, ratio)
-    lead, allowed = f"The {ctx.noun} takes {took}.{handed}", f"You allowed {limit}, so"
+    took, limit = (_time(x) for x in hum_against(ctx.window_ms, budget, ratio))
     # Judged by the exact times: a window a tenth of a millisecond over the
     # limit has a ratio that rounds to 1.0 and is still not within it.
     if ctx.window_ms <= budget:
-        level, rest = FINE, "it is within the limit."
+        level = FINE
+        rest = Said("plain.verdict.within", f"You allowed {limit}, so it is within the limit.", limit=limit)
     else:
         level = WORTH_A_LOOK if ratio <= OVER_BUDGET else NEEDS_ATTENTION
         over = round((ratio - 1) * 100)
-        rest = (f"it takes {ratio:.1f} times as long." if ratio >= 2 else
-                f"it runs {over}% over." if over >= 1 else "it is just over the limit.")
+        times = f"{ratio:.1f}"
+        rest = (Said("plain.verdict.times", f"You allowed {limit}, so it takes {times} times as long.",
+                     limit=limit, times=times) if ratio >= 2 else
+                Said("plain.verdict.over", f"You allowed {limit}, so it runs {over}% over.", limit=limit, over=over)
+                if over >= 1 else
+                Said("plain.verdict.just_over", f"You allowed {limit}, so it is just over the limit.", limit=limit))
     return {"level": level, "budget_ms": budget, "ratio": ratio, "warning": None,
-            "text": f"{lead} {allowed} {rest}"}
+            "text": joined([_takes(ctx.noun, took), *handed, rest])}
+
+
+def said_verdict(report: dict[str, Any], ctx: _Ctx | None = None) -> dict[str, Any]:
+    """The report's verdict with its sentence as the messages a page says it
+    with (#1513), for a report read from its file, where `text` is a plain
+    string: read anew from the report's figures where that says what the
+    file says. A report another version wrote keeps its own words."""
+    stored = dict(report.get("verdict") or {})
+    if isinstance(stored.get("text"), Said):
+        return stored
+    fresh = verdict(report, ctx)["text"]
+    if str(fresh) == stored.get("text"):
+        stored["text"] = fresh
+    return stored
 
 
 # ---------------------------------------------------------------------------
