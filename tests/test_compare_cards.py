@@ -33,7 +33,7 @@ from echolot.pages import compare_page, i18n, kit, tokens  # noqa: E402
 from tests import browser  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_compare_page import comparison, every_movement  # noqa: E402
-from tests.test_report_cards import SCALE, same  # noqa: E402
+from tests.test_report_cards import SCALE, closes_up, same  # noqa: E402
 from tests.test_report_page import entry, row  # noqa: E402
 from tests.test_moves import report  # noqa: E402
 
@@ -194,3 +194,17 @@ def test_every_gap_of_the_comparison_is_a_step_of_the_scale():
            for prop, value in re.findall(r"((?:gap|margin|padding)[a-z-]*)\s*:\s*([^;}]+)", css)
            for px in re.findall(r"(-?\d+(?:\.\d+)?)px", value) if abs(float(px)) not in SCALE]
     check("every gap, margin and padding is a step of the scale or a token", not off, off)
+
+
+def test_the_comparison_closes_up_with_no_gap_or_hole(chrome, tmp_path):
+    """The verdict, the checks, what next and the folds 24 apart; the cards
+    of the checks pair up, the first spanning its row where they are odd;
+    the overview ends with the grid."""
+    page = tmp_path / "comparison.html"
+    page.write_text(a_page(), encoding="utf-8")
+    tab = chrome.page(1440, 900, reduce=True)
+    try:
+        tab.goto(page.as_uri())
+        closes_up(tab, "comparison")
+    finally:
+        tab.close()

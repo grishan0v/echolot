@@ -15580,6 +15580,76 @@ def _(report):
     assert "opacity" not in "".join(re.findall(r"\.rl\b[^{}]*\{([^{}]*)\}", kit.asset("base.css")))
 
 
+@logic("pages: the checks' grid closes up: no half of a row is left empty, whatever the mix of check cards "
+       "and groups")
+def _(report):
+    """A check's card and a group of one row take a column of the grid; a
+    group of more takes the grid's width. When the cards of a column are
+    odd, the first check's card spans the row, so that the rest pair up in
+    order: the masonry left a card alone beside a hole (#1491). A page puts
+    its groups of one row before longer ones, and then every mix closes up."""
+    from .pages import kit
+    assert kit.spans([]) == []
+    assert kit.spans([None, None, 3]) == [False, False, True]
+    assert kit.spans([None, None, None, 1, 5]) == [False, False, False, False, True]
+    assert kit.spans([None, None, None, 5]) == [True, False, False, True]
+    for checks in range(5):
+        for groups in ([], [1], [4], [1, 1], [1, 4], [4, 4]):
+            cards = [None] * checks + sorted(groups, key=lambda n: n > 1)
+            wide = kit.spans(cards)
+            column = [i for i, w in enumerate(wide) if not w]
+            assert len(column) % 2 == 0, (cards, wide)
+            # the cards of a column stand together, so they pair up in the page's order
+            assert not column or column == list(range(column[0], column[0] + len(column))), (cards, wide)
+            assert all(w for n, w in zip(cards, wide, strict=True) if n is not None and n > 1), (cards, wide)
+            if checks and (checks + groups.count(1)) % 2:
+                assert wide[0] and sum(wide[:checks]) == 1, (cards, wide)
+    assert kit.spans([1]) == [True] and kit.spans([None, 1]) == [False, False]
+
+
+@logic("pages: a chart draws launches that land on one spot as one dot, never as rings run together")
+def _(report):
+    """Each launch is a ring on a row of a chart; two launches 3 ms apart on
+    an axis of 2,400 drew two rings over each other, read as "oo" (#1491).
+    Launches closer than `kit.DOT_ROOM` of the axis are one ring; the
+    tooltip keeps every value."""
+    from .pages import kit
+    assert kit.apart([1418.0, 1421.0, 1477.0], 2400.0) == [1418.0]
+    assert kit.apart([1477.0, 1418.0, 1421.0], 1600.0) == [1418.0, 1477.0]
+    assert kit.apart([1968.0, 2118.0, 2166.0], 2400.0) == [1968.0, 2118.0]
+    assert kit.apart([100.0, 2000.0], 2400.0) == [100.0, 2000.0] and kit.apart([], 1.0) == []
+    row = {"name": "Before", "mono": False, "value": 1421.0, "dots": [1418.0, 1421.0, 1477.0], "figure": "1,421 ms"}
+    assert kit.chart([row], 1600.0).count('class="dot"') == 2
+    lanes = kit.chart2([{**row, "before": {"value": 1421.0, "dots": [1418.0, 1421.0]}, "after": None}], 2400.0)
+    assert lanes.count('class="dot b"') == 1, lanes
+
+
+@logic("compare page: a check's before and after are in one unit, a side with nothing in words, and the "
+       "window's chart in the unit of its axis")
+def _(report):
+    """"0.2 s → 50 ms" made the reader convert before comparing, "nothing" was
+    set as a figure, and the window's chart labelled seconds on an axis of
+    milliseconds (#1491). The two sides of a card take the unit of the
+    larger; a side said in words is set as text; the window's axis is in
+    seconds where its figures are."""
+    from .pages import compare_page
+    assert compare_page.in_one_unit([200.0, 50.0]) == ["200 ms", "50 ms"]
+    assert compare_page.in_one_unit([2120.0, 1418.0]) == ["2.12 s", "1.42 s"]
+    assert compare_page.in_one_unit([2400.0, 3.0, 0.4]) == ["2.4 s", "0.003 s", "< 0.001 s"]
+    c = {"movement": "worse", "before": {}, "after": {"ms": 240.0}}
+    figures = compare_page._figures(c)
+    assert '<span class="ba-b ba-w">nothing</span>' in figures, figures
+    assert re.search(r'<span class="ba-a">240(&nbsp;|\s)ms</span>', figures), figures
+    w = {"ms": 2118.0, "low_ms": 1968.0, "high_ms": 2166.0, "runs": 3}
+    row, _ = compare_page._window_row("Before", w, "launch", "launches", quiet=True)
+    assert row["figure"] == "2.1 s" and row["notes"][0] == "2.0 – 2.2 s", row
+    side = {"ms": 1418.0, "low_ms": 1418.0, "high_ms": 1418.0, "runs": 1}
+    page = compare_page._window({"window": {"before": w, "after": side, "budget_ms": 520.0, "noun": "launch"}})
+    ticks = re.findall(r'<span style="left:\d+%">([^<]*)</span>', page)
+    assert ticks == ["0", "0.6", "1.2", "1.8", "2.4"] and '<span class="ax-u">s, median</span>' in page, page
+    assert ">2.12&nbsp;s<" in page.replace(" s<", "&nbsp;s<") and "1.97 – 2.17" in page.replace("&nbsp;", " "), page
+
+
 @logic("pages: More leads to its drawer by an address, and the drawer is set outside the page, "
        "with Close leading back to More")
 def _(report):

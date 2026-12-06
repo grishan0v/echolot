@@ -703,13 +703,48 @@ def _pct(v: float, top: float) -> str:
     return f"{max(0.0, min(v, top)) / top * 100:.2f}%"
 
 
+# How close two of a row's dots may stand, as a share of the axis, before
+# they are drawn as one: a dot is a 10 px ring, a chart's axis on a card about
+# 500 px, and two rings less than 15 px apart read as one shape, "oo".
+DOT_ROOM = 0.03
+
+
+def apart(values: Sequence[float], top: float) -> list[float]:
+    """A row's dots that are drawn: one for each launch, but one for launches
+    that land within `DOT_ROOM` of the axis of each other, whose rings would
+    run together into one shape. The tooltip keeps every value."""
+    out: list[float] = []
+    for v in sorted(values):
+        if not out or (v - out[-1]) / (top or 1) >= DOT_ROOM:
+            out.append(v)
+    return out
+
+
+def spans(cards: Sequence[int | None]) -> list[bool]:
+    """Which cards of a grid of two columns take its whole width, so that the
+    grid closes up with no half of a row left empty.
+
+    A card is None for a check's card, or the number of rows of a group's. A
+    group of more than one row spans the grid; a check's card and a group of
+    one row take a column. When those are odd, the first check's card spans,
+    or the one-row group where there is no check's card. The page puts its
+    groups of one row before the longer ones, so that the cards of a column
+    stand together and pair up in order."""
+    wide = [n is not None and n > 1 for n in cards]
+    halves = [i for i, w in enumerate(wide) if not w]
+    if len(halves) % 2:
+        checks = [i for i in halves if cards[i] is None]
+        wide[(checks or halves)[0]] = True
+    return wide
+
+
 def _tick(v: float) -> str:
     text = f"{v:,.2f}".rstrip("0").rstrip(".")
     return text or "0"
 
 
 def chart(rows: Sequence[dict[str, Any]], top: float, *, mark: float | None = None,
-          unit: str = "ms, median", title: str = "", rove: bool = False) -> str:
+          unit: str = "ms, median", title: str = "", rove: bool = False, per: float = 1.0) -> str:
     """One form for every chart: a row per thing measured, its name and its
     figures on one line, under them a bar on a track from a common baseline
     and a dot per run.
@@ -729,16 +764,19 @@ def chart(rows: Sequence[dict[str, Any]], top: float, *, mark: float | None = No
 
     With `rove` the rows that take focus are one Tab stop, moved along with
     the arrow keys (`rove.js`), for a page that loads it.
+
+    Every value is in milliseconds; the axis's ticks are divided by `per`,
+    1000 for an axis said in seconds, whose `unit` says so.
     """
     out = [f'<p class="chart-h">{e(title)}</p>' if title else "",
            '<div class="cr ax" aria-hidden="true"><span></span><div class="ticks">'
-           + "".join(f'<span style="left:{i * 25}%">{_tick(top * i / 4)}</span>' for i in range(5))
+           + "".join(f'<span style="left:{i * 25}%">{_tick(top * i / 4 / per)}</span>' for i in range(5))
            + f'</div><span class="ax-u">{e(unit)}</span></div>']
     line = f'<i class="thr" style="left:{_pct(mark, top)}"></i>' if mark and mark <= top else ""
     for r in rows:
         name = f'<span class="mono">{e(r["name"])}</span>' if r.get("mono", True) else f'<span>{e(r["name"])}</span>'
         subs = "".join(f'<span class="cr-s">{e(s)}</span>' for s in r.get("subs") or () if s)
-        dots = "".join(f'<i class="dot" style="left:{_pct(v, top)}"></i>' for v in r.get("dots") or ())
+        dots = "".join(f'<i class="dot" style="left:{_pct(v, top)}"></i>' for v in apart(r.get("dots") or (), top))
         notes = "".join(f"<span>{e(n)}</span>" for n in r.get("notes") or () if n)
         tip = r.get("tip")
         focus = f' tabindex="0" data-tip="{e(chr(10).join(tip))}"' if tip else ""
@@ -1034,7 +1072,7 @@ def chart2(rows: Sequence[dict[str, Any]], top: float, *, unit: str = "ms, media
             if not got:
                 continue
             lanes += f'<i class="bar {lane}" style="width:{_pct(got["value"], top)}"></i>' + "".join(
-                f'<i class="dot {lane}" style="left:{_pct(v, top)}"></i>' for v in got.get("dots") or ())
+                f'<i class="dot {lane}" style="left:{_pct(v, top)}"></i>' for v in apart(got.get("dots") or (), top))
         said = "".join(f"<span>{e(n)}</span>" for n in r.get("notes") or () if n)
         tip = r.get("tip")
         focus = f' tabindex="0" data-tip="{e(chr(10).join(tip))}"' if tip else ""

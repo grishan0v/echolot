@@ -4,8 +4,9 @@
    step of the scale in base.css (4 · 8 · 12 · 16 · 24 · 32); what explains a
    card waits under its Details, at the card's foot (tiles.css). */
 
-/* the page: the tiles one under the other */
-.cmp { gap: var(--s4); }
+/* the page: the tiles one under the other, 24 apart as every card is, the folds at the end included */
+.cmp { gap: var(--s5); }
+.cmp > .folds { margin-top: 0; }
 
 /* the head: what the verdict says on the left, the window drawn on the right */
 .cmp-h { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: var(--s5) var(--s6); align-items: start; }
@@ -27,6 +28,8 @@
 .ba-b { font-size: var(--t-xl); line-height: 1.15; font-weight: 500; color: var(--ink2); }
 .ba-a { font-size: var(--t-2xl); line-height: 1.15; font-weight: 500; letter-spacing: -.025em; }
 .ba-to { display: inline-flex; color: var(--ink2); }
+/* a side said in words, "nothing", "at times": text, not a figure */
+.ba .ba-w { font-size: var(--t-md); line-height: 1.3; font-weight: 400; letter-spacing: 0; color: var(--ink2); }
 .ba-to .i { width: 20px; height: 20px; }
 /* where the pill seems to say otherwise than the figures: why, in a line under them */
 .c-held { margin: calc(-1 * var(--s1)) 0 0; font-size: var(--t-sm); color: var(--ink2); }

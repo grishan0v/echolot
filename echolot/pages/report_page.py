@@ -392,13 +392,14 @@ def _since(c: dict[str, Any], worse: dict[str, Any] | None) -> str:
 
 
 def _check_tile(c: dict[str, Any], ctx: Any, several: bool, placed: str = "", at: str = "",
-                since: str = "") -> str:
+                since: str = "", wide: bool = False) -> str:
     """A check that found something: its icon and title, the tick, the mark
     of a check the last comparison found worse (`since`, already drawn), its
     figure and its largest rows, its first sentence; under Details the rest
     of what it found, why that matters, and its measurements. `placed` is the
     links to its rows' longest occurrences on the timeline, already drawn;
-    `at`, its place in the page's arrival (`kit.arrive`), if it has one."""
+    `at`, its place in the page's arrival (`kit.arrive`), if it has one;
+    `wide`, whether it takes the grid's whole width (`kit.spans`)."""
     first, rest = _first(c["said"])
     row = c["rows"][0] if c["rows"] else None
     tick = kit.tick_box(c["key"], c["kind"], c["title"], _request_lines(c), weight=_weight(c)) if c["hot"] else ""
@@ -410,16 +411,16 @@ def _check_tile(c: dict[str, Any], ctx: Any, several: bool, placed: str = "", at
     words = ((f'<p class="c-rest">{kit.prose(rest)}</p>' if rest else "")
              + (f'<div><h4 class="more-k">{e(t("report.why"))}</h4><p class="c-why">{e(c["why"])}</p></div>' if c["why"] else "")
              + placed)
-    return (f'<article class="tile chk {kit.TINT[c["kind"]]}" id="check-{e(c["key"])}" data-group="{c["kind"]}" '
+    return (f'<article class="tile chk{" wide" if wide else ""} {kit.TINT[c["kind"]]}" id="check-{e(c["key"])}" data-group="{c["kind"]}" '
             f'aria-labelledby="t-{e(c["key"])}"{at}>{head}{figure}{_bars(c, ctx)}<p class="c-said">{kit.prose(first)}</p>'
             + _more(c, f'<div class="more-txt">{words}</div><div class="more-m">{_measurements(c, ctx, several)}</div>')
             + "</article>")
 
 
 def _group(kind: str, items: list[dict[str, Any]], ctx: Any, several: bool, links: Any, at: str = "",
-           worse: dict[str, Any] | None = None) -> str:
-    """The checks that found nothing, or that did not run, as one wide tile: a
-    row each, its icon and title, and the mark of one the last comparison
+           worse: dict[str, Any] | None = None, wide: bool = True) -> str:
+    """The checks that found nothing, or that did not run, as one tile, as
+    wide as the grid where `wide` (`kit.spans`): a row each, its icon and title, and the mark of one the last comparison
     found worse; a reason every one of them gives is said once above them.
     Each row opens to its sentence, why the check matters and its technical
     line."""
@@ -447,7 +448,8 @@ def _group(kind: str, items: list[dict[str, Any]], ctx: Any, several: bool, link
                     f'<span class="grp-t"><span class="grp-n">{e(c["title"])}</span>{word}</span>{kit.drawn("chev")}</summary>'
                     f'<div class="grp-b">{said}{why}{links(c)}{_measurements(c, ctx, several)}</div></details>')
     note = f'<div class="well grp-all"><p>{kit.prose(next(iter(reasons)))}</p></div>' if shared else ""
-    return (f'<article class="tile grp wide {kit.TINT[kind]}" id="group-{kind}" aria-labelledby="group-{kind}-h"{at}>'
+    return (f'<article class="tile grp{" wide" if wide else ""} {kit.TINT[kind]}" id="group-{kind}" '
+            f'aria-labelledby="group-{kind}-h"{at}>'
             + kit.tile_head("fine" if kind == "green" else "not_checked", e(title), sub, tag="h3", title_id=f"group-{kind}-h")
             + f'{note}<div class="grp-list">{"".join(rows)}</div></article>')
 
@@ -729,8 +731,10 @@ def _checks_html(checks: list[dict[str, Any]], report: dict[str, Any], ctx: Any,
                  placed: Any, worse: dict[str, Any] | None = None) -> str:
     """The section of the checks: its heading, the overview and the
     tile that leads to the agent beside the tiles of the checks that found
-    something, then the ones that are fine and the ones that did not run.
-    The checks the last comparison found worse carry its mark (`_since`)."""
+    something, then the ones that are fine and the ones that did not run, a
+    group of one row before a longer one, so that the grid closes up
+    (`kit.spans`). The checks the last comparison found worse carry its mark
+    (`_since`)."""
     hot = [c for c in checks if c["hot"]]
     green = [c for c in checks if not c["hot"] and c["kind"] == "green"]
     grey = [c for c in checks if not c["hot"] and c["kind"] != "green"]
@@ -739,16 +743,18 @@ def _checks_html(checks: list[dict[str, Any]], report: dict[str, Any], ctx: Any,
     # step later; what is further down is not on the first screen.
     places = iter((4, 5, 6, 7))
 
-    def at(there: bool = True) -> str:
-        i = next(places, None) if there else None
+    def at() -> str:
+        i = next(places, None)
         return kit.arrive(i) if i is not None else ""
-    tiles = "".join(_check_tile(c, ctx, several, placed(c), at(), _since(c, worse)) for c in hot)
-    groups = (_group("green", green, ctx, several, placed, at(bool(green)), worse)
-              + _group("grey", grey, ctx, several, placed, at(bool(grey)), worse))
+    groups = sorted((g for g in (("green", green), ("grey", grey)) if g[1]), key=lambda g: len(g[1]) > 1)
+    wide = kit.spans([None] * len(hot) + [len(items) for _, items in groups])
+    tiles = "".join(_check_tile(c, ctx, several, placed(c), at(), _since(c, worse), wide=w) for c, w in zip(hot, wide[:len(hot)], strict=True))
+    groups_html = "".join(_group(kind, items, ctx, several, placed, at(), worse, wide=w)
+                          for (kind, items), w in zip(groups, wide[len(hot):], strict=True))
     none = f'<p class="tile none"{at()}>{e(t("report.none"))}</p>' if not checks else ""
     checked = e(t("report.checked"))
     return (f'<section class="checks" aria-label="{checked}"><div class="c-side">{_overview(checks, report, ctx)}{agent}</div>'
-            f'<div class="grid">{tiles}{groups}{none}</div></section>')
+            f'<div class="grid">{tiles}{groups_html}{none}</div></section>')
 
 
 def _timeline_html(found: list[tuple[int, "timeline_mod.Moment"]], href: Any, short: bool = False) -> str:

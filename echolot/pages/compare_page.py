@@ -245,21 +245,30 @@ def _window_row(name: str, side: dict[str, Any], noun: str, plural: str, quiet: 
                 say: Callable[[float], str] = plain.hum) -> tuple[dict[str, Any], list[float]]:
     """One side of the window as a row of a chart. A report keeps the median,
     the fastest and the slowest launch: with three launches those are all of
-    them, with more they are the two ends. `say` says the median, as the
-    verdict above says it."""
+    them, with more they are the two ends. `say` says the median and the
+    range, as the verdict above says it, in the unit of the chart's axis
+    (`_window`)."""
     ms, low, high, runs = float(side["ms"]), float(side["low_ms"]), float(side["high_ms"]), side.get("runs") or 1
     if runs == 1:
         dots, notes = [ms], [_n("report.one", noun)]
         tip = [name, f"{kit.exact(ms)} ms"]
     else:
         dots = [low, ms, high] if runs == 3 else [low, high]
-        notes = [f"{plain.hum(low)} – {plain.hum(high)}"] if low != high else []
+        notes = [_range(say(low), say(high))] if low != high else []
         notes.append(_n("cmp.runs", noun, n=runs))
         tip = [name, t("report.tip.median", value=kit.exact(ms)),
                _n("report.tip.each", noun, values=" · ".join(kit.exact(v) for v in dots)) if runs == 3 else
                _n("cmp.tip.ends", noun, low=kit.exact(low), high=kit.exact(high), n=runs)]
     return ({"name": name, "mono": False, "value": ms, "dots": dots, "figure": say(ms),
              "notes": notes, "tip": tip, "quiet": quiet}, [ms, low, high])
+
+
+def _range(low: str, high: str) -> str:
+    """From one time to another, the unit said once when both have it: "2.0 – 2.2 s"."""
+    for unit in (" ms", " s"):
+        if low.endswith(unit) and high.endswith(unit):
+            return f"{low[:-len(unit)]} – {high}"
+    return f"{low} – {high}"
 
 
 def _measured(*sides: dict[str, Any]) -> bool:
@@ -281,9 +290,15 @@ def _window(reading: dict[str, Any]) -> str:
     two = isinstance(fb, dict) and isinstance(fa, dict) and _measured(fb, fa)
     budget = w.get("budget_ms") if _is_number(w.get("budget_ms")) and w["budget_ms"] > 0 else None
 
+    # The chart's axis is in the unit the verdict says the median after in, and every figure on it too (#1491).
+    seconds = plain.hum_beside(float(a["ms"]), float(a["ms"]), budget).endswith(" s")
+
     def say(ms: float) -> str:
         # The whole window's median in the form the note of the limit says the one after in (#1482).
-        return plain.hum_beside(ms, float(a["ms"]), budget)
+        said = plain.hum_beside(ms, float(a["ms"]), budget)
+        if said.endswith(" s") == seconds:
+            return said
+        return f"{ms / 1000:.2f} s" if seconds else f"{kit.ms(ms)} ms"
 
     before, seen_b = _window_row(_n("cmp.win.whole_before", noun) if two else t("cmp.before"), b, noun, plural,
                                  quiet=True, say=say)
@@ -292,7 +307,7 @@ def _window(reading: dict[str, Any]) -> str:
     rows, seen = [before, after], seen_b + seen_a
     if two:
         for name, side, quiet in ((t("cmp.win.first_before"), fb, True), (t("cmp.win.first_after"), fa, False)):
-            row, values = _window_row(name, side, noun, plural, quiet=quiet)
+            row, values = _window_row(name, side, noun, plural, quiet=quiet, say=say)
             rows.append({**row, "unmarked": True})
             seen += values
     top = kit.nice_top(max(seen + ([budget] if budget else [])))
@@ -304,7 +319,9 @@ def _window(reading: dict[str, Any]) -> str:
     key = kit.chart_key(t("report.key.median") if several else _n("cmp.key.the", noun), dot, limit)
     title = _n("cmp.win.title_first", noun) if two else _n("cmp.win.title", noun)
     return ('<div class="cmp-fig">'
-            + kit.chart(rows, top, mark=budget, unit=report_page.chart_unit(several), title=title) + key + "</div>")
+            + kit.chart(rows, top, mark=budget, title=title, per=1000.0 if seconds else 1.0,
+                        unit=(t("cmp.unit.s_median") if several else "s") if seconds else report_page.chart_unit(several))
+            + key + "</div>")
 
 
 # ---------------------------------------------------------------------------
@@ -330,10 +347,10 @@ def _checks(reading: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
-def _figure(c: dict[str, Any], side: dict[str, Any]) -> str:
-    """A side's findings added up, as a cell says it: a time, `nothing` for a
-    side that found none, `at times` for findings no typical launch has, and
-    a dash where there is no figure to give."""
+def _figure(c: dict[str, Any], side: dict[str, Any]) -> float | str:
+    """A side's findings added up, as a cell says it: its milliseconds, or in
+    words `nothing` for a side that found none and `at times` for findings no
+    typical launch has, and a dash where there is no figure to give."""
     if c["movement"] == moves.FINE_BOTH or side.get("attention") == plain.NOT_CHECKED:
         return "–"
     ms = side.get("ms")
@@ -341,16 +358,37 @@ def _figure(c: dict[str, Any], side: dict[str, Any]) -> str:
         return "–" if c["movement"] == moves.NOT_CHECKED else t("cmp.fig.nothing")
     if not _is_number(ms):
         return "–"
-    return plain.hum(ms) if ms > 0 else t("cmp.fig.at_times")
+    return float(ms) if ms > 0 else t("cmp.fig.at_times")
+
+
+def in_one_unit(values: list[float]) -> list[str]:
+    """Times said in one unit, the one the largest of them takes: seconds
+    from a second up, to the hundredth ("2.12 s", "0.05 s"), milliseconds
+    below it ("200 ms", "50 ms"). A comparison that reads "0.2 s → 50 ms"
+    makes the reader convert before they can compare."""
+    if not values or max(values) < 1000:
+        return [f"{kit.ms(v)} ms" for v in values]
+    return [f"{v / 1000:.{2 if v >= 10 else 3}f}".rstrip("0").rstrip(".") + " s" if v >= 1 else "< 0.001 s"
+            for v in values]
+
+
+def _pair(c: dict[str, Any], before: dict[str, Any], after: dict[str, Any]) -> list[tuple[str, bool]]:
+    """A side before and after as a card says them (`_figure`), the two times
+    in one unit (`in_one_unit`), each with whether it is said in words."""
+    sides = [_figure(c, before), _figure(c, after)]
+    numbers = iter(in_one_unit([v for v in sides if isinstance(v, float)]))
+    return [(next(numbers), False) if isinstance(v, float) else (v, v != "–") for v in sides]
 
 
 def _figures(c: dict[str, Any]) -> str:
-    """What a check found, added up, before and after, the after large. The
-    arrow is a picture: a screen reader hears which figure is which."""
+    """What a check found, added up, before and after, the after large, the
+    two in one unit; a side said in words is set as words, not as a figure.
+    The arrow is a picture: a screen reader hears which figure is which."""
+    (b, bw), (a, aw) = _pair(c, c["before"], c["after"])
     return (f'<div class="ba"><span class="vh">{e(t("cmp.vh.before"))} </span>'
-            f'<span class="ba-b">{e(_figure(c, c["before"]))}</span>'
+            f'<span class="ba-b{" ba-w" if bw else ""}">{e(b)}</span>'
             f'<span class="ba-to" aria-hidden="true">{kit.drawn("arrow")}</span>'
-            f'<span class="vh">{e(t("cmp.vh.after"))} </span><span class="ba-a">{e(_figure(c, c["after"]))}</span></div>')
+            f'<span class="vh">{e(t("cmp.vh.after"))} </span><span class="ba-a{" ba-w" if aw else ""}">{e(a)}</span></div>')
 
 
 # Why a sum that moved is not called a change (`moves._check`, `uncounted`), in a line.
@@ -364,10 +402,10 @@ def _resolved(c: dict[str, Any], noun: str) -> str:
     change, why not. Nothing where the two agree."""
     main = c["item"].get("main")
     if isinstance(main, dict):
-        said = t("cmp.held.main", before=_figure(c, {"ms": main.get("before")}),
-                 after=_figure(c, {"ms": main.get("after")}))
+        (before, _), (after, _) = _pair(c, {"ms": main.get("before")}, {"ms": main.get("after")})
+        said = t("cmp.held.main", before=before, after=after)
     elif (c["movement"] == moves.NO_CHANGE and c["item"].get("uncounted") in _UNCOUNTED
-          and _figure(c, c["before"]) != _figure(c, c["after"])):
+          and len({said for said, _ in _pair(c, c["before"], c["after"])}) > 1):
         why = c["item"]["uncounted"]
         share = f"{(moves.LAUNCH_SHARE if why == 'launch' else moves.SHARE):.0%}"
         said = t("cmp.held.share", share=share) if why == "share" else _n(f"cmp.held.{why}", noun, share=share)
@@ -507,16 +545,17 @@ _TINT = {"better": "lv-green", "worse": "lv-red", "same": "lv-grey", "uncompared
          "fine": "lv-green", "unchecked": "lv-grey"}
 
 
-def _check_tile(c: dict[str, Any], rows: list[dict[str, Any]], noun: str, plural: str, several: bool) -> str:
+def _check_tile(c: dict[str, Any], rows: list[dict[str, Any]], noun: str, plural: str, several: bool,
+                wide: bool = False) -> str:
     """A check that found something on a side: its icon, its title and which
     way it moved; before and after, and the line that says why where the
     pill seems to say otherwise (`_resolved`); under Details its sentence,
     why it matters, what each report said of it, and its rows before and
-    after."""
+    after. `wide`: whether it takes the grid's whole width (`kit.spans`)."""
     key = c["key"]
     head = kit.tile_head(c["id"], e(c["title"]), right_html=kit.move_pill(c["movement"]), tag="h3",
                          title_id=f"t-{key}")
-    return (f'<article class="tile chk {_TINT[c["group"]]}" id="check-{e(key)}" data-id="{e(key)}" '
+    return (f'<article class="tile chk{" wide" if wide else ""} {_TINT[c["group"]]}" id="check-{e(key)}" data-id="{e(key)}" '
             f'data-group="{c["group"]}" aria-labelledby="t-{e(key)}">{head}{_figures(c)}{_resolved(c, noun)}'
             + kit.more('<div class="more-txt">' + (f'<p class="c-said">{kit.prose(c["text"])}</p>' if c["text"] else "")
                        + f'{_why(c)}{_sides(c)}</div>'
@@ -532,9 +571,9 @@ _OWN = {"fine": moves.FINE_BOTH, "unchecked": moves.NOT_CHECKED}
 
 
 def _quiet(group: str, items: list[dict[str, Any]], by_check: dict[str, list[dict[str, Any]]], noun: str,
-           plural: str, several: bool) -> str:
+           plural: str, several: bool, wide: bool = True) -> str:
     """The checks that were fine both times, or that were not checked: one
-    wide tile, a row per check, its name, that opens to its sentence, why it
+    tile, as wide as the grid where `wide` (`kit.spans`), a row per check, its name, that opens to its sentence, why it
     matters, what each report said of it, and its rows."""
     if not items:
         return ""
@@ -549,7 +588,8 @@ def _quiet(group: str, items: list[dict[str, Any]], by_check: dict[str, list[dic
                    f'</span>{kit.drawn("chev")}</summary>'
                    f'<div class="grp-b"><p class="grp-s">{kit.prose(c["text"])}</p>{_why(c)}{_sides(c)}'
                    f'{_measurements(c, by_check.get(c["id"], []), noun, plural, several)}</div></details>')
-    return (f'<article class="tile grp wide {_TINT[group]}" id="group-{group}" aria-labelledby="group-{group}-h">'
+    return (f'<article class="tile grp{" wide" if wide else ""} {_TINT[group]}" id="group-{group}" '
+            f'aria-labelledby="group-{group}-h">'
             + kit.tile_head(icon, e(f"{word} · {n}"), sub, tag="h3", title_id=f"group-{group}-h")
             + f'<div class="grp-list">{"".join(out)}</div></article>')
 
@@ -611,13 +651,17 @@ def _section(checks: list[dict[str, Any]], by_check: dict[str, list[dict[str, An
              several: bool) -> str:
     """What changed, check by check: its heading, the counts beside a tile
     per check that found something, in the reading's order, then the ones
-    fine both times and the ones not checked."""
+    fine both times and the ones not checked, a group of one row before a
+    longer one, so that the grid closes up (`kit.spans`)."""
     said = t("cmp.section.said", n=len(checks))
-    tiles = "".join(_check_tile(c, by_check.get(c["id"], []), noun, plural, several) for c in checks if not c["quiet"])
+    loud = [c for c in checks if not c["quiet"]]
     fine = [c for c in checks if c["quiet"] and c["group"] == "fine"]
     unchecked = [c for c in checks if c["quiet"] and c["group"] != "fine"]
-    tiles += (_quiet("fine", fine, by_check, noun, plural, several)
-              + _quiet("unchecked", unchecked, by_check, noun, plural, several))
+    groups = sorted((g for g in (("fine", fine), ("unchecked", unchecked)) if g[1]), key=lambda g: len(g[1]) > 1)
+    wide = kit.spans([None] * len(loud) + [len(items) for _, items in groups])
+    tiles = "".join(_check_tile(c, by_check.get(c["id"], []), noun, plural, several, wide=w) for c, w in zip(loud, wide[:len(loud)], strict=True))
+    tiles += "".join(_quiet(group, items, by_check, noun, plural, several, wide=w)
+                     for (group, items), w in zip(groups, wide[len(loud):], strict=True))
     return ('<section aria-labelledby="mv-h"><div class="sec-h">'
             f'<h2 class="h2" id="mv-h">{e(t("cmp.section.title"))}</h2></div><div class="checks"><div class="c-side">'
             f'{_overview(checks, _rule(noun, plural, said))}</div><div class="grid">{tiles}</div></div></section>')
