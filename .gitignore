@@ -4,6 +4,9 @@
 __pycache__/
 *.py[cod]
 .idea/
+# Claude Code's worktrees and local settings; .claude/rules is committed
+.claude/worktrees/
+.claude/settings.local.json
 
 # package build
 build/

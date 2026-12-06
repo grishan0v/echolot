@@ -1,5 +1,7 @@
 ---
 applyTo: "echolot/sql/**/*.sql"
+paths:
+  - "echolot/sql/**/*.sql"
 ---
 
 # Detectors

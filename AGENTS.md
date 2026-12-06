@@ -9,8 +9,14 @@ the first edit.
 Rules for one part of the tree are in
 [.github/instructions/](.github/instructions/): the docs, the workflows, the
 detectors, the pages of `echolot ui` and the tests. Each file names the paths
-it covers in `applyTo`. Copilot reads the file whose paths match what it
-changes. Any other agent reads it before its first edit there.
+it covers twice, with the same globs: in `applyTo` for Copilot and in `paths`
+for Claude Code, which reads the file through its link in
+[.claude/rules/](.claude/rules/). Both load the file whose paths match what
+they open. Any other agent reads it before its first edit there.
+
+A new rule is a new `<name>.instructions.md` with both lists and a link to it,
+`.claude/rules/<name>.md`; `tests/test_agent_instructions.py` holds the lists
+equal and every file linked.
 
 ## The machine you are on
 
