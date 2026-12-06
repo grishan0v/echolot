@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""The dashboard's state and cards (`dash.layout`), one test per state, each
+with few and with many of the things its cards are about. The input is
+plain dicts of the shapes `ready.read`, `check.view`, `project_setup.view`,
+`dig.view` and `ready.latest` give.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from echolot.pages import dash  # noqa: E402
+from echolot.pages.dash import Cards, Kpi  # noqa: E402
+
+FEW, MANY = False, True
+AMOUNTS = pytest.mark.parametrize("many", [FEW, MANY], ids=["few", "many"])
+
+
+def view(many: bool = False, phone: str = "green", step: str = "collect",
+         investigations: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """`ready.read`'s reading: the three ready lines, the next step and the
+    investigations. Many is three devices to pick from and two
+    investigations."""
+    line: dict[str, Any] = {"kind": "phone", "tone": phone}
+    if many:
+        line["choice"] = {"devices": [{"serial": "EXAMPLE0001"}, {"serial": "emulator-5554"}],
+                          "others": [{"serial": "EXAMPLE0002", "state": "unauthorized"}], "current": None}
+    if investigations is None:
+        investigations = ([{"n": 1, "current": False, "status": "concluded"},
+                           {"n": 2, "current": False, "status": "concluded"}] if many else [])
+    return {"name": "com.example.app", "ready": [{"tone": "green"}, line, {"tone": "green"}],
+            "next": {"kind": step}, "investigations": investigations}
+
+
+def offer(many: bool = False, do: str = "record", why: str | None = None) -> dict[str, Any]:
+    """`check.offer`: one scenario, or three."""
+    names = ["coldStart", "openFeed", "openCart"] if many else ["coldStart"]
+    return {"why": why, "choices": [{"name": n, "chosen": i == 0, "do": do, "why": None} for i, n in enumerate(names)]}
+
+
+def check(many: bool = False, run: dict[str, Any] | None = None, **kw: Any) -> dict[str, Any]:
+    return {"offer": offer(many, **kw), "run": run}
+
+
+def reports(many: bool = False, level: str = "fine") -> list[dict[str, Any]]:
+    """`ready.latest`: the chosen scenario's report, read, and the others'
+    where there are several."""
+    first = {"key": "coldStart", "scenario": "coldStart", "path": Path("report.json"),
+             "verdict": {"level": level, "budget_ms": 2000, "ratio": 0.605}}
+    rest = [{"key": n, "scenario": n, "path": None, "verdict": None} for n in ("openFeed", "openCart")]
+    return [first, *rest] if many else [first]
+
+
+def launches(states: list[str], **under: Any) -> list[dict[str, Any]]:
+    """`check.rows` of a run that records launches echolot counts."""
+    rows = [{"launch": i, "state": s, "name": f"Launch {i}", "note": ""} for i, s in enumerate(states, 1)]
+    for row in rows:
+        if row["state"] == "now":
+            row.update(under)
+    return rows + [{"step": "analyze", "state": "wait", "name": "Analyse", "note": ""}]
+
+
+def cards(left: tuple[str, ...], right: tuple[str, ...] = (), wide: tuple[str, ...] = ()) -> Cards:
+    return Cards(left, right, wide)
+
+
+@AMOUNTS
+def test_setup(many):
+    out = dash.layout(view(many, step="setup"), None, {"state": "offer"}, None, [])
+    assert out.state == dash.SETUP
+    assert (out.primary.key, out.primary.target, out.primary.enabled) == ("dash.primary.setup", "setup", True)
+    assert out.cards == cards(("setup",), ("ready",))
+    assert (dash.DEVICES in out.many) is many
+    # A step to set the project up with nothing on the page to press: a
+    # command to copy.
+    out = dash.layout(view(many, step="init"), None, None, None, [])
+    assert out.state == dash.SETUP and out.primary.target is None and not out.primary.enabled
+
+
+@AMOUNTS
+def test_pc_failed(many):
+    out = dash.layout(view(many, step="doctor"), check(many), None, None, reports(many))
+    assert out.state == dash.PC_FAILED
+    assert (out.primary.key, out.primary.target, out.primary.enabled) == ("dash.primary.doctor", None, False)
+    assert out.cards == cards(("doctor",), ("ready",))
+
+
+@AMOUNTS
+def test_no_phone(many):
+    out = dash.layout(view(many, phone="red"), check(many, why="the phone is not ready"), None, None, [])
+    assert out.state == dash.NO_PHONE
+    assert (out.primary.key, out.primary.target, out.primary.enabled) == ("dash.primary.check", "check", False)
+    assert out.cards == cards(("check",), ("ready",))
+    assert out.kpis == ()
+
+
+@AMOUNTS
+def test_ready(many):
+    out = dash.layout(view(many), check(many), None, None, [])
+    assert out.state == dash.READY
+    assert (out.primary.key, out.primary.target, out.primary.enabled) == ("dash.primary.check", "check", True)
+    assert out.cards == cards(("check", "scenarios") if many else ("check",), ("ready",))
+    assert out.headline.key == "dash.head.ready"
+    # Recordings that wait to be read: the press reads them.
+    out = dash.layout(view(many), check(many, do="read"), None, None, [])
+    assert out.state == dash.READY and out.primary.key == "dash.primary.read"
+
+
+@AMOUNTS
+def test_recording(many):
+    run = {"status": "running", "stopping": False,
+           "rows": launches(["done", "done", "now", "wait", "wait"], elapsed=12, cool={"c": 38.0, "target_c": 35.0})}
+    out = dash.layout(view(many), check(many, run=run), None, None, reports(many))
+    assert out.state == dash.RECORDING
+    assert (out.primary.key, out.primary.target, out.primary.enabled) == ("dash.primary.stop", "check-stop", True)
+    assert out.cards == cards(("run", "cooling"), ("ready",) if many else (), ("scenarios",) if many else ())
+    assert out.headline.key == "dash.head.recording"
+    assert out.headline.numbers == {"launch": 3, "n": 5}
+    assert out.kpis == (Kpi("dash.kpi.launch", 3), Kpi("dash.kpi.launches", 5), Kpi("dash.kpi.elapsed", 12, "s"))
+
+
+def test_recording_a_round():
+    """A macrobenchmark's round counts the launches the phone wrote; a press
+    of Stop while one stops already does nothing."""
+    run = {"status": "running", "stopping": True,
+           "rows": [{"round": True, "state": "now", "cells": {"of": 10, "done": 4}, "name": "", "note": ""}]}
+    out = dash.layout(view(), check(run=run), None, None, [])
+    assert out.state == dash.RECORDING and not out.primary.enabled
+    assert out.headline.numbers == {"done": 4, "n": 10}
+    assert out.cards == cards(("run",))
+    # Recordings read from a folder: no launches to count.
+    run = {"status": "running", "rows": [{"step": "analyze", "state": "now", "name": "", "note": ""}]}
+    out = dash.layout(view(), check(run=run), None, None, [])
+    assert out.headline == dash.Headline("dash.head.running", {}) and out.kpis == ()
+
+
+@AMOUNTS
+def test_rec_failed(many):
+    run = {"status": "failed", "rows": launches(["done", "done", "failed", "wait", "wait"])}
+    out = dash.layout(view(many), check(many, run=run), None, None, reports(many))
+    assert out.state == dash.REC_FAILED
+    assert (out.primary.key, out.primary.target, out.primary.enabled) == ("dash.primary.check_again", "check", True)
+    assert out.cards == cards(("run",), ("ready",) if many else ())
+    assert out.headline == dash.Headline("dash.head.rec_failed_at", {"launch": 3, "recorded": 2})
+    out = dash.layout(view(many), check(many, run={"status": "stopped", "rows": []}), None, None, [])
+    assert out.state == dash.REC_FAILED and out.headline.key == "dash.head.rec_failed"
+
+
+@AMOUNTS
+def test_report_ok(many):
+    run = {"status": "done", "report": True, "rows": [], "counts": [("green", 12, "are fine"), ("grey", 1, "")]}
+    out = dash.layout(view(many), check(many, run=run), None, None, reports(many))
+    assert out.state == dash.REPORT_OK
+    assert (out.primary.key, out.primary.target, out.primary.enabled) == ("dash.primary.check_again", "check", True)
+    if many:
+        assert out.cards == cards(("scenarios",), ("launches", "investigations"), ("board",))
+    else:
+        assert out.cards == cards(("board",), ("launches",))
+    assert out.headline == dash.Headline("dash.head.report_ok", {"scenario": "coldStart", "ms": 1210, "limit": 2000})
+    assert out.kpis == (Kpi("dash.kpi.window", 1210, "ms"), Kpi("dash.kpi.limit", 2000, "ms"))
+
+
+@AMOUNTS
+def test_regress(many):
+    run = {"status": "done", "report": True, "rows": [], "counts": [("red", 2, "need attention")]}
+    out = dash.layout(view(many), check(many, run=run), None, None, reports(many, level="needs_attention"))
+    assert out.state == dash.REGRESS
+    assert (out.primary.key, out.primary.target, out.primary.enabled) == ("dash.primary.dig", "dig-ask", True)
+    assert out.cards == cards(("board",), ("for_agent", "compare"))
+    assert Kpi("dash.kpi.attention", 2) in out.kpis
+
+
+@AMOUNTS
+def test_hunting(many):
+    dig = {"status": "running", "hunt": 3, "rounds": 3 if many else 1, "verdict": False, "stopping": False}
+    out = dash.layout(view(many), check(many), None, dig, reports(many))
+    assert out.state == dash.HUNTING
+    assert (out.primary.key, out.primary.target, out.primary.enabled) == ("dash.primary.stop", "dig-stop", True)
+    assert out.cards == cards(("investigation",), ("for_agent", "compare"))
+    assert out.kpis == (Kpi("dash.kpi.rounds", 3 if many else 1),)
+    # An investigation left open, no agent of the page's at work: an agent
+    # carries it on.
+    open_ = [{"n": 3, "current": True, "status": "open"}]
+    out = dash.layout(view(many, investigations=open_), check(many), None, None, reports(many))
+    assert out.state == dash.HUNTING and out.primary.target == "dig-ask" and out.kpis == ()
+
+
+@AMOUNTS
+def test_answer(many):
+    dig = {"status": "done", "hunt": 3, "rounds": 3 if many else 1, "verdict": True}
+    out = dash.layout(view(many), check(many), None, dig, reports(many, level="needs_attention"))
+    assert out.state == dash.ANSWER
+    assert (out.primary.key, out.primary.target, out.primary.enabled) == ("dash.primary.check_again", "check", True)
+    assert out.cards == cards(("causes",), ("investigation",), ("compare",) if many else ())
+
+
+def test_every_state_is_named_once():
+    assert len(set(dash.STATES)) == len(dash.STATES) == 10
+
+
+def test_a_new_report_comes_before_an_old_answer():
+    """Check again after an answer: the run's report is the news."""
+    run = {"status": "done", "report": True, "rows": []}
+    out = dash.layout(view(), check(run=run), None, {"status": "done", "verdict": True, "rounds": 2}, reports())
+    assert out.state == dash.REPORT_OK
+
+
+def test_the_same_input_lays_out_the_same():
+    args = (view(MANY), check(MANY), None, None, reports(MANY))
+    assert dash.layout(*args) == dash.layout(*args)
