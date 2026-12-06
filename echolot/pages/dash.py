@@ -117,9 +117,8 @@ def layout(view: dict[str, Any], check: dict[str, Any] | None, setup: dict[str, 
                       Primary("dash.primary.setup", "setup" if offered else None, enabled=offered),
                       (), Cards(("setup",), ("ready",)), many)
     if step_kind == "doctor":
-        # No route runs `doctor` yet: the step is its command, to copy.
-        return Layout(PC_FAILED, Headline("dash.head.pc_failed", {}),
-                      Primary("dash.primary.doctor", None, enabled=False), (),
+        # Check computer runs `doctor`'s checks from the page (`ui._doctor`).
+        return Layout(PC_FAILED, Headline("dash.head.pc_failed", {}), Primary("dash.primary.doctor", "doctor"), (),
                       Cards(("doctor",), ("ready",)), many)
     if status in _CUT:
         return _failed(run, offer, many)

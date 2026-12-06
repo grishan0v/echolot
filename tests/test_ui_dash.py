@@ -87,7 +87,7 @@ def test_setup(many):
 def test_pc_failed(many):
     out = dash.layout(view(many, step="doctor"), check(many), None, None, reports(many))
     assert out.state == dash.PC_FAILED
-    assert (out.primary.key, out.primary.target, out.primary.enabled) == ("dash.primary.doctor", None, False)
+    assert (out.primary.key, out.primary.target, out.primary.enabled) == ("dash.primary.doctor", "doctor", True)
     assert out.cards == cards(("doctor",), ("ready",))
 
 

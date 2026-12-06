@@ -15681,7 +15681,7 @@ def _(report):
                        src=ready.Sources(scan=lambda here: None, pick_device=lambda serial: ""))
         for path, home in (("dig/ask", "report"), ("dig/ask/coldStart", "report/coldStart"),
                            ("dig/with/codex/ask", "report"), ("dig/start", "report"), ("dig/stop", ""),
-                           ("check", ""), ("check/stop", ""), ("setup", ""), ("limit", "")):
+                           ("check", ""), ("check/stop", ""), ("setup", ""), ("limit", ""), ("doctor", "")):
             for method in ("GET", "HEAD"):
                 reply = ui.answer(site, method, f"/selftest/{path}", {"Host": site.host})
                 assert reply.status == 303 and dict(reply.headers).get("Location") == f"/selftest/{home}", \
@@ -16892,6 +16892,50 @@ def _dash_report_check(_report):
     phone["tone"] = "green"
     out = dash.layout(view, {"offer": offer, "run": None}, None, None, unread)
     assert out.state == dash.READY, out.state
+
+
+@logic("ui: Check computer runs doctor's checks for the project and answers with a row for each that failed, "
+       "what it said behind a fold")
+def _ui_check_computer_check(_report):
+    """The route of the card `dash.PC_FAILED` draws (#1469): it runs the
+    checks the way the site runs `doctor`'s (`Site.doctor`, here a stub) for
+    the project, the config and the trace_processor the server was given,
+    and its rows are the checks that failed: none for one that passed or
+    that this machine did not let run. A press with script off runs them
+    and goes back to the start page; one where all passed says so."""
+    from . import ready, ui
+    from .main import NOT_RUN
+    asked: list[tuple] = []
+    results = [("frames are counted", None), ("the launch window", "expected 312 ms, got 298 ms"),
+               ("a check this machine skips", SKIPPED + "not here")]
+
+    def checks(project, config, tp_binary):
+        asked.append((project, config, tp_binary))
+        return results
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        site = ui.Site(project=root, config="echolot.yml", token="selftest", port=1, tp_binary="/opt/tp",
+                       src=ready.Sources(scan=lambda here: None, pick_device=lambda serial: ""), doctor=checks)
+        sent = {"Host": site.host, "Origin": site.origin, "Sec-Fetch-Site": "same-origin", "Content-Type": ui.FORM}
+        reply = ui.answer(site, "POST", "/selftest/doctor", sent, b"rows=1")
+        assert reply.status == 200, (reply.status, reply.body[:300])
+        assert asked == [(root, "echolot.yml", "/opt/tp")], asked
+        assert reply.body.count("<li>") == 1 and "<b>the launch window</b>" in reply.body, reply.body
+        assert '<details class="tg">' in reply.body and "expected 312 ms, got 298 ms</pre>" in reply.body, reply.body
+        assert "frames are counted" not in reply.body and "this machine skips" not in reply.body, reply.body
+        # A self-check that did not run is a row of its own, with the reason.
+        results[:] = [(NOT_RUN, "no trace_processor here")]
+        reply = ui.answer(site, "POST", "/selftest/doctor", sent, b"rows=1")
+        assert reply.body.count("<li>") == 1 and "no trace_processor here</pre>" in reply.body, reply.body
+        # All passed: no row, and Refresh, for the rest of the page.
+        results[:] = [("frames are counted", None)]
+        reply = ui.answer(site, "POST", "/selftest/doctor", sent, b"rows=1")
+        assert "<li>" not in reply.body and 'href="/selftest/anew"' in reply.body, reply.body
+        # With script off the form is sent as it is, and the page comes back.
+        reply = ui.answer(site, "POST", "/selftest/doctor", sent, b"")
+        assert reply.status == 303 and dict(reply.headers).get("Location") == "/selftest/", reply
+        assert len(asked) == 4, asked
 
 
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:

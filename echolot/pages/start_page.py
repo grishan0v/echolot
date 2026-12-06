@@ -890,7 +890,8 @@ def _settings(view: dict[str, Any], launches: Sequence[tuple[str, str]] = (),
 
 def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str, Any] | None = None,
            setup: dict[str, Any] | None = None, limit: dict[str, Any] | None = None,
-           dig_html: str = "", far_html: str = "", far_card: str = "") -> str:
+           dig_html: str = "", far_html: str = "", far_card: str = "",
+           doctor: dict[str, Any] | None = None) -> str:
     """The start page for one reading of the project (`ready.read`).
 
     `check` is the button and the last run (`check.view`), for a server that
@@ -912,6 +913,10 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     `far_html` is the fold that reads recordings from a folder elsewhere
     (`elsewhere_page.on_start`), under the button, and `far_card` the report
     they made, last in the list of reports (#479).
+
+    `doctor` is the card of a computer that did not pass its self-check,
+    already drawn (`doctor_page.pc_failed`), with its own styles and script:
+    it stands in place of the next step, whose command it runs.
     """
     view, check = localised(view), localised(check)
     name = view.get("name")
@@ -928,10 +933,12 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
         # step is not said twice. A step that is not the button's (set the
         # project up, write a config) keeps its place, after the button.
         body = (_check(check, step, link, far_html)
-                + ("" if "what" in step or dig_html else _next(step, red=False)))
+                + ("" if "what" in step or dig_html else (doctor or {}).get("html") or _next(step, red=False)))
     else:
         body = _next(step)
     css, js, lead = CSS, JS, True
+    if doctor:
+        css, js = css + tuple(doctor["css"]), js + tuple(doctor["js"])
     if setup:
         going = going or bool(setup.get("going"))
         # Where setup has the screen's one next step, Refresh is not it.

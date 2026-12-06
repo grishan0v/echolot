@@ -25,7 +25,10 @@ whoever wrote the file, and nothing else in it. A fifth switches a config
 whose macrobenchmark cannot run on this computer to echolot's own launches
 (`echolot/own_launch.py`), after a screen that shows the change: it keeps the
 file as it was under `.echolot/`, then rewrites the scenario and the runner of
-`echolot.yml` and nothing else. The
+`echolot.yml` and nothing else. A sixth runs
+`doctor`'s checks for a computer that did not pass them
+(`main.doctor_from_page`), as `doctor -q` runs them and into the same run log,
+and answers with the rows of those that failed. The
 next ones read recordings made elsewhere (`echolot/elsewhere.py`): one
 looks in a folder a person names and says what it holds, the other runs
 `analyze` over the recordings chosen into a report of their own. The
@@ -121,6 +124,7 @@ from .config import Config, ConfigError
 from .config import MAX_ROUNDS
 from .pages import answer_page, compare_page, kit, report_page, start_page
 from .pages import setup_page
+from .pages import doctor_page
 from .pages import switch_page
 from .pages import limit_page
 from . import dig
@@ -182,6 +186,10 @@ class Site:
     agent: Callable[[], Any] = dig.find_all
     run: Callable[..., Any] = subprocess.run
     procs: Callable[[], list[dict[str, Any]]] = job.processes
+    # How Check computer runs `doctor`'s checks for the project, the config
+    # and the trace_processor named, and gets each check's name and why it
+    # failed. A test hands in a double.
+    doctor: Callable[[Path, str, str | None], list[tuple[str, str | None]]] = cli.doctor_from_page
 
     @property
     def host(self) -> str:
@@ -289,7 +297,8 @@ def _start(visit: Visit, params: dict[str, str]) -> Page:
            if look and found is not None and found["offer"]["choices"] else "")
     return Page(start_page.render(view, site.url, visit.steps("start"), check=found, setup=setup, limit=limit,
                                   dig_html=digging, far_html=far,
-                                  far_card=elsewhere_page.card(elsewhere.latest(site.project), site.url)))
+                                  far_card=elsewhere_page.card(elsewhere.latest(site.project), site.url),
+                                  doctor=doctor_page.pc_failed(visit.st, view["next"], site.url)))
 
 
 def _anew(visit: Visit, params: dict[str, str]) -> Page:
@@ -604,6 +613,20 @@ def _progress(visit: Visit, params: dict[str, str]) -> Page:
     """How far the run is: the rows of its list, for a page that shows a run
     and redraws them in place. Read from the run's two files alone."""
     return Page(start_page.progress(check.progress(visit.site.project)))
+
+
+def _doctor(visit: Visit, params: dict[str, str]) -> Page:
+    """Check computer: run `doctor`'s checks, the way `doctor -q` runs them
+    and into the same run log, and answer with their rows
+    (`doctor_page.rows`), which the card of a computer that did not pass
+    redraws in place. Its script asks for them with `rows` in the form; a
+    form sent with script off is sent on to the start page, which reads the
+    new verdict off the log."""
+    site = visit.site
+    results = site.doctor(site.project, site.config, site.tp_binary)
+    if not visit.form.get("rows"):
+        return Page("", 303, site.url("start"))
+    return Page(doctor_page.rows(results, site.url("anew") or site.url("start")))
 
 
 def _set_up(visit: Visit, params: dict[str, str]) -> Page:
@@ -1181,6 +1204,8 @@ ROUTES: list[Route] = [
     Route("left-delete", "left/delete", _left_delete, method="POST"),
     Route("check-state", "check/state", _progress),
     Route("setup", "setup", _set_up, method="POST"),
+    # Check computer: `doctor`'s checks, run from the page (#1469).
+    Route("doctor", "doctor", _doctor, method="POST"),
     Route("setup-state", "setup/state", _setup_progress),
     # Measure the build on the phone in place of a macrobenchmark (#1173):
     # the screen that shows the change, and the press that makes it.
