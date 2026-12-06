@@ -1457,7 +1457,7 @@ def test_the_run_card_while_recording_fills_the_launch_under_way_and_outlines_th
     check("a recorded cell has its tick, one to come is empty",
           cells[0].all("svg") and not cells[3].all("svg") and "scaleY(0.0000)" in cells[3].one("i").attrs["style"])
     check("the one under way fills by what is left of the trace, and says it",
-          cells[2].attrs["title"] == "7 s left of the 12 s trace; perfetto ends it on time"
+          cells[2].attrs["title"] == "7 s left of 12 s"
           and "scaleY(0.0000)" not in cells[2].one("i").attrs["style"], cells[2].raw())
     check("the stages of the launch under way are under the cells",
           [li.attrs["class"] for li in card.one("ol", "ladder").all("li")] == ["done", "done", "done", "done", "now",
@@ -1946,10 +1946,11 @@ def test_a_scenario_the_config_does_not_name_is_refused(project):
     check("and a press that asks for something else is no press", reply.status == 400 and not echolot.ran)
 
 
-def test_the_cards_are_held_while_a_run_is_on(project):
+def test_no_choice_is_offered_while_a_run_is_on(project):
     a_run(several(project), "analyze", do="read", scenario="feedScroll")
     page = page_of(site_of(project))
-    check("no choice can be made under a run", all("disabled" in c.attrs for c in page.one("div", "opts").all("input")))
+    check("no choice can be made under a run: the Check card waits for it to end",
+          not page.all("section", id="check") and not page.all("div", "opts") and not page.all("input", name="what"))
 
 
 def test_the_press_with_no_fields_is_the_page_s_own_scenario(project):

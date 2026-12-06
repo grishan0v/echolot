@@ -609,7 +609,7 @@ LOOKS = {
 @pytest.mark.parametrize("name", list(LOOKS))
 def test_recordings_in_a_folder_write_nothing_past_the_catalog(marked, name):
     with i18n.use(marked):
-        drawn = [elsewhere_page.look(LOOKS[name], _link), elsewhere_page.on_start("/t/look", frozen=True, folder="/tmp/r"),
+        drawn = [elsewhere_page.look(LOOKS[name], _link), elsewhere_page.on_start("/t/look", folder="/tmp/r"),
                  elsewhere_page.card({"plain": "Made from 3 launches.", "verdict": {"level": "fine", "text": "Fast."}},
                                      _link),
                  elsewhere_page.card({"plain": "It does not read."}, _link)]
@@ -849,7 +849,8 @@ def _start_keys(tmp_path: Path, monkeypatch) -> set[str]:
 
 # Every message the start page held before its long explanations went into the drawers More opens (#1456), in the
 # states of `_start_keys`: what explains a part at length moved, and none is deleted. The run's card (#1459) says
-# no launch count and no sentence of a failed recording's end of its own: the line under the head says them.
+# no launch count and no sentence of a failed recording's end of its own: the line under the head says them. While a
+# check runs there is no Check card, so no line that its fold for a folder waits.
 START_KEYS = frozenset({
     "check.about.minute", "check.about.minute_half", "check.end.analyze_kept", "check.end.done_short",
     "check.fail.analyze", "check.hint.four_a_side",
@@ -866,7 +867,7 @@ START_KEYS = frozenset({
     "dash.ready.more", "dash.ready.not_checked", "dash.ready.phone", "dash.ready.phone_not_ready", "dash.ready.phones",
     "dash.ready.title", "dash.skip", "dig.on.lead", "doctor.failed_of", "doctor.press", "doctor.running", "doctor.sub",
     "doctor.title", "elsewhere.folder_label", "elsewhere.lead", "elsewhere.look", "elsewhere.placeholder",
-    "elsewhere.title", "elsewhere.waits", "kit.copied", "kit.copy", "kit.selected", "kit.selected_copy", "limit.again",
+    "elsewhere.title", "kit.copied", "kit.copy", "kit.selected", "kit.selected_copy", "limit.again",
     "limit.before", "limit.behind.lead", "limit.behind.text", "limit.does.change", "limit.range_off", "limit.seconds",
     "limit.set", "limit.was.some", "nav.after", "nav.answer", "nav.report", "nav.short.after", "nav.short.answer",
     "nav.short.report", "nav.short.start", "nav.start", "project_setup.answer.launch",

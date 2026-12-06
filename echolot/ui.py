@@ -298,8 +298,7 @@ def _start(visit: Visit, params: dict[str, str]) -> Page:
     # button and while it is there, and the report they made.
     look = site.url("look")
     kept = ((found or {}).get("run") or {}).get("kept") or {}
-    far = (elsewhere_page.on_start(look, frozen=bool(found["run"]) and found["run"]["status"] == job.RUNNING,
-                                   folder=kept.get("folder") or "")
+    far = (elsewhere_page.on_start(look, folder=kept.get("folder") or "")
            if look and found is not None and found["offer"]["choices"] else "")
     # The state the page is in and its cards, from the same readings.
     layout = dash.layout(view, found, set_up, agent, view["latest"])

@@ -304,7 +304,7 @@ def test_the_page_draws_a_cell_for_each_launch_and_the_stages_of_the_one_under_w
           and ladder.one("li", aria_current="step").one("span", "ld-n").text == "Recording: under way"
           and ladder.one("li", aria_current="step").one("time").text == "3 s", ladder.raw())
     check("a stage with no wait says so", ladder.all("li")[1].one("span", "ld-t").text == "no wait")
-    check("the trace's own clock under the recording", "7 s left of the 12 s trace" in ladder.text, ladder.text)
+    check("the trace's own clock under the recording", "7 s left of 12 s" in ladder.text, ladder.text)
     check("how many stages there are, for a phone that shows two of them",
           page.one("p", "ld-k").text == "Stage 5 of 6")
     check("the steps after the launches are the list", [li.one("b").text for li in page.one("ol", "run").all("li")]
@@ -408,7 +408,7 @@ def test_once_the_run_ended_the_page_draws_the_cells_and_the_stages_it_ended_in(
           [li.attrs["class"] for li in ladder.all("li")] == ["done", "done", "done", "done", "failed", "wait"]
           and ladder.all("li")[4].one("span", "ld-n").text == "Recording: did not finish"
           and ladder.all("li")[4].one("time").text == "5 s", ladder.raw())
-    check("nothing is said to be under way", not ladder.all("li", aria_current="step") and "left of the" not in ladder.text
+    check("nothing is said to be under way", not ladder.all("li", aria_current="step") and " left of " not in ladder.text
           and not page.all("div", "cool"), ladder.raw())
     check("how many stages, for a phone that shows two of them", page.one("p", "ld-k").text == "Stage 5 of 6")
     stopped = page_of(check_mod.rows(an_ended_run("stopped"), own(done=3, stages=LAUNCH_STAGES), now=T0 + 3600))

@@ -446,7 +446,8 @@ how long it has been in it, and a list with a row for reading the recordings
 and, when a comparison follows, one for that. It has no button of its own,
 and does not count the launch again. The cell under way fills; the ones to
 come are outlined and empty, and the one under way says, when its recording
-runs, how much of the trace is left.
+runs, how much of the trace is left ("7 s left of 12 s"). The card **Check**
+is not on the page while it runs: nothing in it could be pressed then.
 A launch goes through its stages in order: closing the app, cooling down
 (with `runner.cooldown`), starting the trace, opening the app (or running the
 scenario), recording, and saving the trace. Each says what it took, and the
@@ -631,8 +632,8 @@ reads them without the phone. Type the folder they are in, as a path on this
 computer (`~/Downloads/benchmark-results`, a path from the project's folder,
 or a whole one), and press **Look in this folder**. A browser cannot hand a
 path to a local server through a file field, only the bytes, so the field is
-text. While a check runs, the field and its button wait, and a line beside
-them says so.
+text. While a check runs, the fold is not on the start page, with the rest
+of the card **Check**: it waits for the check to finish.
 
 Looking analyses nothing. The next screen says what the folder holds, by
 the names of its files:

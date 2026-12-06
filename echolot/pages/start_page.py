@@ -737,7 +737,7 @@ def own_count() -> str:
     return t("start.card.own_count")
 
 
-def _card(c: dict[str, Any], frozen: bool, field: bool = False) -> str:
+def _card(c: dict[str, Any], field: bool = False) -> str:
     """One scenario's card: its name, or what it measures in words with the
     name under that; the mark of the one to start with; and the sentence
     that says what it measures and where it stands. A macrobenchmark's card
@@ -747,16 +747,16 @@ def _card(c: dict[str, Any], frozen: bool, field: bool = False) -> str:
     named = f'<span class="opt-n"><code>{e(c["name"])}</code></span>' if c.get("title") else ""
     text = f'{c["text"]} {own_count()}' if field and c.get("mode") == "gradle" else c["text"]
     return (f'<label class="opt"><input type="radio" name="what" form="check-form" value="{e(c["do"] + ":" + c["name"])}"'
-            f'{" checked" if c["chosen"] else ""}{" disabled" if frozen else ""}><span class="rd"></span>'
+            f'{" checked" if c["chosen"] else ""}><span class="rd"></span>'
             f'<span class="opt-t">{e(c.get("title") or c["name"])}{start}</span>{named}'
             f'<span class="opt-d">{kit.prose(text)}</span></label>')
 
 
-def _choices(offer: dict[str, Any], frozen: bool) -> str:
+def _choices(offer: dict[str, Any]) -> str:
     """One card per scenario of the config, when it names several. A radio:
     the one the page is about is chosen."""
     field = any(c.get("asks") for c in offer["choices"])
-    cards = "".join(_card(c, frozen, field) for c in offer["choices"])
+    cards = "".join(_card(c, field) for c in offer["choices"])
     return (f'<div class="stack gap-3"><h2 class="h2" id="q-what">{e(t("start.choices"))}</h2>'
             f'<div class="opts" role="radiogroup" aria-labelledby="q-what">{cards}</div></div>')
 
@@ -859,26 +859,23 @@ def _check(found: dict[str, Any], step: dict[str, Any], link: Link, far_html: st
     number of launches and how long a press takes (`_form`), and at its foot
     the fold that reads recordings from elsewhere (`far_html`). `above` is
     the route of the head's button, whose press the card does not repeat.
-    While a run goes, the run's card shows it, and this one only the choice
-    it was started with, where there was one, and the fold, which waits:
-    nothing here can be pressed then. None with nothing to show."""
+    While a run goes there is none: nothing in it could be pressed then, and
+    the run's card and the head say what runs."""
     offer, run = found["offer"], found["run"]
-    going = bool(run) and run["status"] == "running"
-    several = len(offer["choices"]) > 1
-    if going and not several and not far_html:
+    if run and run["status"] == "running":
         return ""
+    several = len(offer["choices"]) > 1
     parts = []
     if several:
-        parts.append(_choices(offer, going))
+        parts.append(_choices(offer))
     if step.get("note") and "what" in step:
         parts.append(f'<div class="callout">{kit.icon("yellow")}<p class="small">{kit.prose(step["note"])}</p></div>')
-    if not going:
-        scenario = (run or {}).get("scenario")
-        report = (link("report-of", scenario=scenario) if several and scenario else link("report")) if run else None
-        if run and run.get("do") == "elsewhere":
-            # Recordings from a folder made a report of their own (#479).
-            report = link("elsewhere-report")
-        parts.append(_form(offer, run, link, report, go_above=above == "check"))
+    scenario = (run or {}).get("scenario")
+    report = (link("report-of", scenario=scenario) if several and scenario else link("report")) if run else None
+    if run and run.get("do") == "elsewhere":
+        # Recordings from a folder made a report of their own (#479).
+        report = link("elsewhere-report")
+    parts.append(_form(offer, run, link, report, go_above=above == "check"))
     parts.append(far_html)
     return (f'<section class="stack gap-4" id="check" aria-labelledby="check-h">'
             f'<h2 class="t-title" id="check-h">{e(t("dash.check.title"))}</h2>{"".join(parts)}</section>')
