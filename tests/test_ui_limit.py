@@ -697,14 +697,15 @@ def test_after_a_change_the_report_says_it_is_the_old_one_and_reads_the_recordin
     page = page_of(site, "report")
     check("beside the verdict: the field, and no word of an old report yet", the_form(page)
           and not page.all("div", id=f"{limit_page.ID}-was") and "No time limit is set" in page.one("h1").text
-          + page.one("p", "lead").text)
+          + page.one("article", "launch").one("details", "foot").text)
     reply = set_limit(site, "1.5", page)
     check("taken, and the browser is sent back to the report", reply.status == 303
           and dict(reply.headers)["Location"] == f"/{site.token}/report#{limit_page.ID}")
     page = page_of(site, "report")
     was = page.one("div", id=f"{limit_page.ID}-was")
     check("the verdict is the report's, as it was: nothing is worked out in the page",
-          "No time limit is set" in page.one("p", "lead").text, page.one("p", "lead").text)
+          "No time limit is set" in page.one("article", "launch").one("details", "foot").text,
+          page.one("article", "launch").one("details", "foot").text)
     card = page.one("article", "lim-tile")
     check("the card names the limit the press set, and draws nothing against it yet",
           figure_of(card) == ("1.5 s", "set") and not card.all("div", "lim-draw"), figure_of(card))
@@ -738,7 +739,7 @@ def test_a_report_made_with_the_limit_in_force_says_nothing_more(project):
           figure_of(card) == ("0.5 s", "allowed") and card.all("div", "lim-draw"), figure_of(card))
 
 
-@pytest.mark.parametrize("typed, said", [("2", ("2.0 s", "set")), ("", ("None", "set"))])
+@pytest.mark.parametrize("typed, said", [("2", ("2.0 s", "set")), ("", None)])
 def test_a_limit_changed_since_the_report_is_the_one_the_card_names(project, typed, said):
     written(project, "0.5")
     project.traces().report(data=known())       # made against 0.5 s
@@ -746,8 +747,9 @@ def test_a_limit_changed_since_the_report_is_the_one_the_card_names(project, typ
     check("changed", set_limit(site, typed).status == 303)
     page = page_of(site, "report")
     card = page.one("article", "lim-tile")
-    check("the card names what is set now, not what the report was made with",
-          figure_of(card) == said and not card.all("div", "lim-draw"), figure_of(card))
+    check("the card names what is set now, not what the report was made with: none, in a sentence",
+          (figure_of(card) == said if said else card.one("p", "lim-none").text == "No limit is set.")
+          and not card.all("div", "lim-draw"), card.text)
     check("and the note under the field says which the report was made with",
           "This report was made with a limit of 0.5 s." in page.one("div", id=f"{limit_page.ID}-was").text)
 

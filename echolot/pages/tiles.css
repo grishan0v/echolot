@@ -3,6 +3,23 @@
    tile that sums them up, the fold at the foot of a tile, rows of a tile that
    open, a tile that is one fold, and Markdown as it is written. */
 
+/* the head a page opens with, as the start page's: the conclusion with its number, the line of its numbers under it,
+   and the one primary action at its right; 32 from the head to the cards under it. Under 700 px the action takes the
+   line's width under the words. */
+.pg-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s4) var(--s6); padding: var(--s2) 0 0; margin-bottom: var(--s6); }
+.pg-tt { flex: 1 1 360px; min-width: 0; }
+.pg-h { font-size: var(--t-2xl); line-height: 1.15; font-weight: 400; letter-spacing: -.01em; text-wrap: balance; overflow-wrap: anywhere; }
+.pg-sub { margin-top: var(--s1); color: var(--ink2); font-size: var(--t-md); overflow-wrap: anywhere; }
+.pg-act { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); max-width: 100%; }
+.pg-act :is(a, button).btn { min-height: var(--h-l); }
+@media (max-width: 699px) {
+  .pg-h { font-size: var(--t-xl); }
+  .pg-act, .pg-act form, .pg-act :is(a, button).btn { width: 100%; }
+}
+
+/* a group of cards named on the ground: a meta line, not a heading's size */
+.grp-k { margin: 0 0 var(--s2); color: var(--ink2); font-size: var(--t-xs); font-weight: 500; line-height: 1.35; }
+
 /* a section's heading, on the ground above its tiles */
 .sec-h { display: grid; gap: var(--s1); margin: 28px 0 14px; }
 

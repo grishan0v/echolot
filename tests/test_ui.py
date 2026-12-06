@@ -1810,6 +1810,8 @@ STEPS_NAV = re.compile(r'<nav class="rail".*?</nav>|<form method="post" action="
                        re.S)
 # The place the answer's page keeps for a button, with whatever the server put there.
 BUTTON = re.compile(r'(<div class="rowf" id="check-again-action">).*?(</div>)', re.S)
+# ... and the line under that button, which the card of the command holds.
+NOTE = re.compile(r'<p class="small sub[^"]*" id="again-note"[^>]*>.*?</p>', re.S)
 
 
 HUNT_PAGES = ("", "report", "answer", "hunt/1/answer", "hunt/1/report/1")
@@ -1867,7 +1869,7 @@ def test_an_investigations_page_in_each_state(project, demo_report, state):
     check("the last one and the one by its number are the same page", last.status == 200 and last.body == numbered.body,
           (last.status, numbered.status))
     page = read(last.body)
-    check("it says its state first", page.all("span", "st")[0].text == says, page.all("span", "st")[0].text)
+    check("it says its state first", page.one("p", "pg-sub").all("span")[0].text == says, page.one("p", "pg-sub").all("span")[0].text)
     steps = ways(page)
     check("the answer is a step of the path, and this page is it", [a.text for a in steps] == ["Overview", "Agent's answer"]
           and [a.attrs.get("aria-current") for a in steps] == [None, "page"], [a.text for a in steps])
@@ -1875,7 +1877,7 @@ def test_an_investigations_page_in_each_state(project, demo_report, state):
     # The served page says its moments in local time, with the zone (#734).
     on_disk = answer_page.render(hunt, reports, again=main_mod._check_again_line(project.root, site.config, hunt, reports),
                                  local_time=True)
-    served = BUTTON.sub(r"\1\2", STEPS_NAV.sub("", last.body)).replace(kit.SERVED, kit._POLICY)
+    served = NOTE.sub("", BUTTON.sub(r"\1\2", STEPS_NAV.sub("", last.body))).replace(kit.SERVED, kit._POLICY)
     check("but for the path, the button, what a served page may do and its clock, it is the page hunt --show --html writes",
           served == on_disk)
     start_links = read(get(site).body).one("ul", "invs").one("li").all("a")
@@ -1917,9 +1919,9 @@ def test_which_investigation_the_step_leads_to(project, demo_report):
     check("Overview, Report, Agent's answer", [a.text for a in steps] == ["Overview", "Report", "Agent's answer"]
           and steps[2].attrs["href"] == f"/{site.token}/answer")
     newest = read(get(site, "answer").body)
-    check("the step is the newest investigation, open or not", newest.all("span", "st")[0].text == "Investigation in progress")
+    check("the step is the newest investigation, open or not", newest.one("p", "pg-sub").all("span")[0].text == "Investigation in progress")
     earlier = read(get(site, "hunt/1/answer").body)
-    check("an earlier one has its page, and no step is it", earlier.all("span", "st")[0].text == "Investigation finished"
+    check("an earlier one has its page, and no step is it", earlier.one("p", "pg-sub").all("span")[0].text == "Investigation finished"
           and [a.attrs.get("aria-current") for a in ways(earlier)] == [None, None, None])
     report = read(get(site, "report").body)
     check("the report leads on to it", [a.text for a in ways(report)] == ["Overview", "Report", "Agent's answer"])

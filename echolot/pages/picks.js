@@ -21,6 +21,8 @@
   var focus = +ask.dataset.focus || Infinity;
   var pill = $('pill'), inView = true;
   var list = $('agent-list'), go = $('agent-go'), start = $('agent-start'), clear = $('agent-clear'), why = $('agent-why');
+  // the same reason in the page's head, where the head holds Dig deeper
+  var headWhy = $('agent-head-why');
   var pillN = $('pill-n'), pillW = $('pill-w');
 
   function picks() { return all('.pick'); }
@@ -122,6 +124,7 @@
       else go.style.removeProperty('--wake-delay');
       go.disabled = n === 0;
       why.hidden = n > 0;
+      if (headWhy) headWhy.hidden = n > 0;
       clear.hidden = n === 0;
       start.hidden = n >= total || (n > 0 && startTicked());
     }, { watch: all(':scope > li', list).concat([start, go, clear, why, agent.querySelector('.tip')]), at: settle });
@@ -158,7 +161,7 @@
   start.addEventListener('click', function () {
     var want = toStart(), fresh = [];
     picks().forEach(function (c) { var had = c.checked; c.checked = want.indexOf(c) >= 0; if (c.checked && !had) fresh.push(c); });
-    refresh(fresh); go.focus();
+    refresh(fresh); go.focus({ preventScroll: true });
   });
   function clearAll() { picks().forEach(function (c) { c.checked = false; }); refresh(); start.focus(); }
   clear.addEventListener('click', clearAll);

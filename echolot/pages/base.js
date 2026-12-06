@@ -163,7 +163,7 @@
   // when every animation of the arrival has ended.
   M.arrive = function () {
     if (!root.classList.contains('drawn')) { requestAnimationFrame(M.arrive); return; }
-    var v = document.querySelector('[data-arrive] .v-num');
+    var v = document.querySelector('.pg-num');
     if (v) M.odometer(v, { delay: 110, duration: 680 });
     var dots = document.querySelector('[data-arrive] .dots');
     if (dots) {

@@ -76,7 +76,7 @@ def test_show_html_writes_the_page_into_the_investigations_own_folder(project, d
     check("the last one, written where its reports are, and named", code == 0 and out.strip() == f"→ {page}" and page.is_file(),
           (code, out, err))
     text = page.read_text(encoding="utf-8")
-    check("an open one shows its progress", read(text).one("span", "st").text == "Investigation in progress"
+    check("an open one shows its progress", read(text).one("p", "pg-sub").all("span")[0].text == "Investigation in progress"
           and len(read(text).one("ol").all("li")) == 2)
     check("nothing in it points outside", not outside(text), outside(text))
     run("hunt", "--show", "--html")
@@ -108,7 +108,7 @@ def test_done_with_a_verdict_and_html_writes_the_answer_as_it_closes(project, de
     check("it is the record's and the reports', with the command that checks again",
           text == answer_page.render(hunt, reports, again=again))
     shown = read(text)
-    check("the answer", shown.one("span", "st").text == "Investigation finished" and len(rows_of(shown)) == 4
+    check("the answer", shown.one("p", "pg-sub").all("span")[0].text == "Investigation finished" and len(rows_of(shown)) == 4
           and shown.one("pre", "cmd-t").text == again)
     check("with the evidence from the filed reports", "AGENTTMP_bind_item_cards" in chart_rows(panel_of(shown, "cause-1")))
     check("the record holds nothing of the page", set(hunt) & {"page", "html", "answer"} == set()
@@ -179,17 +179,17 @@ def test_a_page_that_stands_there_is_written_again_when_its_investigation_moves_
     code, out, err = run("hunt", "--done", "the list is fine")
     closed = read(page.read_text(encoding="utf-8"))
     check("closed without --html: written again with the conclusion",
-          code == 0 and closed.one("span", "st").text == "Investigation finished" and closed.one("h1").text == "the list is fine"
+          code == 0 and closed.one("p", "pg-sub").all("span")[0].text == "Investigation finished" and closed.one("h1").text == "the list is fine"
           and f"→ {page}  (the page stood there: written again with the conclusion)" in err, (out, err))
 
     run("hunt", "a third question")
     third = project / ".echolot" / "hunts" / "3" / "answer.html"
     run("hunt", "--show", "--html")
-    check("the third one's page says it is in progress", read(third.read_text(encoding="utf-8")).one("span", "st").text
+    check("the third one's page says it is in progress", read(third.read_text(encoding="utf-8")).one("p", "pg-sub").all("span")[0].text
           == "Investigation in progress")
     code, _, _ = run("hunt", "a fourth question")
     check("another question opened over it: its page says it was left unfinished",
-          code == 0 and read(third.read_text(encoding="utf-8")).one("span", "st").text == "Investigation left unfinished")
+          code == 0 and read(third.read_text(encoding="utf-8")).one("p", "pg-sub").all("span")[0].text == "Investigation left unfinished")
     check("and the page of the one closed before is as it was", read(page.read_text(encoding="utf-8")).one("h1").text == "the list is fine")
     check("an investigation with no page gets none from any of this",
           not (project / ".echolot" / "hunts" / "1" / "answer.html").exists()

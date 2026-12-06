@@ -384,10 +384,10 @@ html:has(.drawer.on), .no-js:has(.drawer:target) { overflow: hidden; }
 #tip strong { display: block; font-family: var(--mono); font-weight: 500; overflow-wrap: anywhere; margin-bottom: 2px; }
 
 /* a whole cut in parts: the piece that was found against the rest */
-.split { display: flex; gap: 3px; height: 36px; }
-.split i { display: flex; align-items: center; min-width: 0; padding: 0 10px; border-radius: var(--r-m); overflow: hidden;
-  font-style: normal; font-size: var(--t-sm); font-weight: 500; white-space: nowrap; }
-.split i.s-t { padding: 0; min-width: 6px; }
+/* a thin line, round at its ends, each part exactly its share wide; a light seam between parts, inside their widths */
+.split { display: flex; height: 8px; border-radius: var(--r-o); overflow: hidden; }
+.split i { display: block; height: 100%; min-width: 0; flex: none; }
+.split i + i { box-shadow: inset 2px 0 0 var(--card); }
 .split .s-a { background: var(--fill); color: var(--btnt); }
 .split .s-b { background: var(--track); color: var(--ink); }
 .split-k { display: flex; flex-wrap: wrap; gap: var(--s1) 20px; padding-top: var(--s2); font-size: var(--t-sm); color: var(--ink2); }
@@ -554,7 +554,6 @@ code.at { overflow-wrap: break-word; }
 @keyframes m-arrive { from { opacity: 0; transform: translateY(14px) scale(.985); } }
 @keyframes m-fade { from { opacity: 0; } }
 @keyframes m-hold { from, to { opacity: 0; } }
-@keyframes m-rise { from { clip-path: inset(100% 0 0 0 round 9px); } to { clip-path: inset(0 round 9px); } }
 @keyframes m-grow { from { clip-path: inset(0 100% 0 0 round 99px); } to { clip-path: inset(0 round 99px); } }
 @keyframes m-wipe { from { clip-path: inset(0 100% 0 0 round 10px); } to { clip-path: inset(-6px round 10px); } }
 @keyframes m-mark { from { opacity: 0; transform: scaleY(.2); } }

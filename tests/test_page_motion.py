@@ -136,9 +136,9 @@ def test_the_first_screen_comes_back_in_reading_order(demo_report):
     page = read(report_page.render(demo_report))
     arriving = [(n.tag, (n.attrs.get("class") or "").split()[:2], n.attrs["style"])
                 for n in page.walk() if "data-arrive" in n.attrs]
-    check("the launch, the limit (none here), the heading, the overview, the first four checks and Dig deeper",
+    check("the launch, the limit (none here), the overview, the first four checks and Dig deeper",
           [(tag, style) for tag, _, style in arriving] == [
-              ("article", "--i:0"), ("div", "--i:2"), ("article", "--i:3"), ("article", "--i:7"),
+              ("article", "--i:0"), ("article", "--i:3"), ("article", "--i:7"),
               ("article", "--i:4"), ("article", "--i:5"), ("article", "--i:6"), ("article", "--i:7")], arriving)
     check("Dig deeper comes back with the fourth check", [c for _, c, s in arriving if s == "--i:7"]
           == [["tile", "agent"], ["tile", "chk"]], arriving)

@@ -587,6 +587,19 @@ def tile_head(icon_name: str, title_html: str, sub: str = "", *, right_html: str
             + (f'<p class="t-sub">{e(sub)}</p>' if sub else "") + f"</div>{right_html}</div>")
 
 
+def page_head(title_html: str, sub: Sequence[str] = (), action_html: str = "", *, title_id: str = "",
+              sub_html: str = "") -> str:
+    """The head a page opens with, in the start page's shape: the conclusion
+    with its number as the h1 (already markup), the line of its numbers
+    under it, each piece set apart, and the page's one primary action at its
+    right, or under it on a phone; `sub_html`, markup that ends the line."""
+    ident = f' id="{e(title_id)}"' if title_id else ""
+    pieces = " · ".join(f"<span>{e(x)}</span>" for x in sub if x)
+    line = f'<p class="pg-sub">{pieces}{sub_html}</p>' if pieces or sub_html else ""
+    act = f'<div class="pg-act">{action_html}</div>' if action_html else ""
+    return f'<header class="pg-head"><div class="pg-tt"><h1 class="pg-h"{ident}>{title_html}</h1>{line}</div>{act}</header>'
+
+
 def figure(value: str, of_html: str = "", chip_html: str = "") -> str:
     """A tile's big figure, what it is of (already markup), and a chip."""
     return (f'<div class="num-row"><span class="n-big">{e(value)}</span>'
@@ -765,8 +778,8 @@ def tick_box(ident: str, kind: str, title: str, request: str, weight: float | No
 
 def agent(total: int, start: str, which: str, at: str = "") -> str:
     """The tile that leads to the agent, beside the checks from the start: how
-    many are ticked as its figure, with Clear beside it, what they are, Dig
-    deeper with why it waits while nothing is, and the button that ticks
+    many are ticked as its figure, with Clear beside it, what they are, why
+    Dig deeper waits while nothing is, and the button that ticks
     where to start; under Details, what the agent does with a tick and the
     tip on where to start. `total` is how many checks can be ticked, `start` the
     words of that button and `which` the ones it ticks, said in the tip
@@ -777,7 +790,9 @@ def agent(total: int, start: str, which: str, at: str = "") -> str:
     ticked checks have a place of their own three rows high, where the line on
     why Dig deeper waits stands while nothing is ticked; Clear and the button
     that ticks where to start keep their places while they have nothing to do
-    (`picks.css`). `at` is its place in the page's arrival (`arrive`)."""
+    (`picks.css`). `at` is its place in the page's arrival (`arrive`). Dig
+    deeper itself, `id="agent-go"`, is the page's one primary action, in its
+    head (`report_page._head`): the tile draws no second one."""
     dig = t("kit.dig")
     return (f'<article class="tile agent lv-act needs-js" id="agent" aria-labelledby="agent-h"{at}>'
             + tile_head("agent", e(dig), t("kit.agent.sub"), tag="h3", title_id="agent-h")
@@ -785,8 +800,7 @@ def agent(total: int, start: str, which: str, at: str = "") -> str:
             f'<button type="button" class="btn quiet clear" id="agent-clear" hidden>{e(t("kit.clear"))}</button></div>'
             f'<div class="agent-slot"><ul class="agent-list" id="agent-list"></ul>'
             f'<p class="small sub" id="agent-why" role="status">{e(t("kit.agent.why", dig=dig))}</p></div>'
-            f'<div class="rowf"><button type="button" class="btn primary" id="agent-go" disabled>{e(dig)}</button>'
-            f'<button type="button" class="btn quiet" id="agent-start" data-n="{total}">{e(start)}</button></div>'
+            f'<div class="rowf"><button type="button" class="btn quiet" id="agent-start" data-n="{total}">{e(start)}</button></div>'
             + fold(t("kit.details"), f'<p class="agent-say">{e(t("kit.agent.say"))}</p><p class="tip"><b>{e(t("kit.agent.tip_lead"))}</b> '
                    f'{markup("kit.agent.tip", which=which, dig=Html(f"<b>{e(dig)}</b>"))}</p>', "foot")
             + '</article>')
@@ -881,19 +895,18 @@ def state(text: str, kind: str = "found", large: bool = False) -> str:
             f'<svg class="ico" viewBox="0 0 16 16" aria-hidden="true">{_STATE[kind]}</svg>{e(text)}</span>')
 
 
-# A part narrower than this share of the whole has no room for its figure.
-SPLIT_ROOM = 0.12
-
-
 def split(parts: Sequence[dict[str, Any]], note: str = "") -> str:
     """One bar cut in parts that make up a whole: the piece that was found
     against the rest. The first part is drawn in the colour of measured time,
-    the others in its soft neutral.
+    the others in its soft neutral. The bar is a thin line, and a part is as
+    wide as its share of it and no wider: a figure printed inside would
+    widen a small one, and a part as tall as it is wide reads larger than it
+    is, so every figure is in the key under the bar.
 
-    A part is a dict: `value`, its share of the bar; `figure`, printed inside
-    it where it has the room; `name_html`, what it is in the key under the
-    bar, already markup; `tip`, the exact figures for the tooltip. `note` is
-    one more thing the key says, where the bar was measured.
+    A part is a dict: `value`, its share of the bar; `figure`, what the key
+    says it is; `name_html`, what it is in the key, already markup; `tip`,
+    the exact figures for the tooltip. `note` is one more thing the key
+    says, where the bar was measured.
     """
     total = sum(max(float(p["value"]), 0.0) for p in parts) or 1.0
     bar, key = [], []
@@ -902,9 +915,7 @@ def split(parts: Sequence[dict[str, Any]], note: str = "") -> str:
         look = "s-a" if i == 0 else "s-b"
         tip = p.get("tip")
         focus = f' tabindex="0" data-tip="{e(chr(10).join(tip))}"' if tip else ""
-        room = share >= SPLIT_ROOM
-        bar.append(f'<i class="{look}{"" if room else " s-t"}" style="flex:{max(float(p["value"]), 0.0):g} 1 0"{focus}>'
-                   f'{e(p["figure"]) if room else ""}</i>')
+        bar.append(f'<i class="{look}" style="width:{share * 100:.2f}%"{focus}></i>')
         key.append(f'<span><i class="sw {look}"></i><span>{p["name_html"]}, {e(p["figure"])}, {share * 100:.0f}%</span></span>')
     if note:
         key.append(f"<span>{e(note)}</span>")

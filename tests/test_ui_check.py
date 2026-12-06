@@ -2031,8 +2031,10 @@ def test_the_answers_page_has_the_button_in_its_place(project, demo_report):
           and form.one("button").text == "Check again" and "primary" in form.one("button").attrs["class"])
     check("about the investigation's scenario, against the investigation's first report",
           {i.attrs["name"]: i.attrs["value"] for i in form.all("input")} == {"what": "record:coldStart", "hunt": str(fx.N)})
-    check("the line beside it says how long, with the config's own number of launches",
-          form.one("p").text == "5 launches, about a minute and a half. Nothing in your code changes.", form.one("p").text)
+    note = page.one("div", id="check-again").one("p", id="again-note")
+    check("the line that says how long, with the config's own number of launches, is the card of the command's,"
+          " and describes the button", note.text == "5 launches, about a minute and a half. Nothing in your code changes."
+          and form.one("button").attrs["aria-describedby"] == "again-note" and not form.all("p"), note.text)
     check("the page may send it", "form-action 'self'" in page.one("meta", http_equiv="Content-Security-Policy").attrs["content"])
     check("pressed", press(site, fields={"what": "record:coldStart", "hunt": str(fx.N)}).status == 303)
     first = project.root / ".echolot" / "hunts" / str(fx.N) / "reports" / "001.json"
@@ -2050,9 +2052,8 @@ def test_check_again_from_the_answer_records_the_number_the_start_page_starts_at
     site, echolot = serving(answered(project, demo_report))
     check("ten launches pressed on the start page",
           press(site, fields={"what": "record:coldStart", "launches": "10"}).status == 303)
-    form = read(get(site, "answer").body).one("div", id="check-again-action").one("form")
-    check("the answer's line beside Check again counts ten", form.one("p").text.startswith("10 launches,"),
-          form.one("p").text)
+    note = read(get(site, "answer").body).one("p", id="again-note")
+    check("the answer's line under Check again counts ten", note.text.startswith("10 launches,"), note.text)
     echolot.ran.clear()
     check("pressed", press(site, fields={"what": "record:coldStart", "hunt": str(fx.N)}).status == 303)
     check("its collect records ten", echolot.ran[0][-2:] == ["-n", "10"], echolot.ran[0])
@@ -2115,8 +2116,9 @@ def test_the_answers_button_while_a_check_runs_and_when_it_cannot(project, demo_
     answered(project, demo_report)
     a_run(project, "collect", done=1)
     site = site_of(project)
-    place = read(get(site, "answer").body).one("div", id="check-again-action")
-    check("under a run it says what runs and where to see it", not place.all("button") and place.one("p").text
+    answer = read(get(site, "answer").body)
+    place = answer.one("div", id="check-again-action")
+    check("under a run it says what runs and where to see it", not place.all("button") and answer.one("p", id="again-note").text
           == "A check of coldStart is running: launch 2 of 3, recording." and place.one("a").attrs["href"] == f"/{site.token}/"
           and place.one("a").text == "See how far it is")
     (project.root / ".echolot" / "log" / "check.json").unlink()
@@ -2127,8 +2129,8 @@ def test_the_answers_button_while_a_check_runs_and_when_it_cannot(project, demo_
     # The answer's page draws no ready lines: the sentence says what to do
     # itself, and names no red line (#867).
     check("with no phone it is disabled, with the reason and what to do", "disabled" in place.one("button").attrs
-          and place.one("p").text == "The phone is not ready: adb sees no devices at all. Plug in a phone or start "
-          "an emulator.", place.one("p").text)
+          and answer.one("p", id="again-note").text == "The phone is not ready: adb sees no devices at all. Plug in a "
+          "phone or start an emulator.", answer.one("p", id="again-note").text)
     check("and no word of a line marked red on the page", "marked red" not in answer.text)
 
 
@@ -2399,9 +2401,8 @@ def test_a_number_of_launches_in_the_config_that_is_no_number(project, demo_repo
     site = site_of(project)
     check("the start page counts with its own three", hint(page_of(site)).startswith("3 launches, about a minute"))
     reply = get(site, "answer")
-    place = read(reply.body).one("div", id="check-again-action")
     check("the answer's page is drawn, and its button's line counts the same three", reply.status == 200
-          and place.one("p").text.startswith("3 launches, about a minute"), reply.body[:200])
+          and read(reply.body).one("p", id="again-note").text.startswith("3 launches, about a minute"), reply.body[:200])
     run = a_run(project, "collect", launches=None, end="failed")
     log = project.root / ".echolot" / "log"
     (log / "collect.json").write_text(json.dumps({

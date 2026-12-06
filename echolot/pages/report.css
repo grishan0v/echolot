@@ -5,7 +5,12 @@
    24 · 32); what explains a card waits under its Details, at the card's foot. */
 
 /* the top: the launch, two thirds; the time limit, a third */
-.hero { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5); }
+/* the head's reason Dig deeper is off keeps its place once a tick hides it, so the line's wrap moves no tile */
+#agent-head-why[hidden] { display: inline !important; visibility: hidden; }
+/* each tile of the top as tall as what it holds: none is stretched to its neighbour's height */
+.hero { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5); align-items: start; }
+/* the checks follow the top with no heading between: the cards' own gap */
+.hero + .checks { margin-top: var(--s5); }
 .launch { grid-column: span 2; }
 .launch:only-child { grid-column: 1 / -1; }
 .warn { flex-direction: row; align-items: flex-start; gap: var(--s3); margin-bottom: var(--s4); }
@@ -15,20 +20,13 @@
 .links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .links-k { font-size: var(--t-sm); color: var(--ink2); }
 
-.v { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s4) var(--s6); align-items: end; }
-.v-say { display: grid; gap: var(--s3); justify-items: start; }
-.v-h { display: grid; gap: var(--s1); }
-.v-lead { font-size: var(--t-md); line-height: 1.3; font-weight: 500; color: var(--ink2); }
-.v-num { font-size: var(--t-2xl); line-height: 1.15; font-weight: 500; letter-spacing: -.03em; }
-.v-plain { font-size: var(--t-xl); line-height: 1.15; font-weight: 500; }
-.v-say .lead { font-size: var(--t-sm); max-width: 62ch; }
-.runs { display: grid; gap: var(--s2); justify-items: end; }
-.runs-p { display: flex; align-items: flex-end; gap: var(--s3); height: 92px; }
-.runs-p span { display: grid; justify-items: center; gap: var(--s2); font-size: var(--t-xs); color: var(--ink2); border-radius: var(--r-m); }
-.runs-p i { display: block; width: 34px; border-radius: var(--r-m); background: var(--track); }
-.runs-p .med i { background: var(--fill); }
-.runs-p .med { color: var(--ink); font-weight: 500; }
-.runs-k { font-size: var(--t-xs); color: var(--ink2); text-align: right; max-width: 24ch; }
+.runs { display: grid; gap: var(--s2); }
+.cal { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: var(--s2); }
+.cl { min-height: 64px; border-radius: var(--r-m); background: var(--cell); padding: var(--s3); display: flex; flex-direction: column;
+  justify-content: space-between; gap: var(--s1); font-size: var(--t-xs); color: var(--ink2); }
+.cl b { font-weight: 500; color: var(--ink); font-size: var(--t-sm); }
+.cl.md b { font-size: var(--t-xl); font-weight: 400; line-height: 1.15; }
+.runs-k { font-size: var(--t-xs); color: var(--ink2); max-width: 40ch; }
 
 /* The well keeps to its tile: the bar shrinks to it rather than widening it to its labels. */
 .mt { grid-template-columns: minmax(0, 1fr); }
@@ -45,6 +43,8 @@
 .seg-k li { display: inline-flex; align-items: center; gap: var(--s2); }
 .seg-k b { color: var(--ink); font-weight: 500; }
 
+/* no limit set: a sentence, not a figure */
+.lim-none { font-size: var(--t-md); line-height: 1.4; }
 .lim-draw { display: grid; gap: var(--s1); }
 .lim-bar { position: relative; height: 12px; border-radius: var(--r-o); background: var(--line); margin: var(--s2) 0; }
 .lim-bar i { position: absolute; inset: 0 auto 0 0; border-radius: var(--r-o); background: var(--tint); }
@@ -71,20 +71,18 @@
 .mb-t i { position: absolute; inset: 0 auto 0 0; min-width: 8px; border-radius: var(--r-o); background: var(--tint); }
 .mb-more { font-size: var(--t-sm); color: var(--ink2); }
 
-/* The arrival of the report (`base.css`, "Motion"): the launch's bars rise from nothing, the main thread's time is
+/* The arrival of the report (`base.css`, "Motion"): the launches' cells come in one after another, the main thread's time is
    drawn from the left, the limit's mark comes first and the launch grows past it, the squares land one after
    another, each with a faint ring, and a check's largest rows grow. Each of these keeps its resting transform or clip
-   all the time, so the start and the end of its animation lay nothing out. The launch time rolls up to its value
-   (`base.js`). */
+   all the time, so the start and the end of its animation lay nothing out. The launch time in the head rolls up to its
+   value (`base.js`). */
 .dots a, .dots a::after, .lim-bar b { transform: scale(1); }
-.runs-p i { clip-path: inset(0 round 9px); }
 .mb-t i, .lim-bar i { clip-path: inset(0 round 99px); }
 .seg { clip-path: inset(-6px round 10px); }
 @media (prefers-reduced-motion: no-preference) {
-  .arrive [data-arrive] .runs-p i { animation: m-rise var(--d) var(--ease) backwards; animation-delay: 180ms; }
-  .arrive [data-arrive] .runs-p span:nth-child(2) i { animation-delay: 220ms; }
-  .arrive [data-arrive] .runs-p span:nth-child(3) i { animation-delay: 260ms; }
-  .arrive [data-arrive] .runs-p span { animation: m-fade var(--d) var(--ease) backwards; animation-delay: 220ms; }
+  .arrive [data-arrive] .cl { animation: m-fade var(--d) var(--ease) backwards; animation-delay: 180ms; }
+  .arrive [data-arrive] .cl:nth-child(2) { animation-delay: 220ms; }
+  .arrive [data-arrive] .cl:nth-child(3) { animation-delay: 260ms; }
   .arrive [data-arrive] .seg { animation: m-wipe var(--d) var(--ease) backwards; animation-delay: 240ms; }
   .arrive [data-arrive] .seg-k { animation: m-fade var(--d) var(--ease) backwards; animation-delay: 400ms; }
   .arrive [data-arrive] .lim-bar b { animation: m-mark var(--d) var(--ease) backwards; animation-delay: 160ms; }
@@ -100,8 +98,8 @@
     animation-delay: calc(min(var(--i, 0) * 40ms, 200ms) + 110ms + var(--r, 0ms)); }
   .arrive [data-arrive] .mb-r:nth-child(2) { --r: 40ms; }
   .arrive [data-arrive] .mb-r:nth-child(3) { --r: 80ms; }
-  /* the launch time waits for its roll; if the script never comes, it shows at 0.9 s all the same */
-  .arrive .v-num:not(.odo) { animation: m-hold 1ms 900ms backwards; }
+  /* the head's launch time waits for its roll; if the script never comes, it shows at 0.9 s all the same */
+  .arrive .pg-num:not(.odo) { animation: m-hold 1ms 900ms backwards; }
   .mo .dots a { transition: transform var(--d-fast) var(--ease); }
   .mo .dots a:hover { transform: scale(1.1); }
 }
@@ -116,9 +114,6 @@
 }
 @media (max-width: 699px) {
   .hero { grid-template-columns: minmax(0, 1fr); }
-  .v { grid-template-columns: minmax(0, 1fr); }
-  .runs { justify-items: start; }
-  .runs-k { text-align: left; }
   /* at a phone's width the states' names are left to the key under the bar, which has each of them whole */
   .seg i { font-size: 0; padding: 0; }
   .launch .t-head { flex-wrap: wrap; }
