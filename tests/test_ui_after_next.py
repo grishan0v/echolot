@@ -83,14 +83,17 @@ def test_the_page_ends_with_what_to_do_next(project):
     after = page(get(site, "after"))
     nxt = after.one("section", id="next")
     want = {**ticked(*WORSE), "about": dig.CHANGE}
-    for form in (after.one("form", id="go-dig"), nxt.one("form", id="next-dig")):
-        check("Dig deeper into what got worse sends the checks that got worse, ticked, to the screen before an "
-              "agent starts", form.attrs["action"] == f"/{site.token}/dig/ask" and fields(form) == want
-              and form.one("button").text == "Dig deeper into what got worse"
-              and form.one("button").attrs["class"] == "btn primary", fields(form))
-    check("under the verdict as well as at the end", after.one("article", "cmp-h").all("form", id="go-dig"))
-    check("the end names what it ticks", nxt.one("h2").text == "What next" and "What got worse: Heavy work on the "
-          "main thread; The same work done twice." in nxt.text, nxt.text)
+    form = after.one("form", id="go-dig")
+    check("Dig deeper into what got worse sends the checks that got worse, ticked, to the screen before an "
+          "agent starts", form.attrs["action"] == f"/{site.token}/dig/ask" and fields(form) == want
+          and form.one("button").text == "Dig deeper into what got worse"
+          and form.one("button").attrs["class"] == "btn primary", fields(form))
+    verdict = after.one("article", "cmp-h")
+    check("under the verdict alone: the page's primary, which no card repeats", verdict.all("form", id="go-dig")
+          and not any("primary" in b.attrs.get("class", "") for b in nxt.all("button")))
+    check("the verdict's Details names what it ticks", nxt.one("h2").text == "What next" and "What got worse: Heavy "
+          "work on the main thread; The same work done twice." in verdict.text and "What got worse" not in nxt.text,
+          nxt.text)
     report = next(a for a in nxt.all("a") if a.text == "See the report")
     check("the report the comparison's After is", report.attrs["href"] == f"/{site.token}/report"
           and get(site, "report").status == 200)
@@ -98,7 +101,7 @@ def test_the_page_ends_with_what_to_do_next(project):
     check("and Check again, the start page's press, with the report before it to compare against",
           fields(again) == {"what": "record:coldStart"} and again.one("button").text == "Check again"
           and "Nothing in your code changes." in again.text, fields(again))
-    check("Dig deeper is the next step: Check again is no second primary button beside it",
+    check("Dig deeper is the next step: Check again is no second primary button",
           again.one("button").attrs["class"] == "btn line")
 
 
@@ -108,7 +111,7 @@ def test_nothing_worse_no_dig_deeper(project):
     after = page(get(site, "after"))
     nxt = after.one("section", id="next")
     check("no Dig deeper, under the verdict or at the end", not after.all("form", id="go-dig")
-          and not nxt.all("form", id="next-dig") and "What got worse" not in nxt.text, nxt.text)
+          and "What got worse:" not in after.text, nxt.text)
     again = next(f for f in nxt.all("form") if f.attrs["action"] == f"/{site.token}/check")
     check("the report and Check again, the primary step", any(a.text == "See the report" for a in nxt.all("a"))
           and again.one("button").attrs["class"] == "btn primary")

@@ -13,6 +13,8 @@
 .hero + .checks { margin-top: var(--s5); }
 .launch { grid-column: span 2; }
 .launch:only-child { grid-column: 1 / -1; }
+/* the time limit keeps its own height: a served page's field fills it, a page on disk has less to say than the launch */
+.lim-tile { align-self: start; }
 .warn { flex-direction: row; align-items: flex-start; gap: var(--s3); margin-bottom: var(--s5); }
 .warn p + p { margin-top: var(--s2); }
 /* a package's or a file's name is one word, often longer than a phone's line */

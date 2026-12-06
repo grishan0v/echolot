@@ -15607,6 +15607,32 @@ def _(report):
     assert kit.spans([1]) == [True] and kit.spans([None, 1]) == [False, False]
 
 
+@logic("compare page: the counts keep their height in the first column and the cards fill every row beside and "
+       "under them")
+def _(report):
+    """The comparison's checks are one grid of three columns: the counts at
+    the top of the first, two rows high, and the cards flowing beside and then
+    under them (`kit.areas`). The counts stretched to the grid's height and
+    held a card of nothing under their list (#1491). Every row up to the last
+    card's is full, no two cards share a place, and a group of more than one
+    row is at least two columns wide."""
+    from .pages import kit
+    assert kit.areas([None] * 5 + [1, 1]) == [(1, 2, 1), (1, 3, 1), (2, 2, 1), (2, 3, 1), (3, 1, 1), (3, 2, 1),
+                                               (3, 3, 1)]
+    assert kit.areas([None] * 3) == [(1, 2, 1), (1, 3, 1), (2, 2, 2)] and kit.areas([None]) == [(1, 2, 2)]
+    assert kit.areas([None] * 3 + [1, 4]) == [(1, 2, 1), (1, 3, 1), (2, 2, 1), (2, 3, 1), (3, 1, 3)]
+    for checks in range(7):
+        for groups in ([], [1], [4], [1, 1], [1, 4], [4, 4]):
+            cards = [None] * checks + sorted(groups, key=lambda n: n > 1)
+            at = kit.areas(cards)
+            cells = [(r, c + i) for r, c, w in at for i in range(w)]
+            assert len(cells) == len(set(cells)) and not {(1, 1), (2, 1)} & set(cells), (cards, at)
+            last = max((r for r, _, _ in at), default=0)
+            held = {(1, 1), (2, 1)} | set(cells)
+            assert all((r, c) in held for r in range(1, last + 1) for c in (1, 2, 3)), (cards, at)
+            assert all(w >= 2 for n, (_, _, w) in zip(cards, at, strict=True) if n is not None and n > 1), (cards, at)
+
+
 @logic("pages: a chart draws launches that land on one spot as one dot, never as rings run together")
 def _(report):
     """Each launch is a ring on a row of a chart; two launches 3 ms apart on

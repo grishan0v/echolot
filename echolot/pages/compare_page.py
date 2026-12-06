@@ -177,17 +177,19 @@ def _notes(reading: dict[str, Any], names: Any = None) -> str:
     return kit.notes(items)
 
 
-def _verdict(reading: dict[str, Any], again: str = "", go: str = "", names: Any = None, warned: str = "") -> str:
+def _verdict(reading: dict[str, Any], again: str = "", go: str = "", names: Any = None, warned: str = "",
+             go_said: str = "") -> str:
     """The tile at the top: the large pill with the scenario's name beside
     it, the headline, the sentence, that both rounds were an emulator's,
     Dig deeper where something got worse and a served page can start it,
-    and the notes; under Details, a line where the latest report is this
-    comparison's "After" read again, and what a colour means on this page;
-    beside them the whole window before and after."""
+    the page's one primary, and the notes; under Details, what Dig deeper
+    ticks (`go_said`), a line where the latest report is this comparison's
+    "After" read again, and what a colour means on this page; beside them
+    the whole window before and after."""
     v = reading["verdict"]
     scenario = f'<span class="small sub">{e(reading["scenario"])}</span>' if reading.get("scenario") else ""
     noted = _notes(reading, names)
-    told = f'{again}<p class="small sub">{e(_colours(bool(noted)))}</p>'
+    told = f'{go_said}{again}<p class="small sub">{e(_colours(bool(noted)))}</p>'
     return (f'<article class="tile cmp-h" aria-labelledby="cmp-h"><div class="cmp-say">'
             f'<div class="rowf">{kit.move_pill(v.get("movement"), large=True)}{scenario}</div>'
             f'<h1 class="h1" id="cmp-h">{kit.heading(v.get("headline"))}</h1>'
@@ -218,15 +220,11 @@ def _dig(dig: dict[str, Any], ident: str) -> str:
 
 def _ahead(ahead: dict[str, Any]) -> str:
     """What to do once the page is read, each where the server offers it, as
-    a row of buttons: dig into what got worse, see the report the
-    comparison's "After" is, and check the app again; under Details, what
-    each of them does, the checks Dig deeper takes named."""
+    a row of buttons: see the report the comparison's "After" is, and check
+    the app again; under Details, what each of them does. Dig deeper into
+    what got worse is the page's primary and stands under the verdict
+    alone: a card never repeats it."""
     do, said = [], []
-    dig = ahead.get("dig")
-    if dig:
-        do.append(_dig(dig, "next-dig"))
-        said.append(f'<p><b>{e(t("cmp.ahead.worse"))}</b> '
-                    f'{e("; ".join(dig["titles"]))}{e(t("cmp.ahead.agent", n=len(dig["titles"])))}</p>')
     if ahead.get("report"):
         do.append(f'<a class="btn line" href="{e(ahead["report"])}">{e(t("start.see_report"))}</a>')
         said.append(f'<p><b>{e(t("cmp.ahead.report"))}</b> {e(t("cmp.ahead.report_said"))}</p>')
@@ -546,17 +544,18 @@ _TINT = {"better": "lv-green", "worse": "lv-red", "same": "lv-grey", "uncompared
 
 
 def _check_tile(c: dict[str, Any], rows: list[dict[str, Any]], noun: str, plural: str, several: bool,
-                wide: bool = False) -> str:
+                wide: bool = False, at: str = "") -> str:
     """A check that found something on a side: its icon, its title and which
     way it moved; before and after, and the line that says why where the
     pill seems to say otherwise (`_resolved`); under Details its sentence,
     why it matters, what each report said of it, and its rows before and
-    after. `wide`: whether it takes the grid's whole width (`kit.spans`)."""
+    after. `wide`: whether it takes the grid's whole width where it has two
+    columns (`kit.spans`); `at`, its place where it has three (`_place`)."""
     key = c["key"]
     head = kit.tile_head(c["id"], e(c["title"]), right_html=kit.move_pill(c["movement"]), tag="h3",
                          title_id=f"t-{key}")
     return (f'<article class="tile chk{" wide" if wide else ""} {_TINT[c["group"]]}" id="check-{e(key)}" data-id="{e(key)}" '
-            f'data-group="{c["group"]}" aria-labelledby="t-{e(key)}">{head}{_figures(c)}{_resolved(c, noun)}'
+            f'data-group="{c["group"]}" aria-labelledby="t-{e(key)}"{at}>{head}{_figures(c)}{_resolved(c, noun)}'
             + kit.more('<div class="more-txt">' + (f'<p class="c-said">{kit.prose(c["text"])}</p>' if c["text"] else "")
                        + f'{_why(c)}{_sides(c)}</div>'
                        f'<div class="more-m">{_measurements(c, rows, noun, plural, several)}</div>')
@@ -571,7 +570,7 @@ _OWN = {"fine": moves.FINE_BOTH, "unchecked": moves.NOT_CHECKED}
 
 
 def _quiet(group: str, items: list[dict[str, Any]], by_check: dict[str, list[dict[str, Any]]], noun: str,
-           plural: str, several: bool, wide: bool = True) -> str:
+           plural: str, several: bool, wide: bool = True, at: str = "") -> str:
     """The checks that were fine both times, or that were not checked: one
     tile, as wide as the grid where `wide` (`kit.spans`), a row per check, its name, that opens to its sentence, why it
     matters, what each report said of it, and its rows."""
@@ -589,7 +588,7 @@ def _quiet(group: str, items: list[dict[str, Any]], by_check: dict[str, list[dic
                    f'<div class="grp-b"><p class="grp-s">{kit.prose(c["text"])}</p>{_why(c)}{_sides(c)}'
                    f'{_measurements(c, by_check.get(c["id"], []), noun, plural, several)}</div></details>')
     return (f'<article class="tile grp{" wide" if wide else ""} {_TINT[group]}" id="group-{group}" '
-            f'aria-labelledby="group-{group}-h">'
+            f'aria-labelledby="group-{group}-h"{at}>'
             + kit.tile_head(icon, e(f"{word} · {n}"), sub, tag="h3", title_id=f"group-{group}-h")
             + f'<div class="grp-list">{"".join(out)}</div></article>')
 
@@ -649,22 +648,34 @@ def _rule(noun: str, plural: str, said: str) -> str:
 
 def _section(checks: list[dict[str, Any]], by_check: dict[str, list[dict[str, Any]]], noun: str, plural: str,
              several: bool) -> str:
-    """What changed, check by check: its heading, the counts beside a tile
-    per check that found something, in the reading's order, then the ones
-    fine both times and the ones not checked, a group of one row before a
-    longer one, so that the grid closes up (`kit.spans`)."""
+    """What changed, check by check: its name as a meta line, then one grid
+    of the counts and a card per check that found something, in the
+    reading's order, then the ones fine both times and the ones not checked,
+    a group of one row before a longer one. The counts keep their natural
+    height in the first column and the cards flow beside and under them
+    (`kit.areas`); where the grid has two columns, the counts take its width
+    and the cards pair up (`kit.spans`)."""
     said = t("cmp.section.said", n=len(checks))
     loud = [c for c in checks if not c["quiet"]]
     fine = [c for c in checks if c["quiet"] and c["group"] == "fine"]
     unchecked = [c for c in checks if c["quiet"] and c["group"] != "fine"]
     groups = sorted((g for g in (("fine", fine), ("unchecked", unchecked)) if g[1]), key=lambda g: len(g[1]) > 1)
-    wide = kit.spans([None] * len(loud) + [len(items) for _, items in groups])
-    tiles = "".join(_check_tile(c, by_check.get(c["id"], []), noun, plural, several, wide=w) for c, w in zip(loud, wide[:len(loud)], strict=True))
-    tiles += "".join(_quiet(group, items, by_check, noun, plural, several, wide=w)
-                     for (group, items), w in zip(groups, wide[len(loud):], strict=True))
-    return ('<section aria-labelledby="mv-h"><div class="sec-h">'
-            f'<h2 class="h2" id="mv-h">{e(t("cmp.section.title"))}</h2></div><div class="checks"><div class="c-side">'
-            f'{_overview(checks, _rule(noun, plural, said))}</div><div class="grid">{tiles}</div></div></section>')
+    cards = [None] * len(loud) + [len(items) for _, items in groups]
+    wide, at = kit.spans(cards), kit.areas(cards)
+    tiles = "".join(_check_tile(c, by_check.get(c["id"], []), noun, plural, several, wide=w, at=_place(a))
+                    for c, w, a in zip(loud, wide, at, strict=False))
+    tiles += "".join(_quiet(group, items, by_check, noun, plural, several, wide=w, at=_place(a))
+                     for (group, items), w, a in zip(groups, wide[len(loud):], at[len(loud):], strict=True))
+    return ('<section class="moved" aria-labelledby="mv-h">'
+            f'<h2 class="grp-k" id="mv-h">{e(t("cmp.section.title"))}</h2><div class="flow">'
+            f'{_overview(checks, _rule(noun, plural, said))}{tiles}</div></section>')
+
+
+def _place(at: tuple[int, int, int]) -> str:
+    """A card's place in the grid of three columns (`kit.areas`), which
+    `compare.css` reads at that width alone."""
+    row, col, width = at
+    return f' style="--at:{row} / {col} / auto / span {width}"'
 
 
 def _every_row(cmp: dict[str, Any], noun: str, plural: str, several: bool) -> str:
@@ -730,8 +741,11 @@ def render(cmp: dict[str, Any], *, steps: kit.Steps = (),
     section = _section(checks, by_check, noun, plural, several) if checks else ""
     ahead = ahead or {}
     go = _dig(ahead["dig"], "go-dig") if ahead.get("dig") else ""
+    titles = (ahead.get("dig") or {}).get("titles") or []
+    go_said = (f'<p class="small"><b>{e(t("cmp.ahead.worse"))}</b> {e("; ".join(titles))}'
+               f'{e(t("cmp.ahead.agent", n=len(titles)))}</p>' if go else "")
     main = ('<main><div class="stack cmp">' + _verdict(reading, _again(again, cmp.get("generated_at")), go,
-                                                         cmp.get("names"), _emulator(cmp))
+                                                         cmp.get("names"), _emulator(cmp), go_said)
             + section + _ahead(ahead)
             + f'<div class="stack folds">{_every_row(cmp, noun, plural, several)}{_technical(cmp)}</div>'
             + "</div></main>")

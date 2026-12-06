@@ -187,34 +187,45 @@ CLOSES_UP = r"""
   const gaps = [];
   for (const box of document.querySelectorAll('main, main > .cmp, .folds')) {
     const kids = [...box.children].filter(k => k.checkVisibility() && r(k).height > 0);
-    // a section's heading stands on the ground between cards, and is no card
-    for (let i = 1; i < kids.length; i++) if (![kids[i], kids[i - 1]].some(k => k.matches('.sec-h')))
+    // the page's head stands 32 above the grid, and is no card
+    for (let i = 1; i < kids.length; i++) if (![kids[i], kids[i - 1]].some(k => k.matches('.pg-head')))
       gaps.push(Math.round(r(kids[i]).top - r(kids[i - 1]).bottom));
   }
-  const grid = document.querySelector('.grid'), gr = r(grid);
-  const cards = [...grid.children].map(c => [Math.round(r(c).left - gr.left), Math.round(r(c).top - gr.top),
-                                              Math.round(r(c).width)]);
-  const side = r(document.querySelector('.c-side'));
-  const rows = [...document.querySelectorAll('.grid > .grp')].map(g => {
+  // the report's grid beside its column, or the comparison's one grid, the counts in it
+  const grid = document.querySelector('.grid, .flow'), gr = r(grid);
+  const sideNode = document.querySelector('.c-side, .flow > .ov'), side = r(sideNode);
+  const boxes = [...grid.children].map(r);
+  // a row is full where the cards that cross its top line, the counts' among them, fill the width
+  const full = [...new Set(boxes.map(b => Math.round(b.top)))].map(t => {
+    const crossing = new Map(boxes.filter(b => b.top <= t + 1 && b.bottom >= t + 1).map(b => [Math.round(b.left), b.width]));
+    return [t, [...crossing.values()].reduce((w, x) => w + x, 0) + 24 * (crossing.size - 1)];
+  });
+  const beside = boxes.filter(b => b.top < side.bottom && b.left > side.right);
+  // how far below its last line a card reaches: what it grew past its content
+  const grown = [...document.querySelectorAll('.flow > .tile')].map(t =>
+    Math.round(r(t).bottom - r(t.lastElementChild).bottom - 16));
+  const rows = [...document.querySelectorAll('.grid > .grp, .flow > .grp')].map(g => {
     const list = r(g.querySelector('.grp-list')), row = r(g.querySelector('.grp-r'));
     return [Math.round(list.width), Math.round(row.width)];
   });
-  return {gaps, cards, width: Math.round(gr.width), ends: [Math.round(side.bottom), Math.round(gr.bottom)], rows};
+  return {gaps, full, width: Math.round(gr.width), grown, rows,
+          ends: [Math.round(side.bottom), Math.round(Math.max(...beside.map(b => b.bottom)))]};
 })()
 """
 
 
 def closes_up(tab: "browser.Tab", where: str) -> None:
     """Every card 24 from the next, no half of a row of the grid empty, the
-    two columns ending together, and a group's row as wide as its list."""
+    column of the counts ending with the cards beside it, no card of the
+    comparison's grid stretched past what it holds, and a group's row as
+    wide as its list."""
     got = tab.eval(CLOSES_UP)
     check(f"{where}: 24 between the blocks of the page", got["gaps"] and set(got["gaps"]) <= {24}, got["gaps"])
-    rows: dict[int, int] = {}
-    for _, top, width in got["cards"]:
-        rows[top] = rows.get(top, 0) + width
-    full = got["width"] - 24
-    check(f"{where}: every row of the grid is full", all(w >= full for w in rows.values()), (rows, got["width"]))
-    check(f"{where}: the side and the grid end together", abs(got["ends"][0] - got["ends"][1]) <= 64, got["ends"])
+    check(f"{where}: every row of the grid is full", all(w >= got["width"] - 2 for _, w in got["full"]),
+          (got["full"], got["width"]))
+    check(f"{where}: the counts' column ends with the cards beside it", abs(got["ends"][0] - got["ends"][1]) <= 64,
+          got["ends"])
+    check(f"{where}: no card grows more than 64 past what it holds", all(g <= 64 for g in got["grown"]), got["grown"])
     check(f"{where}: a group's rows fill its width", all(row >= list_w - 2 for list_w, row in got["rows"]
                                                          if list_w < 2 * row), got["rows"])
 

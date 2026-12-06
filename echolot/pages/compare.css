@@ -17,6 +17,27 @@
 .cmp-fig { display: grid; gap: var(--s1); padding-top: var(--s1); }
 @media (max-width: 999px) { .cmp-h { grid-template-columns: minmax(0, 1fr); } }
 
+/* What changed: its name as a meta line over one grid of three columns. The counts keep their natural height at the
+   top of the first column, and the cards flow beside and under them, each in the place `kit.areas` gives it in
+   `--at`, so every row is full. A card grows to its row only while no card of the grid is open; an open one keeps
+   its Details in one column. Where the grid has two columns, the counts take its width and the cards pair up by
+   `.wide` (`kit.spans`); at a phone's width, one column. */
+.moved > .grp-k { margin-bottom: var(--s3); }
+.flow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5); }
+.flow > .ov { grid-area: 1 / 1 / span 2 / 2; align-self: start; }
+.flow > .tile[style] { grid-area: var(--at); }
+.flow > .wide { margin-inline: 0; }
+.flow:has(> .tile > details.more[open]) { align-items: start; }
+.flow .more-b { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 1099px) {
+  .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .flow > .ov, .flow > .tile[style] { grid-area: auto; }
+  .flow > .ov, .flow > .tile[style].wide { grid-column: 1 / -1; }
+}
+@media (max-width: 699px) {
+  .flow { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* under the verdict: an icon and a sentence whose first words are bold */
 .notes { display: grid; gap: var(--s2); max-width: 68ch; }
 .notes li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 var(--s3); }

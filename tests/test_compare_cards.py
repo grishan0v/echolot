@@ -79,9 +79,9 @@ def test_the_comparison_is_drawn_on_cards_in_each_theme(chrome, tmp_path, dark):
               len(folds) == 3 and not any(opened for opened, _ in folds), folds)
         said = tab.eval("[...document.querySelectorAll('.chk .c-said')].map(p => p.checkVisibility())")
         check(f"{theme}: a check's card is its figures, its sentence waits under Details", said and not any(said), said)
-        wide = tab.eval("[...document.querySelectorAll('.grid > .wide')].map(t => Math.round(t.getBoundingClientRect().width))"
-                        " .concat(Math.round(document.querySelector('.grid').getBoundingClientRect().width))")
-        check(f"{theme}: a group of names alone still fills the grid's row", len(set(wide)) == 1, wide)
+        rows = tab.eval("[...document.querySelectorAll('.flow > .grp')].map(g => [g.querySelector('.grp-list'),"
+                        " g.querySelector('.grp-r')].map(n => Math.round(n.getBoundingClientRect().width)))")
+        check(f"{theme}: a group's one row is as wide as its card", rows and all(a == b for a, b in rows), rows)
         shot = tab.screenshot()
         width, height = struct.unpack(">II", shot[16:24])
         check(f"{theme}: a picture of the whole page", shot[:8] == b"\x89PNG\r\n\x1a\n" and width == 1280 and height > 900,
@@ -124,13 +124,15 @@ def test_a_fold_opens_to_what_it_holds(chrome, tmp_path):
         shut = tab.eval(f"document.querySelector('{body}').checkVisibility()")
         tab.eval("document.querySelector('.cmp-h details.foot > summary').click()")
         said = tab.eval(f"document.querySelector('{body}').innerText")
-        check("closed, it is not shown; opened, it says the After was read again and what a colour means",
-              shut is False and "Read again at" in said and "A colour on this page says which way something moved" in said,
+        check("closed, it is not shown; opened, it says what Dig deeper ticks, that the After was read again and what "
+              "a colour means", shut is False and "What got worse: Heavy work on the main thread" in said
+              and "Read again at" in said and "A colour on this page says which way something moved" in said,
               (shut, said))
         tab.eval("document.querySelector('#next details.foot > summary').click()")
         said = tab.eval("document.querySelector('#next details.foot .tg-b').innerText")
-        check("what next says what each of its buttons does", "What got worse: Heavy work on the main thread" in said
-              and "The report." in said and "Changed the code? Check the app again." in said, said)
+        check("what next says what each of its buttons does, and repeats no primary of the page",
+              "What got worse" not in said and "The report." in said and "Changed the code? Check the app again." in said
+              and not tab.eval("document.querySelector('#next .btn.primary')"), said)
     finally:
         tab.close()
 

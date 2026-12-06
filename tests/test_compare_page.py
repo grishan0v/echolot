@@ -673,7 +673,7 @@ def test_light_and_dark_and_a_phone():
           and ':root[data-theme="dark"]' in css)
     check("on a narrow screen the head is one column, and the checks are one under the other",
           "@media (max-width: 999px) { .cmp-h { grid-template-columns: minmax(0, 1fr); } }" in css
-          and ".checks, .grid, .c-side { grid-template-columns: minmax(0, 1fr); }" in css)
+          and ".flow { grid-template-columns: minmax(0, 1fr); }" in css)
 
 
 def test_every_colour_is_a_token():

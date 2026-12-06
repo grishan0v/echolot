@@ -738,6 +738,46 @@ def spans(cards: Sequence[int | None]) -> list[bool]:
     return wide
 
 
+def areas(cards: Sequence[int | None], cols: int = 3, held: int = 2) -> list[tuple[int, int, int]]:
+    """Where each card of a grid of `cols` columns stands, as `(row, column,
+    width)`, with a card that sums them up at its natural height in the first
+    column's top `held` rows, so the cards flow beside it and then under it.
+
+    A card is as in `spans`: None or a group of one row is a column wide, a
+    group of more rows two. Each takes the first place it fits in, the way a
+    dense grid places it; then a place left empty in a row is taken by the
+    card to its left, or the one to its right, so that every row up to the
+    last card's is full."""
+    taken = {(r, 1) for r in range(1, held + 1)}
+    placed: list[list[int]] = []
+    for n in cards:
+        want = 2 if n is not None and n > 1 else 1
+        row = 1
+        while True:
+            col = next((c for c in range(1, cols - want + 2)
+                        if all((row, c + i) not in taken for i in range(want))), None)
+            if col is not None:
+                break
+            row += 1
+        taken.update((row, col + i) for i in range(want))
+        placed.append([row, col, want])
+    last = max((p[0] for p in placed), default=0)
+    for row in range(1, last + 1):
+        for col in range(1, cols + 1):
+            if (row, col) in taken:
+                continue
+            left = next((p for p in placed if p[0] == row and p[1] + p[2] == col), None)
+            right = next((p for p in placed if p[0] == row and p[1] == col + 1), None)
+            if left:
+                left[2] += 1
+            elif right:
+                right[1], right[2] = col, right[2] + 1
+            else:
+                continue
+            taken.add((row, col))
+    return [(r, c, w) for r, c, w in placed]
+
+
 def _tick(v: float) -> str:
     text = f"{v:,.2f}".rstrip("0").rstrip(".")
     return text or "0"
