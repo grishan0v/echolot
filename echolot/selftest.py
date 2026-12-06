@@ -15569,6 +15569,30 @@ def _(report):
     assert rest.count('href="#more-x-at" data-close') == 2 and "<p>Long.</p>" in rest, rest
 
 
+@logic("pages: the app's mark is its icon from the server that drew the page, else the first letter of its id's "
+       "last part, and stands before the id in the top bar")
+def _(report):
+    """The app's mark (#1475): the icon setup wrote, by the address of the
+    server that serves it, at 20 px and with no words of its own, the id
+    beside it saying which app it is; with no icon, the first letter of the
+    id's last part on a surface, hidden from a screen reader. A page that
+    names no app has none, and a top bar with no mark is as it was. The
+    served pages' policy lets an image come from that server and from no
+    other."""
+    from .pages import kit
+    img = kit.app_mark("com.example.app", "/t/app-icon")
+    assert img == '<img class="appi" src="/t/app-icon" alt="" width="20" height="20">', img
+    letters = {name: kit.app_mark(name, None) for name in ("com.example.notes", "com.example._2go", "app.", "")}
+    assert letters == {"com.example.notes": '<span class="appi ltr" aria-hidden="true">N</span>',
+                       "com.example._2go": '<span class="appi ltr" aria-hidden="true">2</span>',
+                       "app.": '<span class="appi ltr" aria-hidden="true">A</span>', "": ""}, letters
+    bar = kit.topbar(["com.example.app", "coldStart"], icon=img)
+    assert (f'<span class="crumb">{img}<span class="cr-t"><b>com.example.app</b> <i aria-hidden="true"></i> '
+            'coldStart</span></span>') in bar, bar
+    assert 'class="crumb"' not in kit.topbar([], icon=img)
+    assert "img-src 'self'" in kit.SERVED and "img-src" not in kit._POLICY, kit.SERVED
+
+
 def _narrow_launch() -> dict:
     """A launch of the four main-thread states, read from a directory, with
     one recording left out for giving no window: what the three checks of

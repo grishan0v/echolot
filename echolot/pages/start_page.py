@@ -62,7 +62,7 @@ def said_of(view: dict[str, Any]) -> list[Message]:
 
 
 def _readiness(view: dict[str, Any], said: Sequence[Message], again: str, pick: str | None = None,
-               state: str = "", doctor: bool = False, head: str = "") -> str:
+               state: str = "", doctor: bool = False, head: str = "", mark: str = "") -> str:
     """The Readiness card: a row for this computer, the phone and the app,
     each its name and a few words under it (`_short`), and Refresh, a plain
     button at its head: the page's one primary button is in the page's head.
@@ -77,10 +77,12 @@ def _readiness(view: dict[str, Any], said: Sequence[Message], again: str, pick: 
     phone's row holds a green emulator's warning (`_on_emulator`) and the
     devices adb found, where there is a choice (`_devices`).
     `state` is the page's (`dash.layout`) and `head` its headline's message:
-    a row says nothing the head says."""
+    a row says nothing the head says. The app's row opens with its mark
+    (`kit.app_mark`) where the page names the app."""
     rows = []
     for (name, icon), line, (key, args) in zip(_ROWS, view["ready"], said, strict=True):
         tone = line["tone"]
+        face = mark if name == "app" and mark else kit.drawn(icon)
         short = _short(name, line, key, args, state, head)
         plain = tone == "green" and key in _PLAIN
         state_said = "" if plain else f'<span class="vh">{e(line["state"])}: </span>'
@@ -89,13 +91,13 @@ def _readiness(view: dict[str, Any], said: Sequence[Message], again: str, pick: 
         sentence = f'<span class="vh">{e(line["state"])}: </span><b>{e(line["lead"])}</b> {kit.prose(line["text"])}'
         more = f'<span class="rd-go">{e(t("dash.ready.more"))}{kit.drawn("chev")}</span>'
         if plain:
-            row = (f'<div class="rd-row">{kit.drawn(icon)}{words}<span class="rd-ok">{kit.drawn("fine")}</span>'
+            row = (f'<div class="rd-row">{face}{words}<span class="rd-ok">{kit.drawn("fine")}</span>'
                    f'<p class="vh rd-says">{sentence}</p></div>')
         elif name == "computer" and tone == "red" and doctor:
-            row = (f'<div class="rd-row">{kit.drawn(icon)}{words}'
+            row = (f'<div class="rd-row">{face}{words}'
                    f'<a class="rd-go" href="#doctor">{e(t("dash.ready.more"))}{kit.drawn("chev")}</a></div>')
         else:
-            row = (f'<details><summary class="rd-row">{kit.drawn(icon)}{words}{more}</summary>'
+            row = (f'<details><summary class="rd-row">{face}{words}{more}</summary>'
                    f'<p class="rd-says">{sentence}</p></details>')
         under = (_on_emulator(line) + _devices(line, pick)) if name == "phone" else ""
         rows.append(f'<li class="rd" data-row="{name}" data-tone="{e(tone)}">{row}{under}</li>')
@@ -1120,7 +1122,7 @@ def _grid(cards: dash.Cards, parts: dict[str, str], kpis: str) -> str:
 def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str, Any] | None = None,
            setup: dict[str, Any] | None = None, limit: dict[str, Any] | None = None,
            dig_html: str = "", far_html: str = "", far_card: str = "",
-           doctor: dict[str, Any] | None = None, layout: dash.Layout | None = None) -> str:
+           doctor: dict[str, Any] | None = None, layout: dash.Layout | None = None, icon: str | None = None) -> str:
     """The start page for one reading of the project (`ready.read`).
 
     `check` is the button and the last run (`check.view`), for a server that
@@ -1152,6 +1154,11 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     the readings the parts above were drawn from. Without it the page lays
     itself out from `view`, `check` and the state of `setup`.
 
+    `icon` is the address of the app's icon on the server (`ui._icon`), or
+    None where setup wrote none: the top bar and the app's row of Readiness
+    show it beside the app's id, or the first letter of the id
+    (`kit.app_mark`).
+
     The page opens with a link to its primary action, the first stop of
     Tab, then the headline with a line under it (`_subtitle`), the one
     primary button, and the figures on the left column beside the first card
@@ -1166,6 +1173,7 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     stopped_by = getattr(((check or {}).get("offer") or {}).get("why"), "key", None)
     view, check = localised(view), localised(check)
     name = view.get("name")
+    mark = kit.app_mark(name, icon)
     step = view["next"]
     if check is not None:
         on_page = bool(doctor) and "what" not in step and not dig_html and stopped_by == "check.why.doctor"
@@ -1211,7 +1219,8 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
         css += ("elsewhere.css",)
     parts["dig"] = dig_html
     parts["ready"] = _readiness(view, said, link("anew") or link("start") or "", link("device"), layout.state,
-                                doctor=bool(doctor and parts.get("next") == doctor.get("html")), head=layout.headline.key)
+                                doctor=bool(doctor and parts.get("next") == doctor.get("html")), head=layout.headline.key,
+                                mark=mark)
     parts["reports"] = _reports(view, link, far_card)
     button, go_id = _primary(layout, link, _dig_href(view, check, link), forms)
     sub = _subtitle(layout, view, check)
@@ -1222,7 +1231,7 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     main = (f'<main><div class="wide dash" data-state="{e(layout.state)}">{head}{grid}'
             f'{_settings(view, launches, limit)}</div></main>')
     skip = f'<a class="skip" href="#{go_id}">{e(t("dash.skip"))}</a>'
-    page = f'<div class="page no-dock">{skip}{kit.topbar([name, view.get("scenario")], steps, _model(view))}{main}</div>'
+    page = f'<div class="page no-dock">{skip}{kit.topbar([name, view.get("scenario")], steps, _model(view), mark)}{main}</div>'
     return kit.document("echolot" + (f": {name}" if name else ""), page, css=css, js=js, policy=kit.SERVED,
                         head_html=_REFRESH if going else "")
 
