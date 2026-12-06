@@ -881,7 +881,7 @@ def latest(st: dict) -> list[dict[str, Any]]:
                 # What the verdict measured and how long it took, for the
                 # start page's figures, said as the verdict says them.
                 ctx = plain._Ctx(report)
-                entry.update(verdict=report["verdict"], path=rep["path"],
+                entry.update(verdict=plain.said_verdict(report, ctx), path=rep["path"],
                              plain=report_words(rep, report, entry["said"]),
                              notes=report_page.window_notes(report), noun=ctx.noun, took_ms=ctx.window_ms,
                              runs=_runs(report), spread=report_page.spread(report),

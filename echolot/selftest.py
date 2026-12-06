@@ -17618,6 +17618,40 @@ def _dash_run_card_check(_report):
     assert start_page._check(going, {}, lambda name, **_: f"/{name}") == ""
 
 
+@logic("ui: the verdict's pill and sentence are said in the page's language, from the report's figures; in English "
+       "they are the file's words to the letter, and a report another version wrote keeps its own (#1513)")
+def _verdict_said_check(_report):
+    import json
+
+    from . import plain
+    from .pages import i18n, kit
+
+    report = {"window": {"duration_ms": 1920.0}, "budget_ms": 500.0, "detectors": []}
+    v = plain.verdict(report)
+    english = "The run takes 1.9 s. You allowed 0.5 s, so it takes 3.8 times as long."
+    assert v["text"] == english and v["level"] == "needs_attention", v
+    # What a page reads is the file: the sentence comes back with its messages.
+    stored = json.loads(json.dumps({**report, "verdict": v}))
+    again = plain.said_verdict(stored)["text"]
+    assert again == english and i18n.said(again, "ru") == \
+        "Прогон длится 1.9 с. Вы задали 0.5 с, так что это в 3.8 раза дольше.", i18n.said(again, "ru")
+    with i18n.use("ru"):
+        assert kit.verdict_word("needs_attention") == "За пределами лимита", kit.verdict_word("needs_attention")
+        assert "За пределами лимита" in kit.verdict_pill("needs_attention")
+    with i18n.use("en"):
+        assert kit.verdict_word("needs_attention") == "Over the limit"
+    # Every sentence the verdict can say has its message in each language.
+    window = {"duration_ms": 1920.0, "after": {"material": True, "frames": 3, "ms": 120.0, "runs": "2/3"},
+              "handover": {"first_frame_ms": 400.0, "from": "com.example.SplashActivity"}}
+    for budget in (None, 400.0, 1900.0, 2000.0, 1000.0):
+        text = plain.verdict({"window": window, "budget_ms": budget, "detectors": []})["text"]
+        ru = i18n.said(text, "ru")
+        assert i18n.english(text) == text and ru != text and "takes" not in ru and "allowed" not in ru, ru
+    # A sentence the file says otherwise is left as the file says it.
+    stored["verdict"]["text"] = "The launch took long."
+    assert type(plain.said_verdict(stored)["text"]) is str
+
+
 @logic("ui: with several scenarios the start page has a Scenarios table, a row for the last report of each with its "
        "pill, a bar to the limit, the time as the head says it and Report; one scenario keeps the list of reports")
 def _dash_scenarios_check(_report):

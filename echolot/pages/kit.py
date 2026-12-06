@@ -24,8 +24,8 @@ import re
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Sequence
 
-from ..plain import (FINE, MOVE_MARKER, NEEDS_ATTENTION, NO_LIMIT, NOT_CHECKED, WORTH_A_LOOK,
-                     verdict_word)
+from .. import plain
+from ..plain import FINE, MOVE_MARKER, NEEDS_ATTENTION, NO_LIMIT, NOT_CHECKED, WORTH_A_LOOK
 from . import i18n
 from .i18n import Html, markup, t
 
@@ -483,6 +483,12 @@ def pill(level: Any, large: bool = False) -> str:
     """A level as it is always shown: the icon, the word and the tint together."""
     kind = tone(level)
     return f'<span class="st {kind}{" lg" if large else ""}">{icon(kind)}{e(word(level))}</span>'
+
+
+def verdict_word(level: Any) -> str:
+    """What the verdict's level says, in words of the time limit
+    (`plain.verdict_word`), in the page's language (#1513)."""
+    return str(i18n.said(plain.verdict_word(level)))
 
 
 def verdict_pill(level: Any, large: bool = False) -> str:

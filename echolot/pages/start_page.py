@@ -1104,7 +1104,7 @@ def _reports(view: dict[str, Any], link: Link, far_card: str = "", own: bool = T
                           for warns, note in map(kit.marked, rep.get("notes") or []))
         cards.append(
             f'<li class="rep"><div class="rowf">{kit.verdict_pill(verdict.get("level"))}{name}</div>{warned}'
-            f'<p class="measure">{e(verdict.get("text") or "")}</p>'
+            f'<p class="measure">{e(localised(verdict.get("text")) or "")}</p>'
             f'<p class="small sub measure">{kit.prose(rep["plain"])}</p>'
             f'<div class="rowf"><a class="btn line" href="{e(href)}">{e(t("start.see_report"))}</a></div></li>')
     if far_card:

@@ -801,9 +801,12 @@ made on, as a reload of it does. A page written to disk by `analyze --html`,
 `ECHOLOT_LANG`'s language, else in English.
 
 The words a page writes itself are translated. What echolot's analysis says
-and a page only shows stays in English, as the CLI does: a report's verdict
-and readings, the lines behind **All settings**, a duration such as `1 min 5 s`
-on the other pages, what the agent wrote. A run on the start page is the
+and a page only shows stays in English, as the CLI does: a report's
+readings, the lines behind **All settings**, a duration such as `1 min 5 s`
+on the other pages, what the agent wrote. A report's verdict is the page's:
+its word and its sentence, "The launch takes 1.9 s. You allowed 0.5 s, so it
+takes 3.8 times as long.", are said from the report's figures in the page's
+language, on the start page and in the report's head. A run on the start page is the
 page's own: its stages, its steps, how each stands and how long it has taken
 are said in the page's language (`1 мин 5 с`). So is what the start page says
 of the project, though echolot composes it: the ready lines and their states,

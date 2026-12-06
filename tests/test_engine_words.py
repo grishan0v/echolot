@@ -50,8 +50,8 @@ from tests.test_ui_language import START_STATES  # noqa: E402
 from tests.test_ui_setup import STATES as SETUP_STATES  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-MODULES = {name: ROOT / "echolot" / f"{name}.py" for name in ("ready", "check", "project_setup")}
-KEY = re.compile(r"(?:ready|check|project_setup)\.[a-z_]+(?:\.[a-z_]+)*")
+MODULES = {name: ROOT / "echolot" / f"{name}.py" for name in ("ready", "check", "project_setup", "plain")}
+KEY = re.compile(r"(?:ready|check|project_setup|plain)\.[a-z_]+(?:\.[a-z_]+)*")
 
 # Keys whose sentence stays English in every language, each with why. None:
 # every sentence of the three modules has its message.
@@ -127,7 +127,7 @@ def test_a_key_is_written_out_where_it_is_named():
     for name, path in MODULES.items():
         for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(n, ast.JoinedStr) and n.values and isinstance(n.values[0], ast.Constant) \
-                    and re.match(r"(?:ready|check|project_setup)\.", str(n.values[0].value)):
+                    and re.match(r"(?:ready|check|project_setup|plain)\.", str(n.values[0].value)):
                 built.append(f"{name}.py:{n.lineno}")
     check("no key is built from pieces", not built, built)
 
