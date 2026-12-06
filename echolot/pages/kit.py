@@ -530,13 +530,15 @@ def tile_head(icon_name: str, title_html: str, sub: str = "", *, right_html: str
             + (f'<p class="t-sub">{e(sub)}</p>' if sub else "") + f"</div>{right_html}</div>")
 
 
-def page_head(title_html: str, sub: Sequence[str] = (), action_html: str = "", *, title_id: str = "") -> str:
+def page_head(title_html: str, sub: Sequence[str] = (), action_html: str = "", *, title_id: str = "",
+              sub_html: str = "") -> str:
     """The head a page opens with, in the start page's shape: the conclusion
     with its number as the h1 (already markup), the line of its numbers
     under it, each piece set apart, and the page's one primary action at its
-    right, or under it on a phone."""
+    right, or under it on a phone; `sub_html`, markup that ends the line."""
     ident = f' id="{e(title_id)}"' if title_id else ""
-    line = f'<p class="pg-sub">{" · ".join(f"<span>{e(x)}</span>" for x in sub if x)}</p>' if any(sub) else ""
+    pieces = " · ".join(f"<span>{e(x)}</span>" for x in sub if x)
+    line = f'<p class="pg-sub">{pieces}{sub_html}</p>' if pieces or sub_html else ""
     act = f'<div class="pg-act">{action_html}</div>' if action_html else ""
     return f'<header class="pg-head"><div class="pg-tt"><h1 class="pg-h"{ident}>{title_html}</h1>{line}</div>{act}</header>'
 

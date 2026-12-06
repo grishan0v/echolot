@@ -460,23 +460,24 @@ def _group(kind: str, items: list[dict[str, Any]], ctx: Any, several: bool, link
 _LEAD = re.compile(r"(.*?\btakes) (\S+ (?:ms|s))\.?$")
 
 
-def _runs_bars(report: dict[str, Any], ctx: Any) -> str:
-    """The launches as bars from one baseline: the fastest, the median and the
-    slowest (two for two recordings). Their lengths are what they are, so
-    launches that barely differ look alike."""
+def _runs_cells(report: dict[str, Any], ctx: Any) -> str:
+    """The launches as cells side by side: the fastest, the median, larger,
+    and the slowest (two for two recordings), each with its time; under them
+    how many launches there were and the limit they are held to."""
     w = report.get("window") or {}
     n, low, high, mid = _runs(report), w.get("duration_ms_min"), w.get("duration_ms_max"), w.get("duration_ms")
     if n < 2 or not all(_is_number(x) and x > 0 for x in (low, high, mid)):
         return ""
     bits = [("fastest", low), ("slowest", high)] if n == 2 else [("fastest", low), ("median", mid), ("slowest", high)]
-    top = max(x for _, x in bits)
-    bars = "".join(f'<span class="{"med" if said == "median" else ""}" tabindex="0" '
-                   f'data-tip="{e(t("report.runs." + said))}&#10;{e(kit.exact(x))} ms">'
-                   f'<i style="height:{x / top * 64:.1f}px"></i>{x / 1000:.2f} s</span>' for said, x in bits)
-    words = " · ".join(t("report.runs." + said) for said, _ in bits)
-    said = _of("report.runs.of", ctx, words=words[:1].upper() + words[1:], n=n)
-    return (f'<div class="runs"><div class="runs-p" role="img" aria-label="{e(said)}">{bars}</div>'
-            f'<p class="runs-k">{e(said)}</p></div>')
+    cells = "".join(f'<li class="cl{" md" if said == "median" else ""}" tabindex="0" '
+                    f'data-tip="{e(t("report.runs." + said))}&#10;{e(kit.exact(x))} ms">'
+                    f'<span>{e(t("report.runs." + said))}</span><b>{x / 1000:.2f} s</b></li>' for said, x in bits)
+    budget = (report.get("verdict") or {}).get("budget_ms")
+    meta = " · ".join(x for x in (_of("report.head.runs", ctx, n=n),
+                                  t("report.head.limit", limit=plain.hum_limit(budget))
+                                  if _is_number(budget) and budget > 0 else "") if x)
+    return (f'<div class="runs"><ul class="cal" style="--n:{len(bits)}">{cells}</ul>'
+            f'<p class="runs-k">{e(meta)}</p></div>')
 
 
 # The main thread's states as a reader says them, the report's own words in the tooltip.
@@ -556,7 +557,7 @@ def _launch(report: dict[str, Any], ctx: Any, link_html: str, note: str = "") ->
     head = kit.tile_head("launch", e(report.get("scenario") or t("report.the_window")), w.get("process") or "",
                          right_html=link_html, tag="h2", title_id="launch-h")
     return (f'<article class="tile launch lv-time" aria-labelledby="launch-h"{kit.arrive(0)}>{head}'
-            + _runs_bars(report, ctx) + spent + note
+            + _runs_cells(report, ctx) + spent + note
             + (kit.fold(t("kit.details"), told, "foot") if told else "") + "</article>")
 
 
@@ -581,7 +582,11 @@ def _head(report: dict[str, Any], ctx: Any, hot: int, again: str = "") -> str:
     # until a check is ticked, which the tile's line under its count says.
     action = (f'<button type="button" class="btn primary needs-js" id="agent-go" aria-describedby="agent-why" disabled>'
               f'{e(t("kit.dig"))}</button>' if hot else again)
-    return kit.page_head(title, sub, action, title_id="report-h")
+    # The reason Dig deeper is off stands in the head's line too, until a
+    # tick turns it on (`picks.js` hides it).
+    why = (f'<span id="agent-head-why"><span aria-hidden="true"> · </span>{e(t("report.head.dig_why"))}</span>'
+           if hot else "")
+    return kit.page_head(title, sub, action, title_id="report-h", sub_html=why)
 
 
 def _limit_label(at: float, text: str) -> str:

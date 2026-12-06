@@ -1562,9 +1562,12 @@ def test_the_report_opens_with_a_head_of_its_verdict_its_numbers_and_one_action(
     check("its h1 is the verdict's first sentence, the time in it",
           head.one("h1").text == "The launch takes 1.9 s" and head.one("h1").one("span", "pg-num").text == "1.9 s",
           head.one("h1").text)
+    said = [s.text for s in head.one("p", "pg-sub").all("span")]
     check("the line under it is the verdict, the limit and the launches",
-          [s.text for s in head.one("p", "pg-sub").all("span")] == ["Over the limit", "limit 0.5 s", "3 launches"],
-          [s.text for s in head.one("p", "pg-sub").all("span")])
+          said[:3] == ["Over the limit", "limit 0.5 s", "3 launches"], said)
+    why = head.one("span", id="agent-head-why")
+    check("and why Dig deeper is off, which a tick hides (`picks.js`)",
+          why.text == "· tick a check to dig deeper" and why.one("span").attrs.get("aria-hidden") == "true", why.text)
     go = head.one("button", "primary")
     check("its one primary action is Dig deeper, the agent's tile's own, off until a check is ticked",
           go.text == "Dig deeper" and go.attrs["id"] == "agent-go" and "disabled" in go.attrs
@@ -1576,6 +1579,24 @@ def test_the_report_opens_with_a_head_of_its_verdict_its_numbers_and_one_action(
     check("the launches' tile says nothing the head says: no figure of the time, no verdict's pill",
           len(page.all("h1")) == 1 and not launch.all("span", "st") and "The launch takes" not in launch.text
           and launch.one("div", "runs"), launch.text)
+    cells = launch.one("ul", "cal").all("li")
+    check("the launches are cells: fastest, the median larger, slowest, each with its time",
+          [(c.one("span").text, c.one("b").text) for c in cells]
+          == [("fastest", "1.90 s"), ("median", "1.92 s"), ("slowest", "1.98 s")]
+          and [c.attrs["class"] for c in cells] == ["cl", "cl md", "cl"],
+          [(c.one("span").text, c.one("b").text, c.attrs["class"]) for c in cells])
+    check("under them how many launches and the limit",
+          launch.one("p", "runs-k").text == "3 launches · limit 0.5 s", launch.one("p", "runs-k").text)
+
+
+def test_two_launches_are_two_cells_and_one_is_none():
+    rep = known()
+    rep["runs"] = 2
+    launch = page_of(rep).one("article", "launch")
+    check("two recordings: the fastest and the slowest, no median",
+          [c.one("span").text for c in launch.one("ul", "cal").all("li")] == ["fastest", "slowest"])
+    rep["runs"] = 1
+    check("one recording: no spread to show", not page_of(rep).one("article", "launch").all("ul", "cal"))
 
 
 def test_a_report_with_nothing_to_dig_into_offers_check_again_where_the_page_has_it():

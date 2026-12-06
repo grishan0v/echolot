@@ -5,7 +5,8 @@
    24 · 32); what explains a card waits under its Details, at the card's foot. */
 
 /* the top: the launch, two thirds; the time limit, a third */
-.hero { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5); }
+/* each tile of the top as tall as what it holds: none is stretched to its neighbour's height */
+.hero { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5); align-items: start; }
 /* the checks follow the top with no heading between: the cards' own gap */
 .hero + .checks { margin-top: var(--s5); }
 .launch { grid-column: span 2; }
@@ -17,12 +18,12 @@
 .links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .links-k { font-size: var(--t-sm); color: var(--ink2); }
 
-.runs { display: grid; gap: var(--s2); justify-items: start; }
-.runs-p { display: flex; align-items: flex-end; gap: var(--s3); height: 92px; }
-.runs-p span { display: grid; justify-items: center; gap: var(--s2); font-size: var(--t-xs); color: var(--ink2); border-radius: var(--r-m); }
-.runs-p i { display: block; width: 34px; border-radius: var(--r-m); background: var(--track); }
-.runs-p .med i { background: var(--fill); }
-.runs-p .med { color: var(--ink); font-weight: 500; }
+.runs { display: grid; gap: var(--s2); }
+.cal { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: var(--s2); }
+.cl { min-height: 64px; border-radius: var(--r-m); background: var(--cell); padding: var(--s3); display: flex; flex-direction: column;
+  justify-content: space-between; gap: var(--s1); font-size: var(--t-xs); color: var(--ink2); }
+.cl b { font-weight: 500; color: var(--ink); font-size: var(--t-sm); }
+.cl.md b { font-size: var(--t-xl); font-weight: 400; line-height: 1.15; }
 .runs-k { font-size: var(--t-xs); color: var(--ink2); max-width: 40ch; }
 
 /* The well keeps to its tile: the bar shrinks to it rather than widening it to its labels. */
@@ -68,20 +69,18 @@
 .mb-t i { position: absolute; inset: 0 auto 0 0; min-width: 8px; border-radius: var(--r-o); background: var(--tint); }
 .mb-more { font-size: var(--t-sm); color: var(--ink2); }
 
-/* The arrival of the report (`base.css`, "Motion"): the launch's bars rise from nothing, the main thread's time is
+/* The arrival of the report (`base.css`, "Motion"): the launches' cells come in one after another, the main thread's time is
    drawn from the left, the limit's mark comes first and the launch grows past it, the squares land one after
    another, each with a faint ring, and a check's largest rows grow. Each of these keeps its resting transform or clip
-   all the time, so the start and the end of its animation lay nothing out. The launch time rolls up to its value
-   (`base.js`). */
+   all the time, so the start and the end of its animation lay nothing out. The launch time in the head rolls up to its
+   value (`base.js`). */
 .dots a, .dots a::after, .lim-bar b { transform: scale(1); }
-.runs-p i { clip-path: inset(0 round 9px); }
 .mb-t i, .lim-bar i { clip-path: inset(0 round 99px); }
 .seg { clip-path: inset(-6px round 10px); }
 @media (prefers-reduced-motion: no-preference) {
-  .arrive [data-arrive] .runs-p i { animation: m-rise var(--d) var(--ease) backwards; animation-delay: 180ms; }
-  .arrive [data-arrive] .runs-p span:nth-child(2) i { animation-delay: 220ms; }
-  .arrive [data-arrive] .runs-p span:nth-child(3) i { animation-delay: 260ms; }
-  .arrive [data-arrive] .runs-p span { animation: m-fade var(--d) var(--ease) backwards; animation-delay: 220ms; }
+  .arrive [data-arrive] .cl { animation: m-fade var(--d) var(--ease) backwards; animation-delay: 180ms; }
+  .arrive [data-arrive] .cl:nth-child(2) { animation-delay: 220ms; }
+  .arrive [data-arrive] .cl:nth-child(3) { animation-delay: 260ms; }
   .arrive [data-arrive] .seg { animation: m-wipe var(--d) var(--ease) backwards; animation-delay: 240ms; }
   .arrive [data-arrive] .seg-k { animation: m-fade var(--d) var(--ease) backwards; animation-delay: 400ms; }
   .arrive [data-arrive] .lim-bar b { animation: m-mark var(--d) var(--ease) backwards; animation-delay: 160ms; }

@@ -698,7 +698,7 @@ REPORT_KEYS = frozenset({
     "report.no_threshold", "report.none", "report.norows.failed", "report.norows.fine", "report.noscript.file",
     "report.noscript.lead", "report.noscript.served", "report.one.launch", "report.rule.fine", "report.rule.marker",
     "report.rule.not_checked", "report.rule.red.launch", "report.rule.title", "report.rule.yellow.launch",
-    "report.runs.fastest", "report.runs.median", "report.runs.of.launch", "report.runs.slowest",
+    "report.runs.fastest", "report.runs.median", "report.runs.slowest",
     "report.start.red_many", "report.start.red_many_go", "report.start.red_one", "report.start.red_one_go",
     "report.start.yellow_one", "report.start.yellow_one_go", "report.state.in_kernel", "report.state.on_cpu",
     "report.state.sleeping", "report.state.waiting_for_cpu", "report.tech.before_process",

@@ -15796,6 +15796,12 @@ def _(report):
     launch = re.search(r'<article class="tile launch.*?</article>', page, re.S).group(0)
     assert "v-num" not in launch and 'class="st ' not in launch, "the launches' tile says nothing the head says"
     assert page.count('id="agent-go"') <= 1, "one Dig deeper"
+    if 'id="agent-go"' in page:
+        assert 'id="agent-head-why"' in main, "the head says why Dig deeper is off"
+    three = {**rep, "runs": 3, "window": {**rep["window"], "duration_ms_min": 4400.0, "duration_ms": 4500.0,
+                                          "duration_ms_max": 4700.0}}
+    cells = re.search(r'<ul class="cal".*?</ul>', report_page.render(three), re.S)
+    assert cells and cells.group(0).count('class="cl md"') == 1, "the launches as cells, the median larger"
     hunt = {"n": 1, "status": "concluded", "question": "why is cold start slow", "verdict_check": {"against": None},
             "verdict": {"summary": "One screen is built before the first frame. It costs the most.",
                         "causes": [{"title": "Every item card is inflated", "where": ["app/ItemCard.kt:22"],
