@@ -13,9 +13,7 @@
 .ans-h .lead, .ans-h .measure { max-width: 72ch; }
 .piece { padding-top: var(--s2); }
 
-/* a card's Details, at its foot under what it shows; a section's, under its heading */
-.tile details.tg.foot { margin-top: auto; }
-.tile details.tg.foot > .tg-b { padding-bottom: 0; gap: var(--s2); }
+/* a section's Details, under its heading; a card's, at its foot, is in tiles.css */
 .sec-h details.tg.sec > .tg-b { padding-bottom: 0; }
 
 /* the causes: two cards to a row where there is the room, one opened to its
