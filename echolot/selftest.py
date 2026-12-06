@@ -15662,8 +15662,9 @@ def _(report):
 
 
 @logic("ui: the answer, the report and the comparison say a step of the overview's as the overview's, with a "
-       "link to it; a scenario's card says what it measures in words, its marks under it; a share bar's part "
-       "is as wide as its share")
+       "link to it; a scenario's card says what it measures in words, its marks under it, in --ink once picked, "
+       "and not when it was checked beside the Scenarios table; the table's ratio is red and Other scenario opens "
+       "a drawer; the report folds what sets the limit; a share bar's part is as wide as its share")
 def _(report):
     """A page says only what is on it (#1507). Every reason Check again cannot
     start that the engine says as "the step under What to do next" is said
@@ -15688,6 +15689,25 @@ def _(report):
     assert ".split i { display: block; height: 100%; min-width: 2px; flex: 0 1 auto; }" in css
     bar = kit.split([{"value": 97.0, "figure": "97", "name_html": "a"}, {"value": 3.0, "figure": "3", "name_html": "b"}])
     assert 'style="width:97.00%"' in bar and 'style="width:3.00%"' in bar, bar
+    choice = {"name": "feedScroll", "do": "record", "chosen": True, "text": "A stretch. Last checked now.",
+              "measures": "A stretch.", "checked": True, "marks": "In the code: `a` → `b`"}
+    assert "Last checked" not in start_page._card(choice, table=True) and "Last checked" in start_page._card(choice)
+    assert '<span class="opt-m">In the code: <code>a</code> → <code>b</code></span>' in start_page._card(choice)
+    start_css = (Path(kit.__file__).with_name("start.css")).read_text(encoding="utf-8")
+    assert ".opt:has(input:checked) :is(.opt-d, .opt-m) { color: var(--ink); }" in start_css
+    assert ".sc-x { color: var(--red); }" in start_css and ".sc-bar { max-width: 200px; }" in start_css
+    over = start_page._to_limit({"verdict": {"budget_ms": 500.0, "ratio": 3.8, "level": "needs_attention"},
+                                 "took_ms": 1900.0})
+    assert '<span class="sc-x">· 3.8×</span>' in over, over
+    other = start_page._scenarios({"latest": []}, lambda name, **kw: None, {})
+    assert 'href="#more-scenario"' in other and ">Other scenario<" in other and "`scenarios:`" not in other, other
+    from .pages import report_page
+    rep = {"verdict": {"budget_ms": 500.0, "level": "needs_attention", "text": "The launch takes 1.9 s."},
+           "window": {"duration_ms": 1900.0}}
+    tile = report_page._limit_tile(rep, {"html": "<section>field</section>", "now": 500.0})
+    assert '<details class="tg lim-f"><summary>' in tile and "Change the limit" in tile, tile
+    behind = report_page._limit_tile(rep, {"html": "<section>field</section>", "now": 900.0, "behind": True})
+    assert '<details class="tg lim-f" open>' in behind, behind
 
 
 @logic("compare page: a check's before and after are in one unit, a side with nothing in words, and the "
@@ -17576,7 +17596,7 @@ def _dash_scenarios_check(_report):
     rows = html.split("<tr data-scenario=")[1:]
     assert [r.split('"')[1] for r in rows] == ["coldStart", "feedScroll", "openCart"], rows
     # Over the limit, how many times the limit: the verdict's ratio to one decimal.
-    assert 'class="sc-bar over"' in rows[0] and "width:100.0%" in rows[0] and ">1.9 s · 3.8×<" in rows[0], rows[0]
+    assert 'class="sc-bar over"' in rows[0] and "width:100.0%" in rows[0] and '>1.9 s <span class="sc-x">· 3.8×</span><' in rows[0], rows[0]
     assert 'class="sc-bar"' in rows[1] and "width:60.0%" in rows[1] and ">0.3 s<" in rows[1], rows[1]
     # A test's words over its id, the id alone in mono where there are none.
     assert '"sc-nm">The feed<' in rows[1] and '"sc-id mono">feedScroll<' in rows[1], rows[1]
@@ -17585,11 +17605,11 @@ def _dash_scenarios_check(_report):
     assert "<tbody data-rove>" in html
     # A report with no time of its window takes the verdict's; with neither, no bar.
     by_ratio = dict(rep("coldStart", 1000.0, 500.0, "needs_attention"), took_ms=None)
-    assert ">1.0 s · 2.0×<" in start_page._to_limit(by_ratio), start_page._to_limit(by_ratio)
+    assert '>1.0 s <span class="sc-x">· 2.0×</span><' in start_page._to_limit(by_ratio), start_page._to_limit(by_ratio)
     # The ratio is the verdict's, to one decimal: 1919 ms against 520 ms is 3.69, "3.7 times as long".
     near = rep("coldStart", 1919.0, 520.0, "needs_attention")
     near["verdict"]["ratio"] = round(1919.0 / 520.0, 3)
-    assert ">1.92 s · 3.7×<" in start_page._to_limit(near), start_page._to_limit(near)
+    assert '>1.92 s <span class="sc-x">· 3.7×</span><' in start_page._to_limit(near), start_page._to_limit(near)
     assert start_page._to_limit(dict(by_ratio, verdict={"level": "no_limit"})) == ""
     # Several: the table has the scenarios' reports, and the list none; one: the list, as before.
     assert start_page._reports(view, link, own=False) == ""

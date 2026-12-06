@@ -1619,6 +1619,16 @@ def test_several_scenarios_are_a_table_of_their_last_reports(project):
     check("the times as the head and the verdict say them; with no limit, no bar",
           [r.one("span", "sc-v").text for r in rows] == ["1.9 s · 3.8×", "0.3 s", "0.5 s"] and not rows[2].all("span", "sc-bar"),
           [r.text for r in rows])
+    check("how many times the limit is red, as the bar is", rows[0].one("span", "sc-x").text == "· 3.8×"
+          and ".sc-x { color: var(--red); }" in page.one("style").text and not rows[1].all("span", "sc-x"))
+    check("on a screen wide enough for its columns the bar is at most 200 px",
+          "@media (min-width: 761px) { .sc-bar { max-width: 200px; }" in page.one("style").text)
+    other = card.one("div", "sc-top").one("a", "dr-o")
+    drawer = page.one("div", id="more-scenario")
+    check("Other scenario opens a drawer that says where a scenario is written and who writes one",
+          other.text == "Other scenario" and other.attrs["href"] == "#more-scenario"
+          and drawer.one("h2").text == "Other scenario" and "scenarios:" in drawer.text and "/echolot" in drawer.text,
+          other.attrs)
     check("over the limit, how many times the limit it takes, as the report's verdict says it",
           "3.8 times as long" in get(site, "report/coldStart").body, rows[0].text)
     check("when each was recorded", [r.one("td", "sc-at").text for r in rows] == ["2 hours ago", "26 hours ago", "5 hours ago"],

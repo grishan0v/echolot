@@ -1903,7 +1903,7 @@ def test_several_scenarios_are_choice_cards(project):
     cards = page.one("div", "opts").all("label", "opt")
     check("a card per scenario: its name, what it measures and where it stands", [
         (c.one("span", "opt-t").text, c.one("span", "opt-d").text) for c in cards] == [
-        ("coldStart", "The launch of the app, as the phone records it. Last checked 2 hours ago."),
+        ("coldStart", "The launch of the app, as the phone records it."),
         ("feedScroll", "A stretch the app's code marks at both ends. 2 recordings wait to be read.")],
         [c.text for c in cards])
     check("the marks that cut a stretch are named under it, in a quiet line, and the launch has none",
@@ -1957,8 +1957,9 @@ def test_a_report_from_before_the_config_named_several_is_its_scenarios(project)
     site, echolot = serving(project)
     page = page_of(site)
     cards = {c.one("span", "opt-t").text: c.one("span", "opt-d").text for c in page.one("div", "opts").all("label", "opt")}
-    check("its card says it was checked, and no recordings wait",
-          cards["coldStart"] == "The launch of the app, as the phone records it. Last checked 6 minutes ago.", cards)
+    check("its card says what it measures and no more: the Scenarios table says when it was checked",
+          cards["coldStart"] == "The launch of the app, as the phone records it."
+          and "6 minutes ago" in page.one("section", id="scenarios").one("tr", data_scenario="coldStart").text, cards)
     card = page.one("section", id="scenarios")
     row = card.one("tr", data_scenario="coldStart")
     check("the report is listed under its scenario, with where it is and where the next one goes",

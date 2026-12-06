@@ -153,3 +153,28 @@ def test_the_served_pages_are_set_in_outfit_and_ask_no_other_host(project, dark)
                 tab.close()
     finally:
         chrome.close()
+
+
+@pytest.mark.skipif(CHROME is None, reason="no Chrome here to open the pages in")
+def test_the_picked_scenarios_lines_are_in_the_first_ink_on_its_surface(project, tmp_path):  # noqa: F811 - the fixture of test_ui
+    from tests.test_ui import SEVERAL, get, site_of
+    project.app().config(SEVERAL).agents().doctor()
+    page = tmp_path / "start.html"
+    page.write_text(get(site_of(project), "").body, encoding="utf-8")
+    theme = tokens.colours("dark")
+    ink = "rgb({}, {}, {})".format(*(int(v) for v in theme["--ink"][:3]))
+    check("--ink2 on --hi is under 4.5 in the dark, and --ink is not",
+          tokens.contrast(theme["--ink2"], tokens.ground("dark", ("--hi",))) < 4.5
+          <= tokens.contrast(theme["--ink"], tokens.ground("dark", ("--hi",))))
+    chrome = browser.Chrome(CHROME)
+    try:
+        tab = chrome.page(1440, 900, reduce=True, dark=True)
+        tab.goto(page.as_uri())
+        tab.eval("document.querySelector('.opt input[value$=\":feedScroll\"]').click(); true")
+        got = tab.eval("[...document.querySelectorAll('.opt:has(input:checked) :is(.opt-d, .opt-m, .opt-m code)')]"
+                       ".map(n => getComputedStyle(n).color)")
+        check("the picked card's sentence, its marks and their names are in --ink", len(got) >= 3 and set(got) == {ink}, got)
+        rest = tab.eval("getComputedStyle(document.querySelector('.opt:not(:has(input:checked)) .opt-d')).color")
+        check("a card not picked keeps --ink2", rest != ink, rest)
+    finally:
+        chrome.close()

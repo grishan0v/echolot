@@ -607,7 +607,11 @@ def _limit_tile(report: dict[str, Any], limit: dict[str, Any] | None = None) -> 
     one the report was made with, the figure is the config's, set, with
     nothing drawn against it: the note under the field says the report holds
     the launch against it once the recordings are read again. A page on disk
-    with no limit has no such tile: the verdict's chip says it."""
+    with no limit has no such tile: the verdict's chip says it.
+
+    What sets the limit is a fold, closed, so that the tile is as tall as
+    the launch's beside it; open where the report was made with another
+    limit, whose note is in it."""
     limit = limit or {}
     limit_html = limit.get("html", "")
     v = report.get("verdict") or {}
@@ -635,6 +639,10 @@ def _limit_tile(report: dict[str, Any], limit: dict[str, Any] | None = None) -> 
     else:
         body = (f'<p class="lim-none">{e(t("report.limit.none_set"))}</p>'
                 + kit.fold(t("kit.details"), f'<p class="small sub">{e(t("report.limit.with"))}</p>', "foot"))
+    if limit_html:
+        set_now = has or (_is_number(now) and now > 0)
+        limit_html = kit.fold(t("report.limit.change" if set_now else "report.limit.set_one"), limit_html, "lim-f",
+                              opened=bool(limit.get("behind")))
     return (f'<article class="tile lim-tile {kit.TINT[kind]}" aria-labelledby="lim-h"{kit.arrive(1)}>'
             + kit.tile_head("limit", e(t("limit.label")), t("report.limit.sub"), title_id="lim-h")
             + body + limit_html + "</article>")

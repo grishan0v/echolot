@@ -586,6 +586,9 @@ def offer(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
             # the name then below it), and the sentence under that.
             "title": None, "start": False, "stands": _stands(unread, report),
             "text": joined([_measures(cfg), _stands(unread, report)]), "marks": _marks(cfg),
+            # What it measures alone, for a card beside the Scenarios table,
+            # whose Recorded column says when it was last checked.
+            "measures": _measures(cfg), "checked": not unread and _reads(report),
             "hints": hints,
             "hint": hints.get(str(n)) or hint(do, mode, None, section, unread=unread, before=before,
                                                      each_s=each_s, package=package,

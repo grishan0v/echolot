@@ -166,8 +166,12 @@ has the scenario's name, its id in mono, the report's level as a pill, a bar
 from zero to the time limit with the time in the head's units, how long ago
 it was recorded, and **Report ›**, which opens it. Over the limit the bar is
 full, and beside the time stands how many times the limit it takes, as the
-verdict says it: "1.9 s · 3.8×". A scenario with no report
+verdict says it, in red as the bar is: "1.9 s · 3.8×". On a wide screen the
+bar is at most 200 px. A scenario with no report
 yet, or with a file that does not read, says so in its pill and has no link.
+**Other scenario ›** beside the card's title opens a panel that says where a
+scenario is written, under `scenarios:` in `echolot.yml`, and that the agent
+gives a journey no scenario measures a scenario of its own.
 On a phone's width each row takes three lines. The rows' links are one Tab
 stop, moved with the arrow keys.
 
@@ -337,7 +341,8 @@ there.
 
 The same sentence with its field, "It should take no longer than … seconds",
 stands in the time limit's tile beside the verdict of the report the page
-shows, and under **All
+shows, folded under **Change the limit** (**Set a limit** where none is set,
+open where the report was made with another limit), and under **All
 settings › Time limit**, with the limit in force in it and the line of
 `echolot.yml` a press changes. **Set the limit** writes the number; an empty
 field takes the limit off.
@@ -706,8 +711,11 @@ button is (an investigation open, a recording running, the setup not done)
 and when the recordings it was to read are no longer in the folder.
 
 **Several scenarios** in the config are cards to choose from, each with what it
-measures and where it stands: not checked yet, recordings that wait, or when
-it was last checked. The scenario goes to the commands as `--scenario`.
+measures in words and where it stands: not checked yet, or recordings that
+wait. When it was last checked is the **Scenarios** table's to say. A
+scenario cut by marks in the app's code names them in a line under its
+sentence, "In the code: `feed_scroll_start` → `feed_scroll_end`". The
+scenario goes to the commands as `--scenario`.
 
 Where the cards are tests of one benchmark that start or compile the app in
 different ways, the first line of each says how, in words, with the test's

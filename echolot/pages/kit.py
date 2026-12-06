@@ -630,7 +630,7 @@ def more(body_html: str, chip_html: str = "") -> str:
 _DRAWN = re.compile(r"<!--drawer-->(.*?)<!--/drawer-->", re.S)
 
 
-def drawer(ident: str, title: str, body_html: str) -> str:
+def drawer(ident: str, title: str, body_html: str, label: str = "") -> str:
     """A More link, and the drawer it opens: a panel at the right of the
     page with its title, Close, and what explains a part at length
     (`body_html`, markup). Both are drawn where the explanation was, and
@@ -640,11 +640,15 @@ def drawer(ident: str, title: str, body_html: str) -> str:
     shows while the address names it (`:target`), and Close, or a press
     beside the panel, goes back to the link. With script on, `base.js` opens
     it over the page as a modal: the page under it is inert, Escape closes
-    it, and focus goes back to the link that opened it."""
+    it, and focus goes back to the link that opened it.
+
+    `label` is the link's text where it says more than More, "Other
+    scenario", and then names the drawer itself."""
     did = e(f"more-{ident}")
     back = f'href="#{did}-at" data-close'
-    return (f'<a class="dr-o" id="{did}-at" href="#{did}" aria-haspopup="dialog" aria-controls="{did}" '
-            f'aria-label="{e(t("kit.more_about", what=title))}">{e(t("kit.more"))}{drawn("chev")}</a>'
+    return (f'<a class="dr-o" id="{did}-at" href="#{did}" aria-haspopup="dialog" aria-controls="{did}"'
+            + ("" if label else f' aria-label="{e(t("kit.more_about", what=title))}"')
+            + f'>{e(label or t("kit.more"))}{drawn("chev")}</a>'
             f'<!--drawer--><div class="drawer" id="{did}" role="dialog" aria-labelledby="{did}-h">'
             f'<a class="dr-sh" {back} tabindex="-1" aria-hidden="true"></a><div class="dr-p">'
             f'<div class="dr-h"><h2 class="dr-t" id="{did}-h">{e(title)}</h2><a class="ib dr-x" {back} '

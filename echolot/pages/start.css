@@ -202,6 +202,8 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
   font-weight: 500; white-space: nowrap; }
 .opt:hover { box-shadow: inset 0 0 0 999px var(--wash); }
 .opt:has(input:checked) { background: var(--hi); outline: 1px solid var(--ink2); outline-offset: -1px; }
+/* on the picked card's --hi the lines under its name take the first colour: --ink2 on --hi is under 4.5 in the dark */
+.opt:has(input:checked) :is(.opt-d, .opt-m) { color: var(--ink); }
 .opt:has(input:checked) .rd { background: var(--btn); box-shadow: none; }
 .opt:has(input:checked) .rd::after { opacity: 1; }
 .opt:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
@@ -392,6 +394,7 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
 /* Scenarios, where the config names several: a row for the last report of each, its name over its id, the pill, a
    bar of the time to the limit with the time, how long ago it was recorded, and Report. The numbers stand right.
    From 760 px down a row is three lines: the name and the pill, the bar, then when and Report. */
+.sc-top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s3); }
 .sc-head { display: grid; gap: 2px; min-height: var(--h-s); }
 .sc-sub { margin: 0; color: var(--ink2); font-size: var(--t-xs); }
 .sc { width: 100%; border-collapse: collapse; font-size: var(--t-sm); }
@@ -408,6 +411,10 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
 .sc-bar i { display: block; height: 100%; border-radius: var(--r-o); background: var(--fill); }
 .sc-bar.over i { background: var(--red); }
 .sc-v { min-width: 48px; margin-left: auto; color: var(--ink2); text-align: right; white-space: nowrap; }
+/* how many times the limit a time over it is: red, as its bar is */
+.sc-x { color: var(--red); }
+/* on a screen wide enough for the table's columns the bar is at most 200 px, its time beside it */
+@media (min-width: 761px) { .sc-bar { max-width: 200px; } .sc-v { margin-left: 0; text-align: left; } }
 .sc-st, .sc-at { white-space: nowrap; }
 .sc-at { color: var(--ink2); font-size: var(--t-xs); }
 .sc .sc-go-c { text-align: right; white-space: nowrap; }
