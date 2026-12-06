@@ -4,7 +4,8 @@
 
 The rows are first read off the run log, which keeps the names of the checks
 that failed and not why. A press brings back what each one said, behind a
-fold under its name. The button is a form: with script switched off a press
+fold under its name. The card holds the form and the start page's head its
+button (`start_page._primary`): with script switched off a press
 runs the checks and comes back to the start page, which reads the new
 verdict off the log; with script on, `doctor.js` redraws the rows in place.
 """
@@ -26,15 +27,15 @@ Link = Callable[..., "str | None"]
 def pc_failed(st: dict[str, Any], step: dict[str, Any], link: Link) -> dict[str, Any] | None:
     """The card, for a server that takes the press and a project whose next
     step is `doctor` (`state.next_kind`): what the last self-check left in
-    the run log (`st["last_doctor"]`), and the button. None otherwise."""
+    the run log (`st["last_doctor"]`), and the form the head's button sends.
+    None otherwise."""
     action = link("doctor")
     if not action or step.get("kind") != "doctor":
         return None
     facts = (st.get("last_doctor") or {}).get("facts") or {}
     failed = [(name, None) for name in facts.get("failed") or () if isinstance(name, str)]
     head = kit.tile_head("checks", e(t("doctor.title")), t("doctor.sub"))
-    button = (f'<form method="post" action="{e(action)}" id="doctor-form">'
-              f'<button type="submit" class="btn primary">{e(t("doctor.run"))}</button></form>')
+    button = f'<form method="post" action="{e(action)}" id="doctor-form"></form>'
     html = (f'<article class="tile doc" id="doctor" data-state="{dash.PC_FAILED}">{head}'
             f'<div id="doctor-rows" aria-live="polite">{_rows(failed, facts.get("checks"))}</div>{button}</article>')
     return {"html": html, "css": CSS, "js": JS}

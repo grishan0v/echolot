@@ -70,7 +70,9 @@
       if (count) {
         if (wrong) count.setAttribute('aria-invalid', 'true'); else count.removeAttribute('aria-invalid');
       }
-      go.textContent = offer.label;
+      // The head's button opens with the state's word for the press, and
+      // takes the choice's once another scenario is chosen.
+      if (chose || !go.hasAttribute('data-dash')) go.textContent = offer.label;
       go.disabled = !!offer.why;
       say(hint, offer.why || (wrong ? W('start.count.wrong', { min: count.min, max: count.max })
         : (offer.hints && offer.hints[n]) || offer.hint));

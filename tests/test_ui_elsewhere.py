@@ -336,7 +336,7 @@ def test_read_them_makes_a_report_of_their_own_and_the_scenarios_stays(project):
     check("the start page says what came of it", end == (
         f"Done. The short version: 4 recordings from {folder}, read as a report of their own: your scenarios' "
         "reports stay as they were."), end)
-    see = [a for a in page.all("a", "btn") if a.text == "See the report"]
+    see = [a for a in page.one("form", id="check-form").all("a", "btn") if a.text == "See the report"]
     check("See the report opens the report they made", see and see[0].attrs["href"] == f"/{site.token}/elsewhere",
           [a.attrs for a in see])
     cards = [li for li in page.one("ul", "reps").all("li") if "Recordings from elsewhere" in li.text]

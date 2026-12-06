@@ -102,7 +102,7 @@ def layout(view: dict[str, Any], check: dict[str, Any] | None, setup: dict[str, 
     step_kind = (view.get("next") or {}).get("kind")
     many = _many(view, offer, dig, reports)
     status = run.get("status")
-    focus = _focus(offer, reports)
+    focus = report_of(offer, reports)
 
     if status == "running":
         return _recording(run, many)
@@ -130,7 +130,9 @@ def layout(view: dict[str, Any], check: dict[str, Any] | None, setup: dict[str, 
         return _hunting(dig or {}, many, going=False)
     if focus is not None:
         return _report(focus, run, offer, many)
-    if any(line.get("kind") == "phone" and line.get("tone") == "red" for line in view.get("ready") or ()):
+    # Recordings that wait to be read need no phone: the press reads them.
+    if (any(line.get("kind") == "phone" and line.get("tone") == "red" for line in view.get("ready") or ())
+            and _chosen(offer).get("do") != "read"):
         return Layout(NO_PHONE, Headline("dash.head.no_phone", {}), _check_press(offer, "check", force_off=True),
                       (), Cards(("check",), ("ready",)), many)
     left = ("check", "scenarios") if SCENARIOS in many else ("check",)
@@ -152,7 +154,7 @@ def _many(view: dict[str, Any], offer: dict[str, Any], dig: dict[str, Any] | Non
     return frozenset(name for name, n in counts.items() if n > 1)
 
 
-def _focus(offer: dict[str, Any], reports: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
+def report_of(offer: dict[str, Any], reports: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
     """The report the page is about: the chosen scenario's, else the first
     that reads. None where no report reads."""
     readable = [rep for rep in reports if rep.get("path") is not None and isinstance(rep.get("verdict"), dict)]
@@ -160,13 +162,19 @@ def _focus(offer: dict[str, Any], reports: Sequence[dict[str, Any]]) -> dict[str
     return next((rep for rep in readable if rep.get("key") == chosen), readable[0] if readable else None)
 
 
+def _chosen(offer: dict[str, Any]) -> dict[str, Any]:
+    """The choice a press makes: the chosen one, else the first."""
+    choices = offer.get("choices") or ()
+    return next((c for c in choices if c.get("chosen")), choices[0] if choices else {})
+
+
 def _check_press(offer: dict[str, Any], key: str, force_off: bool = False) -> Primary:
     """The button that checks the app: Read where the chosen scenario's
-    recordings wait to be read, and off where something keeps a press from
-    running (`check.offer`'s `why`)."""
+    recordings wait to be read, after a run as before one, and off where
+    something keeps a press from running (`check.offer`'s `why`)."""
     choices = offer.get("choices") or ()
-    chosen = next((c for c in choices if c.get("chosen")), choices[0] if choices else {})
-    if key == "check" and chosen.get("do") == "read":
+    chosen = _chosen(offer)
+    if chosen.get("do") == "read":
         key = "read"
     off = force_off or bool(offer.get("why") or chosen.get("why")) or not choices
     return Primary(f"dash.primary.{key}", "check", enabled=not off)

@@ -214,3 +214,14 @@ def test_a_new_report_comes_before_an_old_answer():
 def test_the_same_input_lays_out_the_same():
     args = (view(MANY), check(MANY), None, None, reports(MANY))
     assert dash.layout(*args) == dash.layout(*args)
+
+
+def test_recordings_to_read_need_no_phone():
+    """With the phone gone and recordings waiting, the press reads them: the
+    page is ready, and its button reads, after a run as before one."""
+    out = dash.layout(view(phone="red"), check(do="read"), None, None, [])
+    assert out.state == dash.READY
+    assert (out.primary.key, out.primary.enabled) == ("dash.primary.read", True)
+    run = {"status": "stopped", "rows": launches(["done", "done", "stopped", "wait", "wait"])}
+    out = dash.layout(view(), check(run=run, do="read"), None, None, [])
+    assert out.state == dash.REC_FAILED and out.primary.key == "dash.primary.read"

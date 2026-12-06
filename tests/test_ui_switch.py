@@ -113,8 +113,8 @@ def test_a_macrobenchmark_check_that_wrote_no_trace_offers_the_build_on_the_phon
     check("a link to the screen, not a press", go.text == "Measure the build on the phone instead"
           and go.attrs["href"] == f"/{site.token}/switch", go.attrs)
     order = [n.attrs["id"] for n in page.one("section", id="check").walk()
-             if n.attrs.get("id") in ("run", "run-switch", "check-go")]
-    check("after the run's own words, before the button", order == ["run", "run-switch", "check-go"], order)
+             if n.attrs.get("id") in ("run", "run-switch", "check-form")]
+    check("after the run's own words, before the button's form", order == ["run", "run-switch", "check-form"], order)
 
 
 def test_a_round_that_wrote_traces_offers_nothing(project):

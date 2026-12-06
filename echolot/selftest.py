@@ -17058,6 +17058,35 @@ def _ui_check_computer_check(_report):
         assert len(asked) == 4, asked
 
 
+@logic("ui: the start page's head holds its one primary button, the press of the form in its card, and each part "
+       "of the page stands once in the grid, the ones no card names under it")
+def _dash_head_check(_report):
+    from .pages import dash, start_page
+
+    def link(name, **_):
+        return f"/{name}"
+
+    lay = dash.Layout(dash.READY, dash.Headline("dash.head.ready", {}), dash.Primary("dash.primary.check", "check"),
+                      (), dash.Cards(("check", "scenarios"), ("ready",)), frozenset())
+    button, id_ = start_page._primary(lay, link, None, {"check"})
+    assert id_ == "check-go" and 'form="check-form"' in button and "btn primary" in button, button
+    # With no form drawn, the button is there, and off.
+    button, id_ = start_page._primary(lay, link, None, set())
+    assert id_ == "dash-go" and "disabled" in button, button
+    # Stop sends nothing but itself: a form of its own, to the route's address.
+    stop = dash.Layout(dash.RECORDING, dash.Headline("dash.head.running", {}),
+                       dash.Primary("dash.primary.stop", "check-stop"), (), dash.Cards(("run",)), frozenset())
+    button, id_ = start_page._primary(stop, link, None, {"check"})
+    assert id_ == "dash-go" and 'action="/check-stop"' in button and "disabled" not in button, button
+    parts = {"check": "<i>check</i>", "ready": "<i>ready</i>", "reports": "<i>reports</i>", "next": "<i>next</i>",
+             "dig": ""}
+    grid = start_page._grid(lay.cards, parts, "")
+    assert all(grid.count(html) == 1 for html in parts.values() if html), grid
+    order = [grid.index(parts[name]) for name in ("check", "reports", "ready", "next")]
+    assert order == sorted(order), grid
+    assert 'class="dash-cols"' in grid and grid.index("<i>next</i>") > grid.rindex("dash-col"), grid
+
+
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
     """[(check name, None if it passed else why)] — the judging half.
 

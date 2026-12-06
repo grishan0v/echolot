@@ -94,7 +94,8 @@ def _writes(found: dict[str, Any]) -> str:
 
 def _offer(found: dict[str, Any], action: str) -> str:
     """The question with its answers, who the app is, the limit, the fold and
-    the button: one form."""
+    the line beside the button: one form. The button is the start page's
+    primary one, in its head, and sends this form (`form="setup-form"`)."""
     cards = "".join(
         f'<label class="opt"><input type="radio" name="what" value="{e(c["name"])}"{" checked" if c["checked"] else ""}>'
         f'<span class="rd"></span><span class="opt-t">{e(c["title"])}</span>'
@@ -111,8 +112,7 @@ def _offer(found: dict[str, Any], action: str) -> str:
              f'aria-describedby="limit-h"> {e(t("limit.seconds"))}</label>'
              f'<p class="small sub measure" id="limit-h">{e(t("setup.limit.hint", low=f"{low:g}", high=f"{high:g}"))}'
              '</p></div>')
-    button = (f'<div class="rowf go"><button type="submit" class="btn primary press" id="setup-go">{e(t("setup.go"))}</button>'
-              f'<p class="small sub go-hint" id="setup-hint">{kit.prose(found["hint"])}</p></div>')
+    button = f'<div class="rowf go"><p class="small sub go-hint" id="setup-hint">{kit.prose(found["hint"])}</p></div>'
     return (f'<section class="stack gap-5" id="setup" aria-labelledby="q-what">'
             f'<form method="post" action="{e(action)}" id="setup-form" class="stack gap-5">'
             f'<div class="stack gap-3"><h2 class="h2" id="q-what">{e(t("start.choices"))}</h2>'
@@ -182,14 +182,15 @@ def _first(text: str) -> str:
 def parts(found: dict[str, Any] | None, link: start_page.Link) -> dict[str, Any] | None:
     """What the start page puts where, for one reading of the setup: `instead`
     stands in place of the button and the next step, `before` goes in front
-    of them, `going` says the page shows something under way, and `css` and
-    `js` are this part's own files. None where there is nothing to draw."""
+    of them, `going` says the page shows something under way, `state` is the
+    setup's (`offer` while its form waits for a press), and `css` and `js`
+    are this part's own files. None where there is nothing to draw."""
     action = link("setup")
     if found is None or not action:
         return None
     found = localised(found)
-    out: dict[str, Any] = {"css": CSS, "js": JS, "instead": None, "before": "", "going": False}
     kind = found.get("state")
+    out: dict[str, Any] = {"css": CSS, "js": JS, "instead": None, "before": "", "going": False, "state": kind}
     if kind == "offer":
         out["instead"] = _offer(found, action)
     elif kind == "running":

@@ -302,8 +302,9 @@ def test_before_a_run_the_button_says_what_a_press_does(project):
     site, echolot = serving(project.ready())
     page = page_of(site)
     go = button(page)
-    check("Check the app, the page's one big button, ready to press",
-          go.text == "Check the app" and "disabled" not in go.attrs and go.attrs["class"] == "btn primary press", go.attrs)
+    check("Check the app, the page's one primary button, in its head and the form's own, ready to press",
+          go.text == "Check the app" and "disabled" not in go.attrs and go.attrs["class"] == "btn primary"
+          and go.attrs["form"] == "check-form" and go in page.one("div", "dash-head").all("button"), go.attrs)
     check("how many launches, about how long, and that the code is not touched",
           hint(page) == "5 launches, about a minute and a half. Nothing in your code changes.", hint(page))
     check("no run is shown, and nothing was started", not page.all("ol", "run") and not echolot.ran)
@@ -387,9 +388,9 @@ def test_the_number_of_launches_is_beside_the_button(project):
     page = page_of(site)
     form = page.one("form", id="check-form")
     field = form.one("input", id="launches")
-    check("the field is the form's own, before its button", [n.attrs.get("id") for n in form.walk()
-          if n.tag in ("input", "button") and n.attrs.get("type") != "hidden"] == ["launches", "check-go"],
-          [n.tag for n in form.walk()])
+    check("the field is the form's own, and its button is the head's", [n.attrs.get("id") for n in form.walk()
+          if n.tag in ("input", "button") and n.attrs.get("type") != "hidden"] == ["launches"]
+          and button(page).attrs["form"] == "check-form", [n.tag for n in form.walk()])
     check("it is named by a label a reader sees", form.one("label", **{"for": "launches"}).text == "Launches")
     check("a whole number from 1 to 20, the browser's to check before a press is sent",
           {k: field.attrs.get(k) for k in ("type", "name", "min", "max", "step", "inputmode", "value")} == {
@@ -683,7 +684,10 @@ def test_check_computer_runs_doctors_checks_and_redraws_the_red_row(project, mon
     check("the card is dash's state", card.attrs["data-state"] == "pc_failed", card.attrs)
     check("the red row, from the log", [b.text for b in card.all("b")] == ["the launch window"])
     form = card.one("form", id="doctor-form")
-    check("the button posts to the route", (form.attrs["method"], form.attrs["action"]) == ("post", site.url("doctor")))
+    check("the form posts to the route", (form.attrs["method"], form.attrs["action"]) == ("post", site.url("doctor")))
+    go = page.one("button", id="doctor-go")
+    check("the head's button sends it", go.attrs.get("form") == "doctor-form" and "disabled" not in go.attrs
+          and "primary" in go.attrs["class"] and not form.all("button"), go.attrs)
     check("in place of the command to copy", not page.all("code", id="next-cmd"))
 
     ran: list = []
@@ -900,10 +904,11 @@ def test_a_press_records_reads_and_shows_the_short_version(project):
           counts == ["1 needs attention", "2 worth a look", "2 are fine", "1 not checked"], counts)
     check("no comparison: there was no report before", not page.all("p", id="run-compare"))
     see = page.one("form", id="check-form").one("a", "btn")
-    check("See the report is the one next step", see.text == "See the report" and "primary" in see.attrs["class"]
+    check("See the report is beside the form, a plain button", see.text == "See the report" and "line" in see.attrs["class"]
           and see.attrs["href"] == f"/{site.token}/report" and get(site, "report").status == 200)
-    check("and Check again stands beside it as the second choice", button(page).text == "Check again"
-          and button(page).attrs["class"] == "btn line", button(page).attrs)
+    check("and Check again stands beside it, a plain button: over its limit, the head's is Dig deeper",
+          button(page).text == "Check again" and button(page).attrs["class"] == "btn line"
+          and page.one("a", id="dash-go").text == "Dig deeper", button(page).attrs)
     check("a page that shows a run that ended does not load itself again", "http-equiv" not in get(site).body.split("</head>")[0]
           .replace('http-equiv="Content-Security-Policy"', ""))
 
@@ -913,8 +918,9 @@ def test_check_again_compares_with_the_report_before_it(project):
     earlier = (project.root / ".echolot" / "out" / "report.json").read_bytes()
     site, echolot = serving(project, window=1500.0)
     page = page_of(site)
-    check("once a report exists the button is Check again", button(page).text == "Check again"
-          and "primary" in button(page).attrs["class"])
+    check("once a report exists the button is Check again, beside the head's Dig deeper of a report over its limit",
+          button(page).text == "Check again" and "line" in button(page).attrs["class"]
+          and page.one("a", id="dash-go").text == "Dig deeper")
     check("and the line says a comparison follows: five against three is enough to tell a change (#825)", hint(page) == (
         "5 launches, about a minute and a half, then a comparison with the report before it. Nothing in your code "
         "changes."), hint(page))
@@ -971,7 +977,7 @@ def test_a_run_that_ended_is_history_once_something_newer_happened(project):
     os.utime(report, (later, later))        # `analyze` by hand, a minute on
     page = page_of(site)
     check("a report written since: the run is not shown as the state of things", not page.all("ol", "run")
-          and button(page).text == "Check again" and "primary" in button(page).attrs["class"])
+          and button(page).text == "Check again" and page.one("h1").text == "Over its limit")
     os.utime(report, (later - 3600, later - 3600))
     kept = (project.root / ".echolot" / "log" / "collect.json").read_bytes()
     (project.root / ".echolot" / "log" / "collect.json").write_text(json.dumps({
@@ -1083,7 +1089,9 @@ def test_with_script_off_the_page_of_a_run_loads_itself_again(project):
     head = body.split("</head>")[0]
     check("in the head, for a browser with script off only",
           '<noscript><meta http-equiv="refresh" content="3"></noscript>' in head, head[-300:])
-    check("Stop is a form, as the button is", read(body).one("div", id="run").one("form").attrs["method"] == "post")
+    check("Stop is a form, as the button is: the head's",
+          read(body).one("div", "dash-head").one("form").attrs["method"] == "post"
+          and read(body).one("button", id="dash-go").text == "Stop" and not read(body).one("div", id="run").all("form"))
     check("with script on the list is asked for instead", read(body).one("div", id="run").attrs["data-poll"]
           == f"/{site.token}/check/state")
 
@@ -1149,7 +1157,7 @@ def test_stop_asks_the_run_to_end_and_the_page_says_it_is_stopping(project):
     check("the request is left for the run's own process", job.stop_path(project.root, "check").read_text() == str(os.getpid()))
     page = page_of(site)
     check("until it has ended the page says it is stopping", "Stopping: the launch in progress is being ended."
-          in page.one("p", id="run-note").text and "disabled" in page.one("div", id="run").one("button").attrs)
+          in page.one("p", id="run-note").text and "disabled" in page.one("button", id="dash-go").attrs)
     check("a second Stop changes nothing", press(site, "check/stop").status == 303)
 
 
@@ -1178,7 +1186,7 @@ def test_stopped_before_the_first_launch_ended(project):
     page = page_of(site)
     check("nothing was finished, and it says so", page.one("p", id="run-end").text
           == "Stopped. No recording was finished, and nothing was analysed.")
-    check("the button is as it was", button(page).text == "Check the app")
+    check("the button checks again", button(page).text == "Check again" and "disabled" not in button(page).attrs)
 
 
 def test_stopped_while_reading_or_before_it(project):
@@ -1214,7 +1222,7 @@ def test_a_recording_that_fails_shows_what_collect_said(project):
     check("and what to do", "Put that right, then press the button again." in page.one("div", id="run").text)
     check("the first launch is the one that did not finish", rows(page)[0] == ("failed", "Launch 1 of 5", "did not finish")
           and rows(page)[-1] == ("wait", "Reading the recordings", ""))
-    check("the button is there to press again", button(page).text == "Check the app" and "disabled" not in button(page).attrs)
+    check("the button is there to press again", button(page).text == "Check again" and "disabled" not in button(page).attrs)
 
 
 def test_a_run_that_ended_is_drawn_as_it_was_while_it_went(project):
