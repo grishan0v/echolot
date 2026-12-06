@@ -16756,6 +16756,7 @@ def _(report):
         assert page.count('name="serial"') == 2 and 'aria-label="sdk_gphone64, serial emulator-5554, an emulator"' in page
         assert 'class="devs" role="group" aria-labelledby="device-found" data-rove>' in page, "one Tab stop"
         assert '<li class="rd" data-row="phone" data-tone="red"><details>' in page, "the phone's row, red, with More"
+        assert 'class="dv-pick"' in page, "each device shows a radio's ring"
         line = ready.read(root, "echolot.yml", site.src)["ready"][1]
         assert line["tone"] == "red" and [d["serial"] for d in line["choice"]["devices"]] == [
             "EXAMPLE0001", "emulator-5554"], line

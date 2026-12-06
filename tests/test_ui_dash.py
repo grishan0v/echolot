@@ -95,6 +95,8 @@ def test_pc_failed(many):
 def test_no_phone(many):
     out = dash.layout(view(many, phone="red"), check(many, why="the phone is not ready"), None, None, [])
     assert out.state == dash.NO_PHONE
+    # Devices connected and none in force ask for a pick; none connected, for a phone (#1458).
+    assert out.headline.key == ("dash.head.pick_phone" if many else "dash.head.no_phone")
     assert (out.primary.key, out.primary.target, out.primary.enabled) == ("dash.primary.check", "check", False)
     assert out.cards == cards(("check",), ("ready",))
     assert out.kpis == ()

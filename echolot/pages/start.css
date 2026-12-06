@@ -81,12 +81,18 @@
 /* the device to record on, and the warning on an emulator */
 .dev-warn { display: block; padding: var(--s2) var(--s3); border-radius: var(--r-m); font-size: var(--t-sm);
   color: var(--amber); background: var(--amber-b); }
-.devs { display: flex; flex-direction: column; gap: var(--s1); margin-left: calc(var(--s3) + 20px - var(--s2)); }
-.dv { display: flex; align-items: center; gap: var(--s3); min-height: var(--h-s); padding: var(--s1) var(--s2);
-  border: 0; border-radius: var(--r-s); background: none; color: var(--ink2); font: inherit; font-size: var(--t-sm);
+.devs { display: flex; flex-direction: column; gap: var(--s2); margin-left: calc(20px + var(--s3)); }
+.dv { display: flex; align-items: center; gap: var(--s3); min-height: var(--h-l); padding: var(--s1) var(--s3);
+  border: 0; border-radius: var(--r-m); background: none; color: var(--ink2); font: inherit; font-size: var(--t-sm);
   line-height: 1.3; text-align: left; cursor: pointer; }
-.dv:not(.dv-off):hover { box-shadow: inset 0 0 0 999px var(--wash); color: var(--ink); }
-.dv[aria-pressed="true"] { background: var(--hi); color: var(--ink); cursor: default; }
+.dv:not(.dv-off) { box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); }
+.dv:not(.dv-off):hover { box-shadow: inset 0 0 0 1px var(--ink2), inset 0 0 0 999px var(--wash); }
+.dv[aria-pressed="true"] { background: var(--hi); box-shadow: none; cursor: default; }
+.dv[aria-pressed="true"]:hover { box-shadow: none; }
+/* a radio's ring at the end of a device that can be picked, filled on the one recorded on */
+.dv-pick { flex: none; width: 16px; height: 16px; margin-left: auto; border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--ink2); }
+.dv[aria-pressed="true"] .dv-pick { box-shadow: inset 0 0 0 1.5px var(--ink), inset 0 0 0 4px var(--hi), inset 0 0 0 8px var(--ink); }
 .dv[aria-pressed="true"]:not(:focus-visible) { outline: 1px solid var(--ink2); outline-offset: -1px; }
 .dv.dv-off { cursor: help; }
 .dev-i { width: 20px; height: 20px; flex: none; }

@@ -938,10 +938,9 @@ def test_no_phone(project, adb):
     again = [a for a in page.all("a", "btn") if a.text == "Refresh"][0]
     check("Refresh is a plain button: the primary one is the head's", "line" in again.attrs["class"])
     check("the head says what is missing", page.one("h1").text == "A phone is needed", page.one("h1").text)
-    check("and the button waits for the phone, with the reason and what to do beside it",
+    check("and the button waits for the phone, pointing at its row, which says the reason and what to do",
           "disabled" in page.one("button", id="check-go").attrs and page.one("p", id="check-hint").text
-          == "The phone is not ready: adb sees no devices at all. Plug in a phone or start an emulator.",
-          page.one("p", id="check-hint").text)
+          == "Not yet: the Phone row under Readiness says what is in the way.", page.one("p", id="check-hint").text)
     check("what scan says of the devices is under All settings",
           "none attached" in setting(page, "The phone").text, setting(page, "The phone").text)
 
@@ -965,7 +964,7 @@ def test_several_phones_before_the_setup_and_local_yml_names_one(project, adb):
     tone, text = lines(read(get(site).body))["The phone"]
     check("red, with both named", tone == "red" and "several devices connected: EXAMPLE0001, emulator-5554" in text, text)
     check("and only what works from the page: the list under the line, or runner.device in local.yml",
-          "Pick the one to record on under “The phone”" in text and "runner.device in local.yml" in text
+          "Pick the one to record on under Phone on the start page" in text and "runner.device in local.yml" in text
           and "--device" not in text, text)
     (project.root / "local.yml").write_text("runner:\n  device: EXAMPLE0001\n", encoding="utf-8")
     check("Refresh", get(site, "anew").status == 303)

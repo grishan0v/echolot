@@ -62,7 +62,7 @@ def said_of(view: dict[str, Any]) -> list[Message]:
 
 
 def _readiness(view: dict[str, Any], said: Sequence[Message], again: str, pick: str | None = None,
-               state: str = "", doctor: bool = False) -> str:
+               state: str = "", doctor: bool = False, head: str = "") -> str:
     """The Readiness card: a row for this computer, the phone and the app,
     each its name and a few words under it (`_short`), and Refresh, a plain
     button at its head: the page's one primary button is in the page's head.
@@ -76,11 +76,12 @@ def _readiness(view: dict[str, Any], said: Sequence[Message], again: str, pick: 
     the sentence would send to a terminal. A red row is drawn red. The
     phone's row holds a green emulator's warning (`_on_emulator`) and the
     devices adb found, where there is a choice (`_devices`).
-    `state` is the page's (`dash.layout`): a row says nothing its head says."""
+    `state` is the page's (`dash.layout`) and `head` its headline's message:
+    a row says nothing the head says."""
     rows = []
     for (name, icon), line, (key, args) in zip(_ROWS, view["ready"], said, strict=True):
         tone = line["tone"]
-        short = _short(name, line, key, args, state)
+        short = _short(name, line, key, args, state, head)
         plain = tone == "green" and key in _PLAIN
         state_said = "" if plain else f'<span class="vh">{e(line["state"])}: </span>'
         words = (f'<span class="rd-tx">{state_said}<b>{e(t("dash.ready." + name))}</b>'
@@ -105,12 +106,14 @@ def _readiness(view: dict[str, Any], said: Sequence[Message], again: str, pick: 
             f'<ul class="ready" aria-label="{e(t("start.ready_label"))}">{"".join(rows)}</ul></section>')
 
 
-def _short(name: str, line: dict[str, Any], key: str | None, args: dict[str, Any], state: str) -> str:
+def _short(name: str, line: dict[str, Any], key: str | None, args: dict[str, Any], state: str, head: str = "") -> str:
     """What a row says under its name, as markup, by the line's tone: the
     few words of its sentence that matter at a glance. A connected phone is
     its model, or how many are connected where there are several; the app,
     its build where the line names the one measured. A red computer says
-    nothing on a page whose head says its self-check did not pass."""
+    nothing on a page whose head says its self-check did not pass, and a
+    phone with devices to pick from, under a head that asks for the pick
+    (`head`), how many there are."""
     tone = line["tone"]
     if tone == "grey":
         return e(t("dash.ready.not_checked"))
@@ -123,6 +126,9 @@ def _short(name: str, line: dict[str, Any], key: str | None, args: dict[str, Any
         if tone == "green":
             n = len(choice.get("devices") or ()) + len(choice.get("others") or ())
             return e(t("dash.ready.phones", n=n)) if n > 1 else _breakable(str(line.get("model") or line.get("serial") or ""))
+        n = len(choice.get("devices") or ()) + len(choice.get("others") or ())
+        if head == "dash.head.pick_phone":
+            return e(t("dash.ready.phones", n=n))
         return e(t("dash.ready.phone_pick" if choice.get("devices") else "dash.ready.phone_not_ready"))
     if tone == "green":
         return markup("dash.ready.app_build", build=args["build"]) if key == "ready.app.ok" else e(t("dash.ready.app_ok"))
@@ -165,8 +171,10 @@ def _devices(line: dict[str, Any], pick: str | None) -> str:
     """The devices adb found, under the phone's row, where it has a choice
     and the server takes the press (#1390): a list, one a device, each by its
     model alone, and the list is the choice itself. It is one Tab stop, the
-    arrow keys move along it (`rove.js`). Pressing a device records on it;
-    the one in force is marked (`aria-pressed`), on the selected surface; an
+    arrow keys move along it (`rove.js`). Each is a button with a radio's
+    ring at its end, so that it reads as one to pick; pressing a device
+    records on it. The one in force is marked (`aria-pressed`), its ring
+    filled, on the selected surface; an
     emulator has an icon of its own. A device adb lists and cannot use is
     off and presses nothing, why beside it. Every device is labelled by its
     model and serial, which tells two of one model apart, and an emulator
@@ -189,7 +197,7 @@ def _devices(line: dict[str, Any], pick: str | None) -> str:
         items.append(f'<button type="submit" name="serial" value="{e(serial)}" class="dv{" dv-emu" if emulator else ""}" '
                      f'aria-pressed="{"true" if on else "false"}" aria-label="{e(label)}" title="{e(title)}">'
                      f'{_device_icon("emulator" if emulator else "phone")}<span class="dv-name">{_breakable(name)}</span>'
-                     f'</button>')
+                     f'<span class="dv-pick" aria-hidden="true"></span></button>')
     for o in others:
         serial, state = str(o["serial"]), _state(o.get("state") or "")
         why = t("start.device.off", serial=serial, state=state)
@@ -717,6 +725,22 @@ def _choices(offer: dict[str, Any], frozen: bool) -> str:
             f'<div class="opts" role="radiogroup" aria-labelledby="q-what">{cards}</div></div>')
 
 
+def _pointed(check: dict[str, Any], lines: Sequence[dict[str, Any]], doctor: bool) -> dict[str, Any]:
+    """The button's reading with each reason the page shows elsewhere cut to
+    a line that points at it, so the page does not say one thing twice: a
+    ready line's (`check.offer`'s `no_record`) at its row of the Readiness
+    card, and a self-check that did not pass, while its card is drawn
+    (`doctor`), at that card. The page that refuses a press,
+    and every other page, still says the reason whole."""
+    offer = check["offer"]
+    red = next((name for (name, _), line in zip(_ROWS[1:], lines[1:], strict=True) if line["tone"] == "red"), None)
+    pointer = t("start.form.why_row", row=t("dash.ready." + red)) if red else None
+    choices = [{**c, "why": pointer} if pointer and c.get("why") and c.get("why") == c.get("no_record") else c
+               for c in offer.get("choices") or ()]
+    why = t("start.form.why_doctor") if doctor else offer.get("why")
+    return {**check, "offer": {**offer, "choices": choices, "why": why}}
+
+
 def _why(offer: dict[str, Any], choice: dict[str, Any] | None) -> str | None:
     """Why a press would start nothing now: for every choice, or for this one."""
     return offer.get("why") or (choice or {}).get("why")
@@ -1132,9 +1156,13 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
         setup_state = {"state": setup["state"]} if setup and setup.get("state") else None
         layout = dash.layout(view, check, setup_state, None, view.get("latest") or ())
     said = said_of(view)
+    stopped_by = getattr(((check or {}).get("offer") or {}).get("why"), "key", None)
     view, check = localised(view), localised(check)
     name = view.get("name")
     step = view["next"]
+    if check is not None:
+        on_page = bool(doctor) and "what" not in step and not dig_html and stopped_by == "check.why.doctor"
+        check = _pointed(check, view["ready"], on_page)
     target = layout.primary.target
     parts: dict[str, str] = {}
     forms: set[str] = set()
@@ -1176,7 +1204,7 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
         css += ("elsewhere.css",)
     parts["dig"] = dig_html
     parts["ready"] = _readiness(view, said, link("anew") or link("start") or "", link("device"), layout.state,
-                                doctor=bool(doctor and parts.get("next") == doctor.get("html")))
+                                doctor=bool(doctor and parts.get("next") == doctor.get("html")), head=layout.headline.key)
     parts["reports"] = _reports(view, link, far_card)
     button, go_id = _primary(layout, link, _dig_href(view, check, link), forms)
     sub = _subtitle(layout, view, check)

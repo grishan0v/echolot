@@ -41,7 +41,11 @@ that card instead:
 
 Red is something in the way, and the row is drawn red. Grey is something
 echolot cannot tell from here; it stops nothing. **Refresh**, at the card's
-head, reads everything anew.
+head, reads everything anew. While the phone's or the app's row is red, the
+line beside **Check the app** points at that row instead of saying its
+sentence again, and while the self-check card is on the page, at that card;
+a press that reaches the server all the same is refused with the sentence
+whole.
 
 **Whether the app can be traced is the installed build's.** `collect`
 records the build on the phone, so where the phone is connected and has the
@@ -63,7 +67,9 @@ a manifest that does not read, the line reads the source manifests, as
 
 The phone's row says the model of the device in force, or how many are
 connected. **With several devices connected** the row lists them under it,
-each by its model alone, and the list is the choice. The list is one stop of
+each by its model alone, and the list is the choice: each device is a button
+with a radio's ring at its end, filled on the one in force. While none is,
+the page's head asks to pick a phone to record on. The list is one stop of
 Tab, which comes to the device in force, and the arrow keys move along it.
 Each device is labelled by its model and serial for a screen reader and on
 hover, and an emulator has an icon of its own, a phone on a screen. Pressing a

@@ -583,18 +583,25 @@ def no_setup(monkeypatch):
 
 
 def blocked(project: Project, site: ui.Site | None = None, echolot: Echolot | None = None) -> str:
-    """The reason beside a disabled button; and a press all the same starts nothing."""
+    """The reason a press is refused, and a press all the same starts
+    nothing. Beside the disabled button the page says it whole, or, where
+    the page shows it elsewhere already, a line that points there (#1458):
+    a ready line's at its row of the Readiness card, a self-check that did
+    not pass at its card."""
     if site is None:
         site, echolot = serving(project)
     page = page_of(site)
     check("the button is there, and disabled", "disabled" in button(page).attrs, button(page).attrs)
-    why = hint(page)
+    beside = hint(page)
     check("the reason is beside it for every reader, not in a tooltip",
           page.one("p", id="check-hint").attrs.get("role") == "status" and "title" not in button(page).attrs)
     before = files(project.root)
     reply = press(site, fields={"what": "record:coldStart"})
-    check("a press that reaches the server all the same is refused with the same reason",
-          reply.status == 409 and read(reply.body).one("p", "lead").text == why, (reply.status, reply.body[:300]))
+    why = read(reply.body).one("p", "lead").text if reply.status == 409 else ""
+    pointers = {f"Not yet: the {row} row under Readiness says what is in the way." for row in ("Phone", "App")}
+    pointers.add("Not yet: the self-check comes first.")
+    check("a press that reaches the server all the same is refused with the reason whole, which the page says "
+          "or points at", reply.status == 409 and (beside == why or beside in pointers), (reply.status, beside, why))
     check("nothing started, nothing written", not echolot.ran and files(project.root) == before)
     return why
 
@@ -769,16 +776,17 @@ def card_of(page, name: str):
 COMPUTER, APP_ROW = ("computer", "green", "Self-check passed", "check"), ("app", "green", "The benchmark build", "check")
 
 
-@pytest.mark.parametrize("listing, phone, state", [
-    ("", ("phone", "red", "Not ready", "fold"), "no_phone"),
-    (ONE, ("phone", "green", "Pixel_8", "check"), "ready"),
-    (THREE, ("phone", "red", "Pick the one to record on", "fold"), "no_phone"),
+@pytest.mark.parametrize("listing, phone, head", [
+    ("", ("phone", "red", "Not ready", "fold"), "A phone is needed"),
+    (ONE, ("phone", "green", "Pixel_8", "check"), "Ready to check the app"),
+    (THREE, ("phone", "red", "3 devices", "fold"), "Pick a phone to record on"),
 ], ids=["no device", "one", "three, none picked"])
-def test_the_readiness_card_has_a_row_for_the_computer_the_phone_and_the_app(project, adb, listing, phone, state):
+def test_the_readiness_card_has_a_row_for_the_computer_the_phone_and_the_app(project, adb, listing, phone, head):
     adb.listing = listing
     site, _ = serving(project.ready())
     page = page_of(site)
-    check("the page's state", page.one("div", "dash").attrs["data-state"] == state)
+    check("the head: a phone where none is connected, a pick where several are and none is in force",
+          page.one("h1").text == head, page.one("h1").text)
     card = card_of(page, "ready")
     check("the card stands where dash.layout puts it: on the right, beside the check",
           card in page.all("div", "dash-col")[1].kids and card_of(page, "check") in page.all("div", "dash-col")[0].kids)
@@ -790,8 +798,11 @@ def test_the_readiness_card_has_a_row_for_the_computer_the_phone_and_the_app(pro
         check("a phone that is not ready is a red row whose More unfolds why",
               row.one("summary").one("span", "rd-go").text == "More"
               and row.one("p", "rd-says").text.startswith("in the way: The phone is not ready: "), row.text)
-        check("the head says a phone is needed, and the row nothing the same",
-              page.one("h1").text == "A phone is needed" and "needed" not in row.one("summary").text)
+        check("the row says nothing the head says", row.one("summary").text.split("in the way:")[-1].strip()
+              not in head and "needed" not in row.one("summary").text, row.one("summary").text)
+        check("the check's card does not say it again: its line points at the row",
+              hint(page) == "Not yet: the Phone row under Readiness says what is in the way."
+              and "EXAMPLE000" not in card_of(page, "check").text, hint(page))
     else:
         check("a row that passes ends in a check, its sentence for a screen reader",
               row.one("p", "rd-says").attrs["class"] == "vh rd-says"
@@ -854,6 +865,22 @@ def test_in_a_browser_tab_comes_to_the_selected_device_and_the_arrows_move_on(ch
             hi = tab.eval("getComputedStyle(document.documentElement).getPropertyValue('--hi').trim()")
             check("the selected device has the selected surface and a 1 px ring; the others no surface",
                   look[1:3] == ["solid", "1px"] and look[3] == "rgba(0, 0, 0, 0)" and look[0] != look[3] and hi, (look, hi))
+            check("each device that can be picked shows a radio's ring, so it reads as one to pick",
+                  tab.eval(f"{devs}.map(b => !!b.querySelector('.dv-pick') && b.querySelector('.dv-pick')"
+                           ".getBoundingClientRect().width > 0)") == [True, True, True])
+            tab.eval(f"{devs}[0].click()")
+            pressed = None
+            for _ in range(100):
+                try:
+                    pressed = tab.eval(f"document.readyState === 'complete' && {devs}.map(b => b.ariaPressed)")
+                except RuntimeError:
+                    pressed = None  # the page is being replaced
+                if pressed == ["true", "false", "false"]:
+                    break
+                time.sleep(0.05)
+            check("a click picks it: the page comes back with it in force, and local.yml names it",
+                  pressed == ["true", "false", "false"] and "device: EXAMPLE0001" in
+                  (project.root / "local.yml").read_text(encoding="utf-8"), pressed)
         finally:
             tab.close()
 
@@ -871,6 +898,8 @@ def test_a_computer_that_did_not_pass_goes_to_its_self_check(project):
           and page.one("ul", "ready").one("a", "rd-go").attrs["href"] == "#doctor"
           and page.all("article", id="doctor"), readiness(page))
     check("Check computer is the head's button still", page.one("button", id="doctor-go").attrs.get("form") == "doctor-form")
+    check("and the check's line points at it rather than say the head again",
+          hint(page) == "Not yet: the self-check comes first.", hint(page))
 
 
 def test_a_row_that_is_not_checked_or_says_more_than_it_shows_keeps_its_sentence_behind_more(project):

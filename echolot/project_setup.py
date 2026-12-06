@@ -585,13 +585,11 @@ def first_check(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
                     "installed there as it is: echolot opens what is installed, and installs nothing. To measure a "
                     f"change to the code, install the new build first. {how}", app=what, how=how)
     how = _install_words(project, cfg, package, facts, device=device)
-    text = Said("project_setup.first.install", f"Before the first check, {what} has to be on the phone as the build "
+    # A phone that is not ready is the Readiness card's to say, beside this
+    # note on the same page (#1458).
+    return Said("project_setup.first.install", f"Before the first check, {what} has to be on the phone as the build "
                 f"you want measured: echolot opens what is installed there, and installs nothing. {how}",
                 app=what, how=how)
-    if any(line["tone"] == "red" for line in lines[1:2]):
-        text = joined([text, Said("project_setup.first.connect", "And the phone has to be connected: the line "
-                                  "marked red says how.")])
-    return text
 
 
 def _install_task(project: Path, cfg: Config, package: str, facts: scan_mod.Facts | None,
