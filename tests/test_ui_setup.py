@@ -177,9 +177,14 @@ def test_a_project_with_no_config_gets_the_question_and_one_button(project, adb)
         "type": "radio", "name": "what", "value": "launch", "checked": None}, [c.one("input").attrs for c in cards])
     check("how the app opens, in plain words", cards[0].one("span", "opt-t").text == "How the app opens"
           and "From the tap on its icon until the first screen is there" in cards[0].one("span", "opt-d").text)
-    app = page.one("div", id="setup-app").one("div", "found").one("p").text
-    check("whose app it is, by the two names a person knows: the package and the build", app.startswith("Is this your app?")
-          and f"echolot found {APP} in app/build.gradle.kts, and will measure its benchmark build" in app, app)
+    app = page.one("div", id="setup-app").one("p").text
+    check("the app in one line: its package and the file it was found in", app == f"{APP} app/build.gradle.kts", app)
+    mine = page.one("div", id="more-setup").one("div", id="setup-mine").one("p").text
+    check("whose app it is, at length behind More, by the two names a person knows: the package and the build",
+          mine.startswith("Is this your app?")
+          and f"echolot found {APP} in app/build.gradle.kts, and will measure its benchmark build" in mine, mine)
+    check("the More that opens it beside the question",
+          page.one("section", id="setup").one("a", "dr-o").attrs["href"] == "#more-setup")
     go = page.one("button", id="setup-go")
     check("one button, the screen's next step: the head's, which sends the form", go.text == "Set it up"
           and go.attrs["type"] == "submit" and go.attrs["form"] == "setup-form" and "primary" in go.attrs["class"]
@@ -199,10 +204,12 @@ def test_anything_else_stays_the_agents_setup_in_one_line(project):
     other = page_of(site_of(project.app())).one("div", id="setup-other")
     check("where echolot was never here it starts with init, to copy", "An agent sets that up" in other.text
           and other.one("code", id="setup-agent").text == "echolot init", other.text)
-    form = page_of(site_of(project)).one("form", id="setup-form")
+    page = page_of(site_of(project))
+    form = page.one("form", id="setup-form")
     order = [n.attrs.get("id") for n in form.walk() if n.attrs.get("id") in ("q-what", "limit", "setup-hint", "setup-other")]
-    check("it stands under the line of the button: the page's own way comes first",
-          order == ["q-what", "limit", "setup-hint", "setup-other"], order)
+    check("the card keeps the page's own way: the question, the limit and the line of the button",
+          order == ["q-what", "limit", "setup-hint"], order)
+    check("and the agent's way is behind More (#1504)", page.one("div", id="more-setup").all("div", id="setup-other"))
     page = page_of(site_of(project.app().agents().doctor()))
     other = page.one("div", id="setup-other")
     check("then the agent's own way in, the one `next` names", other.one("code", id="setup-agent").text == "echolot guide setup"
@@ -741,9 +748,9 @@ def test_several_apps_in_one_repository_are_said_beside_the_name(project):
     other.mkdir(parents=True)
     shutil.copy(project.root / "app" / "src" / "main" / "AndroidManifest.xml", other / "AndroidManifest.xml")
     (project.root / "wear" / "build.gradle.kts").write_text(GRADLE.replace(APP, "com.example.wear"), encoding="utf-8")
-    box = page_of(site_of(project)).one("div", id="setup-app")
+    box = page_of(site_of(project)).one("div", id="setup-mine")
     said = box.one("p", "says").text
-    check("scan's note stands under the question, in its words", said.startswith("echolot scan says: several modules declare a "
+    check("scan's note stands under whose app it is, behind More, in its words", said.startswith("echolot scan says: several modules declare a "
           "launcher Activity") and "and :app (app) is read" in said and "The others: :wear (wear" in said, said)
     check("which scan prints", said[len("echolot scan says: "):] in re.sub(r"\s+", " ", said_by(["scan"])))
 
@@ -1182,8 +1189,10 @@ def test_with_script_switched_off_every_step_is_a_form_or_a_fold(project):
           and form.one("input", id="limit").attrs["name"] == "limit"
           and page.one("button", id="setup-go").attrs == {"type": "submit", "form": "setup-form", "class": "btn primary",
                                                           "id": "setup-go", "aria-describedby": "setup-hint", "data-dash": None})
-    check("what it writes is a fold of the browser's own", form.one("details", id="setup-writes").all("summary"))
-    check("the command to copy can be reached and read without the button", form.one("code", id="setup-agent").attrs["tabindex"] == "0")
+    more = page.one("div", id="more-setup")
+    check("what it writes is a fold of the browser's own", more.one("details", id="setup-writes").all("summary"))
+    check("the command to copy can be reached and read without the button", more.one("code", id="setup-agent").attrs["tabindex"] == "0")
+    check("and More is a link to the drawer, which opens with script off too", page.one("a", href="#more-setup"))
 
 
 def test_the_setup_pages_own_styles_keep_to_the_tokens():

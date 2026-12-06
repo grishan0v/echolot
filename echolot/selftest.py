@@ -17602,8 +17602,8 @@ def _dash_head_check(_report):
 
 
 @logic("ui: the start page draws only the cards its layout names, keeps Check again in every state with a report, "
-       "opens All settings from the gear with Readiness in it where no card has it, and says the note before a "
-       "first check in one line")
+       "opens All settings from the gear with Readiness in it where no card has it, says the note before a first "
+       "check and each line of the setup card in one line, and draws the self-check as the card's rows")
 def _dash_only_its_cards_check(_report):
     """#1504: a part no card of `dash.layout` named followed the grid, as
     wide as both columns, and All settings followed that: `setup` was 2457
@@ -17613,8 +17613,10 @@ def _dash_only_its_cards_check(_report):
     has Dig deeper at its head and Check again beside it. All settings is a
     drawer the gear opens, the Readiness card first in it where the state
     draws none, and the note before a first check keeps one line, the rest
-    behind More."""
-    from .pages import dash, kit, setup_page, start_page
+    behind More. So does the setup card: the question, the app, the limit
+    and the line of the button, each a line. The self-check is the rows of
+    its card, no tile with an icon inside it."""
+    from .pages import dash, doctor_page, kit, setup_page, start_page
 
     def link(name, **_):
         return f"/{name}"
@@ -17657,6 +17659,21 @@ def _dash_only_its_cards_check(_report):
     page, drawer = note.split("<!--drawer-->")
     assert "Install the build to measure on the phone first." in page and 'href="#more-first"' in page, page
     assert "has to be on the phone" not in page and "has to be on the phone" in drawer, drawer
+    found = {"choices": [{"name": "launch", "title": "How the app opens", "text": "From the tap to the first screen.",
+                          "checked": True, "config": "scenario: coldStart"}],
+             "package": "com.example.app", "script": "app/build.gradle.kts", "noted": [], "limit": (0.1, 60.0),
+             "hint": "Writes echolot.yml.", "writes": [], "init": True,
+             "other": {"text": "Something else?", "command": "echolot init"}}
+    offer = setup_page._offer(found, "/setup")
+    drawer = "".join(kit._DRAWN.findall(offer))
+    card = kit._DRAWN.sub("", offer)
+    assert 'href="#more-setup"' in card and "Is this your app?" not in card and 'id="setup-other"' not in card, card
+    assert ('<b>com.example.app</b> <code>app/build.gradle.kts</code>' in card and 'id="limit"' in card
+            and 'id="setup-hint"' in card), card
+    assert ("Is this your app?" in drawer and 'id="limit-h"' in drawer and 'id="setup-writes"' in drawer
+            and 'id="setup-other"' in drawer), drawer
+    doctor = doctor_page.pc_failed({"last_doctor": {"facts": {"failed": ["frame_jank"]}}}, {"kind": "doctor"}, link)
+    assert doctor and 'class="ic"' not in doctor["html"] and '<div class="rd-head"><h2 class="t-title">' in doctor["html"]
 
 
 @logic("ui: while a check records, the line under the head counts the launch under way, or a round's launches "

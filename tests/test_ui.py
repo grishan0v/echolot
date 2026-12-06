@@ -1050,7 +1050,7 @@ def test_at_a_phones_width_the_setup_question_keeps_to_the_screen(chrome, projec
         tab = chrome.page(390, 844, reduce=True, dark=dark)
         try:
             tab.goto(f"http://{ui.HOST}:{server.site.port}/{server.site.token}/")
-            check("the question is on the page", tab.eval("!!document.querySelector('#setup-app .found .appi')"))
+            check("the question is on the page", tab.eval("!!document.querySelector('#setup-app.found .appi')"))
             sizes = tab.eval("[document.documentElement.scrollWidth, innerWidth]")
             check("no wider than the screen", sizes[0] <= 390 and sizes[1] == 390, sizes)
             past = tab.eval(f"{PAST_SCREEN}(390)")
@@ -1736,8 +1736,8 @@ def test_several_scenarios_are_a_table_of_their_last_reports(project):
     check("the times as the head and the verdict say them; with no limit, no bar",
           [r.one("span", "sc-v").text for r in rows] == ["0.3 s", "1.9 s · 3.8×", "0.5 s"] and not rows[2].all("span", "sc-bar"),
           [r.text for r in rows])
-    check("how many times the limit is red, as the bar is", rows[0].one("span", "sc-x").text == "· 3.8×"
-          and ".sc-x { color: var(--red); }" in page.one("style").text and not rows[1].all("span", "sc-x"))
+    check("how many times the limit is red, as the bar is", rows[1].one("span", "sc-x").text == "· 3.8×"
+          and ".sc-x { color: var(--red); }" in page.one("style").text and not rows[0].all("span", "sc-x"))
     check("on a screen wide enough for its columns the bar is at most 200 px",
           "@media (min-width: 761px) { .sc-bar { max-width: 200px; }" in page.one("style").text)
     other = card.one("div", "sc-top").one("a", "dr-o")

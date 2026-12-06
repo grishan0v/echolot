@@ -93,33 +93,42 @@ def _writes(found: dict[str, Any]) -> str:
 
 
 def _offer(found: dict[str, Any], action: str, icon: str | None = None) -> str:
-    """The question with its answers, who the app is, the limit, the fold and
-    the line beside the button: one form. The button is the start page's
+    """The question with its answers, the app, the limit and the line beside
+    the button: one form, each a line. The button is the start page's
     primary one, in its head, and sends this form (`form="setup-form"`).
-    Who the app is opens with its mark (`kit.app_mark`): the icon at `icon`,
-    where an earlier setup wrote one, else the first letter of its id."""
+    The app opens with its mark (`kit.app_mark`): the icon at `icon`, where
+    an earlier setup wrote one, else the first letter of its id.
+
+    What explains them at length is in the drawer More opens beside the
+    question (#1504): whether the app is yours, what the limit does, what a
+    press writes, and the way an agent sets up anything else."""
     cards = "".join(
         f'<label class="opt"><input type="radio" name="what" value="{e(c["name"])}"{" checked" if c["checked"] else ""}>'
         f'<span class="rd"></span><span class="opt-t">{e(c["title"])}</span>'
         f'<span class="opt-d">{kit.prose(c["text"])}</span></label>' for c in found["choices"])
     key = "setup.app.found" + ("_in" if found.get("script") else "") + ("_variant" if found.get("variant") else "")
     found_it = markup(key, package=found["package"], script=found.get("script") or "", variant=found.get("variant") or "")
-    app = (f'<div class="stack gap-2" id="setup-app"><div class="found">{kit.app_mark(found["package"], icon)}'
-           f'<p class="measure"><b>{e(t("setup.app.lead"))}</b> {found_it}</p></div>{_says(found["noted"])}'
-           + (f'<p class="small sub measure" id="setup-benchmark">{kit.prose(found["benchmark"])}</p>'
-              if found.get("benchmark") else "") + '</div>')
+    where = found.get("script") or ""
+    app = (f'<div class="found" id="setup-app">{kit.app_mark(found["package"], icon)}'
+           f'<p class="small"><b>{e(found["package"])}</b>' + (f' <code>{e(where)}</code>' if where else "")
+           + '</p></div>')
     low, high = found["limit"]
-    limit = (f'<div class="stack gap-2"><label class="field" for="limit">{e(t("limit.before"))} '
+    limit = (f'<label class="field" for="limit">{e(t("limit.before"))} '
              '<input type="text" inputmode="decimal" maxlength="6" id="limit" name="limit" autocomplete="off" '
-             f'aria-describedby="limit-h"> {e(t("limit.seconds"))}</label>'
-             f'<p class="small sub measure" id="limit-h">{e(t("setup.limit.hint", low=f"{low:g}", high=f"{high:g}"))}'
-             '</p></div>')
+             f'aria-describedby="limit-h"> {e(t("limit.seconds"))}</label>')
     button = f'<div class="rowf go"><p class="small sub go-hint" id="setup-hint">{kit.prose(found["hint"])}</p></div>'
-    return (f'<section class="stack gap-5" id="setup" aria-labelledby="q-what">'
-            f'<form method="post" action="{e(action)}" id="setup-form" class="stack gap-5">'
-            f'<div class="stack gap-3"><h2 class="h2" id="q-what">{e(t("start.choices"))}</h2>'
-            f'<div class="opts" role="radiogroup" aria-labelledby="q-what">{cards}</div></div>'
-            f'{app}{limit}{_writes(found)}{button}{_other(found["other"])}</form></section>')
+    more = kit.drawer("setup", t("setup.more.title"), (
+        f'<div class="stack gap-2" id="setup-mine"><p class="measure"><b>{e(t("setup.app.lead"))}</b> {found_it}</p>'
+        f'{_says(found["noted"])}'
+        + (f'<p class="small sub measure" id="setup-benchmark">{kit.prose(found["benchmark"])}</p>'
+           if found.get("benchmark") else "") + '</div>'
+        f'<p class="small sub measure" id="limit-h">{e(t("setup.limit.hint", low=f"{low:g}", high=f"{high:g}"))}</p>'
+        f'{_writes(found)}{_other(found["other"])}'))
+    return (f'<section class="stack gap-4" id="setup" aria-labelledby="q-what">'
+            f'<form method="post" action="{e(action)}" id="setup-form" class="stack gap-4">'
+            f'<div class="stack gap-3"><div class="rd-head"><h2 class="h2" id="q-what">{e(t("start.choices"))}</h2>'
+            f'{more}</div><div class="opts" role="radiogroup" aria-labelledby="q-what">{cards}</div></div>'
+            f'{app}{limit}{button}</form></section>')
 
 
 def _cannot(found: dict[str, Any]) -> str:

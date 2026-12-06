@@ -285,6 +285,7 @@
   "setup.says": "{who} says: {said}",
   "setup.for.benchmark": "With the macrobenchmark:",
   "setup.for.launch": "With the build on your phone:",
+  "setup.more.title": "Before you set it up",
   "setup.writes.title": "What Set it up writes",
   "setup.writes.new": "Every file is new unless it says otherwise, and no file of yours is replaced. An `echolot.yml` that is already there stops the press.",
   "setup.writes.text": "The text of `echolot.yml`. With a limit, its `budget_ms` line holds the limit in milliseconds.",
