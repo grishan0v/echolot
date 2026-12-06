@@ -395,9 +395,10 @@ def topbar(crumbs: Sequence[str | None], steps: Steps = (), phone: dict[str, Any
     which the gear opens there and from every other page. `icon` is the app's mark (`app_mark`), drawn
     before its id."""
     # A space either side of the slash: the line breaks there, between two
-    # names, and never inside one ("col / dStart", #825).
+    # names, and never inside one ("col / dStart", #825). A long package
+    # breaks after one of its dots, never inside a part (#1131).
     app, scenario, *words = [*crumbs, None, None][:max(len(crumbs), 2)]
-    named = ([f'<b class="mono">{e(app)}</b>'] if app else []) + ([f'<span class="mono">{e(scenario)}</span>'] if scenario else []) \
+    named = ([f'<b class="mono">{heading(app)}</b>'] if app else []) + ([f'<span class="mono">{e(scenario)}</span>'] if scenario else []) \
         + [e(w) for w in words if w]
     crumb = ' <i aria-hidden="true"></i> '.join(named)
     if crumb and icon:
@@ -548,6 +549,10 @@ _PATHS = {
     # the start page's run: fewer and more launches, the phone cooling down, what a run left, what a command printed
     "minus": "M5 10h10",
     "plus": "M10 5v10M5 10h10",
+    # the start page's primary button: check, stop, dig deeper
+    "play": "M7 4.6v10.8l8.6-5.4L7 4.6Z",
+    "stop": "M6.6 5h6.8A1.6 1.6 0 0 1 15 6.6v6.8a1.6 1.6 0 0 1-1.6 1.6H6.6A1.6 1.6 0 0 1 5 13.4V6.6A1.6 1.6 0 0 1 6.6 5Z",
+    "dig": "M9.2 14.2a5 5 0 1 0 0-10 5 5 0 0 0 0 10ZM16.6 16.6l-3.9-3.9",
     "thermo": "M8.4 11.6V4.4a1.6 1.6 0 0 1 3.2 0v7.2a3.2 3.2 0 1 1-3.2 0ZM10 8.2v5.4",
     "folder": "M2.9 5.4a1.2 1.2 0 0 1 1.2-1.2h3.6l1.7 1.9h6.5a1.2 1.2 0 0 1 1.2 1.2v8.3a1.2 1.2 0 0 1-1.2 1.2H4.1a1.2 1.2 0 0 1-1.2-1.2z",
     "printed": "M3.3 4.2h13.4v11.6H3.3zM6.2 8l2.4 2-2.4 2M10.4 12.4h3.4",

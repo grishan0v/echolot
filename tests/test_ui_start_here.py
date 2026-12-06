@@ -2,8 +2,10 @@
 """Where the start page starts.
 
 Its head, in each state `dash.layout` names (#1457): the headline in one
-line, the one primary button of the state, which no card repeats, and the
-link to that button as the first stop of Tab.
+line, a report's time in it (#1506), the line under it, which never says the
+app and scenario again, the one primary button of the state, which no card
+repeats, and the link to that button as the first stop of Tab where it can
+be pressed.
 
 The cards for a benchmark's tests that start the app or compile it in
 different ways: each says how in words, with the test's name under that, and
@@ -14,6 +16,7 @@ when the page opens.
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -110,12 +113,14 @@ def test_tests_that_compile_the_app_differently_read_apart(project):
 
 def test_an_open_investigation_keeps_the_page_on_its_scenario(project):
     """The page of an open investigation has no Check card to choose in
-    (#1504): its top bar and the line under its head name the scenario."""
+    (#1504): its top bar names the scenario, and the line under its head
+    does not say it again (#1506)."""
     project.hunt(1, "why is it slow without compilation", "open", current=True, scenario="noCompilation")
     page = _page(project, COMPILED)
     check("the page is the investigation's", page.one("div", "dash").attrs["data-state"] == "hunting")
+    sub = page.all("p", "dash-sub")
     check("and it is about its scenario", page.one("span", "crumb").all("span", "mono")[-1].text == "noCompilation"
-          and page.one("p", "dash-sub").all("span")[-1].text == "noCompilation", page.one("p", "dash-sub").text)
+          and not any("noCompilation" in p.text for p in sub), [p.text for p in sub])
 
 
 def test_tests_that_start_the_app_differently(project):
@@ -210,11 +215,15 @@ HEADS = {
     dash.READY: ("dash.head.ready", "dash.primary.check"),
     dash.RECORDING: ("dash.head.recording", "dash.primary.stop"),
     dash.REC_FAILED: ("dash.head.rec_failed_at", "dash.primary.check_again"),
-    dash.REPORT_OK: ("dash.head.report_ok", "dash.primary.check_again"),
-    dash.REGRESS: ("dash.head.regress", "dash.primary.dig"),
+    dash.REPORT_OK: ("dash.head.took", "dash.primary.check_again"),
+    dash.REGRESS: ("dash.head.took", "dash.primary.dig"),
     dash.HUNTING: ("dash.head.hunting", "dash.primary.stop"),
-    dash.ANSWER: ("dash.head.answer", "dash.primary.check_again"),
+    # The agent's answer of a project with no phone: nothing to check again,
+    # so no button in the head at all, not one that is off.
+    dash.ANSWER: ("dash.head.answer", None),
 }
+# The press that sets echolot up is a word alone; every other has its icon.
+NO_ICON = {"dash.primary.setup"}
 # What takes the focus at Tab: a link, a control that is not off, or one given a place in the order.
 FOCUSABLE = ("a", "button", "input", "select", "textarea", "summary")
 
@@ -227,6 +236,12 @@ def _focusable(node) -> bool:
     return node.tag in FOCUSABLE and "disabled" not in node.attrs and node.attrs.get("type") != "hidden"
 
 
+def _figure(dd) -> str:
+    """A figure as it reads, without the pill beside it."""
+    pill = dd.all("span", "st")
+    return dd.text.removesuffix(pill[0].text) if pill else dd.text
+
+
 @pytest.mark.parametrize("state", list(HEADS))
 def test_the_head_says_the_state_in_one_line_with_one_primary_button_after_the_skip_link(project, adb, state):
     reply = get(_site(project, adb, state))
@@ -234,14 +249,56 @@ def test_the_head_says_the_state_in_one_line_with_one_primary_button_after_the_s
     page = read(reply.body)
     head, said = HEADS[state]
     with i18n.use("en"):
-        words, label = i18n.t(head), i18n.t(said)
+        label = i18n.t(said) if said else None
+        if head == "dash.head.took":
+            took = _figure(page.one("dl", "dash-kpis").all("dd")[0])
+            words = i18n.t(head, what="coldStart", took=took)
+        else:
+            words = i18n.t(head)
     check("the page is in the state", page.one("div", "dash").attrs["data-state"] == state,
           page.one("div", "dash").attrs)
     check("the headline is the state's, in one line", page.one("h1").text == words and "\n" not in page.one("h1").text,
           page.one("h1").text)
+    if head == "dash.head.took":
+        check("the headline holds the report's time, in its unit", took.split(" ")[-1] in ("s", "ms")
+              and took in page.one("h1").text, (took, page.one("h1").text))
+    if head == "dash.head.took":
+        # The head's time, the figures, the Launches card's cells and its
+        # key: one unit, the limit's, and one precision ("1.2 s" beside
+        # "2.0 s", "under 0.1 s").
+        times = [page.one("h1").text.rsplit(" — ", 1)[-1]] + [
+            _figure(dd) for dd in page.one("dl", "dash-kpis").all("dd")[:2]] + [
+            b.text for ul in page.all("ul", "ln-cells") + page.all("ul", "ln-key") for b in ul.all("b")]
+        forms = {(x.split(" ")[-1], len(x.split(" ")[-2].partition(".")[2])) for x in times}
+        check("every time on the page in one unit and to one precision", len(forms) == 1, times)
+    crumb = [n.text for n in page.one("span", "crumb").all("span", "mono") + page.one("span", "crumb").all("b")]
+    sub = page.all("p", "dash-sub")
+    check("the line under the headline does not say the crumb again",
+          not sub or not any(c and c in sub[0].text for c in crumb), (crumb, sub and sub[0].text))
+    figures = [_figure(dd) for dl in page.all("dl", "dash-kpis") for dd in dl.all("dd")]
+    # The line under the headline and the line under each card's title.
+    metas = sub + [p for card in page.all("div", "dash-card") for p in card.all("p")
+                   if any(c.endswith("-sub") for c in (p.attrs.get("class") or "").split())]
+    check("nor does it, or a card's line under its title, say a figure the row says", not [
+        (f, p.text) for p in metas for f in figures[1:] if re.search(rf"(?<![\d.]){re.escape(f)}(?![\d.%])", p.text)],
+        (figures, [p.text for p in metas]))
     primary = [n for n in page.walk() if "primary" in (n.attrs.get("class") or "").split()]
+    skips = [n for n in page.walk() if n.attrs.get("class") == "skip"]
+    if said is None:
+        check("no button in the head, and no link to one", primary == [] and skips == []
+              and not page.one("div", "dash-head").all("button"), [(n.tag, n.text) for n in primary + skips])
+        return
+    actions = [n for n in page.one("div", "dash-head").walk() if n.tag == "button" or "btn" in (
+        n.attrs.get("class") or "").split()]
+    check("one press in the head, no second one beside it", len(actions) == 1, [(n.tag, n.text) for n in actions])
     check("one primary button, in the head, the state's", len(primary) == 1 and primary[0].text == label
           and primary[0] in page.one("div", "dash-head").walk(), [(n.tag, n.text) for n in primary])
+    kids = [k for k in primary[0].kids if not isinstance(k, str) or k.strip()]
+    icon = bool(kids) and getattr(kids[0], "tag", None) == "svg"
+    check("with its icon before its label, or none on the press that sets echolot up", icon != (said in NO_ICON), kids)
+    if "disabled" in primary[0].attrs:
+        check("no link leads to a button that is off", skips == [], [n.attrs for n in skips])
+        return
     first = next(n for n in page.walk() if _focusable(n))
     check("the first stop of Tab is the link to it", first.attrs.get("class") == "skip"
           and first.attrs["href"] == "#" + primary[0].attrs["id"] and first.text == "To the main action", first.attrs)
@@ -274,7 +331,7 @@ def test_the_head_s_figures_name_what_was_measured_and_read_as_the_verdict_says_
     page = read(get(_site(project, adb, state)).body)
     figures = page.one("dl", "dash-kpis")
     named = [dt.text for dt in figures.all("dt")][:2]
-    said = [dd.text for dd in figures.all("dd")][:2]
+    said = [_figure(dd) for dd in figures.all("dd")][:2]
     verdict = page.one("li", "rep").all("p", "measure")[0].text
     check("named by what was measured", named == ["launch", "limit"], named)
     check("said as the verdict says them", all(f" {x}" in verdict for x in said), (said, verdict))
@@ -303,19 +360,18 @@ def test_report_ok_has_the_launches_card_in_the_head_s_unit(project, low, mid, h
     median and slowest launch in three cells, in the unit and with the
     digits of the head's time, so the one median reads one way on the page
     even where two launches then read alike; and how the main thread spent
-    the window, with its key in one unit."""
+    the window, with its key in the head's unit and digits too (#1506)."""
     page = read(get(_launched(project, low, mid, high)).body)
     check("the page is report_ok", page.one("div", "dash").attrs["data-state"] == dash.REPORT_OK)
     card = page.one("section", id="spread")
-    check("the card stands in the right column, as Launches",
-          card.one("h2").text == "Launches" and card.one("p", "ln-sub").text == "3 launches · limit 2.0 s",
-          card.text)
+    check("the card stands in the right column, as Launches, with no line the figures say (#1506)",
+          card.one("h2").text == "Launches" and not card.all("p", "ln-sub"), card.text)
     cells = card.all("li", "ln-c")
     words = [c.one("span").text for c in cells]
     said = [c.one("b").text for c in cells]
     check("three cells, the median marked", words == ["fastest", "median", "slowest"]
           and "ln-md" in cells[1].attrs["class"], (words, [c.attrs for c in cells]))
-    head = page.one("dl", "dash-kpis").all("dd")[0].text
+    head = _figure(page.one("dl", "dash-kpis").all("dd")[0])
     check("the median in the card is the head's, as written", said[1] == head, (said, head))
     got = [_seconds(x) for x in said]
     _, unit, digits = _seconds(head)
@@ -325,9 +381,9 @@ def test_report_ok_has_the_launches_card_in_the_head_s_unit(project, low, mid, h
           (said, head))
     check("written in the head's unit and digits", {(u, d) for _, u, d in got} == {(unit, digits)}, (said, head))
     key = [li.text for li in card.one("ul", "ln-key").all("li")]
-    check("the main thread's bar, with its key in one unit, the largest time's",
+    check("the main thread's bar, with its key in the head's unit and digits",
           card.one("div", "ln-bar").attrs["role"] == "img" and len(card.one("div", "ln-bar").all("i")) == 3
-          and key == ["working 0.92 s", "asleep or idle 0.19 s", "waiting for a free core 0.01 s"], key)
+          and key == ["working 0.9 s", "asleep or idle 0.2 s", "waiting for a free core under 0.1 s"], key)
     check("and the stepper stays in the Check card", page.one("form", id="check-form").one("input", id="launches")
           is not None)
 
@@ -349,14 +405,19 @@ def test_a_report_of_one_launch_without_its_main_thread_has_no_launches_card(pro
                                            if c.attrs.get("data-card") == "launches"])
 
 
-def test_the_key_s_one_unit_is_its_largest_time_s():
-    """Under 100 ms the largest time is said in ms, and so is every other;
-    from it on, seconds, with the digits that keep the least above zero."""
+def test_the_key_s_times_read_as_the_head_s():
+    """The key of the main thread says its times in the head's unit and to
+    its digits, one precision on the page; without a head's time, in the
+    unit `plain` says the largest in, seconds to a tenth. A time above zero
+    that would read as none is under the least step (#1506)."""
     from echolot.pages import start_page
     with i18n.use("en"):
-        check("ms", start_page._one_unit([60.0, 8.0, 0.4]) == ["60 ms", "8 ms", "0.4 ms"])
-        check("s", start_page._one_unit([920.0, 190.0, 11.0]) == ["0.92 s", "0.19 s", "0.01 s"])
-        check("s, to the ms", start_page._one_unit([920.0, 3.0]) == ["0.920 s", "0.003 s"])
+        check("ms", start_page._one_unit([60.0, 8.0, 0.4]) == ["60 ms", "8 ms", "under 1 ms"])
+        check("s", start_page._one_unit([920.0, 190.0, 11.0]) == ["0.9 s", "0.2 s", "under 0.1 s"])
+        check("as the head", start_page._one_unit([920.0, 3.0], "1.21 s") == ["0.92 s", "under 0.01 s"])
+        check("as the head, in ms", start_page._one_unit([420.0, 0.2], "480 ms") == ["420 ms", "under 1 ms"])
+    with i18n.use("ru"):
+        check("in the page's language", start_page._one_unit([920.0, 11.0], "1.2 s") == ["0.9\xa0с", "меньше 0.1\xa0с"])
 
 
 @pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
@@ -432,5 +493,31 @@ def test_the_launches_cells_keep_their_own_height_beside_a_taller_card(project, 
         check("three cells", len(cells) == 3, cells)
         check("each no taller than its label and figure need", all(h <= need + 1 for h, need, _ in cells), cells)
         check("and the figure right under its label", all(gap <= 12 for *_, gap in cells), cells)
+    finally:
+        chrome.close()
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_a_figures_pill_never_runs_into_the_figure_beside_it(project, tmp_path, width):
+    """The pill beside the report's time says the verdict's words, which in
+    Russian ("В пределах лимита") are longer than the cell of a figure at
+    390: it goes under the time rather than over the limit (#1506)."""
+    chrome_at = browser.find()
+    if chrome_at is None:
+        pytest.skip("no Chrome here to run the page")
+    page = tmp_path / "start.html"
+    page.write_text(get(site_of(_within(project)), Cookie="echolot-lang=ru").body, encoding="utf-8")
+    chrome = browser.Chrome(chrome_at)
+    try:
+        tab = chrome.page(width, 900, reduce=True)
+        tab.goto(page.as_uri())
+        boxes = tab.eval("[...document.querySelectorAll('.dash-kpi')].map(k => [k.querySelector('dd > .st'), k]"
+                         ".map(n => n && n.getBoundingClientRect()).map(r => r && [r.left, r.top, r.right, r.bottom]))")
+        pill = next(p for p, _ in boxes if p)
+        cell = next(c for p, c in boxes if p)
+        others = [c for p, c in boxes if not p]
+        check("the pill stays in its own figure's cell", cell[0] - 1 <= pill[0] and pill[2] <= cell[2] + 1, (pill, cell))
+        check("and runs into no other figure", not [c for c in others if pill[0] < c[2] and c[0] < pill[2]
+                                                     and pill[1] < c[3] and c[1] < pill[3]], (pill, others))
     finally:
         chrome.close()

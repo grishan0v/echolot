@@ -866,16 +866,17 @@ def latest(st: dict) -> list[dict[str, Any]]:
     report's card beside the board, `said` the line `echolot` prints, kept
     for "All settings". A report
     that reads also gives what its window is (`noun`: launch, run or
-    recording), how long it took (`took_ms`), its checks as the start page's
-    board holds them (`checks`, `report_page.board`), how long ago its
-    recordings were made (`at`, words; else when it was written, and None
-    where neither is known), how many there are (`runs`), the fastest, the
-    median and the slowest of them (`spread`, as `report_page.spread` gives
-    them) and how the main thread spent the window (`main_thread`, the
-    report's own, None where it has none). A file there that is no report
-    is `unread`; a report from before the config named several scenarios
-    says where it is and where the next one goes (`old`), in `plain` as
-    well."""
+    recording), how long it took (`took_ms`, the median over its repeats),
+    its checks as the start page's board holds them (`checks`,
+    `report_page.board`), how long ago its recordings were made (`at`,
+    words; else when it was written, and None where neither is known), how
+    many there are (`runs`), how many of its checks need attention
+    (`attention`, as its page counts them), the fastest, the median and the
+    slowest of them (`spread`, as `report_page.spread` gives them) and how
+    the main thread spent the window (`main_thread`, the report's own, None
+    where it has none). A file there that is no report is `unread`; a
+    report from before the config named several scenarios says where it is
+    and where the next one goes (`old`), in `plain` as well."""
     project, known = st["project"], st.get("config")
     usable = known if known and not known.get("error") else None
     each = ([(sc["name"], state.report_of(st, sc), sc.get("sha")) for sc in st["scenarios"]] if st.get("scenarios")
@@ -907,6 +908,7 @@ def latest(st: dict) -> list[dict[str, Any]]:
                              runs=_runs(report), spread=report_page.spread(report),
                              main_thread=(report.get("window") or {}).get("main_thread") or None,
                              checks=report_page.board(report),
+                             attention=sum(1 for c in report_page._checks(report) if c["kind"] == "red"),
                              at=_ago(when.iso_epoch(report.get("recorded_at") or report.get("generated_at"))))
                 if name and rep is st.get("old_report"):
                     # Made while the config named this scenario alone (#1311).

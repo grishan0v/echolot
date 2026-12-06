@@ -993,8 +993,7 @@ def _to_limit(rep: dict[str, Any]) -> str:
     if not has(budget) or budget <= 0:
         return f'<span class="sc-p"><span class="sc-v">{e(_said_ms(plain.hum(took)))}</span></span>'
     ratio = ratio if has(ratio) else round(took / budget, 3)
-    said = _said_ms(plain.hum_against(took, budget, ratio)[0])
-    said = e(said)
+    said = e(_took_said(took, budget)[0])
     if took > budget:
         times = Html(f'<span class="sc-x">{e(t("dash.scenarios.times", n=f"{ratio:.1f}"))}</span>')
         said = markup("dash.scenarios.over", took=Html(said), times=times)
@@ -1019,15 +1018,17 @@ def _beside(times: Sequence[float], head: str) -> list[str]:
     return [_said_ms(f"{ms / 1000 if unit == 's' else ms:.{digits}f} {unit}") for ms in times]
 
 
-def _one_unit(times: Sequence[float]) -> list[str]:
-    """Times in one unit, the one `plain.hum` says the largest in: seconds
-    from 100 ms on, to a tenth, and to as many more digits, up to whole
-    milliseconds, as keep each time above zero from reading as none."""
-    if max(times) < 100:
-        return [_said_ms(plain.hum(ms)) for ms in times]
-    least = min(ms for ms in times if ms > 0)
-    digits = next((d for d in (1, 2) if round(least / 1000, d) > 0), 3)
-    return [_said_ms(f"{ms / 1000:.{digits}f} s") for ms in times]
+def _one_unit(times: Sequence[float], head: str | None = None) -> list[str]:
+    """Times in the unit, and to the digits, the head says its time in
+    (`head`, as `plain` says it), or `plain.hum` says the largest in: one
+    precision on the page, "0.9 s" beside "1.2 s". A time above zero that
+    would read as none at those digits is under their least step ("under
+    0.1 s")."""
+    number, unit = (head or plain.hum(max(times))).split(" ")
+    digits = max(len(number.partition(".")[2]), 1 if unit == "s" else 0)
+    least = _said_ms(_in(10 ** (3 if unit == "s" else 0) * 10 ** -digits, unit, digits))
+    return [t("dash.launches.under", least=least) if 0 < ms and float(_in(ms, unit, digits).split(" ")[0]) == 0
+            else _said_ms(_in(ms, unit, digits)) for ms in times]
 
 
 def _head_time(kpis: Sequence[dash.Kpi]) -> str | None:
@@ -1037,7 +1038,7 @@ def _head_time(kpis: Sequence[dash.Kpi]) -> str | None:
     limit = next((k.value for k in kpis if k.unit == "limit"), None)
     if took is None or took <= 0:
         return None
-    return plain.hum_against(took, limit, round(took / limit, 3))[0] if limit else plain.hum(took)
+    return _in(took, *_limits_unit(took, limit))
 
 
 def _spread_card(rep: dict[str, Any] | None, kpis: Sequence[dash.Kpi]) -> str:
@@ -1045,8 +1046,11 @@ def _spread_card(rep: dict[str, Any] | None, kpis: Sequence[dash.Kpi]) -> str:
     median and the slowest launch in cells (`ready.latest`'s `spread`), in
     the unit and with the digits of the head's time (`_beside`), so the
     median reads as the head does; under them how the main thread spent the
-    window, one bar of its states' shares, and their key, its times in one
-    unit (`_one_unit`). Nothing where the report has neither."""
+    window, one bar of its states' shares, and their key, its times in the
+    head's unit and digits too (`_one_unit`). The line under its title says how many launches and
+    the limit only where the figures beside it do not (`kpis`): no number
+    stands twice in one page's head and cards. Nothing where the report has
+    neither cells nor a bar."""
     if rep is None:
         return ""
     head = _head_time(kpis)
@@ -1064,7 +1068,7 @@ def _spread_card(rep: dict[str, Any] | None, kpis: Sequence[dash.Kpi]) -> str:
         shown = [(k, cls, float(budget.get(k) or 0)) for k, cls in _STATES if float(budget.get(k) or 0) > 0]
         segs = "".join(f'<i class="{cls}" style="flex:{ms:.2f} 1 0"></i>' for _, cls, ms in shown)
         key = "".join(f'<li><i class="ln-sw {cls}"></i>{e(t("report.state." + k))} <b>{e(x)}</b></li>'
-                      for (k, cls, _), x in zip(shown, _one_unit([ms for *_, ms in shown]), strict=True))
+                      for (k, cls, _), x in zip(shown, _one_unit([ms for *_, ms in shown], head), strict=True))
         spent = t("report.mt.title", took=_said_ms(head or plain.hum(window)))
         bar = (f'<p class="ln-l">{e(t("dash.launches.main"))}</p>'
                f'<div class="ln-bar" role="img" aria-label="{e(spent)}">{segs}</div><ul class="ln-key">{key}</ul>')
@@ -1072,12 +1076,14 @@ def _spread_card(rep: dict[str, Any] | None, kpis: Sequence[dash.Kpi]) -> str:
         return ""
     noun = rep.get("noun") if rep.get("noun") in dash.NOUNS else "run"
     budget_ms = (rep.get("verdict") or {}).get("budget_ms")
-    sub = [t(f"report.head.runs.{noun}", n=rep["runs"]) if rep.get("runs") else "",
+    units = {k.unit for k in kpis} | {"runs" for k in kpis if k.key.startswith("dash.kpi.runs.")}
+    sub = [t(f"report.head.runs.{noun}", n=rep["runs"]) if rep.get("runs") and "runs" not in units else "",
            t("report.head.limit", limit=_said_ms(plain.hum_limit(budget_ms)))
-           if isinstance(budget_ms, (int, float)) and budget_ms > 0 else ""]
-    return (f'<section class="stack gap-3" id="spread" aria-labelledby="ln-h"><div class="ln-head">'
+           if isinstance(budget_ms, (int, float)) and budget_ms > 0 and "limit" not in units else ""]
+    said = " · ".join(x for x in sub if x)
+    return (f'<section class="stack gap-3 ln" id="spread" aria-labelledby="ln-h"><div class="ln-head">'
             f'<h2 class="t-title" id="ln-h">{e(t(f"dash.launches.title.{noun}"))}</h2>'
-            f'<p class="ln-sub">{e(" · ".join(x for x in sub if x))}</p></div>{cells}{bar}</section>')
+            + (f'<p class="ln-sub">{e(said)}</p>' if said else "") + f'</div>{cells}{bar}</section>')
 
 
 # ---------------------------------------------------------------------------
@@ -1398,14 +1404,35 @@ _OWN_FORM = {"doctor": ("doctor-form", "doctor-go", "doctor-rows"), "dig-ask": (
 # A press that sends nothing but itself: a form of its own in the head.
 _BARE = ("check-stop", "dig-stop")
 _GO = "dash-go"
+# The icon before a primary button's label, by its label: a press that
+# records or reads plays, one that stops stops. Set it up has none.
+_ICONS = {"dash.primary.check": "play", "dash.primary.read": "play", "dash.primary.check_again": "play",
+          "dash.primary.stop": "stop", "dash.primary.doctor": "computer", "dash.primary.dig": "dig",
+          "start.refresh": "refresh"}
+
+
+def _headline(lay: dash.Layout, titles: dict[str, str]) -> str:
+    """The headline in words. A report's is what it measured and the time
+    the verdict judges, said as the figures say it (`_took_said`): the
+    scenario by its title where the card has one, else by its name, else
+    the launch, run or recording."""
+    n, key = lay.headline.numbers, lay.headline.key
+    if key != "dash.head.took":
+        return t(key)
+    scenario = n.get("scenario")
+    what = titles.get(scenario) or scenario or t(f"dash.what.{n['noun']}")
+    return t(key, what=str(what), took=_took_said(n["took"], n["limit"])[0])
 
 
 def _subtitle(lay: dash.Layout, view: dict[str, Any], check: dict[str, Any] | None) -> list[str]:
     """The line under the headline, in pieces the page sets apart: the
     headline's numbers in words (the launch of a check, the round of an
-    investigation); before the project is set up, what that asks of the
-    reader; else which app and scenario the page is about. Why the computer
-    or the phone is not ready, and the verdict's times, are its cards'."""
+    investigation, how a report's time stands to its limit and how long ago
+    it was recorded, what a press records or reads); before the project is
+    set up, what that asks of the reader. Never the app and scenario: the
+    top bar says them. Never a figure the row under it says: the limit and
+    the launches are the figures'. Why the computer or the phone is not
+    ready is its cards'."""
     n, key = lay.headline.numbers, lay.headline.key
     if key == "dash.head.recording":
         return [_recording_sub(n)]
@@ -1417,8 +1444,60 @@ def _subtitle(lay: dash.Layout, view: dict[str, Any], check: dict[str, Any] | No
         return [t("dash.sub.answer", n=n["rounds"])]
     if key == "dash.head.setup":
         return [t("dash.sub.setup")]
-    chosen = next((c["name"] for c in ((check or {}).get("offer") or {}).get("choices") or () if c.get("chosen")), None)
-    return [str(x) for x in (view.get("name"), chosen or view.get("scenario")) if x]
+    if key == "dash.head.ready":
+        return ([t("dash.sub.to_read", n=n["read"])] if n.get("read")
+                else [t("dash.sub.to_record", n=n["record"])] if n.get("record") else [])
+    if lay.state not in (dash.REPORT_OK, dash.REGRESS):
+        return []
+    out = []
+    if n.get("ratio") is not None:
+        out.append(_against(n["ratio"]))
+    rep = dash.report_of((check or {}).get("offer") or {}, view.get("latest") or ())
+    if rep is not None and rep.get("at"):
+        out.append(str(rep["at"]))
+    return out
+
+
+def _against(ratio: float) -> str:
+    """How a time stands to its limit, which a reader cannot take for the
+    limit itself: a share of it ("60% of the limit"), or from a tenth over
+    on, how many times as long, to one decimal as the verdict's sentence
+    says it ("3.8 times as long as the limit")."""
+    if ratio >= 1.1:
+        return t("dash.sub.times", n=f"{ratio:.1f}")
+    return t("dash.sub.share", n=f"{ratio * 100:.0f}")
+
+
+def _limits_unit(took: float, limit: float | None) -> tuple[str, int]:
+    """The unit and the digits a page says a report's times in: the limit's,
+    as it was set (`plain.hum_limit`): seconds from a 100 ms limit, to a
+    tenth or to as many digits as the limit has, whole milliseconds under
+    it; so the time and its limit are never "620 ms" and "0.5 s", nor
+    "1.21 s" and "2.0 s". One digit more, up to whole milliseconds, only
+    where the time would read as its limit and is not it. Without a limit,
+    the unit `plain.hum` says the time in, to a tenth of a second."""
+    if not limit or limit <= 0:
+        number, unit = plain.hum(took).split(" ")
+        return unit, len(number.split(".")[1]) if "." in number else 0
+    number, unit = plain.hum_limit(limit).split(" ")
+    digits = len(number.split(".")[1]) if "." in number else 0
+    if unit == "s":
+        digits = max(digits, 1)
+    most = 3 if unit == "s" else max(digits, 1)
+    while digits < most and _in(took, unit, digits) == _in(limit, unit, digits) and took != limit:
+        digits += 1
+    return unit, digits
+
+
+def _in(ms: float, unit: str, digits: int) -> str:
+    return f"{ms / 1000 if unit == 's' else ms:.{digits}f} {unit}"
+
+
+def _took_said(took: float, limit: float | None) -> tuple[str, str]:
+    """A report's time and its limit as the page says them, in the limit's
+    unit and digits (`_limits_unit`), in the page's language."""
+    unit, digits = _limits_unit(took, limit)
+    return _said_ms(_in(took, unit, digits)), _said_ms(_in(limit, unit, digits)) if limit else ""
 
 
 def _said_ms(said: str) -> str:
@@ -1428,24 +1507,28 @@ def _said_ms(said: str) -> str:
 
 
 def _kpi_values(kpis: Sequence[dash.Kpi]) -> list[str]:
-    """Each figure as the page says it: a time and its limit the way the
-    report's verdict says them (`plain.hum_against`), so one number reads
-    the same in the head and in the cards; a count as it is."""
+    """Each figure as the page says it: a time and its limit in one unit and
+    with the same digits (`_took_said`), as the head and the cards say them;
+    a count as it is."""
     took = next((k.value for k in kpis if k.unit == "took"), None)
     limit = next((k.value for k in kpis if k.unit == "limit"), None)
     said = {}
-    if took is not None and limit:
-        said["took"], said["limit"] = plain.hum_against(took, limit, round(took / limit, 3))
-    return [_said_ms(said[k.unit]) if k.unit in said else str(k.value) for k in kpis]
+    if took is not None:
+        said["took"], said["limit"] = _took_said(took, limit)
+    return [said[k.unit] if k.unit in said else str(k.value) for k in kpis]
 
 
 def _kpis(kpis: Sequence[dash.Kpi]) -> str:
     """Up to four figures, each over its label, on the left column's four
-    columns."""
+    columns; a time with a pill that says where it stands against its
+    limit."""
     if not kpis:
         return ""
     kpis = kpis[:4]
-    items = "".join(f'<div class="dash-kpi"><dt>{e(t(k.key, n=k.value))}</dt><dd>{e(v)}</dd></div>'
+
+    # The pill says the verdict in the words the report's card says it in.
+    items = "".join(f'<div class="dash-kpi"><dt>{e(t(k.key, n=k.value))}</dt>'
+                    f'<dd>{e(v)}{kit.verdict_pill(k.against) if k.against else ""}</dd></div>'
                     for k, v in zip(kpis, _kpi_values(kpis), strict=True))
     return f'<dl class="dash-kpis" aria-label="{e(t("dash.kpis"))}">{items}</dl>'
 
@@ -1462,26 +1545,30 @@ def _dig_href(view: dict[str, Any], check: dict[str, Any] | None, link: Link) ->
 
 
 def _primary(lay: dash.Layout, link: Link, href: str | None, forms: set[str],
-             choice: dict[str, Any] | None = None, why: str | None = None) -> tuple[str, str]:
-    """The page's one primary button and its id: a form's own where its
-    card has the form (`forms`), a form of its own where the press sends
-    nothing else, a link where the press is made on another page (`href`),
-    and off where nothing on this page can make it now. A form's button that
-    is off now stays the form's, which its card's script turns on.
+             choice: dict[str, Any] | None = None, why: str | None = None) -> tuple[str, str | None]:
+    """The page's one primary button, its icon before its label, and its id:
+    a form's own where its card has the form (`forms`), a form of its own
+    where the press sends nothing else, and a link where the press is made
+    on another page (`href`). A form's button that is off now stays the
+    form's, which its card's script turns on. Where nothing on this page can
+    make the press, there is no button: the headline names the step. The id
+    is None for a button that is off, or none: nothing to lead the focus
+    to.
 
     A check whose card the state does not draw is a form of its own too: it
     sends the choice the page is about (`choice`), and where that choice
     takes a number of launches, the one it starts at. Off, it says why on
     hover (`why`), since no card under it says that."""
     p = lay.primary
-    label = e(t(p.key))
+    label = (kit.drawn(_ICONS[p.key]) if p.key in _ICONS else "") + e(t(p.key))
     off = "" if p.enabled else " disabled"
     if p.target in _OWN_FORM and p.target in forms:
         form, id_, hint = _OWN_FORM[p.target]
         return (f'<button type="submit" form="{form}" class="btn primary" id="{id_}" aria-describedby="{hint}" '
-                f'data-dash{off}>{label}</button>', id_)
+                f'data-dash{off}>{label}</button>', id_ if p.enabled else None)
     if p.target == "check" and choice:
-        return _check_press(link, choice, label, "btn primary", _GO, None if p.enabled else why or ""), _GO
+        go = _GO if p.enabled else None
+        return _check_press(link, choice, label, "btn primary", _GO, None if p.enabled else why or ""), go
     action = link(p.target) if p.target in _BARE else None
     if action and p.enabled:
         return (f'<form method="post" action="{e(action)}"><button type="submit" class="btn primary" '
@@ -1492,7 +1579,7 @@ def _primary(lay: dash.Layout, link: Link, href: str | None, forms: set[str],
     if anew:
         return (f'<a class="btn primary" id="{_GO}" href="{e(anew)}" title="{e(t("start.refresh_hint"))}">'
                 f'{label}</a>', _GO)
-    return f'<button type="button" class="btn primary" id="{_GO}" disabled>{label}</button>', _GO
+    return "", None
 
 
 def _check_press(link: Link, choice: dict[str, Any], label: str, cls: str, id_: str, why: str | None = None) -> str:
@@ -1506,19 +1593,6 @@ def _check_press(link: Link, choice: dict[str, Any], label: str, cls: str, id_: 
     off = "" if why is None else (f' title="{e(why.replace("`", ""))}"' if why else "") + " disabled"
     return (f'<form method="post" action="{e(link("check"))}">{sent}<button type="submit" class="{cls}" '
             f'id="{id_}"{off}>{label}</button></form>')
-
-
-# The states with a report: each keeps a press that checks again (#1504).
-_REPORTED = (dash.REPORT_OK, dash.REGRESS, dash.ANSWER)
-
-
-def _again(lay: dash.Layout, link: Link, forms: set[str], choice: dict[str, Any] | None, why: str | None) -> str:
-    """Check again beside the head's button, where a report's state has
-    another one there and no card holds the check's form: a fixed app is
-    checked from the overview, whatever the page is about."""
-    if lay.state not in _REPORTED or lay.primary.target == "check" or "check" in forms or not choice:
-        return ""
-    return _check_press(link, choice, e(t("dash.primary.check_again")), "btn line", "check-again", why or None)
 
 
 def drawn_parts(cards: dash.Cards, parts: dict[str, str]) -> tuple[list[tuple[str, str]], ...]:
@@ -1634,11 +1708,12 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
         # The button takes the step a person would take by hand, so that
         # step is not said twice. A step that is not the button's (set the
         # project up, write a config) keeps its place, after the button.
-        if "what" not in step and not dig_html:
+        # Over the limit, the step is to dig, and the head's press digs.
+        if "what" not in step and not dig_html and layout.primary.target != "dig-ask":
             parts["next"] = (doctor or {}).get("html") or _next(step, red=False)
             if doctor:
                 forms.add("doctor")
-    else:
+    elif layout.primary.target != "dig-ask":
         parts["next"] = _next(step)
     css, js = CSS, JS
     if doctor:
@@ -1691,15 +1766,15 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     chosen = next((c for c in choices if c.get("chosen")), choices[0] if choices else None)
     why = _why((check or {}).get("offer") or {}, chosen)
     button, go_id = _primary(layout, link, _dig_href(view, check, link), forms, chosen, why)
-    button = _again(layout, link, forms, chosen, why) + button
     sub = _subtitle(layout, view, check)
-    head = (f'<div class="dash-head"><div class="dash-tt"><h1 class="h1">{e(t(layout.headline.key))}</h1>'
+    head = (f'<div class="dash-head"><div class="dash-tt"><h1 class="h1">{kit.heading(_headline(layout, titles))}</h1>'
             + (f'<p class="dash-sub">{" · ".join(f"<span>{kit.heading(x)}</span>" for x in sub)}</p>' if sub else "")
-            + f'</div><div class="dash-act">{button}</div></div>')
+            + "</div>" + (f'<div class="dash-act">{button}</div>' if button else "") + "</div>")
     grid = _grid(layout.cards, parts, _kpis(layout.kpis))
     main = (f'<main><div class="wide dash" data-state="{e(layout.state)}">{head}{grid}'
             f'{_settings(view, launches, limit, "" if "ready" in on_page else parts["ready"])}</div></main>')
-    skip = f'<a class="skip" href="#{go_id}">{e(t("dash.skip"))}</a>'
+    # The first stop of Tab leads to the button, where there is one to press.
+    skip = f'<a class="skip" href="#{go_id}">{e(t("dash.skip"))}</a>' if go_id else ""
     page = f'<div class="page no-dock">{skip}{kit.topbar([name, view.get("scenario")], steps, view.get("chip"), mark)}{main}</div>'
     return kit.document("echolot" + (f": {name}" if name else ""), page, css=css, js=js, policy=kit.SERVED,
                         head_html=_REFRESH if going else "")

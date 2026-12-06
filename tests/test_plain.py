@@ -661,7 +661,10 @@ def test_the_ratio_said_is_the_quotient_of_the_two_times_said():
                 continue
             a = float(found[1]) * (1000 if found[2] == "s" else 1)
             b = float(found[3]) * (1000 if found[4] == "s" else 1)
-            check(f"{window} against {budget}", f"{a / b:.1f}" == found[5] and b == budget, text)
+            # A quotient that falls on a half ("8.085 s" against "0.1 s" is
+            # 80.85) rounds to either tenth beside it.
+            check(f"{window} against {budget}", abs(a / b - float(found[5])) <= 0.05 + 1e-9 and b == budget, text)
+            check(f"{window} against {budget}: a second or more in seconds", window < 1000 or found[2] == "s", text)
 
 
 def test_two_times_in_the_verdict_differ_when_the_launch_is_not_on_the_limit():

@@ -52,7 +52,8 @@ def reports(many: bool = False, level: str = "fine") -> list[dict[str, Any]]:
     """`ready.latest`: the chosen scenario's report, read, and the others'
     where there are several."""
     first = {"key": "coldStart", "scenario": "coldStart", "path": Path("report.json"),
-             "verdict": {"level": level, "budget_ms": 2000, "ratio": 0.605}, "noun": "launch", "took_ms": 1209.6}
+             "verdict": {"level": level, "budget_ms": 2000, "ratio": 0.605}, "noun": "launch", "took_ms": 1209.6,
+             "runs": 5, "attention": 0}
     rest = [{"key": n, "scenario": n, "path": None, "verdict": None} for n in ("openFeed", "openCart")]
     return [first, *rest] if many else [first]
 
@@ -133,7 +134,13 @@ def test_ready(many):
     assert out.state == dash.READY
     assert (out.primary.key, out.primary.target, out.primary.enabled) == ("dash.primary.check", "check", True)
     assert out.cards == cards(("check", "scenarios") if many else ("check",), ("ready",))
-    assert out.headline.key == "dash.head.ready"
+    assert out.headline == dash.Headline("dash.head.ready", {})
+    # What a press makes: the launches it records, or the recordings it reads.
+    counted = check(many)
+    counted["offer"]["choices"][0].update(counted=True, launches=5)
+    assert dash.layout(view(many), counted, None, None, []).headline.numbers == {"record": 5}
+    counted["offer"]["choices"][0].update(do="read", there=3)
+    assert dash.layout(view(many), counted, None, None, []).headline.numbers == {"read": 3}
     # Recordings that wait to be read: the press reads them.
     out = dash.layout(view(many), check(many, do="read"), None, None, [])
     assert out.state == dash.READY and out.primary.key == "dash.primary.read"
@@ -191,17 +198,31 @@ def test_report_ok(many):
         assert out.cards == cards(("scenarios",), ("launches", "investigations"), ("board", "check"))
     else:
         assert out.cards == cards(("board",), ("launches",), ("check",))
-    assert out.headline == dash.Headline("dash.head.report_ok", {"scenario": "coldStart"})
-    assert out.kpis == (Kpi("dash.kpi.took.launch", 1209.6, "took"), Kpi("dash.kpi.limit", 2000, "limit"))
+    # The conclusion with its number: the median the verdict judges, its
+    # limit and how it stands to it, the verdict's ratio.
+    assert out.headline == dash.Headline("dash.head.took", {"scenario": "coldStart", "noun": "launch",
+                                                            "took": 1209.6, "limit": 2000, "ratio": 0.605})
+    # Four figures: the time and where it stands, the limit, the checks that
+    # wait for the reader (none: the run counted no red) and the launches.
+    assert out.kpis == (Kpi("dash.kpi.took.launch", 1209.6, "took", "fine"), Kpi("dash.kpi.limit", 2000, "limit"),
+                        Kpi("dash.kpi.attention", 0), Kpi("dash.kpi.runs.launch", 5))
 
 
 def test_a_report_that_names_no_window_is_a_run_of_its_verdict():
     """An entry without what its window is or how long it took: the time is
     the verdict's ratio of its limit, and the window a run."""
     rep = {**reports()[0]}
-    del rep["noun"], rep["took_ms"]
+    del rep["noun"], rep["took_ms"], rep["runs"], rep["attention"]
     out = dash.layout(view(), check(run={"status": "done", "report": True, "rows": []}), None, None, [rep])
-    assert out.kpis == (Kpi("dash.kpi.took.run", 1210.0, "took"), Kpi("dash.kpi.limit", 2000, "limit"))
+    assert out.kpis == (Kpi("dash.kpi.took.run", 1210.0, "took", "fine"), Kpi("dash.kpi.limit", 2000, "limit"))
+    # No time to say: the headline says where the report stands, in words.
+    del rep["verdict"]["ratio"]
+    out = dash.layout(view(), check(run={"status": "done", "report": True, "rows": []}), None, None, [rep])
+    assert out.headline.key == "plain.verdict.word.fine" and out.kpis == ()
+    # Over it: the word its pill says.
+    rep["verdict"]["level"] = "needs_attention"
+    out = dash.layout(view(), check(run={"status": "done", "report": True, "rows": []}), None, None, [rep])
+    assert out.headline.key == "plain.verdict.word.needs_attention" and out.state == dash.REGRESS
 
 
 @AMOUNTS
@@ -210,8 +231,12 @@ def test_regress(many):
     out = dash.layout(view(many), check(many, run=run), None, None, reports(many, level="needs_attention"))
     assert out.state == dash.REGRESS
     assert (out.primary.key, out.primary.target, out.primary.enabled) == ("dash.primary.dig", "dig-ask", True)
-    assert out.cards == cards(("board",), ("for_agent", "launches", "compare"))
-    assert Kpi("dash.kpi.attention", 2) in out.kpis
+    # One press in the head, Dig deeper; Check again is the Check card's.
+    assert out.cards == cards(("board",), ("for_agent", "launches", "compare"), ("check",))
+    assert out.headline.key == "dash.head.took" and out.headline.numbers["took"] == 1209.6
+    # The run counted two checks that need attention: that, over the report's own count.
+    assert out.kpis == (Kpi("dash.kpi.took.launch", 1209.6, "took", "needs_attention"), Kpi("dash.kpi.limit", 2000, "limit"),
+                        Kpi("dash.kpi.attention", 2), Kpi("dash.kpi.runs.launch", 5))
 
 
 @AMOUNTS
@@ -236,6 +261,12 @@ def test_answer(many):
     assert out.state == dash.ANSWER
     assert (out.primary.key, out.primary.target, out.primary.enabled) == ("dash.primary.check_again", "check", True)
     assert out.cards == cards(("causes",), ("investigation",), ("compare",) if many else ())
+    # No phone to check again with: the answer is the page's news, and the
+    # head carries no Check again at all, not one that is off.
+    out = dash.layout(view(many, phone="red"), check(many, why="the phone is not ready"), None, dig,
+                      reports(many, level="needs_attention"))
+    assert out.state == dash.ANSWER
+    assert (out.primary.target, out.primary.enabled) == (None, False)
 
 
 def test_every_state_is_named_once():

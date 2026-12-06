@@ -15575,7 +15575,7 @@ def _(report):
     assert [(said, "href" in at, "aria-current" in at, 'aria-disabled="true"' in at) for at, said in icons] == [
         ("Overview", True, True, False), ("Report", True, False, False),
         ("Answer", False, False, True), ("Comparison", False, False, True)], icons
-    assert ('<span class="crumb"><b class="mono">com.example.app</b> <i aria-hidden="true"></i> '
+    assert ('<span class="crumb"><b class="mono">com.<wbr>example.<wbr>app</b> <i aria-hidden="true"></i> '
             '<span class="mono">coldStart</span></span>') in bar, bar
     assert '<b>Pixel_8</b><small>Android 14</small>' in bar and 'href="/t/#settings"' in bar, bar
     assert "opacity" not in "".join(re.findall(r"\.rl\b[^{}]*\{([^{}]*)\}", kit.asset("base.css")))
@@ -15772,7 +15772,7 @@ def _(report):
                        "com.example._2go": '<span class="appi ltr" aria-hidden="true">2</span>',
                        "app.": '<span class="appi ltr" aria-hidden="true">A</span>', "": ""}, letters
     bar = kit.topbar(["com.example.app", "coldStart"], icon=img)
-    assert (f'<span class="crumb">{img}<span class="cr-t"><b class="mono">com.example.app</b> <i aria-hidden="true"></i> '
+    assert (f'<span class="crumb">{img}<span class="cr-t"><b class="mono">com.<wbr>example.<wbr>app</b> <i aria-hidden="true"></i> '
             '<span class="mono">coldStart</span></span></span>') in bar, bar
     assert 'class="crumb"' not in kit.topbar([], icon=img)
     assert "img-src 'self'" in kit.SERVED and "img-src" not in kit._POLICY, kit.SERVED
@@ -17545,6 +17545,11 @@ def _(report):
     # The key in one unit, the largest time's: no "88 ms" beside "0.8 s".
     units = re.findall(r'</i>[^<]*<b>[\d.]+ (s|ms)</b></li>', card)
     assert len(set(units)) == 1, units
+    # The launches and the limit are the figures': the card says neither again.
+    assert 'class="ln-sub"' not in card, card
+    with i18n.use("en"):
+        alone = start_page._spread_card(latest[0], ())
+    assert '<p class="ln-sub">3 launches · limit 2.0 s</p>' in alone, alone
     budget = w["main_thread"]
     keyed = re.findall(r'<i class="ln-sw (ln-\w+)"></i>', card)
     assert keyed == [cls for k, cls in start_page._STATES if budget.get(k)], (keyed, budget)
@@ -17630,9 +17635,9 @@ def _dash_head_check(_report):
                       (), dash.Cards(("check", "scenarios"), ("ready",)), frozenset())
     button, id_ = start_page._primary(lay, link, None, {"check"})
     assert id_ == "check-go" and 'form="check-form"' in button and "btn primary" in button, button
-    # With no form drawn, the button is there, and off.
+    # With no form drawn, nothing on the page can make the press: no button.
     button, id_ = start_page._primary(lay, link, None, set())
-    assert id_ == "dash-go" and "disabled" in button, button
+    assert (button, id_) == ("", None), button
     # Stop sends nothing but itself: a form of its own, to the route's address.
     stop = dash.Layout(dash.RECORDING, dash.Headline("dash.head.running", {}),
                        dash.Primary("dash.primary.stop", "check-stop"), (), dash.Cards(("run",)), frozenset())
@@ -17651,6 +17656,71 @@ def _dash_head_check(_report):
     assert start_page._kpi_values(kpis) == ["1.9 s", "0.5 s", "3"], start_page._kpi_values(kpis)
     kpis = (dash.Kpi("dash.kpi.took.run", 61.6, "took"), dash.Kpi("dash.kpi.limit", 80, "limit"))
     assert start_page._kpi_values(kpis) == ["62 ms", "80 ms"], start_page._kpi_values(kpis)
+    # A time and its limit are in one unit, the limit's, at one precision:
+    # never "1005 ms" or "620 ms" beside "0.5 s", never "1.21 s" beside "2.0 s".
+    for took, limit, said in ((1005, 300, ["1.0 s", "0.3 s"]), (620, 500, ["0.6 s", "0.5 s"]),
+                              (1209.6, 2000, ["1.2 s", "2.0 s"]), (1919.4, 500, ["1.9 s", "0.5 s"])):
+        kpis = (dash.Kpi("dash.kpi.took.launch", took, "took"), dash.Kpi("dash.kpi.limit", limit, "limit"))
+        assert start_page._kpi_values(kpis) == said, (took, limit, start_page._kpi_values(kpis))
+    # One digit more only where the time would read as its limit and is not.
+    kpis = (dash.Kpi("dash.kpi.took.launch", 520, "took"), dash.Kpi("dash.kpi.limit", 500, "limit"))
+    assert start_page._kpi_values(kpis) == ["0.52 s", "0.50 s"], start_page._kpi_values(kpis)
+    # With no limit, the time as `plain` says it.
+    kpis = (dash.Kpi("dash.kpi.took.launch", 1209.6, "took"), dash.Kpi("dash.kpi.took.run", 61.6, "took"))
+    assert [start_page._kpi_values(kpis[i:i + 1])[0] for i in (0, 1)] == ["1.2 s", "62 ms"], kpis
+
+
+@logic("ui: a report's head is the time it judges with its unit, the line under it how that stands to the limit and "
+       "when, never the app, the scenario or a figure; four figures, the pill in the verdict's words, an icon on the "
+       "primary but Set it up, no skip link to a button that is off, and no button where nothing can press it")
+def _dash_report_head_check(_report):
+    from .pages import dash, start_page
+    from .pages.i18n import use
+
+    view = {"name": "com.example.app", "scenario": "coldStart", "ready": [{"kind": "phone", "tone": "green"}],
+            "next": {"kind": "collect"}, "investigations": []}
+    rep = {"key": None, "scenario": "coldStart", "path": "report.json", "noun": "launch", "took_ms": 1209.6,
+           "runs": 5, "attention": 1, "at": "2 hours ago", "verdict": {"level": "fine", "budget_ms": 2000, "ratio": .6}}
+    check = {"offer": {"why": None, "choices": [{"name": "coldStart", "chosen": True, "do": "record"}]}, "run": None}
+    with use("en"):
+        for level, state, ratio, against in (("fine", dash.REPORT_OK, .6, "60% of the limit"),
+                                             ("needs_attention", dash.REGRESS, 3.8, "3.8 times as long as the limit")):
+            rep["verdict"].update(level=level, ratio=ratio)
+            lay = dash.layout(view, check, None, None, [rep])
+            assert lay.state == state, lay.state
+            head = start_page._headline(lay, {})
+            assert head == "coldStart — 1.2 s", head
+            assert start_page._headline(lay, {"coldStart": "Cold start"}) == "Cold start — 1.2 s"
+            sub = start_page._subtitle(lay, {**view, "latest": [rep]}, check)
+            assert sub == [against, "2 hours ago"], sub
+            kpis = start_page._kpis(lay.kpis)
+            pill = "Within the limit" if level == "fine" else "Over the limit"
+            assert kpis.count('class="dash-kpi"') == 4 and f">{pill}<" in kpis, kpis
+        # A project ready to check says what a press makes, not the crumb.
+        check["offer"]["choices"][0].update(counted=True, launches=5)
+        lay = dash.layout(view, check, None, None, [])
+        assert start_page._subtitle(lay, view, check) == ["5 launches to record"], start_page._subtitle(lay, view, check)
+
+        def link(name, **_):
+            return f"/{name}"
+        button, go = start_page._primary(lay, link, None, {"check"})
+        assert go == "check-go" and button.index("<svg") < button.index("Check the app"), button
+        # A form's button that is off now, which its card's script turns on:
+        # there, and no id for a skip link to lead to.
+        check["offer"]["why"] = "check.why.phone"
+        lay = dash.layout(view, check, None, None, [])
+        button, go = start_page._primary(lay, link, None, {"check"})
+        assert go is None and "disabled" in button and "<svg" in button, button
+        # Nothing on the page can make it (setting up runs, a Stop pressed
+        # already): no button at all, the headline names the step.
+        for off in (dash.Primary("dash.primary.setup", None, False), dash.Primary("dash.primary.stop", "check-stop", False)):
+            lay = dash.Layout(dash.SETUP, dash.Headline("dash.head.setup", {}), off, (), dash.Cards(), frozenset())
+            assert start_page._primary(lay, link, None, set()) == ("", None), off
+        # Set it up is a word alone.
+        setup = dash.Layout(dash.SETUP, dash.Headline("dash.head.setup", {}), dash.Primary("dash.primary.setup", "setup"),
+                            (), dash.Cards(), frozenset())
+        button, go = start_page._primary(setup, link, None, {"setup"})
+        assert go == "setup-go" and "<svg" not in button and "Set it up" in button, button
 
 
 @logic("ui: the start page draws only the cards its layout names, keeps Check again in every state with a report, "
@@ -17694,12 +17764,13 @@ def _dash_only_its_cards_check(_report):
     off = dataclasses.replace(answer, primary=dash.Primary("dash.primary.check_again", "check", False))
     button, _ = start_page._primary(off, link, None, set(), chosen, "Not now: an investigation is open.")
     assert 'title="Not now: an investigation is open." disabled' in button and 'action="/check"' in button, button
-    regress = dash.Layout(dash.REGRESS, dash.Headline("dash.head.regress", {}), dash.Primary("dash.primary.dig", "dig-ask"),
-                          (), dash.Cards(("board",), ()), frozenset())
-    again = start_page._again(regress, link, set(), chosen, None)
-    assert 'id="check-again"' in again and 'class="btn line"' in again and "disabled" not in again, again
-    assert start_page._again(regress, link, {"check"}, chosen, None) == "", "the Check card's form is the press"
-    assert start_page._again(dataclasses.replace(regress, state=dash.HUNTING), link, set(), chosen, None) == ""
+    # Over the limit, the head's one press digs; Check again is the Check card's.
+    view = {"name": "com.example.app", "scenario": "coldStart", "ready": [], "next": None, "investigations": []}
+    offer = {"why": None, "choices": [{"name": "coldStart", "chosen": True, "do": "record"}]}
+    over = {"key": None, "scenario": "coldStart", "path": "report.json", "noun": "launch", "took_ms": 1900.0,
+            "verdict": {"level": "needs_attention", "budget_ms": 500, "ratio": 3.8}}
+    regress = dash.layout(view, {"offer": offer, "run": None}, None, None, [over])
+    assert regress.state == dash.REGRESS and regress.primary.target == "dig-ask" and "check" in regress.cards.wide
     settings = start_page._settings({"settings": [], "behind": [], "project": "/work/app"})
     assert settings.startswith('<!--drawer--><div class="drawer" id="settings"') and "<details" not in settings, settings
     settings = start_page._settings({"settings": [], "behind": [], "project": "/work/app"}, ready="<i>ready</i>")

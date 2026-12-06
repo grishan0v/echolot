@@ -978,6 +978,19 @@ def rows(page) -> list[tuple[str, str, str]]:
     return [(li.attrs["class"], li.one("b").text, li.all("span")[-1].text) for li in page.one("ol", "run").all("li")]
 
 
+def test_a_setup_under_way_has_no_button_in_the_head_and_names_the_step(project):
+    """Nothing on the page can be pressed while setup runs: the head names
+    the step and offers no button, off or on, and no link leads to one (D1
+    and C4 of the design acceptance, #1506)."""
+    a_setup(project.app().config(LAUNCH))
+    site, _ = serving(project)
+    page = read(get(site).body)
+    head = page.one("div", "dash-head")
+    check("the head names the step", page.one("h1").text == "Set the project up", page.one("h1").text)
+    check("and has no button", not head.all("button") and not head.all("a"), head.raw())
+    check("no link leads to one", not [n for n in page.walk() if n.attrs.get("class") == "skip"])
+
+
 def test_a_setup_under_way_shows_both_rows_and_keeps_itself_current(project):
     a_setup(project.app().config(LAUNCH))
     site, init = serving(project)
