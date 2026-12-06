@@ -16,6 +16,8 @@ What a press writes:
 - `echolot.yml`, the text `scan` drafts with one line more when a time limit
   was given (`scenario.budget_ms`). Created, never replaced: a file that is
   there, or that appears between the page and the press, stops the press.
+- `.echolot/out/app-icon.png` or `app-icon.svg`, the app's icon as its
+  sources have it (`echolot/app_icon.py`), where one is drawn there.
 - what `echolot init` writes, where the project has never seen echolot. It
   runs as a job (`echolot/job.py`), a process beside the server, because its
   self-check takes about a minute and pages go on being drawn meanwhile. The
@@ -55,7 +57,7 @@ from typing import Any, Callable
 
 import yaml
 
-from . import check, codex, hosts, ignore, job, layer, plain, ready, recorder, runner, state, when
+from . import app_icon, check, codex, hosts, ignore, job, layer, plain, ready, recorder, runner, state, when
 from . import installed as installed_mod
 from . import scan as scan_mod
 from .config import LAUNCH as LAUNCH_WINDOW
@@ -500,6 +502,10 @@ def offer(project: Path, config: str, st: dict[str, Any], facts: scan_mod.Facts 
                 "no_app": bool(drafted.get("no_app"))}
     writes = [{"title": Said("project_setup.writes.config", "What to measure, and how. Its text is below."),
                "files": [(CONFIG, "")]}]
+    icon = app_icon.read(project, facts).path
+    if icon is not None:
+        writes.append({"title": Said("project_setup.writes.icon", "The app's icon, read from its sources, for the "
+                                     "pages to show beside its name."), "files": [(icon.as_posix(), "")]})
     if runs_init:
         writes += init_writes(project)
     return {
@@ -750,6 +756,8 @@ def start(project: Path, config: str, st: dict[str, Any], facts: scan_mod.Facts 
                       "page: it reads the file that is there.") from None
     except OSError as e:
         raise Refusal("echolot.yml could not be written", f"{e.strerror or e}. Nothing was written.", 500) from None
+    # Read where `scan` read the app, once: the file, or why there is none.
+    recorder.note(app_icon=app_icon.save(project, facts))
     if not found["init"]:
         return
     try:

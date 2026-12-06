@@ -9467,6 +9467,74 @@ def _(report):
     assert started == [("core/src/com/example/core/MainActivity.kt", True)], (started, pl.notes)
 
 
+@logic("setup: the app's icon is read from its sources: the densest PNG, an adaptive icon as one SVG, "
+       "the variant's placeholder, and no file but a reason where there is no icon")
+def _(report):
+    """The start page names the app by its icon too, and the icon is in the
+    app module's sources: `app_icon` reads it at setup for the variant
+    `scan` drafts and writes `.echolot/out/app-icon.png` or `.svg`."""
+    from . import app_icon, scan
+    android = 'xmlns:android="http://schemas.android.com/apk/res/android"'
+
+    def manifest(icon: str) -> str:
+        return (f'<manifest {android}><application{icon}><activity android:name=".MainActivity">'
+                f'{_LAUNCHER_FILTER}</activity></application></manifest>\n')
+
+    def vector(side: int, color: str) -> str:
+        return (f'<vector {android} android:width="108dp" android:height="108dp" android:viewportWidth="{side}" '
+                f'android:viewportHeight="{side}"><path android:fillColor="{color}" '
+                f'android:pathData="M0,0h{side}v{side}h-{side}z"/></vector>\n')
+
+    script = ('plugins { id("com.android.application") }\nandroid {\n    namespace = "com.example.app"\n'
+              '    defaultConfig {\n        applicationId = "com.example.app"\n'
+              '        manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher"\n    }\n'
+              '    buildTypes {\n        create("benchmark") {\n            initWith(getByName("release"))\n'
+              '            manifestPlaceholders += mapOf("appIcon" to "@mipmap/ic_launcher_bench")\n'
+              '        }\n    }\n}\n')
+    res = "app/src/main/res/"
+    projects: dict[str, dict[str, str | bytes]] = {
+        "png": {"app/src/main/AndroidManifest.xml": manifest(' android:icon="@mipmap/ic_launcher"'),
+                **{f"{res}mipmap-{d}/ic_launcher.png": d.encode() for d in ("mdpi", "hdpi", "xxxhdpi", "xxhdpi")}},
+        "adaptive": {"app/src/main/AndroidManifest.xml": manifest(' android:icon="@mipmap/ic_launcher"'),
+                     f"{res}mipmap-xxxhdpi/ic_launcher.png": b"bitmap",
+                     f"{res}mipmap-anydpi-v26/ic_launcher.xml": (
+                         f'<adaptive-icon {android}><background android:drawable="@drawable/back"/>'
+                         '<foreground android:drawable="@drawable/front"/></adaptive-icon>\n'),
+                     f"{res}drawable/back.xml": vector(24, "@color/brand"),
+                     f"{res}drawable/front.xml": vector(108, "#80FFFFFF"),
+                     f"{res}values/colors.xml": '<resources><color name="brand">#3366CC</color></resources>\n'},
+        "placeholder": {"app/src/main/AndroidManifest.xml": manifest(' android:icon="${appIcon}"'),
+                        f"{res}mipmap-xxxhdpi/ic_launcher.png": b"main",
+                        "app/src/benchmark/res/mipmap-xxhdpi/ic_launcher_bench.png": b"benchmark"},
+        "none": {"app/src/main/AndroidManifest.xml": manifest("")},
+    }
+    out: dict[str, tuple[dict, dict[str, bytes]]] = {}
+    for name, files in projects.items():
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for rel, body in {"settings.gradle.kts": 'include(":app")\n', "app/build.gradle.kts": script,
+                              **files}.items():
+                (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                (root / rel).write_bytes(body if isinstance(body, bytes) else body.encode())
+            said = app_icon.save(root, scan.describe(root, devices=False))
+            folder = root / app_icon.FOLDER
+            out[name] = said, {p.name: p.read_bytes() for p in folder.iterdir()} if folder.is_dir() else {}
+    said, wrote = out["png"]
+    assert wrote == {"app-icon.png": b"xxxhdpi"}, out["png"]
+    assert said == {"file": ".echolot/out/app-icon.png", "from": f"{res}mipmap-xxxhdpi/ic_launcher.png"}, said
+    said, wrote = out["adaptive"]
+    svg = wrote.get("app-icon.svg", b"").decode()
+    assert list(wrote) == ["app-icon.svg"] and said["from"] == f"{res}mipmap-anydpi-v26/ic_launcher.xml", out["adaptive"]
+    assert 'viewBox="18 18 72 72"' in svg and '<rect x="18" y="18" width="72" height="72" rx="6"/>' in svg, svg
+    assert '<g transform="scale(4.5 4.5)"><path d="M0,0h24v24h-24z" fill="#3366cc"/></g>' in svg, svg
+    assert '<path d="M0,0h108v108h-108z" fill="#ffffff" fill-opacity="0.502"/>' in svg, svg
+    said, wrote = out["placeholder"]
+    assert wrote == {"app-icon.png": b"benchmark"}, out["placeholder"]
+    assert said["from"] == "app/src/benchmark/res/mipmap-xxhdpi/ic_launcher_bench.png", said
+    assert out["none"] == ({"reason": "the app's manifest names no android:icon and no android:roundIcon"}, {}), \
+        out["none"]
+
+
 @logic("scan: a library's source folders named in a script its script applies are allowed, "
        "and one it cannot place is said")
 def _(report):

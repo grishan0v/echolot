@@ -1120,6 +1120,7 @@
   "project_setup.writes.git": "So that recordings never reach git.",
   "project_setup.writes.notes": "echolot's own notes, in its working folder: which agents it found here, and a log of what it ran.",
   "project_setup.writes.config": "What to measure, and how. Its text is below.",
+  "project_setup.writes.icon": "The app's icon, read from its sources, for the pages to show beside its name.",
   "project_setup.other.init": "Something else, one screen or one action? An agent sets that up, and that way starts in a terminal, with this command.",
   "project_setup.other.init_how": "Run it in the project's folder. `echolot` then says how to ask the agent.",
   "project_setup.other.agent": "Something else, one screen or one action? An agent sets that up: it learns from the code how to get there and where the wait begins and ends.",
