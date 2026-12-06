@@ -29,6 +29,12 @@ STATES = (SETUP, PC_FAILED, NO_PHONE, READY, RECORDING, REC_FAILED, REPORT_OK, R
 # The steps of `state.next_kind` that set the project up: no config to read
 # yet, or one that does not load, or echolot's own files to install.
 _SETTING_UP = ("upgrade", "init", "setup", "fix-config")
+# The headline of a step that sets up a project which has been set up before:
+# an echolot older than the project's files, a config that does not load.
+# `init` over files an older echolot wrote is `dash.head.update`.
+_STEP_HEADS = {"upgrade": "dash.head.upgrade", "fix-config": "dash.head.fix_config"}
+# What `project_setup` says of its own press: there to make, or made.
+_SET_UP_HERE = ("offer", "running", "ended")
 # How a run of the button ended short of its end (`job`).
 _CUT = ("failed", "stopped", "interrupted")
 # The level of a report's verdict that holds a launch over its limit (`plain`).
@@ -115,12 +121,8 @@ def layout(view: dict[str, Any], check: dict[str, Any] | None, setup: dict[str, 
         return _hunting(dig, many, going=True)
     setting_up = (setup or {}).get("state")
     if step_kind in _SETTING_UP or setting_up:
-        # Set it up is pressed where `project_setup` offers it; else the
-        # step is a command to copy, or setting up runs already.
-        offered = setting_up == "offer"
-        return Layout(SETUP, Headline("dash.head.setup", {}),
-                      Primary("dash.primary.setup", "setup" if offered else None, enabled=offered),
-                      (), Cards(("setup",), ("ready",)), many)
+        return Layout(SETUP, Headline(_setup_head(view.get("next") or {}, setting_up), {}),
+                      _setup_press(setting_up), (), Cards(("setup",), ("ready",)), many)
     if step_kind == "doctor":
         # Check computer runs `doctor`'s checks from the page (`ui._doctor`).
         return Layout(PC_FAILED, Headline("dash.head.pc_failed", {}), Primary("dash.primary.doctor", "doctor"), (),
@@ -145,6 +147,28 @@ def layout(view: dict[str, Any], check: dict[str, Any] | None, setup: dict[str, 
     left = ("check", "scenarios") if SCENARIOS in many else ("check",)
     return Layout(READY, Headline("dash.head.ready", {}), _check_press(offer, "check"), (),
                   Cards(left, ("ready",)), many)
+
+
+def _setup_head(step: dict[str, Any], setting_up: str | None) -> str:
+    """The headline of a project to set up: the step that is due. Where
+    `project_setup` has a press of its own, or there is no config or none of
+    echolot's files yet, it is the project to set up."""
+    if setting_up in _SET_UP_HERE:
+        return "dash.head.setup"
+    kind = step.get("kind")
+    if kind == "init" and step.get("older"):
+        return "dash.head.update"
+    return _STEP_HEADS.get(kind, "dash.head.setup")
+
+
+def _setup_press(setting_up: str | None) -> Primary:
+    """Set it up where `project_setup` offers it, off while it runs. Else
+    the step is made elsewhere, a command or a file to fix, and the press
+    reads the project anew after it."""
+    if setting_up in ("offer", "running"):
+        offered = setting_up == "offer"
+        return Primary("dash.primary.setup", "setup" if offered else None, enabled=offered)
+    return Primary("start.refresh", "refresh")
 
 
 def _many(view: dict[str, Any], offer: dict[str, Any], dig: dict[str, Any] | None,

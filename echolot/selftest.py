@@ -17137,6 +17137,29 @@ def _dash_report_check(_report):
     assert out.state == dash.READY, out.state
 
 
+@logic("ui: the dashboard's head names the step that sets a project up: echolot's files to bring up to date, "
+       "echolot to upgrade or the config to fix, and the project to set up only where it has no config yet")
+def _dash_setup_head_check(_report):
+    from .pages import dash
+
+    ready = [{"tone": "green"}, {"kind": "phone", "tone": "green"}, {"tone": "green"}]
+    offer = {"why": None, "choices": [{"name": "coldStart", "chosen": True, "do": "record", "why": None}]}
+    report = [{"key": None, "scenario": "coldStart", "path": "report.json",
+               "verdict": {"level": "fine", "budget_ms": 500, "ratio": 0.5}}]
+    for step, head in (({"kind": "init", "older": True}, "dash.head.update"),
+                       ({"kind": "upgrade"}, "dash.head.upgrade"),
+                       ({"kind": "fix-config"}, "dash.head.fix_config")):
+        view = {"ready": ready, "next": step, "investigations": []}
+        out = dash.layout(view, {"offer": offer, "run": None}, None, None, report)
+        assert (out.state, out.headline.key) == (dash.SETUP, head), (step, out.headline)
+        # The step is made elsewhere: no Set it up to press.
+        assert out.primary.target == "refresh", (step, out.primary)
+    # No config yet: the page offers to set the project up.
+    view = {"ready": ready, "next": {"kind": "setup"}, "investigations": []}
+    out = dash.layout(view, None, {"state": "offer"}, None, [])
+    assert (out.headline.key, out.primary.target) == ("dash.head.setup", "setup"), out
+
+
 @logic("ui: Check computer runs doctor's checks for the project and answers with a row for each that failed, "
        "what it said behind a fold")
 def _ui_check_computer_check(_report):
