@@ -1223,7 +1223,7 @@ def test_a_run_that_ended_is_history_once_something_newer_happened(project):
     os.utime(report, (later, later))        # `analyze` by hand, a minute on
     page = page_of(site)
     check("a report written since: the run is not shown as the state of things", not page.all("ol", "run")
-          and page.one("a", id="dash-go").text == "Dig deeper" and page.one("h1").text == "Over its limit")
+          and page.one("button", id="board-go").text == "Dig deeper" and page.one("h1").text == "Over its limit")
     os.utime(report, (later - 3600, later - 3600))
     kept = (project.root / ".echolot" / "log" / "collect.json").read_bytes()
     (project.root / ".echolot" / "log" / "collect.json").write_text(json.dumps({

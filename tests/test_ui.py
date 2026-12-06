@@ -1857,8 +1857,9 @@ def test_the_report_is_drawn_from_the_file_when_it_is_asked_for(project):
     card = page.one("ul", "reps").one("li")
     check("the start page gives its first line and its level",
           card.one("span", "st").text == "Over the limit" and "The launch takes 1.9 s." in card.text, card.text)
-    check("and how it was made, in sentences", "Made from 3 launches. 3 of the 6 checks found something." in card.text,
-          card.text)
+    check("and how it was made, in sentences; how many checks found something is the board's, over the card",
+          "Made from 3 launches." in card.text and "checks found" not in card.text
+          and page.one("section", id="board").one("p", "sc-sub").text.startswith("6 checks"), card.text)
     check("status's line of it is under All settings", "report: .echolot/out/report.json" in
           setting(page, "Recordings and reports").text and "3 of 6 detectors fired" in
           setting(page, "Recordings and reports").text, setting(page, "Recordings and reports").text)
@@ -1876,7 +1877,11 @@ def test_the_report_is_drawn_from_the_file_when_it_is_asked_for(project):
 
 def test_how_a_report_was_made_is_said_in_sentences(project):
     """The facts of status's line, `…, 2h ago · 3 run(s) · 3 of 6 detectors
-    fired · made with an older config`, as a beginner reads them."""
+    fired · made with an older config`, as a beginner reads them: on the
+    report's card all but how many checks found something, which the board
+    over it says; that is in what the page says of the report
+    (`ready.latest`'s `plain`), where no board stands beside it."""
+    from echolot import state
     project.ready().traces()
     made = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat(timespec="seconds")
 
@@ -1891,7 +1896,12 @@ def test_how_a_report_was_made_is_said_in_sentences(project):
         project.report(data=data)
         page = start(project)
         line = setting(page, "Recordings and reports").text
-        return page.one("ul", "reps").one("li").all("p")[1].text, line
+        said = page.one("ul", "reps").one("li").all("p")[1].text
+        boarded = bool(page.all("section", id="board"))
+        check("the card beside the board leaves how many found something to the board, and says it with none",
+              boarded == ("checks found" not in said and "found anything" not in said), (boarded, said))
+        st = state.project_state(project.root, str(project.root / "echolot.yml"))
+        return ready.latest(st)[0]["plain"], line
 
     text, line = card()
     check("when, from how many launches, how many checks found something",
@@ -1901,10 +1911,13 @@ def test_how_a_report_was_made_is_said_in_sentences(project):
     check("one launch", text.startswith("Made 2 hours ago from one launch."), text)
     text, _ = card(window={"startup": None})
     check("a stretch that is no launch is a run", text.startswith("Made 2 hours ago from 3 runs."), text)
-    text, _ = card(summary={"detectors_run": 6, "detectors_fired": 0})
-    check("nothing found", text.endswith("None of the 6 checks found anything."), text)
-    text, _ = card(summary={"detectors_run": 6, "detectors_fired": 6})
-    check("everything found something", text.endswith("Each of the 6 checks found something."), text)
+    quiet = [{key: value for key, value in det.items() if key != "attention"} | {"rows": []}
+             for det in known()["detectors"]]
+    text, _ = card(detectors=quiet)
+    check("nothing found: no check has a row", text.endswith("None of the 6 checks found anything."), text)
+    text, _ = card(detectors=[], summary={"detectors_run": 6, "detectors_fired": 6})
+    check("a report without its checks is read off its summary",
+          text.endswith("Each of the 6 checks found something."), text)
     text, line = card(config={"sha": "0123456789ab"})
     check("the config changed since", text.endswith("The settings have changed since.") and "made with an older config" in line,
           (text, line))

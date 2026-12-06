@@ -744,15 +744,22 @@ def _rule(checks: list[dict[str, Any]], report: dict[str, Any], ctx: Any) -> str
     """The overview's Details: what every check says, the checks switched off
     in the config, and how a level is chosen, in a sentence each, with the
     numbers `plain` holds."""
-    share, floor = f"{plain.SHARE:.0%}", f"{plain.FLOOR_MS / 1000:g} s"
     return kit.fold(t("kit.details"), f'<p class="small sub">{e(_checks_said(checks, report))}</p>'
-                    f'<h4 class="more-k">{e(t("report.rule.title"))}</h4>' + kit.quiet_list([
+                    f'<h4 class="more-k">{e(t("report.rule.title"))}</h4>' + colours(ctx), "foot")
+
+
+def colours(ctx: Any) -> str:
+    """How a level is chosen, a sentence each, with the numbers `plain`
+    holds: what a launch (or a run, or a recording) needs to be red, and
+    what each other colour says. `ctx` names what the window is (`noun`)."""
+    share, floor = f"{plain.SHARE:.0%}", f"{plain.FLOOR_MS / 1000:g} s"
+    return kit.quiet_list([
         ("red", kit.word(plain.NEEDS_ATTENTION), _of("report.rule.red", ctx, share=share, floor=floor)),
         ("yellow", kit.word(plain.WORTH_A_LOOK), _of("report.rule.yellow", ctx)),
         ("grey", kit.word(plain.MOVE_MARKER), t("report.rule.marker")),
         ("green", kit.word(plain.FINE), t("report.rule.fine")),
         ("grey", kit.word(plain.NOT_CHECKED), t("report.rule.not_checked")),
-    ]), "foot")
+    ])
 
 
 def _checks_said(checks: list[dict[str, Any]], report: dict[str, Any]) -> str:
@@ -1040,6 +1047,32 @@ def checks(report: dict[str, Any]) -> list[dict[str, Any]]:
     what was ticked against the report: each with its `key`, `hot`, `kind`,
     `title` and rows."""
     return _checks(_read(report))
+
+
+def board(report: dict[str, Any]) -> list[dict[str, Any]]:
+    """The checks of a report with its plain reading (`plain.with_reading`)
+    as the start page's board holds them, in the page's order: each with its
+    `key`, `id`, `title`, `level`, `kind` and `hot`, as the table has them; `where`
+    its first row is and its `figure`, as its tile says them, and in how many
+    recordings that row was `seen` (`[k, n]`, or None), which the window's
+    `noun` counts; its first sentence (`said`), the rest (`rest`) and `why`;
+    and `start`, whether the report suggests starting there
+    (`where_to_start`). Plain values only: the page says them in its words."""
+    ctx = plain._Ctx(report)
+    checks = _checks(report)
+    start = {c["key"] for c in where_to_start(checks)}
+    out = []
+    for c in checks:
+        row = c["rows"][0] if c["rows"] else None
+        first, rest = _first(c["said"])
+        seen = _seen(row) if row is not None else None
+        out.append({"key": c["key"], "id": c["id"], "title": c["title"], "kind": c["kind"], "level": c["level"],
+                    "hot": c["hot"],
+                    "where": plain.where_said(c["id"], row, ctx) if row is not None else "",
+                    "figure": _figure(c, first) if row is not None else "",
+                    "seen": list(seen) if seen else None, "noun": ctx.noun,
+                    "said": first, "rest": rest, "why": c["why"], "start": c["key"] in start})
+    return out
 
 
 

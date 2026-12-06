@@ -528,6 +528,8 @@ _PATHS = {
     "copy": "M7.2 7.2h9v9h-9zM3.8 12.8V3.8h9",
     "refresh": "M16.7 9.2a6.7 6.7 0 1 0-1.9 4.7M16.7 3.3v5.9h-5.9",
     "dot": "M10 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z",
+    # a check flagged on the start page's board, to hand to the agent
+    "flag": "M4.5 17.5V3.5M4.5 3.5h9.5l-1.8 3.4 1.8 3.4H4.5",
     # the pages of the rail, and the top bar's phone and settings
     "overview": "M3.5 3.5h5v5h-5zM11.5 3.5h5v5h-5zM3.5 11.5h5v5h-5zM11.5 11.5h5v5h-5z",
     "answer": "M3.3 4.2h13.4v9.2H7.5l-4.2 3.3zM7.5 8.8l1.7 1.7 3.3-3.3",
@@ -637,11 +639,14 @@ def more(body_html: str, chip_html: str = "") -> str:
 _DRAWN = re.compile(r"<!--drawer-->(.*?)<!--/drawer-->", re.S)
 
 
-def drawer(ident: str, title: str, body_html: str, label: str = "") -> str:
+def drawer(ident: str, title: str, body_html: str, *, label: str | None = None, face: str | None = None) -> str:
     """A More link, and the drawer it opens: a panel at the right of the
     page with its title, Close, and what explains a part at length
     (`body_html`, markup). Both are drawn where the explanation was, and
-    `document` sets the drawer outside the page.
+    `document` sets the drawer outside the page. `face` is a link that is
+    the name of what it explains, escaped: a ticket's title on the start
+    page's board, which the link takes as its own name and draws with no
+    chevron.
 
     With script switched off the link is an address in the page: the drawer
     shows while the address names it (`:target`), and Close, or a press
@@ -653,9 +658,12 @@ def drawer(ident: str, title: str, body_html: str, label: str = "") -> str:
     scenario", and then names the drawer itself."""
     did = f"more-{ident}"
     at = e(did)
-    return (f'<a class="dr-o" id="{at}-at" href="#{at}" aria-haspopup="dialog" aria-controls="{at}"'
-            + ("" if label else f' aria-label="{e(t("kit.more_about", what=title))}"')
-            + f'>{e(label or t("kit.more"))}{drawn("chev")}</a>' + panel(did, title, body_html))
+    opens = f'id="{at}-at" href="#{at}" aria-haspopup="dialog" aria-controls="{at}"'
+    link = (f'<a class="dr-o dr-face" {opens}>{face}</a>' if face is not None else
+            f'<a class="dr-o" {opens}>{e(label)}{drawn("chev")}</a>' if label else
+            f'<a class="dr-o" {opens} aria-label="{e(t("kit.more_about", what=title))}">'
+            f'{e(t("kit.more"))}{drawn("chev")}</a>')
+    return link + panel(did, title, body_html)
 
 
 def panel(did: str, title: str, body_html: str) -> str:

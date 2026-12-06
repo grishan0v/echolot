@@ -12,8 +12,12 @@
 (function () {
   var lists = document.querySelectorAll('[data-rove]');
   Array.prototype.forEach.call(lists, function (list) {
-    var items = list.tagName === 'TBODY'
-      ? Array.prototype.map.call(list.rows, function (tr) { return tr.querySelector('a'); }).filter(Boolean)
+    // Rows of a table, or items that hold more than their link (`data-rove="in"`,
+    // the tickets of the start page's board, whose flags stay Tab stops of
+    // their own): the link of each.
+    var inner = list.tagName === 'TBODY' ? list.rows : list.dataset.rove === 'in' ? list.children : null;
+    var items = inner
+      ? Array.prototype.map.call(inner, function (el) { return el.querySelector('a'); }).filter(Boolean)
       : Array.prototype.filter.call(list.children, function (el) { return el.matches('a, button, [data-tip]'); });
     if (items.length < 2) return;
     var on = items.filter(function (el) { return el.getAttribute('aria-pressed') === 'true'; })[0] || items[0];
@@ -22,6 +26,7 @@
     // A table's rows stand in a column: one row at a time.
     function row() {
       if (list.tagName === 'TBODY') return 1;
+      if (inner) return items.filter(function (el) { return el.closest('li').offsetTop === inner[0].offsetTop; }).length || 1;
       var top = items[0].offsetTop, n = 0;
       while (n < items.length && items[n].offsetTop === top) n++;
       return n || 1;

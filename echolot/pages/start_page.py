@@ -22,12 +22,12 @@ import math
 from typing import Any, Callable, Sequence
 
 from .. import plain
-from . import dash, kit
+from . import dash, kit, report_page
 from .i18n import Html, localised, markup, t
 from .kit import e, lasted
 
 CSS = ("base.css", "start.css")
-JS = ("base.js", "start.js", "rove.js")
+JS = ("base.js", "start.js", "rove.js", "board.js")
 
 Link = Callable[..., "str | None"]
 Steps = kit.Steps
@@ -1080,11 +1080,167 @@ def _spread_card(rep: dict[str, Any] | None, kpis: Sequence[dash.Kpi]) -> str:
             f'<p class="ln-sub">{e(" · ".join(x for x in sub if x))}</p></div>{cells}{bar}</section>')
 
 
-def _reports(view: dict[str, Any], link: Link, far_card: str = "", own: bool = True) -> str:
+# ---------------------------------------------------------------------------
+# the Checks board and what is flagged for the agent
+
+# The lanes in the board's order: open, a column each, then folded, a row each.
+_OPEN, _FOLDED = ("red", "yellow"), ("green", "grey")
+_LEVEL = {"red": plain.NEEDS_ATTENTION, "yellow": plain.WORTH_A_LOOK, "green": plain.FINE, "grey": plain.NOT_CHECKED}
+# How many tickets an open lane shows before "N more": one lane alone has the
+# card's width, and two or more stand side by side.
+_SHOWN_ALONE, _SHOWN = 4, 3
+# The form the flags are in, and the line that says nothing is flagged.
+BOARD_FORM, AGENT_HINT = "board-form", "fa-hint"
+
+
+class _Noun:
+    """What a report's window is, for the colours' sentences."""
+    def __init__(self, noun: str) -> None:
+        self.noun = noun
+
+
+def _ticket_said(c: dict[str, Any]) -> str:
+    """The line under a ticket's title: where its first row is, a name from
+    the code in mono, or why the check did not look where it found nothing."""
+    where = c.get("where")
+    if where:
+        return f'<p class="tk-d">{e(where) if where == plain.MAIN_SAID else f"<code>{e(where)}</code>"}</p>'
+    return f'<p class="tk-d">{kit.prose(c["said"])}</p>' if c["kind"] == "grey" and c.get("said") else ""
+
+
+def _seen_said(c: dict[str, Any]) -> str:
+    """In how many recordings the first row was found, as the report says it."""
+    seen = c.get("seen")
+    if not seen:
+        return ""
+    k, n = seen
+    noun = c.get("noun") if c.get("noun") in dash.NOUNS else "recording"
+    return t(f"report.in_all.{noun}", n=n) if k == n else t(f"report.in_k_of_n.{noun}", k=k, n=n)
+
+
+def _figure_said(c: dict[str, Any]) -> str:
+    """A ticket's figure in the head's units ("0.4 s", "85 ms"), or nothing
+    where it has none, or it is no time at all: a check whose rows are
+    moments, not stretches, has a figure of zero (`anr`)."""
+    figure = c.get("figure") or ""
+    return _said_ms(figure) if figure and float(figure.split(" ")[0]) > 0 else ""
+
+
+def _flag(c: dict[str, Any]) -> str:
+    """The flag beside a ticket's title: a box of the board's form that hands
+    the check to the agent, by its key, as the report's ticks do
+    (`dig.asked`). Flagged from the start where the report suggests starting."""
+    on = " checked" if c.get("start") else ""
+    return (f'<label class="fl"><input type="checkbox" class="fl-i" form="{BOARD_FORM}" name="pick.{e(c["key"])}" '
+            f'value="1" data-key="{e(c["key"])}" aria-label="{e(t("dash.board.flag", title=c["title"]))}"{on}>'
+            f'{kit.drawn("flag")}</label>')
+
+
+def _ticket(c: dict[str, Any], href: str | None, flags: bool) -> str:
+    """A check on the board: its title, the button that opens what it found
+    in the drawer, with the flag beside it, not in it, where a check that
+    found something can be handed to the agent; where its first row is; its
+    figure, in the units of the head, and in how many recordings it was
+    found. The drawer has its sentences, why it matters, and the way to it
+    on the report."""
+    body = (f'<p>{kit.prose(c["said"])}</p>' + (f'<p>{kit.prose(c["rest"])}</p>' if c.get("rest") else "")
+            + (f'<h3 class="more-k">{e(t("report.why"))}</h3><p>{e(c["why"])}</p>' if c.get("why") else "")
+            + (f'<p><a href="{e(href)}#check-{e(c["key"])}">{e(t("dash.board.in_report"))}</a></p>' if href else ""))
+    title = kit.drawer(f'check-{c["key"]}', c["title"], body, face=e(c["title"]))
+    flag = _flag(c) if flags and c["hot"] else ""
+    seen, said = _seen_said(c), _figure_said(c)
+    figure = (f'<p class="tk-f"><b>{e(said)}</b>' + (f"<span>{e(seen)}</span>" if seen else "") + "</p>") if said else ""
+    return f'<li class="tk" id="tk-{e(c["key"])}"><div class="tk-t">{title}{flag}</div>{_ticket_said(c)}{figure}</li>'
+
+
+def _lane_word(kind: str, cs: Sequence[dict[str, Any]]) -> str:
+    """A lane's level in words. The grey lane holds the checks that did not
+    look and the ones that found only a marker to move, and says which of
+    the two it holds, as the report's legend does."""
+    if kind != "grey":
+        return kit.word(_LEVEL[kind])
+    markers = {c.get("level") == plain.MOVE_MARKER for c in cs}
+    if markers == {True}:
+        return kit.word(plain.MOVE_MARKER)
+    return t("report.legend.grey_both") if True in markers else kit.word(plain.NOT_CHECKED)
+
+
+def _lane_head(kind: str, cs: Sequence[dict[str, Any]]) -> str:
+    return (f'<i class="dt dt-{kind}" aria-hidden="true"></i><span class="lh-w">{e(_lane_word(kind, cs))}</span>'
+            f'<span class="lh-c">{len(cs)}</span>')
+
+
+def _board(rep: dict[str, Any], link: Link, flags: bool) -> str:
+    """The Checks board of the report the page is about: a lane for each
+    level, the ones that need the reader first. Needs attention and Worth a
+    look are open, side by side, each with its first tickets (`_SHOWN`) and
+    the rest behind "N more", which opens in place; Fine and Not checked are
+    a row each, folded, which names its checks and opens in place too. A
+    lane with nothing in it is not drawn. With `flags`, a check that found
+    something has a flag that hands it to the agent (`_for_agent`). Each
+    lane's titles are one Tab stop (`rove.js`). How the colours are chosen
+    is in the drawer of the card's head."""
+    checks = rep.get("checks") or []
+    href = (link("report-of", scenario=rep["key"]) if rep.get("key") else link("report"))
+    by = {kind: [c for c in checks if c["kind"] == kind] for kind in _OPEN + _FOLDED}
+    open_ = [kind for kind in _OPEN if by[kind]]
+    shown = _SHOWN_ALONE if len(open_) == 1 else _SHOWN
+
+    def tickets(cs: Sequence[dict[str, Any]]) -> str:
+        return f'<ul class="tks" data-rove="in">{"".join(_ticket(c, href, flags) for c in cs)}</ul>'
+
+    lanes = []
+    for kind in open_:
+        cs = by[kind]
+        rest = (f'<details class="tk-more"><summary>{e(t("dash.board.more", n=len(cs) - shown))}</summary>'
+                f'{tickets(cs[shown:])}</details>' if len(cs) > shown else "")
+        lanes.append(f'<div class="lane {kind}" data-lane="{kind}"><div class="lh">{_lane_head(kind, cs)}</div>'
+                     f'{tickets(cs[:shown])}{rest}</div>')
+    board = f'<div class="bd{" alone" if len(open_) == 1 else ""}" style="--n:{len(open_)}">{"".join(lanes)}</div>' if lanes else ""
+    folded = []
+    for kind in (k for k in _FOLDED if by[k]):
+        names = ", ".join(f"<span>{e(c['title'])}</span>" for c in by[kind])
+        folded.append(f'<details class="lane row {kind}" data-lane="{kind}"><summary class="lh">'
+                      f'{_lane_head(kind, by[kind])}<span class="lh-s">{names}</span>{kit.drawn("chev")}'
+                      f'</summary>{tickets(by[kind])}</details>')
+    colours = kit.drawer("colours", t("report.rule.title"), report_page.colours(_Noun(rep.get("noun") or "recording")),
+                         label=t("dash.board.colours"))
+    return (f'<section class="stack gap-3 board" id="board" aria-labelledby="bd-h"><div class="bd-head"><div class="sc-head">'
+            f'<h2 class="t-title" id="bd-h">{e(t("dash.board.title"))}</h2>'
+            f'<p class="sc-sub">{e(t("dash.board.sub", n=len(checks)))}</p></div>{colours}</div>'
+            f'<div class="lanes">{board}{"".join(folded)}</div></section>')
+
+
+def _for_agent(rep: dict[str, Any], action: str) -> str:
+    """What is flagged on the board for the agent: a row for each check that
+    can be flagged, shown while it is (`board.js`; with script off, the
+    flags the page was drawn with), its title over where and how much. The
+    head's Dig deeper sends the board's form, which is here, to the screen
+    before an agent starts (`action`). With nothing flagged, a line says
+    what to do, and Dig deeper waits."""
+    hot = [c for c in rep.get("checks") or () if c["hot"]]
+    rows = []
+    for c in hot:
+        bits = [x for x in (c.get("where"), _figure_said(c)) if x]
+        hidden = "" if c.get("start") else " hidden"
+        rows.append(f'<li class="fa-r" id="fa-{e(c["key"])}" data-key="{e(c["key"])}"{hidden}>{kit.drawn("flag")}'
+                    f'<span class="tx"><b>{e(c["title"])}</b><span>{e(" · ".join(bits))}</span></span></li>')
+    none = " hidden" if any(c.get("start") for c in hot) else ""
+    return (f'<section class="stack gap-3 for-agent" id="for-agent" aria-labelledby="fa-h"><div class="sc-head">'
+            f'<h2 class="t-title" id="fa-h">{e(t("dash.agent.title"))}</h2>'
+            f'<p class="sc-sub">{e(t("dash.agent.sub"))}</p></div>'
+            f'<ul class="rows fa-list">{"".join(rows)}</ul>'
+            f'<p class="fa-none" id="{AGENT_HINT}"{none}>{e(t("dash.agent.none"))}</p>'
+            f'<form id="{BOARD_FORM}" method="post" action="{e(action)}"></form></section>')
+
+
+def _reports(view: dict[str, Any], link: Link, far_card: str = "", own: bool = True, boarded: bool = False) -> str:
     """The last report of each scenario, then the report of recordings from
     elsewhere (`far_card`). A report opens; what does not read is said, not
     linked. Not `own` where the Scenarios card has the scenarios' reports
-    (`_scenarios`): then the rest alone, and nothing where there is none."""
+    (`_scenarios`): then the rest alone, and nothing where there is none.
+    `boarded` where the board stands over the card: the card does not say
+    again how many checks found something, which the board's lanes say."""
     several = len(view["latest"]) > 1
     cards = []
     for rep in view["latest"] if own else ():
@@ -1113,7 +1269,7 @@ def _reports(view: dict[str, Any], link: Link, far_card: str = "", own: bool = T
         cards.append(
             f'<li class="rep"><div class="rowf">{kit.verdict_pill(verdict.get("level"))}{name}</div>{warned}'
             f'<p class="measure">{e(localised(verdict.get("text")) or "")}</p>'
-            f'<p class="small sub measure">{kit.prose(rep["plain"])}</p>'
+            f'<p class="small sub measure">{kit.prose(rep["plain_beside" if boarded else "plain"])}</p>'
             f'<div class="rowf"><a class="btn line" href="{e(href)}">{e(t("start.see_report"))}</a></div></li>')
     if far_card:
         cards.append(far_card)
@@ -1227,17 +1383,17 @@ def _settings(view: dict[str, Any], launches: Sequence[tuple[str, str]] = (),
 _PARTS: dict[str, tuple[str, ...]] = {
     "setup": ("setup", "next"), "doctor": ("next",), "ready": ("ready",),
     "check": ("check", "next"), "run": ("run", "check"), "cooling": ("run",), "launches": ("launches", "run"),
-    "scenarios": ("scenarios", "reports"), "board": ("reports",), "investigations": ("investigations",),
-    "investigation": ("dig", "investigations"), "for_agent": ("dig",), "causes": ("dig",), "compare": ("run",),
+    "scenarios": ("scenarios", "reports"), "board": ("board", "reports"), "investigations": ("investigations",),
+    "investigation": ("dig", "investigations"), "for_agent": ("for_agent", "dig"), "causes": ("dig",), "compare": ("run",),
 }
 # The part that holds each form of `_OWN_FORM`.
-_FORM_PART = {"check": "check", "setup": "setup", "doctor": "next"}
+_FORM_PART = {"check": "check", "setup": "setup", "doctor": "next", "dig-ask": "for_agent"}
 
 # A press of the primary action that is a form's, by its route: the form it
 # submits and the id of its button. The check's and setup's forms are drawn
 # in their cards with the fields the press sends; the head's button is
 # theirs (`form=`) and the card draws none of its own.
-_OWN_FORM = {"doctor": ("doctor-form", "doctor-go", "doctor-rows"),
+_OWN_FORM = {"doctor": ("doctor-form", "doctor-go", "doctor-rows"), "dig-ask": (BOARD_FORM, "board-go", AGENT_HINT),
              "check": ("check-form", "check-go", "check-hint"), "setup": ("setup-form", "setup-go", "setup-hint")}
 # A press that sends nothing but itself: a form of its own in the head.
 _BARE = ("check-stop", "dig-stop")
@@ -1387,9 +1543,10 @@ def _grid(cards: dash.Cards, parts: dict[str, str], kpis: str) -> str:
     """The cards in their columns, and under them those as wide as both.
     With nothing on the right the left runs under both, and the figures keep
     the left column's width; with nothing on the left the right takes its
-    place."""
-    left, right, wide = ([f'<div class="dash-card" data-card="{e(card)}">{parts[name]}</div>' for card, name in column]
-                         for column in drawn_parts(cards, parts))
+    place. Each card says which part it holds (`data-holds`), which the
+    page's styles order by where the columns stand one under the other."""
+    left, right, wide = ([f'<div class="dash-card" data-card="{e(card)}" data-holds="{e(name)}">{parts[name]}</div>'
+                          for card, name in column] for column in drawn_parts(cards, parts))
     if not left:
         left, right = right, []
     one = " one" if not right else ""
@@ -1509,7 +1666,19 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     several = len(view["latest"]) > 1
     titles = {c["name"]: c["title"] for c in ((check or {}).get("offer") or {}).get("choices") or () if c.get("title")}
     parts["scenarios"] = _scenarios(view, link, titles) if several else ""
-    parts["reports"] = _reports(view, link, far_card, own=not several)
+    # The board of the report the page is about, where its layout has one,
+    # with flags where the agent's card is there to take them and the
+    # server takes the press.
+    cards = layout.cards.left + layout.cards.right + layout.cards.wide
+    focus = dash.report_of((check or {}).get("offer") or {}, view["latest"])
+    if "board" in cards and focus is not None and focus.get("checks"):
+        ask = (link("dig-ask-of", scenario=focus["key"]) if focus.get("key") else link("dig-ask"))
+        flags = bool(ask) and "for_agent" in cards and any(c["hot"] for c in focus["checks"])
+        parts["board"] = _board(focus, link, flags)
+        if flags:
+            parts["for_agent"] = _for_agent(focus, ask)
+            forms.add("dig-ask")
+    parts["reports"] = _reports(view, link, far_card, own=not several, boarded=bool(parts.get("board")))
     parts["launches"] = _spread_card(dash.report_of((check or {}).get("offer") or {}, view["latest"]), layout.kpis)
     parts["investigations"] = _investigations(view, link)
     on_page = {name for column in drawn_parts(layout.cards, parts) for _, name in column}

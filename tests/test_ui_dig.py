@@ -29,6 +29,7 @@ the network, or waits on a timer.
 from __future__ import annotations
 
 import contextlib
+import copy
 import io
 import json
 import os
@@ -45,15 +46,15 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from echolot import dig, job, recorder, ui  # noqa: E402
+from echolot import dig, job, plain, ready, recorder, state, ui  # noqa: E402
 from echolot.config import Config  # noqa: E402
 from echolot import hunt as hunt_mod  # noqa: E402
 from echolot import main as main_mod  # noqa: E402
 from echolot.pages import dig_page  # noqa: E402
-from tests import fake_claude  # noqa: E402
+from tests import browser, fake_claude  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_report_page import copied_in_node, known, put_together, read  # noqa: E402
-from tests.test_ui import LAUNCH, SEVERAL, Adb, Project, get, site_of  # noqa: E402
+from tests.test_ui import LAUNCH, SEVERAL, Adb, Project, get, running, site_of  # noqa: E402
 from tests.test_ui_check import a_run  # noqa: E402
 
 CONFIG = LAUNCH + 'instrumentation:\n  allowed: ["app/src/main"]\n  temp_prefix: AGENTTMP_\nloop:\n  max_rounds: 3\n'
@@ -1142,3 +1143,196 @@ def test_with_no_device_named_the_agent_s_run_sets_none(project, monkeypatch):
     press(site, "dig/start", ticked("main_thread_waits"))
     check("nor the run or the request", "ANDROID_SERIAL" not in claude.env and "ANDROID_SERIAL" not in claude.argv[2])
     check("nor the job", "env" not in job.read(project.root, dig.JOB)["steps"][0])
+
+
+# --- the Checks board on the start page, and what is flagged for the agent (#1461) --------------------
+
+# The checks of the synthetic trace (`echolot/fixture.py`), held to a limit it is far over: three need
+# attention, ten are worth a look, one is fine, one could not look, and one found only a marker to move.
+RED = ["frame_jank", "main_thread_block", "anr"]
+
+
+@pytest.fixture
+def boarded(project, marker_report) -> Project:
+    report = copy.deepcopy(marker_report)
+    report["budget_ms"] = 300
+    for det in report["detectors"]:
+        if det["id"] == "io_wait":
+            det.update(rows=[], checked=False, reason="These recordings do not carry the phone's state.")
+        if det["id"] == "repeated_work":     # its near miss alone: a marker to move, no finding
+            det["rows"] = [row for row in det["rows"] if str(row.get("detail", "")).startswith("near miss")]
+    summary = report["summary"]
+    summary["fired_ids"] = [d for d in summary["fired_ids"] if d != "io_wait"]
+    summary["detectors_fired"] = len(summary["fired_ids"])
+    return project.report(data=plain.annotate(report))
+
+
+def board_of(site: ui.Site):
+    home = page(get(site))
+    check("the start page is the report's over its limit", home.one("div", "dash").attrs["data-state"] == "regress")
+    return home, home.one("section", id="board")
+
+
+def lane(board, kind: str):
+    return next(n for n in board.walk() if n.attrs.get("data-lane") == kind)
+
+
+def test_the_board_has_a_lane_for_each_level_with_the_ones_that_need_you_first(boarded):
+    _, board = board_of(site_of(boarded))
+    check("its title, and how many checks", board.one("h2").text == "Checks"
+          and board.one("p", "sc-sub").text == "16 checks · what needs you first", board.one("p", "sc-sub").text)
+    lanes = [n.attrs["data-lane"] for n in board.walk() if "data-lane" in n.attrs]
+    check("a lane for each level, red first", lanes == ["red", "yellow", "green", "grey"], lanes)
+    heads = [(lane(board, k).one(None, "lh-w").text, lane(board, k).one(None, "lh-c").text) for k in lanes]
+    check("each lane's head is its level and how many", heads == [
+        ("Needs attention", "3"), ("Worth a look", "10"), ("Fine", "1"), ("Not checked, or a marker to move", "2")],
+          heads)
+    check("needs attention and worth a look are open, side by side",
+          [lane(board, k).tag for k in ("red", "yellow")] == ["div", "div"]
+          and board.one("div", "bd").attrs["style"] == "--n:2")
+    red = lane(board, "red")
+    check("three that need attention, every one of them, and nothing more",
+          [li.attrs["id"] for li in red.all("li", "tk")] == [f"tk-{k}" for k in RED] and not red.all("details"))
+    how = board.one("a", id="more-colours-at")
+    check("how the colours are chosen is in the drawer of the card's head, a link named by its words",
+          how.text == "What the colours mean" and how.attrs["aria-haspopup"] == "dialog" and "aria-label" not in how.attrs)
+
+
+def test_the_board_s_lanes_add_up_to_what_the_report_s_card_says_was_found(boarded):
+    """One check found only a marker to move: it fired, as the report's
+    summary says, and is no finding, as the rule of the colours says. What
+    the page says of the report counts what the board's open lanes hold, and
+    the marker is in the grey lane, not among what found something. The
+    report's card under the board does not say it again."""
+    home, board = board_of(site_of(boarded))
+    check("the report's summary has the marker's check among the ones that fired",
+          "repeated_work" in read_report(boarded)["summary"]["fired_ids"])
+    counts = {k: int(lane(board, k).one(None, "lh-c").text) for k in ("red", "yellow", "green", "grey")}
+    card = home.one("ul", "reps").text
+    check("the report's card under the board leaves the count to the board", "checks found" not in card
+          and "Made " in card and "See the report" in card, card)
+    st = state.project_state(boarded.root, str(boarded.root / "echolot.yml"))
+    said = ready.latest(st)[0]["plain"]
+    found = re.search(r"(\d+) of the (\d+) checks found something", said)
+    check("what the page says of the report has how many of how many found something", found, said)
+    check("as many as the board's open lanes hold, of as many as its lanes hold together",
+          (int(found[1]), int(found[2])) == (counts["red"] + counts["yellow"], sum(counts.values()))
+          and board.one("p", "sc-sub").text.startswith(f"{found[2]} checks"), (found.groups(), counts))
+
+
+def test_a_lane_with_more_shows_three_and_the_rest_behind_n_more(boarded):
+    _, board = board_of(site_of(boarded))
+    yellow = lane(board, "yellow")
+    shown = [n for n in yellow.kids if getattr(n, "tag", None) == "ul"][0].all("li", "tk")
+    more = yellow.one("details", "tk-more")
+    check("three tickets, then how many more", len(shown) == 3 and more.one("summary").text == "7 more",
+          (len(shown), more.one("summary").text))
+    check("which open in place, the rest of the lane", len(more.all("li", "tk")) == 7 and "open" not in more.attrs)
+    check("the lane's titles are one Tab stop", all(ul.attrs["data-rove"] == "in" for ul in board.all("ul", "tks")))
+    ticket = shown[0]
+    title = ticket.one("div", "tk-t")
+    link = title.one("a")
+    check("a ticket's title is the button that opens it in the drawer", link.attrs["aria-haspopup"] == "dialog"
+          and link.attrs["href"] == "#more-check-uninstrumented_cpu" and "aria-label" not in link.attrs)
+    flag = title.one("label", "fl")
+    check("the flag sits beside the title, not inside it", flag.parent is title and not link.all("label"))
+    check("where it was found, then how much, in the head's units",
+          ticket.one("p", "tk-d").text == "DefaultDispatcher-worker-#" and ticket.one("p", "tk-f").one("b").text == "0.4 s",
+          ticket.text)
+
+
+def test_fine_and_not_checked_are_a_folded_row_each_that_opens_in_place(boarded):
+    _, board = board_of(site_of(boarded))
+    for kind, word, n in (("green", "Fine", 1), ("grey", "Not checked, or a marker to move", 2)):
+        row = lane(board, kind)
+        check(f"{word}: a row, folded", row.tag == "details" and "row" in row.attrs["class"] and "open" not in row.attrs)
+        check(f"{word}: its head names its checks", row.one("summary").one(None, "lh-w").text == word
+              and row.one("span", "lh-s").text, row.one("summary").text)
+        check(f"{word}: and holds their tickets, with no flag: nothing found to hand over",
+              len(row.all("li", "tk")) == n and not row.all("label", "fl"))
+    said = [p.text for p in lane(board, "grey").all("p", "tk-d")]
+    check("one that could not look says why, and one with a marker to move where it is",
+          any("phone's state" in s for s in said) and "AGENTTMP_insert_preset" in said, said)
+
+
+def test_flagging_a_ticket_adds_it_to_the_list_for_the_agent(boarded):
+    site, _, _ = serving(boarded)
+    home, board = board_of(site)
+    flagged = [i.attrs["data-key"] for i in board.all("input", "fl-i") if "checked" in i.attrs]
+    check("the ones that need attention are flagged from the start", flagged == RED, flagged)
+    agent = home.one("section", id="for-agent")
+    rows = agent.all("li", "fa-r")
+    check("the card for the agent has a row for every check that found something",
+          len(rows) == len(board.all("input", "fl-i")) == 13, len(rows))
+    check("and shows the flagged ones", [r.attrs["data-key"] for r in rows if "hidden" not in r.attrs] == RED)
+    check("with nothing to say while some are", "hidden" in agent.one("p", id="fa-hint").attrs)
+    go = home.one("button", id="board-go")
+    check("the head's Dig deeper sends the board", go.text == "Dig deeper" and go.attrs["form"] == "board-form"
+          and go.attrs["aria-describedby"] == "fa-hint")
+    form = agent.one("form", id="board-form")
+    fields = {i.attrs["name"]: i.attrs["value"] for i in board.all("input", "fl-i") if "checked" in i.attrs}
+    fields["pick.uninstrumented_cpu"] = "1"         # a flag more, as a press of it adds
+    consent = page(press(site, form.attrs["action"].removeprefix(f"/{site.token}/"), fields))
+    said = consent.text
+    check("what is flagged is what the agent is handed",
+          all(c["title"] in said for c in dig.picked(read_report(boarded), [*RED, "uninstrumented_cpu"])))
+
+
+def read_report(project: Project) -> dict:
+    return json.loads((project.root / ".echolot" / "out" / "report.json").read_text(encoding="utf-8"))
+
+
+CHROME = browser.find()
+
+
+@pytest.mark.skipif(CHROME is None, reason="no Chrome here to run the page")
+def test_a_flag_pressed_in_the_browser_shows_in_the_list_and_none_keeps_dig_deeper_waiting(boarded):
+    shown = "[...document.querySelectorAll('#for-agent li.fa-r')].filter(r => !r.hidden).map(r => r.dataset.key)"
+    chrome = browser.Chrome(CHROME)
+    try:
+        with running(boarded) as server:
+            tab = chrome.page(1440, 900, reduce=True)
+            tab.goto(f"http://{ui.HOST}:{server.site.port}/{server.site.token}/")
+            check("drawn with the red ones", tab.eval(shown) == RED, tab.eval(shown))
+            tab.eval("document.querySelector('input.fl-i[data-key=uninstrumented_cpu]').click()")
+            check("a flag pressed adds its check to the list", tab.eval(shown) == [*RED, "uninstrumented_cpu"],
+                  tab.eval(shown))
+            tab.eval("document.querySelectorAll('input.fl-i:checked').forEach(i => i.click())")
+            check("with none flagged the list says what to do, and Dig deeper waits",
+                  tab.eval(shown) == [] and tab.eval("document.getElementById('fa-hint').hidden") is False
+                  and tab.eval("document.getElementById('board-go').disabled") is True)
+            tab.close()
+    finally:
+        chrome.close()
+
+
+@pytest.mark.skipif(CHROME is None, reason="no Chrome here to run the page")
+def test_on_a_phone_the_checks_flagged_for_the_agent_follow_the_board(boarded):
+    """At 390 the columns stand one under the other: the board, then the
+    checks flagged on it for the agent, then the report's card and the rest.
+    At 1280 the agent's card stands beside the board, at the top of its
+    column, as before."""
+    order = ("[...document.querySelectorAll('.dash-card')].filter(c => c.offsetParent)"
+             ".sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)"
+             ".map(c => c.dataset.holds)")
+    beside = ("(() => { const b = document.querySelector('[data-holds=board]').getBoundingClientRect(),"
+              " a = document.querySelector('[data-holds=for_agent]').getBoundingClientRect();"
+              " return [Math.round(b.top), Math.round(a.top), a.left >= b.right]; })()")
+    chrome = browser.Chrome(CHROME)
+    try:
+        with running(boarded) as server:
+            url = f"http://{ui.HOST}:{server.site.port}/{server.site.token}/"
+            tab = chrome.page(390, 844, reduce=True)
+            tab.goto(url)
+            parts = tab.eval(order)
+            check("on a phone: the board, the agent's card, then the report's card and the rest",
+                  parts[:3] == ["board", "for_agent", "reports"] and len(parts) == len(set(parts)), parts)
+            tab.close()
+            tab = chrome.page(1280, 900, reduce=True)
+            tab.goto(url)
+            board_top, agent_top, right = tab.eval(beside)
+            check("on a wide screen the agent's card stands beside the board, at the head of its column",
+                  right and agent_top < board_top, (board_top, agent_top, right))
+            tab.close()
+    finally:
+        chrome.close()

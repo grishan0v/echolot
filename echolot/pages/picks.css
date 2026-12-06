@@ -40,6 +40,13 @@
 .agent-say { font-size: var(--t-sm); color: var(--ink2); }
 .agent .num-row .clear { margin-left: auto; align-self: center; min-height: 36px; padding: 6px var(--s3); font-size: var(--t-sm); }
 .agent-slot { display: grid; align-content: start; min-height: 82px; }
+/* with nothing ticked the slot is the line that says so, one row high, and the place kept for the other rows goes
+   under the button that ticks where to start, so the first tick moves no tile; that button keeps its words on the
+   card's line of text, its padding outside it */
+#agent-why { line-height: 22px; }
+.agent-slot:has(> .agent-list:empty) { min-height: 0; }
+.agent:has(.agent-list:empty) > .rowf { margin-bottom: calc(82px - 22px); }
+.agent .rowf > #agent-start { margin-left: calc(-1 * var(--s3)); }
 .agent-list { display: grid; gap: var(--s2); }
 .agent-list li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; font-size: var(--t-sm); line-height: 22px;
   font-weight: 500; }
