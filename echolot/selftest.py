@@ -16907,7 +16907,7 @@ def _(report):
     A pick now writes the one line itself, held against the devices adb lists
     at the press, and the line reads it straight back. The start page draws
     the line as the phone's row of its Readiness card (#1458): red with More
-    while none is picked, a check once one is. The devices are a double
+    while none is picked, a tick once one is (#1490). The devices are a double
     here: adb is not asked."""
     from . import ready, runner, ui
     from . import scan as scan_mod
@@ -16944,8 +16944,44 @@ def _(report):
         assert line["tone"] == "green" and line["emulator"] is True and line["choice"]["current"] == "emulator-5554", line
         page = ui.answer(site, "GET", "/selftest/", {"Host": site.host}).body
         assert 'value="emulator-5554" class="dv dv-emu" aria-pressed="true"' in page, "the device in force"
-        assert '<li class="rd" data-row="phone" data-tone="green"><div class="rd-row">' in page \
-            and 'class="rd-ok"' in page, "the phone's row ends in a check once one is in force"
+        assert '<li class="rd rd-tick" data-row="phone" data-tone="green">' in page \
+            and 'class="rd-ok"' in page, "the phone is a tick once one is in force, the devices under the ticks"
+
+
+@logic("ui: the Readiness card is All ready over a line of ticks where every line passes, and opens a row only for "
+       "a line that does not, its sentence behind More; Refresh is an icon named for a screen reader")
+def _(report):
+    """The card used to draw three two-line rows and a text button whatever
+    the lines said, 267 px high with everything green (#1490). A line that
+    passes and says no more than its name is now a tick, its sentence kept
+    for a screen reader; any other opens as a row ahead of the ticks."""
+    from .pages import start_page
+    from .words import Said
+
+    def line(tone, lead, said, state):
+        return {"tone": tone, "lead": lead, "text": said, "state": state}
+
+    green = [line("green", "This computer", Said("ready.computer.ok", "is ready."), "ready"),
+             line("green", "The phone", Said("ready.phone.connected", "is connected: Pixel_8.", device="Pixel_8"),
+                  "ready"),
+             line("green", "The app", Said("ready.app.ok", "can be measured on the `benchmark` build.",
+                                          build="benchmark"), "ready")]
+    view = {"ready": green}
+    html = start_page._readiness(view, start_page.said_of(view), "/anew")
+    assert '<h2 class="t-title" id="ready-h">All ready</h2>' in html, html
+    assert html.count('class="rd rd-tick"') == 3 and "rd-row" not in html and "<details>" not in html, html
+    assert '<p class="vh rd-says"><span class="vh">ready: </span><b>The phone</b> is connected: Pixel_8.</p>' in html
+    assert '<a class="ib rd-again" href="/anew" aria-label="Refresh"' in html and "<svg" in html.split("rd-again")[1]
+    gone = line("red", "The phone", Said("ready.phone.not_ready", "is not ready: adb sees no devices at all.",
+                                         said="adb sees no devices at all."), "in the way")
+    view = {"ready": [green[0], gone, green[2]]}
+    html = start_page._readiness(view, start_page.said_of(view), "/anew")
+    assert '<h2 class="t-title" id="ready-h">Readiness</h2>' in html, html
+    rows = html.split('<li class="')[1:]
+    assert [r.split('"')[0] + ":" + r.split('data-row="')[1].split('"')[0] for r in rows] == [
+        "rd:phone", "rd rd-tick:computer", "rd rd-tick:app"], rows
+    assert '<li class="rd" data-row="phone" data-tone="red"><details><summary class="rd-row">' in html
+    assert '<span class="rd-go">More' in rows[0] and "is not ready: adb sees no devices at all." in rows[0]
 
 
 @logic("an emulator: one line of local.yml changes and no other, a gradle round passes EMULATOR to the "

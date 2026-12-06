@@ -46,8 +46,8 @@ _ROW_ICON = {"done": "green", "failed": "red", "stopped": "grey", "cut": "grey"}
 # The rows of the Readiness card, in the order of `ready.read`'s lines, each
 # by its name and the drawn icon it opens with.
 _ROWS = (("computer", "computer"), ("phone", "phone"), ("app", "app"))
-# A green line whose sentence says no more than its row does: the check
-# stands for it. Any other line keeps its sentence behind More.
+# A green line whose sentence says no more than its name: a tick stands for
+# it. Any other line opens as a row and keeps its sentence behind More.
 _PLAIN = frozenset({"ready.computer.ok", "ready.phone.connected", "ready.phone.emulator", "ready.app.ok"})
 
 Message = tuple[str | None, dict[str, Any]]
@@ -63,78 +63,77 @@ def said_of(view: dict[str, Any]) -> list[Message]:
 
 def _readiness(view: dict[str, Any], said: Sequence[Message], again: str, pick: str | None = None,
                state: str = "", doctor: bool = False, head: str = "", mark: str = "") -> str:
-    """The Readiness card: a row for this computer, the phone and the app,
-    each its name and a few words under it (`_short`), and Refresh, a plain
-    button at its head: the page's one primary button is in the page's head.
-    Refresh reads the repository anew as well, where the server keeps what
-    `scan` read of it (#931).
+    """The Readiness card: this computer, the phone and the app, and Refresh,
+    an icon button at its head: the page's one primary button is in the
+    page's head. Refresh reads the repository anew as well, where the server
+    keeps what `scan` read of it (#931).
 
-    A green row whose sentence says no more than the row ends in a check,
-    the sentence there for a screen reader. Any other row ends in More,
-    which unfolds the sentence; a red computer's goes to its self-check
-    card instead where the page has one (`doctor`), which runs the check
-    the sentence would send to a terminal. A red row is drawn red. The
-    phone's row holds a green emulator's warning (`_on_emulator`) and the
-    devices adb found, where there is a choice (`_devices`).
+    A green line whose sentence says no more than its name is a tick, the
+    name beside a check and the sentence there for a screen reader. Where
+    every line is one, the card is compact: "All ready" over one line of
+    three ticks (#1490). Any other line opens as a row, ahead of the ticks:
+    its icon, its name and a few words under it (`_short`), and More, which
+    unfolds the sentence; a red computer's goes to its self-check card
+    instead where the page has one (`doctor`), which runs the check the
+    sentence would send to a terminal. A red row is drawn red. The phone's
+    green emulator warning (`_on_emulator`) and the devices adb found, where
+    there is a choice (`_devices`), go under the phone's row, or under the
+    ticks where the phone is one.
     `state` is the page's (`dash.layout`) and `head` its headline's message:
-    a row says nothing the head says. The app's row opens with its mark
-    (`kit.app_mark`) where the page names the app."""
-    rows = []
-    for (name, icon), line, (key, args) in zip(_ROWS, view["ready"], said, strict=True):
+    a row says nothing the head says. The app opens with its mark
+    (`kit.app_mark`) where the page names the app: its row's icon, and on its
+    tick beside the check."""
+    rows, ticks, under = [], [], ""
+    for (name, icon), line, (key, _) in zip(_ROWS, view["ready"], said, strict=True):
         tone = line["tone"]
-        face = mark if name == "app" and mark else kit.drawn(icon)
-        short = _short(name, line, key, args, state, head)
-        plain = tone == "green" and key in _PLAIN
-        state_said = "" if plain else f'<span class="vh">{e(line["state"])}: </span>'
-        words = (f'<span class="rd-tx">{state_said}<b>{e(t("dash.ready." + name))}</b>'
-                 + (f'<span class="rd-sub">{short}</span>' if short else "") + "</span>")
         sentence = f'<span class="vh">{e(line["state"])}: </span><b>{e(line["lead"])}</b> {kit.prose(line["text"])}'
-        more = f'<span class="rd-go">{e(t("dash.ready.more"))}{kit.drawn("chev")}</span>'
-        if plain:
-            row = (f'<div class="rd-row">{face}{words}<span class="rd-ok">{kit.drawn("fine")}</span>'
-                   f'<p class="vh rd-says">{sentence}</p></div>')
-        elif name == "computer" and tone == "red" and doctor:
-            row = (f'<div class="rd-row">{face}{words}'
-                   f'<a class="rd-go" href="#doctor">{e(t("dash.ready.more"))}{kit.drawn("chev")}</a></div>')
+        extra = (_on_emulator(line) + _devices(line, pick)) if name == "phone" else ""
+        face = f'<span class="rd-face">{mark}</span>' if name == "app" and mark else ""
+        if tone == "green" and key in _PLAIN:
+            ticks.append(f'<li class="rd rd-tick" data-row="{name}" data-tone="green">'
+                         f'<span class="rd-ok">{kit.drawn("fine")}</span>{face}'
+                         f'<span class="rd-name" aria-hidden="true">{e(t("dash.ready." + name))}</span>'
+                         f'<p class="vh rd-says">{sentence}</p></li>')
+            under += extra
+            continue
+        short = _short(name, line, state, head)
+        words = (f'<span class="rd-tx"><span class="vh">{e(line["state"])}: </span><b>{e(t("dash.ready." + name))}</b>'
+                 + (f'<span class="rd-sub">{short}</span>' if short else "") + "</span>")
+        more = f'{e(t("dash.ready.more"))}{kit.drawn("chev")}'
+        if name == "computer" and tone == "red" and doctor:
+            row = f'<div class="rd-row">{face or kit.drawn(icon)}{words}<a class="rd-go" href="#doctor">{more}</a></div>'
         else:
-            row = (f'<details><summary class="rd-row">{face}{words}{more}</summary>'
+            row = (f'<details><summary class="rd-row">{face or kit.drawn(icon)}{words}<span class="rd-go">{more}</span></summary>'
                    f'<p class="rd-says">{sentence}</p></details>')
-        under = (_on_emulator(line) + _devices(line, pick)) if name == "phone" else ""
-        rows.append(f'<li class="rd" data-row="{name}" data-tone="{e(tone)}">{row}{under}</li>')
-    button = (f'<a class="btn line rd-again" href="{e(again)}" title="{e(t("start.refresh_hint"))}">'
-              f'{e(t("start.refresh"))}</a>')
+        rows.append(f'<li class="rd" data-row="{name}" data-tone="{e(tone)}">{row}{extra}</li>')
+    refresh = t("start.refresh")
+    button = (f'<a class="ib rd-again" href="{e(again)}" aria-label="{e(refresh)}" '
+              f'title="{e(refresh)}. {e(t("start.refresh_hint"))}">{kit.drawn("refresh")}</a>')
+    title = t("dash.ready.title" if rows else "dash.ready.all")
     return (f'<section class="start-ready stack gap-3" aria-labelledby="ready-h">'
-            f'<div class="rd-head"><h2 class="t-title" id="ready-h">{e(t("dash.ready.title"))}</h2>{button}</div>'
-            f'<ul class="ready" aria-label="{e(t("start.ready_label"))}">{"".join(rows)}</ul></section>')
+            f'<div class="rd-head"><h2 class="t-title" id="ready-h">{e(title)}</h2>{button}</div>'
+            f'<ul class="ready" aria-label="{e(t("start.ready_label"))}">{"".join(rows + ticks)}</ul>{under}</section>')
 
 
-def _short(name: str, line: dict[str, Any], key: str | None, args: dict[str, Any], state: str, head: str = "") -> str:
-    """What a row says under its name, as markup, by the line's tone: the
-    few words of its sentence that matter at a glance. A connected phone is
-    its model, or how many are connected where there are several; the app,
-    its build where the line names the one measured. A red computer says
-    nothing on a page whose head says its self-check did not pass, and a
-    phone with devices to pick from, under a head that asks for the pick
-    (`head`), how many there are."""
+def _short(name: str, line: dict[str, Any], state: str, head: str = "") -> str:
+    """What an open row says under its name, as markup, by the line's tone:
+    the few words of its sentence that matter at a glance. A green line
+    opens only where its sentence says more than a tick (`_PLAIN`), which
+    leaves the app among the three. A red computer says nothing on a page
+    whose head says its self-check did not pass, and a phone with devices
+    to pick from, under a head that asks for the pick (`head`), how many
+    there are."""
     tone = line["tone"]
     if tone == "grey":
         return e(t("dash.ready.not_checked"))
     if name == "computer":
-        if tone == "green":
-            return e(t("dash.ready.computer_ok"))
         return "" if state == dash.PC_FAILED else e(t("dash.ready.computer_failed"))
     if name == "phone":
         choice = line.get("choice") or {}
-        if tone == "green":
-            n = len(choice.get("devices") or ()) + len(choice.get("others") or ())
-            return e(t("dash.ready.phones", n=n)) if n > 1 else _breakable(str(line.get("model") or line.get("serial") or ""))
-        n = len(choice.get("devices") or ()) + len(choice.get("others") or ())
         if head == "dash.head.pick_phone":
-            return e(t("dash.ready.phones", n=n))
+            return e(t("dash.ready.phones", n=len(choice.get("devices") or ()) + len(choice.get("others") or ())))
         return e(t("dash.ready.phone_pick" if choice.get("devices") else "dash.ready.phone_not_ready"))
-    if tone == "green":
-        return markup("dash.ready.app_build", build=args["build"]) if key == "ready.app.ok" else e(t("dash.ready.app_ok"))
-    return e(t("dash.ready.app_not_ready"))
+    return e(t("dash.ready.app_ok" if tone == "green" else "dash.ready.app_not_ready"))
 
 
 # The devices of the choice, as the icons of a row (#1390): a phone, and an
@@ -170,8 +169,8 @@ def _on_emulator(line: dict[str, Any]) -> str:
 
 
 def _devices(line: dict[str, Any], pick: str | None) -> str:
-    """The devices adb found, under the phone's row, where it has a choice
-    and the server takes the press (#1390): a list, one a device, each by its
+    """The devices adb found, under the phone's row or the ticks, where it
+    has a choice and the server takes the press (#1390): a list, one a device, each by its
     model alone, and the list is the choice itself. It is one Tab stop, the
     arrow keys move along it (`rove.js`). Each is a button with a radio's
     ring at its end, so that it reads as one to pick; pressing a device

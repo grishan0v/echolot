@@ -1048,10 +1048,12 @@ def test_everything_ready(project):
     check("the headline says the app can be checked, and the line under it which app",
           page.one("h1").text == "Ready to check the app" and APP in page.one("p", "dash-sub").text,
           page.one("h1").text)
-    again = [a for a in page.all("a", "btn") if a.text == "Refresh"]
-    check("Refresh reads the page anew, the repository with it (#931), and is not the screen's one step now",
+    again = page.all("a", "rd-again")
+    check("Refresh reads the page anew, the repository with it (#931), and is not the screen's one step now: "
+          "an icon button, named for a screen reader (#1490)",
           len(again) == 1 and again[0].attrs["href"].endswith("/the-token-of-a-test/anew")
-          and "line" in again[0].attrs["class"], [a.attrs for a in again])
+          and again[0].attrs["class"] == "ib rd-again" and again[0].attrs["aria-label"] == "Refresh"
+          and again[0].text == "", [a.attrs for a in again])
 
 
 def test_a_level_is_never_colour_alone(project, adb):
@@ -1069,8 +1071,8 @@ def test_no_phone(project, adb):
     tone, text = lines(page)["The phone"]
     check("red, in the words collect stops with", tone == "red" and text == (
         "in the way: The phone is not ready: adb sees no devices at all. Plug in a phone or start an emulator."), text)
-    again = [a for a in page.all("a", "btn") if a.text == "Refresh"][0]
-    check("Refresh is a plain button: the primary one is the head's", "line" in again.attrs["class"])
+    again = page.one("a", "rd-again")
+    check("Refresh is an icon button: the primary one is the head's", "primary" not in again.attrs["class"])
     check("the head says what is missing", page.one("h1").text == "A phone is needed", page.one("h1").text)
     check("and the button waits for the phone, pointing at its row, which says the reason and what to do",
           "disabled" in page.one("button", id="check-go").attrs and page.one("p", id="check-hint").text
@@ -1221,7 +1223,7 @@ def test_a_config_whose_code_is_elsewhere(project):
     tone, text = lines(page)["The app"]
     check("not known is grey, never red: the reports still open", tone == "grey" and "not in this folder" in text, text)
     check("and the report is offered", [a.text for a in page.all("a", "btn") if "primary" not in a.attrs["class"]]
-          == ["See the report", "Refresh"], [a.text for a in page.all("a", "btn")])
+          == ["See the report"], [a.text for a in page.all("a", "btn")])
 
 
 def test_no_app_and_no_config(project):
@@ -1568,7 +1570,7 @@ def test_no_report_yet(project):
     site = site_of(project.ready().traces())
     page = read(get(site).body)
     check("said once, with nothing to open", "No report yet" in page.one("ul", "reps").text
-          and [a.text for a in page.all("a", "btn")] == ["Refresh"])
+          and [a.text for a in page.all("a", "btn")] == [])
     reply = get(site, "report")
     check("its address is a page that says so", reply.status == 404 and "No report yet" in reply.body)
     check("with the way back", read(reply.body).one("a", "btn").attrs["href"] == f"/{site.token}/")
@@ -1673,7 +1675,7 @@ def test_a_file_that_is_no_report(project, text):
     (project.root / ".echolot" / "out" / "report.json").write_text(text, encoding="utf-8")
     site = site_of(project)
     page = read(get(site).body)
-    check("the start page offers nothing to open", [a.text for a in page.all("a", "btn")] == ["Refresh"])
+    check("the start page offers nothing to open", [a.text for a in page.all("a", "btn")] == [])
     reply = get(site, "report")
     check("and its address says why", reply.status == 404 and ("does not read" in reply.body or "No report yet" in reply.body))
 
@@ -1685,7 +1687,7 @@ def test_a_report_with_a_part_analyze_never_writes(project, how):
     project.ready().traces().report(data=_damaged(how))
     site = site_of(project)
     page = read(get(site).body)
-    check("the start page offers nothing to open", [a.text for a in page.all("a", "btn")] == ["Refresh"], page.text)
+    check("the start page offers nothing to open", [a.text for a in page.all("a", "btn")] == [], page.text)
     reply = get(site, "report")
     check("and its address says why", reply.status != 500 and "does not read" in reply.body, reply.body[-600:])
 
@@ -1978,7 +1980,8 @@ def test_what_a_reader_gets_with_script_switched_off(project):
     check("nothing on the page needs script but the switch of the theme, which is not shown without it",
           [n.attrs.get("id") for n in needs] == ["theme"], [n.tag for n in needs])
     check("Refresh, See the report and the head's Dig deeper are links",
-          {a.text for a in page.all("a", "btn")} == {"Refresh", "See the report", "Dig deeper"},
+          {a.text for a in page.all("a", "btn")} == {"See the report", "Dig deeper"}
+          and page.one("a", "rd-again").attrs["aria-label"] == "Refresh",
           {a.text for a in page.all("a", "btn")})
     check("a page that shows no run does not load itself again", "http-equiv=\"refresh\"" not in get(site).body)
     check("and All settings is a fold of the browser's own", page.one("details", id="settings").all("summary")[0].text == "All settings")
