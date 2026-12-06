@@ -46,6 +46,12 @@ details[open] > summary .more-w .l { display: inline; }
 .more-b > * { min-width: 0; }
 .more-txt { display: grid; gap: 14px; align-content: start; }
 .more-k { margin: 0 0 var(--s1); font-size: var(--t-sm); font-weight: 500; color: var(--ink2); }
+/* a card's Details, at its foot under what it shows: a column of short lines, a rule under its heading */
+.tile > details.tg.foot { margin-top: auto; }
+.tile details.tg.foot > .tg-b { padding-bottom: 0; gap: var(--s2); }
+.tile details.tg.foot .more-k { margin: var(--s2) 0 0; }
+/* a row of the checks that are fine, or did not run, is its name; what it said opens under it */
+.grp-b > .grp-s { color: var(--ink); }
 .more-m { display: grid; gap: 10px; align-content: start; }
 .more-m > p { font-size: var(--t-xs); }
 @media (pointer: coarse) { details.more > summary { min-height: 44px; } }

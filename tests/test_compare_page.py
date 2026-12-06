@@ -74,7 +74,7 @@ def title_of(node):
 
 
 def said_of(node):
-    return (node.all("p", "c-said") or node.all("span", "grp-s"))[0]
+    return (node.all("p", "c-said") or node.all("p", "grp-s"))[0]
 
 
 def pill_of(node):
@@ -279,7 +279,12 @@ def test_what_a_colour_means_is_said_once_where_the_first_pill_is():
     check("in words: the three directions, and that the report means something else",
           "green got better, red got worse, grey was not called a change" in said[0].text
           and "On the report, and beside the notes above, a colour says how much attention" in said[0].text, said[0].text)
-    check("in the verdict's own block, under its pill", said[0].parent is page.one("h1").parent)
+    fold = said[0].parent.parent
+    block = page.one("h1").parent
+    check("in the verdict's own block, under its pill, folded closed under its Details at the block's foot",
+          fold.tag == "details" and "foot" in fold.attrs["class"] and fold.one("summary").text == "Details"
+          and fold.parent is block and [k for k in block.kids if not isinstance(k, str)][-1] is fold
+          and "open" not in fold.attrs)
 
 
 def test_a_verdict_with_nothing_to_note_has_no_list():
@@ -509,7 +514,11 @@ def test_a_check_with_no_rows_says_that_it_has_none_and_why():
 
 def test_how_a_movement_is_decided_says_the_rule_with_its_numbers():
     page = page_of(*every_movement())
-    fold = next(d for d in page.all("details") if d.one("summary").text == "How a movement is decided")
+    fold = page.one("aside", "ov").one("details", "foot")
+    check("under the overview's Details, closed", fold.one("summary").text == "Details" and "open" not in fold.attrs)
+    check("how many checks there are, then the rule under its heading",
+          fold.one("div", "tg-b").all("p")[0].text.startswith("7 checks, the ones that got worse first.")
+          and fold.one("h4").text == "How a movement is decided", fold.text)
     names = [li.one("b").text for li in fold.all("li")]
     check("a sentence per movement", names == ["Better, worse", "Gone, new", "No change", "Not compared", "Fine both times",
                                              "Not checked"])
@@ -613,7 +622,7 @@ def test_the_page_is_made_of_the_shared_pieces_in_order():
     check("each is written in whole, in the order named", at == sorted(at))
     check("every one of them is inside the package", all((PAGES / n).is_file() for n in compare_page.CSS + compare_page.JS))
     check("the base, the tiles and its own", compare_page.CSS == ("base.css", "tiles.css", "compare.css")
-          and compare_page.JS == ("base.js",))
+          and compare_page.JS == ("base.js", "rove.js"))
 
 
 def test_the_pieces_of_another_page_keep_their_bytes(demo_report):
