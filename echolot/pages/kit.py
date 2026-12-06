@@ -8,7 +8,8 @@ ids are the ones `base.js` and `picks.js` look for.
 A page is tiles on a soft ground (`tile_head`, `icon_tile`, `figure`), in
 Outfit, which `document` writes into the page from `fonts/`. A tile opens
 in place (`more`) or is one fold (`closed_tile`): `<details>`, which need no
-script.
+script. What explains a part at length waits in a drawer (`drawer`), opened
+from a More link where the explanation was.
 """
 
 from __future__ import annotations
@@ -218,7 +219,15 @@ def document(title: str, body_html: str, *, css: Iterable[str], js: Iterable[str
     scripts ask for words (`W('key')`), `i18n.js` goes first among them,
     with the messages they ask for written into it from the catalog: a
     script holds no sentence of its own.
+
+    Every drawer the body holds (`drawer`) is taken out of the place it was
+    drawn in and set after the body's own markup, outside the page: a page
+    under an open drawer is made inert as a whole, and the drawer is no part
+    of it.
     """
+    body = keep_units(body_html)
+    drawers = _DRAWN.findall(body)
+    body = _DRAWN.sub("", body) + "".join(f"\n{d}" for d in drawers)
     style = "\n".join([fonts(), *(asset(name) for name in css)])
     sources = [asset(name) for name in js]
     keys = i18n.script_keys(sources)
@@ -231,7 +240,7 @@ def document(title: str, body_html: str, *, css: Iterable[str], js: Iterable[str
         f'<meta http-equiv="Content-Security-Policy" content="{policy or _POLICY}">\n'
         '<meta name="color-scheme" content="light dark">\n'
         f"<title>{e(title)}</title>\n{head_html}"
-        f"<style>\n{style}\n</style>\n{HEAD_SCRIPT}</head>\n<body>\n{keep_units(body_html)}\n"
+        f"<style>\n{style}\n</style>\n{HEAD_SCRIPT}</head>\n<body>\n{body}\n"
         f"<script>\n{script}\n</script>\n</body>\n</html>\n")
 
 
@@ -524,6 +533,32 @@ def more(body_html: str, chip_html: str = "") -> str:
     return (f'<details class="more"><summary>{chip_html}<span class="more-w"><span class="o">{e(t("kit.details"))}</span>'
             f'<span class="l">{e(t("kit.less"))}</span>{drawn("chev")}</span></summary><div class="more-b">{body_html}</div>'
             '</details>')
+
+
+# A drawer as `drawer` marks it, for `document` to take out of its place.
+_DRAWN = re.compile(r"<!--drawer-->(.*?)<!--/drawer-->", re.S)
+
+
+def drawer(ident: str, title: str, body_html: str) -> str:
+    """A More link, and the drawer it opens: a panel at the right of the
+    page with its title, Close, and what explains a part at length
+    (`body_html`, markup). Both are drawn where the explanation was, and
+    `document` sets the drawer outside the page.
+
+    With script switched off the link is an address in the page: the drawer
+    shows while the address names it (`:target`), and Close, or a press
+    beside the panel, goes back to the link. With script on, `base.js` opens
+    it over the page as a modal: the page under it is inert, Escape closes
+    it, and focus goes back to the link that opened it."""
+    did = e(f"more-{ident}")
+    back = f'href="#{did}-at" data-close'
+    return (f'<a class="dr-o" id="{did}-at" href="#{did}" aria-haspopup="dialog" aria-controls="{did}" '
+            f'aria-label="{e(t("kit.more_about", what=title))}">{e(t("kit.more"))}{drawn("chev")}</a>'
+            f'<!--drawer--><div class="drawer" id="{did}" role="dialog" aria-labelledby="{did}-h">'
+            f'<a class="dr-sh" {back} tabindex="-1" aria-hidden="true"></a><div class="dr-p">'
+            f'<div class="dr-h"><h2 class="dr-t" id="{did}-h">{e(title)}</h2><a class="ib dr-x" {back} '
+            f'aria-label="{e(t("kit.close"))}">{drawn("close")}</a></div><div class="dr-b">{body_html}</div></div>'
+            '</div><!--/drawer-->')
 
 
 def closed_tile(icon_name: str, title: str, body_html: str, sub: str = "", ident: str = "") -> str:

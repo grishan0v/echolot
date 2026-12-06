@@ -427,6 +427,22 @@ class _Ctx:
         self.nb, self.na = _runs(before), _runs(after)
         self.window_ms = max(_number(wb.get("duration_ms")) or 0.0,
                              _number(wa.get("duration_ms")) or 0.0)
+        # The window after and the limit its report holds it against: the
+        # note under the verdict says that time in their form (`say`).
+        self.after_ms = _number(wa.get("duration_ms")) or 0.0
+        self.budget = _number((after.get("verdict") or {}).get("budget_ms"))
+
+    def say(self, ms: float) -> str:
+        """A time of the window, said as the note of the limit says the one
+        after (`plain.hum_beside`): "went from 2.12 s to 1.42 s" above
+        "takes 1.42 s. You allowed 0.52 s", not "to 1.4 s" (#1482)."""
+        return plain.hum_beside(ms, self.after_ms, self.budget)
+
+    def said(self, b: float, a: float) -> tuple[str, str]:
+        """The window's two times as `say` says them, and with the digits
+        that tell them apart where they would read alike (`plain.hum_apart`)."""
+        pair = self.say(b), self.say(a)
+        return pair if pair[0] != pair[1] or b == a else plain.hum_apart(b, a)
 
     @property
     def enough(self) -> bool:
@@ -639,13 +655,15 @@ def _ms(ms: float) -> str:
 
 def _by_window(b: dict[str, Any], a: dict[str, Any], ctx: _Ctx,
                tested: dict[str, Any] | None = None, named: bool = True,
-               what: str | None = None, to: str = "") -> dict[str, Any]:
+               what: str | None = None, to: str = "", whole: bool = True) -> dict[str, Any]:
     """Better, worse or no clear change, by the window's length: the
     movement, the headline, what the window did (`took`) and why that is not
     a change (`why`). `few` when the launches are too few for any. `what` is
     the line's name in a sentence, the window's noun when None, and `to`
     what the headline says it is faster or slower to: the startup's line is
-    read by the same rule (`_first_frame`).
+    read by the same rule (`_first_frame`), with `whole` False: the limit
+    is on the whole window, and its times alone are said in the limit's form
+    (`_Ctx.say`).
 
     `tested` is `compare`'s window (#532): when its runs gave the move a
     range and the move does not hold, no change is called however far the
@@ -662,7 +680,8 @@ def _by_window(b: dict[str, Any], a: dict[str, Any], ctx: _Ctx,
     range and why it is not called a change. Not when `named` is False: a
     window that runs to the end of the recording is as long as the
     recording, and its late frames judge it."""
-    was, now = plain.hum(b["ms"]), plain.hum(a["ms"])
+    say = ctx.say if whole else plain.hum
+    was, now = say(b["ms"]), say(a["ms"])
     pct = _percent(b["ms"], a["ms"])
     what = what or ctx.noun
     fast, slow = (a, b) if a["ms"] < b["ms"] else (b, a)
@@ -680,7 +699,7 @@ def _by_window(b: dict[str, Any], a: dict[str, Any], ctx: _Ctx,
     held = _holds_past(tested, a["ms"] - b["ms"], slow["ms"]) if named and ctx.enough else None
     if held:
         faster = a["ms"] < b["ms"]
-        said_b, said_a = plain.hum_apart(b["ms"], a["ms"])
+        said_b, said_a = ctx.said(b["ms"], a["ms"]) if whole else plain.hum_apart(b["ms"], a["ms"])
         took = (f"The {what} went from {said_b} to {said_a}" + (f", {pct}" if pct else "")
                 + f", and the move holds: {stats.CONFIDENCE_PCT}% sure, it lies between "
                 f"{_ms(held['low_ms'])} and {_ms(held['high_ms'])}, more than {HELD_SHARE:.0%} of the "
@@ -826,8 +845,8 @@ def _verdict(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any],
         # its profile, with no change to the code. Neither way can be called,
         # nor no change (#808).
         pct = _percent(b["ms"], a["ms"])
-        took = (f"The {ctx.noun} took {plain.hum(b['ms'])} before and {plain.hum(a['ms'])} after"
-                + (f", {pct}" if pct and plain.hum(b["ms"]) != plain.hum(a["ms"]) else ""))
+        was, now = ctx.say(b["ms"]), ctx.say(a["ms"])
+        took = f"The {ctx.noun} took {was} before and {now} after" + (f", {pct}" if pct and was != now else "")
         return {**out, "by": "window", "headline": "Can't tell: the app was compiled differently",
                 "text": _said(f"{took}, but the app was compiled {apart[0]} before and {apart[1]} after.",
                               "The same code runs at another speed compiled another way, a cold launch by "
@@ -892,7 +911,7 @@ def _and_first_frame(by_window: dict[str, Any], w: dict[str, Any],
     beside it. Two lines that moved opposite ways are no change, and the
     headline names both."""
     fb, fa, tested = first
-    s = _by_window(fb, fa, ctx, tested, what="time to the first frame", to=" to the first frame")
+    s = _by_window(fb, fa, ctx, tested, what="time to the first frame", to=" to the first frame", whole=False)
     if s["movement"] not in _REACH:
         return by_window
     if w["movement"] in _REACH and (w["movement"] in _DOWN) != (s["movement"] in _DOWN):
@@ -915,7 +934,7 @@ def _whole_beside(b: dict[str, Any], a: dict[str, Any], fb: dict[str, Any], fa: 
     two times, and the time from the first frame to `reportFullyDrawn`, the
     window's less the startup's, which took up the difference when the
     whole moved less the same way."""
-    said_b, said_a = plain.hum_apart(b["ms"], a["ms"])
+    said_b, said_a = ctx.said(b["ms"], a["ms"])
     pct = _percent(b["ms"], a["ms"])
     tail_b, tail_a = plain.hum_apart(b["ms"] - fb["ms"], a["ms"] - fa["ms"])
     moved, first_moved = a["ms"] - b["ms"], fa["ms"] - fb["ms"]
@@ -941,8 +960,8 @@ def _window_changed(verdict: dict[str, Any], before: dict[str, Any], after: dict
     does not name keeps its verdict, and the equivalent pair with it."""
     b, a = verdict["before_ms"], verdict["after_ms"]
     pct = _percent(b, a)
-    took = (f"The {ctx.noun} took {plain.hum(b)} before and {plain.hum(a)} after"
-            + (f", {pct}" if pct and plain.hum(b) != plain.hum(a) else ""))
+    was, now = ctx.say(b), ctx.say(a)
+    took = f"The {ctx.noun} took {was} before and {now} after" + (f", {pct}" if pct and was != now else "")
     return {**verdict, "movement": NOT_COMPARED,
             "headline": "The window changed: " + ", ".join(compare.anchors_moved(before, after, quote="")),
             "text": _said(f"{took}. The window is not the same on the two sides: "

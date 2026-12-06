@@ -1129,8 +1129,9 @@ def test_the_self_check_never_ran_failed_and_passed(project):
     check("failed: red, and More goes to the self-check's card, which runs it",
           row.attrs["data-tone"] == "red" and row.one("a", "rd-go").attrs["href"] == "#doctor"
           and page.all("article", id="doctor"), row.attrs)
-    check("which says no report is to be trusted", "no report made on this computer can be trusted"
-          in page.one("article", id="doctor").text)
+    check("which says no report is to be trusted, in the drawer its More opens (#1456)",
+          "no report made on this computer can be trusted" in page.one("div", id="more-doctor").text
+          and page.one("article", id="doctor").one("a", id="more-doctor-at").attrs["href"] == "#more-doctor")
     check("and the next step is the self-check, pressed on the page",
           page.one("form", id="doctor-form").attrs["action"] == "/the-token-of-a-test/doctor")
     check("status's own line is behind it", "1 check(s) FAILED" in setting(page, "This computer").text)
