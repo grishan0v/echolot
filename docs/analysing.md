@@ -706,6 +706,15 @@ location at 60 characters and the evidence at 100; `--wide` keeps both
 whole. `--json` keeps everything and cuts only the rows, and only when
 `--top` says how many.
 
+The latest report is written over by the next run; `.echolot/out/history.jsonl`
+keeps a line of each. An `analyze` that writes a scenario's latest report adds
+one: the scenario, the time, the echolot version and the report's medians, of
+the window, the startup, the frames drawn and the frames late. A look adds
+none. `echolot hunt --done` adds one with the investigation's number, its
+question and its answer. Lines are only ever appended, one JSON object each,
+with their keys in one order. A line that does not read is skipped and named,
+and the rest are read.
+
 A detector's rows come in one order everywhere — `report.json`, `report.md`,
 the overview's top row and the views — and over a set of repeats it is not
 the order of the median alone. A row's median is taken over the repeats that

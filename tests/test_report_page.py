@@ -1369,7 +1369,9 @@ def test_analyze_html_writes_the_page_beside_the_report(project):
     code, _, err = run("analyze", trace, "--html")
     out = root / ".echolot" / "out"
     check("a launch far over its limit gates nothing", code == 0, err)
-    check("three files", sorted(p.name for p in out.iterdir()) == ["report.html", "report.json", "report.md"])
+    check("three files, beside the journal of runs",
+          sorted(p.name for p in out.iterdir())
+          == ["history.jsonl", "report.html", "report.json", "report.md"])
     check("and the page is named with them", f"→ {out / 'report.html'}" in err, err[-400:])
     rep = json.loads((out / "report.json").read_text(encoding="utf-8"))
     page = (out / "report.html").read_text(encoding="utf-8")

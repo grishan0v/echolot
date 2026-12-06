@@ -11544,6 +11544,48 @@ def _(report):
         assert after["analyzes"] == 1 and after["touched_at"] != _STALE, after
 
 
+@check("analyze: the scenario's latest report adds a line to history.jsonl, a look adds none")
+def _(report):
+    """The line holds the scenario, the time, the version and the headline
+    medians of the report it is of, keys in one order. `analyze_trace` hands
+    back this check's own report, so no trace is read."""
+    import copy
+    import json
+
+    from . import __version__, journal
+    from . import analyze as analyze_mod
+
+    with tempfile.TemporaryDirectory() as tmp:
+        project = Path(tmp)
+        (project / "echolot.yml").write_text(
+            "project:\n  process: com.example.app\nscenario:\n  name: coldStart\n",
+            encoding="utf-8")
+        trace, config = str(project / "a.perfetto-trace"), str(project / "echolot.yml")
+        Path(trace).write_bytes(b"a trace")
+        real = analyze_mod.analyze_trace
+        analyze_mod.analyze_trace = lambda *a, **kw: copy.deepcopy(report)
+        try:
+            code, said = _quietly(["analyze", trace, "-c", config])
+            assert code == 0, said[-400:]
+            code, said = _quietly(["analyze", trace, "-c", config, "--defaults"])
+            assert code == 0, said[-400:]
+        finally:
+            analyze_mod.analyze_trace = real
+        got = journal.read(journal.path(project))
+        written = json.loads((project / ".echolot/out/report.json").read_text(encoding="utf-8"))
+    assert not got.skipped and len(got.lines) == 1, (
+        f"one run of the scenario and one look should leave one line: {got}")
+    line = got.lines[0]
+    assert list(line) == ["kind", "at", "scenario", "version", "runs", "medians"], list(line)
+    assert (line["kind"], line["scenario"], line["version"], line["at"]) == (
+        "analyze", report["scenario"], __version__, written["generated_at"]), line
+    window, frames = report["window"], report["window"]["frames"]
+    assert line["medians"] == {"window_ms": window["duration_ms"],
+                               "startup_ms": window["startup"]["dur_ms"],
+                               "frames": frames["count"], "late_frames": frames["late"]}, (
+        f"the medians are not the report's: {line['medians']}")
+
+
 # --- a trace read again (#571) ------------------------------------------------
 
 def _cache_project(tmp: str) -> Path:

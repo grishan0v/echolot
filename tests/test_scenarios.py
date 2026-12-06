@@ -21,7 +21,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from echolot import fixture, recorder, runner  # noqa: E402
+from echolot import fixture, journal, recorder, runner  # noqa: E402
 from echolot.config import NO_ANCHOR, Config, ConfigError  # noqa: E402
 from echolot.main import main  # noqa: E402
 from tests.support import check  # noqa: E402
@@ -274,8 +274,10 @@ def test_each_scenario_keeps_its_own_report_and_names_itself(tmp_path: Path, tra
     write(tmp_path, TWO)
     analyzed(tmp_path, trace, monkeypatch, "first_frame", "loaded")
     out = tmp_path / ".echolot/out"
-    check("a directory per scenario, and none shared",
-          sorted(p.name for p in out.iterdir()) == ["first_frame", "loaded"],
+    check("a directory per scenario, and no report shared: one journal names them both",
+          sorted(p.name for p in out.iterdir()) == ["first_frame", "history.jsonl", "loaded"]
+          and [line["scenario"] for line in journal.read(out / "history.jsonl").lines]
+          == ["first_frame", "loaded"],
           sorted(p.name for p in out.iterdir()))
     for name, end in (("first_frame", "Screen.firstFrame"), ("loaded", "Screen.loaded")):
         rep = json.loads((out / name / "report.json").read_text(encoding="utf-8"))

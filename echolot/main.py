@@ -123,6 +123,7 @@ class _OnFirstUse:
 atomic = _OnFirstUse("atomic", ".atomic")
 compare_mod = _OnFirstUse("compare_mod", ".compare")
 hunt_mod = _OnFirstUse("hunt_mod", ".hunt")
+journal = _OnFirstUse("journal", ".journal")
 launch_mod = _OnFirstUse("launch_mod", ".launch")
 leftovers = _OnFirstUse("leftovers", ".leftovers")
 moves_mod = _OnFirstUse("moves_mod", ".moves")
@@ -629,6 +630,14 @@ def _out_dir(out: str, cfg: Config) -> Path:
     return project_mod.owner(Path(cfg.path).resolve()) / p
 
 
+def _journal(file: Path, line: dict[str, Any]) -> None:
+    """Append `line` to the journal, or say why it could not be: the run it
+    records stands either way."""
+    why = journal.append(file, line)
+    if why is not None:
+        print(f"[!] {why}", file=sys.stderr)
+
+
 # Where `analyze` puts a look by default, under the scenario's report
 # directory: a report made on thresholds other than the config's.
 LOOK_DIR = "look"
@@ -1097,6 +1106,11 @@ def cmd_analyze(args) -> int:
                       (out_dir / "report.json", report_mod.to_json(rep))])
     # Where it went, for `report` to name when its default is not there (#515).
     recorder.note(report=str((out_dir / "report.json").resolve()))
+    # The scenario's latest report is the run the journal keeps; a look, or a
+    # report sent elsewhere with -o, is not what the scenario measured.
+    last = out_dir.resolve() == _out_dir(cfg.report_dir, cfg).resolve()
+    if last:
+        _journal(_out_dir(str(journal.FILE), cfg), journal.analyze_line(rep))
 
     root = _where(args).folder
     # The page is of the report beside it. Asked for, it is written. One that
@@ -1108,7 +1122,6 @@ def cmd_analyze(args) -> int:
     page = out_dir / "report.html"
     again = not args.html and page.is_file()
     if args.html or again:
-        last = out_dir.resolve() == _out_dir(cfg.report_dir, cfg).resolve()
         atomic.write_text(
             page, report_page.render(rep, where=_shown_path(out_dir / "report.json", root),
                                      last=last))
@@ -2937,6 +2950,7 @@ def _close_hunt(project: Path, config: str, text: Any, source: str | None) -> in
     if not h:
         print(hunt_mod.unreadable_line(project) or "no investigation is open", file=sys.stderr)
         return 1
+    _journal(journal.path(project), journal.hunt_line(h))
     print(f'concluded: "{h["question"]}"')
     if verdict is None:
         recorder.note(hunt="concluded")
