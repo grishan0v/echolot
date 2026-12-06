@@ -179,7 +179,7 @@ def test_why_a_move_is_not_counted_stays_in_sight_in_one_line_on_a_phone(chrome,
               == "Launches overlap, so not counted.")
         lines = tab.eval(f"""(() => {{ const p = document.querySelector('#check-mv-binder_txn .c-held');
             const one = parseFloat(getComputedStyle(p).lineHeight);
-            return {json.dumps(said)}.map(s => {{ p.textContent = s.replace(/\\{{\\w+\\}}/g, '20 ms');
+            return {json.dumps(said)}.map(s => {{ p.textContent = s.replace(/\\{{\\w+\\}}/g, '850 ms');
               return [s, Math.round(p.getBoundingClientRect().height / one)]; }}); }})()""")
         check("one line, whatever the language says", all(n == 1 for _, n in lines), [s for s, n in lines if n != 1])
     finally:

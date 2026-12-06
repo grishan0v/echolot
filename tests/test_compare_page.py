@@ -434,7 +434,7 @@ def test_a_pill_that_seems_to_say_otherwise_than_the_figures_says_why_in_sight()
           and same.one("article", id="check-mv-main_thread_block").one("span", "ba-a").text == "0.5 s")
     with i18n.use("ru"):
         ru = read(compare_page.render(cmp))
-    check("in every language", held_of(rows_of(ru)["mv-binder_txn"]) == "Запуски перекрываются, поэтому не считается.")
+    check("in every language", held_of(rows_of(ru)["mv-binder_txn"]) == "Запуски перекрываются — не в счёт.")
 
 
 def test_the_demo_says_why_a_change_too_small_is_not_counted(demo):
