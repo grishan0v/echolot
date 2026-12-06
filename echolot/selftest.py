@@ -15445,7 +15445,7 @@ def _(report):
     bar = kit.topbar(["com.example.app", "coldStart"],
                      [("start", "Overview", "/t/", True), ("report", "Report", "/t/report", False),
                       ("answer", "Answer", None, False), ("after", "Comparison", None, False)], phone="Pixel_8")
-    icons = re.findall(r'<a class="rl"([^>]*)>.*?<span class="lb">([^<]*)</span></a>', bar)
+    icons = re.findall(r'<a class="rl"([^>]*)>.*?<span class="lb" data-short="[^"]*">([^<]*)</span></a>', bar)
     assert [(said, "href" in at, "aria-current" in at, 'aria-disabled="true"' in at) for at, said in icons] == [
         ("Overview", True, True, False), ("Report", True, False, False),
         ("Answer", False, False, True), ("Comparison", False, False, True)], icons

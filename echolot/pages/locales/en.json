@@ -14,6 +14,10 @@
   "nav.report": "Report",
   "nav.answer": "Agent's answer",
   "nav.after": "Comparison",
+  "nav.short.start": "Overview",
+  "nav.short.report": "Report",
+  "nav.short.answer": "Answer",
+  "nav.short.after": "Compare",
 
   "kit.copy": "Copy",
   "kit.copied": "Copied",

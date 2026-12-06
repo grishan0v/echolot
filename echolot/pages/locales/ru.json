@@ -14,6 +14,10 @@
   "nav.report": "Отчёт",
   "nav.answer": "Ответ агента",
   "nav.after": "Сравнение",
+  "nav.short.start": "Обзор",
+  "nav.short.report": "Отчёт",
+  "nav.short.answer": "Ответ",
+  "nav.short.after": "Сравнение",
 
   "kit.copy": "Копировать",
   "kit.copied": "Скопировано",

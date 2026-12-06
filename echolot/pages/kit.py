@@ -299,10 +299,18 @@ def rail(steps: Steps) -> str:
     a screen reader, and shows beside it on hover and on focus. The page on
     show has the light surface and the ring (`aria-current`). A page with
     nothing to show yet stays in its place, said as off (`aria-disabled`)
-    and still a stop of Tab, so its label can be read; it leads nowhere."""
+    and still a stop of Tab, so its label can be read; it leads nowhere.
+
+    The bar at the bottom of a narrow screen writes a page's short name,
+    `nav.short.<route>`, on one line under its icon, and the full one stays
+    its name for a screen reader (`base.css`)."""
     items = []
     for key, label, href, here in steps:
-        face = f'{drawn(RAIL_ICON.get(key, key))}<span class="lb">{e(label)}</span>'
+        try:
+            short = t(f"nav.short.{key}")
+        except KeyError:
+            short = label
+        face = f'{drawn(RAIL_ICON.get(key, key))}<span class="lb" data-short="{e(short)}">{e(label)}</span>'
         if href is None:
             items.append(f'<a class="rl" role="link" aria-disabled="true" tabindex="0">{face}</a>')
         else:

@@ -862,6 +862,31 @@ def test_an_off_page_of_the_rail_is_said_and_never_faded():
     check("off is said, and leads nowhere", is_off(bar.one("a", "rl")) and bar.one("a", "rl").one("span", "lb").text == "Report")
 
 
+@pytest.mark.parametrize("code, short", [("en", ["Overview", "Report", "Answer", "Compare"]),
+                                         ("ru", ["Обзор", "Отчёт", "Ответ", "Сравнение"])])
+def test_the_bar_at_the_bottom_writes_the_short_names_on_one_line(code, short):
+    """The narrow bar has a quarter of a phone's width for each name: it writes
+    the short one, on one line, and the full one stays the icon's name."""
+    with i18n.use(code):
+        steps = [(key, i18n.t(f"nav.{key}"), "/t/", False) for key in ("start", "report", "answer", "after")]
+        labels = read(kit.rail(steps)).all("span", "lb")
+    check("the short names", [s.attrs["data-short"] for s in labels] == short, [s.attrs["data-short"] for s in labels])
+    check("the full ones are the names", [s.text for s in labels] == [label for _, label, _, _ in steps])
+    narrow = kit.asset("base.css").split("@media (max-width: 699px) {")[2]
+    check("one line, no ellipsis, and the short name is drawn but not read twice",
+          "white-space: nowrap" in narrow and "ellipsis" not in narrow and 'content: attr(data-short) / "";' in narrow)
+    check("a page with no short name keeps its own", read(kit.rail([("next", "The next page", "/n", False)]))
+          .one("span", "lb").attrs["data-short"] == "The next page")
+
+
+def test_the_bar_at_the_bottom_leaves_room_for_itself_and_the_safe_area():
+    narrow = kit.asset("base.css").split("@media (max-width: 699px) {")[2]
+    check("the page keeps the bar's height and the safe area under its last card",
+          "body:has(> .page > .rail) { padding-bottom: calc(var(--bar) + env(safe-area-inset-bottom, 0px)); }" in narrow)
+    check("and the bar is that high: its icon, its padding, the group's and its border",
+          "--bar: calc(52px + 2 * var(--s2) + 2 * var(--s1) + 1px);" in narrow and "height: 52px;" in narrow)
+
+
 def test_the_top_bar_names_the_app_the_scenario_and_the_phone(project, adb):
     site = site_of(project.ready().report())
     page = read(get(site).body)
