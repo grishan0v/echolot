@@ -65,14 +65,15 @@ and no device.
 ## 5. Run the checks yourself
 
 ```bash
-pytest -n auto
-ruff check .
-vulture
-pytest -n auto --cov=echolot --cov-report=xml && diff-cover coverage.xml --compare-branch=origin/main --fail-under=80
+scripts/check.sh
 ```
 
-Fix what fails and run the checks again. Report only checks you ran, with
-their numbers: "6893 passed, 4 skipped", not "tests pass".
+It runs every check a pull request runs on CI, section by section. Your
+sandbox has every tool it needs. Fix what fails, then run the failed
+sections again by name, such as `scripts/check.sh tests coverage`. Before
+you push, run it whole once more. In the pull request, quote the summary
+line it prints, and the counts the tests print, such as "6893 passed, 4
+skipped", not "tests pass".
 
 ## 6. Write the pull request
 
