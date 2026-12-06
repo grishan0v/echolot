@@ -721,16 +721,22 @@ as you change them.
 
 ## The other pages
 
-The top bar is a path through them: **Start**, **Report**, **Agent's answer**,
-**Comparison**. A step leads to its page once it has something to show;
-until then it is said, quiet, so the way ahead can be seen from the first
-visit. Going from one to the next, the page changes over and the mark of the
-step you are on slides along the path.
+A rail of icons at the left of every page leads to them: **Overview** (the
+start page), **Report**, **Agent's answer**, **Comparison**. An icon's name
+shows beside it as you point at it or reach it with Tab. An icon leads to its
+page once that page has something to show; until then it stays in its place,
+grey and leading nowhere, so the way ahead can be seen from the first visit.
+The page you are on has the light surface and a ring, and going from one page
+to the next, that mark slides along the rail. On a narrow screen the rail is
+a bar at the bottom, each icon with its name under it.
 
-At the end of the bar a switch turns the page dark or light; the new theme
-spreads from it over the page. Until it is pressed, a page follows the
-system's theme; once pressed, the choice holds for the pages of that browser
-tab.
+The top bar says what the page is about: the app, then the scenario. Beside
+them, on the start page, a chip names the phone a check records on by its
+model. At the right end of the bar a switch turns the page dark or light; the
+new theme spreads from it over the page. Until it is pressed, a page follows
+the system's theme; once pressed, the choice holds for the pages of that
+browser tab. The last button, **All settings**, opens the fold of that name
+on the start page, from any page.
 
 **The language.** Before the theme's switch, a second one says which language
 the pages speak, `EN` or `RU`, and opens a list of every language there is,

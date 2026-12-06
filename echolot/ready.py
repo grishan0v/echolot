@@ -244,9 +244,10 @@ def phone(cfg: Config | None, facts: scan_mod.Facts | None, said: dict[str, list
     said = (Said("ready.phone.emulator", f"is connected: {what}, an emulator.", device=what) if listed["emulator"]
             else Said("ready.phone.connected", f"is connected: {what}.", device=what))
     # The serial, for whoever asks the phone more: the line beside the
-    # button, about the app a macrobenchmark replaces (`check.offer`).
+    # button, about the app a macrobenchmark replaces (`check.offer`). The
+    # model, for the chip in the top bar.
     line = {**_line(GREEN, PHONE, said, behind), "kind": "phone", "serial": serial,
-            "emulator": listed["emulator"]}
+            "emulator": listed["emulator"], "model": listed["model"]}
     # One device and nothing else attached: nothing to pick, as before.
     if len(usable) > 1 or (usable and others):
         line["choice"] = choice(serial)

@@ -179,7 +179,7 @@ def _where(paths: Sequence[str] | None) -> tuple[str, str, str]:
     return (markup("dig.where.under", list=Html(named)), "", named) if listed else ("", "", allowed)
 
 
-def consent(c: dict[str, Any], link: Link, steps: Sequence[tuple[str, str | None, bool]] = ()) -> str:
+def consent(c: dict[str, Any], link: Link, steps: kit.Steps = ()) -> str:
     """The screen between a press of Dig deeper and the agent: everything a
     person agrees to by pressing Start, in plain words, and the way out.
 

@@ -284,23 +284,59 @@ def arrive(i: int) -> str:
     return f' data-arrive style="--i:{i}"'
 
 
-def topbar(crumbs: Sequence[str], steps: Sequence[tuple[str, str | None, bool]] = ()) -> str:
-    """The bar at the top: the mark, the name, where this page is about (the
-    app, the scenario), and the steps as a path when there are other pages to
-    go to. A step is `(label, href, is_this_page)`; one with no `href` is a
-    step not reached yet, shown quiet so the path ahead can be seen."""
+# A page a reader can go to from every other: `(route, label, href,
+# is_this_page)`. One with no `href` has nothing to show yet.
+Step = tuple[str, str, "str | None", bool]
+Steps = Sequence[Step]
+
+# The face of each page in the rail, by its route.
+RAIL_ICON = {"start": "overview", "report": "doc", "answer": "answer", "after": "compare"}
+
+
+def rail(steps: Steps) -> str:
+    """The pages, as a column of icons at the left of the page and a bar at
+    the bottom of a narrow one (`base.css`). An icon's label is its name for
+    a screen reader, and shows beside it on hover and on focus. The page on
+    show has the light surface and the ring (`aria-current`). A page with
+    nothing to show yet stays in its place, said as off (`aria-disabled`)
+    and still a stop of Tab, so its label can be read; it leads nowhere.
+
+    The bar at the bottom of a narrow screen writes a page's short name,
+    `nav.short.<route>`, on one line under its icon, and the full one stays
+    its name for a screen reader (`base.css`)."""
+    items = []
+    for key, label, href, here in steps:
+        try:
+            short = t(f"nav.short.{key}")
+        except KeyError:
+            short = label
+        face = f'{drawn(RAIL_ICON.get(key, key))}<span class="lb" data-short="{e(short)}">{e(label)}</span>'
+        if href is None:
+            items.append(f'<a class="rl" role="link" aria-disabled="true" tabindex="0">{face}</a>')
+        else:
+            items.append(f'<a class="rl" href="{e(href)}"' + (' aria-current="page"' if here else "") + f">{face}</a>")
+    return f'<nav class="rail" aria-label="{e(t("top.rail"))}"><div class="grp">{"".join(items)}</div></nav>'
+
+
+def topbar(crumbs: Sequence[str | None], steps: Steps = (), phone: str | None = None) -> str:
+    """The bar at the top: the mark, where this page is about (the app, then
+    the scenario), the phone a check records on by its model, and at the
+    right the languages, the theme and All settings; under it, on a page
+    `echolot ui` serves, the rail of the other pages (`rail`). All settings
+    is a place on the start page, and is there where the rail leads to it."""
     # A space either side of the slash: the line breaks there, between two
     # names, and never inside one ("col / dStart", #825).
-    crumb = ' <i aria-hidden="true"></i> '.join(e(c) for c in crumbs if c)
-    path = ""
-    if steps:
-        here_attr = ' aria-current="page"'
-        links = "".join(f'<a href="{e(href)}"{here_attr if here else ""}>{e(label)}</a>' if href
-                        else f'<span class="later">{e(label)}</span>'
-                        for label, href, here in steps)
-        path = f'<nav class="steps" aria-label="{e(t("top.steps"))}">{links}</nav>'
+    named = [e(c) for c in crumbs if c]
+    crumb = ' <i aria-hidden="true"></i> '.join([f"<b>{named[0]}</b>", *named[1:]] if named else [])
+    chip = (f'<span class="phone">{drawn("phone")}<span class="vh">{e(t("top.phone"))} </span>'
+            f'<span class="ph-m">{e(phone)}</span></span>') if phone else ""
+    start = next((href for key, _, href, _ in steps if key == "start" and href is not None), None)
+    settings = (f'<a class="ib" href="{e(start)}#settings" aria-label="{e(t("top.settings"))}">{drawn("settings")}</a>'
+                if start is not None else "")
     return (f'<header class="top"><span class="brand">{MARK}<span>echolot</span></span>'
-            + (f'<span class="crumb">{crumb}</span>' if crumb else "") + path + languages() + theme() + "</header>")
+            + (f'<span class="crumb">{crumb}</span>' if crumb else "")
+            + f'<span class="top-r">{chip}{languages()}{theme()}{settings}</span></header>'
+            + (rail(steps) if steps else ""))
 
 
 # ---------------------------------------------------------------------------
@@ -410,6 +446,12 @@ _PATHS = {
     "out": "M11 4h5v5M16 4l-7 7M14 12.2V16H4V6h3.8",
     "copy": "M7.2 7.2h9v9h-9zM3.8 12.8V3.8h9",
     "dot": "M10 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z",
+    # the pages of the rail, and the top bar's phone and settings
+    "overview": "M3.5 3.5h5v5h-5zM11.5 3.5h5v5h-5zM3.5 11.5h5v5h-5zM11.5 11.5h5v5h-5z",
+    "answer": "M3.3 4.2h13.4v9.2H7.5l-4.2 3.3zM7.5 8.8l1.7 1.7 3.3-3.3",
+    "compare": "M3.3 16.7h13.4M5 9.2h3.3v7.5H5zM11.7 4.2h3.3v12.5h-3.3z",
+    "phone": "M7.4 2.5h5.2a1.6 1.6 0 0 1 1.6 1.6v11.8a1.6 1.6 0 0 1-1.6 1.6H7.4a1.6 1.6 0 0 1-1.6-1.6V4.1a1.6 1.6 0 0 1 1.6-1.6ZM9.2 14.8h1.6",
+    "settings": "M3.5 6h7M14.5 6h2M3.5 14h2M9.5 14h7M12.5 4v4M7.5 12v4",
     # the checks
     "main_thread_waits": "M6 3h8M6 17h8M7 3c0 3.6 6 4.4 6 7s-6 3.4-6 7M13 3c0 3.6-6 4.4-6 7s6 3.4 6 7",
     "uninstrumented_cpu": "M10 17.2a7.2 7.2 0 1 0 0-14.4 7.2 7.2 0 0 0 0 14.4ZM7.9 8a2.1 2.1 0 1 1 2.9 1.9c-.5.3-.8.7-.8 1.3v.4M10 14v.1",

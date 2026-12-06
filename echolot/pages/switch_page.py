@@ -40,7 +40,7 @@ def _limit(found: dict[str, Any]) -> str:
     return t("switch.limit.none", setup=t("setup.go"))
 
 
-def render(found: dict[str, Any], link: start_page.Link, steps: Sequence[tuple[str, str | None, bool]] = ()) -> str:
+def render(found: dict[str, Any], link: start_page.Link, steps: kit.Steps = ()) -> str:
     """The screen for one reading of the file (`own_launch.view`)."""
     back = link("start") or ""
     way = f'<a class="btn quiet" href="{e(back)}">{e(t("notice.back"))}</a>' if back else ""

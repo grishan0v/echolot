@@ -1293,16 +1293,21 @@ def test_a_mark_past_the_end_of_the_axis_is_not_drawn():
     check("a row without exact figures is not a tab stop", "tabindex" not in kit.chart(marks, 100.0))
 
 
-def test_the_top_bar_takes_the_steps_of_the_pages_to_come():
+def test_the_top_bar_says_where_the_page_is_about_and_the_rail_the_pages():
     bar = read(kit.topbar(["com.example.app", None, "coldStart"],
-                          [("Start", "#start", False), ("Report", "#report", True), ("Comparison", None, False)]))
+                          [("start", "Overview", "/t/", False), ("report", "Report", "/t/report", True),
+                           ("after", "Comparison", None, False)], phone="Pixel_8"))
     check("where the page is about, without what is not known", bar.one("span", "crumb").text == "com.example.app coldStart")
-    steps = bar.one("nav").all("a")
-    check("the steps as a path, the current one marked for a screen reader",
-          [(a.text, a.attrs.get("aria-current")) for a in steps] == [("Start", None), ("Report", "page")])
-    check("a step not reached yet is said, quietly, and leads nowhere",
-          [s.text for s in bar.one("nav").all("span", "later")] == ["Comparison"])
-    check("and none where there is no other page", not read(kit.topbar(["com.example.app"])).all("nav"))
+    check("the phone by its model", bar.one("span", "phone").one("span", "ph-m").text == "Pixel_8")
+    icons = bar.one("nav", "rail").all("a", "rl")
+    check("the pages as the rail, the current one marked for a screen reader, one with nothing to show off",
+          [(a.text, a.attrs.get("href"), a.attrs.get("aria-current"), a.attrs.get("aria-disabled")) for a in icons]
+          == [("Overview", "/t/", None, None), ("Report", "/t/report", "page", None), ("Comparison", None, None, "true")])
+    check("each page by its own icon", len({a.one("svg").one("path").attrs["d"] for a in icons}) == 3)
+    check("All settings is a place on the start page", bar.one("a", "ib").attrs["href"] == "/t/#settings")
+    alone = read(kit.topbar(["com.example.app"]))
+    check("and no rail, no settings and no phone where there is no other page",
+          not alone.all("nav") and not alone.all("a") and not alone.all("span", "phone"))
 
 
 def test_light_and_dark_and_a_phone():

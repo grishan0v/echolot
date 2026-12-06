@@ -103,25 +103,23 @@ svg.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor;
 .col { max-width: var(--col); margin-inline: auto; }
 .wide { max-width: var(--wide); margin-inline: auto; }
 .fig { max-width: var(--col); }
-.top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding-block: 18px 20px; }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s5); padding-block: var(--s4) var(--s5); }
 .brand { display: inline-flex; align-items: center; gap: 9px; font-weight: 500; font-size: var(--t-md); letter-spacing: -.015em; text-decoration: none; min-height: var(--h-s); }
 .mark { width: 30px; height: 30px; border-radius: var(--r-m); background: var(--btn); color: var(--btnt); display: grid; place-items: center; flex: none; }
 .mark svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+/* where the page is about: the app, in ink, then the scenario */
 .crumb { color: var(--ink2); font-size: var(--t-sm); min-width: 0; overflow-wrap: anywhere; }
 .crumb b { color: var(--ink); font-weight: 500; }
 .crumb i::before { content: "/"; font-style: normal; color: var(--ink2); padding: 0 2px; }
-.steps { margin-left: auto; display: flex; gap: 2px; padding: var(--s1); border-radius: var(--r-o); background: var(--card); border: 1px solid var(--cardb); font-size: var(--t-sm); }
-.steps a, .steps span { display: inline-flex; align-items: center; min-height: var(--h-s); padding: 0 var(--s3); border-radius: var(--r-o); color: var(--ink2); text-decoration: none; white-space: nowrap; }
-.steps a:hover { color: var(--ink); box-shadow: inset 0 0 0 999px var(--wash); }
-.steps a[aria-current="page"] { background: var(--hi); color: var(--ink); font-weight: 500; }
-.steps a[aria-current="page"]:not(:focus-visible) { outline: 1px solid var(--ink2); outline-offset: -1px; }
-.steps .later { color: var(--ink2); }
-.steps .later::before { content: ""; width: 5px; height: 5px; margin-right: var(--s2); border-radius: 50%; background: currentColor; }
-/* the switch between the themes: at the end of the bar, a sun in the light theme and a moon in the dark one */
-.theme { flex: none; width: var(--h-l); height: var(--h-l); margin-left: auto; border: 0; border-radius: var(--r-m); background: var(--cell); color: var(--ink2);
+/* at the right: the phone, the languages, the theme, All settings */
+.top-r { margin-left: auto; display: flex; align-items: center; gap: var(--s2); }
+.phone { display: inline-flex; align-items: center; gap: var(--s2); height: var(--h-l); padding: 0 var(--s3); border-radius: var(--r-m);
+  background: var(--cell); color: var(--ink); font-size: var(--t-sm); font-weight: 500; white-space: nowrap; }
+.phone .i { color: var(--ink2); }
+/* the switch between the themes: a sun in the light theme and a moon in the dark one; All settings beside it */
+.theme, .ib { flex: none; width: var(--h-l); height: var(--h-l); border: 0; border-radius: var(--r-m); background: var(--cell); color: var(--ink2);
   display: grid; place-items: center; cursor: pointer; }
-.steps ~ .theme { margin-left: 0; }
-.theme:hover { color: var(--ink); }
+.theme:hover, .ib:hover { color: var(--ink); }
 .theme .moon { display: none; }
 :root[data-theme="dark"] .theme .sun { display: none; }
 :root[data-theme="dark"] .theme .moon { display: block; }
@@ -129,10 +127,33 @@ svg.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor;
   :root:not([data-theme="light"]) .theme .sun { display: none; }
   :root:not([data-theme="light"]) .theme .moon { display: block; }
 }
+/* The rail: the pages, a column of icons at the left of the page, the mark of the top bar on its axis. A page with
+   nothing to show yet is off: --ink2 and no surface, never opacity. An icon's name shows beside it on hover and on
+   keyboard focus alike. */
+.page:has(> .rail) { --rail: calc(var(--h-l) + 2 * var(--s1)); display: grid; grid-template-columns: var(--rail) minmax(0, 1fr);
+  column-gap: var(--s5); align-items: start; max-width: calc(var(--wide) + var(--rail) + var(--s5)); }
+.page:has(> .rail) > * { grid-column: 2; }
+.page:has(> .rail) > .top { grid-column: 1 / -1; }
+.page:has(> .rail) .brand { margin-left: calc((var(--rail) - 30px) / 2); }
+.page:has(> .rail) > .rail { grid-column: 1; grid-row: 2; position: sticky; top: var(--s5); z-index: 25; }
+/* the gap from an icon to the group's edge is 4 with the border; the group's corner follows the icon's at that gap */
+.rail .grp { display: flex; flex-direction: column; gap: var(--s1); padding: calc(var(--s1) - 1px); border-radius: calc(var(--r-m) + var(--s1));
+  background: var(--card); border: 1px solid var(--cardb); }
+.rl { position: relative; width: var(--h-l); height: var(--h-l); border-radius: var(--r-m); display: grid; place-items: center; color: var(--ink);
+  text-decoration: none; }
+.rl:not([aria-disabled="true"]):hover { box-shadow: inset 0 0 0 999px var(--wash); }
+.rl[aria-current="page"] { background: var(--hi); }
+.rl[aria-current="page"]:not(:focus-visible) { outline: 1px solid var(--ink2); outline-offset: -1px; }
+.rl[aria-disabled="true"] { color: var(--ink2); cursor: default; }
+.rl .lb { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (min-width: 700px) {
+  .rl:is(:hover, :focus-visible) .lb { width: auto; height: auto; overflow: visible; clip-path: none; left: calc(100% + var(--s3)); top: 50%;
+    translate: 0 -50%; padding: var(--s1) var(--s2); border-radius: var(--r-s); background: var(--btn); color: var(--btnt); font-size: var(--t-xs);
+    pointer-events: none; }
+}
 /* the switch between the languages, before the theme's: the code of the one on show, which opens a list of each by
    its own name over the page */
-.lang { position: relative; flex: none; margin-left: auto; }
-.steps ~ .lang, .top .lang ~ .theme { margin-left: 0; }
+.lang { position: relative; flex: none; }
 .lang > summary { display: inline-flex; align-items: center; gap: var(--s1); height: var(--h-l); padding: 0 var(--s2) 0 var(--s3); border-radius: var(--r-m);
   background: var(--cell); color: var(--ink2); font-size: var(--t-sm); font-weight: 500; cursor: pointer;
   list-style: none; }
@@ -154,21 +175,29 @@ main { padding-top: var(--s2); }
 .rowf { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s4); }
 hr { border: 0; border-top: 1px solid var(--line); margin: 0; }
 @media (max-width: 699px) {
-  .top { padding-block: var(--s3) 14px; }
+  .top { padding-block: var(--s3) 14px; gap: var(--s2) var(--s3); }
   .crumb { order: 3; width: 100%; font-size: var(--t-sm); }
-  /* the path scrolls sideways, fading at its end; the room after the last
-     step lets that step come clear of the fade */
-  .steps { order: 4; margin-left: 0; width: 100%; overflow-x: auto; scrollbar-width: none;
-    -webkit-mask-image: linear-gradient(to right, var(--ink) calc(100% - 28px), transparent);
-    mask-image: linear-gradient(to right, var(--ink) calc(100% - 28px), transparent); }
-  .steps::-webkit-scrollbar { display: none; }
-  .steps::after { content: ""; flex: 0 0 24px; }
-  .steps a, .steps span { padding: 0 var(--s3); }
-  .steps ~ .theme, .steps ~ .lang { margin-left: auto; }
-  .top .lang ~ .theme { margin-left: 0; }
+  /* the phone keeps its icon; its model is still said to a screen reader */
+  .phone { width: var(--h-l); padding: 0; justify-content: center; }
+  .phone .ph-m { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  /* The rail is a bar at the bottom, each icon with its short name on one line under it; the full name stays the
+     icon's name for a screen reader. The bar is --bar high above the safe area, and the page keeps that much room
+     and the safe area under its last card, so nothing ends under the bar. */
+  :root { --bar: calc(52px + 2 * var(--s2) + 2 * var(--s1) + 1px); }
+  .page:has(> .rail) { display: block; }
+  body:has(> .page > .rail) { padding-bottom: calc(var(--bar) + env(safe-area-inset-bottom, 0px)); }
+  html:has(.rail) { scroll-padding-bottom: calc(var(--bar) + var(--s4) + env(safe-area-inset-bottom, 0px)); }
+  .page:has(> .rail) > .rail { position: fixed; left: 0; right: 0; bottom: 0; top: auto; display: flex; justify-content: center;
+    padding: var(--s2) var(--gutter-r) calc(var(--s2) + env(safe-area-inset-bottom, 0px)) var(--gutter-l); background: var(--app); border-top: 1px solid var(--line); }
+  .rail .grp { flex-direction: row; flex: 0 1 440px; }
+  .rl { flex: 1 1 0; width: auto; height: 52px; padding: var(--s1) 2px; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 2px; }
+  .rl .lb { position: static; width: auto; height: auto; overflow: visible; clip-path: none; font-size: 0; line-height: 1.15; white-space: nowrap; }
+  .rl .lb::after { content: attr(data-short); content: attr(data-short) / ""; font-size: var(--t-xs); }
+  html:has(.rail) .pill { bottom: calc(var(--bar) + var(--s4) + env(safe-area-inset-bottom, 0px)); }
   .gap-6 { gap: var(--s5); }
 }
-@media (pointer: coarse) { .steps a, .steps span { min-height: 44px; } .theme { width: 44px; height: 44px; } .lang > summary { height: 44px; }
+@media (pointer: coarse) { .theme, .ib { width: 44px; height: 44px; } .phone { height: 44px; } .lang > summary { height: 44px; }
   .lang-m button { min-height: 44px; } }
 
 /* a screen of one column: its headline on the ground, every block under it a tile */
@@ -420,10 +449,10 @@ code.at { overflow-wrap: break-word; }
 :root.vt-theme::view-transition-old(root) { animation: none; }
 :root.vt-theme.mo::view-transition-new(root) { animation: m-reveal var(--d) var(--ease); }
 :root.vt-theme:not(.mo)::view-transition-new(root) { animation: none; }
-/* From one page of `echolot ui` to the next (Start, Report, the agent's answer, after the fix) the page changes
-   over, and the step it is on slides along the path in the top bar. */
+/* From one page of `echolot ui` to the next (Overview, Report, the agent's answer, the comparison) the page changes
+   over, and the page it is on slides along the rail. */
 :root:not(.vt-theme)::view-transition-old(root), :root:not(.vt-theme)::view-transition-new(root) { animation-duration: var(--d); }
-:root:not(.vt-live):not(.vt-theme) .steps [aria-current="page"] { view-transition-name: step; }
+:root:not(.vt-live):not(.vt-theme) .rail [aria-current="page"] { view-transition-name: step; }
 
 /* The arrival holds its first step until the page has drawn its first frame and its face is ready (`drawn`). Only what
    the arrival moves is held, so starting it touches a few hundred elements instead of the whole page. */
@@ -444,11 +473,11 @@ code.at { overflow-wrap: break-word; }
 
   /* a hover's wash and a colour settle; a press gives a little; a button that wakes takes its colour as what woke it
      lands */
-  .mo :is(.btn, .pillink, .theme, .steps a, .legend a, details > summary) {
+  .mo :is(.btn, .pillink, .theme, .ib, .rl, .legend a, details > summary) {
     transition: background-color var(--d-fast) var(--ease), color var(--d-fast) var(--ease), box-shadow var(--d-fast) var(--ease); }
-  .mo .btn:not(:disabled), .mo .theme { transition: background-color var(--d-fast) var(--ease), color var(--d-fast) var(--ease),
+  .mo .btn:not(:disabled), .mo .theme, .mo .ib, .mo .rl:not([aria-disabled="true"]) { transition: background-color var(--d-fast) var(--ease), color var(--d-fast) var(--ease),
     box-shadow var(--d-fast) var(--ease), transform var(--d-fast) var(--ease); }
-  .mo .btn:not(:disabled):active, .mo .theme:active { transform: scale(.97); }
+  .mo .btn:not(:disabled):active, .mo .theme:active, .mo .ib:active, .mo .rl:not([aria-disabled="true"]):active { transform: scale(.97); }
   .mo .btn.primary { transition: background-color var(--d) var(--ease) var(--wake-delay, 0ms), color var(--d) var(--ease) var(--wake-delay, 0ms),
     transform var(--d-fast) var(--ease); }
   .mo .tw, .mo .more-w .i, .mo .grp-r > summary > .i, .mo .tech > details > summary > .i { transition: transform var(--d) var(--ease); }

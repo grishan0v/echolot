@@ -909,13 +909,13 @@ def test_the_top_bar_takes_the_steps_and_the_crumb_of_a_page_that_is_served(stat
     check("a file on disk passes neither, and is the bytes it was",
           plain_bytes == answer_page.render(*states["many"], again=fx.AGAIN, steps=(), crumb=None)
           and not read(plain_bytes).all("nav"))
-    steps = [("Start", "/", False), ("Report", "/report", False), ("Agent's answer", "/answer", True)]
+    steps = [("start", "Overview", "/", False), ("report", "Report", "/report", False),
+             ("answer", "Agent's answer", "/answer", True)]
     for name, state in states.items():
-        bar = page_of(state, steps=steps).one("header", "top")
-        links = bar.one("nav", "steps").all("a")
-        check(f"{name}: the steps are a path in the top bar, this page marked for a screen reader",
+        links = page_of(state, steps=steps).one("nav", "rail").all("a", "rl")
+        check(f"{name}: the pages are the rail, this page marked for a screen reader",
               [(a.text, a.attrs["href"], a.attrs.get("aria-current")) for a in links]
-              == [("Start", "/", None), ("Report", "/report", None), ("Agent's answer", "/answer", "page")])
+              == [("Overview", "/", None), ("Report", "/report", None), ("Agent's answer", "/answer", "page")])
     own = page_of(states["many"], steps=steps).one("span", "crumb").text
     check("the crumb stays the page's own unless one is given", own == "com.example.app coldStart")
     check("one given as a string takes its place",
@@ -924,7 +924,8 @@ def test_the_top_bar_takes_the_steps_and_the_crumb_of_a_page_that_is_served(stat
           == "My app First launch")
     check("an empty one leaves the bar without it", not page_of(states["many"], crumb="").all("span", "crumb"))
     odd = page_of(states["many"], crumb="<b>x</b>").one("span", "crumb")
-    check("what is given is text, never markup", odd.text == "<b>x</b>" and not odd.all("b"))
+    check("what is given is text, never markup: the one <b> is the bar's own, around the app",
+          odd.text == "<b>x</b>" and len(odd.all("b")) == 1 and not odd.one("b").all("b"))
 
 
 def test_what_a_reader_gets_with_script_switched_off(states):

@@ -289,6 +289,16 @@ def start(project: Project, src: ready.Sources | None = None):
     return read(reply.body)
 
 
+def ways(page) -> list:
+    """The pages the rail leads to: its icons with an address."""
+    return [a for a in page.one("nav", "rail").all("a", "rl") if "href" in a.attrs]
+
+
+def off(page) -> list:
+    """The pages of the rail with nothing to show yet: off, and no address."""
+    return page.one("nav", "rail").all("a", "rl", aria_disabled="true")
+
+
 def lines(page) -> dict[str, tuple[str, str]]:
     """The ready sentences by what each is about: its tone, and what it says."""
     out = {}
@@ -416,7 +426,8 @@ def test_the_token_travels_in_the_address_and_in_no_cookie(project):
     with running(project) as server:
         status, headers, body = ask(server, f"/{server.site.token}/")
         check("no cookie is set", "Set-Cookie" not in headers, headers)
-        links = [a.attrs["href"] for a in read(body).all("a")]
+        # every one that leads somewhere: a page of the rail with nothing to show has no address
+        links = [a.attrs["href"] for a in read(body).all("a") if "href" in a.attrs]
         check("every link of the page carries it", links and all(h.startswith(f"/{server.site.token}/") for h in links), links)
         status, _, _ = ask(server, f"/{server.site.token}/report", Cookie=f"token={server.site.token}")
         check("and a page opens by its address", status == 200)
@@ -709,13 +720,13 @@ def test_a_page_is_one_entry_and_its_link_appears_with_it(project, monkeypatch):
     project.ready().report().hunt(1, "why is it slow", verdict={"causes": []})
     site = site_of(project)
     page = read(get(site).body)
-    check("the answer is a step", [a.text for a in page.one("nav", "steps").all("a")] == ["Start", "Report", "Agent's answer"])
+    check("the answer is a step", [a.text for a in ways(page)] == ["Overview", "Report", "Agent's answer"])
     check("and the investigation links to it", [a.text for a in page.one("ul", "invs").all("a")] == ["Agent's answer", "Report 1"])
     monkeypatch.setattr(ui, "ROUTES", [r for r in ui.ROUTES if not r.name.startswith("answer")])
     page = read(get(site).body)
-    check("without its routes: no step", [a.text for a in page.one("nav", "steps").all("a")] == ["Start", "Report"])
+    check("without its routes: no step", [a.text for a in ways(page)] == ["Overview", "Report"])
     check("no link", [a.text for a in page.one("ul", "invs").all("a")] == ["Report 1"]
-          and not [a for a in page.all("a") if "answer" in a.attrs["href"]])
+          and not [a for a in page.all("a") if "answer" in a.attrs.get("href", "")])
     check("and no page", get(site, "answer").status == 404 and get(site, "hunt/1/answer").status == 404)
     # This is all the server needs for a page to come.
     monkeypatch.setattr(ui, "ROUTES", [*ui.ROUTES, ui.Route(
@@ -723,8 +734,8 @@ def test_a_page_is_one_entry_and_its_link_appears_with_it(project, monkeypatch):
     # and its name in the catalog (#1368)
     monkeypatch.setitem(i18n.catalog("en"), "nav.next", "The next page")
     page = read(get(site).body)
-    check("a page to come is one entry: its step", [a.text for a in page.one("nav", "steps").all("a")]
-          == ["Start", "Report", "The next page"])
+    check("a page to come is one entry: its step", [a.text for a in ways(page)]
+          == ["Overview", "Report", "The next page"])
     check("and the page", get(site, "next").body == "<p>the next page</p>")
 
 
@@ -746,28 +757,153 @@ def test_every_link_of_every_page_leads_to_a_page(project):
             queue.append(dict(reply.headers)["Location"])
             continue
         check(f"{href.replace(site.token, 'T')} opens", reply.status == 200, reply.status)
-        queue += [a.attrs["href"] for a in read(reply.body).all("a") if not a.attrs["href"].startswith("#")]
+        # A page of the rail with nothing to show has no address; a place on a page is that page.
+        queue += [a.attrs["href"].split("#")[0] for a in read(reply.body).all("a")
+                  if not a.attrs.get("href", "#").startswith("#")]
     opened = {href.replace(f"/{site.token}/", "") for href in seen}
     check("the start, Refresh, each scenario's report, and every investigation's page and reports",
           opened == {"", "anew", "report", "report/coldStart", "report/feedScroll", "answer", "hunt/1/answer",
                      "hunt/2/answer", "hunt/1/report/1", "hunt/1/report/2", "hunt/2/report/1"}, sorted(opened))
 
 
-def test_the_steps_are_a_path_once_there_are_two(project):
+def test_the_rail_leads_to_the_pages_with_something_to_show(project):
     project.ready()
-    first = start(project).one("nav", "steps")
-    check("one page that leads somewhere, and the steps ahead said quietly, with no address",
-          [a.text for a in first.all("a")] == ["Start"] and len(first.all("span", "later")) == 3
-          and not [s for s in first.all("span", "later") if "href" in s.attrs])
+    first = start(project)
+    check("one page that leads somewhere, and the pages ahead off, with no address",
+          [a.text for a in ways(first)] == ["Overview"] and len(off(first)) == 3
+          and not [a for a in off(first) if "href" in a.attrs])
     project.report()
     site = site_of(project)
-    steps = read(get(site).body).one("nav", "steps").all("a")
-    check("Start, Report", [a.text for a in steps] == ["Start", "Report"], [a.text for a in steps])
+    steps = ways(read(get(site).body))
+    check("Overview, Report", [a.text for a in steps] == ["Overview", "Report"], [a.text for a in steps])
     check("this page is marked", [a.attrs.get("aria-current") for a in steps] == ["page", None])
     report = read(get(site, "report").body)
-    steps = report.one("nav", "steps").all("a")
+    steps = ways(report)
     check("on the report, the report", [a.attrs.get("aria-current") for a in steps] == [None, "page"])
     check("and the way back is the start page", steps[0].attrs["href"] == f"/{site.token}/")
+
+
+# --- the rail: each page of it, with something to show and without (#1455) --------------------
+
+def item(page, label: str):
+    """The icon of the rail named `label`."""
+    found = [a for a in page.one("nav", "rail").all("a", "rl") if a.text == label]
+    check(f"the rail has {label}", len(found) == 1, [a.text for a in page.one("nav", "rail").all("a", "rl")])
+    return found[0]
+
+
+def leads(a, href: str) -> bool:
+    """On: it has its page's address, and nothing says it is off."""
+    return a.attrs.get("href") == href and "aria-disabled" not in a.attrs
+
+
+def is_off(a) -> bool:
+    """Off the way the rail says it, by `aria-disabled` and no address,
+    still a stop of Tab, and never by a look of its own (`base.css`)."""
+    return a.attrs.get("aria-disabled") == "true" and "href" not in a.attrs and a.attrs.get("tabindex") == "0"
+
+
+def compared_here(project: Project) -> Project:
+    """The last report set against the one before it, as `compare --html`
+    leaves it beside the report."""
+    from tests.test_compare_page import every_movement
+    before, after = every_movement()
+    project.report(data=after)
+    folder = project.root / ".echolot/out"
+    (folder / "before.json").write_text(json.dumps(before), encoding="utf-8")
+    said_by(["compare", str(folder / "before.json"), str(folder / "report.json"), "-o", str(folder), "--html"])
+    return project
+
+
+def test_the_rail_overview_is_always_there(project):
+    site = site_of(project)
+    bare = read(get(site).body)
+    check("before anything is set up, the start page is the overview, and the page on show",
+          leads(item(bare, "Overview"), f"/{site.token}/") and item(bare, "Overview").attrs.get("aria-current") == "page")
+    site = site_of(project.ready().report())
+    report = read(get(site, "report").body)
+    check("from another page it leads back, and is not the page on show",
+          leads(item(report, "Overview"), f"/{site.token}/") and "aria-current" not in item(report, "Overview").attrs)
+
+
+def test_the_rail_report_is_on_with_a_report(project):
+    site = site_of(project.ready())
+    check("off with no report", is_off(item(read(get(site).body), "Report")))
+    project.report()
+    check("on once there is one", leads(item(read(get(site).body), "Report"), f"/{site.token}/report"))
+    check("and the page on show on the report",
+          item(read(get(site, "report").body), "Report").attrs.get("aria-current") == "page")
+
+
+def test_the_rail_agents_answer_is_on_with_an_investigation(project):
+    site = site_of(project.ready().report())
+    check("off with no investigation", is_off(item(read(get(site).body), "Agent's answer")))
+    project.hunt(1, "why is it slow", verdict={"causes": []})
+    check("on once there is one", leads(item(read(get(site).body), "Agent's answer"), f"/{site.token}/answer"))
+    check("and the page on show on the answer",
+          item(read(get(site, "answer").body), "Agent's answer").attrs.get("aria-current") == "page")
+
+
+def test_the_rail_comparison_is_on_with_an_after_run(project):
+    site = site_of(project.ready().report())
+    check("off with a report and nothing set against it", is_off(item(read(get(site).body), "Comparison")))
+    compared_here(project)
+    check("on once the last report is compared", leads(item(read(get(site).body), "Comparison"), f"/{site.token}/after"))
+    check("and the page on show on the comparison",
+          item(read(get(site, "after").body), "Comparison").attrs.get("aria-current") == "page")
+
+
+def test_an_off_page_of_the_rail_is_said_and_never_faded():
+    """Off is `--ink2` and no surface: no rule of the rail lowers its opacity."""
+    rail = [body for selector, body in re.findall(r"([^{}]*\.r(?:l|ail)\b[^{}]*)\{([^{}]*)\}", kit.asset("base.css"))]
+    check("the rail has its rules", rail)
+    check("and none of them fades anything", not [b for b in rail if "opacity" in b], rail)
+    bar = read(kit.rail([("report", "Report", None, False)]))
+    check("off is said, and leads nowhere", is_off(bar.one("a", "rl")) and bar.one("a", "rl").one("span", "lb").text == "Report")
+
+
+@pytest.mark.parametrize("code, short", [("en", ["Overview", "Report", "Answer", "Compare"]),
+                                         ("ru", ["Обзор", "Отчёт", "Ответ", "Сравнение"])])
+def test_the_bar_at_the_bottom_writes_the_short_names_on_one_line(code, short):
+    """The narrow bar has a quarter of a phone's width for each name: it writes
+    the short one, on one line, and the full one stays the icon's name."""
+    with i18n.use(code):
+        steps = [(key, i18n.t(f"nav.{key}"), "/t/", False) for key in ("start", "report", "answer", "after")]
+        labels = read(kit.rail(steps)).all("span", "lb")
+    check("the short names", [s.attrs["data-short"] for s in labels] == short, [s.attrs["data-short"] for s in labels])
+    check("the full ones are the names", [s.text for s in labels] == [label for _, label, _, _ in steps])
+    narrow = kit.asset("base.css").split("@media (max-width: 699px) {")[2]
+    check("one line, no ellipsis, and the short name is drawn but not read twice",
+          "white-space: nowrap" in narrow and "ellipsis" not in narrow and 'content: attr(data-short) / "";' in narrow)
+    check("a page with no short name keeps its own", read(kit.rail([("next", "The next page", "/n", False)]))
+          .one("span", "lb").attrs["data-short"] == "The next page")
+
+
+def test_the_bar_at_the_bottom_leaves_room_for_itself_and_the_safe_area():
+    narrow = kit.asset("base.css").split("@media (max-width: 699px) {")[2]
+    check("the page keeps the bar's height and the safe area under its last card",
+          "body:has(> .page > .rail) { padding-bottom: calc(var(--bar) + env(safe-area-inset-bottom, 0px)); }" in narrow)
+    check("and the bar is that high: its icon, its padding, the group's and its border",
+          "--bar: calc(52px + 2 * var(--s2) + 2 * var(--s1) + 1px);" in narrow and "height: 52px;" in narrow)
+
+
+def test_the_top_bar_names_the_app_the_scenario_and_the_phone(project, adb):
+    site = site_of(project.ready().report())
+    page = read(get(site).body)
+    top = page.one("header", "top")
+    check("the app first, then the scenario", top.one("span", "crumb").text == f"{APP} coldStart"
+          and top.one("span", "crumb").one("b").text == APP, top.one("span", "crumb").text)
+    check("the phone by its model alone", top.one("span", "phone").one("span", "ph-m").text == "Pixel_8"
+          and "EXAMPLE0001" not in top.text, top.one("span", "phone").text)
+    settings = top.one("a", "ib")
+    check("All settings leads to its place on the start page", settings.attrs["href"] == f"/{site.token}/#settings"
+          and settings.attrs["aria-label"] == "All settings" and page.one("details", id="settings"))
+    check("beside the theme", top.one("button", "theme"))
+    report = read(get(site, "report").body).one("header", "top")
+    check("from the report as well", report.one("a", "ib").attrs["href"] == f"/{site.token}/#settings"
+          and report.one("span", "crumb").one("b").text == APP)
+    adb.listing = ""
+    check("no phone, no chip", not read(get(site_of(project)).body).one("header", "top").all("span", "phone"))
 
 
 # --- the start page: ready -------------------------------------------------------------------
@@ -1017,8 +1153,8 @@ def test_a_first_visit(project, adb, reads_only):
           "None yet" in setting(page, "Config").text and "window: {name: launch" in setting(page, "A config to start from").text)
     check("no report, said once", "No report yet" in page.text)
     check("the path ahead is there from the first visit, quiet where nothing is to show yet",
-          [a.text for a in page.one("nav", "steps").all("a")] == ["Start"]
-          and [s.text for s in page.one("nav", "steps").all("span", "later")] == ["Report", "Agent's answer", "Comparison"])
+          [a.text for a in ways(page)] == ["Overview"]
+          and [s.text for s in off(page)] == ["Report", "Agent's answer", "Comparison"])
 
 
 def test_no_config_yet(project, reads_only):
@@ -1267,8 +1403,8 @@ def test_a_project_with_several_scenarios(project):
           reports[0].text.startswith("coldStart No report yet.") and reports[1].one("a").attrs["href"].endswith("/report/feedScroll"),
           [r.text for r in reports])
     check("the first scenario has no report, so Report leads nowhere yet",
-          [a.text for a in page.one("nav", "steps").all("a")] == ["Start"]
-          and "Report" in [s.text for s in page.one("nav", "steps").all("span", "later")])
+          [a.text for a in ways(page)] == ["Overview"]
+          and "Report" in [s.text for s in off(page)])
     check("the other one's opens", get(site, "report/feedScroll").status == 200)
     check("a name the config does not have is no page", get(site, "report/nope").status == 404
           and get(site, "report/coldStart").status == 404)
@@ -1486,7 +1622,7 @@ def test_the_investigations_and_what_each_filed(project):
     check("its request names the file, and not as the last report",
           ".echolot/hunts/1/reports/002.json" in archived.one("dialog", "ask").attrs["data-tail"]
           and "the last report" not in archived.one("dialog", "ask").attrs["data-tail"])
-    check("no step is this page", [a.attrs.get("aria-current") for a in archived.one("nav", "steps").all("a")] == [None, None, None])
+    check("no step is this page", [a.attrs.get("aria-current") for a in ways(archived)] == [None, None, None])
     for path in ("hunt/3/report/2", "hunt/2/report/1", "hunt/9/report/1", "hunt/1/report/4", "hunt/0/report/1"):
         check(f"{path} is no page", get(site, path).status == 404)
 
@@ -1504,8 +1640,9 @@ STATES = {
     "open-empty": ("Investigation in progress", "The rounds so far"),
     "left": ("Investigation left unfinished", "Its rounds"),
 }
-# The path to the other pages, and the switch between the languages: a page on disk has neither (#1368).
-STEPS_NAV = re.compile(r'<nav class="steps".*?</nav>|<details class="lang".*?</details>', re.S)
+# The rail to the other pages, All settings, and the switch between the languages: a page on disk has none (#1368).
+STEPS_NAV = re.compile(r'<nav class="rail".*?</nav>|<details class="lang".*?</details>|<a class="ib" href="[^"]*#settings".*?</a>',
+                       re.S)
 # The place the answer's page keeps for a button, with whatever the server put there.
 BUTTON = re.compile(r'(<div class="rowf" id="check-again-action">).*?(</div>)', re.S)
 
@@ -1566,8 +1703,8 @@ def test_an_investigations_page_in_each_state(project, demo_report, state):
           (last.status, numbered.status))
     page = read(last.body)
     check("it says its state first", page.all("span", "st")[0].text == says, page.all("span", "st")[0].text)
-    steps = page.one("nav", "steps").all("a")
-    check("the answer is a step of the path, and this page is it", [a.text for a in steps] == ["Start", "Agent's answer"]
+    steps = ways(page)
+    check("the answer is a step of the path, and this page is it", [a.text for a in steps] == ["Overview", "Agent's answer"]
           and [a.attrs.get("aria-current") for a in steps] == [None, "page"], [a.text for a in steps])
     # What `echolot hunt --show --html` writes, and the path to the other pages.
     # The served page says its moments in local time, with the zone (#734).
@@ -1604,23 +1741,23 @@ def test_which_investigation_the_step_leads_to(project, demo_report):
     project.ready()
     site = site_of(project)
     check("no investigation: no step to follow, and the address says there is none",
-          "Agent's answer" not in [a.text for a in read(get(site).body).one("nav", "steps").all("a")]
+          "Agent's answer" not in [a.text for a in ways(read(get(site).body))]
           and get(site, "answer").status == 404 and "No investigation yet" in get(site, "answer").body)
     check("a number no investigation has", get(site, "hunt/7/answer").status == 404
           and "No such investigation" in get(site, "hunt/7/answer").body)
     old, old_reports = states["text"]
     project.investigation({**old, "n": 1}, old_reports, current=False)
     project.investigation(*states["open"]).report()
-    steps = read(get(site).body).one("nav", "steps").all("a")
-    check("Start, Report, Agent's answer", [a.text for a in steps] == ["Start", "Report", "Agent's answer"]
+    steps = ways(read(get(site).body))
+    check("Overview, Report, Agent's answer", [a.text for a in steps] == ["Overview", "Report", "Agent's answer"]
           and steps[2].attrs["href"] == f"/{site.token}/answer")
     newest = read(get(site, "answer").body)
     check("the step is the newest investigation, open or not", newest.all("span", "st")[0].text == "Investigation in progress")
     earlier = read(get(site, "hunt/1/answer").body)
     check("an earlier one has its page, and no step is it", earlier.all("span", "st")[0].text == "Investigation finished"
-          and [a.attrs.get("aria-current") for a in earlier.one("nav", "steps").all("a")] == [None, None, None])
+          and [a.attrs.get("aria-current") for a in ways(earlier)] == [None, None, None])
     report = read(get(site, "report").body)
-    check("the report leads on to it", [a.text for a in report.one("nav", "steps").all("a")] == ["Start", "Report", "Agent's answer"])
+    check("the report leads on to it", [a.text for a in ways(report)] == ["Overview", "Report", "Agent's answer"])
 
 
 # --- the pages themselves ---------------------------------------------------------------------

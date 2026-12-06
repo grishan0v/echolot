@@ -243,12 +243,12 @@ class Visit:
             self._last = hunt_mod.last(self.site.project)
         return self._last
 
-    def steps(self, here: str | None) -> list[tuple[str, str | None, bool]]:
-        """The path in the top bar: every page that is a step, from the first
-        visit on. One that has something to show leads to its page; one that
-        has nothing yet is said quietly, with no address, so the way ahead
-        can be seen before it is taken."""
-        return [(t(r.step), (self.site.url(r.name) or "") if r.there(self) else None, r.name == here)
+    def steps(self, here: str | None) -> list[kit.Step]:
+        """The rail of the pages (`kit.rail`): every page that is a step,
+        from the first visit on. One that has something to show leads to its
+        page; one that has nothing yet keeps its place, off and with no
+        address, so the way ahead can be seen before it is taken."""
+        return [(r.name, t(r.step), (self.site.url(r.name) or "") if r.there(self) else None, r.name == here)
                 for r in ROUTES if r.step and r.method == "GET"]
 
 
