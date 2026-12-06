@@ -58,6 +58,53 @@
   window.addEventListener('hashchange', reach);
 })();
 
+// A drawer (`kit.drawer`): More opens it over the page as a modal. Everything
+// else the body holds is inert while it is open, so Tab stays in the drawer;
+// Escape, Close and a press beside the panel close it, and focus goes back to
+// the More that opened it. An address that names a drawer opens it the same
+// way, its More the place focus comes back to. With script off the drawer
+// shows while the address names it, and Close is a link back to its More.
+(function () {
+  var open = null, opener = null;
+  function page(off) {
+    [].slice.call(document.body.children).forEach(function (el) {
+      if (!el.classList.contains('drawer') && el.tagName !== 'SCRIPT') el.inert = off;
+    });
+  }
+  function hide() {
+    if (!open) return;
+    var to = opener;
+    open.classList.remove('on'); open.removeAttribute('aria-modal');
+    if (location.hash === '#' + open.id) history.replaceState(null, '', location.pathname + location.search);
+    open = opener = null;
+    page(false);
+    if (to && to.isConnected) to.focus();
+  }
+  function show(d, from) {
+    hide();
+    open = d; opener = from || document.getElementById(d.id + '-at');
+    d.classList.add('on'); d.setAttribute('aria-modal', 'true');
+    page(true);
+    d.querySelector('.dr-x').focus();
+  }
+  document.addEventListener('click', function (ev) {
+    var a = ev.target.closest && ev.target.closest('a.dr-o, .drawer [data-close]');
+    var d = a && a.classList.contains('dr-o') && document.getElementById(a.getAttribute('aria-controls'));
+    if (!a || !(d || open)) return;
+    ev.preventDefault();
+    if (d) show(d, a); else hide();
+  });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && open) { ev.preventDefault(); hide(); }
+  });
+  function named() {
+    var d = location.hash.length > 1 && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+    if (d && d.classList.contains('drawer') && d !== open) show(d);
+  }
+  named();
+  window.addEventListener('hashchange', named);
+})();
+
 // The page's motion: the echo. `base.css` ("Motion") says what each moment is
 // for; this plays the parts a style cannot. It uses Web Animations and View
 // Transitions where the browser has them, moves only transform, opacity and

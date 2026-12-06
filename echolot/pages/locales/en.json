@@ -217,6 +217,7 @@
   "start.switch.lead": "Or measure the build that is on the phone.",
   "start.switch.text": "echolot can open the app installed there itself, as it does in a project with no macrobenchmark: nothing is built, signed or installed on this computer. The next screen shows what that changes in `echolot.yml` before anything does.",
   "start.switch.go": "Measure the build on the phone instead",
+  "start.more.switch": "The build on the phone",
 
   "start.card.own_count": "Its macrobenchmark decides how many launches it takes: the number beside the button is not used for it.",
   "start.card.start_here": "Start here",
@@ -357,6 +358,8 @@
   "kit.less": "Less",
   "kit.clear": "Clear",
   "kit.close": "Close",
+  "kit.more": "More",
+  "kit.more_about": "More: {what}",
   "kit.dig": "Dig deeper",
   "kit.place.in": "in",
   "kit.tick.label": "Tick: {title}",

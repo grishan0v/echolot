@@ -6862,6 +6862,36 @@ def _(report):
     assert v == was and v["movement"] == moves.NO_CHANGE, (v, was)
 
 
+@logic("compare --plain says the launch after in the form the note of its limit says it")
+def _(report):
+    """A launch of 2,118 ms before and 1,421 ms after against a limit of
+    520 ms: the verdict said it "went from 2.1 s to 1.4 s", the note under it
+    "takes 1.42 s. You allowed 0.52 s, so it takes 2.7 times as long", one
+    median in two ways (#1482). Both times are said now in the note's form,
+    and without a limit as before."""
+    import re
+
+    from . import compare as compare_mod
+    from . import moves, plain
+
+    def side(tag: str, values: list[float], budget: float | None) -> dict:
+        out = _set_of(tag, len(values))
+        out["window"].update(duration_ms=sorted(values)[len(values) // 2], values=values,
+                             duration_ms_min=min(values), duration_ms_max=max(values))
+        out["budget_ms"] = budget
+        out["verdict"] = plain.verdict(out)
+        return out
+    for budget, said in ((520.0, ("2.12 s", "1.42 s")), (None, ("2.1 s", "1.4 s"))):
+        before = side("a", [1968.0, 2118.0, 2166.0], budget)
+        after = side("b", [1418.0, 1421.0, 1477.0], budget)
+        got = moves.read(before, after, compare_mod.build(before, after, before_path="a.json", after_path="b.json"))
+        went = re.search(r"went from (\S+ s) to (\S+ s)", got["verdict"]["text"])
+        assert went and went.groups() == said, got["verdict"]["text"]
+        if budget:
+            note = next(n["text"] for n in got["notes"] if n["id"] == "budget")
+            assert f"takes {said[1]}." in note and "2.7 times as long" in note, note
+
+
 @logic("compare gives no verdict on a detector whose code differs between the sides")
 def _(report):
     """The rows stay, since a wrong-looking table is more useful than none;
@@ -15548,6 +15578,23 @@ def _(report):
             '<span class="mono">coldStart</span></span>') in bar, bar
     assert '<b>Pixel_8</b><small>Android 14</small>' in bar and 'href="/t/#settings"' in bar, bar
     assert "opacity" not in "".join(re.findall(r"\.rl\b[^{}]*\{([^{}]*)\}", kit.asset("base.css")))
+
+
+@logic("pages: More leads to its drawer by an address, and the drawer is set outside the page, "
+       "with Close leading back to More")
+def _(report):
+    """A drawer (#1456) is drawn where its More is and set by `kit.document`
+    after the page, so a page made inert under it leaves the drawer alive.
+    More is a link to the drawer's id, and Close and the scrim are links back
+    to More: with script switched off the address alone opens and closes it."""
+    from .pages import kit
+    drawn = kit.document("t", '<div class="page"><p>Before ' + kit.drawer("x", "About x", "<p>Long.</p>")
+                         + " after.</p></div>", css=(), js=())
+    page, rest = drawn.split("<body>\n", 1)[1].split("</div>\n", 1)
+    assert '<a class="dr-o" id="more-x-at" href="#more-x"' in page and 'aria-controls="more-x"' in page, page
+    assert 'class="drawer"' not in page and "<!--drawer-->" not in drawn, drawn
+    assert rest.startswith('<div class="drawer" id="more-x" role="dialog" aria-labelledby="more-x-h">'), rest
+    assert rest.count('href="#more-x-at" data-close') == 2 and "<p>Long.</p>" in rest, rest
 
 
 def _narrow_launch() -> dict:
