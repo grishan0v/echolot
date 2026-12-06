@@ -66,9 +66,9 @@ def rows_of(page):
 
 
 def panel_of(page, key):
-    """What a cause's Details opens in place: how sure the agent is, and the
-    measurements the cause stands on. A change tied to no one cause has
-    nothing more to open: its tile."""
+    """What a card's Details opens in place: for a cause, how it happens, how
+    sure the agent is, and the measurements it stands on; for a change tied
+    to no one cause, that it is one."""
     tile = rows_of(page)[key]
     found = tile.all("details", "more")
     return found[0].one("div", "more-b") if found else tile
@@ -388,10 +388,12 @@ def test_what_was_measured_and_what_was_estimated_never_look_the_same(states):
           big.text == "62 to 66 ms" and not big.all("span")
           and rows["cause-2"].one("span", "of").text == "measured: the main thread spent waiting")
     back = cell(rows["cause-1"], "Expected back")
-    check("what is expected back is a chip of its own, said in words to be an estimate, and never large",
+    check("what is expected back is a chip of its own, called an estimate beside it, and never large",
           back.one("span", "est").text == "120 to 160 ms"
-          and back.text == "120 to 160 msThe agent's estimate, not a measurement."
+          and back.text == "120 to 160 msestimate"
           and not back.all("span", "n-big") and not back.all("b"), back.text)
+    check("and what an estimate is, in a sentence under the card's Details",
+          "Expected backThe agent's estimate, not a measurement." in panel_of(page, "cause-1").one("div", "more-txt").text)
     check("one number of the agent's reads as an estimate",
           cell(rows["cause-2"], "Expected back").one("span", "est").text == "about 60 ms")
     bare = rows["cause-3"]
@@ -423,8 +425,11 @@ def test_the_suggestions_are_the_tiles_after_the_causes(states):
           cell(row, "What to do").text == hunt["verdict"]["suggestions"][0]["fix"]
           and cell(row, "Expected back").one("span", "est").text == "600 to 800 ms")
     check("it names no place", cell(row, "Where") is None)
-    check("and says it stands on no measurement of its own, with nothing more to open",
-          "It cites no measurement of its own." in row.text and not row.all("div", "chart") and not row.all("details"))
+    check("and, under its Details, that it stands on no measurement of its own, with no chart",
+          panel_of(page, "more-1").one("div", "more-txt").text
+          == "It belongs to no single cause above. One change like this can answer several of them at once."
+             "It cites no measurement of its own.Expected backThe agent's estimate, not a measurement."
+          and not row.all("div", "chart") and not row.one("div", "cause-h").all("p"))
     two = page_of(changed(states["many"], suggestions=[{"fix": "One."}, {"fix": "Another.", "expected_ms": 5},
                                                        {"expected_ms": 5}, "x"]))
     check("several are told apart, and what is no suggestion is left out",
@@ -443,8 +448,12 @@ def test_details_shows_the_rows_a_cause_cites_from_the_round_they_were_measured_
     check("Details is the tile's own fold, under the title that names the tile",
           rows_of(page)["cause-1"].attrs["aria-labelledby"] == "t-cause-1"
           and rows_of(page)["cause-1"].one("h3").text == hunt["verdict"]["causes"][0]["title"])
-    check("how sure the agent is, in its words", panel.one("div", "more-txt").text
-          == "How sureHigh. five launches in each of two rounds, within 10% of each other")
+    check("how it happens, how sure the agent is, in its words, and what an estimate is",
+          panel.one("div", "more-txt").text
+          == panel.one("p", "c-said").text + "How sureHigh. five launches in each of two rounds, within 10% of each other"
+             "Expected backThe agent's estimate, not a measurement.")
+    check("how it happens is the card's Details, not its face",
+          not rows_of(page)["cause-1"].one("div", "cause-h").all("p", "c-said"))
     rows = chart_rows(panel)
     check("one bar per row cited, in the order cited", list(rows) == ["inflate", "AGENTTMP_bind_item_cards"], list(rows))
     check("a detector's row says its round and the check it is a row of, in the report's plain words",
@@ -577,7 +586,9 @@ def test_an_investigation_closed_with_a_text_shows_the_text_and_its_rounds(state
           and not page.all("div", "tb") and not page.all("dialog"))
     check("the rounds are there, and nothing about how sure an agent is",
           [d.one("summary").text for d in page.all("details")]
-          == ["How it got there, round by round", "About this investigation"])
+          == ["Details", "Details", "How it got there, round by round", "About this investigation"])
+    check("why there is no table is the head's Details",
+          "closed with a text and no structured answer" in page.one("article", "ans-h").one("details").text)
     check("the change can be checked", page.one("pre", "cmd-t").text == fx.AGAIN)
 
 
@@ -592,9 +603,10 @@ def test_an_open_investigation_shows_its_rounds_as_its_progress(states):
     check("the rounds are on the page itself, not under a fold",
           section.one("h2").text == "The rounds so far" and [li.all("b")[0].text for li in section.one("ol").all("li")]
           == ["Round 1", "Round 2"] and not section.inside("details"))
-    check("nothing to check again, nothing to open, and only the fold about it",
+    check("nothing to check again, nothing to open, and only the fold about it and what a round is",
           not page.all("div", id="check-again") and not page.all("dialog")
-          and [d.one("summary").text for d in page.all("details")] == ["About this investigation"])
+          and [d.one("summary").text for d in page.all("details")] == ["Details", "About this investigation"]
+          and section.one("details").one("p").text.startswith("One round is one pass of the same loop"))
     about = dict((d.one("dt").text, d.one("dd").text) for d in page.one("dl", "props").all("div"))
     check("when it was last worked on, and no closing", about["Last worked on"] == "2026-03-02 09:16 UTC" and "Closed" not in about)
     empty = page_of(states["open-empty"])
@@ -773,10 +785,16 @@ def test_the_page_says_what_the_build_was_set_against(states):
         return [p.text for p in page.all("p") if p.text.startswith(("No reference.", "Set against"))]
 
     said = against(page_of(states["many"]))
-    check("no reference, said under the headline", said == [
-        "No reference. Nothing was recorded before the change to set this build against, so the causes are "
-        "where it spends its time. None of them is shown to be what changed: a set of an earlier build, "
-        "recorded under the investigation, would."], said)
+    check("no reference, said under the headline in a line", said == [
+        "No reference. The causes are where it spends its time; none is shown to be what changed."], said)
+    check("and at length under the head's Details",
+          page_of(states["many"]).one("article", "ans-h").one("details").one("p").text
+          == "Nothing was recorded before the change to set this build against, so the causes are "
+          "where it spends its time. None of them is shown to be what changed: a set of an earlier build, "
+          "recorded under the investigation, would.")
+    said = against(page_of(states["nothing"]))
+    check("with no cause, no reference stands alone: there are no causes to say it of",
+          said == ["No reference."], said)
     hunt, reports = changed(states["many"], against={"report": 1, "what": "the release before, 4.1"})
     hunt["verdict_check"]["against"] = 1
     page = page_of((hunt, reports))
@@ -885,8 +903,10 @@ def test_check_again_is_a_sentence_a_command_to_copy_and_one_place_for_a_button(
     page = page_of(states["many"], again=fx.AGAIN)
     block = page.one("div", id="check-again")
     check("after the table, before the folds", block.parent.kids.index(block) > block.parent.kids.index(page.one("section")))
-    check("one sentence", block.one("p").text == "Changed the code? Check the app again: this records it once more "
-                                                 "and shows what moved since the first round.")
+    check("the question is its title, and what checking again does is its Details",
+          block.one("h2").text == "Changed the code?"
+          and block.one("details").one("p").text == "Check the app again: this records it once more "
+                                                    "and shows what moved since the first round.")
     check("the command as it was given, in a box that takes focus",
           block.one("pre").text == fx.AGAIN and block.one("pre").attrs["tabindex"] == "0")
     button = block.one("button")
@@ -900,8 +920,9 @@ def test_check_again_is_a_sentence_a_command_to_copy_and_one_place_for_a_button(
           served.one("div", id="check-again-action").one("button").text == "Check again")
     bare = page_of(states["many"])
     check("with no command to give, the sentence says what to do and there is nothing to copy",
-          bare.one("div", id="check-again").one("p").text == "Changed the code? Check the app again: record it once "
-          "more and compare it with the first round." and not bare.all("pre"))
+          bare.one("div", id="check-again").one("p").text == "Check the app again: record it once "
+          "more and compare it with the first round." and not bare.all("pre")
+          and not bare.one("div", id="check-again").all("details"))
 
 
 def test_the_top_bar_takes_the_steps_and_the_crumb_of_a_page_that_is_served(states):
@@ -992,8 +1013,8 @@ def test_light_and_dark_and_a_phone(states):
     check("both schemes are announced", page.one("meta", name="color-scheme").attrs["content"] == "light dark")
     check("dark by the system's choice, and by an attribute",
           '@media (prefers-color-scheme: dark)' in css and ':root[data-theme="dark"]' in css)
-    check("a cause's tile is one column on a narrow screen, its Details too",
-          "@media (max-width: 899px) { .cause-top, .cause .more-b { grid-template-columns: minmax(0, 1fr); } }"
+    check("the causes are one column on a narrow screen, a card's Details too",
+          "@media (max-width: 899px) { .causes, .cause .more-b { grid-template-columns: minmax(0, 1fr); } }"
           in kit.asset("answer.css"))
     check("the language is said", page.one("html").attrs["lang"] == "en")
 
@@ -1003,7 +1024,7 @@ def test_the_pieces_ship_with_the_package(states):
     check("every stylesheet and script the page names is inside the package",
           all((PAGES / n).is_file() for n in names), sorted(n for n in names if not (PAGES / n).is_file()))
     check("it takes the shared ones first and its own last",
-          answer_page.CSS == ("base.css", "tiles.css", "answer.css") and answer_page.JS == ("base.js", "answer.js"))
+          answer_page.CSS == ("base.css", "tiles.css", "answer.css") and answer_page.JS == ("base.js", "answer.js", "rove.js"))
     text = answer_page.render(*states["many"])
     at = [text.index(kit.asset(n)) for n in answer_page.CSS + answer_page.JS]
     check("each is written in whole, in the order named", at == sorted(at))
@@ -1033,8 +1054,8 @@ def test_ids_are_unique_and_every_cause_opens_in_place(states):
         ids = [n.attrs["id"] for n in page.walk() if "id" in n.attrs]
         check(f"{name}: no id twice", len(ids) == len(set(ids)), sorted(i for i in set(ids) if ids.count(i) > 1))
         tiles = rows_of(page)
-        check(f"{name}: every cause opens in place, and a change tied to none has nothing to open",
-              {k for k, r in tiles.items() if r.all("details", "more")} == {k for k in tiles if k.startswith("cause")})
+        check(f"{name}: every card of a cause, or of a change tied to none, opens in place",
+              all(r.all("details", "more") for r in tiles.values()))
         check(f"{name}: every tile is named by its own title",
               all(r.attrs["aria-labelledby"] == r.one("h3").attrs["id"] for r in tiles.values()))
         check(f"{name}: one headline", len(page.all("h1")) == 1)

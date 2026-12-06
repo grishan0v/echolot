@@ -2,12 +2,13 @@
 // the first one at the start, and the arrow keys move along the list, Home and
 // End to its ends. Left and right go one item at a time; up and down go a row
 // at a time where the items stand in rows, as the report's squares of the
-// checks do. A list says it is one by `data-rove`. Without script every item
-// is a Tab stop of its own, as a link is.
+// checks do. An item is a link, a button, or a row that takes focus for its
+// tooltip (`data-tip`), as a bar of a chart does. A list says it is one by
+// `data-rove`. Without script every item is a Tab stop of its own, as a link is.
 (function () {
   var lists = document.querySelectorAll('[data-rove]');
   Array.prototype.forEach.call(lists, function (list) {
-    var items = Array.prototype.filter.call(list.children, function (el) { return el.matches('a, button'); });
+    var items = Array.prototype.filter.call(list.children, function (el) { return el.matches('a, button, [data-tip]'); });
     if (items.length < 2) return;
     items.forEach(function (el, i) { el.tabIndex = i ? -1 : 0; });
     // How many items stand in the first row: the step of up and down.

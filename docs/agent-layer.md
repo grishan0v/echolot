@@ -1359,32 +1359,37 @@ echolot hunt --done --verdict verdict.json --html   # close, and write the page 
 The file goes into the investigation's own directory, beside its record and
 its reports, and the command prints where it is. It is one file that opens
 from disk: nothing is fetched, and the same record and reports give the same
-bytes. From the top:
+bytes. Each card says what it shows; what explains it waits under the
+card's **Details**, closed, and opens without script too. From the top:
 
-- **The verdict**, in a tile at the top: the first sentence of `summary` as
+- **The verdict**, in a card at the top: the first sentence of `summary` as
   the headline, the rest under it, and how many rounds the investigation took. A round is one report
   it filed. An investigation that recorded nothing itself, with no
   `collect --hunt` in it, says "no new recording" in place of that count:
   its rounds read recordings made before it opened, as an agent from
   **Dig deeper** does when it answers from the report it was handed. Under
   it, what the build was set against: the reference's report and build, or
-  "No reference", which says the causes are where the build spends its time
-  and none is shown to be what changed.
-- **A split bar** in the same tile, when the verdict names a piece with
+  "No reference" with a line that says the causes are where the build spends
+  its time and none is shown to be what changed. What that means at length is
+  the card's Details. With no cause, "No reference" stands alone.
+- **A split bar** in the same card, when the verdict names a piece with
   `inside` and that row is still in its report: the piece against the rest of
   the window.
-- **A tile per cause**, in the order the agent gave them: what it costs as
-  measured, what happens, where in the code, what to do, and what the change
-  is expected to win back. A change that belongs to no one cause
-  (`suggestions`) is a tile after them.
-- **Details**, on a cause's tile, opens it in place: how sure the agent is of
-  it, and the rows the cause cites, as bars, each from the round it was
+- **A card per cause**, two to a row where there is the room, in the order
+  the agent gave them: what it costs as measured, where in the code, what to
+  do, and what the change is expected to win back. A change that belongs to no
+  one cause (`suggestions`) is a card after them. How many there are, and in
+  what order, is the Details under the section's heading.
+- **Details**, on a cause's card, opens it across the row: how it happens,
+  how sure the agent is of it, what an estimate is, and the rows the cause
+  cites, as bars, each from the round it was
   measured in. They are looked up in the filed
   reports when the page is written, by the rule the check above uses, and
   nothing is copied into `hunt.json`. A report deleted since leaves a sentence
   where its rows were, and the page is written all the same.
-- **Checking again**, a tile: the command that records the app once more and
-  compares it with the investigation's first report, to copy.
+- **Checking again**, a card: the command that records the app once more and
+  compares it with the investigation's first report, to copy, under the
+  question "Changed the code?". What the command does is its Details.
 - **Closed tiles** at the end: how sure the agent is of each cause — with no reference, that it
   costs this, and beside it that it is what changed was not measured — with
   what echolot looked at itself (the rows cited, the markers left in the sources); how it got there,
@@ -1396,8 +1401,9 @@ bytes. From the top:
 A cause has no level of attention. A level is worked out by echolot from
 measurements (`plain`), and a cause carries the figures the agent gave:
 `cost_ms` is the figure in large type and said to be measured, `expected_ms`
-stands in a chip of its own beside "The agent's estimate, not a measurement",
-and a cause with neither shows neither.
+stands in a chip of its own beside the word "estimate", with "The agent's
+estimate, not a measurement" under the card's Details, and a cause with
+neither shows neither.
 
 Each round is read from its report and from nothing else: how long the window
 was and on how many recordings, how many checks found something, how much of

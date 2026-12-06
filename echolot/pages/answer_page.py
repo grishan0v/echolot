@@ -2,10 +2,17 @@
 
 A hunt ends in a text in the agent's own window. This is the same answer for
 the person who asked, in the shape the report page taught them to read: a
-verdict in a tile at the top, then a tile per cause with where it is in the
-code and what to do about it. Its Details opens it in place: how sure the
-agent is, and the measurements the cause stands on, from the round they were
-measured in.
+verdict in a card at the top, then a card per cause with what it costs, where
+it is in the code, what to do about it and what that should win back. Its
+Details opens it in place: how the cause happens, how sure the agent is, and
+the measurements the cause stands on, from the round they were measured in.
+
+A card says what it shows and no more. What explains it (what "No reference"
+means, how the causes are ordered, what a check of the app again does, what
+a round is) waits under the card's Details, in the page all the same, for a
+reader who opens it. What a card shows never needs its Details to be read
+right: a figure keeps its unit and what it is of, and an estimate is called
+one beside its chip.
 
 Everything said about a cause is the verdict's (`echolot/verdict.py`): the
 page adds labels and nothing else. It ranks nothing and gives a cause no
@@ -50,7 +57,7 @@ from ..words import is_ms as _ms
 from ..words import lasted as _lasted
 
 CSS = ("base.css", "tiles.css", "answer.css")
-JS = ("base.js", "answer.js")
+JS = ("base.js", "answer.js", "rove.js")
 
 # A first sentence longer than this is no headline: the page says its own, and
 # the sentence stands under it whole.
@@ -246,9 +253,10 @@ def _source(report: dict[str, Any], det_id: str | None, location: str) -> str:
     return det_id
 
 
-def _evidence(c: dict[str, Any], cited: _Cited) -> str:
+def _evidence(c: dict[str, Any], cited: _Cited, rove: bool = False) -> str:
     """The rows a cause cites, as bars on one axis, and a sentence for each
-    one that can no longer be shown."""
+    one that can no longer be shown. With `rove` the bars are one Tab stop,
+    moved along with the arrow keys (`rove.js`)."""
     marks, values, gone, several, nouns = [], [], [], [], []
     for entry in c["evidence"]:
         rows, why = cited.rows(entry)
@@ -284,7 +292,7 @@ def _evidence(c: dict[str, Any], cited: _Cited) -> str:
         ctx = plain._Ctx({"window": {}})
         ctx.noun = nouns[0] if len(set(nouns)) == 1 else "recording"
         out.append(kit.chart(marks, kit.nice_top(max(values)), unit=report_page.chart_unit(all(several)),
-                             title=t("answer.behind")))
+                             title=t("answer.behind"), rove=rove))
         out.append(kit.chart_key(t("report.key.median") if any(several) else report_page.noun_said("report.key.this", ctx),
                                  report_page.noun_said("report.key.each", ctx) if any(several) else None))
     elif not gone:
@@ -316,7 +324,8 @@ def _places(c: dict[str, Any]) -> str:
 
 def _do_block(where: str, fix: str, expected: str) -> str:
     """Where it is, what to do, and what that should win back: the estimate
-    in a chip of its own, so that it never looks like a figure measured."""
+    in a chip of its own, called one beside it, so that it never looks like a
+    figure measured."""
     rows = []
     if where:
         rows.append((t("answer.do.where"), where))
@@ -324,49 +333,64 @@ def _do_block(where: str, fix: str, expected: str) -> str:
         rows.append((t("answer.do.what"), fix))
     if expected:
         rows.append((t("answer.do.back"),
-                     f'<span class="est">{e(expected)}</span><span class="small sub">{e(t("answer.do.estimate"))}</span>'))
+                     f'<span class="est">{e(expected)}</span><span class="small sub">{e(t("answer.do.estimate_k"))}</span>'))
     return kit.pairs(rows, "do") if rows else ""
 
 
+def _estimated(expected: str) -> str:
+    """What "Expected back" is, in a sentence, for a card's Details: the chip
+    beside the figure says only that it is an estimate."""
+    if not expected:
+        return ""
+    return f'<div><h4 class="more-k">{e(t("answer.do.back"))}</h4><p>{e(t("answer.do.estimate"))}</p></div>'
+
+
 def _cause_tile(c: dict[str, Any], cited: _Cited) -> str:
-    """A cause: its title, what it costs as measured and how it happens; where
-    it is, what to do and what that wins back; under Details how sure the
-    agent is and the measurements the cause stands on."""
+    """A cause as a card: its title and what it costs as measured; where it
+    is, what to do and what that wins back; under Details how it happens, how
+    sure the agent is, what an estimate is, and the measurements the cause
+    stands on."""
     key = c["key"]
-    sure = ""
+    said = f'<p class="c-said">{_said(c["mechanism"])}</p>' if c["mechanism"] else ""
     if c["confidence"]:
-        sure = (f'<div><h4 class="more-k">{e(t("answer.how_sure"))}</h4><p><b>{e(c["confidence"])}.</b>'
-                + (f" {_said(c['why'])}" if c["why"] else "") + "</p></div>")
-    left = (f'<h3 class="t-title" id="t-{e(key)}">{e(c["title"])}</h3>{_measured(c)}'
-            + (f'<p class="c-said">{_said(c["mechanism"])}</p>' if c["mechanism"] else ""))
-    do = _do_block(_places(c), _said(c["fix"]), _expected(c["expected"]))
+        said += (f'<div><h4 class="more-k">{e(t("answer.how_sure"))}</h4><p><b>{e(c["confidence"])}.</b>'
+                 + (f" {_said(c['why'])}" if c["why"] else "") + "</p></div>")
+    expected = _expected(c["expected"])
+    said += _estimated(expected)
+    do = _do_block(_places(c), _said(c["fix"]), expected)
     return (f'<article class="tile cause" id="{e(key)}" aria-labelledby="t-{e(key)}">'
-            f'<div class="cause-top"><div class="cause-l">{left}</div>'
-            + (f'<div class="cause-r">{do}</div>' if do else "") + "</div>"
-            + kit.more(f'<div class="more-txt">{sure}</div><div class="more-m">{_evidence(c, cited)}</div>')
+            f'<div class="cause-h"><h3 class="t-title" id="t-{e(key)}">{e(c["title"])}</h3>{_measured(c)}</div>{do}'
+            + kit.more(f'<div class="more-txt">{said}</div>'
+                       f'<div class="more-m">{_evidence(c, cited, rove=True)}</div>')
             + "</article>")
 
 
 def _more_tile(s: dict[str, Any]) -> str:
-    """A change tied to no one cause: what to do and what it wins back, and
-    that it cites no measurement of its own. There is nothing more to open."""
+    """A change tied to no one cause, as a card: what to do and what it wins
+    back; under Details that it belongs to no one cause, that it cites no
+    measurement of its own, and what an estimate is."""
     key = s["key"]
+    expected = _expected(s["expected"])
+    said = (f'<p class="c-said">{e(t("answer.free.said"))}</p>'
+            f'<p class="small sub">{e(t("answer.free.no_measure"))}</p>' + _estimated(expected))
     return (f'<article class="tile cause free" id="{e(key)}" aria-labelledby="t-{e(key)}">'
-            f'<div class="cause-top"><div class="cause-l"><h3 class="t-title" id="t-{e(key)}">{e(s["title"])}</h3>'
-            f'<p class="c-said">{e(t("answer.free.said"))}</p>'
-            f'<p class="small sub">{e(t("answer.free.no_measure"))}</p></div>'
-            f'<div class="cause-r">{_do_block("", _said(s["fix"]), _expected(s["expected"]))}</div></div></article>')
+            f'<div class="cause-h"><h3 class="t-title" id="t-{e(key)}">{e(s["title"])}</h3></div>'
+            f'{_do_block("", _said(s["fix"]), expected)}'
+            + kit.more(f'<div class="more-txt">{said}</div>') + "</article>")
 
 
 def _found(causes: list[dict[str, Any]], more: list[dict[str, Any]], tiles: str) -> str:
-    """What it found, and what to do: a sentence on the ground, the tiles."""
+    """What it found, and what to do: the heading on the ground, under its
+    Details how many causes there are, in what order, and what a figure in
+    large type is beside an estimate; the cards."""
     said = (t("answer.found.one") if len(causes) == 1 else t("answer.found.many", n=len(causes))) if causes else ""
     if more:
         said += " " + (t("answer.found.free_one") if len(more) == 1 else t("answer.found.free_many", n=len(more)))
     said += " " + t("answer.found.legend", back=t("answer.do.back"))
     return ('<section class="found" id="causes" aria-labelledby="causes-h"><div class="sec-h">'
             f'<h2 class="h2" id="causes-h">{e(t("answer.found.title"))}</h2>'
-            f'<p class="sub measure">{e(said.strip())}</p></div><div class="causes">{tiles}</div></section>')
+            + kit.fold(t("kit.details"), f'<p class="small sub measure">{e(said.strip())}</p>', "sec")
+            + f'</div><div class="causes">{tiles}</div></section>')
 
 
 # ---------------------------------------------------------------------------
@@ -399,12 +423,14 @@ def _headline(text: str, own: str) -> tuple[str, str]:
     return head.rstrip("."), rest
 
 
-def _head(state: str, beside: str, headline: str, lead: str, more: str = "") -> str:
-    """The tile at the top: the state and how long it took, the answer, and
-    under it what it was set against and the piece it found, drawn."""
+def _head(state: str, beside: str, headline: str, lead: str, more: str = "", told: str = "") -> str:
+    """The card at the top: the state and how long it took, the answer, and
+    under it what it was set against and the piece it found, drawn; `told`,
+    what explains them, under its Details."""
     return (f'<article class="tile ans-h" aria-labelledby="ans-h"><div class="rowf">{state}'
             f'<span class="small sub">{e(beside)}</span></div><h1 class="h1" id="ans-h">{kit.heading(headline)}</h1>'
-            + (f'<p class="lead">{lead}</p>' if lead else "") + more + "</article>")
+            + (f'<p class="lead">{lead}</p>' if lead else "") + more
+            + (kit.fold(t("kit.details"), told, "foot") if told else "") + "</article>")
 
 
 def _piece(verdict: dict[str, Any], cited: _Cited) -> str:
@@ -441,29 +467,36 @@ def _piece(verdict: dict[str, Any], cited: _Cited) -> str:
     return f'<div class="piece">{kit.split(parts, t("answer.piece.note", n=n, measured=measured))}</div>'
 
 
-def _against(verdict: dict[str, Any], kind: str | None) -> str:
-    """What the build measured was set against, under the headline (#538).
+def _against(verdict: dict[str, Any], kind: str | None, causes: bool = True) -> tuple[str, str]:
+    """What the build measured was set against, under the headline, and what
+    that means at length, for the card's Details.
 
     With a reference the causes are what changed since it. With none they are
     where the build spends its time, which a hunt with nothing to compare
     finds whether or not anything changed, and the page says so whatever the
-    summary's words. A verdict recorded before echolot asked says neither."""
+    summary's words: in a short line beside "No reference", so that the
+    headline is never read as what changed, and at length under Details. A
+    verdict with no cause has no causes to say that of: "No reference" stands
+    alone. A verdict recorded before echolot asked says neither."""
     entry = verdict.get("against")
     if kind == "regression" and isinstance(entry, dict):
         what = _str(entry.get("what"))
         return (f'<p class="measure"><b>{e(t("answer.against.title", n=entry.get("report")))}</b>'
-                + (f", {_said(what)}" if what else "") + f'{e(t("answer.against.since"))}</p>')
+                + (f", {_said(what)}" if what else "") + f'{e(t("answer.against.since"))}</p>'), ""
     if kind == "hotspots":
-        return (f'<p class="measure"><b>{e(t("answer.against.none_title"))}</b> {e(t("answer.against.none"))}</p>')
-    return ""
+        short = f' {e(t("answer.against.none_short"))}' if causes else ""
+        return (f'<p class="measure"><b>{e(t("answer.against.none_title"))}</b>{short}</p>',
+                f'<p class="small sub measure">{e(t("answer.against.none"))}</p>')
+    return "", ""
 
 
 def _nothing(verdict: dict[str, Any]) -> str:
     """A verdict with no cause: said plainly, with what was looked at shown
-    at once, because that is what this answer holds."""
-    lists = _lists(verdict)
-    return (f'<section class="tile stack gap-3"><h2 class="h2">{e(t("answer.nothing.title"))}</h2>'
-            f'<p class="measure">{e(t("answer.nothing.text"))}</p>' + lists + "</section>")
+    at once, because that is what this answer holds; why that is a result,
+    under Details."""
+    return (f'<section class="tile"><h2 class="h2">{e(t("answer.nothing.title"))}</h2>' + _lists(verdict)
+            + kit.fold(t("kit.details"), f'<p class="small sub measure">{e(t("answer.nothing.text"))}</p>', "foot")
+            + "</section>")
 
 
 def _lists(verdict: dict[str, Any]) -> str:
@@ -482,19 +515,23 @@ def _lists(verdict: dict[str, Any]) -> str:
 
 
 def _again(again: str | None, action_html: str) -> str:
-    """What to do once the code is changed. A file on disk cannot record the
-    app, so it gives the command; `check-again-action` is the one place a
-    page that is served puts a button that can."""
-    said = (f'<b>{e(t("answer.again.lead"))}</b> '
-            f'{e(t("answer.again.command" if again else "answer.again.file"))}')
-    command = ""
-    if again:
-        command = (f'<div class="cmd"><pre class="cmd-t" id="again-cmd" tabindex="0">{e(again)}</pre>'
-                   '<button type="button" class="btn line needs-js" id="again-copy" data-copy="again-cmd" '
-                   f'data-said="again-said">{e(t("kit.copy"))}</button><span class="vh" id="again-said" role="status"></span>'
-                   '</div>')
-    return (f'<div class="tile stack gap-3" id="check-again"><p class="measure">{said}</p>{command}'
-            f'<div class="rowf" id="check-again-action">{action_html}</div></div>')
+    """What to do once the code is changed, as a card: the question as its
+    title, the command to copy and, under Details, what it does. A file on
+    disk cannot record the app, so it gives the command; `check-again-action`
+    is the one place a page that is served puts a button that can. With no
+    command to give, what to do is said on the card's face."""
+    head = f'<h2 class="t-title">{e(t("answer.again.lead"))}</h2>'
+    if not again:
+        return (f'<div class="tile again" id="check-again">{head}<p class="measure">{e(t("answer.again.file"))}</p>'
+                f'<div class="rowf" id="check-again-action">{action_html}</div></div>')
+    command = (f'<div class="cmd"><pre class="cmd-t" id="again-cmd" tabindex="0">{e(again)}</pre>'
+               '<button type="button" class="btn line needs-js" id="again-copy" data-copy="again-cmd" '
+               f'data-said="again-said">{e(t("kit.copy"))}</button><span class="vh" id="again-said" role="status"></span>'
+               '</div>')
+    return (f'<div class="tile again" id="check-again">{head}{command}'
+            f'<div class="rowf" id="check-again-action">{action_html}</div>'
+            + kit.fold(t("kit.details"), f'<p class="small sub measure">{e(t("answer.again.command"))}</p>', "foot")
+            + "</div>")
 
 
 # ---------------------------------------------------------------------------
@@ -632,15 +669,22 @@ def _round(n: int, report: dict[str, Any] | None, opened: Any, cited: _Cited | N
             f'<div class="repcard">{"".join(card)}</div></div></li>')
 
 
-def _timeline(rounds: list[tuple[int, dict[str, Any] | None]], hunt: dict[str, Any], cited: _Cited | None) -> str:
+def _timeline(rounds: list[tuple[int, dict[str, Any] | None]], hunt: dict[str, Any], cited: _Cited | None,
+              card: bool = False) -> str:
+    """The rounds, the oldest first, under a line on what a round is. On a
+    `card` of their own that line is the card's Details, at its foot, unless
+    it says the rounds recorded nothing, which the line beside the state
+    says too and the card says on its face."""
     if not rounds:
         return f'<p class="small sub measure">{e(t("answer.loop.empty"))}</p>'
-    loop = t("answer.loop.one")
+    loop, shown = t("answer.loop.one"), not card
     if _none_recorded(hunt, len(rounds)):
         loop = t("answer.loop.none_one") if len(rounds) == 1 else t("answer.loop.none_many", n=len(rounds))
-    return (f'<p class="small sub measure">{e(loop)} {e(t("answer.loop.fills"))}</p>'
-            '<ol class="timeline">'
-            + "".join(_round(n, report, hunt.get("opened_at"), cited) for n, report in rounds) + "</ol>")
+        shown = True
+    said = f'<p class="small sub measure">{e(loop)} {e(t("answer.loop.fills"))}</p>'
+    timeline = ('<ol class="timeline">'
+                + "".join(_round(n, report, hunt.get("opened_at"), cited) for n, report in rounds) + "</ol>")
+    return said + timeline if shown else timeline + kit.fold(t("kit.details"), said, "foot")
 
 
 def _about(hunt: dict[str, Any], rounds: list[tuple[int, dict[str, Any] | None]], is_open: bool,
@@ -736,14 +780,15 @@ def render(hunt: dict[str, Any], reports: verdict_mod.Reports, again: str | None
         words = f'<p class="measure">{_said(conclusion)}</p>' \
             if conclusion and conclusion != _str(verdict.get("summary")) else ""
         kind = verdict_mod.reads_as(verdict, hunt.get("verdict_check"))
-        words += _against(verdict, kind)
+        against, told = _against(verdict, kind, rows)
+        words += against
         # The piece and the causes first: they look the cited rows up, and
         # what the page says of the rounds and of the citations is counted
         # from that.
         piece = _piece(verdict, cited)
         tiles = "".join(_cause_tile(c, cited) for c in causes) + "".join(_more_tile(s) for s in more)
         parts.append(_head(kit.state(t("answer.state.finished"), "found", large=True), beside, headline, lead,
-                           words + piece))
+                           words + piece, told))
         if rows:
             parts += [_found(causes, more, tiles), _again(again, action_html)]
         else:
@@ -756,8 +801,8 @@ def render(hunt: dict[str, Any], reports: verdict_mod.Reports, again: str | None
         parts.append(_head(kit.state(t("answer.state.open"), "open", large=True), beside,
                            question or t("answer.head.open"),
                            (agent or {}).get("lead") or e(t("answer.head.open_lead"))))
-        parts.append(f'<section class="tile stack gap-3"><h2 class="h2">{e(t("answer.rounds_so_far"))}</h2>'
-                     + _timeline(rounds, hunt, None) + "</section>")
+        parts.append(f'<section class="tile"><h2 class="h2">{e(t("answer.rounds_so_far"))}</h2>'
+                     + _timeline(rounds, hunt, None, card=True) + "</section>")
     elif status == "concluded":
         headline, rest = _headline(conclusion, t("answer.head.came_to"))
         paragraphs = [p for p in re.split(r"\n\s*\n", rest) if p.strip()]
@@ -765,15 +810,15 @@ def render(hunt: dict[str, Any], reports: verdict_mod.Reports, again: str | None
         text = "".join(f'<p class="measure">{_said(p)}</p>' for p in paragraphs[1:])
         note = f'<p class="small sub measure">{e(t("answer.text_only"))}</p>'
         parts.append(_head(kit.state(t("answer.state.finished"), "found", large=True), beside, headline, lead,
-                           text + note))
+                           text, note))
         parts.append(_again(again, action_html))
         folds.append(kit.closed_tile("checks", t("answer.folds.rounds"), _timeline(rounds, hunt, None)))
     else:
         left = t("answer.left.abandoned") if status == "abandoned" else t("answer.left.none")
         parts.append(_head(kit.state(t("answer.state.left"), "left", large=True), beside,
                            question or t("answer.head.left"), e(left)))
-        parts.append(f'<section class="tile stack gap-3"><h2 class="h2">{e(t("answer.rounds_went"))}</h2>'
-                     + _timeline(rounds, hunt, None) + "</section>")
+        parts.append(f'<section class="tile"><h2 class="h2">{e(t("answer.rounds_went"))}</h2>'
+                     + _timeline(rounds, hunt, None, card=True) + "</section>")
     folds.append(_about(hunt, rounds, is_open, local_time))
     if agent and agent.get("html"):
         parts.insert(1, agent["html"])
