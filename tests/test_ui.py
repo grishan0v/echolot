@@ -370,7 +370,7 @@ def test_it_listens_on_this_machine_only(project):
         check("bound to 127.0.0.1", server.server_address[0] == "127.0.0.1", server.server_address)
         check("on a port of its own", server.site.port > 0 and server.site.address.startswith("http://127.0.0.1:"))
         status, _, body = ask(server, f"/{server.site.token}/")
-        check("and the start page answers there", status == 200 and "Let's see how fast" in body, status)
+        check("and the start page answers there", status == 200 and 'class="dash-head"' in body, status)
 
 
 def test_it_starts_without_asking_the_resolver_for_its_name(project, monkeypatch):
@@ -389,7 +389,7 @@ def test_it_starts_without_asking_the_resolver_for_its_name(project, monkeypatch
               (server.server_name, server.server_port) == server.server_address[:2],
               (server.server_name, server.server_port, server.server_address))
         status, _, body = ask(server, f"/{server.site.token}/")
-        check("and the start page answers", status == 200 and "Let's see how fast" in body, status)
+        check("and the start page answers", status == 200 and 'class="dash-head"' in body, status)
 
 
 @pytest.mark.parametrize("host", ["evil.example", "evil.example:{port}", "localhost:{port}", "127.0.0.1",
@@ -426,8 +426,9 @@ def test_the_token_travels_in_the_address_and_in_no_cookie(project):
     with running(project) as server:
         status, headers, body = ask(server, f"/{server.site.token}/")
         check("no cookie is set", "Set-Cookie" not in headers, headers)
-        # every one that leads somewhere: a page of the rail with nothing to show has no address
-        links = [a.attrs["href"] for a in read(body).all("a") if "href" in a.attrs]
+        # every one that leads somewhere: a page of the rail with nothing to show has no address,
+        # and a link within the page (the skip link's) leaves no address to carry it
+        links = [a.attrs["href"] for a in read(body).all("a") if not a.attrs.get("href", "#").startswith("#")]
         check("every link of the page carries it", links and all(h.startswith(f"/{server.site.token}/") for h in links), links)
         status, _, _ = ask(server, f"/{server.site.token}/report", Cookie=f"token={server.site.token}")
         check("and a page opens by its address", status == 200)
@@ -914,7 +915,9 @@ def test_everything_ready(project):
     check("this computer", said["This computer"] == ("green", "ready: This computer is ready."), said)
     check("the phone, by the model adb gives", said["The phone"] == ("green", "ready: The phone is connected: Pixel_8."), said)
     check("the app, and which build", said["The app"] == ("green", f"ready: {APP} can be measured on the benchmark build."), said)
-    check("the app is in the headline", page.one("h1").text == f"Let's see how fast {APP} is")
+    check("the headline says the app can be checked, and the line under it which app",
+          page.one("h1").text == "Ready to check the app" and APP in page.one("p", "dash-sub").text,
+          page.one("h1").text)
     again = [a for a in page.all("a", "btn") if a.text == "Refresh"]
     check("Refresh reads the page anew, the repository with it (#931), and is not the screen's one step now",
           len(again) == 1 and again[0].attrs["href"].endswith("/the-token-of-a-test/anew")
@@ -937,7 +940,8 @@ def test_no_phone(project, adb):
     check("red, in the words collect stops with", tone == "red" and text == (
         "in the way: The phone is not ready: adb sees no devices at all. Plug in a phone or start an emulator."), text)
     again = [a for a in page.all("a", "btn") if a.text == "Refresh"][0]
-    check("Refresh is the one step of the screen", "primary" in again.attrs["class"])
+    check("Refresh is a plain button: the primary one is the head's", "line" in again.attrs["class"])
+    check("the head says what is missing", page.one("h1").text == "A phone is needed", page.one("h1").text)
     check("and the button waits for the phone, with the reason and what to do beside it",
           "disabled" in page.one("button", id="check-go").attrs and page.one("p", id="check-hint").text
           == "The phone is not ready: adb sees no devices at all. Plug in a phone or start an emulator.",
@@ -1083,14 +1087,16 @@ def test_a_config_whose_code_is_elsewhere(project):
     page = start(project.config().agents().doctor().report())
     tone, text = lines(page)["The app"]
     check("not known is grey, never red: the reports still open", tone == "grey" and "not in this folder" in text, text)
-    check("and the report is offered", [a.text for a in page.all("a", "btn")] == ["Refresh", "See the report"])
+    check("and the report is offered", [a.text for a in page.all("a", "btn") if "primary" not in a.attrs["class"]]
+          == ["See the report", "Refresh"], [a.text for a in page.all("a", "btn")])
 
 
 def test_no_app_and_no_config(project):
     page = start(project.agents())
     tone, text = lines(page)["The app"]
     check("red, and where to start instead", tone == "red" and "Start echolot ui in the folder of the app's project" in text, text)
-    check("the headline has no name to say", page.one("h1").text == "Let's see how fast your app is")
+    check("the headline says what is in the way, and names no app", page.one("h1").text == "Set the project up",
+          page.one("h1").text)
 
 
 def test_a_repository_that_cannot_be_read_and_one_whose_builds_cannot(project):
@@ -1261,7 +1267,7 @@ def test_an_open_investigation_is_the_agents_to_resume(project):
     page = start(project)
     text, command = next_of(page)
     check("the question, as text", 'An investigation is open: "why <i>is</i> it slow"' in text
-          and not page.one("div", "start-body").all("i"), text)
+          and not page.one("div", "dash-grid").all("i"), text)
     check("and the agent's way in", command == "echolot guide", command)
 
 
@@ -1600,7 +1606,7 @@ def test_the_investigations_and_what_each_filed(project):
     check("one that never recorded, and the open one", "The app was not recorded and no report was kept. It ended."
           in items[1].text and "The app was recorded twice and 2 reports were kept. It is open." in items[0].text,
           (items[1].text, items[0].text))
-    body = page.one("div", "start-body").text
+    body = page.one("div", "dash-grid").text
     check("the CLI's shorthand is not on the first screen", not re.search(r"\(s\)|detectors fired|\d+[smhd] ago", body), body)
     behind = setting(page, "Investigations").text
     check("it is under All settings, as hunt --list prints it", "3 collect(s) · 3 analyze(s) · open for 2h · 3 report(s) kept"
@@ -1682,7 +1688,7 @@ def test_a_hunt_json_that_does_not_load_is_said_on_the_start_page(project, text)
     site = site_of(project)
     reply = get(site)
     check("the start page is drawn", reply.status == 200, reply.body[:300])
-    body = read(reply.body).one("div", "start-body").text
+    body = read(reply.body).one("div", "dash-grid").text
     check("and says the file does not load", ".echolot/hunt.json does not load" in body
           and "the open investigation is unknown" in body, body)
     for page in HUNT_PAGES[1:]:
@@ -1831,7 +1837,9 @@ def test_what_a_reader_gets_with_script_switched_off(project):
     needs = [n for n in page.walk() if "needs-js" in (n.attrs.get("class") or "").split()]
     check("nothing on the page needs script but the switch of the theme, which is not shown without it",
           [n.attrs.get("id") for n in needs] == ["theme"], [n.tag for n in needs])
-    check("Refresh and See the report are links", {a.text for a in page.all("a", "btn")} == {"Refresh", "See the report"})
+    check("Refresh, See the report and the head's Dig deeper are links",
+          {a.text for a in page.all("a", "btn")} == {"Refresh", "See the report", "Dig deeper"},
+          {a.text for a in page.all("a", "btn")})
     check("a page that shows no run does not load itself again", "http-equiv=\"refresh\"" not in get(site).body)
     check("and All settings is a fold of the browser's own", page.one("details", id="settings").all("summary")[0].text == "All settings")
 

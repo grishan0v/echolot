@@ -180,9 +180,10 @@ def test_a_project_with_no_config_gets_the_question_and_one_button(project, adb)
     app = page.one("div", id="setup-app").text
     check("whose app it is, by the two names a person knows: the package and the build", app.startswith("Is this your app?")
           and f"echolot found {APP} in app/build.gradle.kts, and will measure its benchmark build" in app, app)
-    go = form.one("button", id="setup-go")
-    check("one button, the screen's next step", go.text == "Set it up" and go.attrs["type"] == "submit"
-          and "primary" in go.attrs["class"] and "disabled" not in go.attrs)
+    go = page.one("button", id="setup-go")
+    check("one button, the screen's next step: the head's, which sends the form", go.text == "Set it up"
+          and go.attrs["type"] == "submit" and go.attrs["form"] == "setup-form" and "primary" in go.attrs["class"]
+          and "disabled" not in go.attrs and not form.all("button", id="setup-go"))
     check("with what a press does beside it", page.one("p", id="setup-hint").text == (
         "Writes echolot.yml and echolot's own files into this project, then checks this computer: about a minute. "
         "Nothing in your code changes."))
@@ -199,8 +200,9 @@ def test_anything_else_stays_the_agents_setup_in_one_line(project):
     check("where echolot was never here it starts with init, to copy", "An agent sets that up" in other.text
           and other.one("code", id="setup-agent").text == "echolot init", other.text)
     form = page_of(site_of(project)).one("form", id="setup-form")
-    order = [n.attrs.get("id") for n in form.walk() if n.attrs.get("id") in ("q-what", "limit", "setup-go", "setup-other")]
-    check("it stands under the button: the page's own way comes first", order == ["q-what", "limit", "setup-go", "setup-other"], order)
+    order = [n.attrs.get("id") for n in form.walk() if n.attrs.get("id") in ("q-what", "limit", "setup-hint", "setup-other")]
+    check("it stands under the line of the button: the page's own way comes first",
+          order == ["q-what", "limit", "setup-hint", "setup-other"], order)
     page = page_of(site_of(project.app().agents().doctor()))
     other = page.one("div", id="setup-other")
     check("then the agent's own way in, the one `next` names", other.one("code", id="setup-agent").text == "echolot guide setup"
@@ -1167,7 +1169,9 @@ def test_with_script_switched_off_every_step_is_a_form_or_a_fold(project):
     check("only the buttons that copy need script, and they are hidden without it (and the switch of the theme)",
           needs and all(n.tag == "button" and "data-setup-copy" in n.attrs for n in needs), [n.attrs for n in needs])
     check("the choice, the limit and the button are the form's own", form.one("input", type="radio").attrs["name"] == "what"
-          and form.one("input", id="limit").attrs["name"] == "limit" and form.one("button", id="setup-go").attrs["type"] == "submit")
+          and form.one("input", id="limit").attrs["name"] == "limit"
+          and page.one("button", id="setup-go").attrs == {"type": "submit", "form": "setup-form", "class": "btn primary",
+                                                          "id": "setup-go", "aria-describedby": "setup-hint", "data-dash": None})
     check("what it writes is a fold of the browser's own", form.one("details", id="setup-writes").all("summary"))
     check("the command to copy can be reached and read without the button", form.one("code", id="setup-agent").attrs["tabindex"] == "0")
 

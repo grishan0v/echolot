@@ -53,6 +53,7 @@ from tests.test_report_page import entry, known, make, read, row  # noqa: E402
 from tests.test_ui import Adb, Project, get, site_of, ways  # noqa: E402
 from tests.test_ui_check import a_run  # noqa: E402
 from tests.test_ui_setup import STATES as SETUP_STATES  # noqa: E402
+from tests import test_ui_start_here as start_here  # noqa: E402
 
 PAGES = Path(i18n.__file__).resolve().parent
 ROOT = PAGES.parent.parent
@@ -168,7 +169,7 @@ def test_a_message_fills_its_placeholders_and_escapes_what_it_is_given():
         built = i18n.Html('<a href="#x">here</a>')
         check("a piece the page built goes in as it is", i18n.markup("start.kept.far", n=2, link=built)
               == '<a href="#x">here</a>, below, reads them: the folder is filled in.')
-        check("an apostrophe of the words stays one", "Let's" in i18n.markup("start.title", app="it"))
+        check("an apostrophe of the words stays one", "Agent's" in i18n.markup("nav.answer"))
 
 
 @pytest.mark.parametrize("n, en, ru", [
@@ -255,7 +256,7 @@ def test_the_start_page_in_russian(project):
     page = read(get(site, **{"Cookie": "echolot-lang=ru"}).body)
     steps = [a.text for a in ways(page)]
     check("the rail", steps == ["Обзор", "Отчёт"], steps)
-    check("the headline", page.one("h1").text.startswith("Посмотрим, как быстро работает"), page.one("h1").text)
+    check("the headline", page.one("h1").text == "За пределами лимита", page.one("h1").text)
     check("the reports", "Отчёты" in [h.text for h in page.all("h2")], [h.text for h in page.all("h2")])
     check("the part that checks the app", page.one("section", id="check").attrs["aria-label"] == "Проверить приложение")
 
@@ -522,6 +523,18 @@ def test_check_computer_writes_nothing_past_the_catalog(project, monkeypatch, ma
     for html_ in drawn:
         left = past_the_catalog(html_, said)
         check("the rows: every word is a message, or the checks'", not left, left)
+
+
+@pytest.mark.parametrize("state", list(start_here.HEADS))
+def test_the_head_of_each_state_writes_nothing_past_the_catalog(project, adb, monkeypatch, marked, state):
+    """The headline, the line under it, the figures and the primary button of
+    each state `dash.layout` names (#1457)."""
+    site = start_here._site(project, adb, state)
+    given = Given(monkeypatch, start_page, "render")
+    page = _drawn(site)
+    check("the page is in the state", f'data-state="{state}"' in page, state)
+    left = past_the_catalog(page, given.seen + ["Claude Code"])
+    check("every word is a message, or the project's and the engine's", not left, left)
 
 
 @pytest.mark.parametrize("state", list(SETUP_STATES))

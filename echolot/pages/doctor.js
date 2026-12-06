@@ -1,11 +1,12 @@
-// Check computer. The button is a form and works without any of this: the
-// checks run, and the start page comes back with their verdict. With script
+// Check computer. The button is the start page head's, sending the card's
+// form, and works without any of this: the checks run, and the start page
+// comes back with their verdict. With script
 // on, the rows of the card are redrawn in place with what each check said;
 // a press that gets no rows back is sent as the form instead.
 (function () {
-  var E = window.echolot, form = E.$('doctor-form'), rows = E.$('doctor-rows');
-  if (!form || !rows || !window.fetch) return;
-  var go = form.querySelector('button'), word = go.textContent;
+  var E = window.echolot, form = E.$('doctor-form'), rows = E.$('doctor-rows'), go = E.$('doctor-go');
+  if (!form || !rows || !go || !window.fetch) return;
+  var word = go.textContent;
   form.addEventListener('submit', function (ev) {
     ev.preventDefault();
     go.disabled = true; go.textContent = W('doctor.running'); rows.setAttribute('aria-busy', 'true');
