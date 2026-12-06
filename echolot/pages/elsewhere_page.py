@@ -22,28 +22,25 @@ JS = START_JS
 Link = Callable[..., "str | None"]
 
 
-def field(action: str, value: str = "", frozen: bool = False, label: str | None = None) -> str:
+def field(action: str, value: str = "", label: str | None = None) -> str:
     """The folder as text, and the press that looks in it. Nothing is read
-    by looking: the next screen says what is there. `frozen` while a check
-    runs: both are off, and a line beside them says until when: the page
-    is drawn anew once it ends."""
-    off = " disabled" if frozen else ""
-    wait = f'<p class="small sub far-wait" id="far-wait">{e(t("elsewhere.waits"))}</p>' if frozen else ""
+    by looking: the next screen says what is there."""
     label = label or t("elsewhere.look")
     return (f'<form method="post" action="{e(action)}" class="far-form">'
             f'<label class="far-label" for="far-path">{e(t("elsewhere.folder_label"))}</label>'
             f'<div class="rowf far-row"><input type="text" id="far-path" name="folder" value="{e(value)}" '
             'autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url" '
-            f'placeholder="{e(t("elsewhere.placeholder"))}" aria-describedby="far-h{" far-wait" if frozen else ""}"{off}>'
-            f'<button type="submit" class="btn line"{off}>{e(label)}</button>{wait}</div></form>')
+            f'placeholder="{e(t("elsewhere.placeholder"))}" aria-describedby="far-h">'
+            f'<button type="submit" class="btn line">{e(label)}</button></div></form>')
 
 
-def on_start(action: str, frozen: bool, folder: str = "") -> str:
-    """The fold on the start page, under the button: open, with the folder in
-    its field, where the last check's round kept recordings there."""
+def on_start(action: str, folder: str = "") -> str:
+    """The fold at the foot of the start page's Check card: open, with the
+    folder in its field, where the last check's round kept recordings there.
+    While a check runs the card, and the fold with it, is not drawn."""
     said = f'<p class="small sub measure" id="far-h">{e(t("elsewhere.lead"))}</p>'
     return ('<div class="far" id="elsewhere">'
-            + kit.fold(t("elsewhere.title"), said + field(action, value=folder, frozen=frozen), opened=bool(folder))
+            + kit.fold(t("elsewhere.title"), said + field(action, value=folder), opened=bool(folder))
             + "</div>")
 
 

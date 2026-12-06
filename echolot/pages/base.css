@@ -1,6 +1,6 @@
 /* echolot's pages: what every one of them is made of.
 
-   A page is cards of warm glass on a light grey ground. Nothing below the token blocks names a colour of its own,
+   A page is cards of warm glass in the app's frame, which stands lit on the darker stage. Nothing below the token blocks names a colour of its own,
    and every type size, radius and duration there is a token too; spacing keeps to the scale where the layout of
    a page allows it:
      space   4 · 8 · 12 · 16 · 24 · 32: 4 inside a group, 8 between rows, 12 between the blocks of a card and inside
@@ -72,8 +72,8 @@
   --col: 720px; --wide: 1224px;
   --gutter-l: max(24px, env(safe-area-inset-left, 0px)); --gutter-r: max(24px, env(safe-area-inset-right, 0px));
 }
-@media (max-width: 699px) {
-  :root { --gutter-l: max(12px, env(safe-area-inset-left, 0px)); --gutter-r: max(12px, env(safe-area-inset-right, 0px)); }
+@media (max-width: 760px) {
+  :root { --gutter-l: max(16px, env(safe-area-inset-left, 0px)); --gutter-r: max(16px, env(safe-area-inset-right, 0px)); }
 }
 
 /* the ground */
@@ -98,12 +98,23 @@ code { padding: 1px var(--s1); border-radius: var(--r-s); background: var(--cell
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 svg.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
-/* the frame */
-.page { max-width: var(--wide); margin-inline: auto; padding-block: 0 112px; padding-left: var(--gutter-l); padding-right: var(--gutter-r); }
+/* The frame: the app is a panel lit from above, a hairline at its edge, on the darker stage; on it the glass of the
+   cards reads as glass. A page with the pill at its foot keeps room for it in the frame (`kit.pill`). */
+html:has(> body > .page) { background: var(--stage); }
+body:has(> .page) { padding: var(--s4) var(--s6) var(--s6); }
+.page { max-width: 1440px; margin-inline: auto; padding: var(--s5) var(--gutter-r) var(--s8) var(--gutter-l);
+  background: linear-gradient(180deg, var(--app), var(--app2)); border: 1px solid var(--cardb); border-radius: var(--r-l); }
+.page.no-dock { padding-bottom: var(--s5); }
+.page .wide { max-width: none; }
+@media (max-width: 760px) {
+  body:has(> .page) { padding: var(--s2) 0 0; }
+  .page { min-height: 100vh; padding-top: var(--s4); border-radius: var(--r-l) var(--r-l) 0 0; border-bottom: 0; }
+  .page.no-dock { padding-bottom: var(--s4); }
+}
 .col { max-width: var(--col); margin-inline: auto; }
 .wide { max-width: var(--wide); margin-inline: auto; }
 .fig { max-width: var(--col); }
-.top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s5); padding-block: var(--s4) var(--s5); }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s5); padding-block: 0 var(--s5); }
 .brand { display: inline-flex; align-items: center; gap: 9px; font-weight: 500; font-size: var(--t-md); letter-spacing: -.015em; text-decoration: none; min-height: var(--h-s); }
 .mark { width: 30px; height: 30px; border-radius: var(--r-m); background: var(--btn); color: var(--btnt); display: grid; place-items: center; flex: none; }
 .mark svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
@@ -140,7 +151,7 @@ img.appi { display: block; object-fit: contain; }
    nothing to show yet is off: --ink2 and no surface, never opacity. An icon's name shows beside it on hover and on
    keyboard focus alike. */
 .page:has(> .rail) { --rail: calc(var(--h-l) + 2 * var(--s1)); display: grid; grid-template-columns: var(--rail) minmax(0, 1fr);
-  column-gap: var(--s5); align-items: start; max-width: calc(var(--wide) + var(--rail) + var(--s5)); }
+  column-gap: var(--s5); align-items: start; }
 .page:has(> .rail) > * { grid-column: 2; }
 .page:has(> .rail) > .top { grid-column: 1 / -1; }
 .page:has(> .rail) .brand { margin-left: calc((var(--rail) - 30px) / 2); }
@@ -184,21 +195,21 @@ main { padding-top: var(--s2); }
 .rowf { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s4); }
 hr { border: 0; border-top: 1px solid var(--line); margin: 0; }
 @media (max-width: 699px) {
-  .top { padding-block: var(--s3) 14px; gap: var(--s2) var(--s3); }
+  .top { padding-block: 0 var(--s4); gap: var(--s2) var(--s3); }
   .crumb { order: 3; width: 100%; font-size: var(--t-sm); }
   /* the phone keeps its icon; its model is still said to a screen reader */
   .phone { width: var(--h-l); padding: 0; justify-content: center; }
   .phone .ph-m { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   /* The rail is a bar at the bottom, each icon with its short name on one line under it; the full name stays the
-     icon's name for a screen reader. The bar is --bar high above the safe area, and the page keeps that much room
-     and the safe area under its last card, so nothing ends under the bar. */
-  :root { --bar: calc(52px + 2 * var(--s2) + 2 * var(--s1) + 1px); }
-  .page:has(> .rail) { display: block; }
-  body:has(> .page > .rail) { padding-bottom: calc(var(--bar) + env(safe-area-inset-bottom, 0px)); }
+     icon's name for a screen reader. It is a plain bar on the app's ground, a rule above it, its icons on no card
+     of their own. The bar is --bar high above the safe area, and the frame keeps that much room and the safe area
+     under its last card, so nothing ends under the bar. */
+  :root { --bar: calc(52px + 2 * var(--s2) + 1px); }
+  .page:has(> .rail), .page.no-dock:has(> .rail) { display: block; padding-bottom: calc(var(--bar) + var(--s4) + env(safe-area-inset-bottom, 0px)); }
   html:has(.rail) { scroll-padding-bottom: calc(var(--bar) + var(--s4) + env(safe-area-inset-bottom, 0px)); }
   .page:has(> .rail) > .rail { position: fixed; left: 0; right: 0; bottom: 0; top: auto; display: flex; justify-content: center;
     padding: var(--s2) var(--gutter-r) calc(var(--s2) + env(safe-area-inset-bottom, 0px)) var(--gutter-l); background: var(--app); border-top: 1px solid var(--line); }
-  .rail .grp { flex-direction: row; flex: 0 1 440px; }
+  .rail .grp { flex-direction: row; flex: 0 1 440px; padding: 0; border: 0; background: none; }
   .rl { flex: 1 1 0; width: auto; height: 52px; padding: var(--s1) 2px; display: flex; flex-direction: column; align-items: center;
     justify-content: center; gap: 2px; }
   .rl .lb { position: static; width: auto; height: auto; overflow: visible; clip-path: none; font-size: 0; line-height: 1.15; white-space: nowrap; }
@@ -216,8 +227,10 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 0; }
 .sheet > .callout { gap: 0 var(--s3); background: var(--card); border-radius: var(--r-l); padding: var(--s4); }
 
 /* type */
-.h1 { font-size: var(--t-2xl); line-height: 1.15; font-weight: 500; letter-spacing: -.02em; text-wrap: balance; overflow-wrap: anywhere; }
+.h1 { font-size: var(--t-2xl); line-height: 1.15; font-weight: 400; letter-spacing: -.01em; text-wrap: balance; overflow-wrap: anywhere; }
 .h2 { font-size: var(--t-xl); line-height: 1.15; font-weight: 500; letter-spacing: -.015em; text-wrap: balance; overflow-wrap: anywhere; }
+.tile .h2, .sheet > * + * .h2 { font-size: var(--t-md); line-height: 1.3; letter-spacing: 0; }
+@media (max-width: 760px) { .h1 { font-size: var(--t-xl); } }
 .h3 { font-size: var(--t-md); line-height: 1.15; font-weight: 500; text-wrap: balance; overflow-wrap: anywhere; }
 .lead { font-size: var(--t-md); line-height: 1.45; color: var(--ink2); max-width: 62ch; text-wrap: pretty; }
 .sub { color: var(--ink2); }
@@ -324,14 +337,13 @@ html:has(.drawer.on), .no-js:has(.drawer:target) { overflow: hidden; }
 .quiet-list .ico { margin-top: var(--s1); }
 .quiet-list p { color: var(--ink2); font-size: var(--t-sm); }
 
-/* buttons: black is what the reader does */
+/* buttons: black is what the reader does; the rest are filled with the cell's glass, and a ring of --ink2 is a
+   button that cannot be pressed */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); min-height: var(--h-l); padding: 0 var(--s4); border: 0; border-radius: var(--r-m);
   background: var(--cell); color: var(--ink); font-size: var(--t-sm); line-height: 1.15; font-weight: 500; white-space: nowrap; text-decoration: none; cursor: pointer; }
 .btn:hover { box-shadow: inset 0 0 0 999px var(--wash); }
 .btn.primary { background: var(--btn); color: var(--btnt); }
 .btn.primary:hover { box-shadow: inset 0 0 0 999px var(--wash-on-btn); }
-.btn.line { background: transparent; box-shadow: inset 0 0 0 1px var(--ink2); color: var(--ink); }
-.btn.line:hover { box-shadow: inset 0 0 0 1px var(--ink2), inset 0 0 0 999px var(--wash); }
 .btn.quiet { background: transparent; color: var(--ink2); padding-inline: var(--s3); }
 .btn.quiet:hover { box-shadow: inset 0 0 0 999px var(--wash); color: var(--ink); }
 .btn:disabled, .btn.primary:disabled { background: none; color: var(--ink2); box-shadow: inset 0 0 0 1px var(--ink2); cursor: not-allowed; }
@@ -575,6 +587,8 @@ code.at { overflow-wrap: break-word; }
 
 @media print {
   .needs-js, .theme, .lang, .dr-o { display: none !important; }
-  html, body { background: var(--app); }
+  html, body, html:has(> body > .page) { background: var(--app); }
+  body:has(> .page) { padding: 0; }
+  .page { border: 0; padding-inline: 0; }
   .tile { break-inside: avoid; }
 }

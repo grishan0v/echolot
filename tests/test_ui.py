@@ -879,7 +879,7 @@ def test_the_bar_at_the_bottom_writes_the_short_names_on_one_line(code, short):
         labels = read(kit.rail(steps)).all("span", "lb")
     check("the short names", [s.attrs["data-short"] for s in labels] == short, [s.attrs["data-short"] for s in labels])
     check("the full ones are the names", [s.text for s in labels] == [label for _, label, _, _ in steps])
-    narrow = kit.asset("base.css").split("@media (max-width: 699px) {")[2]
+    narrow = kit.asset("base.css").split("@media (max-width: 699px) {")[1]
     check("one line, no ellipsis, and the short name is drawn but not read twice",
           "white-space: nowrap" in narrow and "ellipsis" not in narrow and 'content: attr(data-short) / "";' in narrow)
     check("a page with no short name keeps its own", read(kit.rail([("next", "The next page", "/n", False)]))
@@ -887,11 +887,12 @@ def test_the_bar_at_the_bottom_writes_the_short_names_on_one_line(code, short):
 
 
 def test_the_bar_at_the_bottom_leaves_room_for_itself_and_the_safe_area():
-    narrow = kit.asset("base.css").split("@media (max-width: 699px) {")[2]
-    check("the page keeps the bar's height and the safe area under its last card",
-          "body:has(> .page > .rail) { padding-bottom: calc(var(--bar) + env(safe-area-inset-bottom, 0px)); }" in narrow)
-    check("and the bar is that high: its icon, its padding, the group's and its border",
-          "--bar: calc(52px + 2 * var(--s2) + 2 * var(--s1) + 1px);" in narrow and "height: 52px;" in narrow)
+    narrow = kit.asset("base.css").split("@media (max-width: 699px) {")[1]
+    check("the frame keeps the bar's height, a gap and the safe area under its last card",
+          "padding-bottom: calc(var(--bar) + var(--s4) + env(safe-area-inset-bottom, 0px)); }" in narrow)
+    check("and the bar is that high: its icon, its padding and the rule above it, on no group of its own",
+          "--bar: calc(52px + 2 * var(--s2) + 1px);" in narrow and "height: 52px;" in narrow
+          and ".rail .grp { flex-direction: row; flex: 0 1 440px; padding: 0; border: 0; background: none; }" in narrow)
 
 
 def test_the_top_bar_names_the_app_the_scenario_and_the_phone(project, adb):
@@ -1942,11 +1943,12 @@ def test_the_start_pages_own_styles_keep_to_the_tokens_and_to_themselves():
     theirs = set(re.findall(r"\.([a-z][a-z0-9-]*)", re.sub(r"/\*.*?\*/", "", shared, flags=re.S)))
     # A class the start page styles and another sheet styles too is one it
     # means to build on (`mo` is the page's motion, on the root, `beating`
-    # the loop of a page that waits, and `i` a drawn icon); any other
+    # the loop of a page that waits, `i` a drawn icon, and `h2` a heading,
+    # which a card sets at a card title's size); any other
     # meeting of the two is an accident. The answer's own sheet is never in
     # the same page, and is held to the same: a name means one thing in the
     # package.
-    meant = {"page", "ico", "rowf", "mo", "beating", "i"} & mine
+    meant = {"page", "ico", "rowf", "mo", "beating", "i", "h2"} & mine
     check("no class of it is another sheet's by accident", not (mine & theirs) - meant, sorted((mine & theirs) - meant))
     check("the tokens are the shared ones", not _blocks(css, ":root {"))
 

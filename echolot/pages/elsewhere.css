@@ -5,9 +5,9 @@
 .far-label { font-weight: 500; }
 .far-row { gap: var(--s2) var(--s3); }
 .far-row input { flex: 1 1 18rem; min-width: 0; height: 44px; padding: 0 14px; border: 0; border-radius: var(--r-m);
-  background: var(--cell); box-shadow: inset 0 0 0 1.5px var(--ink2); font: 400 var(--t-sm)/1.4 var(--mono); }
+  background: var(--cell); font: 400 var(--t-sm)/1.4 var(--mono); }
 .far-row input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-.far-row input:disabled { background: none; color: var(--ink2); }
+.far-row input:disabled { background: none; color: var(--ink2); box-shadow: inset 0 0 0 1px var(--ink2); }
 @media (pointer: coarse) { .far-row input { height: 44px; } }
 .far-inside { display: grid; }
 .far-inside .btn { font-family: var(--mono); font-size: var(--t-sm); }

@@ -84,6 +84,29 @@
     }
     E.all('input[name="what"]').forEach(function (el) { el.addEventListener('change', function () { show(true); }); });
     if (count) count.addEventListener('input', function () { typed = true; show(false); });
+    // Fewer and More, drawn hidden for a page without script: each steps the
+    // number by one within the field's bounds, and is off at its bound.
+    var steps = E.all('.step-b');
+    function bounds() {
+      var n = parseInt(count.value, 10);
+      steps.forEach(function (b) {
+        var by = +b.getAttribute('data-step');
+        b.disabled = count.disabled || (/^[0-9]+$/.test(count.value) && (by < 0 ? n <= +count.min : n >= +count.max));
+      });
+    }
+    if (count) {
+      steps.forEach(function (b) {
+        b.hidden = false;
+        b.addEventListener('click', function () {
+          var n = parseInt(count.value, 10), by = +b.getAttribute('data-step');
+          n = isNaN(n) ? +count.min : Math.min(+count.max, Math.max(+count.min, n + by));
+          count.value = String(n); typed = true; show(false); bounds();
+        });
+      });
+      count.addEventListener('input', bounds);
+      E.all('input[name="what"]').forEach(function (el) { el.addEventListener('change', bounds); });
+      bounds();
+    }
     // One press is one press: a second click while the first is on its way
     // would be answered "a check is already running" in place of the run.
     var sent = false;
@@ -94,7 +117,11 @@
   }
 
   var run = E.$('run'), url = run && run.getAttribute('data-poll'), live = E.$('run-live'), said = E.$('run-said');
-  var M = E.motion, box = E.$('check'), root = document.documentElement;
+  // The part of the page that changes height with the run: the run's card
+  // where it has one, else the part that checks the app.
+  var M = E.motion, box = (run && run.closest('section')) || E.$('check'), root = document.documentElement;
+  // The line under the page's headline, which names the launch under way.
+  var sub = document.querySelector('.dash-sub > span');
   var going = !!run && run.getAttribute('data-state') === 'running';
   // Motion here is all or nothing (#1391): where the reader asked for less of
   // it, or the browser plays none, the run changes at once.
@@ -235,14 +262,16 @@
       if ((a.dataset.n != null ? a.dataset.n : a.textContent.trim()) !== to && M) M.count(a, to);
       return;
     }
-    // The class the server gave, beside the one this script keeps on a fill.
+    // The class the server gave, beside the one this script keeps on a fill;
+    // and a fold stays as the reader left it.
     var was = (a.getAttribute('class') || '').replace(/\s*\bsteady\b/g, '').trim(), keep = a.classList.contains('steady');
+    var mine = function (name) { return name === 'class' || (name === 'open' && a.nodeName === 'DETAILS'); };
     [].slice.call(b.attributes).forEach(function (at) {
-      if (at.name === 'class') return;
+      if (mine(at.name)) return;
       if (at.name === 'style' && a.getAttribute('style') !== at.value) { steady(a, at.value); keep = a.classList.contains('steady'); }
       if (a.getAttribute(at.name) !== at.value) a.setAttribute(at.name, at.value);
     });
-    [].slice.call(a.attributes).forEach(function (at) { if (at.name !== 'class' && !b.hasAttribute(at.name)) a.removeAttribute(at.name); });
+    [].slice.call(a.attributes).forEach(function (at) { if (!mine(at.name) && !b.hasAttribute(at.name)) a.removeAttribute(at.name); });
     var cls = b.getAttribute('class') || '';
     if (cls !== was) { if (cls) a.setAttribute('class', cls); else a.removeAttribute('class'); }
     if (keep) a.classList.add('steady');
@@ -320,6 +349,8 @@
       }
       var words = now.getAttribute('data-said') || '';
       if (said && said.textContent !== words) said.textContent = words;
+      var line = now.getAttribute('data-sub');
+      if (sub && line && sub.textContent !== line) { if (moving()) M.say(sub, line); else sub.textContent = line; }
       later();
     }).catch(later);
   }
