@@ -606,7 +606,8 @@ def agent(total: int, start: str, which: str, at: str = "") -> str:
     """The tile that leads to the agent, beside the checks from the start: how
     many are ticked as its figure, with Clear beside it, what they are, Dig
     deeper with why it waits while nothing is, and the button that ticks
-    where to start. `total` is how many checks can be ticked, `start` the
+    where to start; under Details, what the agent does with a tick and the
+    tip on where to start. `total` is how many checks can be ticked, `start` the
     words of that button and `which` the ones it ticks, said in the tip
     (`picks.js` picks them: those that need attention, the `FOCUS` largest of
     them when there are more, or the two largest).
@@ -621,12 +622,13 @@ def agent(total: int, start: str, which: str, at: str = "") -> str:
             + tile_head("agent", e(dig), t("kit.agent.sub"), tag="h3", title_id="agent-h")
             + f'<div class="num-row"><span class="n-big" id="agent-n">0</span><span class="of">{e(t("kit.agent.ticked"))}</span>'
             f'<button type="button" class="btn quiet clear" id="agent-clear" hidden>{e(t("kit.clear"))}</button></div>'
-            f'<p class="agent-say">{e(t("kit.agent.say"))}</p><div class="agent-slot"><ul class="agent-list" id="agent-list"></ul>'
+            f'<div class="agent-slot"><ul class="agent-list" id="agent-list"></ul>'
             f'<p class="small sub" id="agent-why" role="status">{e(t("kit.agent.why", dig=dig))}</p></div>'
             f'<div class="rowf"><button type="button" class="btn primary" id="agent-go" disabled>{e(dig)}</button>'
             f'<button type="button" class="btn quiet" id="agent-start" data-n="{total}">{e(start)}</button></div>'
-            f'<p class="tip"><b>{e(t("kit.agent.tip_lead"))}</b> '
-            f'{markup("kit.agent.tip", which=which, dig=Html(f"<b>{e(dig)}</b>"))}</p></article>')
+            + fold(t("kit.details"), f'<p class="agent-say">{e(t("kit.agent.say"))}</p><p class="tip"><b>{e(t("kit.agent.tip_lead"))}</b> '
+                   f'{markup("kit.agent.tip", which=which, dig=Html(f"<b>{e(dig)}</b>"))}</p>', "foot")
+            + '</article>')
 
 
 def follow() -> str:

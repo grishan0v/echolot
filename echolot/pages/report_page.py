@@ -6,8 +6,14 @@ large, the launches and the main thread's states drawn; the time limit; every
 check as a square of its level's colour; a tile per check that found
 something, with what it found, its figure and its largest rows, and under
 Details why that matters and its measurements; one tile for the checks that
-are fine and one for those that did not run. Ticking checks and pressing
-"Dig deeper" puts together the request for an agent, to copy.
+are fine and one for those that did not run, a check's name to a row.
+Ticking checks and pressing "Dig deeper" puts together the request for an
+agent, to copy.
+
+A tile says what it shows and no more: what explains it (how the window was
+measured, what the main thread is, how a level is chosen, what each check
+said of a fine result) waits under the tile's Details, in the page all the
+same, for a reader who opens it.
 
 Everything said about a check is the report's own: `plain`, `attention`,
 `checked` and `reason` per detector, `verdict` at the top (`echolot/plain.py`).
@@ -42,7 +48,7 @@ from ..plain import with_reading as _read
 from ..words import is_number as _is_number
 
 CSS = ("base.css", "tiles.css", "picks.css", "report.css")
-JS = ("base.js", "picks.js")
+JS = ("base.js", "picks.js", "rove.js")
 
 # How many rows of one check go into the request for an agent, and how much of
 # a row's evidence: the agent reads the rest from the report itself.
@@ -413,9 +419,9 @@ def _check_tile(c: dict[str, Any], ctx: Any, several: bool, placed: str = "", at
 def _group(kind: str, items: list[dict[str, Any]], ctx: Any, several: bool, links: Any, at: str = "",
            worse: dict[str, Any] | None = None) -> str:
     """The checks that found nothing, or that did not run, as one wide tile: a
-    row each, its icon, title and sentence, and the mark of one the last
-    comparison found worse; a reason every one of them gives is said once
-    above them. Each row opens to why the check matters and its technical
+    row each, its icon and title, and the mark of one the last comparison
+    found worse; a reason every one of them gives is said once above them.
+    Each row opens to its sentence, why the check matters and its technical
     line."""
     if not items:
         return ""
@@ -435,11 +441,11 @@ def _group(kind: str, items: list[dict[str, Any]], ctx: Any, several: bool, link
         word = "" if c["level"] in (plain.FINE, plain.NOT_CHECKED) else f'<span class="grp-w">{kit.pill(c["level"])}</span>'
         since = _since(c, worse)
         word += f'<span class="grp-w">{since}</span>' if since else ""
-        said = "" if shared else f'<span class="grp-s">{kit.prose(c["said"])}</span>'
+        said = "" if shared else f'<p class="grp-s">{kit.prose(c["said"])}</p>'
         why = f'<p class="c-why">{e(c["why"])}</p>' if c["why"] else ""
         rows.append(f'<details class="grp-r" id="check-{e(c["key"])}" data-group="{c["kind"]}"><summary>{kit.icon_tile(c["id"])}'
-                    f'<span class="grp-t"><span class="grp-n">{e(c["title"])}</span>{word}{said}</span>{kit.drawn("chev")}</summary>'
-                    f'<div class="grp-b">{why}{links(c)}{_measurements(c, ctx, several)}</div></details>')
+                    f'<span class="grp-t"><span class="grp-n">{e(c["title"])}</span>{word}</span>{kit.drawn("chev")}</summary>'
+                    f'<div class="grp-b">{said}{why}{links(c)}{_measurements(c, ctx, several)}</div></details>')
     note = f'<div class="well grp-all"><p>{kit.prose(next(iter(reasons)))}</p></div>' if shared else ""
     return (f'<article class="tile grp wide {kit.TINT[kind]}" id="group-{kind}" aria-labelledby="group-{kind}-h"{at}>'
             + kit.tile_head("fine" if kind == "green" else "not_checked", e(title), sub, tag="h3", title_id=f"group-{kind}-h")
@@ -522,16 +528,16 @@ def _main_thread(report: dict[str, Any], took: str) -> str:
         seg.append(f'<i class="{cls}{"" if inside else " s-small"}" style="flex:{ms:.2f} 1 0" tabindex="0" data-tip="{tip}">{inside}</i>')
         key.append(f'<li><i class="sw {cls}"></i>{e(said)} <b>{plain.hum(ms)}</b> {share:.0f}%</li>')
     spent = t("report.mt.title", took=took)
-    return (f'<div class="well mt"><div class="mt-h"><p class="mt-t">{e(spent)}</p>'
-            f'<p class="mt-s">{e(t("report.mt.sub"))}</p></div>'
+    return (f'<div class="well mt"><p class="mt-t">{e(spent)}</p>'
             f'<div class="seg" role="img" aria-label="{e(spent)}">{"".join(seg)}</div>'
             f'<ul class="seg-k">{"".join(key)}</ul></div>')
 
 
 def _launch(report: dict[str, Any], ctx: Any, link_html: str) -> str:
     """The verdict as a tile: its first sentence as the heading with the time
-    large, the verdict's chip, the rest of it and how it was measured, the
-    launches, and how the main thread spent the window."""
+    large, the verdict's chip and the rest of it, the launches, and how the
+    main thread spent the window; under Details, how the window was measured
+    and what the main thread is."""
     v = report.get("verdict") or {}
     text = str(v.get("text") or "").strip()
     m = _FIRST_SENTENCE.fullmatch(text)
@@ -539,9 +545,11 @@ def _launch(report: dict[str, Any], ctx: Any, link_html: str) -> str:
     warning = v.get("warning")
     # How the window was measured is a range of recordings' lengths when the
     # window is the recording, and says nothing of the scenario.
-    rest = " ".join(part for part in (rest, "" if warning else _measured(report, ctx)) if part)
+    measured = "" if warning else _measured(report, ctx)
     found = _LEAD.fullmatch(headline)
     took = found.group(2) if found else plain.hum(ctx.window_ms)
+    spent = _main_thread(report, took)
+    told = "".join(f'<p class="small sub">{e(said)}</p>' for said in (measured, t("report.mt.sub") if spent else "") if said)
     h1 = (f'<h1 class="v-h" id="v-h"><span class="v-lead">{kit.heading(found.group(1))}</span> <span class="v-num">{e(found.group(2))}</span></h1>'
           if found else f'<h1 class="v-h v-plain" id="v-h">{kit.heading(headline.rstrip("."))}</h1>')
     w = report.get("window") or {}
@@ -551,7 +559,7 @@ def _launch(report: dict[str, Any], ctx: Any, link_html: str) -> str:
     return (f'<article class="tile launch lv-time" aria-labelledby="v-h"{kit.arrive(0)}>{head}'
             f'<div class="v"><div class="v-say">{h1}{kit.verdict_pill(v.get("level"), large=True)}'
             + (f'<p class="lead">{e(rest)}</p>' if rest else "") + f"</div>{_runs_bars(report, ctx)}</div>"
-            + _main_thread(report, took) + "</article>")
+            + spent + (kit.fold(t("kit.details"), told, "foot") if told else "") + "</article>")
 
 
 def _limit_label(at: float, text: str) -> str:
@@ -597,7 +605,7 @@ def _limit_tile(report: dict[str, Any], limit: dict[str, Any] | None = None) -> 
                 + _limit_label(upto, t("report.limit.launch_k", took=took)) + "</div>")
     else:
         body = (kit.figure(t("report.limit.none"), e(t("report.limit.set")))
-                + f'<p class="small sub">{e(t("report.limit.with"))}</p>')
+                + kit.fold(t("kit.details"), f'<p class="small sub">{e(t("report.limit.with"))}</p>', "foot"))
     return (f'<article class="tile lim-tile {kit.TINT[kind]}" aria-labelledby="lim-h"{kit.arrive(1)}>'
             + kit.tile_head("limit", e(t("limit.label")), t("report.limit.sub"), title_id="lim-h")
             + body + limit_html + "</article>")
@@ -634,7 +642,9 @@ def _warned(report: dict[str, Any]) -> str:
 def _overview(checks: list[dict[str, Any]], report: dict[str, Any], ctx: Any) -> str:
     """Every check at once: the count of the level that needs the reader most
     as the figure, a square per check in its colour that leads to it, and the
-    counts of every level with what each colour means."""
+    counts of every level with what each colour means; under Details, what a
+    check says and how its colour is chosen. The squares are one Tab stop,
+    moved with the arrow keys (`rove.js`)."""
     count = {k: sum(1 for c in checks if c["kind"] == k) for k in kit.TONES}
     total = len(checks)
     order = (("red", plain.NEEDS_ATTENTION), ("yellow", plain.WORTH_A_LOOK), ("green", plain.FINE),
@@ -660,33 +670,40 @@ def _overview(checks: list[dict[str, Any]], report: dict[str, Any], ctx: Any) ->
             + kit.tile_head("checks", e(t("report.checks_n", n=total)), t("report.checks_sub"),
                             tag="h3", title_id="sum-h")
             + (kit.figure(str(big), chip_html=f'<span class="st {kind}">{kit.icon(kind)}{e(word)}</span>') if total else "")
-            + (f'<div class="dots" role="list" aria-label="{e(t("report.dots_label"))}">{dots}</div>' if total else "")
-            + f'<div class="legend">{"".join(legend)}</div>{_rule(ctx)}</article>')
+            + (f'<div class="dots" data-rove role="group" aria-label="{e(t("report.dots_label"))}">{dots}</div>'
+               if total else "")
+            + f'<div class="legend">{"".join(legend)}</div>{_rule(checks, report, ctx)}</article>')
 
 
-def _rule(ctx: Any) -> str:
-    """How a level is chosen, in a sentence each, with the numbers `plain` holds."""
+def _rule(checks: list[dict[str, Any]], report: dict[str, Any], ctx: Any) -> str:
+    """The overview's Details: what every check says, the checks switched off
+    in the config, and how a level is chosen, in a sentence each, with the
+    numbers `plain` holds."""
     share, floor = f"{plain.SHARE:.0%}", f"{plain.FLOOR_MS / 1000:g} s"
-    return kit.fold(t("report.rule.title"), kit.quiet_list([
+    return kit.fold(t("kit.details"), f'<p class="small sub">{e(_checks_said(checks, report))}</p>'
+                    f'<h4 class="more-k">{e(t("report.rule.title"))}</h4>' + kit.quiet_list([
         ("red", kit.word(plain.NEEDS_ATTENTION), _of("report.rule.red", ctx, share=share, floor=floor)),
         ("yellow", kit.word(plain.WORTH_A_LOOK), _of("report.rule.yellow", ctx)),
         ("grey", kit.word(plain.MOVE_MARKER), t("report.rule.marker")),
         ("green", kit.word(plain.FINE), t("report.rule.fine")),
         ("grey", kit.word(plain.NOT_CHECKED), t("report.rule.not_checked")),
-    ]))
+    ]), "foot")
+
+
+def _checks_said(checks: list[dict[str, Any]], report: dict[str, Any]) -> str:
+    """How many checks there are and what each says, and how many more the
+    config switched off."""
+    said = t("report.checks_said", n=len(checks))
+    off = len((report.get("summary") or {}).get("absent_ids") or [])
+    return said + (" " + t("report.checks_off", n=off) if off else "")
 
 
 def _checks_html(checks: list[dict[str, Any]], report: dict[str, Any], ctx: Any, several: bool,
                  placed: Any, worse: dict[str, Any] | None = None) -> str:
-    """The section of the checks: its heading and line, the overview and the
+    """The section of the checks: its heading, the overview and the
     tile that leads to the agent beside the tiles of the checks that found
     something, then the ones that are fine and the ones that did not run.
     The checks the last comparison found worse carry its mark (`_since`)."""
-    total = len(checks)
-    said = t("report.checks_said", n=total)
-    off = len((report.get("summary") or {}).get("absent_ids") or [])
-    if off:
-        said += " " + t("report.checks_off", n=off)
     hot = [c for c in checks if c["hot"]]
     green = [c for c in checks if not c["hot"] and c["kind"] == "green"]
     grey = [c for c in checks if not c["hot"] and c["kind"] != "green"]
@@ -703,7 +720,7 @@ def _checks_html(checks: list[dict[str, Any]], report: dict[str, Any], ctx: Any,
               + _group("grey", grey, ctx, several, placed, at(bool(grey)), worse))
     none = f'<p class="tile none"{at()}>{e(t("report.none"))}</p>' if not checks else ""
     checked = e(t("report.checked"))
-    return (f'<div class="sec-h"{kit.arrive(2)}><h2 class="h2">{checked}</h2><p class="sub measure">{e(said)}</p></div>'
+    return (f'<div class="sec-h"{kit.arrive(2)}><h2 class="h2">{checked}</h2></div>'
             f'<section class="checks" aria-label="{checked}"><div class="c-side">{_overview(checks, report, ctx)}{agent}</div>'
             f'<div class="grid">{tiles}{groups}{none}</div></section>')
 

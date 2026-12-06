@@ -1,0 +1,35 @@
+// A list of many items is one Tab stop: Tab comes to the item last moved to,
+// the first one at the start, and the arrow keys move along the list, Home and
+// End to its ends. Left and right go one item at a time; up and down go a row
+// at a time where the items stand in rows, as the report's squares of the
+// checks do. A list says it is one by `data-rove`. Without script every item
+// is a Tab stop of its own, as a link is.
+(function () {
+  var lists = document.querySelectorAll('[data-rove]');
+  Array.prototype.forEach.call(lists, function (list) {
+    var items = Array.prototype.filter.call(list.children, function (el) { return el.matches('a, button'); });
+    if (items.length < 2) return;
+    items.forEach(function (el, i) { el.tabIndex = i ? -1 : 0; });
+    // How many items stand in the first row: the step of up and down.
+    function row() {
+      var top = items[0].offsetTop, n = 0;
+      while (n < items.length && items[n].offsetTop === top) n++;
+      return n || 1;
+    }
+    function go(i) {
+      var to = items[Math.max(0, Math.min(items.length - 1, i))];
+      items.forEach(function (el) { el.tabIndex = el === to ? 0 : -1; });
+      to.focus();
+    }
+    list.addEventListener('keydown', function (ev) {
+      var at = items.indexOf(document.activeElement);
+      if (at < 0) return;
+      var step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: row(), ArrowUp: -row() }[ev.key];
+      if (step) go(at + step);
+      else if (ev.key === 'Home') go(0);
+      else if (ev.key === 'End') go(items.length - 1);
+      else return;
+      ev.preventDefault();
+    });
+  });
+})();

@@ -118,7 +118,7 @@ def test_every_word_a_script_asks_for_is_in_english():
 
 
 # What a script writes that no reader sees: an API's name, a key's, an event's, what it says to Perfetto UI.
-NOT_WORDS = {"use strict", "IntersectionObserver", "Escape", "DOMContentLoaded", "DETAILS", "PONG", "PING"}
+NOT_WORDS = {"use strict", "IntersectionObserver", "Escape", "Home", "End", "DOMContentLoaded", "DETAILS", "PONG", "PING"}
 STRING = re.compile(r"'((?:[^'\\]|\\.)*)'" + r'|"((?:[^"\\]|\\.)*)"')
 
 
@@ -591,8 +591,14 @@ def _report_states() -> dict[str, dict[str, Any]]:
                                 enumerate(("main_thread_block", "main_thread_waits", "monitor_contention",
                                            "uninstrumented_cpu"))], budget=900.0))
     one = plain.annotate(make([entry("gc_pressure", []), entry("binder_txn", [row("Sync Worker", 41.0)])], runs=1))
+    # The main thread's states, a process that came late, and an emulator's recordings.
+    drawn = known()
+    drawn["window"]["main_thread"] = {"on_cpu": 900.0, "sleeping": 600.0, "waiting_for_cpu": 120.0, "in_kernel": 100.0,
+                                      "before_process_ms": 200.0, "window_ms": 1920.0}
+    drawn["environment"] = {"emulator": True}
     return {"one red, two yellow, fine, not checked": known(), "four that need attention": four,
-            "one recording, no limit": one, "nothing ran": plain.annotate(make([]))}
+            "one recording, no limit": one, "nothing ran": plain.annotate(make([])),
+            "the main thread, on an emulator": drawn}
 
 
 @pytest.mark.parametrize("name", list(_report_states()))
@@ -612,6 +618,74 @@ def test_the_report_the_server_shows_writes_nothing_past_the_catalog(project, mo
     given = Given(monkeypatch, report_page, "render")
     left = past_the_catalog(_drawn(site_of(project), "report"), given.seen)
     check("every word is a message, or the report's", not left, left)
+
+
+@pytest.fixture
+def keyed(tmp_path, monkeypatch):
+    """A language `qpk` whose every message opens with its own key between
+    marks, `⟦report.why⟧Why it matters`: a page drawn in it names every
+    message it holds, folded or not."""
+    en = json.loads((PAGES / "locales" / "en.json").read_text(encoding="utf-8"))
+
+    def mark(key: str, v: Any) -> Any:
+        return {k: mark(key, x) for k, x in v.items()} if isinstance(v, dict) else f"⟦{key}⟧{v}"
+    qpk = {k: (v if k.startswith("@") else mark(k, v)) for k, v in en.items()}
+    qpk["@name"] = "Keyed"
+    for code in i18n.languages():
+        shutil.copy(PAGES / "locales" / f"{code}.json", tmp_path / f"{code}.json")
+    (tmp_path / "qpk.json").write_text(json.dumps(qpk, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(i18n, "LOCALES", tmp_path)
+    i18n.catalog.cache_clear(), i18n.rules.cache_clear()
+    yield "qpk"
+    i18n.catalog.cache_clear(), i18n.rules.cache_clear()
+
+
+def _keys(page: str) -> set[str]:
+    return set(re.findall(r"⟦([^⟧]+)⟧", page))
+
+
+# Every message the report page held before its tiles became the dashboard's cards (#1465), in the states of
+# `_report_states` on disk and served: a shorter page folds them under More and Details, and deletes none.
+REPORT_KEYS = frozenset({
+    "dig.cannot", "dig.noscript.cannot", "kit.agent.more_after", "kit.agent.more_before", "kit.agent.say",
+    "kit.agent.sub", "kit.agent.ticked", "kit.agent.tip", "kit.agent.tip_lead", "kit.agent.why", "kit.ask.copy",
+    "kit.ask.lead", "kit.ask.many", "kit.ask.paste", "kit.ask.text", "kit.ask.title", "kit.clear", "kit.close",
+    "kit.copied", "kit.details", "kit.dig", "kit.less", "kit.pill.ticked", "kit.selected", "kit.selected_copy",
+    "kit.tick.label", "kit.tick.off", "kit.tick.on", "level.fine", "level.move_marker", "level.need_attention_many",
+    "level.needs_attention", "level.not_checked", "level.worth_a_look", "limit.before", "limit.does.change",
+    "limit.label", "limit.range_off", "limit.seconds", "limit.set", "nav.after", "nav.answer", "nav.report",
+    "nav.start", "report.budget.in_kernel", "report.budget.on_cpu", "report.budget.sleeping",
+    "report.budget.waiting_for_cpu", "report.built_in", "report.checked", "report.checks_n", "report.checks_said",
+    "report.checks_sub", "report.doc_title_of", "report.dots_label", "report.emulator", "report.fires.total",
+    "report.group.fine", "report.group.grey_all", "report.hero_label", "report.in_all.launch",
+    "report.k_of_n.launch", "report.key.each.launch", "report.key.fires", "report.key.median",
+    "report.key.this.launch", "report.limit.allowed", "report.limit.k", "report.limit.label",
+    "report.limit.launch_k", "report.limit.none", "report.limit.set", "report.limit.sub", "report.limit.with",
+    "report.measured_one.launch", "report.measured_range.launch", "report.mt.sub", "report.mt.title",
+    "report.no_threshold", "report.none", "report.norows.failed", "report.norows.fine", "report.noscript.file",
+    "report.noscript.lead", "report.noscript.served", "report.one.launch", "report.rule.fine", "report.rule.marker",
+    "report.rule.not_checked", "report.rule.red.launch", "report.rule.title", "report.rule.yellow.launch",
+    "report.runs.fastest", "report.runs.median", "report.runs.of.launch", "report.runs.slowest",
+    "report.start.red_many", "report.start.red_many_go", "report.start.red_one", "report.start.red_one_go",
+    "report.start.yellow_one", "report.start.yellow_one_go", "report.state.in_kernel", "report.state.on_cpu",
+    "report.state.sleeping", "report.state.waiting_for_cpu", "report.tech.before_process",
+    "report.tech.before_process_sub", "report.tech.every_row", "report.tech.of_window", "report.tech.sub",
+    "report.tech.title", "report.tech.where", "report.tip.count", "report.tip.each.launch",
+    "report.tip.found_in.launch", "report.tip.in_trace", "report.tip.longest_any.launch", "report.tip.median",
+    "report.tip.share", "report.tip.share_of", "report.unit.median", "report.why", "top.language", "top.steps",
+    "top.theme", "top.theme_dark", "top.theme_light"})
+
+
+def test_every_message_the_report_held_is_still_on_it(project, keyed):
+    """Folded or not, each is in the page: `<details>` holds its body in the
+    markup, and a reader opens it."""
+    with i18n.use(keyed):
+        shown = set().union(*(_keys(report_page.render(r)) for r in _report_states().values()))
+        # No limit, beside the field that sets one.
+        shown |= _keys(report_page.render(_report_states()["one recording, no limit"], limit={"html": "<p></p>"}))
+    project.ready().traces().report()
+    shown |= _keys(get(site_of(project), "report", Cookie="echolot-lang=qpk").body)
+    check("every message the report held is on it", REPORT_KEYS <= shown, sorted(REPORT_KEYS - shown))
 
 
 def test_a_moment_in_perfetto_ui_writes_nothing_past_the_catalog(monkeypatch, marked):

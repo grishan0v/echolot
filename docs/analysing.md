@@ -1356,21 +1356,25 @@ echolot report path/to/003.json --html              # of another one: 003.html, 
 ```
 
 It is the plain reading laid out as tiles, for someone who has never opened a
-trace. From the top:
+trace. A tile says what it shows; what explains it waits under the tile's
+**Details**, closed, in the page all the same. From the top:
 
-- **The launch**: the verdict's first sentence with its time large, its level,
-  and how many recordings that was measured on; the fastest, median and
-  slowest launch as bars; and how the main thread spent the window, as one bar
-  of its states' shares (working, asleep or idle, waiting for a free core,
-  held up in the system). A state's name and time are written inside its
-  share only where they fit whole, and under 700 px in none; the key under the
-  bar has every state with its time and share.
+- **The launch**: the verdict's first sentence with its time large, its level
+  and the rest of the verdict; the fastest, median and slowest launch as bars;
+  and how the main thread spent the window, as one bar of its states' shares
+  (working, asleep or idle, waiting for a free core, held up in the system). A
+  state's name and time are written inside its share only where they fit
+  whole, and under 700 px in none; the key under the bar has every state with
+  its time and share. Under Details: how many recordings that was measured
+  on, and what the main thread is.
 - **The time limit**: the limit, with the launch drawn against it, or that
   none is set. A page written to disk with no limit has no such tile: the
   verdict's chip says it.
 - **Every check at once**: a square per check in its level's colour, each
-  leading to the check; the count of every level; and how the colours are
-  chosen, in a sentence per level.
+  leading to the check, all of them one stop of Tab that the arrow keys move
+  along; and the count of every level. Under Details: what every check says,
+  the checks the config switched off, and how the colours are chosen, in a
+  sentence per level.
 - **A tile per check that found something**, the ones that need the reader
   first: what was checked, its figure (the first time its own sentence says a
   time) beside the name in the trace it is about and how many recordings found
@@ -1388,9 +1392,9 @@ trace. From the top:
   fires on either of two thresholds has no single line, and its numbers are in
   the text.
 - **The checks that are fine, and the ones that did not run**, one tile each:
-  a row per check with its title and its clean result or the reason it could
-  not run. A reason every one of them gives is said once, above them. Each row
-  opens to why the check matters and its technical line.
+  a row per check with its title. A reason every one of them gives is said
+  once, above them. Each row opens to its clean result or the reason it could
+  not run, why the check matters, and its technical line.
 - **The full technical report**, a closed tile at the end: where the main
   thread was during the window, every row of every detector on one axis, and
   then `report.md` itself as HTML, line for line.

@@ -15515,6 +15515,36 @@ def _(report):
     assert kit.asset("base.css").count('--sans: "Outfit",') == 1
 
 
+@logic("report page: each card says what it shows, and what explains it waits in the page under a closed "
+       "Details; the squares of the checks are one Tab stop")
+def _(report):
+    """The report on the dashboard's cards (#1465): how the window was
+    measured, what the main thread is, what every check says and how a
+    colour is chosen, what a fine check said and what the agent does with a
+    tick fold under Details at a card's foot, `<details>` that open without
+    script, so the page is shorter and holds every sentence it held."""
+    from . import plain
+    from .pages import report_page
+    rep = plain.annotate({"schema": 2, "scenario": "coldStart", "budget_ms": 500.0, "runs": 3,
+                          "window": {"process": "com.example.app", "duration_ms": 1920.0, "duration_ms_min": 1900.0,
+                                     "duration_ms_max": 1980.0, "startup": {"type": "cold", "dur_ms": 1920.0},
+                                     "main_thread": {"on_cpu": 900.0, "sleeping": 600.0, "window_ms": 1920.0}},
+                          "detectors": [{"id": "gc_pressure", "title": "GC", "params": {}, "rows": [], "checked": True},
+                                        {"id": "main_thread_waits", "title": "waits", "params": {},
+                                         "rows": [{"location": "main", "runs": "3/3", "total_ms": 700.0}],
+                                         "checked": True}]})
+    page = report_page.render(rep)
+    folds = re.findall(r'<details class="tg foot"><summary>.*?</details>', page, re.S)
+    assert len(folds) == 3 and all("Details" in f for f in folds), len(folds)
+    said = " ".join(folds)
+    for words in ("Measured on 3 launches", "The main thread draws the screen", "How the colours are chosen",
+                  "Tick the checks an agent should take"):
+        assert words in said, words
+    rows = re.findall(r'<details class="grp-r".*?</details>', page, re.S)
+    assert rows and all('class="grp-s"' not in r.split("</summary>")[0] for r in rows), rows[:1]
+    assert '<div class="dots" data-rove' in page and "[data-rove]" in page, "rove"
+
+
 @logic("pages: a number and its unit are joined by a no-break space on a page, and the CLI's words keep "
        "the plain space")
 def _(report):

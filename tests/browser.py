@@ -1,6 +1,6 @@
 """A headless Chrome for the tests that need a page to run: what the page's
-motion leaves behind, what a tick moves, and what a page asks the network
-for.
+motion leaves behind, what a tick moves, what a page asks the network for,
+and a page as a picture (`Tab.screenshot`).
 
 Chrome is driven over its DevTools protocol through two pipes
 (`--remote-debugging-pipe`: commands in on fd 3, answers out on fd 4, each a
@@ -12,6 +12,7 @@ usual place of Google Chrome on a Mac. GitHub's hosted Linux runners carry one.
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import shutil
@@ -133,6 +134,11 @@ class Chrome:
         shutil.rmtree(self.profile, ignore_errors=True)
 
 
+# Two frames for what the page sets moving as it grows, then every animation to its end.
+_LANDED = ("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+           ".then(() => Promise.all(document.getAnimations().map(a => a.finished))).then(() => true)")
+
+
 class Tab:
     """One page of the Chrome."""
 
@@ -167,6 +173,16 @@ class Tab:
             raise RuntimeError(got["exceptionDetails"].get("exception", {}).get("description")
                                or got["exceptionDetails"].get("text"))
         return got.get("result", {}).get("value")
+
+    def screenshot(self) -> bytes:
+        """The whole page as a PNG, as tall as it is: the tab's viewport is
+        stretched to the page's height for the shot, and what comes into view
+        then has landed before it is taken."""
+        width, height = self.eval("[document.documentElement.clientWidth, document.documentElement.scrollHeight]")
+        self.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": 1,
+                                                        "mobile": width < 700})
+        self.eval(_LANDED)
+        return base64.b64decode(self.send("Page.captureScreenshot", {"format": "png"})["data"])
 
     def close(self) -> None:
         self.chrome.send("Target.closeTarget", {"targetId": self.target})
