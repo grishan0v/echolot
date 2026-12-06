@@ -15633,21 +15633,61 @@ def _(report):
             assert all(w >= 2 for n, (_, _, w) in zip(cards, at, strict=True) if n is not None and n > 1), (cards, at)
 
 
-@logic("pages: a chart draws launches that land on one spot as one dot, never as rings run together")
+@logic("pages: a chart draws launches on one spot as one dot, and near ones stepped apart, never as rings run "
+       "together")
 def _(report):
     """Each launch is a ring on a row of a chart; two launches 3 ms apart on
     an axis of 2,400 drew two rings over each other, read as "oo" (#1491).
     Launches closer than `kit.DOT_ROOM` of the axis are one ring; the
-    tooltip keeps every value."""
+    tooltip keeps every value. Rings nearer than `kit.DOT_NEAR` carry their
+    distances and the way they step, up and then down on a lane of its own,
+    away from the other lane on a row of two (#1507)."""
     from .pages import kit
-    assert kit.apart([1418.0, 1421.0, 1477.0], 2400.0) == [1418.0]
-    assert kit.apart([1477.0, 1418.0, 1421.0], 1600.0) == [1418.0, 1477.0]
-    assert kit.apart([1968.0, 2118.0, 2166.0], 2400.0) == [1968.0, 2118.0]
+    assert kit.apart([1418.0, 1421.0, 1477.0], 2400.0) == [1418.0, 1477.0]
+    assert kit.apart([1968.0, 2118.0, 2166.0], 2400.0) == [1968.0, 2118.0, 2166.0]
     assert kit.apart([100.0, 2000.0], 2400.0) == [100.0, 2000.0] and kit.apart([], 1.0) == []
+    near = kit.dots([1000.0, 1030.0, 2000.0], 2400.0)
+    assert near.count('class="dot"') == 3, near
+    assert "--s:-1;--gn:0.0125" in near and "--s:1;--gp:0.0125" in near, near
+    assert 'style="left:83.33%"' in near, "a ring far from the others does not step"
+    lane = kit.dots([1000.0, 1030.0], 2400.0, "b")
+    assert lane.startswith('<i class="dot b" style="left:41.67%"></i>') and "--s:-1;--gp:0.0125" in lane, lane
+    assert "--s:1;" in kit.dots([1000.0, 1030.0], 2400.0, "a"), "the lane after steps down"
     row = {"name": "Before", "mono": False, "value": 1421.0, "dots": [1418.0, 1421.0, 1477.0], "figure": "1,421 ms"}
     assert kit.chart([row], 1600.0).count('class="dot"') == 2
     lanes = kit.chart2([{**row, "before": {"value": 1421.0, "dots": [1418.0, 1421.0]}, "after": None}], 2400.0)
     assert lanes.count('class="dot b"') == 1, lanes
+    css = (Path(kit.__file__).with_name("base.css")).read_text(encoding="utf-8")
+    assert ".cr-p { container-type: inline-size; }" in css and "var(--gp, 1) * 100cqw" in css, "the step is the axis's"
+
+
+@logic("ui: the answer, the report and the comparison say a step of the overview's as the overview's, with a "
+       "link to it; a scenario's card says what it measures in words, its marks under it; a share bar's part "
+       "is as wide as its share")
+def _(report):
+    """A page says only what is on it (#1507). Every reason Check again cannot
+    start that the engine says as "the step under What to do next" is said
+    on the other pages as the overview's, with a link there
+    (`start_page._why_here`). A card of a stretch between two marks says what
+    it is in words, and the marks' names stand under it. A share bar's part
+    is as wide as its share and at least 2 px."""
+    import json
+
+    from . import words
+    from .pages import kit, start_page
+    english = json.loads((Path(kit.__file__).parent / "locales" / "en.json").read_text(encoding="utf-8"))
+    named = [k for k, v in english.items() if k.startswith("check.why.") and "What to do next" in str(v)]
+    assert named, "the overview's reasons"
+    for key in named:
+        said = start_page._why_here(words.Said(key, english[key]), "/t/")
+        assert said and '<a href="/t/">' in said and "What to do next" not in said, (key, said)
+    marked = english["check.card.marked"]
+    assert "`" not in marked and "{" not in marked, "a stretch is said in words"
+    assert "{marks}" in english["check.card.marks"]
+    css = (Path(kit.__file__).with_name("base.css")).read_text(encoding="utf-8")
+    assert ".split i { display: block; height: 100%; min-width: 2px; flex: 0 1 auto; }" in css
+    bar = kit.split([{"value": 97.0, "figure": "97", "name_html": "a"}, {"value": 3.0, "figure": "3", "name_html": "b"}])
+    assert 'style="width:97.00%"' in bar and 'style="width:3.00%"' in bar, bar
 
 
 @logic("compare page: a check's before and after are in one unit, a side with nothing in words, and the "

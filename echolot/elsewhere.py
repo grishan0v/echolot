@@ -3,7 +3,7 @@
 The button records on the phone, or reads the recordings `collect` left under
 `.echolot/traces/`. Recordings made somewhere else had no way in from the
 page: a CI artefact someone downloaded, the output folder of a macrobenchmark
-(#154), a recording a colleague sent. **Analyse trace files** on the start
+(#154), a recording a colleague sent. **Trace files from elsewhere** on the start
 page takes them in three steps:
 
 1. A person types the folder. A page in a browser cannot hand a path to the

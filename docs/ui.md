@@ -639,7 +639,7 @@ the press waits.
 ### Recordings made elsewhere
 
 A CI artefact someone downloaded, a macrobenchmark's output folder, a
-recording a colleague sent: **Analyse trace files**, a fold under the button,
+recording a colleague sent: **Trace files from elsewhere**, a fold under the button,
 reads them without the phone. Type the folder they are in, as a path on this
 computer (`~/Downloads/benchmark-results`, a path from the project's folder,
 or a whole one), and press **Look in this folder**. A browser cannot hand a
@@ -1240,7 +1240,7 @@ the page it opened and by nothing else:
 - Such a request may carry a form of at most 4096 bytes. One that carries
   more, or does not say how much, is refused unread, and so is one that ends
   before the length it stated. One thing in a form is a path: the folder
-  **Analyse trace files** looks in (below). Nothing else in a form is
+  **Trace files from elsewhere** looks in (below). Nothing else in a form is
   used as a path or as a command: a scenario has to be one the config names,
   a number of launches a whole number from 1 to 20, an investigation one the
   project has, what to set up one of the names the page offered, and a time
@@ -1261,7 +1261,7 @@ the page it opened and by nothing else:
   report's, and no file: no address is turned into a path on disk. The path
   is the report's, taken from the project's folder, and a file that does not
   begin the way a Perfetto trace begins is not sent.
-- The folder **Analyse trace files** names is the one path a request carries,
+- The folder **Trace files from elsewhere** names is the one path a request carries,
   and what it can give a page is no file. The server lists that folder one
   level deep and takes in only the names, sizes and times of files whose
   names end in `.perfetto-trace`, `.pftrace` or `.trace`, and how many such

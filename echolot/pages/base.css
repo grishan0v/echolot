@@ -361,7 +361,16 @@ html:has(.drawer.on), .no-js:has(.drawer:target) { overflow: hidden; }
   background-image: linear-gradient(to right, transparent calc(25% - 1px), var(--line) calc(25% - 1px) 25%, transparent 25% calc(50% - 1px),
     var(--line) calc(50% - 1px) 50%, transparent 50% calc(75% - 1px), var(--line) calc(75% - 1px) 75%, transparent 75%); }
 .bar { position: absolute; left: 0; top: 2px; bottom: 2px; min-width: 6px; border-radius: var(--r-o); background: var(--tint, var(--fill)); }
-.dot { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--chart-bg, var(--app)); box-shadow: inset 0 0 0 2.5px var(--ink); }
+/* A ring near another steps up or down from it, where the axis drawn is too short to hold the two side by side: `--gp`
+   and `--gn` are its distances to the ring before and after it, as shares of the axis, `--s` the way it steps
+   (`kit.dots`). The step is taken while one of them is under a ring and a gap, 14 px, at the axis's width. A ring
+   within 11 px of the one two before it, at the height the steps give both, is not drawn (`--g2`): its size is 0. */
+.cr-p { container-type: inline-size; }
+.dot { --lift: 7px; --r: clamp(0px, (var(--g2, 1) * 100cqw - 11px) * 999, 10px); position: absolute; top: 50%;
+  width: var(--r); height: var(--r); margin: calc(var(--r) / -2) 0 0 calc(var(--r) / -2); border-radius: 50%;
+  background: var(--chart-bg, var(--app)); box-shadow: inset 0 0 0 2.5px var(--ink);
+  translate: 0 calc(var(--s, 0) * max(clamp(0px, (14px - var(--gp, 1) * 100cqw) * 999, var(--lift)),
+    clamp(0px, (14px - var(--gn, 1) * 100cqw) * 999, var(--lift)))); }
 .thr { position: absolute; top: -5px; bottom: -5px; width: 2px; margin-left: -1px; border-radius: 2px; background: var(--ink); }
 .key { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); padding-top: var(--s2); color: var(--ink2); font-size: var(--t-xs); }
 .key span { display: inline-flex; align-items: center; gap: 6px; }
@@ -385,9 +394,9 @@ html:has(.drawer.on), .no-js:has(.drawer:target) { overflow: hidden; }
 
 /* a whole cut in parts: the piece that was found against the rest */
 /* a thin line, round at its ends, each part exactly its share wide; a light seam between parts, inside their widths */
-.split { display: flex; height: 8px; border-radius: var(--r-o); overflow: hidden; }
-.split i { display: block; height: 100%; min-width: 0; flex: none; }
-.split i + i { box-shadow: inset 2px 0 0 var(--card); }
+.split { display: flex; gap: 2px; height: 8px; border-radius: var(--r-o); overflow: hidden; }
+/* a part is as wide as its share, the 2 px between parts taken from each in proportion, and never under 2 px */
+.split i { display: block; height: 100%; min-width: 2px; flex: 0 1 auto; }
 .split .s-a { background: var(--fill); color: var(--btnt); }
 .split .s-b { background: var(--track); color: var(--ink); }
 .split-k { display: flex; flex-wrap: wrap; gap: var(--s1) 20px; padding-top: var(--s2); font-size: var(--t-sm); color: var(--ink2); }

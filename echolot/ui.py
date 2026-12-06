@@ -53,7 +53,7 @@ What it will and will not answer:
   when the server stops.
 - Anything other than GET also has to come from the server's own origin,
   and its body is a form of at most `BODY_CAP` bytes. One field of one form
-  is a path: the folder Analyse trace files looks in (`echolot/elsewhere.py`).
+  is a path: the folder Trace files from elsewhere looks in (`echolot/elsewhere.py`).
   It is listed one level deep, by the names, sizes and times of the
   recordings in it and the wall clock at the head of each, nothing in it is
   served, and the recordings

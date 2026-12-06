@@ -345,7 +345,7 @@ def test_the_whole_window_before_and_after():
     check("before is drawn in the soft neutral, after in the colour of measured time",
           "var(--track)" in lanes[0].one("i", "bar").attrs["style"]
           and "var(--track)" not in lanes[1].one("i", "bar").attrs["style"])
-    check("a dot per launch, launches on one spot one dot", [len(r.all("i", "dot")) for r in lanes] == [2, 1])
+    check("a dot per launch, launches on one spot one dot", [len(r.all("i", "dot")) for r in lanes] == [3, 2])
     check("the time limit is a line through both", [len(r.all("i", "thr")) for r in lanes] == [1, 1])
     key = [s.text for s in fig.one("p", "key").all("span")]
     check("and the key names it", key == ["median", "each launch", "your limit, 0.52 s"], key)
@@ -371,6 +371,20 @@ def test_no_window_no_chart():
 
 
 # --- the checks -------------------------------------------------------------------------
+
+
+def test_a_checks_two_sides_share_one_unit_and_a_side_with_nothing_is_a_word():
+    page = page_of(*every_movement())
+    rows = [n for n in page.walk() if n.attrs.get("class") == "ba"]
+    sides = [[s for s in r.all("span") if {"ba-b", "ba-a"} & set(s.attrs["class"].split())] for r in rows]
+    figures = [[s.text for s in two if "ba-w" not in s.attrs["class"]] for two in sides]
+    check("every check's row has its two sides", len(rows) >= 4 and all(len(two) == 2 for two in sides))
+    check("where both are figures, both are in one unit, the one the larger takes",
+          all(len({f.rsplit(" ", 1)[-1] for f in two}) == 1 for two in figures if len(two) == 2)
+          and ["200 ms", "50 ms"] in figures, figures)
+    words = [s.text for two in sides for s in two if "ba-w" in s.attrs["class"]]
+    check("a side with nothing is a word, set as text, not as a figure",
+          words == ["nothing", "nothing"] and all(not w[0].isdigit() for w in words), words)
 
 
 def test_a_check_per_item_in_the_readings_order_and_words():
@@ -553,8 +567,8 @@ def test_a_row_of_the_comparison_is_two_lanes_before_above_after():
     lanes = {r.one("span", "mono").text: r for r in chart.all("div", "cr")[1:]}
     kept, gone = lanes["worker_pool_0"], lanes["worker_pool_1"]
     check("a row on both sides has a bar and its dots in each lane",
-          [len(kept.all("i", "bar", )), len(kept.one("div", "two").all("i", "b")), len(kept.one("div", "two").all("i", "a"))] == [2, 2, 2])
-    check("a row that is gone has the lane before alone", len(gone.one("div", "two").all("i", "b")) == 2
+          [len(kept.all("i", "bar", )), len(kept.one("div", "two").all("i", "b")), len(kept.one("div", "two").all("i", "a"))] == [2, 3, 3])
+    check("a row that is gone has the lane before alone", len(gone.one("div", "two").all("i", "b")) == 3
           and not gone.one("div", "two").all("i", "a"))
     check("the figures say from what to what, and what became of the row",
           (kept.one("div", "cr-v").one("b").text, kept.one("div", "cr-v").one("span").text) == ("504 → 204 ms", "smaller")

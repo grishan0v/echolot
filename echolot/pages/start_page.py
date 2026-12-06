@@ -633,7 +633,7 @@ def _said(said: dict[str, Any] | None, todo: Any = "") -> str:
 
 def _kept(kept: dict[str, Any], far: bool) -> str:
     """Where a macrobenchmark round that failed kept the recordings it made,
-    and, where the page has Analyse trace files, that it reads them: its
+    and, where the page has Trace files from elsewhere, that it reads them: its
     field holds the folder already (`check.kept_round`). Then what the
     recordings of each test that failed say of the scenario's end, as
     `collect` said it, named by test where there are several."""
@@ -741,14 +741,16 @@ def _card(c: dict[str, Any], field: bool = False) -> str:
     name under that; the mark of the one to start with; and the sentence
     that says what it measures and where it stands. A macrobenchmark's card
     says, while the form has the field of the number (`field`), that a press
-    of it does not use that number (`own_count`)."""
+    of it does not use that number (`own_count`). The names of the marks
+    that cut its stretch stand in a quiet line under the sentence."""
     start = f' <span class="opt-start">{e(t("start.card.start_here"))}</span>' if c.get("start") else ""
     named = f'<span class="opt-n"><code>{e(c["name"])}</code></span>' if c.get("title") else ""
     text = f'{c["text"]} {own_count()}' if field and c.get("mode") == "gradle" else c["text"]
+    marks = f'<span class="opt-m">{kit.prose(c["marks"])}</span>' if c.get("marks") else ""
     return (f'<label class="opt"><input type="radio" name="what" form="check-form" value="{e(c["do"] + ":" + c["name"])}"'
             f'{" checked" if c["chosen"] else ""}><span class="rd"></span>'
             f'<span class="opt-t">{e(c.get("title") or c["name"])}{start}</span>{named}'
-            f'<span class="opt-d">{kit.prose(text)}</span></label>')
+            f'<span class="opt-d">{kit.prose(text)}</span>{marks}</label>')
 
 
 def _choices(offer: dict[str, Any]) -> str:
@@ -1373,7 +1375,8 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
 # What keeps a check from starting, said on the overview as the step under
 # What to do next (`check._stops_all`), and said on another page as what
 # that page can say: the overview has the step, and a link leads there.
-_ON_OVERVIEW = {"check.why.init": "again.why.init", "check.why.doctor": "again.why.doctor",
+_ON_OVERVIEW = {"check.why.init": "again.why.init", "check.why.init_older": "again.why.init_older",
+                "check.why.doctor": "again.why.doctor",
                 "check.why.setup": "again.why.setup", "check.why.fix_config": "again.why.fix_config"}
 
 

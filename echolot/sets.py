@@ -49,7 +49,7 @@ SUFFIXES = (".perfetto-trace", ".pftrace", ".trace")
 # What Macrobenchmark names the trace of one iteration: the test's class's
 # simple name, its method (a parameterized one with its parameters,
 # `startup[mode=COLD]`), the iteration, and when, in the phone's own time.
-# `echolot ui`'s Analyse trace files reads names with it too (elsewhere.py).
+# `echolot ui`'s Trace files from elsewhere reads names with it too (elsewhere.py).
 MACRO_NAME = re.compile(r"^(?P<test>.+)_iter(?P<iter>\d+)_"
                         r"(?P<when>\d{4}-\d\d-\d\d-\d\d-\d\d-\d\d)(?:-\d+)*"
                         r"\.(?:perfetto-trace|pftrace|trace)$")

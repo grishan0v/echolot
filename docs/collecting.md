@@ -1391,7 +1391,7 @@ and whether it passed, and the `analyze` that reads one test's. Left in the
 module's output directory, they would be gone with the task's next run.
 `collect.json` names the folder (`kept`), and the start page of
 [`echolot ui`](ui.md#recordings-made-elsewhere) says where they are and opens
-**Analyse trace files** with that folder filled in.
+**Trace files from elsewhere** with that folder filled in.
 
 Under a test that failed, `collect` reads that test's kept traces for the
 scenario's end anchor, one slice by name and no window cut, and says in one

@@ -1623,7 +1623,7 @@ def test_a_macrobenchmark_whose_build_failed_shows_the_reason_and_where_all_of_i
 def test_a_macrobenchmark_round_that_failed_offers_what_it_recorded_to_analyse_trace_files(project):
     """A round that failed keeps the traces it wrote beside the set, and
     `collect` said how to read them as a command to type. The page says
-    where they are, and fills the folder into Analyse trace files."""
+    where they are, and fills the folder into Trace files from elsewhere."""
     from echolot import runner
 
     a_run(project.app().config(BENCHMARK).agents().doctor(), "collect", mode="gradle", launches=None,
@@ -1647,9 +1647,9 @@ def test_a_macrobenchmark_round_that_failed_offers_what_it_recorded_to_analyse_t
     check("what to do points at collect's own line for it", "and its line that starts with → says what to do "
           "about it. Then press the button again." in page.one("div", id="run").text, page.one("div", id="run").text)
     said = page.one("p", id="run-kept")
-    check("where the recordings are, and that Analyse trace files reads them", said.text
+    check("where the recordings are, and that Trace files from elsewhere reads them", said.text
           == "The 2 recordings the round made before it failed are kept in "
-          ".echolot/traces/startup-failed-20261130-234219. Analyse trace files, below, reads them: the folder is "
+          ".echolot/traces/startup-failed-20261130-234219. Trace files from elsewhere, below, reads them: the folder is "
           "filled in.", said.text)
     check("the link leads to it", said.one("a").attrs["href"] == "#elsewhere")
     fold, field = page.one("div", id="elsewhere").one("details"), page.one("input", name="folder")
@@ -1904,8 +1904,12 @@ def test_several_scenarios_are_choice_cards(project):
     check("a card per scenario: its name, what it measures and where it stands", [
         (c.one("span", "opt-t").text, c.one("span", "opt-d").text) for c in cards] == [
         ("coldStart", "The launch of the app, as the phone records it. Last checked 2 hours ago."),
-        ("feedScroll", "The stretch from feed_scroll_start to feed_scroll_end. 2 recordings wait to be read.")],
+        ("feedScroll", "A stretch the app's code marks at both ends. 2 recordings wait to be read.")],
         [c.text for c in cards])
+    check("the marks that cut a stretch are named under it, in a quiet line, and the launch has none",
+          [[m.text for m in c.all("span", "opt-m")] for c in cards]
+          == [[], ["In the code: feed_scroll_start → feed_scroll_end"]]
+          and [m.text for m in cards[1].one("span", "opt-m").all("code")] == ["feed_scroll_start", "feed_scroll_end"])
     radios = [c.one("input") for c in cards]
     check("each is a radio of the button's form; the one the page is about is chosen",
           [(r.attrs["type"], r.attrs["name"], r.attrs["form"], r.attrs["value"], "checked" in r.attrs) for r in radios] == [

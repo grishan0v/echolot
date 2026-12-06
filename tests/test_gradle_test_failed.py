@@ -111,7 +111,7 @@ def test_the_traces_of_a_failed_round_are_kept_beside_the_set(tmp_path, monkeypa
           and f"echolot analyze {folders[0]}/StartupBenchmark_startupCold_iter*.perfetto-trace"
           in err, err)
     said = state.collect_state(project)
-    check("collect.json names the folder, for the start page to offer it to Analyse trace files",
+    check("collect.json names the folder, for the start page to offer it to Trace files from elsewhere",
           said["status"] == "failed" and said.get("kept") == str(folders[0]), said)
 
 

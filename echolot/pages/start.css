@@ -194,6 +194,7 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
 .opt-t { font-weight: 500; overflow-wrap: anywhere; }
 .opt-n { grid-column: 2; font-size: var(--t-sm); line-height: 1.45; overflow-wrap: anywhere; }
 .opt-d { grid-column: 2; color: var(--ink2); font-size: var(--t-sm); line-height: 1.45; overflow-wrap: anywhere; }
+.opt-m { grid-column: 2; color: var(--ink2); font-size: var(--t-xs); line-height: 1.45; overflow-wrap: anywhere; }
 /* the mark of the card to start with: an outline, so that it reads on a
    chosen card's tint as on a well */
 .opt-start { display: inline-block; margin-left: var(--s1); padding: 1px 9px; border-radius: var(--r-o); vertical-align: 1px;
