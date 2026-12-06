@@ -1296,9 +1296,13 @@ def test_a_mark_past_the_end_of_the_axis_is_not_drawn():
 def test_the_top_bar_says_where_the_page_is_about_and_the_rail_the_pages():
     bar = read(kit.topbar(["com.example.app", None, "coldStart"],
                           [("start", "Overview", "/t/", False), ("report", "Report", "/t/report", True),
-                           ("after", "Comparison", None, False)], phone="Pixel_8"))
+                           ("after", "Comparison", None, False)],
+                          phone={"ready": True, "model": "Pixel_8", "android": "14"}))
     check("where the page is about, without what is not known", bar.one("span", "crumb").text == "com.example.app coldStart")
-    check("the phone by its model", bar.one("span", "phone").one("span", "ph-m").text == "Pixel_8")
+    check("the app's id in mono, the page's own words not", [x.text for x in bar.one("span", "crumb").all(None, "mono")]
+          == ["com.example.app"], bar.one("span", "crumb").raw())
+    check("the phone by its model and Android version", bar.one("span", "phone").one("b").text == "Pixel_8"
+          and bar.one("span", "phone").one("small").text == "Android 14")
     icons = bar.one("nav", "rail").all("a", "rl")
     check("the pages as the rail, the current one marked for a screen reader, one with nothing to show off",
           [(a.text, a.attrs.get("href"), a.attrs.get("aria-current"), a.attrs.get("aria-disabled")) for a in icons]

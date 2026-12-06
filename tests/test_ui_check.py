@@ -766,9 +766,10 @@ THREE = ONE + "EXAMPLE0002          device product:husky model:Pixel_8_Pro devic
 
 
 def readiness(page) -> list[tuple[str, str, str, str]]:
-    """The card's rows: what each is about, its tone, the words under its
-    name, and how it ends: a check, More that unfolds its sentence, or More
-    that goes to another card."""
+    """The card's lines, the rows it opens ahead of the ticks (#1490): what
+    each is about, its tone, the words under its name, and how it ends: a
+    check, More that unfolds its sentence, or More that goes to another
+    card. A tick has no words under its name and ends in its check."""
     out = []
     for li in page.one("ul", "ready").all("li"):
         sub = li.all("span", "rd-sub")
@@ -782,15 +783,16 @@ def card_of(page, name: str):
     return page.one("div", "dash-card", data_card=name)
 
 
-COMPUTER, APP_ROW = ("computer", "green", "Self-check passed", "check"), ("app", "green", "The benchmark build", "check")
+COMPUTER, PHONE, APP_ROW = (("computer", "green", "", "check"), ("phone", "green", "", "check"),
+                           ("app", "green", "", "check"))
 
 
-@pytest.mark.parametrize("listing, phone, head", [
-    ("", ("phone", "red", "Not ready", "fold"), "A phone is needed"),
-    (ONE, ("phone", "green", "Pixel_8", "check"), "Ready to check the app"),
-    (THREE, ("phone", "red", "3 devices", "fold"), "Pick a phone to record on"),
+@pytest.mark.parametrize("listing, lines, head", [
+    ("", [("phone", "red", "Not ready", "fold"), COMPUTER, APP_ROW], "A phone is needed"),
+    (ONE, [COMPUTER, PHONE, APP_ROW], "Ready to check the app"),
+    (THREE, [("phone", "red", "3 devices", "fold"), COMPUTER, APP_ROW], "Pick a phone to record on"),
 ], ids=["no device", "one", "three, none picked"])
-def test_the_readiness_card_has_a_row_for_the_computer_the_phone_and_the_app(project, adb, listing, phone, head):
+def test_the_readiness_card_ticks_what_passes_and_opens_a_row_for_what_does_not(project, adb, listing, lines, head):
     adb.listing = listing
     site, _ = serving(project.ready())
     page = page_of(site)
@@ -799,11 +801,18 @@ def test_the_readiness_card_has_a_row_for_the_computer_the_phone_and_the_app(pro
     card = card_of(page, "ready")
     check("the card stands where dash.layout puts it: on the right, beside the check",
           card in page.all("div", "dash-col")[1].kids and card_of(page, "check") in page.all("div", "dash-col")[0].kids)
-    check("titled, with Refresh at its head", card.one("h2").text == "Readiness"
-          and card.one("a", "rd-again").attrs["href"] == site.url("anew"))
-    check("three rows, each its name and a few words", readiness(page) == [COMPUTER, phone, APP_ROW], readiness(page))
-    row = card.all("li")[1]
-    if phone[1] == "red":
+    compact = listing == ONE
+    check("titled All ready where all is green, Readiness where a row is open, with Refresh at its head, "
+          "an icon named for a screen reader", card.one("h2").text == ("All ready" if compact else "Readiness")
+          and card.one("a", "rd-again").attrs["href"] == site.url("anew")
+          and card.one("a", "rd-again").attrs["aria-label"] == "Refresh", card.one("h2").text)
+    check("a row for what does not pass, ahead of a tick for each that does", readiness(page) == lines, readiness(page))
+    names = {"computer": "Computer", "phone": "Phone", "app": "App"}
+    check("a tick is its name beside a check, nothing under it",
+          [li.one("span", "rd-name").text for li in card.all("li", "rd-tick")]
+          == [names[x[0]] for x in lines if x[1] == "green"] and not card.all("li", "rd-tick")[0].all("span", "rd-sub"))
+    row = next(li for li in card.all("li") if li.attrs["data-row"] == "phone")
+    if not compact:
         check("a phone that is not ready is a red row whose More unfolds why",
               row.one("summary").one("span", "rd-go").text == "More"
               and row.one("p", "rd-says").text.startswith("in the way: The phone is not ready: "), row.text)
@@ -813,7 +822,9 @@ def test_the_readiness_card_has_a_row_for_the_computer_the_phone_and_the_app(pro
               hint(page) == "Not yet: the Phone row under Readiness says what is in the way."
               and "EXAMPLE000" not in card_of(page, "check").text, hint(page))
     else:
-        check("a row that passes ends in a check, its sentence for a screen reader",
+        check("compact: no row, a tick for each, its sentence for a screen reader", not card.all("div", "rd-row")
+              and not card.all("details") and len(card.all("li", "rd-tick")) == 3
+              and
               row.one("p", "rd-says").attrs["class"] == "vh rd-says"
               and row.one("p", "rd-says").text == "ready: The phone is connected: Pixel_8.", row.text)
 
@@ -825,8 +836,9 @@ def test_with_three_devices_the_list_is_one_tab_stop_and_the_one_recorded_on_is_
     site, _ = serving(project)
     reply = get(site)
     page = read(reply.body)
-    check("green: the device local.yml names", readiness(page)[1] == ("phone", "green", "3 devices", "check"),
-          readiness(page))
+    check("green: the device local.yml names, a tick, the devices under the ticks",
+          readiness(page)[1] == ("phone", "green", "", "check")
+          and card_of(page, "ready").one("h2").text == "All ready", readiness(page))
     devs = card_of(page, "ready").one("div", "devs")
     check("one list the arrow keys move along, with the script that moves them",
           "data-rove" in devs.attrs and "[data-rove]" in reply.body)
@@ -892,6 +904,51 @@ def test_in_a_browser_tab_comes_to_the_selected_device_and_the_arrows_move_on(ch
                   (project.root / "local.yml").read_text(encoding="utf-8"), pressed)
         finally:
             tab.close()
+
+
+# Where an element stands in the card's grid: its icon's left edge and its
+# text's, from the left edge of the box it sits in, and the card's height.
+_GRID = """(() => {
+  const card = document.querySelector('.start-ready').closest('.dash-card') || document.querySelector('.start-ready');
+  const at = (box, el) => Math.round(el.getBoundingClientRect().left - box.getBoundingClientRect().left);
+  const row = document.querySelector('.ready .rd-row');
+  const devs = document.querySelector('.devs');
+  const dv = devs && devs.querySelector('.dv:not(.dv-off)');
+  return {height: Math.round(card.getBoundingClientRect().height),
+          row: row && [at(row, row.querySelector('svg')), Math.round(row.querySelector('svg').getBoundingClientRect().width),
+                       at(row, row.querySelector('.rd-tx'))],
+          dev: dv && [at(devs, dv.querySelector('svg')), at(devs, dv.querySelector('.dv-name')),
+                      Math.round(dv.getBoundingClientRect().height)],
+          again: (() => { const r = document.querySelector('.rd-again').getBoundingClientRect(); return [r.width, r.height]; })()};
+})()"""
+
+
+@pytest.mark.parametrize("listing, picked", [(ONE, None), ("", None), (THREE, "EXAMPLE0002")],
+                         ids=["all green", "no phone", "three devices"])
+def test_in_a_browser_the_readiness_card_is_compact_and_its_rows_stand_on_the_12_40_grid(chrome, project, adb, listing,
+                                                                                         picked):
+    """The prototype's card (#1490): about 100 px high with everything
+    green, a row's 16 px icon at 12 and its words at 40, a device's the
+    same in the list, and Refresh a 32 px square."""
+    adb.listing = listing
+    project.ready()
+    if picked:
+        (project.root / "local.yml").write_text(f"runner:\n  device: {picked}\n", encoding="utf-8")
+    with running(project) as server:
+        tab = chrome.page(1440, 900, reduce=True)
+        try:
+            tab.goto(f"http://{ui.HOST}:{server.site.port}/{server.site.token}/")
+            got = tab.eval(_GRID)
+        finally:
+            tab.close()
+    check("Refresh is a 32 px square", got["again"] == [32, 32], got)
+    if listing == ONE:
+        check("compact: no row, and the card about the prototype's 100 px high", got["row"] is None
+              and got["height"] <= 120, got)
+    elif listing == "":
+        check("the phone's row: a 16 px icon at 12, its words at 40", got["row"] == [12, 16, 40], got)
+    else:
+        check("a device: its icon at 12, its name at 40, the row 32 px high", got["dev"] == [12, 40, 32], got)
 
 
 def test_a_computer_that_did_not_pass_goes_to_its_self_check(project):

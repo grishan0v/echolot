@@ -190,8 +190,8 @@ def test_a_project_with_no_config_gets_the_question_and_one_button(project, adb)
     check("no button that has nothing to press yet, and no step to copy in its place",
           not page.all("button", id="check-go") and not page.all("section", aria_labelledby="next-h"))
     check("with no phone at hand Refresh is not the next step: the project is set up without one",
-          lines(page)["The phone"][0] == "red" and page.one("a", "btn").text == "Refresh"
-          and "primary" not in page.one("a", "btn").attrs["class"])
+          lines(page)["The phone"][0] == "red" and page.one("a", "rd-again").attrs["aria-label"] == "Refresh"
+          and "primary" not in page.one("a", "rd-again").attrs["class"])
     check("nothing is written by drawing it", not init.ran and not (project.root / "echolot.yml").exists())
 
 

@@ -238,15 +238,15 @@ def test_every_page_the_server_draws_has_the_switch_in_its_language(project):
         for accept, lang, back in (("en", "en", "Back to the start"), ("ru", "ru", "На стартовую страницу")):
             reply = get(site, path, **{"Accept-Language": accept})
             page = read(reply.body)
-            switch = page.one("details", "lang")
-            form = switch.one("form")
+            form = page.one("form", "lang")
             check(f"/{path} in {lang}: the page says so", f'<html lang="{lang}"' in reply.body)
             check(f"/{path} in {lang}: a form to the server", form.attrs["action"] == f"/{site.token}/lang"
                   and form.attrs["method"] == "post")
-            choices = [(b.attrs["value"], b.text, b.attrs.get("aria-current")) for b in form.all("button")]
-            check(f"/{path} in {lang}: each language by its own name, this one marked", choices == [
-                ("en", "English", "true" if lang == "en" else None), ("ru", "Русский", "true" if lang == "ru" else None)],
-                  choices)
+            other, name, said = ("ru", "Русский", "Switch to Русский") if lang == "en" else \
+                ("en", "English", "Переключить на English")
+            choices = [(b.attrs["value"], b.attrs["lang"], b.text, b.attrs["aria-label"]) for b in form.all("button")]
+            check(f"/{path} in {lang}: one press, which shows the other language", choices == [
+                (other, other, other.upper(), said)], choices)
             if path == "nowhere":
                 check("and the page of no address speaks it", back in page.text, page.text)
 
@@ -303,6 +303,8 @@ OPEN, CLOSE = "⟦", "⟧"
 NOT_TEXT = {"script", "style", "code", "pre", "svg", "textarea"}
 # The brand and the products a page names, in every language.
 NAMES = ["echolot", "Perfetto UI", "Claude Code", "Codex", "Cursor"]
+# The model of the phone the tests' adb lists, which the top bar's chip names as adb gives it, on every served page.
+NAMES += ["Pixel_8"]
 # Attributes a reader reads: a screen reader's name, a tooltip's.
 READ_ATTRS = {"aria-label", "title", "placeholder", "alt", "data-tip"}
 # What is not a sentence: a figure, its unit, a moment as a file says it (in UTC).
@@ -863,7 +865,7 @@ START_KEYS = frozenset({
     "dash.head.recording", "dash.head.regress", "dash.head.report_ok", "dash.head.setup", "dash.kpi.attention",
     "dash.kpi.limit", "dash.kpi.took.launch", "dash.kpis", "dash.primary.check", "dash.primary.check_again",
     "dash.primary.dig", "dash.primary.doctor", "dash.primary.setup", "dash.primary.stop", "dash.ready.app",
-    "dash.ready.app_build", "dash.ready.app_not_ready", "dash.ready.computer", "dash.ready.computer_ok",
+    "dash.ready.app_not_ready", "dash.ready.computer",
     "dash.ready.more", "dash.ready.not_checked", "dash.ready.phone", "dash.ready.phone_not_ready", "dash.ready.phones",
     "dash.ready.title", "dash.skip", "dig.on.lead", "doctor.failed_of", "doctor.press", "doctor.running", "doctor.sub",
     "doctor.title", "elsewhere.folder_label", "elsewhere.lead", "elsewhere.look", "elsewhere.placeholder",

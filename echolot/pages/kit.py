@@ -15,12 +15,14 @@ from a More link where the explanation was.
 from __future__ import annotations
 
 import base64
+import contextlib
+import contextvars
 import functools
 import html
 import math
 import re
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import Any, Callable, Iterable, Iterator, Sequence
 
 from ..plain import (FINE, MOVE_MARKER, NEEDS_ATTENTION, NO_LIMIT, NOT_CHECKED, WORTH_A_LOOK,
                      verdict_word)
@@ -268,24 +270,24 @@ def theme() -> str:
 
 def languages() -> str:
     """The switch between the languages, on a page `echolot ui` serves and
-    where there is more than one catalog: the active one's code, which opens
-    a list of every language by its own name. Each is a button of a form to
+    where there is more than one catalog: one press, which shows the code of
+    the language it switches to ("RU" on an English page), the next catalog
+    in turn where there are more than two. It is the button of a form to
     the server, which remembers the choice and brings the reader back to the
     page the form was sent from (`ui.py`, "lang"): the page itself does not
-    write its address, so two addresses of one page draw the same bytes. A fold and a form: it works with script switched
-    off, and with script on, what the reader did on the page goes along
-    (`base.js`). Nothing for a page written to disk."""
+    write its address, so two addresses of one page draw the same bytes. A
+    form works with script switched off, and with script on, what the reader
+    did on the page goes along (`base.js`). Nothing for a page written to
+    disk."""
     form = i18n.switch()
     have = i18n.languages()
     if not form or len(have) < 2:
         return ""
     now = i18n.active()
-    items = "".join(
-        f'<button type="submit" name="lang" value="{e(code)}" lang="{e(code)}"'
-        + (' aria-current="true"' if code == now else "") + f'>{e(i18n.name(code))}</button>' for code in have)
-    return (f'<details class="lang" id="lang"><summary aria-label="{e(t("top.language", name=i18n.name(now)))}">'
-            f'<span aria-hidden="true">{e(now.split("-")[0].upper())}</span>{drawn("chev")}</summary>'
-            f'<form method="post" action="{e(form["action"])}" class="lang-m">{items}</form></details>')
+    to = have[(have.index(now) + 1) % len(have)] if now in have else have[0]
+    return (f'<form method="post" action="{e(form["action"])}" class="lang" id="lang">'
+            f'<button type="submit" class="ib" name="lang" value="{e(to)}" lang="{e(to)}"'
+            f' aria-label="{e(t("top.language", name=i18n.name(to)))}">{e(to.split("-")[0].upper())}</button></form>')
 
 
 def arrive(i: int) -> str:
@@ -328,6 +330,44 @@ def rail(steps: Steps) -> str:
     return f'<nav class="rail" aria-label="{e(t("top.rail"))}"><div class="grp">{"".join(items)}</div></nav>'
 
 
+# The phone of the request a served page is drawn for, read only when a top
+# bar asks (`phone_from`): a page written to disk has none.
+_PHONE: contextvars.ContextVar[Callable[[], "dict[str, Any] | None"] | None] = contextvars.ContextVar(
+    "phone", default=None)
+
+
+@contextlib.contextmanager
+def phone_from(read: Callable[[], "dict[str, Any] | None"]) -> Iterator[None]:
+    """Draw with `read` as the way to the phone for the top bar's chip."""
+    token = _PHONE.set(read)
+    try:
+        yield
+    finally:
+        _PHONE.reset(token)
+
+
+def phone_chip(phone: dict[str, Any] | None) -> str:
+    """The phone a check records on, as the top bar says it: a square with
+    the phone, green when it is ready and red when it is not, and beside it
+    two lines, the model and the Android version where adb gives them. With
+    no phone ready, it says so, and to connect one where adb lists none. On
+    a narrow screen the square stays and the lines are said to a screen
+    reader (`base.css`)."""
+    if not phone:
+        return ""
+    if phone.get("ready"):
+        model = phone.get("model") or t("top.phone.unnamed")
+        android = phone.get("android")
+        lines = f'<b>{e(model)}</b>' + (f'<small>{e(t("top.phone.android", version=android))}</small>' if android else "")
+        kind = "ok"
+    else:
+        lines = (f'<b>{e(t("top.phone.none"))}</b><small>{e(t("top.phone.connect"))}</small>' if not phone.get("attached")
+                 else f'<b>{e(t("top.phone.not_ready"))}</b>')
+        kind = "off"
+    return (f'<span class="phone {kind}"><span class="ph-i">{drawn("phone")}</span>'
+            f'<span class="ph-t"><span class="vh">{e(t("top.phone"))} </span>{lines}</span></span>')
+
+
 def app_mark(name: str | None, href: str | None) -> str:
     """The app beside its id: its icon at 20 px from the server that drew
     the page (`href`), or, where there is none, the first letter of its name
@@ -345,27 +385,31 @@ def app_mark(name: str | None, href: str | None) -> str:
     return f'<span class="appi ltr" aria-hidden="true">{e(letter.upper())}</span>'
 
 
-def topbar(crumbs: Sequence[str | None], steps: Steps = (), phone: str | None = None, icon: str = "") -> str:
-    """The bar at the top: the mark, where this page is about (the app, then
-    the scenario), the phone a check records on by its model, and at the
-    right the languages, the theme and All settings; under it, on a page
-    `echolot ui` serves, the rail of the other pages (`rail`). All settings
-    is a place on the start page, and is there where the rail leads to it.
-    `icon` is the app's mark (`app_mark`), drawn before its id."""
+def topbar(crumbs: Sequence[str | None], steps: Steps = (), phone: dict[str, Any] | None = None, icon: str = "") -> str:
+    """The bar at the top: the mark, where this page is about (the app's id,
+    then the scenario, both in mono, then words of the page's own), the phone
+    a check records on (`phone_chip`: `phone`, or on a served page the one
+    `phone_from` reads), and at the right the language, the theme and All
+    settings; under it, on a page `echolot ui` serves, the rail of the other
+    pages (`rail`). All settings is a place on the start page, and is there
+    where the rail leads to it. `icon` is the app's mark (`app_mark`), drawn
+    before its id."""
     # A space either side of the slash: the line breaks there, between two
     # names, and never inside one ("col / dStart", #825).
-    named = [e(c) for c in crumbs if c]
-    crumb = ' <i aria-hidden="true"></i> '.join([f"<b>{named[0]}</b>", *named[1:]] if named else [])
+    app, scenario, *words = [*crumbs, None, None][:max(len(crumbs), 2)]
+    named = ([f'<b class="mono">{e(app)}</b>'] if app else []) + ([f'<span class="mono">{e(scenario)}</span>'] if scenario else []) \
+        + [e(w) for w in words if w]
+    crumb = ' <i aria-hidden="true"></i> '.join(named)
     if crumb and icon:
         crumb = f'{icon}<span class="cr-t">{crumb}</span>'
-    chip = (f'<span class="phone">{drawn("phone")}<span class="vh">{e(t("top.phone"))} </span>'
-            f'<span class="ph-m">{e(phone)}</span></span>') if phone else ""
+    if phone is None and (read := _PHONE.get()) is not None:
+        phone = read()
     start = next((href for key, _, href, _ in steps if key == "start" and href is not None), None)
     settings = (f'<a class="ib" href="{e(start)}#settings" aria-label="{e(t("top.settings"))}">{drawn("settings")}</a>'
                 if start is not None else "")
     return (f'<header class="top"><span class="brand">{MARK}<span>echolot</span></span>'
             + (f'<span class="crumb">{crumb}</span>' if crumb else "")
-            + f'<span class="top-r">{chip}{languages()}{theme()}{settings}</span></header>'
+            + f'<span class="top-r">{phone_chip(phone)}{languages()}{theme()}{settings}</span></header>'
             + (rail(steps) if steps else ""))
 
 
@@ -475,13 +519,20 @@ _PATHS = {
     "close": "M5.5 5.5l9 9M14.5 5.5l-9 9",
     "out": "M11 4h5v5M16 4l-7 7M14 12.2V16H4V6h3.8",
     "copy": "M7.2 7.2h9v9h-9zM3.8 12.8V3.8h9",
+    "refresh": "M16.7 9.2a6.7 6.7 0 1 0-1.9 4.7M16.7 3.3v5.9h-5.9",
     "dot": "M10 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z",
     # the pages of the rail, and the top bar's phone and settings
     "overview": "M3.5 3.5h5v5h-5zM11.5 3.5h5v5h-5zM3.5 11.5h5v5h-5zM11.5 11.5h5v5h-5z",
     "answer": "M3.3 4.2h13.4v9.2H7.5l-4.2 3.3zM7.5 8.8l1.7 1.7 3.3-3.3",
     "compare": "M3.3 16.7h13.4M5 9.2h3.3v7.5H5zM11.7 4.2h3.3v12.5h-3.3z",
     "phone": "M7.4 2.5h5.2a1.6 1.6 0 0 1 1.6 1.6v11.8a1.6 1.6 0 0 1-1.6 1.6H7.4a1.6 1.6 0 0 1-1.6-1.6V4.1a1.6 1.6 0 0 1 1.6-1.6ZM9.2 14.8h1.6",
-    "settings": "M3.5 6h7M14.5 6h2M3.5 14h2M9.5 14h7M12.5 4v4M7.5 12v4",
+    "settings": ("M12.5 10a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM16.17 12.5a1.42 1.42 0 0 0 .25 1.5l.08.08a1.67 1.67 0 1 1-2.33 "
+                 "2.33l-.08-.08a1.42 1.42 0 0 0-1.5-.25 1.42 1.42 0 0 0-.83 1.25V17.5a1.67 1.67 0 1 1-3.33 0v-.08a1.42 1.42 0 0 0-.92"
+                 "-1.25 1.42 1.42 0 0 0-1.5.25l-.08.08a1.67 1.67 0 1 1-2.33-2.33l.08-.08a1.42 1.42 0 0 0 .25-1.5 1.42 1.42 0 0 0-1.25"
+                 "-.83H2.5a1.67 1.67 0 1 1 0-3.33h.08a1.42 1.42 0 0 0 1.25-.92 1.42 1.42 0 0 0-.25-1.5l-.08-.08a1.67 1.67 0 1 1 2.33"
+                 "-2.33l.08.08a1.42 1.42 0 0 0 1.5.25H7.5a1.42 1.42 0 0 0 .83-1.25V2.5a1.67 1.67 0 1 1 3.33 0v.08a1.42 1.42 0 0 0 .83"
+                 " 1.25 1.42 1.42 0 0 0 1.5-.25l.08-.08a1.67 1.67 0 1 1 2.33 2.33l-.08.08a1.42 1.42 0 0 0-.25 1.5V7.5a1.42 1.42 0 0 0"
+                 " 1.25.83H17.5a1.67 1.67 0 1 1 0 3.33h-.08a1.42 1.42 0 0 0-1.25.83Z"),
     # the rows of the start page's Readiness card besides the phone: a screen on its stand, a box
     "computer": "M3.3 4.2h13.4v9.2H3.3zM7.5 16.7h5M10 13.4v3.3",
     "app": "M10 2.9 16.4 6.4v7.2L10 17.1 3.6 13.6V6.4L10 2.9ZM3.6 6.4 10 9.9l6.4-3.5M10 9.9v7.2",

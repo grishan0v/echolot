@@ -246,6 +246,11 @@ class Visit:
             self._last = hunt_mod.last(self.site.project)
         return self._last
 
+    def phone(self) -> dict[str, Any]:
+        """The phone for the top bar's chip (`ready.chip`), asked once a page
+        draws its bar."""
+        return ready.chip(self.site.project, self.site.config, self.site.src, self.st)
+
     def steps(self, here: str | None) -> list[kit.Step]:
         """The rail of the pages (`kit.rail`): every page that is a step,
         from the first visit on. One that has something to show leads to its
@@ -1407,7 +1412,7 @@ def _drawn(site: Site, method: str, rest: str, route: Route | None, params: dict
             return Reply(404, t("ui.no_address") + "\n", "text/plain; charset=utf-8")
     name = route.name if route else "no such page"
     try:
-        with site.drawing:
+        with site.drawing, kit.phone_from(visit.phone):
             page = (route.draw(visit, params) if route else
                     _nothing(visit, t("ui.no_page.title"), t("ui.no_page.text")))
     except Exception as e:  # a page that fails says so, and the server goes on

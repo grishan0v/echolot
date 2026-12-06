@@ -151,7 +151,8 @@ class Adb:
     line asks (#1281), from `builds`, a package's binary manifest
     (`selftest._binary_manifest`); the size and SHA-256 of a package's APK,
     which the setup page asks where it would otherwise guess the build, from
-    `apks`, the APK's bytes; nothing else: a page that asked the phone for
+    `apks`, the APK's bytes; the Android version, which the top bar's chip
+    asks, as 14; nothing else: a page that asked the phone for
     more fails its test."""
 
     def __init__(self, monkeypatch):
@@ -180,6 +181,8 @@ class Adb:
                 return "echolot-none\n"
             return (f"echolot-sum {len(apk)} {hashlib.sha256(apk).hexdigest()}  "
                     f"/data/app/~~a==/{package}-b==/base.apk\n")
+        if args[:2] == ["adb", "-s"] and args[3:] == ["shell", "getprop", "ro.build.version.release"]:
+            return "14\n"
         assert args[:2] == ["adb", "devices"], f"the page asked adb for {args}"
         return "List of devices attached\n" + self.listing
 
@@ -595,15 +598,19 @@ def test_the_server_writes_nothing(project, monkeypatch):
 
 def test_the_phone_is_asked_for_the_list_of_devices_and_the_build_of_the_app_and_nothing_else(project, adb):
     """The build of the config's package, which decides the app's line
-    (#1281), in one read; nothing more."""
+    (#1281), in one read, and the phone's Android version for the top bar;
+    nothing more."""
     project.ready().traces().report()
     site = site_of(project)
     for path in ("", "report"):
         get(site, path)
     check("adb was asked", adb.asked)
-    builds = [args for args in adb.asked if args[:2] != ["adb", "devices"]]
+    release = [args for args in adb.asked if args[3:] == ["shell", "getprop", "ro.build.version.release"]]
+    check("for the Android version, once for both pages", release == [["adb", "-s", "EXAMPLE0001", "shell", "getprop",
+                                                                         "ro.build.version.release"]], adb.asked)
+    builds = [args for args in adb.asked if args[:2] != ["adb", "devices"] and args not in release]
     check("for its list, and the app's build alone", all(args[:2] == ["adb", "devices"] and len(args) <= 3
-          for args in adb.asked if args not in builds) and builds and all(
+          for args in adb.asked if args not in builds + release) and builds and all(
           args[:4] == ["adb", "-s", "EXAMPLE0001", "shell"] and f"pm path {APP}" in args[4]
           and "echolot-apk" in args[4] for args in builds), adb.asked)
 
@@ -901,8 +908,10 @@ def test_the_top_bar_names_the_app_the_scenario_and_the_phone(project, adb):
     top = page.one("header", "top")
     check("the app first, then the scenario", top.one("span", "cr-t").text == f"{APP} coldStart"
           and top.one("span", "crumb").one("b").text == APP, top.one("span", "crumb").text)
-    check("the phone by its model alone", top.one("span", "phone").one("span", "ph-m").text == "Pixel_8"
-          and "EXAMPLE0001" not in top.text, top.one("span", "phone").text)
+    chip = top.one("span", "phone")
+    check("the phone by its model and its Android version, ready", chip.one("b").text == "Pixel_8"
+          and chip.one("small").text == "Android 14" and "ok" in chip.attrs["class"] and "EXAMPLE0001" not in top.text,
+          chip.text)
     settings = top.one("a", "ib")
     check("All settings leads to its place on the start page", settings.attrs["href"] == f"/{site.token}/#settings"
           and settings.attrs["aria-label"] == "All settings" and page.one("details", id="settings"))
@@ -910,8 +919,17 @@ def test_the_top_bar_names_the_app_the_scenario_and_the_phone(project, adb):
     report = read(get(site, "report").body).one("header", "top")
     check("from the report as well", report.one("a", "ib").attrs["href"] == f"/{site.token}/#settings"
           and report.one("span", "crumb").one("b").text == APP)
+    check("and the phone with it", report.one("span", "phone").one("b").text == "Pixel_8"
+          and report.one("span", "phone").one("small").text == "Android 14", report.text)
     adb.listing = ""
-    check("no phone, no chip", not read(get(site_of(project)).body).one("header", "top").all("span", "phone"))
+    for path in ("", "report"):
+        chip = read(get(site_of(project), path).body).one("header", "top").one("span", "phone")
+        check(f"/{path}: no phone, said in red, and how to connect one", "off" in chip.attrs["class"]
+              and chip.one("b").text == "No phone" and chip.one("small").text == "Connect it by USB", chip.text)
+    adb.listing = LOCKED
+    chip = read(get(site_of(project), "report").body).one("header", "top").one("span", "phone")
+    check("a phone adb lists and cannot use is not ready", chip.one("b").text == "Phone not ready"
+          and not chip.all("small"), chip.text)
 
 
 # A made-up icon for the made-up app: a square and a letter's stroke.
@@ -1048,10 +1066,12 @@ def test_everything_ready(project):
     check("the headline says the app can be checked, and the line under it which app",
           page.one("h1").text == "Ready to check the app" and APP in page.one("p", "dash-sub").text,
           page.one("h1").text)
-    again = [a for a in page.all("a", "btn") if a.text == "Refresh"]
-    check("Refresh reads the page anew, the repository with it (#931), and is not the screen's one step now",
+    again = page.all("a", "rd-again")
+    check("Refresh reads the page anew, the repository with it (#931), and is not the screen's one step now: "
+          "an icon button, named for a screen reader (#1490)",
           len(again) == 1 and again[0].attrs["href"].endswith("/the-token-of-a-test/anew")
-          and "line" in again[0].attrs["class"], [a.attrs for a in again])
+          and again[0].attrs["class"] == "ib rd-again" and again[0].attrs["aria-label"] == "Refresh"
+          and again[0].text == "", [a.attrs for a in again])
 
 
 def test_a_level_is_never_colour_alone(project, adb):
@@ -1069,8 +1089,8 @@ def test_no_phone(project, adb):
     tone, text = lines(page)["The phone"]
     check("red, in the words collect stops with", tone == "red" and text == (
         "in the way: The phone is not ready: adb sees no devices at all. Plug in a phone or start an emulator."), text)
-    again = [a for a in page.all("a", "btn") if a.text == "Refresh"][0]
-    check("Refresh is a plain button: the primary one is the head's", "line" in again.attrs["class"])
+    again = page.one("a", "rd-again")
+    check("Refresh is an icon button: the primary one is the head's", "primary" not in again.attrs["class"])
     check("the head says what is missing", page.one("h1").text == "A phone is needed", page.one("h1").text)
     check("and the button waits for the phone, pointing at its row, which says the reason and what to do",
           "disabled" in page.one("button", id="check-go").attrs and page.one("p", id="check-hint").text
@@ -1221,7 +1241,7 @@ def test_a_config_whose_code_is_elsewhere(project):
     tone, text = lines(page)["The app"]
     check("not known is grey, never red: the reports still open", tone == "grey" and "not in this folder" in text, text)
     check("and the report is offered", [a.text for a in page.all("a", "btn") if "primary" not in a.attrs["class"]]
-          == ["See the report", "Refresh"], [a.text for a in page.all("a", "btn")])
+          == ["See the report"], [a.text for a in page.all("a", "btn")])
 
 
 def test_no_app_and_no_config(project):
@@ -1568,7 +1588,7 @@ def test_no_report_yet(project):
     site = site_of(project.ready().traces())
     page = read(get(site).body)
     check("said once, with nothing to open", "No report yet" in page.one("ul", "reps").text
-          and [a.text for a in page.all("a", "btn")] == ["Refresh"])
+          and [a.text for a in page.all("a", "btn")] == [])
     reply = get(site, "report")
     check("its address is a page that says so", reply.status == 404 and "No report yet" in reply.body)
     check("with the way back", read(reply.body).one("a", "btn").attrs["href"] == f"/{site.token}/")
@@ -1673,7 +1693,7 @@ def test_a_file_that_is_no_report(project, text):
     (project.root / ".echolot" / "out" / "report.json").write_text(text, encoding="utf-8")
     site = site_of(project)
     page = read(get(site).body)
-    check("the start page offers nothing to open", [a.text for a in page.all("a", "btn")] == ["Refresh"])
+    check("the start page offers nothing to open", [a.text for a in page.all("a", "btn")] == [])
     reply = get(site, "report")
     check("and its address says why", reply.status == 404 and ("does not read" in reply.body or "No report yet" in reply.body))
 
@@ -1685,7 +1705,7 @@ def test_a_report_with_a_part_analyze_never_writes(project, how):
     project.ready().traces().report(data=_damaged(how))
     site = site_of(project)
     page = read(get(site).body)
-    check("the start page offers nothing to open", [a.text for a in page.all("a", "btn")] == ["Refresh"], page.text)
+    check("the start page offers nothing to open", [a.text for a in page.all("a", "btn")] == [], page.text)
     reply = get(site, "report")
     check("and its address says why", reply.status != 500 and "does not read" in reply.body, reply.body[-600:])
 
@@ -1785,7 +1805,8 @@ STATES = {
     "left": ("Investigation left unfinished", "Its rounds"),
 }
 # The rail to the other pages, All settings, and the switch between the languages: a page on disk has none (#1368).
-STEPS_NAV = re.compile(r'<nav class="rail".*?</nav>|<details class="lang".*?</details>|<a class="ib" href="[^"]*#settings".*?</a>',
+STEPS_NAV = re.compile(r'<nav class="rail".*?</nav>|<form method="post" action="[^"]*" class="lang".*?</form>'
+                       r'|<a class="ib" href="[^"]*#settings".*?</a>|<span class="phone [^"]*">.*?(?=<form|<button type="button")',
                        re.S)
 # The place the answer's page keeps for a button, with whatever the server put there.
 BUTTON = re.compile(r'(<div class="rowf" id="check-again-action">).*?(</div>)', re.S)
@@ -1980,7 +2001,8 @@ def test_what_a_reader_gets_with_script_switched_off(project):
     check("nothing on the page needs script but the switch of the theme, which is not shown without it",
           [n.attrs.get("id") for n in needs] == ["theme"], [n.tag for n in needs])
     check("Refresh, See the report and the head's Dig deeper are links",
-          {a.text for a in page.all("a", "btn")} == {"Refresh", "See the report", "Dig deeper"},
+          {a.text for a in page.all("a", "btn")} == {"See the report", "Dig deeper"}
+          and page.one("a", "rd-again").attrs["aria-label"] == "Refresh",
           {a.text for a in page.all("a", "btn")})
     check("a page that shows no run does not load itself again", "http-equiv=\"refresh\"" not in get(site).body)
     check("and All settings is a fold of the browser's own", page.one("details", id="settings").all("summary")[0].text == "All settings")

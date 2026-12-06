@@ -246,7 +246,7 @@ def consent(c: dict[str, Any], link: Link, steps: kit.Steps = ()) -> str:
                               f'{markup("dig.exactly_text", filed=filed, name=name)}</p>' + runs))
     parts.append(kit.fold(t("kit.ask.text"), f'<pre class="req" id="dig-request" tabindex="0">{e(c["copy"])}</pre>'))
     main = f'<main><div class="col stack gap-6 sheet">{"".join(parts)}</div></main>'
-    page = f'<div class="page no-dock">{kit.topbar([t("kit.dig")], steps)}{main}</div>'
+    page = f'<div class="page no-dock">{kit.topbar([None, None, t("kit.dig")], steps)}{main}</div>'
     return kit.document(t("dig.doc_title"), page, css=("base.css", "picks.css", *CSS), js=("base.js", *FORM_JS),
                         policy=kit.SERVED)
 

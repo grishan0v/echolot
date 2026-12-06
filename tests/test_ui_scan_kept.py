@@ -162,7 +162,7 @@ def test_refresh_forgets_the_reading_and_sends_the_browser_to_the_start_page(pro
     site = site_of(project.ready())
     pages(site)
     page = read(get(site).body)
-    refresh = [a for a in page.all("a", "btn") if a.text == "Refresh"]
+    refresh = [a for a in page.all("a", "rd-again") if a.attrs.get("aria-label") == "Refresh"]
     check("Refresh leads to the address that reads anew", len(refresh) == 1
           and refresh[0].attrs["href"] == f"/{site.token}/anew", [a.attrs for a in refresh])
     reply = get(site, "anew")

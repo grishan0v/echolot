@@ -15530,6 +15530,32 @@ def _(report):
     assert "Tick the 3 that need attention and press" in report_page.render(three)
 
 
+@logic("pages: the top bar of every served page names the phone on two lines, and the language is one press")
+def _(report):
+    """`echolot ui` reads the phone for the top bar of whatever page it
+    draws (`kit.phone_from`), not only the start page's: the model, then the
+    Android version where adb gives it, beside a green phone; with none
+    ready, a red one that says so. A page written to disk has no chip. The
+    language is one press that shows the code of the language it switches
+    to."""
+    from .pages import i18n, kit
+    ready_ = kit.phone_chip({"ready": True, "model": "Pixel_8", "android": "14"})
+    assert ready_.startswith('<span class="phone ok">') and "<b>Pixel_8</b><small>Android 14</small>" in ready_, ready_
+    none = kit.phone_chip({"ready": False, "attached": False})
+    assert none.startswith('<span class="phone off">') and "<b>No phone</b><small>Connect it by USB</small>" in none
+    assert "<small>" not in kit.phone_chip({"ready": False, "attached": True})
+    assert "<b>Phone</b>" in kit.phone_chip({"ready": True}) and kit.phone_chip(None) == ""
+    asked: list[int] = []
+    with kit.phone_from(lambda: asked.append(1) or {"ready": True, "model": "Pixel_8"}):
+        served = kit.topbar(["com.example.app", "coldStart", "Round 2"])
+    assert asked == [1] and "<b>Pixel_8</b>" in served and "Round 2</span>" in served, served
+    assert 'class="phone' not in kit.topbar(["com.example.app"]), "a page on disk has no chip"
+    with i18n.use("en", {"action": "/t/lang"}):
+        switch = kit.languages()
+    assert ('<button type="submit" class="ib" name="lang" value="ru" lang="ru" aria-label="Switch to Русский">RU</button>'
+            in switch), switch
+
+
 @logic("pages: the rail leads to each page with something to show, and says the rest off by "
        "aria-disabled, with no address")
 def _(report):
@@ -15542,13 +15568,15 @@ def _(report):
     from .pages import kit
     bar = kit.topbar(["com.example.app", "coldStart"],
                      [("start", "Overview", "/t/", True), ("report", "Report", "/t/report", False),
-                      ("answer", "Answer", None, False), ("after", "Comparison", None, False)], phone="Pixel_8")
+                      ("answer", "Answer", None, False), ("after", "Comparison", None, False)],
+                     phone={"ready": True, "model": "Pixel_8", "android": "14"})
     icons = re.findall(r'<a class="rl"([^>]*)>.*?<span class="lb" data-short="[^"]*">([^<]*)</span></a>', bar)
     assert [(said, "href" in at, "aria-current" in at, 'aria-disabled="true"' in at) for at, said in icons] == [
         ("Overview", True, True, False), ("Report", True, False, False),
         ("Answer", False, False, True), ("Comparison", False, False, True)], icons
-    assert '<span class="crumb"><b>com.example.app</b> <i aria-hidden="true"></i> coldStart</span>' in bar, bar
-    assert '<span class="ph-m">Pixel_8</span>' in bar and 'href="/t/#settings"' in bar, bar
+    assert ('<span class="crumb"><b class="mono">com.example.app</b> <i aria-hidden="true"></i> '
+            '<span class="mono">coldStart</span></span>') in bar, bar
+    assert '<b>Pixel_8</b><small>Android 14</small>' in bar and 'href="/t/#settings"' in bar, bar
     assert "opacity" not in "".join(re.findall(r"\.rl\b[^{}]*\{([^{}]*)\}", kit.asset("base.css")))
 
 
@@ -15587,8 +15615,8 @@ def _(report):
                        "com.example._2go": '<span class="appi ltr" aria-hidden="true">2</span>',
                        "app.": '<span class="appi ltr" aria-hidden="true">A</span>', "": ""}, letters
     bar = kit.topbar(["com.example.app", "coldStart"], icon=img)
-    assert (f'<span class="crumb">{img}<span class="cr-t"><b>com.example.app</b> <i aria-hidden="true"></i> '
-            'coldStart</span></span>') in bar, bar
+    assert (f'<span class="crumb">{img}<span class="cr-t"><b class="mono">com.example.app</b> <i aria-hidden="true"></i> '
+            '<span class="mono">coldStart</span></span></span>') in bar, bar
     assert 'class="crumb"' not in kit.topbar([], icon=img)
     assert "img-src 'self'" in kit.SERVED and "img-src" not in kit._POLICY, kit.SERVED
 
@@ -16944,7 +16972,7 @@ def _(report):
     A pick now writes the one line itself, held against the devices adb lists
     at the press, and the line reads it straight back. The start page draws
     the line as the phone's row of its Readiness card (#1458): red with More
-    while none is picked, a check once one is. The devices are a double
+    while none is picked, a tick once one is (#1490). The devices are a double
     here: adb is not asked."""
     from . import ready, runner, ui
     from . import scan as scan_mod
@@ -16981,8 +17009,44 @@ def _(report):
         assert line["tone"] == "green" and line["emulator"] is True and line["choice"]["current"] == "emulator-5554", line
         page = ui.answer(site, "GET", "/selftest/", {"Host": site.host}).body
         assert 'value="emulator-5554" class="dv dv-emu" aria-pressed="true"' in page, "the device in force"
-        assert '<li class="rd" data-row="phone" data-tone="green"><div class="rd-row">' in page \
-            and 'class="rd-ok"' in page, "the phone's row ends in a check once one is in force"
+        assert '<li class="rd rd-tick" data-row="phone" data-tone="green">' in page \
+            and 'class="rd-ok"' in page, "the phone is a tick once one is in force, the devices under the ticks"
+
+
+@logic("ui: the Readiness card is All ready over a line of ticks where every line passes, and opens a row only for "
+       "a line that does not, its sentence behind More; Refresh is an icon named for a screen reader")
+def _(report):
+    """The card used to draw three two-line rows and a text button whatever
+    the lines said, 267 px high with everything green (#1490). A line that
+    passes and says no more than its name is now a tick, its sentence kept
+    for a screen reader; any other opens as a row ahead of the ticks."""
+    from .pages import start_page
+    from .words import Said
+
+    def line(tone, lead, said, state):
+        return {"tone": tone, "lead": lead, "text": said, "state": state}
+
+    green = [line("green", "This computer", Said("ready.computer.ok", "is ready."), "ready"),
+             line("green", "The phone", Said("ready.phone.connected", "is connected: Pixel_8.", device="Pixel_8"),
+                  "ready"),
+             line("green", "The app", Said("ready.app.ok", "can be measured on the `benchmark` build.",
+                                          build="benchmark"), "ready")]
+    view = {"ready": green}
+    html = start_page._readiness(view, start_page.said_of(view), "/anew")
+    assert '<h2 class="t-title" id="ready-h">All ready</h2>' in html, html
+    assert html.count('class="rd rd-tick"') == 3 and "rd-row" not in html and "<details>" not in html, html
+    assert '<p class="vh rd-says"><span class="vh">ready: </span><b>The phone</b> is connected: Pixel_8.</p>' in html
+    assert '<a class="ib rd-again" href="/anew" aria-label="Refresh"' in html and "<svg" in html.split("rd-again")[1]
+    gone = line("red", "The phone", Said("ready.phone.not_ready", "is not ready: adb sees no devices at all.",
+                                         said="adb sees no devices at all."), "in the way")
+    view = {"ready": [green[0], gone, green[2]]}
+    html = start_page._readiness(view, start_page.said_of(view), "/anew")
+    assert '<h2 class="t-title" id="ready-h">Readiness</h2>' in html, html
+    rows = html.split('<li class="')[1:]
+    assert [r.split('"')[0] + ":" + r.split('data-row="')[1].split('"')[0] for r in rows] == [
+        "rd:phone", "rd rd-tick:computer", "rd rd-tick:app"], rows
+    assert '<li class="rd" data-row="phone" data-tone="red"><details><summary class="rd-row">' in html
+    assert '<span class="rd-go">More' in rows[0] and "is not ready: adb sees no devices at all." in rows[0]
 
 
 @logic("an emulator: one line of local.yml changes and no other, a gradle round passes EMULATOR to the "
