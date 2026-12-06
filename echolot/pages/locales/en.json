@@ -79,6 +79,13 @@
   "dash.ready.app_ok": "Can be measured",
   "dash.ready.app_build": "The `{build}` build",
   "dash.ready.app_not_ready": "Cannot be measured yet",
+  "dash.check.title": "Check",
+  "dash.check.fewer": "Fewer launches",
+  "dash.check.more": "More launches",
+  "dash.run.launches": "Launches",
+  "dash.run.steps": "Steps",
+  "dash.run.output": "Output",
+  "dash.run.printed_by": "Printed by `{who}`",
 
   "start.ready_label": "Is everything ready",
   "start.refresh": "Refresh",
@@ -111,7 +118,6 @@
   "start.stage.done": "done",
   "start.left": "{left} left of the {of} trace; perfetto ends it on time",
   "start.ladder.written": "{done} of {n} written on the phone",
-  "start.ladder.cooling": "{c} °C, waiting for {target} °C",
   "start.ladder.no_wait": "no wait",
   "start.ladder.stage": "Stage {here} of {n}",
   "start.ladder.label": "{who}, stage by stage",
@@ -143,8 +149,6 @@
   "start.cool.why": "Why: a hot phone starts apps slower and less evenly, {why}. `runner.cooldown` in the config asks for this.",
 
   "start.head.round": "The macrobenchmark",
-  "start.head.launch": "Launch",
-  "start.head.of": "of {n}",
   "start.head.recorded": {"one": "of {n} launch recorded", "other": "of {n} launches recorded"},
   "start.head.so_far": "{time} so far",
   "unit.s": "{n} s",
@@ -187,7 +191,6 @@
   "start.then_label": "Then",
 
   "start.said.nothing": "(it printed nothing)",
-  "start.said.who": "`{who}` said:",
   "start.said.log": "Everything it printed is in `{log}`.",
   "start.said.log_gradle": "Everything it printed is in `{log}`, and everything gradle printed in `{gradle}`.",
   "start.kept.where": {"one": "The recording the round made before it failed is kept in `{folder}`.", "other": "The {n} recordings the round made before it failed are kept in `{folder}`."},

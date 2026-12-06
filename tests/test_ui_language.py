@@ -164,8 +164,8 @@ def test_no_script_writes_a_sentence_of_its_own():
 def test_a_message_fills_its_placeholders_and_escapes_what_it_is_given():
     with i18n.use("en"):
         check("text, filled", i18n.t("start.inv.report", k=3) == "Report 3")
-        check("markup: the words escaped, the value too", i18n.markup("start.said.who", who="<b>x</b>")
-              == "<code>&lt;b&gt;x&lt;/b&gt;</code> said:", i18n.markup("start.said.who", who="<b>x</b>"))
+        check("markup: the words escaped, the value too", i18n.markup("dash.run.printed_by", who="<b>x</b>")
+              == "Printed by <code>&lt;b&gt;x&lt;/b&gt;</code>", i18n.markup("dash.run.printed_by", who="<b>x</b>"))
         built = i18n.Html('<a href="#x">here</a>')
         check("a piece the page built goes in as it is", i18n.markup("start.kept.far", n=2, link=built)
               == '<a href="#x">here</a>, below, reads them: the folder is filled in.')
@@ -258,7 +258,7 @@ def test_the_start_page_in_russian(project):
     check("the rail", steps == ["Обзор", "Отчёт"], steps)
     check("the headline", page.one("h1").text == "За пределами лимита", page.one("h1").text)
     check("the reports", "Отчёты" in [h.text for h in page.all("h2")], [h.text for h in page.all("h2")])
-    check("the part that checks the app", page.one("section", id="check").attrs["aria-label"] == "Проверить приложение")
+    check("the part that checks the app", page.one("h2", id="check-h").text == "Проверка")
 
 
 def test_a_choice_is_kept_in_a_cookie_and_the_reader_goes_back_to_the_page(project):
@@ -848,10 +848,11 @@ def _start_keys(tmp_path: Path, monkeypatch) -> set[str]:
 
 
 # Every message the start page held before its long explanations went into the drawers More opens (#1456), in the
-# states of `_start_keys`: what explains a part at length moved, and none is deleted.
+# states of `_start_keys`: what explains a part at length moved, and none is deleted. The run's card (#1459) says
+# no launch count and no sentence of a failed recording's end of its own: the line under the head says them.
 START_KEYS = frozenset({
     "check.about.minute", "check.about.minute_half", "check.end.analyze_kept", "check.end.done_short",
-    "check.fail.analyze", "check.fail.collect", "check.fail.collect_kept", "check.hint.four_a_side",
+    "check.fail.analyze", "check.hint.four_a_side",
     "check.hint.launches", "check.hint.then", "check.label.again", "check.label.first", "check.note.watch",
     "check.tally.green", "check.tally.grey", "check.tally.red", "check.tally.yellow", "check.todo.fix",
     "check.why.digging", "check.why.hunt_left", "check.why.init", "dash.<wbr>sub.<wbr>answer",
@@ -885,14 +886,16 @@ START_KEYS = frozenset({
     "start.cells_label", "start.choices", "start.commands.label", "start.commands.text", "start.count.label",
     "start.count.wrong", "start.device.emulator_note", "start.device.found_pick", "start.device.label",
     "start.device.label_emulator", "start.device.writes", "start.ended.failed", "start.form.check",
-    "start.form.why_doctor", "start.form.why_row", "start.head.launch", "start.head.of", "start.head.recorded",
-    "start.inv.open_now", "start.inv.page_label", "start.inv.report", "start.inv.report_label", "start.invs.lead",
+    "start.form.why_doctor", "start.form.why_row", "start.inv.open_now", "start.inv.page_label", "start.inv.report",
+    "start.inv.report_label", "start.invs.lead",
     "start.invs.title", "start.launch.recording", "start.launches.how", "start.launches.label", "start.launches.where",
     "start.next", "start.ready_label", "start.refresh", "start.refresh_hint", "start.reports.title", "start.said.log",
-    "start.said.nothing", "start.said.who", "start.see_report", "start.settings.each", "start.settings.intro",
+    "start.said.nothing", "start.see_report", "start.settings.each", "start.settings.intro",
     "start.settings.intro_limit", "start.settings.read_from", "start.settings.title", "start.step.analyze",
     "start.step.done", "start.switch.go", "start.switch.lead", "start.switch.text", "start.then_label", "top.language",
-    "top.phone", "top.rail", "top.settings", "top.theme", "top.theme_dark", "top.theme_light", "unit.s"})
+    "top.phone", "top.rail", "top.settings", "top.theme", "top.theme_dark", "top.theme_light", "unit.s",
+    "dash.check.title", "dash.check.fewer", "dash.check.more", "dash.run.launches", "dash.run.output",
+    "dash.run.printed_by"})
 
 
 def test_every_message_the_start_page_held_is_still_on_it(tmp_path, monkeypatch, keyed):

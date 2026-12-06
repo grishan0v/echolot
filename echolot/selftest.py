@@ -17264,6 +17264,30 @@ def _dash_head_check(_report):
     assert start_page._kpi_values(kpis) == ["62 ms", "80 ms"], start_page._kpi_values(kpis)
 
 
+@logic("ui: while a check records, the line under the head counts the launch under way, or a round's launches "
+       "recorded, and the run's card counts it no more and has no button of its own")
+def _dash_run_card_check(_report):
+    from .pages import dash, start_page
+
+    rows = [{"launch": 1, "state": "done", "part": 1.0}, {"launch": 2, "state": "now", "part": 0.4},
+            {"launch": 3, "state": "wait", "part": 0.0}]
+    assert dash.recording_numbers(rows) == {"launch": 2, "n": 3}, dash.recording_numbers(rows)
+    assert start_page._recording_sub(dash.recording_numbers(rows)) == "Launch 2 of 3"
+    # Between launches, the one last recorded; a round, its launches written.
+    between = [dict(r, state="done") if r["launch"] < 3 else r for r in rows]
+    assert dash.recording_numbers(between) == {"launch": 2, "n": 3}, dash.recording_numbers(between)
+    round_ = [{"round": "startup", "state": "now", "cells": {"of": 20, "done": 7}}]
+    assert start_page._recording_sub(dash.recording_numbers(round_)) == "7 of 20 launches recorded", round_
+    assert dash.recording_numbers(()) == {} and start_page._recording_sub({}) == ""
+    cells = start_page._cells(rows, None)
+    assert [c.split('"')[1] for c in cells.split("<li class=")[1:]] == ["done", "now", "wait"], cells
+    assert "Launch 2 of 3" not in cells and "btn primary" not in cells, cells
+    # While it runs, the Check card has nothing to show for one scenario
+    # with no fold for recordings from elsewhere: no card at all.
+    going = {"offer": {"choices": [{"what": "record:coldStart"}]}, "run": {"status": "running"}}
+    assert start_page._check(going, {}, lambda name, **_: f"/{name}") == ""
+
+
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
     """[(check name, None if it passed else why)] — the judging half.
 

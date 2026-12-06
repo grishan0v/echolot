@@ -115,9 +115,10 @@ def test_a_macrobenchmark_check_that_wrote_no_trace_offers_the_build_on_the_phon
     go = offer.one("a", id="run-switch-go")
     check("a link to the screen, not a press", go.text == "Measure the build on the phone instead"
           and go.attrs["href"] == f"/{site.token}/switch", go.attrs)
-    order = [n.attrs["id"] for n in page.one("section", id="check").walk()
+    order = [n.attrs["id"] for n in page.one("main").walk()
              if n.attrs.get("id") in ("run", "run-switch", "check-form")]
     check("after the run's own words, before the button's form", order == ["run", "run-switch", "check-form"], order)
+    check("a row of the run's card", "run-switch" in [n.attrs.get("id") for n in page.one("section", id="run-card").walk()])
 
 
 def test_a_round_that_wrote_traces_offers_nothing(project):
