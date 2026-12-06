@@ -738,7 +738,7 @@ def test_a_report_made_with_the_limit_in_force_says_nothing_more(project):
           figure_of(card) == ("0.5 s", "allowed") and card.all("div", "lim-draw"), figure_of(card))
 
 
-@pytest.mark.parametrize("typed, said", [("2", ("2.0 s", "set")), ("", ("None", "set"))])
+@pytest.mark.parametrize("typed, said", [("2", ("2.0 s", "set")), ("", None)])
 def test_a_limit_changed_since_the_report_is_the_one_the_card_names(project, typed, said):
     written(project, "0.5")
     project.traces().report(data=known())       # made against 0.5 s
@@ -746,8 +746,9 @@ def test_a_limit_changed_since_the_report_is_the_one_the_card_names(project, typ
     check("changed", set_limit(site, typed).status == 303)
     page = page_of(site, "report")
     card = page.one("article", "lim-tile")
-    check("the card names what is set now, not what the report was made with",
-          figure_of(card) == said and not card.all("div", "lim-draw"), figure_of(card))
+    check("the card names what is set now, not what the report was made with: none, in a sentence",
+          (figure_of(card) == said if said else card.one("p", "lim-none").text == "No limit is set.")
+          and not card.all("div", "lim-draw"), card.text)
     check("and the note under the field says which the report was made with",
           "This report was made with a limit of 0.5 s." in page.one("div", id=f"{limit_page.ID}-was").text)
 

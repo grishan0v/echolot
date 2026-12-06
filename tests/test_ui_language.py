@@ -693,7 +693,7 @@ REPORT_KEYS = frozenset({
     "report.group.fine", "report.group.grey_all", "report.hero_label", "report.in_all.launch",
     "report.k_of_n.launch", "report.key.each.launch", "report.key.fires", "report.key.median",
     "report.key.this.launch", "report.limit.allowed", "report.limit.k", "report.limit.label",
-    "report.limit.launch_k", "report.limit.none", "report.limit.set", "report.limit.sub", "report.limit.with",
+    "report.limit.launch_k", "report.limit.none_set", "report.limit.sub", "report.limit.with",
     "report.measured_one.launch", "report.measured_range.launch", "report.mt.sub", "report.mt.title",
     "report.no_threshold", "report.none", "report.norows.failed", "report.norows.fine", "report.noscript.file",
     "report.noscript.lead", "report.noscript.served", "report.one.launch", "report.rule.fine", "report.rule.marker",

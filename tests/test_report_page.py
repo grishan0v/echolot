@@ -612,8 +612,9 @@ def test_a_card_says_what_it_shows_and_folds_what_explains_it():
     rep = known()
     rep["window"]["main_thread"] = {"on_cpu": 900.0, "sleeping": 600.0, "window_ms": 1920.0}
     page = page_of(rep)
-    head = page.one("div", "sec-h")
-    check("the section of the checks is its heading alone", [n.tag for n in head.kids if isinstance(n, Node)] == ["h2"])
+    check("no heading of a section on the ground: the overview's card names the checks",
+          not page.all("div", "sec-h") and page.one("section", "checks").attrs["aria-label"] == "What echolot checked"
+          and len(page.all("h1")) == 1)
     launch = page.one("article", "launch")
     check("the main thread's well is its heading and its bar, what the main thread is under Details",
           launch.one("div", "mt").one("p", "mt-t").text == "How the main thread spent the 1.9 s"
@@ -1508,8 +1509,8 @@ def test_a_missed_anchor_heads_the_page():
           and "app_marker" in warned.text, warned.text)
     check("outside the technical report's fold", not warned.inside("details"))
     raw = report_page.render(missed_report())
-    check("above the headline and the first check",
-          raw.index('id="window-warning"') < raw.index("<h1") < raw.index('class="tile chk'))
+    check("under the page's head, above the first card and the first check",
+          raw.index("<h1") < raw.index('id="window-warning"') < raw.index('class="tile launch') < raw.index('class="tile chk'))
     check("the headline judges nothing", page.one("h1").text == "There is no measured launch to judge", page.one("h1").text)
 
 
@@ -1550,3 +1551,43 @@ def test_a_marker_to_move_is_grey_and_cannot_be_ticked():
     check("its own word, grey", level_of(page, "repeated_work") == "A marker to move" and tr.attrs["data-group"] == "grey",
           tr.attrs)
     check("nothing to tick", not tr.all("input"))
+
+
+# --- the page's head, as the start page's (#1492) ---------------------------------------
+
+def test_the_report_opens_with_a_head_of_its_verdict_its_numbers_and_one_action():
+    page = page_of(known())
+    head = page.one("header", "pg-head")
+    check("the head comes first in the page, before any card",
+          page.one("main").kids[0] is head)
+    check("its h1 is the verdict's first sentence, the time in it",
+          head.one("h1").text == "The launch takes 1.9 s" and head.one("h1").one("span", "pg-num").text == "1.9 s",
+          head.one("h1").text)
+    check("the line under it is the verdict, the limit and the launches",
+          [s.text for s in head.one("p", "pg-sub").all("span")] == ["Over the limit", "limit 0.5 s", "3 launches"],
+          [s.text for s in head.one("p", "pg-sub").all("span")])
+    go = head.one("a", "primary")
+    check("its one primary action is Dig deeper, which leads to the tile that starts it",
+          go.text == "Dig deeper" and go.attrs["href"] == "#agent" and page.one("article", id="agent"))
+    check("the one h1 is the head's: the launch's tile keeps the time as its figure",
+          len(page.all("h1")) == 1 and page.one("article", "launch").one("p", "v-h").one("span", "v-num").text == "1.9 s")
+
+
+def test_a_report_with_nothing_to_dig_into_offers_check_again_where_the_page_has_it():
+    rep = known()
+    rep["detectors"] = []
+    again = '<form class="rowf go"><button type="submit" class="btn primary">Check again</button></form>'
+    head = page_of(rep, again=again).one("header", "pg-head")
+    check("Check again is the head's action", head.one("button", "primary").text == "Check again")
+    check("a page on disk has none", not page_of(rep).one("header", "pg-head").all("div", "pg-act"))
+
+
+def test_no_limit_set_is_a_sentence_and_not_a_figure():
+    rep = known()
+    rep["verdict"] = {**rep.get("verdict", {}), "budget_ms": None, "level": plain.NO_LIMIT,
+                      "text": "The launch takes 1.9 s. No time limit is set, so there is nothing to compare it with."}
+    page = page_of(rep, limit={"html": "<form></form>"})
+    tile = page.one("article", "lim-tile")
+    check("the tile says it in words, in the size of text", tile.one("p", "lim-none").text == "No limit is set."
+          and not tile.all("span", "n-big"), tile.text)
+    check("and the head says no limit", [s.text for s in page.one("p", "pg-sub").all("span")][:1] == ["No time limit"])

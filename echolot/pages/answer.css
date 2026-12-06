@@ -6,15 +6,17 @@
 /* the page: the cards one under the other */
 .ans { gap: var(--s5); }
 
-/* the head: the state, the answer and, where it names one, the piece it
-   found against the rest of the window */
+/* the card under the page's head: the rest of the answer and, where it names one, the piece it found against the rest
+   of the window */
 .ans-h { gap: var(--s3); }
-.ans-h .h1 { max-width: 38ch; }
 .ans-h .lead, .ans-h .measure { max-width: 72ch; }
+.pg-head .pg-h { max-width: 38ch; }
 .piece { padding-top: var(--s2); }
 
-/* a section's Details, under its heading; a card's, at its foot, is in tiles.css */
-.sec-h details.tg.sec > .tg-b { padding-bottom: 0; }
+/* the causes' group: its name as a meta line, and its Details under it; a card's, at its foot, is in tiles.css */
+.grp { display: grid; gap: var(--s1); margin-bottom: var(--s3); }
+.grp .grp-k { margin: 0; }
+.grp details.tg.sec > .tg-b { padding-bottom: 0; }
 
 /* the causes: two cards to a row where there is the room, one opened to its
    Details across the row. A card: its title and what it costs as measured,
@@ -28,8 +30,8 @@
 .cause .do { --label: 7.5rem; }
 .at-l { display: block; }
 .at-l + .at-l { margin-top: var(--s2); }
-.est { display: inline-flex; align-items: center; min-height: var(--h-p); margin-right: var(--s2); padding: 0 var(--s3); border-radius: var(--r-o);
-  background: var(--cell); box-shadow: inset 0 0 0 1px var(--track); font-weight: 500; white-space: nowrap; }
+/* the estimate: the tinted 22 px pill, in ink, since it is the value of its row */
+.st.est { margin-right: var(--s2); color: var(--ink); }
 .cause .more-b { grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); }
 .cause .more-txt:only-child { grid-column: 1 / -1; }
 .cause .more-txt:empty { display: none; }

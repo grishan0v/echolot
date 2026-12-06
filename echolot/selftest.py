@@ -15728,11 +15728,39 @@ def _(report):
     for words in ("runs on the main thread", "How sure", "The agent&#x27;s estimate, not a measurement.",
                   "One cause.", "Nothing was recorded before the change", "Check the app again: this records it"):
         assert words in folded and words not in face, words
-    assert '<span class="est">120 to 160&nbsp;ms</span><span class="small sub">estimate</span>' in face, "estimate"
+    assert '<span class="st plain est">120 to 160&nbsp;ms</span><span class="small sub">estimate</span>' in face, "estimate"
     assert "<b>No reference.</b> The causes are where it spends its time; none is shown" in face, "no reference"
     assert '<div class="chart" data-rove' not in page and "[data-tip]" in page, "rove"
     bare = answer_page.render({**hunt, "verdict": {**hunt["verdict"], "causes": []}}, {})
     assert "<b>No reference.</b></p>" in bare, "no cause, no causes to speak of"
+
+
+@logic("report and answer pages open with a head: the conclusion with its number as the h1, its numbers "
+       "under it and the page's one primary action, before any card")
+def _(report):
+    """The start page's shape on the pages after it (#1492): the report's h1
+    is its verdict's first sentence, the time in it, and its line names the
+    verdict, the limit and the launches; Dig deeper leads to the tile that
+    starts it. The answer's h1 is the answer, its line the state and the
+    rounds, and Check again stands in the head. Neither page puts a heading
+    of a section on the ground, and the report's caveats follow the head."""
+    from .pages import answer_page, report_page
+    rep = _narrow_launch()
+    page = report_page.render(rep)
+    main = page.split("<main>", 1)[1]
+    assert main.startswith('<header class="pg-head">'), main[:80]
+    h1 = re.search(r'<h1 class="pg-h" id="report-h">(.*?)</h1>', page, re.S)
+    assert h1 and "4.5&nbsp;s" in h1.group(1) and page.count("<h1") == 1, h1
+    assert '<p class="pg-sub">' in main and 'class="sec-h"' not in page, "sub, and no section heading"
+    hunt = {"n": 1, "status": "concluded", "question": "why is cold start slow", "verdict_check": {"against": None},
+            "verdict": {"summary": "One screen is built before the first frame. It costs the most.",
+                        "causes": [{"title": "Every item card is inflated", "where": ["app/ItemCard.kt:22"],
+                                    "fix": "Reuse one layout.", "cost_ms": 223, "evidence": []}]}}
+    page = answer_page.render(hunt, {}, again="echolot collect", action_html='<button class="btn primary">x</button>')
+    head = page.split("<main>", 1)[1].split("</header>", 1)[0]
+    assert '<h1 class="pg-h" id="ans-h">One screen is built before the first frame</h1>' in head, head
+    assert '<span>Investigation finished</span>' in head and 'id="check-again-action"' in head, head
+    assert page.count("<h1") == 1 and 'class="sec-h"' not in page, "one h1, no section heading"
 
 
 @logic("pages: a number and its unit are joined by a no-break space on a page, and the CLI's words keep "
@@ -16149,12 +16177,12 @@ def _(report):
             "collects": 0, "analyzes": 1, "reports": 1,
             "conclusion": "The store is read on the main thread. It waits for the disk."}
     page = answer_page.render(hunt, {1: report})
-    assert '<span class="small sub">no new recording · 4&nbsp;min</span>' in page, page[:2000]
+    assert '<span>no new recording · 4&nbsp;min</span>' in page, page[:2000]
     assert "Nothing was recorded in this investigation: its round read recordings made before it opened, " \
            "or outside it." in page
-    assert '<span class="small sub">1 round' not in page
+    assert '<span>1 round' not in page
     page = answer_page.render({**hunt, "collects": 1}, {1: report})
-    assert '<span class="small sub">1 round · 4&nbsp;min</span>' in page, page[:2000]
+    assert '<span>1 round · 4&nbsp;min</span>' in page, page[:2000]
     assert "Nothing was recorded in this investigation" not in page
 
 

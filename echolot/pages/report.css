@@ -6,6 +6,8 @@
 
 /* the top: the launch, two thirds; the time limit, a third */
 .hero { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5); }
+/* the checks follow the top with no heading between: the cards' own gap */
+.hero + .checks { margin-top: var(--s5); }
 .launch { grid-column: span 2; }
 .launch:only-child { grid-column: 1 / -1; }
 .warn { flex-direction: row; align-items: flex-start; gap: var(--s3); margin-bottom: var(--s4); }
@@ -45,6 +47,8 @@
 .seg-k li { display: inline-flex; align-items: center; gap: var(--s2); }
 .seg-k b { color: var(--ink); font-weight: 500; }
 
+/* no limit set: a sentence, not a figure */
+.lim-none { font-size: var(--t-md); line-height: 1.4; }
 .lim-draw { display: grid; gap: var(--s1); }
 .lim-bar { position: relative; height: 12px; border-radius: var(--r-o); background: var(--line); margin: var(--s2) 0; }
 .lim-bar i { position: absolute; inset: 0 auto 0 0; border-radius: var(--r-o); background: var(--tint); }

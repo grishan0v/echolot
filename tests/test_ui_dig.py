@@ -828,7 +828,7 @@ def test_an_answer_from_the_recordings_it_was_handed_is_no_round_of_its_own(proj
     site, _, _ = serving(project, {"do": "verdict", "rounds": 1, "handed": 1})
     reply = press(site, "dig/start", ticked("main_thread_waits"))
     answer = page(get(site, dict(reply.headers)["Location"][len(f"/{site.token}/"):]))
-    beside = answer.one("main").all("div", "rowf")[0].one("span", "sub").text
+    beside = answer.one("p", "pg-sub").all("span")[1].text
     check("beside the state, no new recording, not a round", beside.startswith("no new recording")
           and "round" not in beside, beside)
     check("and its rounds say what they read", "Nothing was recorded in this investigation: its round read "
@@ -837,7 +837,7 @@ def test_an_answer_from_the_recordings_it_was_handed_is_no_round_of_its_own(proj
     reply = press(site, "dig/start", ticked("main_thread_waits"))
     answer = page(get(site, dict(reply.headers)["Location"][len(f"/{site.token}/"):]))
     check("one that recorded a round of its own counts them as before",
-          answer.one("main").all("div", "rowf")[0].one("span", "sub").text.startswith("2 rounds"))
+          answer.one("p", "pg-sub").all("span")[1].text.startswith("2 rounds"))
 
 
 def test_an_investigation_closed_with_words_and_no_verdict(project):

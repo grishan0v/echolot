@@ -500,6 +500,17 @@ def tile_head(icon_name: str, title_html: str, sub: str = "", *, right_html: str
             + (f'<p class="t-sub">{e(sub)}</p>' if sub else "") + f"</div>{right_html}</div>")
 
 
+def page_head(title_html: str, sub: Sequence[str] = (), action_html: str = "", *, title_id: str = "") -> str:
+    """The head a page opens with, in the start page's shape: the conclusion
+    with its number as the h1 (already markup), the line of its numbers
+    under it, each piece set apart, and the page's one primary action at its
+    right, or under it on a phone."""
+    ident = f' id="{e(title_id)}"' if title_id else ""
+    line = f'<p class="pg-sub">{" · ".join(f"<span>{e(x)}</span>" for x in sub if x)}</p>' if any(sub) else ""
+    act = f'<div class="pg-act">{action_html}</div>' if action_html else ""
+    return f'<header class="pg-head"><div class="pg-tt"><h1 class="pg-h"{ident}>{title_html}</h1>{line}</div>{act}</header>'
+
+
 def figure(value: str, of_html: str = "", chip_html: str = "") -> str:
     """A tile's big figure, what it is of (already markup), and a chip."""
     return (f'<div class="num-row"><span class="n-big">{e(value)}</span>'
@@ -768,19 +779,18 @@ def state(text: str, kind: str = "found", large: bool = False) -> str:
             f'<svg class="ico" viewBox="0 0 16 16" aria-hidden="true">{_STATE[kind]}</svg>{e(text)}</span>')
 
 
-# A part narrower than this share of the whole has no room for its figure.
-SPLIT_ROOM = 0.12
-
-
 def split(parts: Sequence[dict[str, Any]], note: str = "") -> str:
     """One bar cut in parts that make up a whole: the piece that was found
     against the rest. The first part is drawn in the colour of measured time,
-    the others in its soft neutral.
+    the others in its soft neutral. The bar is a thin line, and a part is as
+    wide as its share of it and no wider: a figure printed inside would
+    widen a small one, and a part as tall as it is wide reads larger than it
+    is, so every figure is in the key under the bar.
 
-    A part is a dict: `value`, its share of the bar; `figure`, printed inside
-    it where it has the room; `name_html`, what it is in the key under the
-    bar, already markup; `tip`, the exact figures for the tooltip. `note` is
-    one more thing the key says, where the bar was measured.
+    A part is a dict: `value`, its share of the bar; `figure`, what the key
+    says it is; `name_html`, what it is in the key, already markup; `tip`,
+    the exact figures for the tooltip. `note` is one more thing the key
+    says, where the bar was measured.
     """
     total = sum(max(float(p["value"]), 0.0) for p in parts) or 1.0
     bar, key = [], []
@@ -789,9 +799,7 @@ def split(parts: Sequence[dict[str, Any]], note: str = "") -> str:
         look = "s-a" if i == 0 else "s-b"
         tip = p.get("tip")
         focus = f' tabindex="0" data-tip="{e(chr(10).join(tip))}"' if tip else ""
-        room = share >= SPLIT_ROOM
-        bar.append(f'<i class="{look}{"" if room else " s-t"}" style="flex:{max(float(p["value"]), 0.0):g} 1 0"{focus}>'
-                   f'{e(p["figure"]) if room else ""}</i>')
+        bar.append(f'<i class="{look}" style="width:{share * 100:.2f}%"{focus}></i>')
         key.append(f'<span><i class="sw {look}"></i><span>{p["name_html"]}, {e(p["figure"])}, {share * 100:.0f}%</span></span>')
     if note:
         key.append(f"<span>{e(note)}</span>")

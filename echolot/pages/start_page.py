@@ -1227,6 +1227,26 @@ def _model(view: dict[str, Any]) -> str | None:
                  and line["tone"] == "green"), None)
 
 
+# What keeps a check from starting, said on the overview as the step under
+# What to do next (`check._stops_all`), and said on another page as what
+# that page can say: the overview has the step, and a link leads there.
+_ON_OVERVIEW = {"check.why.init": "again.why.init", "check.why.doctor": "again.why.doctor",
+                "check.why.setup": "again.why.setup", "check.why.fix_config": "again.why.fix_config"}
+
+
+def _why_here(why: Any, home: str | None) -> str | None:
+    """Why Check again cannot start, as markup for a page that is not the
+    overview: a step the overview names is named as the overview's, with a
+    link to it; any other reason as it is. None for a reason that is no
+    step of the overview's."""
+    key = _ON_OVERVIEW.get(getattr(why, "key", None) or "")
+    if key is None:
+        return None
+    overview = t("nav.start")
+    there = Html(f'<a href="{e(home)}">{e(overview)}</a>') if home else overview
+    return markup(key, overview=there)
+
+
 def again(choice: dict[str, Any] | None, why: str | None, hint: str, link: Link, hunt: Any,
           running: str | None = None, primary: bool = True) -> str:
     """The button for the answer's page, in the place that page keeps for it:
@@ -1239,6 +1259,7 @@ def again(choice: dict[str, Any] | None, why: str | None, hint: str, link: Link,
     action, home = link("check"), link("start")
     if not action or choice is None:
         return ""
+    here = _why_here(why, home)
     why, hint, running = localised(why), localised(hint), localised(running)
     if running:
         where = f'<a class="btn line" href="{e(home)}">{e(t("start.again.how_far"))}</a>' if home else ""
@@ -1249,7 +1270,7 @@ def again(choice: dict[str, Any] | None, why: str | None, hint: str, link: Link,
             f'<input type="hidden" name="what" value="{e("record:" + choice["name"])}">{against}'
             f'<button type="submit" class="btn {"primary" if primary else "line"}"{" disabled" if why else ""}>'
             f'{e(t("start.again.button"))}</button>'
-            f'<p class="small sub go-hint">{kit.prose(said)}</p></form>')
+            f'<p class="small sub go-hint">{here or kit.prose(said)}</p></form>')
 
 
 def notice(title: str, text: str, back: str | None = None, steps: Steps = ()) -> str:

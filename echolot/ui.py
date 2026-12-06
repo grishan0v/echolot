@@ -384,7 +384,8 @@ def _report(visit: Visit, params: dict[str, str]) -> Page:
     return Page(report_page.render(data, where=where, last=True, steps=visit.steps("report" if mine else None),
                                    policy=kit.SERVED, limit=limit, dig=_dig_parts(visit, data, params),
                                    timeline=timeline, worse=_worse(visit, Path(rep["path"]), name),
-                                   compared=compared, since=dig.since(ref) if ref is not None else None))
+                                   compared=compared, since=dig.since(ref) if ref is not None else None,
+                                   again=_check_again(visit, name)))
 
 
 def _temp_prefix(visit: Visit) -> str | None:
