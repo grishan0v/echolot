@@ -1,5 +1,9 @@
 ---
 applyTo: "docs/**/*.md,README*.md,mkdocs.yml"
+paths:
+  - "docs/**/*.md"
+  - "README*.md"
+  - "mkdocs.yml"
 ---
 
 # Documentation

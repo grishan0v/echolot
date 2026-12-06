@@ -1,5 +1,7 @@
 ---
 applyTo: "echolot/pages/**/*"
+paths:
+  - "echolot/pages/**/*"
 ---
 
 # The pages of `echolot ui`

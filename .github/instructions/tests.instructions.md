@@ -1,5 +1,7 @@
 ---
 applyTo: "tests/**/*.py"
+paths:
+  - "tests/**/*.py"
 ---
 
 # Tests

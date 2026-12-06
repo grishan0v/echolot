@@ -1,5 +1,8 @@
 ---
 applyTo: ".github/workflows/*.yml,action.yml"
+paths:
+  - ".github/workflows/*.yml"
+  - "action.yml"
 ---
 
 # Workflows and the action
