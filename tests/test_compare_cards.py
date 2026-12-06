@@ -18,6 +18,7 @@ dark one, in a headless Chrome where one is found (`tests/browser.py`):
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import struct
@@ -28,7 +29,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from echolot.pages import compare_page, kit, tokens  # noqa: E402
+from echolot.pages import compare_page, i18n, kit, tokens  # noqa: E402
 from tests import browser  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_compare_page import comparison, every_movement  # noqa: E402
@@ -157,6 +158,30 @@ def test_the_counts_are_one_tab_stop_moved_with_the_arrows(chrome, tmp_path):
         check("End goes to the last", tab.eval(at) == len(stops) - 1, tab.eval(at))
         key("Home", 36)
         check("Home to the first", tab.eval(at) == 0, tab.eval(at))
+    finally:
+        tab.close()
+
+
+def test_why_a_move_is_not_counted_stays_in_sight_in_one_line_on_a_phone(chrome, tmp_path):
+    """The line under the figures of a card whose pill seems to say
+    otherwise: outside the fold, and one line at 390 px with any message of
+    any catalog in it, the longest of them included."""
+    page = tmp_path / "comparison.html"
+    page.write_text(a_page(), encoding="utf-8")
+    said = sorted({str(v) for code in i18n.languages() for k, v in i18n.catalog(code).items()
+                   if k.startswith("cmp.held.")}, key=len)
+    tab = chrome.page(390, 900, reduce=True)
+    try:
+        tab.goto(page.as_uri())
+        check("in sight, with the card's Details closed",
+              tab.eval("document.querySelector('#check-mv-binder_txn .c-held').checkVisibility()") is True
+              and tab.eval("document.querySelector('#check-mv-binder_txn > .c-held').innerText")
+              == "Launches overlap, so not counted.")
+        lines = tab.eval(f"""(() => {{ const p = document.querySelector('#check-mv-binder_txn .c-held');
+            const one = parseFloat(getComputedStyle(p).lineHeight);
+            return {json.dumps(said)}.map(s => {{ p.textContent = s.replace(/\\{{\\w+\\}}/g, '20 ms');
+              return [s, Math.round(p.getBoundingClientRect().height / one)]; }}); }})()""")
+        check("one line, whatever the language says", all(n == 1 for _, n in lines), [s for s, n in lines if n != 1])
     finally:
         tab.close()
 

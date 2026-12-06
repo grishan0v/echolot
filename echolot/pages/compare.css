@@ -28,6 +28,8 @@
 .ba-a { font-size: var(--t-2xl); line-height: 1.15; font-weight: 500; letter-spacing: -.025em; }
 .ba-to { display: inline-flex; color: var(--ink2); }
 .ba-to .i { width: 20px; height: 20px; }
+/* where the pill seems to say otherwise than the figures: why, in a line under them */
+.c-held { margin: calc(-1 * var(--s1)) 0 0; font-size: var(--t-sm); color: var(--ink2); }
 
 /* what a report said of a check, then its level there in words */
 .side { display: grid; gap: var(--s1); }

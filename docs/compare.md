@@ -1680,7 +1680,11 @@ Top to bottom:
   keys; under the tile's **Details**, how many checks there are and how a
   movement is decided;
 - a tile per check that found something on a side: its movement and what it
-  found added up before and after, the after large. "nothing" is a side that found none, "at times" one whose findings
+  found added up before and after, the after large, and where the movement
+  seems to say otherwise than the two figures, why, in a line under them: a
+  move not counted as a change (too few launches, under its share, under its
+  share of the launch, or launches that overlap), or a check judged by its
+  main thread's findings, with theirs. "nothing" is a side that found none, "at times" one whose findings
   are in a minority of the launches, and a dash a side with no figure to give;
 - **Details** on a check's tile opens it in place: what changed in a
   sentence, why the check matters, what
@@ -1892,7 +1896,8 @@ warnings it says, under `warnings`) and `checks`, one item per detector:
 and stayed, and under `before` and `after` what that report said of the check:
 its `attention`, its findings added up for a typical launch (`ms`, `null` for
 none), and its own sentence (`found`); a check judged by its main thread's
-rows has them added up under `main`, and a check that did not move lists
+rows has them added up under `main`, a check that did not move says why
+under `uncounted` (`few`, `share`, `launch` or `overlap`) and lists
 its findings that did under `findings_moved`, in the shape above. A movement is never under a key called
 `level` or `attention`: those are the reports' words for another thing.
 

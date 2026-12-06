@@ -15,7 +15,9 @@ A tile says what it shows and no more: what explains it (that the "After"
 was read again, what a colour means, how many checks there are and how a
 movement is decided, what a check's figures add up to, what each button
 leads to) waits under the tile's Details, in the page all the same, for a
-reader who opens it.
+reader who opens it. A check's card whose pill seems to say otherwise than
+its two figures (no change while they moved, worse while they went down)
+keeps one line in sight that says why.
 
 Everything said about a check is the comparison's own plain reading
 (`echolot/moves.py`, the key `plain`): the verdict, the notes, each check's
@@ -341,6 +343,29 @@ def _figures(c: dict[str, Any]) -> str:
             f'<span class="vh">{e(t("cmp.vh.after"))} </span><span class="ba-a">{e(_figure(c, c["after"]))}</span></div>')
 
 
+# Why a sum that moved is not called a change (`moves._check`, `uncounted`), in a line.
+_UNCOUNTED = ("few", "share", "launch", "overlap")
+
+
+def _resolved(c: dict[str, Any], noun: str) -> str:
+    """The line a card keeps in sight where its pill says what its figures
+    seem not to: a check judged by its main thread's findings, their sums
+    before and after; a check whose figures moved and that is not called a
+    change, why not. Nothing where the two agree."""
+    main = c["item"].get("main")
+    if isinstance(main, dict):
+        said = t("cmp.held.main", before=_figure(c, {"ms": main.get("before")}),
+                 after=_figure(c, {"ms": main.get("after")}))
+    elif (c["movement"] == moves.NO_CHANGE and c["item"].get("uncounted") in _UNCOUNTED
+          and _figure(c, c["before"]) != _figure(c, c["after"])):
+        why = c["item"]["uncounted"]
+        share = f"{(moves.LAUNCH_SHARE if why == 'launch' else moves.SHARE):.0%}"
+        said = t("cmp.held.share", share=share) if why == "share" else _n(f"cmp.held.{why}", noun, share=share)
+    else:
+        return ""
+    return f'<p class="c-held">{e(said)}</p>'
+
+
 def _side_face(face: Any, metric: str) -> dict[str, Any] | None:
     """One side of a comparison row as a lane: the bar to its median, a dot
     for each launch it was found in."""
@@ -474,13 +499,15 @@ _TINT = {"better": "lv-green", "worse": "lv-red", "same": "lv-grey", "uncompared
 
 def _check_tile(c: dict[str, Any], rows: list[dict[str, Any]], noun: str, plural: str, several: bool) -> str:
     """A check that found something on a side: its icon, its title and which
-    way it moved; before and after; under Details its sentence, why it
-    matters, what each report said of it, and its rows before and after."""
+    way it moved; before and after, and the line that says why where the
+    pill seems to say otherwise (`_resolved`); under Details its sentence,
+    why it matters, what each report said of it, and its rows before and
+    after."""
     key = c["key"]
     head = kit.tile_head(c["id"], e(c["title"]), right_html=kit.move_pill(c["movement"]), tag="h3",
                          title_id=f"t-{key}")
     return (f'<article class="tile chk {_TINT[c["group"]]}" id="check-{e(key)}" data-id="{e(key)}" '
-            f'data-group="{c["group"]}" aria-labelledby="t-{e(key)}">{head}{_figures(c)}'
+            f'data-group="{c["group"]}" aria-labelledby="t-{e(key)}">{head}{_figures(c)}{_resolved(c, noun)}'
             + kit.more('<div class="more-txt">' + (f'<p class="c-said">{kit.prose(c["text"])}</p>' if c["text"] else "")
                        + f'{_why(c)}{_sides(c)}</div>'
                        f'<div class="more-m">{_measurements(c, rows, noun, plural, several)}</div>')

@@ -1328,6 +1328,10 @@ def _check(did: str, db: dict[str, Any] | None, da: dict[str, Any] | None,
            "before": b, "after": a, "findings": found}
     if main:
         out["main"] = main
+    if movement == NO_CHANGE:
+        # Why a sum that moved is not called a change, as `_moved` says it:
+        # a page that shows the two sums says it beside them.
+        out["uncounted"] = why
     if sure:
         out["findings_moved"] = sure
     return out

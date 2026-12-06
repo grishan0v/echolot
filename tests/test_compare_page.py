@@ -36,7 +36,7 @@ from echolot import compare as compare_mod  # noqa: E402
 from echolot import moves, recorder  # noqa: E402
 from echolot import report as report_mod  # noqa: E402
 from echolot.main import main  # noqa: E402
-from echolot.pages import compare_page, kit  # noqa: E402
+from echolot.pages import compare_page, i18n, kit  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_moves import entry, known, report, row, steady  # noqa: E402
 from tests.test_report_page import SCHEME, outside, own_face, read  # noqa: E402
@@ -410,6 +410,50 @@ def test_the_figures_of_a_check():
                   report([entry("main_thread_waits")]))
     check("findings no typical launch has are `at times`",
           (odd.one("span", "ba-b").text, odd.one("span", "ba-a").text) == ("at times", "nothing"))
+
+
+def held_of(node):
+    """The line a check's card keeps in sight under its figures, outside its Details, or None."""
+    lines = [p for p in node.kids if not isinstance(p, str) and p.tag == "p" and "c-held" in p.attrs.get("class", "")]
+    return lines[0].text if lines else None
+
+
+def test_a_pill_that_seems_to_say_otherwise_than_the_figures_says_why_in_sight():
+    cmp = comparison(*every_movement())
+    page = read(compare_page.render(cmp))
+    rows = rows_of(page)
+    check("figures that moved, called no change: why, under them, outside the fold",
+          held_of(rows["mv-binder_txn"]) == "Launches overlap, so not counted."
+          and not rows["mv-binder_txn"].one("details", "more").all("p", "c-held"), rows["mv-binder_txn"].raw()[:600])
+    check("the reading says why, as a word", {c["id"]: c.get("uncounted") for c in cmp["plain"]["checks"]
+                                               if c["movement"] == moves.NO_CHANGE} == {"binder_txn": "overlap"})
+    check("a pill the figures agree with has no line",
+          [k for k, r in rows.items() if r.tag == "article" and held_of(r)] == ["mv-binder_txn"])
+    same = page_of(*known())
+    check("nor figures that read the same", held_of(rows_of(same)["mv-main_thread_block"]) is None
+          and same.one("article", id="check-mv-main_thread_block").one("span", "ba-a").text == "0.5 s")
+    with i18n.use("ru"):
+        ru = read(compare_page.render(cmp))
+    check("in every language", held_of(rows_of(ru)["mv-binder_txn"]) == "Запуски перекрываются, поэтому не считается.")
+
+
+def test_the_demo_says_why_a_change_too_small_is_not_counted(demo):
+    rows = rows_of(read(compare_page.render(demo)))
+    got = {k[3:]: held_of(r) for k, r in rows.items() if r.tag == "article" and held_of(r)}
+    check("under a share of itself, and under a share of the launch", got == {
+        "frame_jank": "Under 20%, so not counted.", "monitor_contention": "Under 5% of the launch, so not counted."}, got)
+
+
+def test_a_check_judged_by_its_main_thread_says_so_in_sight():
+    from echolot.selftest import _cold_starts
+    from tests.test_compare_rank import WAIT_AFTER, WAIT_BEFORE
+    before, after = _cold_starts(WAIT_BEFORE), _cold_starts(WAIT_AFTER)
+    cmp = moves.annotate(compare_mod.build(before, after, before_path="a.json", after_path="b.json"), before, after)
+    card = rows_of(read(compare_page.render(cmp)))["mv-monitor_contention"]
+    check("worse, while the whole sum went down: the main thread's, in sight",
+          (card.one("span", "ba-b").text, card.one("span", "ba-a").text, pill_of(card).text, held_of(card))
+          == ("8.6 s", "4.7 s", "Worse", "On the main thread: 20 ms → 0.4 s."),
+          (card.one("span", "ba-b").text, card.one("span", "ba-a").text, pill_of(card).text, held_of(card)))
 
 
 def test_the_checks_with_nothing_to_say_are_rows_of_a_tile():

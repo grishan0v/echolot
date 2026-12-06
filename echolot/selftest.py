@@ -15636,7 +15636,7 @@ def _(report):
 
 
 @logic("compare page: each card says what it shows, and what explains it waits in the page under a closed "
-       "Details; the counts of the movements are one Tab stop")
+       "Details, but for why a move its figures show is not counted; the counts of the movements are one Tab stop")
 def _(report):
     """The comparison on the dashboard's cards (#1466): what a colour means,
     how many checks there are and how a movement is decided, what a check's
@@ -15669,6 +15669,11 @@ def _(report):
     rows = re.findall(r'<details class="grp-r".*?</details>', page, re.S)
     assert rows and all('class="grp-s"' not in r.split("</summary>")[0] for r in rows), rows[:1]
     assert '<nav class="legend" data-rove' in page and "[data-rove]" in page, "rove"
+    # A sum that moved and is not called a change says why beside the figures, outside the fold.
+    held = {"item": {"uncounted": "overlap"}, "movement": moves.NO_CHANGE, "before": {"ms": 200.0},
+            "after": {"ms": 50.0}}
+    assert compare_page._resolved(held, "launch") == '<p class="c-held">Launches overlap, so not counted.</p>'
+    assert compare_page._resolved({**held, "after": {"ms": 200.0}}, "launch") == "", "figures alike"
 
 
 @logic("pages: a number and its unit are joined by a no-break space on a page, and the CLI's words keep "
