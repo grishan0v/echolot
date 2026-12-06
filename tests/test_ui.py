@@ -56,6 +56,7 @@ from echolot import scan as scan_mod  # noqa: E402
 from echolot import when as when_mod  # noqa: E402
 from echolot.pages import answer_page, i18n, kit, start_page  # noqa: E402
 from tests import answer_fixture as fx  # noqa: E402
+from tests import browser  # noqa: E402
 from tests import support  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_report_page import SCHEME, _blocks, entry, known, level_of, make, outside, own_face, read, row, rows_of  # noqa: E402
@@ -986,6 +987,53 @@ def test_what_we_check_names_the_app_with_its_icon_or_its_letter(project):
     said = marks(read(get(site).body))
     check("the icon, once one is there", said.get("what we check") == ("img", f"/{site.token}/app-icon", "")
           and said["crumb"] == said["what we check"], said)
+
+
+@pytest.fixture(scope="module")
+def chrome():
+    found = browser.find()
+    if found is None:
+        pytest.skip("no Chrome here to run the page")
+    one = browser.Chrome(found)
+    try:
+        yield one
+    finally:
+        one.close()
+
+
+# Every box a reader sees whose right edge passes the screen's, `vw` wide: what they would have to scroll sideways
+# to read. The screen's width is the one asked for: on a phone's, Chrome widens `innerWidth` to a page that is wider.
+PAST_SCREEN = """(vw => {
+  return [...document.querySelectorAll('body *')].filter(el => !el.closest('.vh, details:not([open]), [hidden], pre'))
+    .map(el => { const r = el.getBoundingClientRect();
+      return r.width && r.right > vw + 0.5 ? `${el.tagName.toLowerCase()}.${[...el.classList].join('.')} ${Math.round(r.right)}` : null; })
+    .filter(Boolean); })"""
+
+
+@pytest.mark.parametrize("icon", [True, False], ids=["icon", "letter"])
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+def test_at_a_phones_width_the_setup_question_keeps_to_the_screen(chrome, project, icon, dark):
+    """The setup's question at 390 px, with the app's mark before "Is this
+    your app?" and the long names in code beside it: the page is as wide as
+    the screen and no wider, nothing a reader sees runs past it, and the top
+    bar keeps its theme and All settings."""
+    project.app()
+    if icon:
+        with_icon(project)
+    with running(project) as server:
+        tab = chrome.page(390, 844, reduce=True, dark=dark)
+        try:
+            tab.goto(f"http://{ui.HOST}:{server.site.port}/{server.site.token}/")
+            check("the question is on the page", tab.eval("!!document.querySelector('#setup-app .found .appi')"))
+            sizes = tab.eval("[document.documentElement.scrollWidth, innerWidth]")
+            check("no wider than the screen", sizes[0] <= 390 and sizes[1] == 390, sizes)
+            past = tab.eval(f"{PAST_SCREEN}(390)")
+            check("nothing a reader sees runs past it", past == [], past)
+            ends = tab.eval("['#theme', '.top .ib', '#setup-go'].map(q => document.querySelector(q)"
+                            ".getBoundingClientRect().right)")
+            check("the theme, All settings and Set it up stand inside it", all(0 < r <= 390 for r in ends), ends)
+        finally:
+            tab.close()
 
 
 # --- the start page: ready -------------------------------------------------------------------
