@@ -28,6 +28,7 @@ from tests.test_ui import HEAD, SEVERAL, Adb, Project, get, site_of  # noqa: E40
 from tests.test_agent_layer_routes import _layer  # noqa: E402
 from tests.test_ui_check import a_run  # noqa: E402
 from tests.test_report_page import entry, make, read  # noqa: E402
+from tests import browser  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -279,3 +280,126 @@ def test_the_head_s_figures_name_what_was_measured_and_read_as_the_verdict_says_
     verdict = page.one("li", "rep").all("p", "measure")[0].text
     check("named by what was measured", named == ["launch", "limit"], named)
     check("said as the verdict says them", all(f" {x}" in verdict for x in said), (said, verdict))
+
+
+def _launched(project: Project, low: float, mid: float, high: float, level_budget: float = 2000.0) -> ui.Site:
+    """A report of three launches, the fastest, the median and the slowest,
+    with how the main thread spent the median launch."""
+    rep = make([entry("gc_pressure", [])], duration=mid, budget=level_budget)
+    rep["window"] |= {"duration_ms_min": low, "duration_ms_max": high,
+                      "main_thread": {"on_cpu": 920.0, "sleeping": 190.0, "waiting_for_cpu": 11.0, "window_ms": mid}}
+    return site_of(project.ready().traces().report(data=plain.annotate(rep)))
+
+
+def _seconds(said: str) -> tuple[float, str, int]:
+    """A time as a cell says it: its value in ms, its unit and its digits."""
+    number, unit = said.split(" ")
+    digits = len(number.split(".")[1]) if "." in number else 0
+    return float(number) * (1000 if unit == "s" else 1), unit, digits
+
+
+@pytest.mark.parametrize("low, mid, high", [(1020.0, 1210.0, 1480.0), (1020.0, 1210.0, 1250.0)],
+                         ids=["apart", "two that read alike"])
+def test_report_ok_has_the_launches_card_in_the_head_s_unit(project, low, mid, high):
+    """The Launches card beside the checks (#1505): the report's fastest,
+    median and slowest launch in three cells, in the unit and with the
+    digits of the head's time, so the one median reads one way on the page
+    even where two launches then read alike; and how the main thread spent
+    the window, with its key in one unit."""
+    page = read(get(_launched(project, low, mid, high)).body)
+    check("the page is report_ok", page.one("div", "dash").attrs["data-state"] == dash.REPORT_OK)
+    card = page.one("section", id="spread")
+    check("the card stands in the right column, as Launches",
+          card.one("h2").text == "Launches" and card.one("p", "ln-sub").text == "3 launches · limit 2.0 s",
+          card.text)
+    cells = card.all("li", "ln-c")
+    words = [c.one("span").text for c in cells]
+    said = [c.one("b").text for c in cells]
+    check("three cells, the median marked", words == ["fastest", "median", "slowest"]
+          and "ln-md" in cells[1].attrs["class"], (words, [c.attrs for c in cells]))
+    head = page.one("dl", "dash-kpis").all("dd")[0].text
+    check("the median in the card is the head's, as written", said[1] == head, (said, head))
+    got = [_seconds(x) for x in said]
+    _, unit, digits = _seconds(head)
+    half = 0.5 * 10 ** -digits * (1000 if unit == "s" else 1)
+    check("the figures are the report's min, median and max",
+          all(abs(v - want) <= half + 1e-9 for (v, _, _), want in zip(got, (low, mid, high), strict=True)),
+          (said, head))
+    check("written in the head's unit and digits", {(u, d) for _, u, d in got} == {(unit, digits)}, (said, head))
+    key = [li.text for li in card.one("ul", "ln-key").all("li")]
+    check("the main thread's bar, with its key in one unit, the largest time's",
+          card.one("div", "ln-bar").attrs["role"] == "img" and len(card.one("div", "ln-bar").all("i")) == 3
+          and key == ["working 0.92 s", "asleep or idle 0.19 s", "waiting for a free core 0.01 s"], key)
+    check("and the stepper stays in the Check card", page.one("form", id="check-form").one("input", id="launches")
+          is not None)
+
+
+def test_regress_has_the_launches_card_too(project):
+    page = read(get(site_of(project.ready().traces().report())).body)
+    check("the page is regress", page.one("div", "dash").attrs["data-state"] == dash.REGRESS)
+    card = [c for c in page.all("div", "dash-card") if c.attrs.get("data-card") == "launches"]
+    check("with the Launches card", len(card) == 1 and card[0].one("section", id="spread") is not None,
+          [c.attrs for c in page.all("div", "dash-card")])
+
+
+def test_a_report_of_one_launch_without_its_main_thread_has_no_launches_card(project):
+    """Nothing to set side by side and no bar to draw: the card is left out."""
+    rep = plain.annotate(make([entry("gc_pressure", [])], duration=1200.0, budget=2000.0, runs=1))
+    page = read(get(site_of(project.ready().traces().report(data=rep))).body)
+    check("the page is report_ok", page.one("div", "dash").attrs["data-state"] == dash.REPORT_OK)
+    check("and has no Launches card", not [c for c in page.all("div", "dash-card")
+                                           if c.attrs.get("data-card") == "launches"])
+
+
+def test_the_key_s_one_unit_is_its_largest_time_s():
+    """Under 100 ms the largest time is said in ms, and so is every other;
+    from it on, seconds, with the digits that keep the least above zero."""
+    from echolot.pages import start_page
+    with i18n.use("en"):
+        check("ms", start_page._one_unit([60.0, 8.0, 0.4]) == ["60 ms", "8 ms", "0.4 ms"])
+        check("s", start_page._one_unit([920.0, 190.0, 11.0]) == ["0.92 s", "0.19 s", "0.01 s"])
+        check("s, to the ms", start_page._one_unit([920.0, 3.0]) == ["0.920 s", "0.003 s"])
+
+
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+@pytest.mark.parametrize("high", [1480.0, 9000.0], ids=["three states", "four states"])
+def test_the_launches_card_ends_level_with_the_column_beside_it_and_its_states_step_from_dark_to_light(
+        project, tmp_path, dark, high):
+    """At 1440 the Launches card and the Reports card end together, whichever
+    column is the taller, the shorter card growing (#1505); the main thread's states are one neutral
+    scale, darkest first in the bar and in its key alike, and none is the
+    blue of a run under way."""
+    chrome_at = browser.find()
+    if chrome_at is None:
+        pytest.skip("no Chrome here to run the page")
+    page = tmp_path / "start.html"
+    site = _launched(project, 1020.0, 1210.0, high)
+    if high > 5000:
+        rep = make([entry("gc_pressure", [])], duration=1210.0, budget=2000.0)
+        rep["window"] |= {"duration_ms_min": 1020.0, "duration_ms_max": high, "main_thread": {
+            "on_cpu": 400.0, "sleeping": 300.0, "waiting_for_cpu": 200.0, "in_kernel": 100.0, "window_ms": 1210.0}}
+        project.report(data=plain.annotate(rep))
+    page.write_text(get(site).body, encoding="utf-8")
+    chrome = browser.Chrome(chrome_at)
+    try:
+        tab = chrome.page(1440, 900, reduce=True, dark=dark)
+        tab.goto(page.as_uri())
+        ends = tab.eval("[...document.querySelectorAll('.dash-cols > .dash-col')]"
+                        ".map(c => Math.round(c.lastElementChild.getBoundingClientRect().bottom))")
+        check("the two columns' last cards end level", len(ends) == 2 and abs(ends[0] - ends[1]) <= 1, ends)
+        # A mixed colour is computed as `color(srgb r g b)`, each of 0 to 1.
+        lum = ("c => { const bg = getComputedStyle(c).backgroundColor, k = bg.startsWith('color(') ? 255 : 1;"
+               " const [r, g, b] = bg.replace(/^color\\(srgb/, '').match(/[\\d.]+/g).map(x => Number(x) * k);"
+               " return Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b); }")
+        bar = tab.eval(f"[...document.querySelectorAll('.ln-bar i')].map({lum})")
+        key = tab.eval(f"[...document.querySelectorAll('.ln-key .ln-sw')].map({lum})")
+        blue = tab.eval("getComputedStyle(document.documentElement).getPropertyValue('--blue').trim()")
+        colours = tab.eval("[...document.querySelectorAll('.ln-bar i, .ln-key .ln-sw')]"
+                           ".map(c => getComputedStyle(c).backgroundColor)")
+        steps = bar if dark else [-x for x in bar]
+        check("the bar's states step from the strongest ink to the track", len(bar) >= 3
+              and all(a > b + 10 for a, b in zip(steps, steps[1:], strict=False)), bar)
+        check("in the same order in the key", key == bar, (key, bar))
+        check("and none of them is blue", blue and all(c.replace(" ", "") != blue for c in colours), (colours, blue))
+    finally:
+        chrome.close()

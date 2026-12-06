@@ -462,15 +462,26 @@ def _group(kind: str, items: list[dict[str, Any]], ctx: Any, several: bool, link
 _LEAD = re.compile(r"(.*?\btakes) (\S+ (?:ms|s))\.?$")
 
 
-def _runs_cells(report: dict[str, Any], ctx: Any) -> str:
-    """The launches as cells side by side: the fastest, the median, larger,
-    and the slowest (two for two recordings), each with its time; under them
-    how many launches there were and the limit they are held to."""
+def spread(report: dict[str, Any]) -> list[tuple[str, float]]:
+    """The launches' times as a reader is shown them, each by its word in
+    `report.runs.*`: the fastest, the median and the slowest, or the fastest
+    and the slowest of two recordings. None of them for one recording, or
+    for a window that does not say all three."""
     w = report.get("window") or {}
     n, low, high, mid = _runs(report), w.get("duration_ms_min"), w.get("duration_ms_max"), w.get("duration_ms")
     if n < 2 or not all(_is_number(x) and x > 0 for x in (low, high, mid)):
+        return []
+    return [("fastest", low), ("slowest", high)] if n == 2 else [("fastest", low), ("median", mid), ("slowest", high)]
+
+
+def _runs_cells(report: dict[str, Any], ctx: Any) -> str:
+    """The launches as cells side by side (`spread`), larger for the median,
+    each with its time; under them how many launches there were and the
+    limit they are held to."""
+    bits = spread(report)
+    if not bits:
         return ""
-    bits = [("fastest", low), ("slowest", high)] if n == 2 else [("fastest", low), ("median", mid), ("slowest", high)]
+    n = _runs(report)
     cells = "".join(f'<li class="cl{" md" if said == "median" else ""}" tabindex="0" '
                     f'data-tip="{e(t("report.runs." + said))}&#10;{e(kit.exact(x))} ms">'
                     f'<span>{e(t("report.runs." + said))}</span><b>{x / 1000:.2f} s</b></li>' for said, x in bits)

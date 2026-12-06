@@ -188,9 +188,9 @@ def test_report_ok(many):
     assert out.state == dash.REPORT_OK
     assert (out.primary.key, out.primary.target, out.primary.enabled) == ("dash.primary.check_again", "check", True)
     if many:
-        assert out.cards == cards(("scenarios",), ("launches", "investigations"), ("board",))
+        assert out.cards == cards(("scenarios",), ("launches", "investigations"), ("board", "check"))
     else:
-        assert out.cards == cards(("board",), ("launches",))
+        assert out.cards == cards(("board",), ("launches",), ("check",))
     assert out.headline == dash.Headline("dash.head.report_ok", {"scenario": "coldStart"})
     assert out.kpis == (Kpi("dash.kpi.took.launch", 1209.6, "took"), Kpi("dash.kpi.limit", 2000, "limit"))
 
@@ -210,7 +210,7 @@ def test_regress(many):
     out = dash.layout(view(many), check(many, run=run), None, None, reports(many, level="needs_attention"))
     assert out.state == dash.REGRESS
     assert (out.primary.key, out.primary.target, out.primary.enabled) == ("dash.primary.dig", "dig-ask", True)
-    assert out.cards == cards(("board",), ("for_agent", "compare"))
+    assert out.cards == cards(("board",), ("for_agent", "launches", "compare"))
     assert Kpi("dash.kpi.attention", 2) in out.kpis
 
 
