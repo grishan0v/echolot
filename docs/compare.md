@@ -1665,9 +1665,10 @@ echolot compare old.json new.json -o out --html   # comparison.html beside compa
 
 Top to bottom:
 
-- the verdict, its notes, and one sentence on what a colour means here, in a
-  tile beside the whole window before and after as a chart, with the time
-  limit as a line; for a launch that runs past its first frame, that first
+- the verdict and its notes, in a tile beside the whole window before and
+  after as a chart, with the time limit as a line; under the tile's
+  **Details**, what a colour means here and, on a page `echolot ui` serves,
+  that the latest report read the recordings of "After" again; for a launch that runs past its first frame, that first
   frame before and after under it, which the limit's line does not cross
   ([A launch that runs past its first frame](#a-launch-that-runs-past-its-first-frame)).
   The note on [names on one side only](#names-on-one-side-only) is one line
@@ -1675,24 +1676,29 @@ Top to bottom:
   under it;
 - the counts by movement, beside the checks: got better, did not change, got
   worse and not compared (when any did), fine both times, not checked, each
-  leading to the first check it counts, with how a movement is decided under
-  them;
-- a tile per check that found something on a side: its movement, what it
-  found added up before and after, the after large, and what changed in a
-  sentence. "nothing" is a side that found none, "at times" one whose findings
+  leading to the first check it counts, one Tab stop moved with the arrow
+  keys; under the tile's **Details**, how many checks there are and how a
+  movement is decided;
+- a tile per check that found something on a side: its movement and what it
+  found added up before and after, the after large, and where the movement
+  seems to say otherwise than the two figures, why, in a line under them: a
+  move not counted as a change (too few launches, under its share, under its
+  share of the launch, or launches that overlap), or a check judged by its
+  main thread's findings, with theirs. "nothing" is a side that found none, "at times" one whose findings
   are in a minority of the launches, and a dash a side with no figure to give;
-- **Details** on a check's tile opens it in place: why the check matters, what
+- **Details** on a check's tile opens it in place: what changed in a
+  sentence, why the check matters, what
   each report said of it with its level in that report in words, and its rows
   as bars, before above after, with a dot per launch;
 - the checks fine both times, and the ones not checked, as a tile each with a
-  row per check that opens the same way;
+  row per check, its name, that opens the same way;
 - two closed tiles: every row of the comparison on one axis, and
   `comparison.md` itself as HTML, every line of it.
 
 A colour on this page says which way something moved: green got better, red
 got worse, grey was not called a change. On [the report's page](analysing.md#the-report-as-a-page)
 the same colours say how much attention a check needs. The page says so in
-words under the verdict, and a movement is always an icon with a shape of its
+words under the verdict's **Details**, and a movement is always an icon with a shape of its
 own and a word, never a colour alone.
 
 Everything the page says about a check is the reading's; it adds labels and
@@ -1890,7 +1896,8 @@ warnings it says, under `warnings`) and `checks`, one item per detector:
 and stayed, and under `before` and `after` what that report said of the check:
 its `attention`, its findings added up for a typical launch (`ms`, `null` for
 none), and its own sentence (`found`); a check judged by its main thread's
-rows has them added up under `main`, and a check that did not move lists
+rows has them added up under `main`, a check that did not move says why
+under `uncounted` (`few`, `share`, `launch` or `overlap`) and lists
 its findings that did under `findings_moved`, in the shape above. A movement is never under a key called
 `level` or `attention`: those are the reports' words for another thing.
 

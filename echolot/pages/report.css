@@ -106,13 +106,6 @@
   .mo .dots a:hover { transform: scale(1.1); }
 }
 
-/* a card's Details, at its foot under what it shows: a column of short lines, the colours' rule under its heading */
-.tile > details.tg.foot { margin-top: auto; }
-.tile > details.tg.foot > .tg-b { padding-bottom: 0; gap: var(--s2); }
-.tile > details.tg.foot .more-k { margin: var(--s2) 0 0; }
-/* a row of the checks that are fine or did not run is its name; what it said opens under it */
-.grp-b > .grp-s { color: var(--ink); }
-
 /* the technical report, at the end */
 .tech-wrap { margin-top: var(--s4); }
 

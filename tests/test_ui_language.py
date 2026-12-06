@@ -721,6 +721,60 @@ def test_every_message_the_report_held_is_still_on_it(project, keyed):
     check("every message the report held is on it", REPORT_KEYS <= shown, sorted(REPORT_KEYS - shown))
 
 
+def _compare_pages() -> list[str]:
+    """The comparison drawn on disk in the states its cards differ in: checks
+    that moved every way, read again since, with what a served page offers
+    next; every movement there is; both rounds an emulator's; and work only
+    one side has, in a note with its names folded."""
+    from tests.test_compare_page import every_movement
+    from tests.test_one_sided_names import JIT, side
+    emulated = [json.loads(json.dumps(r)) for r in every_movement()]
+    for r in emulated:
+        r["environment"] = {"emulator": True}
+    return [compare_page.render(comparison(*moves_known()), again={"at": "2026-03-02T10:00:00+00:00", "hunt": 3},
+                                ahead={"report": "/t/report", "check": "",
+                                       "dig": {"action": "/t/dig", "fields": "", "titles": ["A check"]}}),
+            compare_page.render(comparison(*every_movement())),
+            compare_page.render(comparison(*emulated)),
+            compare_page.render(comparison(side([{"common": 30.0}] * 3), side([{"common": 30.0, JIT: 6.0}] * 3)))]
+
+
+# Every message the comparison held before its tiles became the dashboard's cards (#1466), in the states of
+# `_compare_pages` and served: a shorter page folds them under Details, and deletes none.
+COMPARE_KEYS = frozenset({
+    "answer.again.lead", "check.about.minute_half", "check.hint.launches", "cmp.after", "cmp.again.at",
+    "cmp.again.holds_made", "cmp.again.read", "cmp.again.who_hunt", "cmp.ahead.agent", "cmp.ahead.check",
+    "cmp.ahead.report", "cmp.ahead.report_said", "cmp.ahead.title", "cmp.ahead.worse", "cmp.became.gone",
+    "cmp.became.larger", "cmp.became.new", "cmp.became.same", "cmp.became.smaller", "cmp.before",
+    "cmp.colours_noted", "cmp.dig_worse", "cmp.doc_title", "cmp.doc_title_of", "cmp.emulator", "cmp.fig.came",
+    "cmp.fig.gone", "cmp.fig.nothing", "cmp.key.limit", "cmp.name", "cmp.names", "cmp.norows.none",
+    "cmp.norows.unchecked", "cmp.ov.better", "cmp.ov.label", "cmp.ov.same", "cmp.ov.worse", "cmp.quiet.fine",
+    "cmp.quiet.unchecked", "cmp.rows.all", "cmp.rows.title", "cmp.rule.better.launch", "cmp.rule.better.run",
+    "cmp.rule.better_k", "cmp.rule.gone", "cmp.rule.gone_k", "cmp.rule.same.launch", "cmp.rule.same.run",
+    "cmp.rule.tail.launch", "cmp.rule.tail.run", "cmp.rule.title", "cmp.rule.unchecked", "cmp.rule.uncompared",
+    "cmp.runs.launch", "cmp.runs.run", "cmp.section.said", "cmp.section.title", "cmp.side.after",
+    "cmp.side.after_only", "cmp.side.before", "cmp.side.each_one.run", "cmp.side.fine", "cmp.side.kinds",
+    "cmp.side.level", "cmp.side.ran", "cmp.tech.title", "cmp.tip.not_found", "cmp.tip.value", "cmp.vh.after",
+    "cmp.vh.before", "cmp.win.title.launch", "cmp.win.title.run", "kit.details", "kit.less", "level.fine",
+    "level.needs_attention", "level.not_checked", "level.worth_a_look", "move.better", "move.fine_both",
+    "move.gone", "move.new", "move.no_change", "move.not_checked", "move.not_compared", "move.worse", "nav.after",
+    "nav.answer", "nav.report", "nav.start", "report.checks_n", "report.key.each.launch", "report.key.each.run",
+    "report.key.median", "report.rule.fine", "report.tip.each.launch", "report.tip.each.run", "report.tip.median",
+    "report.unit.median", "report.why", "start.again.button", "start.see_report", "top.language", "top.rail",
+    "top.theme", "top.theme_dark", "top.theme_light"})
+
+
+def test_every_message_the_comparison_held_is_still_on_it(project, keyed):
+    """Folded or not, each is in the page: `<details>` holds its body in the
+    markup, and a reader opens it."""
+    from tests.test_ui_after import compared
+    with i18n.use(keyed):
+        shown = set().union(*(_keys(p) for p in _compare_pages()))
+    compared(project.ready())
+    shown |= _keys(get(site_of(project), "after", Cookie="echolot-lang=qpk").body)
+    check("every message the comparison held is on it", COMPARE_KEYS <= shown, sorted(COMPARE_KEYS - shown))
+
+
 def test_a_moment_in_perfetto_ui_writes_nothing_past_the_catalog(monkeypatch, marked):
     given = Given(monkeypatch)
     moment = timeline_mod.Moment("the longest occurrence", "main_thread_waits", "worker_pool_#", 0,
