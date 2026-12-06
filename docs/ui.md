@@ -751,6 +751,13 @@ the system's theme; once pressed, the choice holds for the pages of that
 browser tab. The last button, **All settings**, opens the fold of that name
 on the start page, from any page.
 
+On the start page the app's id opens with the app's icon, the file setup
+wrote beside the reports (`.echolot/out/app-icon.png` or `app-icon.svg`), as
+high as a line of text. The server sends it to the page and to no one else.
+The **App** row of **Readiness** and **Is this your app?** under **What do
+you want to check?** open with it too. Where there is no icon yet, the first
+letter of the id's last part stands in its place: N for `com.example.notes`.
+
 **The language.** Before the theme's switch, a second one says which language
 the pages speak, `EN` or `RU`, and opens a list of every language there is,
 each by its own name. A choice is a form to the server, which the browser

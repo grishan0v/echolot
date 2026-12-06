@@ -177,7 +177,7 @@ def test_a_project_with_no_config_gets_the_question_and_one_button(project, adb)
         "type": "radio", "name": "what", "value": "launch", "checked": None}, [c.one("input").attrs for c in cards])
     check("how the app opens, in plain words", cards[0].one("span", "opt-t").text == "How the app opens"
           and "From the tap on its icon until the first screen is there" in cards[0].one("span", "opt-d").text)
-    app = page.one("div", id="setup-app").text
+    app = page.one("div", id="setup-app").one("div", "found").one("p").text
     check("whose app it is, by the two names a person knows: the package and the build", app.startswith("Is this your app?")
           and f"echolot found {APP} in app/build.gradle.kts, and will measure its benchmark build" in app, app)
     go = page.one("button", id="setup-go")

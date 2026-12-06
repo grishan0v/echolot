@@ -62,7 +62,7 @@ def said_of(view: dict[str, Any]) -> list[Message]:
 
 
 def _readiness(view: dict[str, Any], said: Sequence[Message], again: str, pick: str | None = None,
-               state: str = "", doctor: bool = False, head: str = "") -> str:
+               state: str = "", doctor: bool = False, head: str = "", mark: str = "") -> str:
     """The Readiness card: this computer, the phone and the app, and Refresh,
     an icon button at its head: the page's one primary button is in the
     page's head. Refresh reads the repository anew as well, where the server
@@ -80,15 +80,18 @@ def _readiness(view: dict[str, Any], said: Sequence[Message], again: str, pick: 
     there is a choice (`_devices`), go under the phone's row, or under the
     ticks where the phone is one.
     `state` is the page's (`dash.layout`) and `head` its headline's message:
-    a row says nothing the head says."""
+    a row says nothing the head says. The app opens with its mark
+    (`kit.app_mark`) where the page names the app: its row's icon, and on its
+    tick beside the check."""
     rows, ticks, under = [], [], ""
     for (name, icon), line, (key, _) in zip(_ROWS, view["ready"], said, strict=True):
         tone = line["tone"]
         sentence = f'<span class="vh">{e(line["state"])}: </span><b>{e(line["lead"])}</b> {kit.prose(line["text"])}'
         extra = (_on_emulator(line) + _devices(line, pick)) if name == "phone" else ""
+        face = mark if name == "app" and mark else ""
         if tone == "green" and key in _PLAIN:
             ticks.append(f'<li class="rd rd-tick" data-row="{name}" data-tone="green">'
-                         f'<span class="rd-ok">{kit.drawn("fine")}</span>'
+                         f'<span class="rd-ok">{kit.drawn("fine")}</span>{face}'
                          f'<span aria-hidden="true">{e(t("dash.ready." + name))}</span>'
                          f'<p class="vh rd-says">{sentence}</p></li>')
             under += extra
@@ -98,9 +101,9 @@ def _readiness(view: dict[str, Any], said: Sequence[Message], again: str, pick: 
                  + (f'<span class="rd-sub">{short}</span>' if short else "") + "</span>")
         more = f'{e(t("dash.ready.more"))}{kit.drawn("chev")}'
         if name == "computer" and tone == "red" and doctor:
-            row = f'<div class="rd-row">{kit.drawn(icon)}{words}<a class="rd-go" href="#doctor">{more}</a></div>'
+            row = f'<div class="rd-row">{face or kit.drawn(icon)}{words}<a class="rd-go" href="#doctor">{more}</a></div>'
         else:
-            row = (f'<details><summary class="rd-row">{kit.drawn(icon)}{words}<span class="rd-go">{more}</span></summary>'
+            row = (f'<details><summary class="rd-row">{face or kit.drawn(icon)}{words}<span class="rd-go">{more}</span></summary>'
                    f'<p class="rd-says">{sentence}</p></details>')
         rows.append(f'<li class="rd" data-row="{name}" data-tone="{e(tone)}">{row}{extra}</li>')
     refresh = t("start.refresh")
@@ -1019,7 +1022,7 @@ def _subtitle(lay: dash.Layout, view: dict[str, Any], check: dict[str, Any] | No
         return [t("dash.sub.hunting", round=n["round"])]
     if key == "dash.head.answer" and n.get("rounds"):
         return [t("dash.sub.answer", n=n["rounds"])]
-    if lay.state == dash.SETUP:
+    if key == "dash.head.setup":
         return [t("dash.sub.setup")]
     chosen = next((c["name"] for c in ((check or {}).get("offer") or {}).get("choices") or () if c.get("chosen")), None)
     return [str(x) for x in (view.get("name"), chosen or view.get("scenario")) if x]
@@ -1084,6 +1087,10 @@ def _primary(lay: dash.Layout, link: Link, href: str | None, forms: set[str]) ->
                 f'id="{_GO}">{label}</button></form>', _GO)
     if p.target == "dig-ask" and href and p.enabled:
         return f'<a class="btn primary" id="{_GO}" href="{e(href)}">{label}</a>', _GO
+    anew = link("anew") or link("start") if p.target == "refresh" else None
+    if anew:
+        return (f'<a class="btn primary" id="{_GO}" href="{e(anew)}" title="{e(t("start.refresh_hint"))}">'
+                f'{label}</a>', _GO)
     return f'<button type="button" class="btn primary" id="{_GO}" disabled>{label}</button>', _GO
 
 
@@ -1114,7 +1121,7 @@ def _grid(cards: dash.Cards, parts: dict[str, str], kpis: str) -> str:
 def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str, Any] | None = None,
            setup: dict[str, Any] | None = None, limit: dict[str, Any] | None = None,
            dig_html: str = "", far_html: str = "", far_card: str = "",
-           doctor: dict[str, Any] | None = None, layout: dash.Layout | None = None) -> str:
+           doctor: dict[str, Any] | None = None, layout: dash.Layout | None = None, icon: str | None = None) -> str:
     """The start page for one reading of the project (`ready.read`).
 
     `check` is the button and the last run (`check.view`), for a server that
@@ -1146,6 +1153,11 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     the readings the parts above were drawn from. Without it the page lays
     itself out from `view`, `check` and the state of `setup`.
 
+    `icon` is the address of the app's icon on the server (`ui._icon`), or
+    None where setup wrote none: the top bar and the app's row of Readiness
+    show it beside the app's id, or the first letter of the id
+    (`kit.app_mark`).
+
     The page opens with a link to its primary action, the first stop of
     Tab, then the headline with a line under it (`_subtitle`), the one
     primary button, and the figures on the left column beside the first card
@@ -1160,6 +1172,7 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     stopped_by = getattr(((check or {}).get("offer") or {}).get("why"), "key", None)
     view, check = localised(view), localised(check)
     name = view.get("name")
+    mark = kit.app_mark(name, icon)
     step = view["next"]
     if check is not None:
         on_page = bool(doctor) and "what" not in step and not dig_html and stopped_by == "check.why.doctor"
@@ -1205,7 +1218,8 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
         css += ("elsewhere.css",)
     parts["dig"] = dig_html
     parts["ready"] = _readiness(view, said, link("anew") or link("start") or "", link("device"), layout.state,
-                                doctor=bool(doctor and parts.get("next") == doctor.get("html")), head=layout.headline.key)
+                                doctor=bool(doctor and parts.get("next") == doctor.get("html")), head=layout.headline.key,
+                                mark=mark)
     parts["reports"] = _reports(view, link, far_card)
     button, go_id = _primary(layout, link, _dig_href(view, check, link), forms)
     sub = _subtitle(layout, view, check)
@@ -1216,7 +1230,7 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     main = (f'<main><div class="wide dash" data-state="{e(layout.state)}">{head}{grid}'
             f'{_settings(view, launches, limit)}</div></main>')
     skip = f'<a class="skip" href="#{go_id}">{e(t("dash.skip"))}</a>'
-    page = f'<div class="page no-dock">{skip}{kit.topbar([name, view.get("scenario")], steps, _model(view))}{main}</div>'
+    page = f'<div class="page no-dock">{skip}{kit.topbar([name, view.get("scenario")], steps, _model(view), mark)}{main}</div>'
     return kit.document("echolot" + (f": {name}" if name else ""), page, css=css, js=js, policy=kit.SERVED,
                         head_html=_REFRESH if going else "")
 
