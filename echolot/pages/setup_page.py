@@ -92,18 +92,20 @@ def _writes(found: dict[str, Any]) -> str:
             f'<div class="tg-b">{body}</div></details>')
 
 
-def _offer(found: dict[str, Any], action: str) -> str:
+def _offer(found: dict[str, Any], action: str, icon: str | None = None) -> str:
     """The question with its answers, who the app is, the limit, the fold and
     the line beside the button: one form. The button is the start page's
-    primary one, in its head, and sends this form (`form="setup-form"`)."""
+    primary one, in its head, and sends this form (`form="setup-form"`).
+    Who the app is opens with its mark (`kit.app_mark`): the icon at `icon`,
+    where an earlier setup wrote one, else the first letter of its id."""
     cards = "".join(
         f'<label class="opt"><input type="radio" name="what" value="{e(c["name"])}"{" checked" if c["checked"] else ""}>'
         f'<span class="rd"></span><span class="opt-t">{e(c["title"])}</span>'
         f'<span class="opt-d">{kit.prose(c["text"])}</span></label>' for c in found["choices"])
     key = "setup.app.found" + ("_in" if found.get("script") else "") + ("_variant" if found.get("variant") else "")
     found_it = markup(key, package=found["package"], script=found.get("script") or "", variant=found.get("variant") or "")
-    app = (f'<div class="stack gap-2" id="setup-app"><p class="measure"><b>{e(t("setup.app.lead"))}</b> {found_it}'
-           f'</p>{_says(found["noted"])}'
+    app = (f'<div class="stack gap-2" id="setup-app"><div class="found">{kit.app_mark(found["package"], icon)}'
+           f'<p class="measure"><b>{e(t("setup.app.lead"))}</b> {found_it}</p></div>{_says(found["noted"])}'
            + (f'<p class="small sub measure" id="setup-benchmark">{kit.prose(found["benchmark"])}</p>'
               if found.get("benchmark") else "") + '</div>')
     low, high = found["limit"]
@@ -179,12 +181,13 @@ def _first(text: str) -> str:
     return f'<aside class="callout" id="setup-first">{kit.icon("yellow")}<p class="small">{kit.prose(text)}</p></aside>'
 
 
-def parts(found: dict[str, Any] | None, link: start_page.Link) -> dict[str, Any] | None:
+def parts(found: dict[str, Any] | None, link: start_page.Link, icon: str | None = None) -> dict[str, Any] | None:
     """What the start page puts where, for one reading of the setup: `instead`
     stands in place of the button and the next step, `before` goes in front
     of them, `going` says the page shows something under way, `state` is the
     setup's (`offer` while its form waits for a press), and `css` and `js`
-    are this part's own files. None where there is nothing to draw."""
+    are this part's own files. None where there is nothing to draw. `icon` is
+    the address of the app's icon, where setup wrote one (`ui._icon`)."""
     action = link("setup")
     if found is None or not action:
         return None
@@ -192,7 +195,7 @@ def parts(found: dict[str, Any] | None, link: start_page.Link) -> dict[str, Any]
     kind = found.get("state")
     out: dict[str, Any] = {"css": CSS, "js": JS, "instead": None, "before": "", "going": False, "state": kind}
     if kind == "offer":
-        out["instead"] = _offer(found, action)
+        out["instead"] = _offer(found, action, icon)
     elif kind == "running":
         out.update(instead=_running(found, link("setup-state")), going=True)
     elif kind == "cannot":

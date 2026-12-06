@@ -10,6 +10,9 @@
 .files li { overflow-wrap: anywhere; }
 .files .sub { font-size: var(--t-xs); }
 
+/* who the app is: its mark, 8 before the sentence, on the line of its first words, which is 20 high */
+#setup-app .found { display: flex; align-items: flex-start; gap: var(--s2); }
+
 /* what `echolot scan` says, under the page's own sentence */
 #setup .says { overflow-wrap: anywhere; max-width: 68ch; }
 #setup .who { font-family: var(--mono); padding: 0 var(--s1); border-radius: var(--r-s); background: var(--cell); white-space: nowrap; }
