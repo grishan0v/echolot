@@ -77,16 +77,41 @@ class Sources:
     reading, the start page says when it was taken, and Refresh forgets it.
 
     `installed` reads the build of a package on a phone (#1281): what the app
-    line decides on where the phone has one."""
+    line decides on where the phone has one. `release` reads the Android
+    version of a device, for the top bar's chip; a double gives none."""
     scan: Callable[[Path], scan_mod.Facts]
     pick_device: Callable[[str | None], str]
     kept: scan_cache.Kept | None = None
     installed: Callable[[str, str], installed_mod.Build | None] = installed_mod.read
+    release: Callable[[str], str | None] = lambda serial: None
+
+
+def android_release(serial: str) -> str | None:
+    """The Android version of a device, as `ro.build.version.release` says
+    it, or None where adb does not give it."""
+    try:
+        said = runner._run(["adb", "-s", serial, "shell", "getprop", "ro.build.version.release"], timeout=10)
+    except runner.RunnerError:
+        return None
+    return said.strip() or None
+
+
+def kept_releases() -> Callable[[str], str | None]:
+    """`android_release`, asked once per device: a version a device gave
+    stays its own while the server runs, and one it did not give is asked
+    again on the next page."""
+    known: dict[str, str] = {}
+
+    def release(serial: str) -> str | None:
+        if serial not in known and (said := android_release(serial)):
+            known[serial] = said
+        return known.get(serial)
+    return release
 
 
 def real_sources() -> Sources:
     kept = scan_cache.Kept()
-    return Sources(scan=kept, pick_device=runner.pick_device, kept=kept)
+    return Sources(scan=kept, pick_device=runner.pick_device, kept=kept, release=kept_releases())
 
 
 # ---------------------------------------------------------------------------
@@ -188,7 +213,7 @@ def computer(st: dict, says: dict[str, list[str]]) -> dict[str, Any]:
 
 
 def phone(cfg: Config | None, facts: scan_mod.Facts | None, said: dict[str, list[str]],
-          src: Sources, local: Path | None = None, shown: str = "local.yml") -> dict[str, Any]:
+          src: Sources, local: Path | None = None, shown: str = "local.yml", android: bool = True) -> dict[str, Any]:
     """The phone `collect` would record on: `runner.device` when the config
     names one, else the one adb lists. When there is none to pick, the
     sentence is the one `collect` stops with, but for several devices.
@@ -206,7 +231,9 @@ def phone(cfg: Config | None, facts: scan_mod.Facts | None, said: dict[str, list
     with their state, the one in force, and the file a pick writes. A green
     line on an emulator says so in `emulator`, for the page to warn that its
     timings do not describe a phone. Every phone line says it is one in
-    `kind`, for the page to draw it with a phone."""
+    `kind`, for the page to draw it with a phone. A green line carries the
+    device's Android version, asked of it only where `android`: not while a
+    recording runs on it."""
     behind = [("echolot scan", f"devices: {s}") for s in said.get("devices", [])]
     wanted = None
     if cfg is not None:
@@ -247,7 +274,8 @@ def phone(cfg: Config | None, facts: scan_mod.Facts | None, said: dict[str, list
     # button, about the app a macrobenchmark replaces (`check.offer`). The
     # model, for the chip in the top bar.
     line = {**_line(GREEN, PHONE, said, behind), "kind": "phone", "serial": serial,
-            "emulator": listed["emulator"], "model": listed["model"]}
+            "emulator": listed["emulator"], "model": listed["model"],
+            "android": src.release(serial) if android else None}
     # One device and nothing else attached: nothing to pick, as before.
     if len(usable) > 1 or (usable and others):
         line["choice"] = choice(serial)
@@ -989,6 +1017,40 @@ def local_file(project: Path, config: str) -> tuple[Path, str]:
     return local, shown
 
 
+def _config(st: dict) -> Config | None:
+    """The config the project's state names, or None where there is none
+    or it does not load."""
+    known = st.get("config")
+    if known and not known.get("error"):
+        with contextlib.suppress(ConfigError):
+            return Config.load(known["path"], scenario=known["scenario"])
+    return None
+
+
+def chip_of(line: dict[str, Any], facts: scan_mod.Facts | None) -> dict[str, Any]:
+    """The phone line as the top bar's chip says it (`kit.phone_chip`):
+    whether it is ready, its model and Android version, and whether adb
+    lists any device at all."""
+    return {"ready": line["tone"] == GREEN, "model": line.get("model"), "android": line.get("android"),
+            "attached": bool(facts is not None and facts.devices)}
+
+
+def chip(project: Path, config: str, src: Sources, st: dict) -> dict[str, Any]:
+    """The phone for the top bar of a page past the start page: the start
+    page's Phone line, read from the devices adb lists and not from the
+    repository, which only a double of `scan` hands in with them."""
+    if src.kept is not None:
+        facts: scan_mod.Facts | None = scan_mod.Facts(root=str(project))
+        src.kept.ask_devices(facts)
+    else:
+        try:
+            facts = src.scan(project)
+        except Exception:  # the chip is beside what a page is about: a reading that falls over leaves it without a phone
+            facts = None
+    local, shown = local_file(project, config)
+    return chip_of(phone(_config(st), facts, scan_says(facts), src, local, shown, android=not recording(st)), facts)
+
+
 def read(project: Path, config: str, src: Sources, tp_binary: str | None = None,
          st: dict | None = None) -> dict[str, Any]:
     """The start page's whole reading, taken anew every time it is asked for,
@@ -998,17 +1060,14 @@ def read(project: Path, config: str, src: Sources, tp_binary: str | None = None,
     st = st if st is not None else state.project_state(project, config)
     head, says = status_says(config, tp_binary)
     known = st.get("config")
-    cfg = None
-    if known and not known.get("error"):
-        with contextlib.suppress(ConfigError):
-            cfg = Config.load(known["path"], scenario=known["scenario"])
+    cfg = _config(st)
     try:
         facts = src.scan(project)
     except (OSError, runner.RunnerError, ValueError):
         facts = None
     said = scan_says(facts)
     local, shown = local_file(project, config)
-    on = phone(cfg, facts, said, src, local, shown)
+    on = phone(cfg, facts, said, src, local, shown, android=not recording(st))
     build = None if recording(st) else on_phone(cfg, on, src, facts)
     ready = [computer(st, says), on, app(cfg, facts, said, build)]
     step = next_step(st, says, cfg)
@@ -1042,4 +1101,6 @@ def read(project: Path, config: str, src: Sources, tp_binary: str | None = None,
         # and when it read the repository, where that reading is kept.
         "facts": facts,
         "repo_read": repo_read(src) if facts is not None else None,
+        # The phone line as the top bar says it.
+        "chip": chip_of(on, facts),
     }

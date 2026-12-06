@@ -8,7 +8,12 @@
   "top.theme": "Switch the theme",
   "top.theme_light": "Switch to the light theme",
   "top.theme_dark": "Switch to the dark theme",
-  "top.language": "Language: {name}",
+  "top.language": "Switch to {name}",
+  "top.phone.unnamed": "Phone",
+  "top.phone.android": "Android {version}",
+  "top.phone.none": "No phone",
+  "top.phone.connect": "Connect it by USB",
+  "top.phone.not_ready": "Phone not ready",
 
   "nav.start": "Overview",
   "nav.report": "Report",

@@ -15500,6 +15500,32 @@ def _(report):
     assert "Tick the 3 that need attention and press" in report_page.render(three)
 
 
+@logic("pages: the top bar of every served page names the phone on two lines, and the language is one press")
+def _(report):
+    """`echolot ui` reads the phone for the top bar of whatever page it
+    draws (`kit.phone_from`), not only the start page's: the model, then the
+    Android version where adb gives it, beside a green phone; with none
+    ready, a red one that says so. A page written to disk has no chip. The
+    language is one press that shows the code of the language it switches
+    to."""
+    from .pages import i18n, kit
+    ready_ = kit.phone_chip({"ready": True, "model": "Pixel_8", "android": "14"})
+    assert ready_.startswith('<span class="phone ok">') and "<b>Pixel_8</b><small>Android 14</small>" in ready_, ready_
+    none = kit.phone_chip({"ready": False, "attached": False})
+    assert none.startswith('<span class="phone off">') and "<b>No phone</b><small>Connect it by USB</small>" in none
+    assert "<small>" not in kit.phone_chip({"ready": False, "attached": True})
+    assert "<b>Phone</b>" in kit.phone_chip({"ready": True}) and kit.phone_chip(None) == ""
+    asked: list[int] = []
+    with kit.phone_from(lambda: asked.append(1) or {"ready": True, "model": "Pixel_8"}):
+        served = kit.topbar(["com.example.app", "coldStart", "Round 2"])
+    assert asked == [1] and "<b>Pixel_8</b>" in served and "Round 2</span>" in served, served
+    assert 'class="phone' not in kit.topbar(["com.example.app"]), "a page on disk has no chip"
+    with i18n.use("en", {"action": "/t/lang"}):
+        switch = kit.languages()
+    assert ('<button type="submit" class="ib" name="lang" value="ru" lang="ru" aria-label="Switch to Русский">RU</button>'
+            in switch), switch
+
+
 @logic("pages: the rail leads to each page with something to show, and says the rest off by "
        "aria-disabled, with no address")
 def _(report):
@@ -15512,13 +15538,15 @@ def _(report):
     from .pages import kit
     bar = kit.topbar(["com.example.app", "coldStart"],
                      [("start", "Overview", "/t/", True), ("report", "Report", "/t/report", False),
-                      ("answer", "Answer", None, False), ("after", "Comparison", None, False)], phone="Pixel_8")
+                      ("answer", "Answer", None, False), ("after", "Comparison", None, False)],
+                     phone={"ready": True, "model": "Pixel_8", "android": "14"})
     icons = re.findall(r'<a class="rl"([^>]*)>.*?<span class="lb" data-short="[^"]*">([^<]*)</span></a>', bar)
     assert [(said, "href" in at, "aria-current" in at, 'aria-disabled="true"' in at) for at, said in icons] == [
         ("Overview", True, True, False), ("Report", True, False, False),
         ("Answer", False, False, True), ("Comparison", False, False, True)], icons
-    assert '<span class="crumb"><b>com.example.app</b> <i aria-hidden="true"></i> coldStart</span>' in bar, bar
-    assert '<span class="ph-m">Pixel_8</span>' in bar and 'href="/t/#settings"' in bar, bar
+    assert ('<span class="crumb"><b class="mono">com.example.app</b> <i aria-hidden="true"></i> '
+            '<span class="mono">coldStart</span></span>') in bar, bar
+    assert '<b>Pixel_8</b><small>Android 14</small>' in bar and 'href="/t/#settings"' in bar, bar
     assert "opacity" not in "".join(re.findall(r"\.rl\b[^{}]*\{([^{}]*)\}", kit.asset("base.css")))
 
 
