@@ -6,16 +6,22 @@
 // column, as the start page's devices and the bars of a chart do. An item is
 // a link, a button, or a row that takes focus for its tooltip (`data-tip`),
 // as a bar of a chart does. A list says it is one by
-// `data-rove`. Without script every item is a Tab stop of its own, as a link is.
+// `data-rove`; in a table's body that says so, the items are the link of each
+// row, as the start page's scenarios have. Without script every item is a Tab
+// stop of its own, as a link is.
 (function () {
   var lists = document.querySelectorAll('[data-rove]');
   Array.prototype.forEach.call(lists, function (list) {
-    var items = Array.prototype.filter.call(list.children, function (el) { return el.matches('a, button, [data-tip]'); });
+    var items = list.tagName === 'TBODY'
+      ? Array.prototype.map.call(list.rows, function (tr) { return tr.querySelector('a'); }).filter(Boolean)
+      : Array.prototype.filter.call(list.children, function (el) { return el.matches('a, button, [data-tip]'); });
     if (items.length < 2) return;
     var on = items.filter(function (el) { return el.getAttribute('aria-pressed') === 'true'; })[0] || items[0];
     items.forEach(function (el) { el.tabIndex = el === on ? 0 : -1; });
     // How many items stand in the first row: the step of up and down.
+    // A table's rows stand in a column: one row at a time.
     function row() {
+      if (list.tagName === 'TBODY') return 1;
       var top = items[0].offsetTop, n = 0;
       while (n < items.length && items[n].offsetTop === top) n++;
       return n || 1;

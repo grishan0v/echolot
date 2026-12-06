@@ -848,7 +848,11 @@ def latest(st: dict) -> list[dict[str, Any]]:
     has several, None for the one report. `plain` is what the page says of
     it, `said` the line `echolot` prints, kept for "All settings". A report
     that reads also gives what its window is (`noun`: launch, run or
-    recording) and how long it took (`took_ms`)."""
+    recording), how long it took (`took_ms`) and how long ago its
+    recordings were made (`at`, words; else when it was written, and None
+    where neither is known). A file there that is no report is `unread`; a
+    report from before the config named several scenarios says where it is
+    and where the next one goes (`old`), in `plain` as well."""
     project, known = st["project"], st.get("config")
     usable = known if known and not known.get("error") else None
     each = ([(sc["name"], state.report_of(st, sc), sc.get("sha")) for sc in st["scenarios"]] if st.get("scenarios")
@@ -868,20 +872,23 @@ def latest(st: dict) -> list[dict[str, Any]]:
                 # A file that is there and is no report has no page to open.
                 entry["plain"] = Said("ready.latest.unread", "A report file is there and does not read. Run "
                                       "`echolot analyze` again to write it anew.")
+                entry["unread"] = True
             else:
                 # What the verdict measured and how long it took, for the
                 # start page's figures, said as the verdict says them.
                 ctx = plain._Ctx(report)
                 entry.update(verdict=report["verdict"], path=rep["path"],
                              plain=report_words(rep, report, entry["said"]),
-                             notes=report_page.window_notes(report), noun=ctx.noun, took_ms=ctx.window_ms)
+                             notes=report_page.window_notes(report), noun=ctx.noun, took_ms=ctx.window_ms,
+                             at=_ago(when.iso_epoch(report.get("recorded_at") or report.get("generated_at"))))
                 if name and rep is st.get("old_report"):
                     # Made while the config named this scenario alone (#1311).
                     at = cli._rel_to(rep["path"], project)
-                    entry["plain"] = joined([entry["plain"], Said(
+                    entry["old"] = Said(
                         "ready.latest.old", f"It is at `{at}`, from before the config named several scenarios; the "
                         f"next check of {name} compares with it and writes its report to `.echolot/out/{name}/`.",
-                        path=at, scenario=name)])
+                        path=at, scenario=name)
+                    entry["plain"] = joined([entry["plain"], entry["old"]])
         out.append(entry)
     return out
 

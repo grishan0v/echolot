@@ -160,6 +160,17 @@ and the reports it filed. A report opens as [the report page](analysing.md#the-r
 drawn from its `report.json` at that moment; a file that does not read is
 said, not linked.
 
+Where the config names several scenarios, the card **Scenarios** takes the
+place of their reports in that list: a row for the last report of each. A row
+has the scenario's name, its id in mono, the report's level as a pill, a bar
+from zero to the time limit with the time in the head's units, how long ago
+it was recorded, and **Report ›**, which opens it. Over the limit the bar is
+full, and beside the time stands how many times the limit it takes, as the
+verdict says it: "1.9 s · 3.8×". A scenario with no report
+yet, or with a file that does not read, says so in its pill and has no link.
+On a phone's width each row takes three lines. The rows' links are one Tab
+stop, moved with the arrow keys.
+
 ## Setting a project up
 
 On a project with no `echolot.yml` the start page asks **What do you want to

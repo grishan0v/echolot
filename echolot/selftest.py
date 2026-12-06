@@ -17421,6 +17421,47 @@ def _dash_run_card_check(_report):
     assert start_page._check(going, {}, lambda name, **_: f"/{name}") == ""
 
 
+@logic("ui: with several scenarios the start page has a Scenarios table, a row for the last report of each with its "
+       "pill, a bar to the limit, the time as the head says it and Report; one scenario keeps the list of reports")
+def _dash_scenarios_check(_report):
+    from .pages import start_page
+
+    def link(name, **kw):
+        return f"/{name}/{kw.get('scenario', '')}"
+
+    def rep(key, took, budget, level):
+        return {"key": key, "scenario": key, "path": f"{key}/report.json", "took_ms": took, "at": "2 hours ago",
+                "verdict": {"level": level, "budget_ms": budget, "ratio": took / budget if budget else None}}
+
+    view = {"latest": [rep("coldStart", 1920.0, 500.0, "needs_attention"), rep("feedScroll", 300.0, 500.0, "fine"),
+                       {"key": "openCart", "scenario": "openCart", "path": None, "verdict": None}],
+            "investigations": []}
+    html = start_page._scenarios(view, link, {"feedScroll": "The feed"})
+    rows = html.split("<tr data-scenario=")[1:]
+    assert [r.split('"')[1] for r in rows] == ["coldStart", "feedScroll", "openCart"], rows
+    # Over the limit, how many times the limit: the verdict's ratio to one decimal.
+    assert 'class="sc-bar over"' in rows[0] and "width:100.0%" in rows[0] and ">1.9 s · 3.8×<" in rows[0], rows[0]
+    assert 'class="sc-bar"' in rows[1] and "width:60.0%" in rows[1] and ">0.3 s<" in rows[1], rows[1]
+    # A test's words over its id, the id alone in mono where there are none.
+    assert '"sc-nm">The feed<' in rows[1] and '"sc-id mono">feedScroll<' in rows[1], rows[1]
+    assert '"sc-nm mono">coldStart<' in rows[0], rows[0]
+    assert 'href="/report-of/coldStart"' in rows[0] and "No report yet" in rows[2] and "<a " not in rows[2], rows[2]
+    assert "<tbody data-rove>" in html
+    # A report with no time of its window takes the verdict's; with neither, no bar.
+    by_ratio = dict(rep("coldStart", 1000.0, 500.0, "needs_attention"), took_ms=None)
+    assert ">1.0 s · 2.0×<" in start_page._to_limit(by_ratio), start_page._to_limit(by_ratio)
+    # The ratio is the verdict's, to one decimal: 1919 ms against 520 ms is 3.69, "3.7 times as long".
+    near = rep("coldStart", 1919.0, 520.0, "needs_attention")
+    near["verdict"]["ratio"] = round(1919.0 / 520.0, 3)
+    assert ">1.92 s · 3.7×<" in start_page._to_limit(near), start_page._to_limit(near)
+    assert start_page._to_limit(dict(by_ratio, verdict={"level": "no_limit"})) == ""
+    # Several: the table has the scenarios' reports, and the list none; one: the list, as before.
+    assert start_page._reports(view, link, own=False) == ""
+    one = {"latest": [dict(rep("coldStart", 1920.0, 500.0, "needs_attention"), key=None, plain="", notes=[])],
+           "investigations": []}
+    assert 'class="reps"' in start_page._reports(one, link)
+
+
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
     """[(check name, None if it passed else why)] — the judging half.
 
