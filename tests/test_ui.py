@@ -780,9 +780,10 @@ def test_every_link_of_every_page_leads_to_a_page(project):
         queue += [a.attrs["href"].split("#")[0] for a in read(reply.body).all("a")
                   if not a.attrs.get("href", "#").startswith("#")]
     opened = {href.replace(f"/{site.token}/", "") for href in seen}
-    # An investigation is open: the start page is its, with no Readiness and no Scenarios (#1504).
+    # An investigation is open: the start page is its, with no Scenarios, and its Readiness, with Refresh, in All
+    # settings (#1504).
     check("the start, the report, and every investigation's page and reports",
-          opened == {"", "report", "report/coldStart", "answer", "hunt/1/answer",
+          opened == {"", "anew", "report", "report/coldStart", "answer", "hunt/1/answer",
                      "hunt/2/answer", "hunt/1/report/1", "hunt/1/report/2", "hunt/2/report/1"}, sorted(opened))
 
 
@@ -1091,6 +1092,33 @@ def test_the_start_page_draws_the_cards_of_its_layout_and_nothing_else(project, 
     check("and no part follows them", "data-part=" not in body)
     check("All settings is not on the page but a drawer the gear opens",
           'class="drawer" id="settings"' in body and 'id="settings"' not in body.split("<main>")[1].split("</main>")[0])
+    check("and the gear is in the top bar of every state", page.one("a", id="settings-at").attrs["href"].endswith("#settings"))
+    ready = page.all("h2", id="ready-h")
+    check("the Readiness card is on the page, or the first thing All settings holds", len(ready) == 1
+          and (cards.left + cards.right + cards.wide).count("ready") + body.split('id="settings"')[1].count('id="ready-h"')
+          == 1, len(ready))
+
+
+@pytest.mark.parametrize("state", [dash.REPORT_OK, dash.REGRESS, dash.ANSWER])
+def test_every_state_with_a_report_can_check_again(project, adb, state):
+    """#1504's review: `regress` dropped its Check card for the prototype's,
+    and with it the press that checks a fixed app again. Every state with a
+    report has one at its head: the primary, or Check again beside it. Off,
+    as while an investigation is still open, it says why."""
+    from tests import test_ui_start_here as start_here
+    page = read(get(start_here._site(project, adb, state)).body)
+    head = page.one("div", "dash-head")
+    presses = [b for b in head.all("button") if b.text == "Check again"]
+    check("a press that checks again, at the head", len(presses) == 1, head.text)
+    button = presses[0]
+    form = (next((f for f in head.all("form") if button in f.walk()), None)
+            or page.one("form", id=button.attrs.get("form")))
+    check("it posts a check", form.attrs["action"].endswith("/check") and form.attrs["method"] == "post", form.attrs)
+    if state == dash.ANSWER:
+        check("off while the investigation is open, and it says why", "disabled" in button.attrs
+              and "still open" in button.attrs.get("title", ""), button.attrs)
+    else:
+        check("on", "disabled" not in button.attrs, button.attrs)
 
 
 @pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
@@ -1107,6 +1135,9 @@ def test_ready_and_setup_fit_one_screen(chrome, project, state, dark):
             check("the page is in the state", tab.eval("document.querySelector('.dash').dataset.state") == state)
             tall = tab.eval("document.documentElement.scrollHeight")
             check("no taller than the screen", tall <= 900, tall)
+            # The frame ends at the stage's margin, not halfway down the screen.
+            end = tab.eval("document.querySelector('.page').getBoundingClientRect().bottom")
+            check("and the frame fills it, less the stage's margin", 900 - 32 - 1 <= end <= 900, end)
         finally:
             tab.close()
 

@@ -23,6 +23,7 @@ Run through `echolot doctor`.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import functools
 import os
 import re
@@ -17600,15 +17601,19 @@ def _dash_head_check(_report):
     assert start_page._kpi_values(kpis) == ["62 ms", "80 ms"], start_page._kpi_values(kpis)
 
 
-@logic("ui: the start page draws only the cards its layout names, keeps Check again where no card has the "
-       "check's form, opens All settings from the gear, and says the note before a first check in one line")
+@logic("ui: the start page draws only the cards its layout names, keeps Check again in every state with a report, "
+       "opens All settings from the gear with Readiness in it where no card has it, and says the note before a "
+       "first check in one line")
 def _dash_only_its_cards_check(_report):
     """#1504: a part no card of `dash.layout` named followed the grid, as
     wide as both columns, and All settings followed that: `setup` was 2457
     px tall at 1440. Now a part no card names is not drawn. The answer has
     no Check card, so the head's Check again is a form of its own that sends
-    the choice the page is about. All settings is a drawer the gear opens,
-    and the note before a first check keeps one line, the rest behind More."""
+    the choice the page is about; off, it says why. A report over its limit
+    has Dig deeper at its head and Check again beside it. All settings is a
+    drawer the gear opens, the Readiness card first in it where the state
+    draws none, and the note before a first check keeps one line, the rest
+    behind More."""
     from .pages import dash, kit, setup_page, start_page
 
     def link(name, **_):
@@ -17632,8 +17637,19 @@ def _dash_only_its_cards_check(_report):
     assert ('name="what" value="record:coldStart"' in button and 'name="launches" value="5"' in button), button
     button, _ = start_page._primary(answer, link, None, set(), {**chosen, "do": "read", "asks": False})
     assert 'value="read:coldStart"' in button and "launches" not in button, button
+    off = dataclasses.replace(answer, primary=dash.Primary("dash.primary.check_again", "check", False))
+    button, _ = start_page._primary(off, link, None, set(), chosen, "Not now: an investigation is open.")
+    assert 'title="Not now: an investigation is open." disabled' in button and 'action="/check"' in button, button
+    regress = dash.Layout(dash.REGRESS, dash.Headline("dash.head.regress", {}), dash.Primary("dash.primary.dig", "dig-ask"),
+                          (), dash.Cards(("board",), ()), frozenset())
+    again = start_page._again(regress, link, set(), chosen, None)
+    assert 'id="check-again"' in again and 'class="btn line"' in again and "disabled" not in again, again
+    assert start_page._again(regress, link, {"check"}, chosen, None) == "", "the Check card's form is the press"
+    assert start_page._again(dataclasses.replace(regress, state=dash.HUNTING), link, set(), chosen, None) == ""
     settings = start_page._settings({"settings": [], "behind": [], "project": "/work/app"})
     assert settings.startswith('<!--drawer--><div class="drawer" id="settings"') and "<details" not in settings, settings
+    settings = start_page._settings({"settings": [], "behind": [], "project": "/work/app"}, ready="<i>ready</i>")
+    assert settings.index("<i>ready</i>") < settings.index("small sub measure"), "Readiness comes first"
     bar = kit.topbar(["com.example.app"], [("start", "Overview", "/t/", True)])
     assert 'href="/t/#settings" id="settings-at"' in bar, bar
     note = setup_page._first("Before the first check, `com.example.app` has to be on the phone.",

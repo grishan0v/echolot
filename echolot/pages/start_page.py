@@ -1178,9 +1178,11 @@ def _repo_read(view: dict[str, Any]) -> str:
 
 
 def _settings(view: dict[str, Any], launches: Sequence[tuple[str, str]] = (),
-              limit: dict[str, Any] | None = None) -> str:
+              limit: dict[str, Any] | None = None, ready: str = "") -> str:
     """All settings, a drawer the gear of the top bar opens (`kit.panel`):
-    where the number of launches beside the button starts and the commands
+    first the Readiness card where the state draws none (`ready`), so that
+    what the computer, the phone and the app are is a press away from every
+    state; where the number of launches beside the button starts and the commands
     the button runs (`launches`), every setting the page reads, then what
     `echolot` prints behind the sentences the page says in its own words. All
     but the time limit (`limit`, `limit_page.setting`) is read-only."""
@@ -1204,7 +1206,8 @@ def _settings(view: dict[str, Any], launches: Sequence[tuple[str, str]] = (),
     intro = markup("start.settings.intro_limit" if limit and not limit.get("keep") else "start.settings.intro")
     intro = f'<p class="small sub measure">{intro}</p>'
     folder = f'<p class="small sub">{markup("start.settings.read_from", project=view["project"])}{_repo_read(view)}</p>'
-    return kit.panel("settings", t("start.settings.title"), f'{intro}{kit.pairs(rows, "props settings")}{folder}')
+    return kit.panel("settings", t("start.settings.title"),
+                     f'{ready}{intro}{kit.pairs(rows, "props settings")}{folder}')
 
 
 # ---------------------------------------------------------------------------
@@ -1321,14 +1324,11 @@ def _primary(lay: dash.Layout, link: Link, href: str | None, forms: set[str],
         form, id_, hint = _OWN_FORM[p.target]
         return (f'<button type="submit" form="{form}" class="btn primary" id="{id_}" aria-describedby="{hint}" '
                 f'data-dash{off}>{label}</button>', id_)
-    action = link(p.target) if p.target in _BARE or (p.target == "check" and choice) else None
+    if p.target == "check" and choice:
+        return _check_press(link, choice, label, "btn primary", _GO, None if p.enabled else why or ""), _GO
+    action = link(p.target) if p.target in _BARE else None
     if action and p.enabled:
-        sent = ""
-        if p.target == "check" and choice:
-            sent = f'<input type="hidden" name="what" value="{e(choice["do"] + ":" + choice["name"])}">'
-            if choice.get("asks"):
-                sent += f'<input type="hidden" name="launches" value="{e(str(choice["launches"]))}">'
-        return (f'<form method="post" action="{e(action)}">{sent}<button type="submit" class="btn primary" '
+        return (f'<form method="post" action="{e(action)}"><button type="submit" class="btn primary" '
                 f'id="{_GO}">{label}</button></form>', _GO)
     if p.target == "dig-ask" and href and p.enabled:
         return f'<a class="btn primary" id="{_GO}" href="{e(href)}">{label}</a>', _GO
@@ -1336,8 +1336,33 @@ def _primary(lay: dash.Layout, link: Link, href: str | None, forms: set[str],
     if anew:
         return (f'<a class="btn primary" id="{_GO}" href="{e(anew)}" title="{e(t("start.refresh_hint"))}">'
                 f'{label}</a>', _GO)
-    said = f' title="{e(why.replace("`", ""))}"' if why and p.target == "check" else ""
-    return f'<button type="button" class="btn primary" id="{_GO}"{said} disabled>{label}</button>', _GO
+    return f'<button type="button" class="btn primary" id="{_GO}" disabled>{label}</button>', _GO
+
+
+def _check_press(link: Link, choice: dict[str, Any], label: str, cls: str, id_: str, why: str | None = None) -> str:
+    """A check as a form of its own (`label` already escaped): it sends the
+    choice the page is about, and where that choice takes a number of
+    launches, the one it starts at. Off (`why` not None), it says why on
+    hover."""
+    sent = f'<input type="hidden" name="what" value="{e(choice["do"] + ":" + choice["name"])}">'
+    if choice.get("asks"):
+        sent += f'<input type="hidden" name="launches" value="{e(str(choice["launches"]))}">'
+    off = "" if why is None else (f' title="{e(why.replace("`", ""))}"' if why else "") + " disabled"
+    return (f'<form method="post" action="{e(link("check"))}">{sent}<button type="submit" class="{cls}" '
+            f'id="{id_}"{off}>{label}</button></form>')
+
+
+# The states with a report: each keeps a press that checks again (#1504).
+_REPORTED = (dash.REPORT_OK, dash.REGRESS, dash.ANSWER)
+
+
+def _again(lay: dash.Layout, link: Link, forms: set[str], choice: dict[str, Any] | None, why: str | None) -> str:
+    """Check again beside the head's button, where a report's state has
+    another one there and no card holds the check's form: a fixed app is
+    checked from the overview, whatever the page is about."""
+    if lay.state not in _REPORTED or lay.primary.target == "check" or "check" in forms or not choice:
+        return ""
+    return _check_press(link, choice, e(t("dash.primary.check_again")), "btn line", "check-again", why or None)
 
 
 def drawn_parts(cards: dash.Cards, parts: dict[str, str]) -> tuple[list[tuple[str, str]], ...]:
@@ -1495,15 +1520,16 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     forms = {form for form in forms if _FORM_PART[form] in on_page}
     choices = ((check or {}).get("offer") or {}).get("choices") or ()
     chosen = next((c for c in choices if c.get("chosen")), choices[0] if choices else None)
-    button, go_id = _primary(layout, link, _dig_href(view, check, link), forms, chosen,
-                             _why((check or {}).get("offer") or {}, chosen))
+    why = _why((check or {}).get("offer") or {}, chosen)
+    button, go_id = _primary(layout, link, _dig_href(view, check, link), forms, chosen, why)
+    button = _again(layout, link, forms, chosen, why) + button
     sub = _subtitle(layout, view, check)
     head = (f'<div class="dash-head"><div class="dash-tt"><h1 class="h1">{e(t(layout.headline.key))}</h1>'
             + (f'<p class="dash-sub">{" · ".join(f"<span>{kit.heading(x)}</span>" for x in sub)}</p>' if sub else "")
             + f'</div><div class="dash-act">{button}</div></div>')
     grid = _grid(layout.cards, parts, _kpis(layout.kpis))
     main = (f'<main><div class="wide dash" data-state="{e(layout.state)}">{head}{grid}'
-            f'{_settings(view, launches, limit)}</div></main>')
+            f'{_settings(view, launches, limit, "" if "ready" in on_page else parts["ready"])}</div></main>')
     skip = f'<a class="skip" href="#{go_id}">{e(t("dash.skip"))}</a>'
     page = f'<div class="page no-dock">{skip}{kit.topbar([name, view.get("scenario")], steps, view.get("chip"), mark)}{main}</div>'
     return kit.document("echolot" + (f": {name}" if name else ""), page, css=css, js=js, policy=kit.SERVED,
