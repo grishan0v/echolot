@@ -658,6 +658,86 @@ def test_a_self_check_that_did_not_pass(project):
     check("no report made here could be trusted", "last self-check did not pass" in why, why)
 
 
+# --- Check computer: doctor's checks from the page (#1469) ---------------------------------------
+
+def gets_one_wrong(ran: list):
+    """The self-check over a trace_processor double that reads one number
+    wrong: one check fails, one passes, one this machine does not let run."""
+    def run(tp_binary=None):
+        ran.append(tp_binary)
+        return [("frames are counted", None), ("the launch window", "expected 312 ms, got 298 ms"),
+                ("a check this machine skips", selftest.SKIPPED + "not here")]
+    return run
+
+
+def test_check_computer_runs_doctors_checks_and_redraws_the_red_row(project, monkeypatch):
+    """The card of a computer that did not pass names the check that failed
+    by the run log, and its button posts to the route; the route runs
+    `doctor`'s checks over the pinned trace_processor, answers with the red
+    row and what the check said behind More, and leaves `doctor`'s line in
+    the log, which the page reads from then on."""
+    project.app().config().agents().doctor(failed=("the launch window",))
+    site = site_of(project)
+    page = page_of(site)
+    card = page.one("article", id="doctor")
+    check("the card is dash's state", card.attrs["data-state"] == "pc_failed", card.attrs)
+    check("the red row, from the log", [b.text for b in card.all("b")] == ["the launch window"])
+    form = card.one("form", id="doctor-form")
+    check("the button posts to the route", (form.attrs["method"], form.attrs["action"]) == ("post", site.url("doctor")))
+    check("in place of the command to copy", not page.all("code", id="next-cmd"))
+
+    ran: list = []
+    monkeypatch.setattr(selftest, "run", gets_one_wrong(ran))
+    monkeypatch.delenv("ECHOLOT_NO_RECORD")
+    reply = press(site, "doctor", {"rows": "1"})
+    check("the rows", reply.status == 200, reply.body[:300])
+    rows_ = read(reply.body)
+    red = rows_.all("li")
+    check("one red row", len(red) == 1 and red[0].one("b").text == "the launch window", reply.body)
+    check("its fix line behind More", red[0].one("summary").text.strip() == "More"
+          and red[0].one("pre").text == "expected 312 ms, got 298 ms", reply.body)
+    check("how many of how many", "1 check of 3 did not pass." in reply.body, reply.body)
+    check("over the pinned trace_processor", ran == [None], ran)
+    last = recorder.read(project.root / recorder.LOG_FILE)[-1]
+    check("doctor's line in the log", (last["cmd"], last["exit"], last["facts"]["failed"], last["facts"]["via"])
+          == ("doctor", 1, ["the launch window"], "ui"), last)
+    check("the page reads it", [b.text for b in page_of(site).one("article", id="doctor").all("b")]
+          == ["the launch window"])
+
+
+def test_check_computer_that_passes_and_one_that_cannot_run(project, monkeypatch):
+    """A press with script off runs the checks and comes back to the start
+    page, where the computer is ready and the card gone; a self-check that
+    could not run is a red row with the reason, and the log says so."""
+    project.app().config().agents().doctor(failed=("the launch window",))
+    site = site_of(project)
+    monkeypatch.delenv("ECHOLOT_NO_RECORD")
+    reply = press(site, "doctor")
+    check("back to the start page", reply.status == 303 and dict(reply.headers)["Location"] == site.url("start"))
+    page = page_of(site)
+    check("the computer is ready", lines(page)["This computer"][0] == "green", lines(page))
+    check("and the card is gone", not page.all("article", id="doctor"))
+    reply = press(site, "doctor", {"rows": "1"})
+    check("all passed, and Refresh", "<li>" not in reply.body and "1 check passed." in reply.body
+          and site.url("anew") in reply.body, reply.body)
+
+    def breaks(tp_binary=None):
+        raise RuntimeError("trace_processor did not start")
+    monkeypatch.setattr(selftest, "run", breaks)
+    reply = press(site, "doctor", {"rows": "1"})
+    red = read(reply.body).all("li")
+    check("one red row with the reason", len(red) == 1 and red[0].one("b").text == "The self-check did not run"
+          and red[0].one("pre").text == "trace_processor did not start", reply.body)
+    last = recorder.read(project.root / recorder.LOG_FILE)[-1]
+    check("recorded as a self-check that did not run", last["facts"]["failed"] == [main_mod.NOT_RUN]
+          and last["exit"] == 1 and "trace_processor did not start" in last["error"], last)
+
+    # A Python told to skip asserts would pass every check unseen: refused.
+    monkeypatch.setattr(main_mod, "sys", type("Py", (), {"flags": type("Flags", (), {"optimize": 1})}))
+    red = read(press(site, "doctor", {"rows": "1"}).body).all("li")
+    check("refused, and why", len(red) == 1 and red[0].one("pre").text == main_mod.ASSERTS_SKIPPED, red)
+
+
 def test_an_open_investigation(project):
     project.ready().traces().report().hunt(1, "why is it slow", "open", current=True)
     why = blocked(project)

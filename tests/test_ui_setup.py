@@ -977,7 +977,8 @@ def test_a_setup_whose_init_fails_says_what_init_said(project):
           in box.one("pre", "printed").text and ".echolot/log/setup.init.log" in box.text)
     check("the row says which step it was", rows(page)[-1] == (
         "failed", "echolot's own files, and a check of this computer", "did not finish"))
-    check("and the step that follows is the one echolot names", page.one("code", id="next-cmd").text == "echolot doctor"
+    check("and the step that follows is the one echolot names, the self-check, pressed on the page",
+          page.one("form", id="doctor-form").attrs["action"] == site.url("doctor")
           and lines(page)["This computer"][0] == "red")
     project.doctor()
     check("once the self-check passes it is history", not page_of(site).all("section", id="setup"))

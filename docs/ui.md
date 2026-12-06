@@ -30,7 +30,7 @@ command line.
 
 | line | green | red | grey |
 |---|---|---|---|
-| This computer | the last self-check passed | the last self-check did not pass: run `echolot doctor` | no self-check has run here yet |
+| This computer | the last self-check passed | the last self-check did not pass: press **Check computer**, or run `echolot doctor` | no self-check has run here yet |
 | The phone | the one `collect` would record on, by its model | none, several, or one that has not allowed debugging, in the sentence `collect` stops with; for several, what works from the page instead of `collect`'s `--device` | |
 | The app | a recording will show it, and which build to measure | it has no `<profileable android:shell="true" />`, or only debuggable builds | the config names it and its code is not in this folder |
 
@@ -123,12 +123,21 @@ macrobenchmark's config it is also asked whether the app is installed, for the
 line beside the button, unless something is running.
 
 **What to do next** is there when the next step is neither the button's nor
-[a setup the page does itself](#setting-a-project-up): `echolot doctor` after
-a self-check that did not pass, `echolot init` where it brings an older
-install up to date, and the agent's command where the step is an agent's
-(writing an `echolot.yml` the page cannot draft, resuming an investigation).
-It is the step `echolot` names, said in a plain sentence, with the command to
-copy.
+[a setup the page does itself](#setting-a-project-up): `echolot init` where
+it brings an older install up to date, and the agent's command where the step
+is an agent's (writing an `echolot.yml` the page cannot draft, resuming an
+investigation). It is the step `echolot` names, said in a plain sentence, with
+the command to copy.
+
+**Self-check** stands in its place after a self-check that did not pass. It
+names the checks that failed, as the run log keeps them, and **Check computer**
+runs `doctor`'s checks from the page: the same checks over the same
+trace_processor as `echolot doctor -q` run here, with the same line in the run
+log. The rows are drawn again with the checks that failed this time, each
+with what it found under **More**; where all passed, **Refresh** reads the rest
+of the page anew. With script switched off the press comes back to the start
+page, which reads the new verdict. The checks take about a minute, and the
+server draws no other page meanwhile.
 
 **Reports** lists the last report of each scenario, with its level, its first
 line, when it was made and from how many launches, and how many checks found
@@ -1285,6 +1294,9 @@ else is written, not even a file beside it that stays.
 scenario and its runner given way to the ones **Set it up** writes for the
 build on the phone, and `.echolot/echolot.macrobenchmark.yml`, the file as it
 was.
+
+**Check computer** writes one line in `.echolot/log/runs.jsonl`, the one
+`echolot doctor -q` writes, with `via: ui` among its facts.
 
 The commands themselves write what they always write: the recordings, the
 report, the comparison, their own lines in `.echolot/log/runs.jsonl`. They

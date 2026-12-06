@@ -985,7 +985,8 @@ def test_the_self_check_never_ran_failed_and_passed(project):
     page = start(project)
     tone, text = lines(page)["This computer"]
     check("failed: red, no report is to be trusted", tone == "red" and "did not pass" in text, text)
-    check("and the next step is the self-check", page.one("code", id="next-cmd").text == "echolot doctor")
+    check("and the next step is the self-check, pressed on the page",
+          page.one("form", id="doctor-form").attrs["action"] == "/the-token-of-a-test/doctor")
     check("status's own line is behind it", "1 check(s) FAILED" in setting(page, "This computer").text)
     project.doctor()
     check("passed: green", lines(start(project))["This computer"][0] == "green")

@@ -1,0 +1,9 @@
+/* The card of a computer that did not pass its self-check (`doctor_page.py`):
+   the checks that failed, each with what it said behind a fold, and the button. */
+.doc-rows { display: grid; gap: var(--s2); font-size: var(--t-sm); line-height: 1.5; }
+.doc-rows li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 var(--s2); }
+.doc-rows .ico { margin-top: 3px; }
+.doc-rows span { overflow-wrap: anywhere; }
+.doc-why { margin: 0; white-space: pre-wrap; font-size: var(--t-xs); color: var(--ink2); }
+#doctor-rows { display: grid; gap: var(--s3); }
+#doctor-rows[aria-busy="true"] { opacity: .6; }

@@ -6122,7 +6122,7 @@ def cmd_doctor(args) -> int:
     print("\n## Self-check on a synthetic trace\n")
     try:
         from . import selftest
-        results = (selftest.run_full if args.full else selftest.run)(tp_binary)
+        results = self_check(tp_binary, info, args.full)
     except (Exception, tpshell.Failed) as e:
         print(f"  could not run: {e}")
         if isinstance(e, SandboxError):
@@ -6147,9 +6147,6 @@ def cmd_doctor(args) -> int:
             print(f"  skip  {name}\n          {why[len(selftest.SKIPPED):]}")
         else:
             print(f"  FAILS {name}\n          {why}")
-    recorder.note(checks=len(results), failed=[name for name, _ in failed],
-                  trace_processor=info.get("trace_processor"),
-                  **({"skipped": [name for name, _ in skips]} if skips else {}))
 
     print()
     if failed:
@@ -6242,8 +6239,7 @@ def _doctor_quiet(args, info: dict, project: Path | None = None,
     try:
         from . import selftest
         # `init` ends here too, with no `--full` of its own.
-        run = selftest.run_full if getattr(args, "full", False) else selftest.run
-        results = run(info.get("binary"))
+        results = self_check(info.get("binary"), info, getattr(args, "full", False))
     except ToolchainError as e:
         return _no_trace_processor(e, info), False
     except (Exception, tpshell.Failed) as e:
@@ -6253,9 +6249,6 @@ def _doctor_quiet(args, info: dict, project: Path | None = None,
     failed = [(name, why) for name, why in results
               if why and not selftest.skipped(why)]
     skips = _skips(results)
-    recorder.note(checks=len(results), failed=[name for name, _ in failed],
-                  trace_processor=info.get("trace_processor"),
-                  **({"skipped": [name for name, _ in skips]} if skips else {}))
     if failed:
         print(f"self-check: {len(failed)} of {len(results)} FAIL — reports from "
               f"this environment cannot be trusted")
@@ -6270,6 +6263,57 @@ def _doctor_quiet(args, info: dict, project: Path | None = None,
         print(f"config: does not load, so nothing here can be analysed until it is "
               f"fixed — {refused}")
     return (1 if failed else 0), True
+
+
+def self_check(tp_binary: str | None, info: dict, full: bool = False) -> list[tuple[str, str | None]]:
+    """`doctor`'s checks over the trace_processor `tp_binary` names (the pin
+    for None), `doctor --full`'s with `full`, and what the run log keeps of
+    them: how many ran, the names of those that failed and of those this
+    machine did not let run, and the trace_processor `info` names. Every
+    doctor runs its checks through here: the two of the CLI, `init`'s, and
+    the one a page of `echolot ui` runs (`doctor_from_page`)."""
+    from . import selftest
+    results = (selftest.run_full if full else selftest.run)(tp_binary)
+    skips = _skips(results)
+    recorder.note(checks=len(results),
+                  failed=[name for name, why in results if why and not selftest.skipped(why)],
+                  trace_processor=info.get("trace_processor"),
+                  **({"skipped": [name for name, _ in skips]} if skips else {}))
+    return results
+
+
+def doctor_from_page(project: Path, config: str, tp_binary: str | None = None) -> list[tuple[str, str | None]]:
+    """`doctor -q`'s self-check for `echolot ui`, which has no command line
+    to run it from: the checks over the trace_processor `doctor` would check
+    in `project` (`--tp-binary`, here `tp_binary`, then `toolchain.tp_binary`
+    of `config`, then the pin), and the line `doctor` leaves in the
+    project's run log, so `status`, `next` and the start page read this
+    verdict as they read any other.
+
+    Returns each check's name and None, or why it failed. A self-check that
+    could not run is one row, `NOT_RUN` and the reason, and goes into the log
+    the way `doctor` puts one there."""
+    args = argparse.Namespace(cmd="doctor", config=config, tp_binary=tp_binary, project=str(project),
+                              full=False, quiet=True)
+    started, info = time.time(), None
+    with recorder.isolated():
+        recorder.at(project)
+        recorder.note(via="ui")
+        try:
+            if sys.flags.optimize:
+                raise RuntimeError(ASSERTS_SKIPPED)
+            from .tp import toolchain_info
+            cfg, _ = _binary_config(args, "doctor checks")
+            binary, source = _tp_binary_source(args, cfg)
+            info = toolchain_info(binary, source)
+            results = self_check(binary, info)
+        except (Exception, tpshell.Failed) as e:
+            _record_not_run(f"self-check: could not run — {e}", info, e)
+            results = [(NOT_RUN, str(e))]
+        from . import selftest
+        failed = any(why and not selftest.skipped(why) for _, why in results)
+        recorder.record(args, ["doctor", "-q"], started, 1 if failed else 0)
+    return results
 
 
 def _pkg_version(name: str) -> str:

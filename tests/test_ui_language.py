@@ -39,7 +39,8 @@ from echolot import plain, selftest, ui  # noqa: E402
 from echolot import render as render_mod  # noqa: E402
 from echolot import timeline as timeline_mod  # noqa: E402
 from echolot.pages import elsewhere_page, i18n, kit, limit_page, md, report_page, setup_page, start_page  # noqa: E402
-from echolot.pages import answer_page, compare_page, dig_page, switch_page, timeline_page  # noqa: E402
+from echolot.pages import answer_page, compare_page, dig_page, doctor_page, switch_page, timeline_page  # noqa: E402
+from echolot.main import NOT_RUN  # noqa: E402
 from echolot import dig as dig_mod  # noqa: E402
 from echolot import verdict as verdict_mod  # noqa: E402
 from echolot.words import Said  # noqa: E402
@@ -502,6 +503,25 @@ def test_the_start_page_writes_nothing_past_the_catalog(project, monkeypatch, ma
     page = _drawn(site_of(project))
     left = past_the_catalog(page, given.seen)
     check("every word is a message, or the project's and the engine's", not left, left)
+
+
+def test_check_computer_writes_nothing_past_the_catalog(project, monkeypatch, marked):
+    """The card of a computer that did not pass, as the run log draws it,
+    and the rows a press brings back: a check that failed, a self-check that
+    did not run, and all passed. A check's name and what it said are the
+    engine's."""
+    project.app().config().agents().doctor(failed=("the launch window",))
+    given = Given(monkeypatch, start_page, "render")
+    left = past_the_catalog(_drawn(site_of(project)), given.seen + ["the launch window"])
+    check("the card: every word is a message, or the log's", not left, left)
+    said = ["the launch window", "expected 3, got 4", "no trace_processor"]
+    with i18n.use(marked):
+        drawn = [doctor_page.rows(results, "/t/anew") for results in (
+            [("a stand-in", None), ("the launch window", "expected 3, got 4")], [(NOT_RUN, "no trace_processor")],
+            [("a stand-in", None)])]
+    for html_ in drawn:
+        left = past_the_catalog(html_, said)
+        check("the rows: every word is a message, or the checks'", not left, left)
 
 
 @pytest.mark.parametrize("state", list(SETUP_STATES))
