@@ -800,7 +800,7 @@ def test_the_readiness_card_ticks_what_passes_and_opens_a_row_for_what_does_not(
     check("a row for what does not pass, ahead of a tick for each that does", readiness(page) == lines, readiness(page))
     names = {"computer": "Computer", "phone": "Phone", "app": "App"}
     check("a tick is its name beside a check, nothing under it",
-          [li.one("span", aria_hidden="true").text for li in card.all("li", "rd-tick")]
+          [li.one("span", "rd-name").text for li in card.all("li", "rd-tick")]
           == [names[x[0]] for x in lines if x[1] == "green"] and not card.all("li", "rd-tick")[0].all("span", "rd-sub"))
     row = next(li for li in card.all("li") if li.attrs["data-row"] == "phone")
     if not compact:

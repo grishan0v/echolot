@@ -63,10 +63,10 @@
 .ready > .rd { flex: 1 0 100%; }
 .ready > .rd-tick { flex: none; display: inline-flex; align-items: center; gap: var(--s1); background: none; color: var(--ink2);
   font-size: var(--t-sm); }
-.rd-tick :is(svg.i, .appi) { width: 16px; height: 16px; }
+.rd-tick svg.i, .rd-face > * { width: 16px; height: 16px; }
+.rd-face { display: inline-flex; flex: none; }
 .rd-row { display: flex; align-items: center; gap: var(--s3); padding: var(--s3); border-radius: var(--r-m); }
 .rd-row > svg.i { width: 16px; height: 16px; color: var(--ink2); }
-.rd-row > .appi { width: 16px; height: 16px; }
 .rd-tx { flex: 1; display: grid; min-width: 0; line-height: 1.3; }
 .rd-tx b { font-weight: 500; font-size: var(--t-sm); }
 .rd-sub { color: var(--ink2); font-size: var(--t-xs); overflow-wrap: anywhere; }

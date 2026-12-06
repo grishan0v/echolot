@@ -88,11 +88,11 @@ def _readiness(view: dict[str, Any], said: Sequence[Message], again: str, pick: 
         tone = line["tone"]
         sentence = f'<span class="vh">{e(line["state"])}: </span><b>{e(line["lead"])}</b> {kit.prose(line["text"])}'
         extra = (_on_emulator(line) + _devices(line, pick)) if name == "phone" else ""
-        face = mark if name == "app" and mark else ""
+        face = f'<span class="rd-face">{mark}</span>' if name == "app" and mark else ""
         if tone == "green" and key in _PLAIN:
             ticks.append(f'<li class="rd rd-tick" data-row="{name}" data-tone="green">'
                          f'<span class="rd-ok">{kit.drawn("fine")}</span>{face}'
-                         f'<span aria-hidden="true">{e(t("dash.ready." + name))}</span>'
+                         f'<span class="rd-name" aria-hidden="true">{e(t("dash.ready." + name))}</span>'
                          f'<p class="vh rd-says">{sentence}</p></li>')
             under += extra
             continue
