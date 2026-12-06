@@ -69,13 +69,11 @@
   "dash.ready.app": "App",
   "dash.ready.more": "More",
   "dash.ready.not_checked": "Not checked yet",
-  "dash.ready.computer_ok": "Self-check passed",
   "dash.ready.computer_failed": "Self-check did not pass",
   "dash.ready.phones": {"one": "{n} device", "other": "{n} devices"},
   "dash.ready.phone_pick": "Pick the one to record on",
   "dash.ready.phone_not_ready": "Not ready",
   "dash.ready.app_ok": "Can be measured",
-  "dash.ready.app_build": "The `{build}` build",
   "dash.ready.app_not_ready": "Cannot be measured yet",
 
   "start.ready_label": "Is everything ready",

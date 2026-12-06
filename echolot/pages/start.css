@@ -88,7 +88,7 @@
    phone's row the group takes the row's ground. */
 .dev-warn { display: block; padding: var(--s2) var(--s3); border-radius: var(--r-m); font-size: var(--t-sm);
   color: var(--amber); background: var(--amber-b); }
-.devs { display: flex; flex-direction: column; gap: var(--s1); padding: var(--s1); border-radius: calc(var(--r-s) + var(--s1));
+.devs { display: flex; flex-direction: column; gap: var(--s1); padding: var(--s1); border-radius: var(--r-m);
   background: var(--cell); }
 .rd > .dev-pick .devs { padding-top: 0; background: none; }
 .dv { display: flex; align-items: center; gap: var(--s3); min-height: var(--h-s); padding: var(--s1) var(--s2);

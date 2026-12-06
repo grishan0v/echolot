@@ -82,7 +82,7 @@ def _readiness(view: dict[str, Any], said: Sequence[Message], again: str, pick: 
     `state` is the page's (`dash.layout`) and `head` its headline's message:
     a row says nothing the head says."""
     rows, ticks, under = [], [], ""
-    for (name, icon), line, (key, args) in zip(_ROWS, view["ready"], said, strict=True):
+    for (name, icon), line, (key, _) in zip(_ROWS, view["ready"], said, strict=True):
         tone = line["tone"]
         sentence = f'<span class="vh">{e(line["state"])}: </span><b>{e(line["lead"])}</b> {kit.prose(line["text"])}'
         extra = (_on_emulator(line) + _devices(line, pick)) if name == "phone" else ""
@@ -93,7 +93,7 @@ def _readiness(view: dict[str, Any], said: Sequence[Message], again: str, pick: 
                          f'<p class="vh rd-says">{sentence}</p></li>')
             under += extra
             continue
-        short = _short(name, line, key, args, state, head)
+        short = _short(name, line, state, head)
         words = (f'<span class="rd-tx"><span class="vh">{e(line["state"])}: </span><b>{e(t("dash.ready." + name))}</b>'
                  + (f'<span class="rd-sub">{short}</span>' if short else "") + "</span>")
         more = f'{e(t("dash.ready.more"))}{kit.drawn("chev")}'
@@ -112,33 +112,25 @@ def _readiness(view: dict[str, Any], said: Sequence[Message], again: str, pick: 
             f'<ul class="ready" aria-label="{e(t("start.ready_label"))}">{"".join(rows + ticks)}</ul>{under}</section>')
 
 
-def _short(name: str, line: dict[str, Any], key: str | None, args: dict[str, Any], state: str, head: str = "") -> str:
-    """What a row says under its name, as markup, by the line's tone: the
-    few words of its sentence that matter at a glance. A connected phone is
-    its model, or how many are connected where there are several; the app,
-    its build where the line names the one measured. A red computer says
-    nothing on a page whose head says its self-check did not pass, and a
-    phone with devices to pick from, under a head that asks for the pick
-    (`head`), how many there are."""
+def _short(name: str, line: dict[str, Any], state: str, head: str = "") -> str:
+    """What an open row says under its name, as markup, by the line's tone:
+    the few words of its sentence that matter at a glance. A green line
+    opens only where its sentence says more than a tick (`_PLAIN`), which
+    leaves the app among the three. A red computer says nothing on a page
+    whose head says its self-check did not pass, and a phone with devices
+    to pick from, under a head that asks for the pick (`head`), how many
+    there are."""
     tone = line["tone"]
     if tone == "grey":
         return e(t("dash.ready.not_checked"))
     if name == "computer":
-        if tone == "green":
-            return e(t("dash.ready.computer_ok"))
         return "" if state == dash.PC_FAILED else e(t("dash.ready.computer_failed"))
     if name == "phone":
         choice = line.get("choice") or {}
-        if tone == "green":
-            n = len(choice.get("devices") or ()) + len(choice.get("others") or ())
-            return e(t("dash.ready.phones", n=n)) if n > 1 else _breakable(str(line.get("model") or line.get("serial") or ""))
-        n = len(choice.get("devices") or ()) + len(choice.get("others") or ())
         if head == "dash.head.pick_phone":
-            return e(t("dash.ready.phones", n=n))
+            return e(t("dash.ready.phones", n=len(choice.get("devices") or ()) + len(choice.get("others") or ())))
         return e(t("dash.ready.phone_pick" if choice.get("devices") else "dash.ready.phone_not_ready"))
-    if tone == "green":
-        return markup("dash.ready.app_build", build=args["build"]) if key == "ready.app.ok" else e(t("dash.ready.app_ok"))
-    return e(t("dash.ready.app_not_ready"))
+    return e(t("dash.ready.app_ok" if tone == "green" else "dash.ready.app_not_ready"))
 
 
 # The devices of the choice, as the icons of a row (#1390): a phone, and an

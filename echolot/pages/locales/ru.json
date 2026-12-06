@@ -69,13 +69,11 @@
   "dash.ready.app": "Приложение",
   "dash.ready.more": "Подробнее",
   "dash.ready.not_checked": "Ещё не проверено",
-  "dash.ready.computer_ok": "Самопроверка пройдена",
   "dash.ready.computer_failed": "Самопроверка не прошла",
   "dash.ready.phones": {"one": "{n} устройство", "few": "{n} устройства", "many": "{n} устройств"},
   "dash.ready.phone_pick": "Выберите, на каком записывать",
   "dash.ready.phone_not_ready": "Не готов",
   "dash.ready.app_ok": "Можно измерять",
-  "dash.ready.app_build": "Сборка `{build}`",
   "dash.ready.app_not_ready": "Пока нельзя измерить",
 
   "start.ready_label": "Всё ли готово",

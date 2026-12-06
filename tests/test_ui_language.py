@@ -861,7 +861,7 @@ START_KEYS = frozenset({
     "dash.head.recording", "dash.head.regress", "dash.head.report_ok", "dash.head.setup", "dash.kpi.attention",
     "dash.kpi.limit", "dash.kpi.took.launch", "dash.kpis", "dash.primary.check", "dash.primary.check_again",
     "dash.primary.dig", "dash.primary.doctor", "dash.primary.setup", "dash.primary.stop", "dash.ready.app",
-    "dash.ready.app_build", "dash.ready.app_not_ready", "dash.ready.computer", "dash.ready.computer_ok",
+    "dash.ready.app_not_ready", "dash.ready.computer",
     "dash.ready.more", "dash.ready.not_checked", "dash.ready.phone", "dash.ready.phone_not_ready", "dash.ready.phones",
     "dash.ready.title", "dash.skip", "dig.on.lead", "doctor.failed_of", "doctor.press", "doctor.running", "doctor.sub",
     "doctor.title", "elsewhere.folder_label", "elsewhere.lead", "elsewhere.look", "elsewhere.placeholder",
