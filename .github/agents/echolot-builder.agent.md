@@ -29,9 +29,11 @@ that did that on #1424 ended with a pull request and no change in it.
 
 ## 2. Find the place, then the precedent
 
-Search for the names the issue uses: the command, the option, the field, the
-detector id. Read the rules for the paths you will touch in
-`.github/instructions/`.
+Find the module in [echolot/MAP.md](../../echolot/MAP.md), which gives each
+one a line and says where a detector, a flag, a page's sentence or a
+`doctor` check goes. Then search for the names the issue uses: the command,
+the option, the field, the detector id. Read the rules for the paths you
+will touch in `.github/instructions/`.
 
 When the issue says the change works "the way X does", find X's code first
 and reuse what it has: its function, its constants, its words. The

@@ -12,6 +12,11 @@ detectors, the pages of `echolot ui` and the tests. Each file names the paths
 it covers in `applyTo`. Copilot reads the file whose paths match what it
 changes. Any other agent reads it before its first edit there.
 
+[echolot/MAP.md](echolot/MAP.md) gives each module and package of
+`echolot/` one line, grouped by what it does, and says where a change of
+each common kind goes. Read it to find the module before you search the
+tree.
+
 ## The machine you are on
 
 When this page is read by GitHub's Copilot coding agent, the steps in
