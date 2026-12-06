@@ -33,6 +33,9 @@ _SETTING_UP = ("upgrade", "init", "setup", "fix-config")
 _CUT = ("failed", "stopped", "interrupted")
 # The level of a report's verdict that holds a launch over its limit (`plain`).
 _OVER = "needs_attention"
+# What a report's window is, as the plain reading names it: the figure the
+# verdict judges is the launch's, the run's or the whole recording's.
+NOUNS = ("launch", "run", "recording")
 
 # The amounts a card is about, each "many" from two on.
 DEVICES, SCENARIOS, INVESTIGATIONS, ROUNDS = "devices", "scenarios", "investigations", "rounds"
@@ -57,7 +60,9 @@ class Primary:
 
 @dataclass(frozen=True)
 class Kpi:
-    """A figure in the row under the headline: its label, value and unit."""
+    """A figure in the row under the headline: its label, value and unit.
+    The units "took" and "limit" are milliseconds the page says as the
+    verdict says a time against its limit."""
     key: str
     value: int | float
     unit: str | None = None
@@ -186,30 +191,23 @@ def _launches(run: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]
 
 
 def _recording(run: dict[str, Any], many: frozenset[str]) -> Layout:
-    """A check under way: which launch of how many, and how long it has run."""
+    """A check under way: which launch of how many. No figures: the line
+    under the headline says the launch, and the run's card each one."""
     launches, round_ = _launches(run)
-    kpis: list[Kpi] = []
     numbers: dict[str, Any] = {}
     if round_ is not None:
         cells = round_.get("cells") or {}
         if cells.get("of"):
             numbers = {"done": cells.get("done") or 0, "n": cells["of"]}
-            kpis += [Kpi("dash.kpi.recorded", numbers["done"]), Kpi("dash.kpi.launches", cells["of"])]
-        under = round_
-    else:
+    elif launches:
         under = next((r for r in launches if r.get("state") == "now"), None)
-        if launches:
-            at = under["launch"] if under else sum(1 for r in launches if r.get("state") == "done")
-            numbers = {"launch": at, "n": len(launches)}
-            kpis += [Kpi("dash.kpi.launch", at), Kpi("dash.kpi.launches", len(launches))]
-    elapsed = (under or {}).get("elapsed")
-    if isinstance(elapsed, int) and not isinstance(elapsed, bool):
-        kpis.append(Kpi("dash.kpi.elapsed", elapsed, "s"))
+        at = under["launch"] if under else sum(1 for r in launches if r.get("state") == "done")
+        numbers = {"launch": at, "n": len(launches)}
     left = ["run"]
     if any(r.get("cool") and r.get("state") == "now" for r in run.get("rows") or ()):
         left.append("cooling")
     return Layout(RECORDING, Headline("dash.head.recording" if numbers else "dash.head.running", numbers),
-                  Primary("dash.primary.stop", "check-stop", enabled=not run.get("stopping")), tuple(kpis),
+                  Primary("dash.primary.stop", "check-stop", enabled=not run.get("stopping")), (),
                   Cards(tuple(left), ("ready",) if DEVICES in many else (),
                         ("scenarios",) if SCENARIOS in many else ()), many)
 
@@ -228,18 +226,22 @@ def _failed(run: dict[str, Any], offer: dict[str, Any], many: frozenset[str]) ->
 
 def _report(rep: dict[str, Any], run: dict[str, Any], offer: dict[str, Any], many: frozenset[str]) -> Layout:
     """A report on disk: within its limit, or over it. The figures are the
-    verdict's (the window against the limit) and, after a run of the page's
-    own, how many checks need attention."""
+    verdict's, named by what it measured: the launch (or the run, or the
+    recording) and the limit; and, after a run of the page's own, how many
+    checks need attention."""
     verdict = rep["verdict"]
     budget, ratio = verdict.get("budget_ms"), verdict.get("ratio")
-    took = round(budget * ratio) if isinstance(budget, (int, float)) and isinstance(ratio, (int, float)) else None
+    took = rep.get("took_ms")
+    if not isinstance(took, (int, float)) and isinstance(budget, (int, float)) and isinstance(ratio, (int, float)):
+        took = budget * ratio
     kpis = []
-    if took is not None:
-        kpis += [Kpi("dash.kpi.window", took, "ms"), Kpi("dash.kpi.limit", budget, "ms")]
+    if isinstance(took, (int, float)) and isinstance(budget, (int, float)):
+        noun = rep.get("noun") if rep.get("noun") in NOUNS else "run"
+        kpis += [Kpi(f"dash.kpi.took.{noun}", took, "took"), Kpi("dash.kpi.limit", budget, "limit")]
     attention = next((n for kind, n, *_ in run.get("counts") or () if kind == "red"), None)
     if attention is not None:
         kpis.append(Kpi("dash.kpi.attention", attention))
-    numbers = {"scenario": rep.get("scenario")} | ({"ms": took, "limit": budget} if took is not None else {})
+    numbers = {"scenario": rep.get("scenario")}
     if verdict.get("level") == _OVER:
         return Layout(REGRESS, Headline("dash.head.regress", numbers), Primary("dash.primary.dig", "dig-ask"),
                       tuple(kpis), Cards(("board",), ("for_agent", "compare")), many)
@@ -256,8 +258,7 @@ def _hunting(dig: dict[str, Any], many: frozenset[str], going: bool) -> Layout:
     rounds = int(dig.get("rounds") or 0)
     primary = (Primary("dash.primary.stop", "dig-stop", enabled=not dig.get("stopping")) if going
                else Primary("dash.primary.dig", "dig-ask"))
-    return Layout(HUNTING, Headline("dash.head.hunting", {"round": rounds}), primary,
-                  (Kpi("dash.kpi.rounds", rounds),) if rounds else (),
+    return Layout(HUNTING, Headline("dash.head.hunting", {"round": rounds}), primary, (),
                   Cards(("investigation",), ("for_agent", "compare")), many)
 
 
@@ -265,6 +266,5 @@ def _answer(dig: dict[str, Any], offer: dict[str, Any], many: frozenset[str]) ->
     """The agent's answer: the causes, the investigation beside them, and
     before and after under both once there are several rounds to set apart."""
     rounds = int(dig.get("rounds") or 0)
-    return Layout(ANSWER, Headline("dash.head.answer", {"rounds": rounds}), _check_press(offer, "check_again"),
-                  (Kpi("dash.kpi.rounds", rounds),) if rounds else (),
+    return Layout(ANSWER, Headline("dash.head.answer", {"rounds": rounds}), _check_press(offer, "check_again"), (),
                   Cards(("causes",), ("investigation",), ("compare",) if ROUNDS in many else ()), many)

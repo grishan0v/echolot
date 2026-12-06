@@ -52,7 +52,7 @@ def reports(many: bool = False, level: str = "fine") -> list[dict[str, Any]]:
     """`ready.latest`: the chosen scenario's report, read, and the others'
     where there are several."""
     first = {"key": "coldStart", "scenario": "coldStart", "path": Path("report.json"),
-             "verdict": {"level": level, "budget_ms": 2000, "ratio": 0.605}}
+             "verdict": {"level": level, "budget_ms": 2000, "ratio": 0.605}, "noun": "launch", "took_ms": 1209.6}
     rest = [{"key": n, "scenario": n, "path": None, "verdict": None} for n in ("openFeed", "openCart")]
     return [first, *rest] if many else [first]
 
@@ -122,7 +122,9 @@ def test_recording(many):
     assert out.cards == cards(("run", "cooling"), ("ready",) if many else (), ("scenarios",) if many else ())
     assert out.headline.key == "dash.head.recording"
     assert out.headline.numbers == {"launch": 3, "n": 5}
-    assert out.kpis == (Kpi("dash.kpi.launch", 3), Kpi("dash.kpi.launches", 5), Kpi("dash.kpi.elapsed", 12, "s"))
+    # The line under the headline says the launch, and the run's card each
+    # one: no figures to say it a third time.
+    assert out.kpis == ()
 
 
 def test_recording_a_round():
@@ -162,8 +164,17 @@ def test_report_ok(many):
         assert out.cards == cards(("scenarios",), ("launches", "investigations"), ("board",))
     else:
         assert out.cards == cards(("board",), ("launches",))
-    assert out.headline == dash.Headline("dash.head.report_ok", {"scenario": "coldStart", "ms": 1210, "limit": 2000})
-    assert out.kpis == (Kpi("dash.kpi.window", 1210, "ms"), Kpi("dash.kpi.limit", 2000, "ms"))
+    assert out.headline == dash.Headline("dash.head.report_ok", {"scenario": "coldStart"})
+    assert out.kpis == (Kpi("dash.kpi.took.launch", 1209.6, "took"), Kpi("dash.kpi.limit", 2000, "limit"))
+
+
+def test_a_report_that_names_no_window_is_a_run_of_its_verdict():
+    """An entry without what its window is or how long it took: the time is
+    the verdict's ratio of its limit, and the window a run."""
+    rep = {**reports()[0]}
+    del rep["noun"], rep["took_ms"]
+    out = dash.layout(view(), check(run={"status": "done", "report": True, "rows": []}), None, None, [rep])
+    assert out.kpis == (Kpi("dash.kpi.took.run", 1210.0, "took"), Kpi("dash.kpi.limit", 2000, "limit"))
 
 
 @AMOUNTS
@@ -183,7 +194,7 @@ def test_hunting(many):
     assert out.state == dash.HUNTING
     assert (out.primary.key, out.primary.target, out.primary.enabled) == ("dash.primary.stop", "dig-stop", True)
     assert out.cards == cards(("investigation",), ("for_agent", "compare"))
-    assert out.kpis == (Kpi("dash.kpi.rounds", 3 if many else 1),)
+    assert out.kpis == ()
     # An investigation left open, no agent of the page's at work: an agent
     # carries it on.
     open_ = [{"n": 3, "current": True, "status": "open"}]

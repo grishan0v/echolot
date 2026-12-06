@@ -21,6 +21,7 @@ import json
 import math
 from typing import Any, Callable, Sequence
 
+from .. import plain
 from . import dash, kit
 from .i18n import Html, localised, markup, t
 from .kit import e, lasted
@@ -922,40 +923,42 @@ _GO = "dash-go"
 
 def _subtitle(lay: dash.Layout, view: dict[str, Any], check: dict[str, Any] | None) -> list[str]:
     """The line under the headline, in pieces the page sets apart: the
-    headline's numbers in words, or what the state asks of the reader, else
-    which app and scenario the page is about."""
+    headline's numbers in words (the launch of a check, the round of an
+    investigation); before the project is set up, what that asks of the
+    reader; else which app and scenario the page is about. Why the computer
+    or the phone is not ready, and the verdict's times, are its cards'."""
     n, key = lay.headline.numbers, lay.headline.key
     if key == "dash.head.recording":
         return [t("dash.sub.recording", launch=n["launch"], n=n["n"]) if "launch" in n
                 else t("dash.sub.recording_round", done=n["done"], n=n["n"])]
     if key == "dash.head.rec_failed_at":
         return [t("dash.sub.rec_failed_at", launch=n["launch"], n=n["recorded"])]
-    if key in ("dash.head.report_ok", "dash.head.regress"):
-        said = [str(n["scenario"])] if n.get("scenario") else []
-        if "ms" in n:
-            said.append(t("dash.sub.window", ms=_ms(n["ms"]), limit=_ms(n["limit"])))
-        return said
     if key == "dash.head.hunting" and n.get("round"):
         return [t("dash.sub.hunting", round=n["round"])]
     if key == "dash.head.answer" and n.get("rounds"):
         return [t("dash.sub.answer", n=n["rounds"])]
-    if lay.state in (dash.SETUP, dash.PC_FAILED, dash.NO_PHONE):
-        return [t(f"dash.sub.{lay.state}")]
+    if lay.state == dash.SETUP:
+        return [t("dash.sub.setup")]
     chosen = next((c["name"] for c in ((check or {}).get("offer") or {}).get("choices") or () if c.get("chosen")), None)
     return [str(x) for x in (view.get("name"), chosen or view.get("scenario")) if x]
 
 
-def _ms(value: float) -> str:
-    """Milliseconds, a whole number as one: `2000 ms`, not `2000.0 ms`."""
-    if isinstance(value, float):
-        value = int(value) if value.is_integer() else round(value, 1)
-    return t("dash.unit.ms", n=value)
+def _said_ms(said: str) -> str:
+    """A time `plain` said ("1.9 s", "480 ms") in the page's language."""
+    number, unit = said.split(" ")
+    return t("unit.s" if unit == "s" else "dash.unit.ms", n=number)
 
 
-def _kpi_value(kpi: dash.Kpi) -> str:
-    if kpi.unit == "s":
-        return lasted(kpi.value)
-    return _ms(kpi.value) if kpi.unit == "ms" else str(kpi.value)
+def _kpi_values(kpis: Sequence[dash.Kpi]) -> list[str]:
+    """Each figure as the page says it: a time and its limit the way the
+    report's verdict says them (`plain.hum_against`), so one number reads
+    the same in the head and in the cards; a count as it is."""
+    took = next((k.value for k in kpis if k.unit == "took"), None)
+    limit = next((k.value for k in kpis if k.unit == "limit"), None)
+    said = {}
+    if took is not None and limit:
+        said["took"], said["limit"] = plain.hum_against(took, limit, round(took / limit, 3))
+    return [_said_ms(said[k.unit]) if k.unit in said else str(k.value) for k in kpis]
 
 
 def _kpis(kpis: Sequence[dash.Kpi]) -> str:
@@ -963,8 +966,9 @@ def _kpis(kpis: Sequence[dash.Kpi]) -> str:
     columns."""
     if not kpis:
         return ""
-    items = "".join(f'<div class="dash-kpi"><dt>{e(t(k.key, n=k.value))}</dt><dd>{e(_kpi_value(k))}</dd></div>'
-                    for k in kpis[:4])
+    kpis = kpis[:4]
+    items = "".join(f'<div class="dash-kpi"><dt>{e(t(k.key, n=k.value))}</dt><dd>{e(v)}</dd></div>'
+                    for k, v in zip(kpis, _kpi_values(kpis), strict=True))
     return f'<dl class="dash-kpis" aria-label="{e(t("dash.kpis"))}">{items}</dl>'
 
 
@@ -1061,10 +1065,11 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     itself out from `view`, `check` and the state of `setup`.
 
     The page opens with a link to its primary action, the first stop of
-    Tab, then the headline with its numbers under it, the one primary
-    button, and the figures on the left column beside the first card on the
-    right. No card repeats the primary button: where the press is a form's,
-    the form stays in its card and the button is the head's.
+    Tab, then the headline with a line under it (`_subtitle`), the one
+    primary button, and the figures on the left column beside the first card
+    on the right. No card repeats the primary button: where the press is a
+    form's, the form stays in its card and the button is the head's. The
+    head says nothing a card under it says.
     """
     if layout is None:
         setup_state = {"state": setup["state"]} if setup and setup.get("state") else None

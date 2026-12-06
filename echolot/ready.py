@@ -818,7 +818,9 @@ def report_words(rep: dict, report: dict[str, Any], said: str) -> str:
 def latest(st: dict) -> list[dict[str, Any]]:
     """The last report of each scenario: `key` is the scenario when the config
     has several, None for the one report. `plain` is what the page says of
-    it, `said` the line `echolot` prints, kept for "All settings"."""
+    it, `said` the line `echolot` prints, kept for "All settings". A report
+    that reads also gives what its window is (`noun`: launch, run or
+    recording) and how long it took (`took_ms`)."""
     project, known = st["project"], st.get("config")
     usable = known if known and not known.get("error") else None
     each = ([(sc["name"], state.report_of(st, sc), sc.get("sha")) for sc in st["scenarios"]] if st.get("scenarios")
@@ -839,9 +841,12 @@ def latest(st: dict) -> list[dict[str, Any]]:
                 entry["plain"] = Said("ready.latest.unread", "A report file is there and does not read. Run "
                                       "`echolot analyze` again to write it anew.")
             else:
+                # What the verdict measured and how long it took, for the
+                # start page's figures, said as the verdict says them.
+                ctx = plain._Ctx(report)
                 entry.update(verdict=report["verdict"], path=rep["path"],
                              plain=report_words(rep, report, entry["said"]),
-                             notes=report_page.window_notes(report))
+                             notes=report_page.window_notes(report), noun=ctx.noun, took_ms=ctx.window_ms)
                 if name and rep is st.get("old_report"):
                     # Made while the config named this scenario alone (#1311).
                     at = cli._rel_to(rep["path"], project)

@@ -17006,7 +17006,8 @@ def _dash_report_check(_report):
                 phone["tone"] = tone
                 out = dash.layout(view, {"offer": offer, "run": run}, None, None, report(level))
                 assert out.state == want, (level, run, tone, out.state)
-                assert out.headline.numbers.get("ms") == 600, out.headline
+                took = out.kpis[0]
+                assert took.key == "dash.kpi.took.run" and abs(took.value - 600) < 1e-6, out.kpis
     # A file that is there and does not read is no report: the page is ready.
     unread = [{"key": None, "scenario": "coldStart", "path": None, "verdict": None}]
     phone["tone"] = "green"
@@ -17059,7 +17060,7 @@ def _ui_check_computer_check(_report):
 
 
 @logic("ui: the start page's head holds its one primary button, the press of the form in its card, and each part "
-       "of the page stands once in the grid, the ones no card names under it")
+       "of the page stands once in the grid, the ones no card names under it; its figures read as the verdict's")
 def _dash_head_check(_report):
     from .pages import dash, start_page
 
@@ -17085,6 +17086,13 @@ def _dash_head_check(_report):
     order = [grid.index(parts[name]) for name in ("check", "reports", "ready", "next")]
     assert order == sorted(order), grid
     assert 'class="dash-cols"' in grid and grid.index("<i>next</i>") > grid.rindex("dash-col"), grid
+    # The figures say a time and its limit as the verdict does: seconds from
+    # 100 ms on, milliseconds under, and a count as it is.
+    kpis = (dash.Kpi("dash.kpi.took.launch", 1919.4, "took"), dash.Kpi("dash.kpi.limit", 500, "limit"),
+            dash.Kpi("dash.kpi.attention", 3))
+    assert start_page._kpi_values(kpis) == ["1.9 s", "0.5 s", "3"], start_page._kpi_values(kpis)
+    kpis = (dash.Kpi("dash.kpi.took.run", 61.6, "took"), dash.Kpi("dash.kpi.limit", 80, "limit"))
+    assert start_page._kpi_values(kpis) == ["62 ms", "80 ms"], start_page._kpi_values(kpis)
 
 
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:

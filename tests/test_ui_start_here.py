@@ -243,3 +243,16 @@ def test_the_head_says_the_state_in_one_line_with_one_primary_button_after_the_s
     first = next(n for n in page.walk() if _focusable(n))
     check("the first stop of Tab is the link to it", first.attrs.get("class") == "skip"
           and first.attrs["href"] == "#" + primary[0].attrs["id"] and first.text == "To the main action", first.attrs)
+
+
+@pytest.mark.parametrize("state", [dash.REPORT_OK, dash.REGRESS])
+def test_the_head_s_figures_name_what_was_measured_and_read_as_the_verdict_says_them(project, adb, state):
+    """The launch and its limit, beside the card whose verdict says them:
+    one number reads the same in both places."""
+    page = read(get(_site(project, adb, state)).body)
+    figures = page.one("dl", "dash-kpis")
+    named = [dt.text for dt in figures.all("dt")][:2]
+    said = [dd.text for dd in figures.all("dd")][:2]
+    verdict = page.one("li", "rep").all("p", "measure")[0].text
+    check("named by what was measured", named == ["launch", "limit"], named)
+    check("said as the verdict says them", all(f" {x}" in verdict for x in said), (said, verdict))
