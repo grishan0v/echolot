@@ -5,6 +5,8 @@
    24 · 32); what explains a card waits under its Details, at the card's foot. */
 
 /* the top: the launch, two thirds; the time limit, a third */
+/* the head's reason Dig deeper is off keeps its place once a tick hides it, so the line's wrap moves no tile */
+#agent-head-why[hidden] { display: inline !important; visibility: hidden; }
 /* each tile of the top as tall as what it holds: none is stretched to its neighbour's height */
 .hero { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5); align-items: start; }
 /* the checks follow the top with no heading between: the cards' own gap */
