@@ -136,9 +136,11 @@ def layout(view: dict[str, Any], check: dict[str, Any] | None, setup: dict[str, 
     if focus is not None:
         return _report(focus, run, offer, many)
     # Recordings that wait to be read need no phone: the press reads them.
-    if (any(line.get("kind") == "phone" and line.get("tone") == "red" for line in view.get("ready") or ())
-            and _chosen(offer).get("do") != "read"):
-        return Layout(NO_PHONE, Headline("dash.head.no_phone", {}), _check_press(offer, "check", force_off=True),
+    # Devices connected and none of them in force ask for a pick, not a phone.
+    phone = next((line for line in view.get("ready") or () if line.get("kind") == "phone"), {})
+    if phone.get("tone") == "red" and _chosen(offer).get("do") != "read":
+        head = "dash.head.pick_phone" if (phone.get("choice") or {}).get("devices") else "dash.head.no_phone"
+        return Layout(NO_PHONE, Headline(head, {}), _check_press(offer, "check", force_off=True),
                       (), Cards(("check",), ("ready",)), many)
     left = ("check", "scenarios") if SCENARIOS in many else ("check",)
     return Layout(READY, Headline("dash.head.ready", {}), _check_press(offer, "check"), (),

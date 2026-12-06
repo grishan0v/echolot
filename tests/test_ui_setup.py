@@ -857,8 +857,9 @@ def test_what_comes_before_the_first_check(project, adb):
     check("the button is there and ready", "disabled" not in page_of(site).one("button", id="check-go").attrs)
     adb.listing = ""
     note = page_of(site).one("aside", id="setup-first").text
-    check("with no phone, that too, from the line that knows", note.endswith(
-        "And the phone has to be connected: the line marked red says how."), note)
+    check("with no phone, the note says the same: the phone is the Readiness card's to say (#1458)",
+          note.endswith("./gradlew :app:installBenchmark in a terminal.")
+          and lines(page_of(site))["The phone"][0] == "red", note)
     adb.listing = "EXAMPLE0001          device product:shiba model:Pixel_8 device:shiba transport_id:1\n"
     adb.apps.add(APP)
     note = page_of(site).one("aside", id="setup-first").text

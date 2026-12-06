@@ -1,16 +1,19 @@
 // A list of many items is one Tab stop: Tab comes to the item last moved to,
-// the first one at the start, and the arrow keys move along the list, Home and
-// End to its ends. Left and right go one item at a time; up and down go a row
-// at a time where the items stand in rows, as the report's squares of the
-// checks do. An item is a link, a button, or a row that takes focus for its
-// tooltip (`data-tip`), as a bar of a chart does. A list says it is one by
+// at the start the one marked pressed, else the first, and the arrow keys
+// move along the list, Home and End to its ends. Left and right go one item
+// at a time; up and down go a row at a time where the items stand in rows, as
+// the report's squares of the checks do, and one item where they stand in a
+// column, as the start page's devices and the bars of a chart do. An item is
+// a link, a button, or a row that takes focus for its tooltip (`data-tip`),
+// as a bar of a chart does. A list says it is one by
 // `data-rove`. Without script every item is a Tab stop of its own, as a link is.
 (function () {
   var lists = document.querySelectorAll('[data-rove]');
   Array.prototype.forEach.call(lists, function (list) {
     var items = Array.prototype.filter.call(list.children, function (el) { return el.matches('a, button, [data-tip]'); });
     if (items.length < 2) return;
-    items.forEach(function (el, i) { el.tabIndex = i ? -1 : 0; });
+    var on = items.filter(function (el) { return el.getAttribute('aria-pressed') === 'true'; })[0] || items[0];
+    items.forEach(function (el) { el.tabIndex = el === on ? 0 : -1; });
     // How many items stand in the first row: the step of up and down.
     function row() {
       var top = items[0].offsetTop, n = 0;
