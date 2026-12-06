@@ -13,6 +13,8 @@ the dark one, in a headless Chrome where one is found (`tests/browser.py`):
     says in a line that the causes are not shown to be what changed;
   - the bars a cause cites are one Tab stop, and the arrow keys move along
     them;
+  - the line over a round's meter, in every catalog, stays one line beside
+    its figure on a phone;
   - every gap, margin and padding of `answer.css` is a step of the scale.
 """
 
@@ -28,7 +30,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from echolot.pages import answer_page, kit, tokens  # noqa: E402
+from echolot.pages import answer_page, i18n, kit, tokens  # noqa: E402
 from tests import answer_fixture as fx  # noqa: E402
 from tests import browser  # noqa: E402
 from tests.support import check  # noqa: E402
@@ -147,6 +149,24 @@ def test_the_bars_a_cause_cites_are_one_tab_stop(chrome, states, tmp_path):
                                                 "windowsVirtualKeyCode": 40})
         check("down goes to the next bar, and Tab comes back to it",
               tab.eval(f"{bars}.indexOf(document.activeElement)") == 1 and tab.eval("document.activeElement.tabIndex") == 0)
+    finally:
+        tab.close()
+
+
+def test_the_meter_of_a_round_is_one_line_on_a_phone_in_every_language(chrome, states, tmp_path):
+    page = tmp_path / "open.html"
+    hunt, reports = states["open"]
+    page.write_text(answer_page.render(hunt, reports), encoding="utf-8")
+    tab = chrome.page(390, 900, reduce=True)
+    try:
+        tab.goto(page.as_uri())
+        for code in i18n.languages():
+            words = i18n.catalog(code)["answer.meter"]
+            fits = tab.eval("(() => { const h = document.querySelector('.meter-h'), s = h.querySelector('.sub'),"
+                            f" b = h.querySelector('b'); s.textContent = {words!r}; b.textContent = '100%';"
+                            " return s.getClientRects().length === 1 && Math.abs(s.getBoundingClientRect().top"
+                            " - b.getBoundingClientRect().top) < 8 && s.getBoundingClientRect().height < 30; })()")
+            check(f"{code}: {words!r} and its figure stand on one line at 390 px", fits is True, fits)
     finally:
         tab.close()
 

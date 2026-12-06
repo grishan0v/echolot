@@ -574,7 +574,7 @@
   "answer.fact.fired": {"one": "{fired} of {n} check found something", "other": "{fired} of {n} checks found something"},
   "answer.fact.markers": {"one": "{n} temporary marker in the app", "other": "{n} temporary markers in the app"},
   "answer.fact.no_markers": "no temporary markers in the app",
-  "answer.meter": "Rows name this much of the main thread's window",
+  "answer.meter": "Main thread time the checks explain",
   "answer.round_cites": "The answer cites {rows} of this round: {shown}{more}.",
   "answer.round_more": "and {n} more",
   "answer.loop.empty": "No round is on record yet. The first one appears here once the app has been recorded and the recordings analysed.",

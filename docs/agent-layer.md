@@ -1407,7 +1407,7 @@ neither shows neither.
 
 Each round is read from its report and from nothing else: how long the window
 was and on how many recordings, how many checks found something, how much of
-the main thread's window the rows name, how many temporary markers were in
+the main thread's time the checks' findings explain, how many temporary markers were in
 the app, and when the report was written, counted from when the investigation
 opened.
 

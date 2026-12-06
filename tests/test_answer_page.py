@@ -724,7 +724,7 @@ def test_how_it_got_there_is_read_from_each_rounds_report(states):
               "The launch takes 1.1 s · 5 launches recorded · 5 of 16 checks found something · 2 temporary markers in the app"],
           [c.all("p")[0].text for c in cards])
     check("how much of the main thread's window the rows name, as the report holds it",
-          cards[0].one("div", "meter-h").text == "Rows name this much of the main thread's window42%"
+          cards[0].one("div", "meter-h").text == "Main thread time the checks explain42%"
           and cards[0].one("div", "meter").one("i").attrs["style"] == "width:42.0%")
     check("and which of its rows the answer cites",
           [c.all("p")[1].text for c in cards]
