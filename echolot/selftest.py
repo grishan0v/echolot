@@ -16805,6 +16805,36 @@ def _install_pinned_check(_report):
     assert plain == "`./gradlew :app:installRelease`", plain
 
 
+@logic("ui: the dashboard puts a project with a report on disk into report_ok, or regress where the "
+       "report's launch is over its limit")
+def _dash_report_check(_report):
+    from .pages import dash
+
+    phone = {"kind": "phone", "tone": "green"}
+    view = {"ready": [{"tone": "green"}, phone, {"tone": "green"}], "next": {"kind": "collect"},
+            "investigations": []}
+    offer = {"why": None, "choices": [{"name": "coldStart", "chosen": True, "do": "record", "why": None}]}
+
+    def report(level):
+        return [{"key": None, "scenario": "coldStart", "path": "report.json",
+                 "verdict": {"level": level, "budget_ms": 500, "ratio": 1.2}}]
+
+    for level, want in (("fine", dash.REPORT_OK), ("worth_a_look", dash.REPORT_OK),
+                        ("needs_attention", dash.REGRESS)):
+        # Whether or not the page's last run made it, and with the phone gone.
+        for run in (None, {"status": "done", "report": True, "rows": []}):
+            for tone in ("green", "red"):
+                phone["tone"] = tone
+                out = dash.layout(view, {"offer": offer, "run": run}, None, None, report(level))
+                assert out.state == want, (level, run, tone, out.state)
+                assert out.headline.numbers.get("ms") == 600, out.headline
+    # A file that is there and does not read is no report: the page is ready.
+    unread = [{"key": None, "scenario": "coldStart", "path": None, "verdict": None}]
+    phone["tone"] = "green"
+    out = dash.layout(view, {"offer": offer, "run": None}, None, None, unread)
+    assert out.state == dash.READY, out.state
+
+
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
     """[(check name, None if it passed else why)] — the judging half.
 

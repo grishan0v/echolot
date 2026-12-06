@@ -1,0 +1,263 @@
+"""The start page as a dashboard: which state the project is in, and what the
+page shows for it, from the same readings the start page is drawn from.
+
+`layout` is the one place that says it. It judges nothing the readings do
+not: a red phone line is `ready.phone`'s, a step to set the project up is
+`state.next_kind`'s, a run under way is `check.view`'s and an agent at work
+`dig.view`'s. It reads plain dicts and returns plain values, the same for the
+same input, so a state can be tested without a server.
+
+What it returns is words by their keys (`dash.*`, said by the page that
+draws them), figures, and card ids. A card comes out only where there is
+something for it; one that is about a number of things (devices, scenarios,
+investigations, rounds) comes out, or goes wide, when there are several of
+them (`many`).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Sequence
+
+# The states, in no order of precedence: `layout` holds that.
+SETUP, PC_FAILED, NO_PHONE, READY = "setup", "pc_failed", "no_phone", "ready"
+RECORDING, REC_FAILED = "recording", "rec_failed"
+REPORT_OK, REGRESS = "report_ok", "regress"
+HUNTING, ANSWER = "hunting", "answer"
+STATES = (SETUP, PC_FAILED, NO_PHONE, READY, RECORDING, REC_FAILED, REPORT_OK, REGRESS, HUNTING, ANSWER)
+
+# The steps of `state.next_kind` that set the project up: no config to read
+# yet, or one that does not load, or echolot's own files to install.
+_SETTING_UP = ("upgrade", "init", "setup", "fix-config")
+# How a run of the button ended short of its end (`job`).
+_CUT = ("failed", "stopped", "interrupted")
+# The level of a report's verdict that holds a launch over its limit (`plain`).
+_OVER = "needs_attention"
+
+# The amounts a card is about, each "many" from two on.
+DEVICES, SCENARIOS, INVESTIGATIONS, ROUNDS = "devices", "scenarios", "investigations", "rounds"
+
+
+@dataclass(frozen=True)
+class Headline:
+    """The page's one-line conclusion: its message, and the numbers it names."""
+    key: str
+    numbers: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class Primary:
+    """The page's one primary action: its label, the route a press goes to
+    (None where nothing on the page does it yet), and whether it can be
+    pressed now."""
+    key: str
+    target: str | None
+    enabled: bool = True
+
+
+@dataclass(frozen=True)
+class Kpi:
+    """A figure in the row under the headline: its label, value and unit."""
+    key: str
+    value: int | float
+    unit: str | None = None
+
+
+@dataclass(frozen=True)
+class Cards:
+    """The card ids, in order: the left column, the right one, and the ones
+    as wide as both, under them."""
+    left: tuple[str, ...] = ()
+    right: tuple[str, ...] = ()
+    wide: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Layout:
+    state: str
+    headline: Headline
+    primary: Primary
+    kpis: tuple[Kpi, ...]
+    cards: Cards
+    many: frozenset[str]
+
+
+def layout(view: dict[str, Any], check: dict[str, Any] | None, setup: dict[str, Any] | None,
+           dig: dict[str, Any] | None, reports: Sequence[dict[str, Any]]) -> Layout:
+    """The dashboard for one reading of the project.
+
+    `view` is `ready.read`'s reading (the ready lines, the next step, the
+    investigations), `check` is `check.view`'s button and last run, `setup`
+    is `project_setup.view`'s, `dig` is `dig.view`'s last agent, and
+    `reports` the last report of each scenario (`ready.latest`). Each of the
+    last four is None, or empty, where the server has none.
+
+    Work under way comes first, the page's own presses before the rest: a
+    recording, an agent, setting up. Then what keeps a check from being
+    trusted or made, then how the last run ended, the agent's answer, an
+    open investigation, the report, and last a phone to connect. A project
+    with none of these is ready to check."""
+    run = (check or {}).get("run") or {}
+    offer = (check or {}).get("offer") or {}
+    step_kind = (view.get("next") or {}).get("kind")
+    many = _many(view, offer, dig, reports)
+    status = run.get("status")
+    focus = _focus(offer, reports)
+
+    if status == "running":
+        return _recording(run, many)
+    if (dig or {}).get("status") == "running":
+        return _hunting(dig, many, going=True)
+    setting_up = (setup or {}).get("state")
+    if step_kind in _SETTING_UP or setting_up:
+        # Set it up is pressed where `project_setup` offers it; else the
+        # step is a command to copy, or setting up runs already.
+        offered = setting_up == "offer"
+        return Layout(SETUP, Headline("dash.head.setup", {}),
+                      Primary("dash.primary.setup", "setup" if offered else None, enabled=offered),
+                      (), Cards(("setup",), ("ready",)), many)
+    if step_kind == "doctor":
+        # No route runs `doctor` yet: the step is its command, to copy.
+        return Layout(PC_FAILED, Headline("dash.head.pc_failed", {}),
+                      Primary("dash.primary.doctor", None, enabled=False), (),
+                      Cards(("doctor",), ("ready",)), many)
+    if status in _CUT:
+        return _failed(run, offer, many)
+    if status == "done" and run.get("report") and focus is not None:
+        return _report(focus, run, offer, many)
+    if (dig or {}).get("verdict"):
+        return _answer(dig, offer, many)
+    if any(inv.get("current") and inv.get("status") == "open" for inv in view.get("investigations") or ()):
+        return _hunting(dig or {}, many, going=False)
+    if focus is not None:
+        return _report(focus, run, offer, many)
+    if any(line.get("kind") == "phone" and line.get("tone") == "red" for line in view.get("ready") or ()):
+        return Layout(NO_PHONE, Headline("dash.head.no_phone", {}), _check_press(offer, "check", force_off=True),
+                      (), Cards(("check",), ("ready",)), many)
+    left = ("check", "scenarios") if SCENARIOS in many else ("check",)
+    return Layout(READY, Headline("dash.head.ready", {}), _check_press(offer, "check"), (),
+                  Cards(left, ("ready",)), many)
+
+
+def _many(view: dict[str, Any], offer: dict[str, Any], dig: dict[str, Any] | None,
+          reports: Sequence[dict[str, Any]]) -> frozenset[str]:
+    """Which of the amounts a card is about there are several of."""
+    phone = next((line for line in view.get("ready") or () if line.get("kind") == "phone"), {})
+    choice = phone.get("choice") or {}
+    counts = {
+        DEVICES: len(choice.get("devices") or ()) + len(choice.get("others") or ()),
+        SCENARIOS: max(len(offer.get("choices") or ()), len(reports)),
+        INVESTIGATIONS: len(view.get("investigations") or ()),
+        ROUNDS: int((dig or {}).get("rounds") or 0),
+    }
+    return frozenset(name for name, n in counts.items() if n > 1)
+
+
+def _focus(offer: dict[str, Any], reports: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
+    """The report the page is about: the chosen scenario's, else the first
+    that reads. None where no report reads."""
+    readable = [rep for rep in reports if rep.get("path") is not None and isinstance(rep.get("verdict"), dict)]
+    chosen = next((c["name"] for c in offer.get("choices") or () if c.get("chosen")), None)
+    return next((rep for rep in readable if rep.get("key") == chosen), readable[0] if readable else None)
+
+
+def _check_press(offer: dict[str, Any], key: str, force_off: bool = False) -> Primary:
+    """The button that checks the app: Read where the chosen scenario's
+    recordings wait to be read, and off where something keeps a press from
+    running (`check.offer`'s `why`)."""
+    choices = offer.get("choices") or ()
+    chosen = next((c for c in choices if c.get("chosen")), choices[0] if choices else {})
+    if key == "check" and chosen.get("do") == "read":
+        key = "read"
+    off = force_off or bool(offer.get("why") or chosen.get("why")) or not choices
+    return Primary(f"dash.primary.{key}", "check", enabled=not off)
+
+
+def _launches(run: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    rows = run.get("rows") or ()
+    return [r for r in rows if r.get("launch")], next((r for r in rows if r.get("round")), None)
+
+
+def _recording(run: dict[str, Any], many: frozenset[str]) -> Layout:
+    """A check under way: which launch of how many, and how long it has run."""
+    launches, round_ = _launches(run)
+    kpis: list[Kpi] = []
+    numbers: dict[str, Any] = {}
+    if round_ is not None:
+        cells = round_.get("cells") or {}
+        if cells.get("of"):
+            numbers = {"done": cells.get("done") or 0, "n": cells["of"]}
+            kpis += [Kpi("dash.kpi.recorded", numbers["done"]), Kpi("dash.kpi.launches", cells["of"])]
+        under = round_
+    else:
+        under = next((r for r in launches if r.get("state") == "now"), None)
+        if launches:
+            at = under["launch"] if under else sum(1 for r in launches if r.get("state") == "done")
+            numbers = {"launch": at, "n": len(launches)}
+            kpis += [Kpi("dash.kpi.launch", at), Kpi("dash.kpi.launches", len(launches))]
+    elapsed = (under or {}).get("elapsed")
+    if isinstance(elapsed, int) and not isinstance(elapsed, bool):
+        kpis.append(Kpi("dash.kpi.elapsed", elapsed, "s"))
+    left = ["run"]
+    if any(r.get("cool") and r.get("state") == "now" for r in run.get("rows") or ()):
+        left.append("cooling")
+    return Layout(RECORDING, Headline("dash.head.recording" if numbers else "dash.head.running", numbers),
+                  Primary("dash.primary.stop", "check-stop", enabled=not run.get("stopping")), tuple(kpis),
+                  Cards(tuple(left), ("ready",) if DEVICES in many else (),
+                        ("scenarios",) if SCENARIOS in many else ()), many)
+
+
+def _failed(run: dict[str, Any], offer: dict[str, Any], many: frozenset[str]) -> Layout:
+    """A check that ended short: the launch it ended at, and how many were
+    recorded before that."""
+    launches, _ = _launches(run)
+    ended = next((r for r in launches if r.get("state") in ("failed", "stopped", "cut")), None)
+    numbers = ({"launch": ended["launch"], "recorded": sum(1 for r in launches if r.get("state") == "done")}
+               if ended else {})
+    return Layout(REC_FAILED, Headline("dash.head.rec_failed_at" if ended else "dash.head.rec_failed", numbers),
+                  _check_press(offer, "check_again"), (),
+                  Cards(("run",), ("ready",) if DEVICES in many else ()), many)
+
+
+def _report(rep: dict[str, Any], run: dict[str, Any], offer: dict[str, Any], many: frozenset[str]) -> Layout:
+    """A report on disk: within its limit, or over it. The figures are the
+    verdict's (the window against the limit) and, after a run of the page's
+    own, how many checks need attention."""
+    verdict = rep["verdict"]
+    budget, ratio = verdict.get("budget_ms"), verdict.get("ratio")
+    took = round(budget * ratio) if isinstance(budget, (int, float)) and isinstance(ratio, (int, float)) else None
+    kpis = []
+    if took is not None:
+        kpis += [Kpi("dash.kpi.window", took, "ms"), Kpi("dash.kpi.limit", budget, "ms")]
+    attention = next((n for kind, n, *_ in run.get("counts") or () if kind == "red"), None)
+    if attention is not None:
+        kpis.append(Kpi("dash.kpi.attention", attention))
+    numbers = {"scenario": rep.get("scenario")} | ({"ms": took, "limit": budget} if took is not None else {})
+    if verdict.get("level") == _OVER:
+        return Layout(REGRESS, Headline("dash.head.regress", numbers), Primary("dash.primary.dig", "dig-ask"),
+                      tuple(kpis), Cards(("board",), ("for_agent", "compare")), many)
+    several = SCENARIOS in many
+    right = ("launches", "investigations") if INVESTIGATIONS in many else ("launches",)
+    return Layout(REPORT_OK, Headline("dash.head.report_ok", numbers), _check_press(offer, "check_again"),
+                  tuple(kpis), Cards(("scenarios",) if several else ("board",), right,
+                                     ("board",) if several else ()), many)
+
+
+def _hunting(dig: dict[str, Any], many: frozenset[str], going: bool) -> Layout:
+    """An investigation open: an agent the page started at work, with Stop,
+    or one left open, which an agent carries on."""
+    rounds = int(dig.get("rounds") or 0)
+    primary = (Primary("dash.primary.stop", "dig-stop", enabled=not dig.get("stopping")) if going
+               else Primary("dash.primary.dig", "dig-ask"))
+    return Layout(HUNTING, Headline("dash.head.hunting", {"round": rounds}), primary,
+                  (Kpi("dash.kpi.rounds", rounds),) if rounds else (),
+                  Cards(("investigation",), ("for_agent", "compare")), many)
+
+
+def _answer(dig: dict[str, Any], offer: dict[str, Any], many: frozenset[str]) -> Layout:
+    """The agent's answer: the causes, the investigation beside them, and
+    before and after under both once there are several rounds to set apart."""
+    rounds = int(dig.get("rounds") or 0)
+    return Layout(ANSWER, Headline("dash.head.answer", {"rounds": rounds}), _check_press(offer, "check_again"),
+                  (Kpi("dash.kpi.rounds", rounds),) if rounds else (),
+                  Cards(("causes",), ("investigation",), ("compare",) if ROUNDS in many else ()), many)
