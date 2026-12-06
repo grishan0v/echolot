@@ -12,6 +12,8 @@
 .c-side { display: grid; gap: var(--s5); position: sticky; top: 16px; }
 .grid { grid-column: 2 / 4; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s5); }
 .grid > .wide, .grid > .none, .grid > .tile:has(> details.more[open]) { grid-column: 1 / -1; }
+/* a wide tile fills its row: `.wide`'s auto margins would shrink it to its words, which a row of names alone is short of */
+.grid > .wide { margin-inline: 0; }
 .none { color: var(--ink2); }
 
 /* counts that lead to what they count */

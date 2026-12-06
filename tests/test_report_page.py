@@ -228,10 +228,18 @@ def said_of(page: Node, did: str) -> str:
     it = rows_of(page)[did]
     if it.tag == "article":
         return " ".join([it.one("p", "c-said").text] + [r.text for r in it.all("p", "c-rest")])
-    own = it.all("span", "grp-s")
+    own = it.all(cls="grp-s")
     if own:
         return own[0].text
     return page.one("article", id=f"group-{it.attrs['data-group']}").one("div", "grp-all").text
+
+
+def told(node: Node) -> str:
+    """What the launch's tile says under its headline: the rest of the
+    verdict, then what its Details holds, how the window was measured first."""
+    launch = node.one("article", "launch")
+    return " ".join([p.text for p in launch.all("p", "lead")]
+                    + [p.text for fold in launch.all("details", "foot") for p in fold.all("p")])
 
 
 def why_of(page: Node, did: str) -> str:
@@ -417,8 +425,11 @@ def test_the_verdict_is_the_reports_first_sentence_and_the_rest():
     main_ = page.one("main")
     check("the headline is the first sentence", main_.one("h1").text == "The launch takes 1.9 s", main_.one("h1").text)
     check("the rest, then how it was measured",
-          main_.one("p", "lead").text == "You allowed 0.5 s, so it takes 3.8 times as long. "
-                                         "Measured on 3 launches, from 1.9 to 2.0 s.", main_.one("p", "lead").text)
+          told(main_) == "You allowed 0.5 s, so it takes 3.8 times as long. "
+                                         "Measured on 3 launches, from 1.9 to 2.0 s.", told(main_))
+    fold = main_.one("article", "launch").one("details", "foot")
+    check("how it was measured waits under Details, closed", "open" not in fold.attrs
+          and fold.one("summary").text == "Details" and not main_.one("p", "lead").inside("details"))
     pill = main_.one("span", "lg")
     check("the level: its word, its tint and its icon together",
           pill.text == "Over the limit" and "red" in pill.attrs["class"] and pill.all("svg"), pill.attrs)
@@ -430,9 +441,9 @@ def test_two_times_of_the_verdict_and_its_range_never_read_alike():
     range under it "from 0.5 to 0.5 s"."""
     main_ = page_of(plain.annotate(make([entry("gc_pressure", [])], duration=478.51, budget=460.0))).one("main")
     check("the window", main_.one("h1").text == "The launch takes 0.48 s", main_.one("h1").text)
-    check("the limit, as it was set (#868), and the range", main_.one("p", "lead").text
+    check("the limit, as it was set (#868), and the range", told(main_)
           == "You allowed 0.46 s, so it runs 4% over. Measured on 3 launches, from 459 to 539 ms.",
-          main_.one("p", "lead").text)
+          told(main_))
 
 
 def test_a_page_load_with_no_end_anchor_whose_repeats_diverged_says_what_the_cli_says():
@@ -444,7 +455,7 @@ def test_a_page_load_with_no_end_anchor_whose_repeats_diverged_says_what_the_cli
     rep = plain.annotate(rep)
     main_ = page_of(rep).one("main")
     check("a run, not a launch", main_.one("h1").text == "The run takes 1.3 s"
-          and "Measured on 5 runs" in main_.one("p", "lead").text, (main_.one("h1").text, main_.one("p", "lead").text))
+          and "Measured on 5 runs" in told(main_), (main_.one("h1").text, told(main_)))
     warned = [p.text for p in main_.one("div", id="window-notes").all("p")]
     said = [p.text for p in main_.one("div", id="window-said").all("p")]
     notes = warned + said
@@ -466,8 +477,8 @@ def test_a_report_with_no_budget_is_grey_and_says_why():
           pill.attrs)
     check("the launch is still said", main_.one("h1").text == "The launch takes 1.1 s")
     check("and that there is nothing to hold it against",
-          main_.one("p", "lead").text.startswith("No time limit is set, so there is nothing to compare it with. "
-                                                 "Measured on 5 launches"), main_.one("p", "lead").text)
+          told(main_).startswith("No time limit is set, so there is nothing to compare it with. "
+                                                 "Measured on 5 launches"), told(main_))
 
 
 def test_one_recording_and_a_stretch_that_is_no_launch():
@@ -475,7 +486,7 @@ def test_one_recording_and_a_stretch_that_is_no_launch():
                               runs=None, startup=False, budget=4000.0))
     del rep["detectors"][0]["rows"][0]["runs"]
     page = page_of(rep)
-    check("a run, and one of them", page.one("p", "lead").text.endswith("Measured on one run."), page.one("p", "lead").text)
+    check("a run, and one of them", told(page).endswith("Measured on one run."), told(page))
     panel = panel_of(page, "main_thread_waits")
     check("no dot for a run that is the bar itself", not panel.all("i", "dot") and len(panel.all("i", "bar")) == 1)
     check("and the key says what the bar is", panel.one("p", "key").text == "this run", panel.one("p", "key").text)
@@ -593,6 +604,34 @@ def test_checks_switched_off_in_the_config_are_counted():
     check("as the terminal view counts them",
           "6 checks, the ones that need you first." in page_of(rep).text
           and "2 more checks are switched off in the config." in page_of(rep).text)
+
+
+def test_a_card_says_what_it_shows_and_folds_what_explains_it():
+    """#1465: the page's explanations wait under each card's Details, closed,
+    and stay in the page."""
+    rep = known()
+    rep["window"]["main_thread"] = {"on_cpu": 900.0, "sleeping": 600.0, "window_ms": 1920.0}
+    page = page_of(rep)
+    head = page.one("div", "sec-h")
+    check("the section of the checks is its heading alone", [n.tag for n in head.kids if isinstance(n, Node)] == ["h2"])
+    launch = page.one("article", "launch")
+    check("the main thread's well is its heading and its bar, what the main thread is under Details",
+          launch.one("div", "mt").one("p", "mt-t").text == "How the main thread spent the 1.9 s"
+          and launch.one("details", "foot").all("p")[-1].text.startswith("The main thread draws the screen"))
+    row = rows_of(page)["gc_pressure"]
+    check("a fine check's row is its name; what it said opens under it",
+          row.one("summary").text == "Memory clean-up" and row.one("div", "grp-b").one("p", "grp-s").text,
+          row.one("summary").text)
+    agent = page.one("article", id="agent")
+    fold = agent.one("details", "foot")
+    check("what the agent does and the tip on where to start wait under Details",
+          "open" not in fold.attrs and fold.one("p", "agent-say") and fold.one("p", "tip")
+          and agent.one("button", id="agent-start") and not agent.one("button", id="agent-start").inside("details"))
+    check("the squares are one list the arrow keys move along", "data-rove" in page.one("div", "dots").attrs)
+    bare = plain.annotate(make([entry("gc_pressure", [])], budget=None))
+    tile = page_of(bare, limit={"html": "<p></p>"}).one("article", "lim-tile")
+    check("what a limit gives waits under the limit's Details",
+          tile.one("details", "foot").text.endswith("With a limit, the report says whether the app opens fast enough."))
 
 
 def test_a_detector_and_a_level_this_version_does_not_know():
@@ -1124,7 +1163,11 @@ def test_the_request_dialog_says_what_an_agent_does_and_where_to_paste():
 # --- the folds ------------------------------------------------------------------------------
 
 def test_how_the_colours_are_chosen_says_the_rule_with_its_numbers():
-    fold = [d for d in page_of(known()).all("details") if d.one("summary").text == "How the colours are chosen"][0]
+    fold = page_of(known()).one("article", "sum").one("details", "foot")
+    check("under the overview's Details, closed, after what every check says",
+          "open" not in fold.attrs and fold.one("summary").text == "Details"
+          and fold.all("p")[0].text.startswith("6 checks, the ones that need you first.")
+          and fold.one("h4").text == "How the colours are chosen", fold.text[:200])
     said = {li.one("b").text: li.one("p").text for li in fold.all("li")}
     check("the five levels, in order",
           list(said) == ["Needs attention", "Worth a look", "A marker to move", "Fine", "Not checked"], list(said))
