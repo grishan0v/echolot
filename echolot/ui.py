@@ -410,7 +410,7 @@ def _report(visit: Visit, params: dict[str, str]) -> Page:
                                    policy=kit.SERVED, limit=limit, dig=_dig_parts(visit, data, params),
                                    timeline=timeline, worse=_worse(visit, Path(rep["path"]), name),
                                    compared=compared, since=dig.since(ref) if ref is not None else None,
-                                   again=_check_again(visit, name)))
+                                   again=_check_again_apart(visit, name)))
 
 
 def _temp_prefix(visit: Visit) -> str | None:
@@ -474,7 +474,8 @@ def _answer(visit: Visit, params: dict[str, str]) -> Page:
     hunt, reports = found["hunt"], found["reports"]
     again = cli._check_again_line(site.project, site.config, hunt, reports)
     mine = last is not None and hunt.get("n") == last.get("n")
-    return Page(answer_page.render(hunt, reports, again=again, action_html=_again_button(visit, hunt),
+    action, note = _again_button(visit, hunt)
+    return Page(answer_page.render(hunt, reports, again=again, action_html=action, action_note=note,
                                    steps=visit.steps("answer" if mine else None), policy=kit.SERVED,
                                    agent=_agent_parts(visit, hunt), local_time=True))
 
@@ -549,44 +550,52 @@ def _ahead(visit: Visit, cmp: dict[str, Any], rep: dict[str, Any], named: str | 
 def _check_again(visit: Visit, named: str | None, primary: bool = True) -> str:
     """Check again on the comparison's page: the start page's press for the
     scenario, which records the app once more and compares the new report
-    with the last one. Nothing where the server takes no press, or for a
-    scenario the config does not name."""
+    with the last one, its line beside it. Nothing where the server takes no
+    press, or for a scenario the config does not name."""
+    return start_page.together(*_check_again_apart(visit, named, primary))
+
+
+def _check_again_apart(visit: Visit, named: str | None, primary: bool = True) -> tuple[str, str]:
+    """`_check_again`, the button and its line apart (`start_page.again_apart`):
+    for the report, whose head holds the button and a card the line."""
     site = visit.site
     if not site.url("check"):
-        return ""
+        return "", ""
     lines = ready.lines(site.project, site.config, site.src, visit.st)
     found = check.view(site.project, visit.st, lines)
     choice = check.chosen(found["offer"], named)
     if choice is None:
-        return ""
+        return "", ""
     run = found["job"]
     running = check.running_words(run, visit.st.get("collect")) if run and run["status"] == job.RUNNING else None
     why = found["offer"].get("why") or choice.get("no_record")
     said = check.hint(check.RECORD, choice["mode"], choice.get("launches"), choice.get("section") or {},
                       each_s=check.read_s(site.project, choice.get("name")))
-    return start_page.again(choice, why, said, site.url, None, running, primary)
+    return start_page.again_apart(choice, why, said, site.url, None, running, primary)
 
 
-def _again_button(visit: Visit, hunt: dict[str, Any]) -> str:
+def _again_button(visit: Visit, hunt: dict[str, Any]) -> tuple[str, str]:
     """The button in the answer's own place for it: the line that page gives
     to copy, started from the page, with as many launches as the start
     page's field starts at for the scenario (`check.offer`). Nothing where
     the server takes no press, for an investigation with no number, or for a
-    scenario the config no longer names."""
+    scenario the config no longer names. The button and its line come
+    apart (`start_page.again_apart`): the page's head holds the button, the
+    card of the command the line."""
     site = visit.site
     if not site.url("check") or not hunt.get("n"):
-        return ""
+        return "", ""
     lines = ready.lines(site.project, site.config, site.src, visit.st)
     found = check.view(site.project, visit.st, lines)
     choice = check.chosen(found["offer"], hunt.get("scenario"))
     if choice is None:
-        return ""
+        return "", ""
     run = found["job"]
     running = check.running_words(run, visit.st.get("collect")) if run and run["status"] == job.RUNNING else None
     why = found["offer"].get("why") or choice.get("why")
     said = check.hint(check.RECORD, choice["mode"], choice.get("launches"), choice.get("section") or {},
                       each_s=check.read_s(site.project, choice.get("name")))
-    return start_page.again(choice, why, said, site.url, hunt["n"], running)
+    return start_page.again_apart(choice, why, said, site.url, hunt["n"], running)
 
 
 # ---------------------------------------------------------------------------

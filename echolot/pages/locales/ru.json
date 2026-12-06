@@ -658,6 +658,7 @@
   "answer.about.files_n": "`echolot hunt --show {n}` печатает это расследование текстом, а `echolot reflect --hunt {n}` рассказывает, как в нём работал агент.",
   "answer.about.files_k": "Файлы",
   "answer.about.title": "Об этом расследовании",
+  "answer.head.cause": "Причина: {what} — {took} из {of}",
   "answer.head.found": "Что нашло расследование",
   "answer.head.came_to": "К чему пришло расследование",
   "answer.head.open": "Расследование открыто",

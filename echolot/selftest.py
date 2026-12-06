@@ -15793,6 +15793,9 @@ def _(report):
     h1 = re.search(r'<h1 class="pg-h" id="report-h">(.*?)</h1>', page, re.S)
     assert h1 and "4.5&nbsp;s" in h1.group(1) and page.count("<h1") == 1, h1
     assert '<p class="pg-sub">' in main and 'class="sec-h"' not in page, "sub, and no section heading"
+    launch = re.search(r'<article class="tile launch.*?</article>', page, re.S).group(0)
+    assert "v-num" not in launch and 'class="st ' not in launch, "the launches' tile says nothing the head says"
+    assert page.count('id="agent-go"') <= 1, "one Dig deeper"
     hunt = {"n": 1, "status": "concluded", "question": "why is cold start slow", "verdict_check": {"against": None},
             "verdict": {"summary": "One screen is built before the first frame. It costs the most.",
                         "causes": [{"title": "Every item card is inflated", "where": ["app/ItemCard.kt:22"],

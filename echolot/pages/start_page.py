@@ -1265,28 +1265,50 @@ def _why_here(why: Any, home: str | None) -> str | None:
 
 def again(choice: dict[str, Any] | None, why: str | None, hint: str, link: Link, hunt: Any,
           running: str | None = None, primary: bool = True) -> str:
-    """The button for the answer's page, in the place that page keeps for it:
-    Check again, which records the app once more and sets the new report
-    against the investigation's first; with `hunt` None, the comparison's
-    page, where it sets it against the report before it, as the start
-    page's button does. `why` is why it cannot run now, and `running` what
-    to say while a check runs already. Not `primary` where another button
-    on the page is the next step."""
+    """The button for the comparison's page, in the place that page keeps
+    for it: Check again, which records the app once more and sets the new
+    report against the one before it, as the start page's button does; with
+    `hunt`, against that investigation's first report. `why` is why it
+    cannot run now, and `running` what to say while a check runs already.
+    Not `primary` where another button on the page is the next step. The
+    line that says how long it takes, or why it cannot, stands beside it."""
+    return together(*again_apart(choice, why, hint, link, hunt, running, primary))
+
+
+def together(action: str, note: str) -> str:
+    """Check again and its line as one (`again_apart`'s two): the line in
+    the button's form, beside it, or before the link while a check runs."""
+    if not (action or note):
+        return ""
+    return action[:-len("</form>")] + note + "</form>" if action.startswith("<form") else note + action
+
+
+# The line under Check again, where a page holds it apart from the button.
+AGAIN_NOTE = "again-note"
+
+
+def again_apart(choice: dict[str, Any] | None, why: str | None, hint: str, link: Link, hunt: Any,
+                running: str | None = None, primary: bool = True) -> tuple[str, str]:
+    """Check again and its line, apart: for a page whose head holds the
+    button alone, and the line in a card (`AGAIN_NOTE`, which the button
+    is described by). The button is a form of its own, or, while a check
+    runs, the link to where it runs; nothing where the server takes no
+    press, or for no scenario."""
     action, home = link("check"), link("start")
     if not action or choice is None:
-        return ""
+        return "", ""
     here = _why_here(why, home)
     why, hint, running = localised(why), localised(hint), localised(running)
     if running:
         where = f'<a class="btn line" href="{e(home)}">{e(t("start.again.how_far"))}</a>' if home else ""
-        return f'<p class="small sub" role="status">{kit.prose(running)}</p>{where}'
+        return where, f'<p class="small sub" id="{AGAIN_NOTE}" role="status">{kit.prose(running)}</p>'
     said = why or hint
     against = f'<input type="hidden" name="hunt" value="{e(hunt)}">' if hunt is not None else ""
-    return (f'<form method="post" action="{e(action)}" class="rowf go">'
-            f'<input type="hidden" name="what" value="{e("record:" + choice["name"])}">{against}'
-            f'<button type="submit" class="btn {"primary" if primary else "line"}"{" disabled" if why else ""}>'
-            f'{e(t("start.again.button"))}</button>'
-            f'<p class="small sub go-hint">{here or kit.prose(said)}</p></form>')
+    return ((f'<form method="post" action="{e(action)}" class="rowf go">'
+             f'<input type="hidden" name="what" value="{e("record:" + choice["name"])}">{against}'
+             f'<button type="submit" class="btn {"primary" if primary else "line"}" aria-describedby="{AGAIN_NOTE}"'
+             f'{" disabled" if why else ""}>{e(t("start.again.button"))}</button></form>'),
+            f'<p class="small sub go-hint" id="{AGAIN_NOTE}">{here or kit.prose(said)}</p>')
 
 
 def notice(title: str, text: str, back: str | None = None, steps: Steps = ()) -> str:

@@ -158,7 +158,7 @@
   start.addEventListener('click', function () {
     var want = toStart(), fresh = [];
     picks().forEach(function (c) { var had = c.checked; c.checked = want.indexOf(c) >= 0; if (c.checked && !had) fresh.push(c); });
-    refresh(fresh); go.focus();
+    refresh(fresh); go.focus({ preventScroll: true });
   });
   function clearAll() { picks().forEach(function (c) { c.checked = false; }); refresh(); start.focus(); }
   clear.addEventListener('click', clearAll);

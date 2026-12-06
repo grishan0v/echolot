@@ -379,18 +379,22 @@ def _more_tile(s: dict[str, Any]) -> str:
             + kit.more(f'<div class="more-txt">{said}</div>') + "</article>")
 
 
-def _found(causes: list[dict[str, Any]], more: list[dict[str, Any]], tiles: str) -> str:
-    """What it found, and what to do: the heading on the ground, under its
-    Details how many causes there are, in what order, and what a figure in
-    large type is beside an estimate; the cards."""
+def _found(tiles: str) -> str:
+    """What it found, and what to do: the group's name as a meta line over
+    its cards."""
+    return ('<section class="found" id="causes" aria-labelledby="causes-h">'
+            f'<h2 class="grp-k" id="causes-h">{e(t("answer.found.title"))}</h2>'
+            f'<div class="causes">{tiles}</div></section>')
+
+
+def _found_said(causes: list[dict[str, Any]], more: list[dict[str, Any]]) -> str:
+    """How many causes there are, in what order, and what a figure in large
+    type is beside an estimate: for the Details of the card under the head."""
     said = (t("answer.found.one") if len(causes) == 1 else t("answer.found.many", n=len(causes))) if causes else ""
     if more:
         said += " " + (t("answer.found.free_one") if len(more) == 1 else t("answer.found.free_many", n=len(more)))
     said += " " + t("answer.found.legend", back=t("answer.do.back"))
-    return ('<section class="found" id="causes" aria-labelledby="causes-h"><div class="grp">'
-            f'<h2 class="grp-k" id="causes-h">{e(t("answer.found.title"))}</h2>'
-            + kit.fold(t("kit.details"), f'<p class="small sub measure">{e(said.strip())}</p>', "sec")
-            + f'</div><div class="causes">{tiles}</div></section>')
+    return f'<p class="small sub measure found-said">{e(said.strip())}</p>'
 
 
 # ---------------------------------------------------------------------------
@@ -444,15 +448,16 @@ def _first(lead: str, more: str = "", told: str = "") -> str:
             + (kit.fold(t("kit.details"), told, "foot") if told else "") + "</article>")
 
 
-def _piece(verdict: dict[str, Any], cited: _Cited) -> str:
-    """The piece that was found against the rest of the window, when the
-    verdict names one (`inside`) and the report still holds it."""
+def _inside(verdict: dict[str, Any], cited: _Cited) -> tuple[str, float, float, int, dict[str, Any]] | None:
+    """The piece that was found, when the verdict names one (`inside`) and
+    the report still holds it as a part of the window: its name, its time,
+    the window's, the round and its report."""
     inside = verdict.get("inside")
     if not isinstance(inside, dict):
-        return ""
+        return None
     rows, _ = cited.rows(inside)
     if not rows:
-        return ""
+        return None
     n, location = inside["report"], inside["location"]
     report = cited.reports[n] or {}
     row = rows[0][1]
@@ -461,7 +466,23 @@ def _piece(verdict: dict[str, Any], cited: _Cited) -> str:
     # A piece of the window is less than the window. Time summed over several
     # threads can pass it, and is no part of it to draw.
     if not _ms(value) or not _ms(window) or not 0 < value < window:
+        return None
+    return location, value, window, n, report
+
+
+def _cause_headline(found: tuple[str, float, float, int, dict[str, Any]]) -> str:
+    """The head's h1 where the answer names its piece: what it is, and its
+    time of the window's, short enough for a line."""
+    location, value, window, _, _ = found
+    return t("answer.head.cause", what=location, took=plain.hum(value), of=plain.hum(window))
+
+
+def _piece(found: tuple[str, float, float, int, dict[str, Any]] | None) -> str:
+    """The piece that was found against the rest of the window, drawn
+    (`_inside`)."""
+    if found is None:
         return ""
+    location, value, window, n, report = found
     ctx = _ctx(report)
     runs = _runs(report)
     rest = window - value
@@ -525,20 +546,21 @@ def _lists(verdict: dict[str, Any]) -> str:
     return "".join(out)
 
 
-def _again(again: str | None) -> str:
+def _again(again: str | None, note: str = "") -> str:
     """What to do once the code is changed, as a card: the question as its
     title, the command to copy and, under Details, what it does. A file on
     disk cannot record the app, so it gives the command; the button of a page
-    that is served, which can, is the head's (`_head`). With no command to
-    give, what to do is said on the card's face."""
+    that is served, which can, is the head's (`_head`), and `note`, the line
+    that says how long it takes or why it cannot, is this card's. With no
+    command to give, what to do is said on the card's face."""
     head = f'<h2 class="t-title">{e(t("answer.again.lead"))}</h2>'
     if not again:
-        return f'<div class="tile again" id="check-again">{head}<p class="measure">{e(t("answer.again.file"))}</p></div>'
+        return f'<div class="tile again" id="check-again">{head}<p class="measure">{e(t("answer.again.file"))}</p>{note}</div>'
     command = (f'<div class="cmd"><pre class="cmd-t" id="again-cmd" tabindex="0">{e(again)}</pre>'
                '<button type="button" class="btn line needs-js" id="again-copy" data-copy="again-cmd" '
                f'data-said="again-said">{e(t("kit.copy"))}</button><span class="vh" id="again-said" role="status"></span>'
                '</div>')
-    return (f'<div class="tile again" id="check-again">{head}{command}'
+    return (f'<div class="tile again" id="check-again">{head}{command}{note}'
             + kit.fold(t("kit.details"), f'<p class="small sub measure">{e(t("answer.again.command"))}</p>', "foot")
             + "</div>")
 
@@ -740,7 +762,7 @@ def _process(rounds: list[tuple[int, dict[str, Any] | None]]) -> Any:
 
 
 def render(hunt: dict[str, Any], reports: verdict_mod.Reports, again: str | None = None,
-           action_html: str = "", steps: kit.Steps = (),
+           action_html: str = "", steps: kit.Steps = (), action_note: str = "",
            crumb: str | Sequence[str] | None = None, policy: str | None = None,
            agent: dict[str, Any] | None = None, local_time: bool = False) -> str:
     """The page for an investigation, as one self-contained HTML document.
@@ -751,7 +773,8 @@ def render(hunt: dict[str, Any], reports: verdict_mod.Reports, again: str | None
 
     The rest is for a page that is served, and a file on disk passes none of
     it. `action_html` goes into the one place kept for a button that can
-    start that check itself. `steps` is the path in the top bar to the other
+    start that check itself, in the page's head, and `action_note`, the line
+    under it, into the card of the command. `steps` is the path in the top bar to the other
     pages, each `(label, href, is_this_page)`, and `crumb` is what the bar
     says the page is about in place of the process and the scenario: one
     string, or several. Both go to `kit.topbar` as they are. `policy` is
@@ -781,25 +804,31 @@ def render(hunt: dict[str, Any], reports: verdict_mod.Reports, again: str | None
     if verdict is not None:
         causes, more = _causes(verdict), _suggestions(verdict)
         rows = bool(causes or more)
-        headline, rest = _headline(_str(verdict.get("summary")), t("answer.head.found"))
-        # The summary is the agent's and stands alone: a sentence of the
-        # page's after it said again what a summary says already.
-        lead = _said(rest)
+        summary = _str(verdict.get("summary"))
+        # The piece first: it looks the cited rows up, and what the page says
+        # of the rounds and of the citations is counted from that.
+        inside = _inside(verdict, cited)
+        if inside is not None:
+            # The head names the piece in a line; the summary leads the card under it, whole.
+            headline, lead = _cause_headline(inside), _said(summary)
+        else:
+            headline, rest = _headline(summary, t("answer.head.found"))
+            # The summary is the agent's and stands alone: a sentence of the
+            # page's after it said again what a summary says already.
+            lead = _said(rest)
         # `--done "<text>" --verdict <file>` keeps both: the text is said too.
         words = f'<p class="measure">{_said(conclusion)}</p>' \
             if conclusion and conclusion != _str(verdict.get("summary")) else ""
         kind = verdict_mod.reads_as(verdict, hunt.get("verdict_check"))
         against, told = _against(verdict, kind, rows)
         words += against
-        # The piece and the causes first: they look the cited rows up, and
-        # what the page says of the rounds and of the citations is counted
-        # from that.
-        piece = _piece(verdict, cited)
+        # The causes before the rest, for the same reason as the piece.
+        piece = _piece(inside)
         tiles = "".join(_cause_tile(c, cited) for c in causes) + "".join(_more_tile(s) for s in more)
         head = _head(t("answer.state.finished"), beside, headline, action_html if rows else None)
-        parts.append(_first(lead, words + piece, told))
+        parts.append(_first(lead, words + piece, told + (_found_said(causes, more) if rows else "")))
         if rows:
-            parts += [_found(causes, more, tiles), _again(again)]
+            parts += [_found(tiles), _again(again, action_note)]
         else:
             parts.append(_nothing(verdict))
         folds.append(_trust(causes, _dict(hunt.get("verdict_check")), cited, kind))
@@ -819,7 +848,7 @@ def render(hunt: dict[str, Any], reports: verdict_mod.Reports, again: str | None
         note = f'<p class="small sub measure">{e(t("answer.text_only"))}</p>'
         head = _head(t("answer.state.finished"), beside, headline, action_html)
         parts.append(_first(lead, text, note))
-        parts.append(_again(again))
+        parts.append(_again(again, action_note))
         folds.append(kit.closed_tile("checks", t("answer.folds.rounds"), _timeline(rounds, hunt, None)))
     else:
         left = t("answer.left.abandoned") if status == "abandoned" else t("answer.left.none")

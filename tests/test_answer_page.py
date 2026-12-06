@@ -256,24 +256,37 @@ def test_rendering_leaves_the_record_and_the_reports_as_they_were(states):
 
 # --- the verdict at the top ---------------------------------------------------------------
 
-def test_the_verdict_is_the_summarys_first_sentence_and_how_many_rounds(states):
+def test_the_headline_names_the_piece_in_a_line_and_the_summary_leads_the_card(states):
     page = page_of(states["many"])
     state = top(page)
     check("the state in words, in the head, in no status colour",
           state[0].text == "Investigation finished" and not page.one("header", "pg-head").all("span", "st"))
     check("how many rounds, and how long it took", state[1].text == "2 rounds · 18 min 35 s")
-    check("the first sentence of the summary is the headline, without its full stop",
-          page.one("h1").text == "Most of the launch is one screen being built: collection_load takes 0.9 s of the 1.1 s launch")
-    check("the rest of it follows, and the page adds no sentence of its own to it",
-          page.one("p", "lead").text == "Three things inside it cost the most.")
+    check("the headline is the piece the verdict names, and its time of the window's, short enough for a line",
+          page.one("h1").text == "Cause: collection_load — 0.9 s of 1.1 s", page.one("h1").text)
+    check("the summary leads the card under the head, whole, and the page adds no sentence of its own to it",
+          page.one("p", "lead").text == "Most of the launch is one screen being built: collection_load takes 0.9 s "
+                                        "of the 1.1 s launch. Three things inside it cost the most.",
+          page.one("p", "lead").text)
     check("the title of the file is the question", page.one("title").text == f"echolot answer: {fx.QUESTION}")
     check("the top bar says the app and the scenario, and has no steps",
           page.one("span", "crumb").text == "com.example.app coldStart" and not page.all("nav"))
 
 
+def test_with_no_piece_the_summarys_first_sentence_is_the_headline(states):
+    hunt, reports = changed(states["many"])
+    del hunt["verdict"]["inside"]
+    page = read(answer_page.render(hunt, reports))
+    check("the first sentence of the summary, without its full stop",
+          page.one("h1").text == "Most of the launch is one screen being built: collection_load takes 0.9 s of the 1.1 s launch")
+    check("the rest of it follows", page.one("p", "lead").text == "Three things inside it cost the most.")
+
+
 def test_a_summary_with_no_short_first_sentence_stands_whole_under_the_pages_headline(states):
     long = "The launch is slow for many reasons at once and " + "no single one of them stands out, " * 6 + "at all."
-    page = page_of(changed(states["one"], summary=long))
+    hunt, reports = changed(states["one"], summary=long)
+    del hunt["verdict"]["inside"]
+    page = read(answer_page.render(hunt, reports))
     check("the page's own headline", page.one("h1").text == "What the investigation found")
     check("and the summary whole under it", long in page.one("p", "lead").text)
 
@@ -357,7 +370,7 @@ def test_a_cause_is_a_tile_with_where_what_to_do_and_what_to_expect(states):
           == ["Where", "What to do", "Expected back"])
     check("and Details opens the tile in place, with script switched off too",
           row.one("details", "more").one("summary").text == "DetailsLess")
-    said = section.one("div", "grp").one("p", "sub").text
+    said = page.one("article", "ans-h").one("p", "found-said").text
     check("the line under the heading counts them and says which figures are whose",
           said == "3 causes, in the order the agent gave them. The last tile is a change that is not tied to one "
                   'cause. A figure in large type was measured. "Expected back" is the agent\'s estimate of what the '
@@ -439,7 +452,7 @@ def test_the_suggestions_are_the_tiles_after_the_causes(states):
           [r.one("h3").text for k, r in rows_of(two).items() if k.startswith("more")]
           == ["A change not tied to one cause (1 of 2)", "A change not tied to one cause (2 of 2)"])
     check("and the line under the heading counts them",
-          "The last 2 tiles are changes that are not tied to one cause." in two.one("section", id="causes").one("div", "grp").one("p", "sub").text)
+          "The last 2 tiles are changes that are not tied to one cause." in two.one("p", "found-said").text)
 
 
 # --- the evidence -------------------------------------------------------------------------
@@ -543,10 +556,10 @@ def test_a_report_that_does_not_read_and_a_citation_that_does_not(states):
 def test_one_cause(states):
     page = page_of(states["one"], again=fx.AGAIN)
     check("one tile", list(rows_of(page)) == ["cause-1"])
-    check("said as one", page.one("section", id="causes").one("div", "grp").one("p", "sub").text.startswith(
+    check("said as one", page.one("p", "found-said").text.startswith(
         "One cause. A figure in large type was measured."))
-    check("the rest of the summary stands under the headline as the agent wrote it",
-          page.one("p", "lead").text == "Three things inside it cost the most.")
+    check("the summary stands under the head as the agent wrote it",
+          page.one("p", "lead").text.endswith("Three things inside it cost the most."))
     check("no tile for lists the verdict does not have",
           folds_of(page) == ["How sure the agent is", "How it got there, round by round", "About this investigation"])
     check("and its Details opens it in place", rows_of(page)["cause-1"].one("details", "more") is not None
@@ -791,7 +804,7 @@ def test_the_page_says_what_the_build_was_set_against(states):
     check("no reference, said under the headline in a line", said == [
         "No reference. The causes are where it spends its time; none is shown to be what changed."], said)
     check("and at length under the head's Details",
-          page_of(states["many"]).one("article", "ans-h").one("details").one("p").text
+          page_of(states["many"]).one("article", "ans-h").one("details").all("p")[0].text
           == "Nothing was recorded before the change to set this build against, so the causes are "
           "where it spends its time. None of them is shown to be what changed: a set of an earlier build, "
           "recorded under the investigation, would.")
@@ -1073,7 +1086,7 @@ def test_the_answer_opens_with_a_head_of_the_answer_its_numbers_and_check_again(
                                    action_html='<button type="button" class="btn primary">Check again</button>'))
     head = page.one("header", "pg-head")
     check("the head comes first, before any card", page.one("main").kids[0] is head)
-    check("its h1 is the answer", head.one("h1").text.startswith("Most of the launch is one screen being built"))
+    check("its h1 is the cause in a line", head.one("h1").text == "Cause: collection_load — 0.9 s of 1.1 s")
     check("the line under it is the state, the rounds and how long it took",
           [s.text for s in head.one("p", "pg-sub").all("span")] == ["Investigation finished", "2 rounds · 18 min 35 s"])
     check("its one primary action is Check again, in the place kept for it",

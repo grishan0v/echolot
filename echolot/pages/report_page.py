@@ -533,11 +533,12 @@ def _main_thread(report: dict[str, Any], took: str) -> str:
             f'<ul class="seg-k">{"".join(key)}</ul></div>')
 
 
-def _launch(report: dict[str, Any], ctx: Any, link_html: str) -> str:
-    """The verdict as a tile: its first sentence as the heading with the time
-    large, the verdict's chip and the rest of it, the launches, and how the
-    main thread spent the window; under Details, how the window was measured
-    and what the main thread is."""
+def _launch(report: dict[str, Any], ctx: Any, link_html: str, note: str = "") -> str:
+    """The launches as a tile, under the page's head, which says the verdict
+    (`_head`): the fastest, the median and the slowest, and how the main
+    thread spent the window; `note`, Check again's line where the head has
+    the button; under Details the rest of the verdict, how the window was
+    measured and what the main thread is."""
     v = report.get("verdict") or {}
     text = str(v.get("text") or "").strip()
     m = _FIRST_SENTENCE.fullmatch(text)
@@ -549,18 +550,14 @@ def _launch(report: dict[str, Any], ctx: Any, link_html: str) -> str:
     found = _LEAD.fullmatch(headline)
     took = found.group(2) if found else plain.hum(ctx.window_ms)
     spent = _main_thread(report, took)
-    told = "".join(f'<p class="small sub">{e(said)}</p>' for said in (measured, t("report.mt.sub") if spent else "") if said)
-    # The page's head says the verdict as its h1 (`_head`); the tile keeps the time as its figure.
-    h1 = (f'<p class="v-h" id="v-h"><span class="v-lead">{kit.heading(found.group(1))}</span> <span class="v-num">{e(found.group(2))}</span></p>'
-          if found else f'<p class="v-h v-plain" id="v-h">{kit.heading(headline.rstrip("."))}</p>')
+    told = "".join(f'<p class="small sub">{e(said)}</p>'
+                   for said in (rest, measured, t("report.mt.sub") if spent else "") if said)
     w = report.get("window") or {}
     head = kit.tile_head("launch", e(report.get("scenario") or t("report.the_window")), w.get("process") or "",
-                         right_html=link_html,
-                         tag="p")
-    return (f'<article class="tile launch lv-time" aria-labelledby="v-h"{kit.arrive(0)}>{head}'
-            f'<div class="v"><div class="v-say">{h1}{kit.verdict_pill(v.get("level"), large=True)}'
-            + (f'<p class="lead">{e(rest)}</p>' if rest else "") + f"</div>{_runs_bars(report, ctx)}</div>"
-            + spent + (kit.fold(t("kit.details"), told, "foot") if told else "") + "</article>")
+                         right_html=link_html, tag="h2", title_id="launch-h")
+    return (f'<article class="tile launch lv-time" aria-labelledby="launch-h"{kit.arrive(0)}>{head}'
+            + _runs_bars(report, ctx) + spent + note
+            + (kit.fold(t("kit.details"), told, "foot") if told else "") + "</article>")
 
 
 def _head(report: dict[str, Any], ctx: Any, hot: int, again: str = "") -> str:
@@ -580,7 +577,10 @@ def _head(report: dict[str, Any], ctx: Any, hot: int, again: str = "") -> str:
     sub = [kit.verdict_word(v.get("level")) if v.get("level") else "",
            t("report.head.limit", limit=plain.hum_limit(budget)) if _is_number(budget) and budget > 0 else "",
            _of("report.head.runs", ctx, n=_runs(report)) if _runs(report) else ""]
-    action = (f'<a class="btn primary" id="head-dig" href="#agent">{e(t("kit.dig"))}</a>' if hot else again)
+    # Dig deeper is the agent's tile's button (`picks.js`), drawn here: off
+    # until a check is ticked, which the tile's line under its count says.
+    action = (f'<button type="button" class="btn primary needs-js" id="agent-go" aria-describedby="agent-why" disabled>'
+              f'{e(t("kit.dig"))}</button>' if hot else again)
     return kit.page_head(title, sub, action, title_id="report-h")
 
 
@@ -1079,7 +1079,7 @@ def render(report: dict[str, Any], where: str | None = None, last: bool = True, 
            steps: kit.Steps = (), crumb: str | None = None,
            policy: str | None = None, limit: dict[str, Any] | None = None,
            dig: dict[str, Any] | None = None, timeline: Any = None, worse: dict[str, Any] | None = None,
-           compared: str | None = None, since: str | None = None, again: str = "") -> str:
+           compared: str | None = None, since: str | None = None, again: tuple[str, str] = ("", "")) -> str:
     """The page for a report, as one self-contained HTML document.
 
     `where` is how the request for an agent names the report.json the page
@@ -1116,9 +1116,10 @@ def render(report: dict[str, Any], where: str | None = None, last: bool = True, 
     its last line says, where the report before it is what an investigation
     of it is set against (`dig.since`). A page written to disk has neither.
 
-    `again` is Check again, already drawn (`start_page.again`): the head's
-    primary action where no check found something to dig into. A page
-    written to disk has none.
+    `again` is Check again and its line, already drawn and apart
+    (`start_page.again_apart`): the head's primary action where no check
+    found something to dig into, its line in the launches' tile. A page
+    written to disk has neither.
     """
     report = _read(report)
     ctx = plain._Ctx(report)
@@ -1137,9 +1138,10 @@ def render(report: dict[str, Any], where: str | None = None, last: bool = True, 
 
     # Reading the recordings again with a changed limit is the limit card's
     # one primary action (`limit_page.beside`): Check again is no second one.
-    main = ("<main>" + _head(report, ctx, hot, "" if (limit or {}).get("behind") else again) + _no_script(bool(dig)) + _warned(report)
+    action, note = again if again and not (limit or {}).get("behind") else ("", "")
+    main = ("<main>" + _head(report, ctx, hot, action) + _no_script(bool(dig)) + _warned(report)
             + f'<section class="hero" aria-label="{e(t("report.hero_label"))}">'
-            + _launch(report, ctx, _timeline_html([window], timeline, short=True) if window else "")
+            + _launch(report, ctx, _timeline_html([window], timeline, short=True) if window else "", "" if hot else note)
             + _limit_tile(report, limit) + "</section>"
             + _checks_html(checks, report, ctx, several, placed, worse)
             + ((dig.get("noscript") or "") if dig else "")

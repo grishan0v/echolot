@@ -658,6 +658,7 @@
   "answer.about.files_n": "`echolot hunt --show {n}` prints this investigation as text, and `echolot reflect --hunt {n}` reports how the agent that worked in it went.",
   "answer.about.files_k": "Files",
   "answer.about.title": "About this investigation",
+  "answer.head.cause": "Cause: {what} — {took} of {of}",
   "answer.head.found": "What the investigation found",
   "answer.head.came_to": "What the investigation came to",
   "answer.head.open": "An investigation is open",

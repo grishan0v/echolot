@@ -17,20 +17,13 @@
 .links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .links-k { font-size: var(--t-sm); color: var(--ink2); }
 
-.v { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s4) var(--s6); align-items: end; }
-.v-say { display: grid; gap: var(--s3); justify-items: start; }
-.v-h { display: grid; gap: var(--s1); }
-.v-lead { font-size: var(--t-md); line-height: 1.3; font-weight: 500; color: var(--ink2); }
-.v-num { font-size: var(--t-2xl); line-height: 1.15; font-weight: 500; letter-spacing: -.03em; }
-.v-plain { font-size: var(--t-xl); line-height: 1.15; font-weight: 500; }
-.v-say .lead { font-size: var(--t-sm); max-width: 62ch; }
-.runs { display: grid; gap: var(--s2); justify-items: end; }
+.runs { display: grid; gap: var(--s2); justify-items: start; }
 .runs-p { display: flex; align-items: flex-end; gap: var(--s3); height: 92px; }
 .runs-p span { display: grid; justify-items: center; gap: var(--s2); font-size: var(--t-xs); color: var(--ink2); border-radius: var(--r-m); }
 .runs-p i { display: block; width: 34px; border-radius: var(--r-m); background: var(--track); }
 .runs-p .med i { background: var(--fill); }
 .runs-p .med { color: var(--ink); font-weight: 500; }
-.runs-k { font-size: var(--t-xs); color: var(--ink2); text-align: right; max-width: 24ch; }
+.runs-k { font-size: var(--t-xs); color: var(--ink2); max-width: 40ch; }
 
 /* The well keeps to its tile: the bar shrinks to it rather than widening it to its labels. */
 .mt { grid-template-columns: minmax(0, 1fr); }
@@ -104,8 +97,8 @@
     animation-delay: calc(min(var(--i, 0) * 40ms, 200ms) + 110ms + var(--r, 0ms)); }
   .arrive [data-arrive] .mb-r:nth-child(2) { --r: 40ms; }
   .arrive [data-arrive] .mb-r:nth-child(3) { --r: 80ms; }
-  /* the launch time waits for its roll; if the script never comes, it shows at 0.9 s all the same */
-  .arrive .v-num:not(.odo) { animation: m-hold 1ms 900ms backwards; }
+  /* the head's launch time waits for its roll; if the script never comes, it shows at 0.9 s all the same */
+  .arrive .pg-num:not(.odo) { animation: m-hold 1ms 900ms backwards; }
   .mo .dots a { transition: transform var(--d-fast) var(--ease); }
   .mo .dots a:hover { transform: scale(1.1); }
 }
@@ -120,9 +113,6 @@
 }
 @media (max-width: 699px) {
   .hero { grid-template-columns: minmax(0, 1fr); }
-  .v { grid-template-columns: minmax(0, 1fr); }
-  .runs { justify-items: start; }
-  .runs-k { text-align: left; }
   /* at a phone's width the states' names are left to the key under the bar, which has each of them whole */
   .seg i { font-size: 0; padding: 0; }
   .launch .t-head { flex-wrap: wrap; }

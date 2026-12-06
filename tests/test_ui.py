@@ -1788,6 +1788,8 @@ STEPS_NAV = re.compile(r'<nav class="rail".*?</nav>|<details class="lang".*?</de
                        re.S)
 # The place the answer's page keeps for a button, with whatever the server put there.
 BUTTON = re.compile(r'(<div class="rowf" id="check-again-action">).*?(</div>)', re.S)
+# ... and the line under that button, which the card of the command holds.
+NOTE = re.compile(r'<p class="small sub[^"]*" id="again-note"[^>]*>.*?</p>', re.S)
 
 
 HUNT_PAGES = ("", "report", "answer", "hunt/1/answer", "hunt/1/report/1")
@@ -1853,7 +1855,7 @@ def test_an_investigations_page_in_each_state(project, demo_report, state):
     # The served page says its moments in local time, with the zone (#734).
     on_disk = answer_page.render(hunt, reports, again=main_mod._check_again_line(project.root, site.config, hunt, reports),
                                  local_time=True)
-    served = BUTTON.sub(r"\1\2", STEPS_NAV.sub("", last.body)).replace(kit.SERVED, kit._POLICY)
+    served = NOTE.sub("", BUTTON.sub(r"\1\2", STEPS_NAV.sub("", last.body))).replace(kit.SERVED, kit._POLICY)
     check("but for the path, the button, what a served page may do and its clock, it is the page hunt --show --html writes",
           served == on_disk)
     start_links = read(get(site).body).one("ul", "invs").one("li").all("a")

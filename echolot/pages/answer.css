@@ -10,13 +10,12 @@
    of the window */
 .ans-h { gap: var(--s3); }
 .ans-h .lead, .ans-h .measure { max-width: 72ch; }
-.pg-head .pg-h { max-width: 38ch; }
 .piece { padding-top: var(--s2); }
 
-/* the causes' group: its name as a meta line, and its Details under it; a card's, at its foot, is in tiles.css */
-.grp { display: grid; gap: var(--s1); margin-bottom: var(--s3); }
-.grp .grp-k { margin: 0; }
-.grp details.tg.sec > .tg-b { padding-bottom: 0; }
+/* the causes' group: its name as a meta line over its cards; a card's Details, at its foot, is in tiles.css */
+.found > .grp-k { margin-bottom: var(--s3); }
+/* Check again's line, in the card of the command: the head holds the button alone */
+#again-note { max-width: 68ch; }
 
 /* the causes: two cards to a row where there is the room, one opened to its
    Details across the row. A card: its title and what it costs as measured,

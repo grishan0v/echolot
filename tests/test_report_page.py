@@ -235,8 +235,9 @@ def said_of(page: Node, did: str) -> str:
 
 
 def told(node: Node) -> str:
-    """What the launch's tile says under its headline: the rest of the
-    verdict, then what its Details holds, how the window was measured first."""
+    """What the launch's tile holds under its Details: the rest of the
+    verdict, then how the window was measured, the page's head having said
+    its first sentence."""
     launch = node.one("article", "launch")
     return " ".join([p.text for p in launch.all("p", "lead")]
                     + [p.text for fold in launch.all("details", "foot") for p in fold.all("p")])
@@ -429,11 +430,10 @@ def test_the_verdict_is_the_reports_first_sentence_and_the_rest():
                                          "Measured on 3 launches, from 1.9 to 2.0 s.", told(main_))
     fold = main_.one("article", "launch").one("details", "foot")
     check("how it was measured waits under Details, closed", "open" not in fold.attrs
-          and fold.one("summary").text == "Details" and not main_.one("p", "lead").inside("details"))
-    pill = main_.one("span", "lg")
-    check("the level: its word, its tint and its icon together",
-          pill.text == "Over the limit" and "red" in pill.attrs["class"] and pill.all("svg"), pill.attrs)
-    check("the scenario names its tile", page.one("article", "launch").one("p", "t-title").text == "coldStart")
+          and fold.one("summary").text == "Details")
+    check("the level in words, first in the line under the headline",
+          main_.one("p", "pg-sub").all("span")[0].text == "Over the limit")
+    check("the scenario names its tile", page.one("article", "launch").one("h2", "t-title").text == "coldStart")
 
 
 def test_two_times_of_the_verdict_and_its_range_never_read_alike():
@@ -472,9 +472,8 @@ def test_a_page_load_with_no_end_anchor_whose_repeats_diverged_says_what_the_cli
 def test_a_report_with_no_budget_is_grey_and_says_why():
     rep = plain.annotate(make([entry("gc_pressure", [])], duration=1136.0, budget=None, runs=5))
     main_ = page_of(rep).one("main")
-    pill = main_.one("span", "lg")
-    check("no time limit, grey, never fine", pill.text == "No time limit" and "grey" in pill.attrs["class"],
-          pill.attrs)
+    check("no time limit, never fine", main_.one("p", "pg-sub").all("span")[0].text == "No time limit"
+          and not main_.one("article", "launch").all("span", "st"))
     check("the launch is still said", main_.one("h1").text == "The launch takes 1.1 s")
     check("and that there is nothing to hold it against",
           told(main_).startswith("No time limit is set, so there is nothing to compare it with. "
@@ -1425,7 +1424,7 @@ def test_analyze_html_writes_the_page_beside_the_report(project):
     page = (out / "report.html").read_text(encoding="utf-8")
     check("the page is that report's, and names it as the project does",
           page == report_page.render(rep, where=".echolot/out/report.json", last=True))
-    check("red at the top", read(page).one("main").one("span", "lg").text == "Over the limit")
+    check("over the limit, at the top", read(page).one("p", "pg-sub").all("span")[0].text == "Over the limit")
     check("nothing in it points outside", not outside(page), outside(page))
 
     code, text, err = run("report", "--html")
@@ -1566,19 +1565,30 @@ def test_the_report_opens_with_a_head_of_its_verdict_its_numbers_and_one_action(
     check("the line under it is the verdict, the limit and the launches",
           [s.text for s in head.one("p", "pg-sub").all("span")] == ["Over the limit", "limit 0.5 s", "3 launches"],
           [s.text for s in head.one("p", "pg-sub").all("span")])
-    go = head.one("a", "primary")
-    check("its one primary action is Dig deeper, which leads to the tile that starts it",
-          go.text == "Dig deeper" and go.attrs["href"] == "#agent" and page.one("article", id="agent"))
-    check("the one h1 is the head's: the launch's tile keeps the time as its figure",
-          len(page.all("h1")) == 1 and page.one("article", "launch").one("p", "v-h").one("span", "v-num").text == "1.9 s")
+    go = head.one("button", "primary")
+    check("its one primary action is Dig deeper, the agent's tile's own, off until a check is ticked",
+          go.text == "Dig deeper" and go.attrs["id"] == "agent-go" and "disabled" in go.attrs
+          and go.attrs["aria-describedby"] == "agent-why" and page.one("p", id="agent-why"))
+    check("no card repeats it: one Dig deeper button in the page, the head's",
+          [b.text for b in page.one("main").all("button", "primary")] == ["Dig deeper"],
+          [b.text for b in page.one("main").all("button", "primary")])
+    launch = page.one("article", "launch")
+    check("the launches' tile says nothing the head says: no figure of the time, no verdict's pill",
+          len(page.all("h1")) == 1 and not launch.all("span", "st") and "The launch takes" not in launch.text
+          and launch.one("div", "runs"), launch.text)
 
 
 def test_a_report_with_nothing_to_dig_into_offers_check_again_where_the_page_has_it():
     rep = known()
     rep["detectors"] = []
-    again = '<form class="rowf go"><button type="submit" class="btn primary">Check again</button></form>'
-    head = page_of(rep, again=again).one("header", "pg-head")
-    check("Check again is the head's action", head.one("button", "primary").text == "Check again")
+    again = ('<form class="rowf go"><button type="submit" class="btn primary">Check again</button></form>',
+             '<p class="small sub go-hint" id="again-note">5 launches, about a minute.</p>')
+    page = page_of(rep, again=again)
+    head = page.one("header", "pg-head")
+    check("Check again is the head's action, alone", head.one("button", "primary").text == "Check again"
+          and not head.all("p", id="again-note"))
+    check("its line is the launches' tile's", page.one("article", "launch").one("p", id="again-note").text
+          == "5 launches, about a minute.")
     check("a page on disk has none", not page_of(rep).one("header", "pg-head").all("div", "pg-act"))
 
 
