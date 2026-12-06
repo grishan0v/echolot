@@ -760,7 +760,7 @@ COMPARE_KEYS = frozenset({
     "move.gone", "move.new", "move.no_change", "move.not_checked", "move.not_compared", "move.worse", "nav.after",
     "nav.answer", "nav.report", "nav.start", "report.checks_n", "report.key.each.launch", "report.key.each.run",
     "report.key.median", "report.rule.fine", "report.tip.each.launch", "report.tip.each.run", "report.tip.median",
-    "report.unit.median", "report.why", "start.again.button", "start.see_report", "top.language", "top.steps",
+    "report.unit.median", "report.why", "start.again.button", "start.see_report", "top.language", "top.rail",
     "top.theme", "top.theme_dark", "top.theme_light"})
 
 
