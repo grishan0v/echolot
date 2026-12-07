@@ -401,3 +401,36 @@ def test_the_launches_card_ends_level_with_the_column_beside_it_and_its_states_s
         check("and none of them is blue", blue and all(c.replace(" ", "") != blue for c in colours), (colours, blue))
     finally:
         chrome.close()
+
+
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+def test_the_launches_cells_keep_their_own_height_beside_a_taller_card(project, tmp_path, dark):
+    """At 1280, where the card beside it is the taller, the Launches card
+    grows to end level with it, and its cells do not: each is as tall as its
+    label and its figure need, the figure right under the label (#1518)."""
+    chrome_at = browser.find()
+    if chrome_at is None:
+        pytest.skip("no Chrome here to run the page")
+    page = tmp_path / "start.html"
+    page.write_text(get(_launched(project, 1020.0, 1210.0, 1480.0)).body, encoding="utf-8")
+    chrome = browser.Chrome(chrome_at)
+    try:
+        tab = chrome.page(1280, 900, reduce=True, dark=dark)
+        tab.goto(page.as_uri())
+        # The other column's last card made taller, as a longer report or a warning makes it.
+        tab.eval("(() => { for (const c of document.querySelectorAll('.dash-cols > .dash-col'))"
+                 " if (!c.querySelector('[data-card=launches]')) c.lastElementChild.style.minHeight = '600px'; })()")
+        ends = tab.eval("[...document.querySelectorAll('.dash-cols > .dash-col')]"
+                        ".map(c => Math.round(c.lastElementChild.getBoundingClientRect().bottom))")
+        check("the columns still end level", len(ends) == 2 and abs(ends[0] - ends[1]) <= 1, ends)
+        cells = tab.eval("[...document.querySelectorAll('.ln-c')].map(c => { const s = getComputedStyle(c),"
+                         " a = c.querySelector('span').getBoundingClientRect(),"
+                         " b = c.querySelector('b').getBoundingClientRect();"
+                         " const need = a.height + b.height + parseFloat(s.paddingTop) + parseFloat(s.paddingBottom);"
+                         " return [Math.round(c.getBoundingClientRect().height),"
+                         " Math.round(Math.max(need + 8, parseFloat(s.minHeight))), Math.round(b.top - a.bottom)]; })")
+        check("three cells", len(cells) == 3, cells)
+        check("each no taller than its label and figure need", all(h <= need + 1 for h, need, _ in cells), cells)
+        check("and the figure right under its label", all(gap <= 12 for *_, gap in cells), cells)
+    finally:
+        chrome.close()

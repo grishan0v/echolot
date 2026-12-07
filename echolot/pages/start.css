@@ -452,7 +452,9 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
 .ln-sleep { background: color-mix(in srgb, var(--fill) 64%, var(--track)); }
 .ln-wait { background: color-mix(in srgb, var(--fill) 32%, var(--track)); }
 .ln-kernel { background: var(--track); }
-/* Beside Launches the two columns end level: the last card of each grows to the taller column's end. */
+/* Beside Launches the two columns end level: the last card of each grows to the taller column's end. What a card holds
+   keeps its own height, at the card's top: the Launches card's cells do not grow with the card, each figure stays
+   under its label. */
 .dash-cols:has([data-card="launches"]) { align-items: stretch; }
-.dash-cols:has([data-card="launches"]) > .dash-col > .dash-card:last-child { flex-grow: 1; }
+.dash-cols:has([data-card="launches"]) > .dash-col > .dash-card:last-child { flex-grow: 1; align-content: start; }
 @media (max-width: 760px) { .ln-c { min-height: 52px; padding: var(--s2); } }
