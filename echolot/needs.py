@@ -155,9 +155,12 @@ def _platform_state(p: Probe) -> bool:
     return p.any("SELECT 1 FROM thread_state WHERE io_wait IS NOT NULL LIMIT 1")
 
 
+NO_PLATFORM_STATE = ("The recording does not carry the phone's own state, such as why a "
+                     "thread went to sleep, so there was nothing for this check to read.")
+
+
 def _no_platform_state(p: Probe) -> str:
-    return ("The recording does not carry the phone's own state, such as why a "
-            "thread went to sleep, so there was nothing for this check to read.")
+    return NO_PLATFORM_STATE
 
 
 def _frame_timeline(p: Probe) -> bool:
@@ -169,10 +172,13 @@ def _frame_timeline(p: Probe) -> bool:
     return p.any("SELECT 1 FROM actual_frame_timeline_slice LIMIT 1")
 
 
+NO_FRAME_TIMELINE = ("The recording carries no frame timeline, the screen's own record "
+                     "of when each frame was due: phones older than Android 12 do not "
+                     "write one, and a recording has to ask for it.")
+
+
 def _no_frame_timeline(p: Probe) -> str:
-    return ("The recording carries no frame timeline, the screen's own record "
-            "of when each frame was due: phones older than Android 12 do not "
-            "write one, and a recording has to ask for it.")
+    return NO_FRAME_TIMELINE
 
 
 def _composable_names(p: Probe) -> bool:
@@ -220,15 +226,19 @@ def _composed_nothing(p: Probe) -> bool:
     return p.any(f"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM _slice WHERE {globs})")
 
 
+NAMES_NOT_ARRIVED = ("The recording asked for the names of composables and none "
+                     "arrived: the app is not set up to write them, or it has no "
+                     "composables.")
+NO_NAMES = ("The recording does not carry the names of composables, which have "
+            "to be switched on when recording.")
+
+
 def _no_composable_names(p: Probe) -> str:
     if _composed_nothing(p):
         return NO_COMPOSITION
     if (p.environment.get("compose_names") or {}).get("asked"):
-        return ("The recording asked for the names of composables and none "
-                "arrived: the app is not set up to write them, or it has no "
-                "composables.")
-    return ("The recording does not carry the names of composables, which have "
-            "to be switched on when recording.")
+        return NAMES_NOT_ARRIVED
+    return NO_NAMES
 
 
 def _recomposition_tracing(p: Probe) -> bool:
@@ -241,12 +251,15 @@ def _recomposition_tracing(p: Probe) -> bool:
     return bool(p.environment.get("recomposition_tracing"))
 
 
+NO_RECOMPOSITION_TRACING = ("The recording does not carry recomposition tracing, Compose 1.13's "
+                            "record of what made each part of the screen recompose, which is "
+                            "switched on for a recording of its own.")
+
+
 def _no_recomposition_tracing(p: Probe) -> str:
     if _composed_nothing(p):
         return NO_COMPOSITION
-    return ("The recording does not carry recomposition tracing, Compose 1.13's "
-            "record of what made each part of the screen recompose, which is "
-            "switched on for a recording of its own.")
+    return NO_RECOMPOSITION_TRACING
 
 
 def _process_start(p: Probe) -> bool:
@@ -273,21 +286,48 @@ CATEGORIES = {
 }
 
 
+def _unsaid(name: str) -> str:
+    return (f"The recording does not say which records it asked for, so it "
+            f"cannot be told whether it holds {CATEGORIES[name]}, which this "
+            f"check reads.")
+
+
+def _not_asked(name: str) -> str:
+    return f"The recording did not ask for {CATEGORIES[name]}, which this check reads."
+
+
 def _category(name: str) -> Source:
     def holds(p: Probe) -> bool:
         return name in (p.categories() or ())
 
     def missing(p: Probe) -> str:
-        what = CATEGORIES[name]
-        if p.categories() is None:
-            return (f"The recording does not say which records it asked for, so "
-                    f"it cannot be told whether it holds {what}, which this "
-                    f"check reads.")
-        return f"The recording did not ask for {what}, which this check reads."
+        return _unsaid(name) if p.categories() is None else _not_asked(name)
 
     return Source(f"atrace:{name}", holds, missing,
                   f"{CATEGORIES[name]} — the `{name}` atrace category, in "
                   f"`runner.atrace_categories` by default")
+
+
+# Every sentence a reason a check did not run is made of, by the message a
+# page says it with in its language (#1541). The report keeps the English,
+# the sentences joined (`verdict`), and a page finds each in it by its words
+# (`pages.i18n.reason`); `en.json` holds each one to the letter.
+SENTENCES: dict[str, str] = {
+    "needs.failed": FAILED,
+    "needs.platform_state": NO_PLATFORM_STATE,
+    "needs.frame_timeline": NO_FRAME_TIMELINE,
+    "needs.no_composition": NO_COMPOSITION,
+    "needs.names_not_arrived": NAMES_NOT_ARRIVED,
+    "needs.no_names": NO_NAMES,
+    "needs.recomposition_tracing": NO_RECOMPOSITION_TRACING,
+    "needs.process_start": NO_PROCESS_START,
+    "needs.unsaid.am": _unsaid("am"),
+    "needs.unsaid.dalvik": _unsaid("dalvik"),
+    "needs.unsaid.binder_driver": _unsaid("binder_driver"),
+    "needs.not_asked.am": _not_asked("am"),
+    "needs.not_asked.dalvik": _not_asked("dalvik"),
+    "needs.not_asked.binder_driver": _not_asked("binder_driver"),
+}
 
 
 SOURCES: dict[str, Source] = {s.id: s for s in (

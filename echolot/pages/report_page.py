@@ -109,7 +109,8 @@ def _checks(report: dict[str, Any]) -> list[dict[str, Any]]:
         # engine says it with its messages (`plain.said_plain`).
         read = plain.said_plain(det, report, ctx)
         english = " ".join(str(t) for t in (read.get("found"), read.get("also")) if t)
-        words = {k: i18n.detector(did, k, v) if k in i18n.DETECTOR_FIELDS and isinstance(v, str) else i18n.said(v)
+        words = {k: i18n.detector(did, k, v) if k in i18n.DETECTOR_FIELDS and isinstance(v, str) else
+                 i18n.reason(str(v)) if k == "reason" and v else i18n.said(v)
                  for k, v in read.items()}
         level = det.get("attention")
         # In the report's order, which a report this version did not write
@@ -221,9 +222,10 @@ def _mark(row: dict[str, Any], ctx: Any, subs: list[str], several: bool,
     named = render_mod.shown(row)
     name = (plain.where_said(det_id, named, ctx) if det_id is not None else
             str(named.get("location")) if named.get("location") not in (None, "") else t("report.no_name"))
-    # The main thread is a word of the page's, in its language; a name from
+    # The main thread, or a row with no name or no section, is a word of the
+    # page's, in its language (`plain.is_word`); a name from
     # the trace stays as it is, in mono.
-    mono, name = name != plain.MAIN_SAID, str(i18n.said(name))
+    mono, name = not plain.is_word(name), str(i18n.said(name))
     spread = (row.get("spread") or {}).get(metric) or {}
     dots = [float(v) for v in spread.get("values") or [] if _is_number(v)] if several else []
     seen = _seen(row)
@@ -271,7 +273,10 @@ def _measurements(c: dict[str, Any], ctx: Any, several: bool) -> str:
     its rows as bars. For a check with no rows, that it has none and why."""
     det, rows = c["det"], c["rows"]
     fires = _fires_at(det, rows)
-    out = [f'<p class="small sub"><code>{e(c["id"])}</code> {e(det.get("title") or "")}<br>{e(_thresholds(det, fires))}</p>']
+    # The detector's own title, in the page's language where it is its
+    # header's words (`i18n.detector`).
+    title = i18n.detector(c["id"], "technical", str(det.get("title") or ""))
+    out = [f'<p class="small sub"><code>{e(c["id"])}</code> {e(title)}<br>{e(_thresholds(det, fires))}</p>']
     if not rows:
         out.append(f'<p class="small sub">{e(t("report.norows.fine" if c["level"] == plain.FINE else "report.norows.failed"))}</p>')
         if det.get("error"):
@@ -290,7 +295,7 @@ def _measurements(c: dict[str, Any], ctx: Any, several: bool) -> str:
                              t("report.key.fires") if fires else None))
     # Rows from a part of the recordings: the rest could not be read, or failed.
     if det.get("checked") is False and det.get("reason"):
-        out.append(f'<p class="small sub">{kit.prose(det["reason"])}</p>')
+        out.append(f'<p class="small sub">{kit.prose(i18n.reason(det["reason"]))}</p>')
     part = merge_mod.short_runs(det.get("failed_runs"))
     if part:
         out.append(f'<p class="small sub">{e(t("report.failed_repeats", k=part[0], n=part[1], error=det.get("error")))}</p>')
@@ -399,7 +404,7 @@ def _bars(c: dict[str, Any], ctx: Any, named: str = "") -> str:
     biggest = sorted(rows, key=lambda r: -_value(r))
     top = _value(biggest[0]) or 1.0
     names = [plain.where_said(c["id"], r, ctx) for r in biggest[:3]]
-    out = [f'<div class="mb-r"><span class="mb-n{" mb-w" if name == plain.MAIN_SAID else ""}">'
+    out = [f'<div class="mb-r"><span class="mb-n{" mb-w" if plain.is_word(name) else ""}">'
            f'{e(short_name(named) if named and str(i18n.said(name)) == named else i18n.said(name))}</span>'
            f'<span class="mb-v">{e(i18n.figure(_said_ms(_value(r))))}</span>'
            f'<span class="mb-t"><i style="width:{_value(r) / top * 100:.1f}%"></i></span></div>'
@@ -445,10 +450,10 @@ def _check_tile(c: dict[str, Any], ctx: Any, several: bool, placed: str = "", at
     said = str(i18n.said(where))
     # With no figure the line names its row only where the sentence under it
     # does not: a freeze's reason said twice, once alone, reads as two things.
-    of = "" if not big and said in first else (e(said) if where == plain.MAIN_SAID else f"<code>{e(said)}</code>")
+    of = "" if not big and said in first else (e(said) if plain.is_word(where) else f"<code>{e(said)}</code>")
     # The headline names the first row in full; under it the bar and the
     # sentence say it short, so a long name is read once (#1549).
-    named = said if of and where != plain.MAIN_SAID and short_name(said) != said else ""
+    named = said if of and not plain.is_word(where) and short_name(said) != said else ""
     if named:
         first = str(first).replace(f"`{named}`", f"`{short_name(named)}`")
     chip = _runs_chip(row, ctx) if row is not None else ""

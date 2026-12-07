@@ -118,10 +118,10 @@ DETECTOR_DIR = Path(__file__).parent / "sql" / "detectors"
 _CLEAN = "It found nothing above its limit."
 
 # Why an empty check did not look, when the entry has no reason of its own.
-_OLD_REPORT = ("This report was written before echolot recorded whether a check could "
-               "run. Analyse the recordings again to find out.")
-_FAILED = "It failed to run on these recordings."
-_COULD_NOT = "It could not run on these recordings."
+_OLD_REPORT = Said("plain.reason.old_report", "This report was written before echolot recorded whether a check "
+                   "could run. Analyse the recordings again to find out.")
+_FAILED = Said("plain.reason.failed", "It failed to run on these recordings.")
+_COULD_NOT = Said("plain.reason.could_not", "It could not run on these recordings.")
 
 
 # ---------------------------------------------------------------------------
@@ -557,15 +557,25 @@ def where_said(det_id: str, row: dict[str, Any], ctx: _Ctx | None = None, *, mai
     characters; a thread's name the kernel cut, marked (`thread_said`); any
     other row as the report names it. Whether a row is the main thread's is
     `main` where the caller has it (a comparison's row keeps it as
-    `on_main`), else read off the row and its report (`ctx`)."""
+    `on_main`), else read off the row and its report (`ctx`). The main
+    thread, a row with no name and a stretch no section names are words of
+    the page's, each a `Said`; a name from the trace is a `str`."""
     location = row.get("location")
     if location in (None, ""):
         return Said("plain.no_name", "(no name)")
+    if location == _NO_SECTION:
+        return Said("plain.no_section", "(no section)")
     if main is None:
         main = ctx is not None and on_main(det_id, row, ctx.main)
     if det_id in THREAD_ROWS and main:
         return MAIN_SAID
     return thread_said(location) if det_id in THREAD_ROWS | WAKER_ROWS else str(location)
+
+
+def is_word(where: Any) -> bool:
+    """Is a row's place, as `where_said` gives it, a word of the page's, said
+    in its language and set as text, rather than a name from the trace?"""
+    return isinstance(where, Said)
 
 
 # Detectors whose rows are, by what they measure, time of the main thread or

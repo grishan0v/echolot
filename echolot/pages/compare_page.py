@@ -453,7 +453,7 @@ def _mark(row: dict[str, Any], noun: str, plural: str, subs: list[Any]) -> tuple
         notes.append(t("cmp.family"))
     notes.append(_calls_note(row.get("calls"), noun))
     seen = [v for lane in (before, after) if lane for v in (lane["value"], *lane["dots"])]
-    mono, name = name != plain.MAIN_SAID, str(i18n.said(name))
+    mono, name = not plain.is_word(name), str(i18n.said(name))
     mark = {"name": name, "mono": mono, "subs": subs, "before": before, "after": after,
             "figure": figure, "notes": notes,
             "tip": [name, _said(row.get("before"), before, "before", noun, plural),
@@ -524,7 +524,7 @@ def _side(side: dict[str, Any]) -> str:
     """What one report said of a check, and its level there in words: a level
     is the report's, and has no colour on this page."""
     level = side.get("attention")
-    said = i18n.said(side.get("found")) or (side.get("reason") if level == plain.NOT_CHECKED else None) or (
+    said = i18n.said(side.get("found")) or (i18n.reason(side.get("reason")) if level == plain.NOT_CHECKED else None) or (
         t("cmp.side.fine") if level == plain.FINE else "")
     words = f'<span class="small sub">{e(t("cmp.side.level", level=kit.word(level).lower()))}</span>' if level else ""
     return f'<div class="side"><span>{kit.prose(said)}</span>{words}</div>'
