@@ -424,10 +424,12 @@ def test_the_key_s_times_read_as_the_head_s():
 @pytest.mark.parametrize("high", [1480.0, 9000.0], ids=["three states", "four states"])
 def test_the_launches_card_ends_level_with_the_column_beside_it_and_its_states_step_from_dark_to_light(
         project, tmp_path, dark, high):
-    """At 1440 the Launches card and the Reports card end together, whichever
-    column is the taller, the shorter card growing (#1505); the main thread's states are one neutral
-    scale, darkest first in the bar and in its key alike, and none is the
-    blue of a run under way."""
+    """At 1440 the Launches card and the card beside it end together where
+    the columns' own ends are at most 64 px apart, the shorter card growing
+    (#1505), and each keeps its own height where they are further apart
+    (#1520); the main thread's states are one neutral scale, darkest first
+    in the bar and in its key alike, and none is the blue of a run under
+    way."""
     chrome_at = browser.find()
     if chrome_at is None:
         pytest.skip("no Chrome here to run the page")
@@ -443,9 +445,9 @@ def test_the_launches_card_ends_level_with_the_column_beside_it_and_its_states_s
     try:
         tab = chrome.page(1440, 900, reduce=True, dark=dark)
         tab.goto(page.as_uri())
-        ends = tab.eval("[...document.querySelectorAll('.dash-cols > .dash-col')]"
-                        ".map(c => Math.round(c.lastElementChild.getBoundingClientRect().bottom))")
-        check("the two columns' last cards end level", len(ends) == 2 and abs(ends[0] - ends[1]) <= 1, ends)
+        cols = _columns(tab)
+        check("the columns end level where their own ends are near, and apart where they are not",
+              cols["level"] == (cols["gap"] <= NEAR) and _level(cols) == cols["level"], cols)
         # A mixed colour is computed as `color(srgb r g b)`, each of 0 to 1.
         lum = ("c => { const bg = getComputedStyle(c).backgroundColor, k = bg.startsWith('color(') ? 255 : 1;"
                " const [r, g, b] = bg.replace(/^color\\(srgb/, '').match(/[\\d.]+/g).map(x => Number(x) * k);"
@@ -464,26 +466,129 @@ def test_the_launches_card_ends_level_with_the_column_beside_it_and_its_states_s
         chrome.close()
 
 
-@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
-def test_the_launches_cells_keep_their_own_height_beside_a_taller_card(project, tmp_path, dark):
-    """At 1280, where the card beside it is the taller, the Launches card
-    grows to end level with it, and its cells do not: each is as tall as its
-    label and its figure need, the figure right under the label (#1518)."""
+# How far apart the two columns' own ends may be and still end level (#1520).
+NEAR = 64
+
+# The columns of the start page once the page's script has measured them
+# (a resize is measured in the frame after it, so three frames on):
+# whether the grid is `level`, how far apart the columns' own ends are (the
+# cards at their own heights), where each column's last card ends, and how
+# tall the Launches card is against what it holds.
+COLUMNS = """(async () => {
+  for (let i = 0; i < 3; i++) await new Promise(r => requestAnimationFrame(r));
+  const grid = document.querySelector('.dash-cols'), cols = [...grid.querySelectorAll(':scope > .dash-col')];
+  const level = grid.classList.contains('level');
+  grid.classList.remove('level');
+  const own = cols.map(c => c.getBoundingClientRect().height);
+  grid.classList.toggle('level', level);
+  const card = document.querySelector('[data-card=launches]'), s = getComputedStyle(card);
+  return {level, gap: Math.round(Math.abs(own[0] - own[1])),
+          ends: cols.map(c => Math.round(c.lastElementChild.getBoundingClientRect().bottom)),
+          card: Math.round(card.getBoundingClientRect().height),
+          holds: Math.round(card.firstElementChild.getBoundingClientRect().height
+                            + parseFloat(s.paddingTop) + parseFloat(s.paddingBottom)
+                            + parseFloat(s.borderTopWidth) + parseFloat(s.borderBottomWidth))};
+})()"""
+
+# The other column made to end `px` below the Launches column, as a longer
+# report, a warning or the board makes it: the last card of whichever
+# column ends short of that grows.
+TALLER = """(px => {
+  const cols = [...document.querySelectorAll('.dash-cols > .dash-col')];
+  const ln = cols.find(c => c.querySelector('[data-card=launches]')), other = cols.find(c => c !== ln);
+  document.querySelector('.dash-cols').classList.remove('level');
+  const short = other.getBoundingClientRect().height - ln.getBoundingClientRect().height - px;
+  const last = (short < 0 ? other : ln).lastElementChild;
+  last.style.minHeight = (last.getBoundingClientRect().height + Math.abs(short)) + 'px';
+})"""
+
+
+def _columns(tab) -> dict:
+    return tab.eval(COLUMNS)
+
+
+def _level(cols: dict) -> bool:
+    """Whether the two columns' last cards end within a pixel of each other."""
+    return len(cols["ends"]) == 2 and abs(cols["ends"][0] - cols["ends"][1]) <= 1
+
+
+# A second policy beside the page's own: a browser enforces both, so the
+# page's script does not run, as with script off, while DevTools still reads it
+NO_SCRIPT = '<meta http-equiv="Content-Security-Policy" content="script-src \'none\'">\n'
+
+
+def _start_page(project, tmp_path, *, script: bool = True):
+    """The start page of a report of three launches as a file, with its
+    script, or with a policy that keeps it from running."""
+    body = get(_launched(project, 1020.0, 1210.0, 1480.0)).body
+    if not script:
+        assert '<meta charset="utf-8">\n' in body, body[:300]
+        body = body.replace('<meta charset="utf-8">\n', '<meta charset="utf-8">\n' + NO_SCRIPT, 1)
+    page = tmp_path / "start.html"
+    page.write_text(body, encoding="utf-8")
+    return page
+
+
+@pytest.mark.parametrize("script", [True, False], ids=["script", "no script"])
+def test_a_side_card_far_shorter_than_the_column_beside_it_keeps_its_own_height(project, tmp_path, script):
+    """At 1280, where the main column ends far below the Launches card, as
+    the board makes it, the card is as tall as what it holds and its column
+    ends there: stretched, it would be mostly empty (#1520)."""
     chrome_at = browser.find()
     if chrome_at is None:
         pytest.skip("no Chrome here to run the page")
-    page = tmp_path / "start.html"
-    page.write_text(get(_launched(project, 1020.0, 1210.0, 1480.0)).body, encoding="utf-8")
+    chrome = browser.Chrome(chrome_at)
+    try:
+        tab = chrome.page(1280, 900, reduce=True)
+        tab.goto(_start_page(project, tmp_path, script=script).as_uri())
+        tab.eval(f"{TALLER}(400)")
+        cols = _columns(tab)
+        check("the columns' own ends are far apart, and the grid is not level", cols["gap"] >= 390
+              and not cols["level"] and not _level(cols), cols)
+        check("the Launches card is no taller than what it holds", cols["card"] <= cols["holds"] + 1, cols)
+    finally:
+        chrome.close()
+
+
+@pytest.mark.parametrize("script", [True, False], ids=["script", "no script"])
+def test_columns_whose_ends_are_near_end_level(project, tmp_path, script):
+    """At 1280, where the columns' own ends are 40 px apart, the shorter
+    column's last card grows and the two end level; at 64 px apart too.
+    With script off nothing measures them, and each card keeps its own
+    height (#1520)."""
+    chrome_at = browser.find()
+    if chrome_at is None:
+        pytest.skip("no Chrome here to run the page")
+    chrome = browser.Chrome(chrome_at)
+    try:
+        tab = chrome.page(1280, 900, reduce=True)
+        tab.goto(_start_page(project, tmp_path, script=script).as_uri())
+        for px in (40, NEAR):
+            tab.eval(f"{TALLER}({px})")
+            cols = _columns(tab)
+            check(f"{px} px apart", abs(cols["gap"] - px) <= 1, cols)
+            check("with script the two end level; without it each keeps its own height",
+                  cols["level"] == script and _level(cols) == script, cols)
+    finally:
+        chrome.close()
+
+
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+def test_the_launches_cells_keep_their_own_height_beside_a_taller_card(project, tmp_path, dark):
+    """At 1280, where the card beside it is the taller by as much as still
+    ends level, the Launches card grows to end level with it, and its cells
+    do not: each is as tall as its label and its figure need, the figure
+    right under the label (#1518)."""
+    chrome_at = browser.find()
+    if chrome_at is None:
+        pytest.skip("no Chrome here to run the page")
     chrome = browser.Chrome(chrome_at)
     try:
         tab = chrome.page(1280, 900, reduce=True, dark=dark)
-        tab.goto(page.as_uri())
-        # The other column's last card made taller, as a longer report or a warning makes it.
-        tab.eval("(() => { for (const c of document.querySelectorAll('.dash-cols > .dash-col'))"
-                 " if (!c.querySelector('[data-card=launches]')) c.lastElementChild.style.minHeight = '600px'; })()")
-        ends = tab.eval("[...document.querySelectorAll('.dash-cols > .dash-col')]"
-                        ".map(c => Math.round(c.lastElementChild.getBoundingClientRect().bottom))")
-        check("the columns still end level", len(ends) == 2 and abs(ends[0] - ends[1]) <= 1, ends)
+        tab.goto(_start_page(project, tmp_path).as_uri())
+        tab.eval(f"{TALLER}({NEAR})")
+        cols = _columns(tab)
+        check("the columns still end level", cols["level"] and _level(cols), cols)
         cells = tab.eval("[...document.querySelectorAll('.ln-c')].map(c => { const s = getComputedStyle(c),"
                          " a = c.querySelector('span').getBoundingClientRect(),"
                          " b = c.querySelector('b').getBoundingClientRect();"

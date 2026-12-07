@@ -356,3 +356,39 @@
   }
   later();
 })();
+
+// Beside Launches the two columns end level where they nearly do (#1520):
+// with their cards at their own heights, where the columns' ends are at
+// most NEAR apart, the grid gets `level` and the last card of each grows to
+// the taller column's end (start.css). Further apart, a card stretched to
+// the other column would be mostly empty: each keeps its own height. The
+// columns are measured again whenever a card in them changes its size, as
+// the run's list or the agent's flags change it, and not where they stand
+// one under the other.
+(function () {
+  var NEAR = 64;
+  Array.prototype.forEach.call(document.querySelectorAll('.dash-cols:not(.one)'), function (grid) {
+    if (!grid.querySelector('[data-card="launches"]')) return;
+    var cols = Array.prototype.filter.call(grid.children, function (el) { return el.classList.contains('dash-col'); });
+    if (cols.length !== 2) return;
+    function measure() {
+      grid.classList.remove('level');
+      var a = cols[0].getBoundingClientRect(), b = cols[1].getBoundingClientRect();
+      // Side by side: two boxes at one top. Not where they stand one under
+      // the other, or are opened into the grid and have no box of their own.
+      var side = a.height > 0 && b.height > 0 && Math.abs(a.top - b.top) < 1;
+      grid.classList.toggle('level', side && Math.round(Math.abs(a.height - b.height)) <= NEAR);
+    }
+    measure();
+    if (!window.ResizeObserver) return;
+    // Its own toggle resizes the cards too; the next frame measures once.
+    var due = false;
+    var seen = new ResizeObserver(function () {
+      if (due) return;
+      due = true;
+      requestAnimationFrame(function () { due = false; measure(); });
+    });
+    seen.observe(grid);
+    cols.forEach(function (col) { Array.prototype.forEach.call(col.children, function (el) { seen.observe(el); }); });
+  });
+})();
