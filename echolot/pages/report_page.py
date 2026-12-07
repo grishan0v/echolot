@@ -507,6 +507,22 @@ def spread(report: dict[str, Any]) -> list[tuple[str, float]]:
     return [("fastest", low), ("slowest", high)] if n == 2 else [("fastest", low), ("median", mid), ("slowest", high)]
 
 
+def _times(report: dict[str, Any], ctx: Any) -> tuple[str, str, str]:
+    """The page's time and its limit, by the start page's rule (`kit.took_said`,
+    #1530): in the limit's unit and digits, one unit and one precision for
+    every time the page says of the launch. The time as `plain` writes it
+    ("1.0 s"), for what is said beside it (`kit.beside`, `kit.one_unit`), and
+    the time and the limit in the page's language. Empty where there is no
+    time; the limit, where there is none."""
+    budget = (report.get("verdict") or {}).get("budget_ms")
+    budget = float(budget) if _is_number(budget) and budget > 0 else None
+    if ctx.window_ms <= 0:
+        return "", "", kit.said_ms(plain.hum_limit(budget)) if budget else ""
+    head = kit.in_unit(ctx.window_ms, *kit.limits_unit(ctx.window_ms, budget))
+    took, limit = kit.took_said(ctx.window_ms, budget)
+    return head, took, limit
+
+
 def _runs_cells(report: dict[str, Any], ctx: Any) -> str:
     """The launches as cells side by side (`spread`), larger for the median,
     each with its time; under them how many launches there were and the
@@ -515,13 +531,15 @@ def _runs_cells(report: dict[str, Any], ctx: Any) -> str:
     if not bits:
         return ""
     n = _runs(report)
-    cells = "".join(f'<li class="cl{" md" if said == "median" else ""}" tabindex="0" '
-                    f'data-tip="{e(t("report.runs." + said))}&#10;{e(kit.exact(x))} ms">'
-                    f'<span>{e(t("report.runs." + said))}</span><b>{e(i18n.figure(f"{x / 1000:.2f} s"))}</b></li>' for said, x in bits)
-    budget = (report.get("verdict") or {}).get("budget_ms")
+    head, _, limit = _times(report, ctx)
+    # In the unit and to the digits of the head's time: the median reads as the head says it.
+    said = kit.beside([x for _, x in bits], head) if head else [kit.said_ms(plain.hum(x)) for _, x in bits]
+    cells = "".join(f'<li class="cl{" md" if word == "median" else ""}" tabindex="0" '
+                    f'data-tip="{e(t("report.runs." + word))}&#10;{e(kit.exact(x))} ms">'
+                    f'<span>{e(t("report.runs." + word))}</span><b>{e(time)}</b></li>'
+                    for (word, x), time in zip(bits, said, strict=True))
     meta = " · ".join(x for x in (_of("report.head.runs", ctx, n=n),
-                                  t("report.head.limit", limit=plain.hum_limit(budget))
-                                  if _is_number(budget) and budget > 0 else "") if x)
+                                  t("report.head.limit", limit=limit) if limit else "") if x)
     return (f'<div class="runs"><ul class="cal" style="--n:{len(bits)}">{cells}</ul>'
             f'<p class="runs-k">{e(meta)}</p></div>')
 
@@ -554,26 +572,27 @@ def _fits_inside(label: str, share: float) -> bool:
     return share / 100 * _BAR_PX >= len(label) * _BAR_CHAR_PX + _BAR_PAD_PX
 
 
-def _main_thread(report: dict[str, Any], took: str) -> str:
+def _main_thread(report: dict[str, Any], took: str, head: str = "") -> str:
     """How the main thread spent the window, as one bar of its states' shares:
-    not when each came, how much of each there was."""
+    not when each came, how much of each there was. Every part in the unit
+    and to the digits of the head's time (`kit.one_unit`), one under the
+    least step "under 0.1 s"."""
     budget = (report.get("window") or {}).get("main_thread") or {}
     window = float(budget.get("window_ms") or 0)
     if not window:
         return ""
     labels = dict(render_mod.BUDGET_LABELS)
     seg, key = [], []
-    for k, key_, cls in _STATES:
+    shown = [(k, key_, cls, float(budget.get(k) or 0)) for k, key_, cls in _STATES if float(budget.get(k) or 0) > 0]
+    times = kit.one_unit([ms for *_, ms in shown], head or None) if shown else []
+    for (k, key_, cls, ms), time in zip(shown, times, strict=True):
         said = t(key_)
-        ms = float(budget.get(k) or 0)
-        if ms <= 0:
-            continue
         share = ms / window * 100
-        label = f"{said} · {i18n.figure(plain.hum(ms))}"
+        label = f"{said} · {time}"
         inside = e(label) if _fits_inside(label, share) else ""
         tip = f"{e(_budget_label(k, labels.get(k, k)))}&#10;{e(t('report.tip.share', value=kit.exact(ms), share=Figure(f'{share:.1f}'), of=kit.exact(window)))}"
         seg.append(f'<i class="{cls}{"" if inside else " s-small"}" style="flex:{ms:.2f} 1 0" tabindex="0" data-tip="{tip}">{inside}</i>')
-        key.append(f'<li><i class="sw {cls}"></i>{e(said)} <b>{e(i18n.figure(plain.hum(ms)))}</b> {share:.0f}%</li>')
+        key.append(f'<li><i class="sw {cls}"></i>{e(said)} <b>{e(time)}</b> {share:.0f}%</li>')
     spent = t("report.mt.title", took=took)
     return (f'<div class="well mt"><p class="mt-t">{e(spent)}</p>'
             f'<div class="seg" role="img" aria-label="{e(spent)}">{"".join(seg)}</div>'
@@ -587,13 +606,13 @@ def _launch(report: dict[str, Any], ctx: Any, link_html: str, note: str = "") ->
     the button; under Details the rest of the verdict, how the window was
     measured and what the main thread is."""
     v = report.get("verdict") or {}
-    _, _, took, rest = _told(report, ctx)
+    rest = _told(report, ctx)[3]
+    head, took, _ = _times(report, ctx)
     warning = v.get("warning")
     # How the window was measured is a range of recordings' lengths when the
     # window is the recording, and says nothing of the scenario.
     measured = "" if warning else _measured(report, ctx)
-    took = took or plain.hum(ctx.window_ms)
-    spent = _main_thread(report, took)
+    spent = _main_thread(report, took or kit.said_ms(plain.hum(ctx.window_ms)), head)
     told = "".join(f'<p class="small sub">{e(said)}</p>'
                    for said in (rest, measured, t("report.mt.sub") if spent else "") if said)
     w = report.get("window") or {}
@@ -611,12 +630,14 @@ def _head(report: dict[str, Any], ctx: Any, hot: int, again: str = "") -> str:
     deeper where a check found something, which leads to the tile that
     starts it, else Check again where the page can start one (`again`)."""
     v = report.get("verdict") or {}
-    headline, words, took, _ = _told(report, ctx)
-    title = (f'{kit.heading(words)} <span class="pg-num">{e(took)}</span>' if took
+    headline, words, said, _ = _told(report, ctx)
+    # The verdict's words, and its time by the page's rule (`_times`), not the
+    # sentence's, which keeps the digits that make its ratio its own (#868).
+    _, took, limit = _times(report, ctx)
+    title = (f'{kit.heading(words)} <span class="pg-num">{e(took)}</span>' if said and took
              else kit.heading(headline or t("report.doc_title")))
-    budget = v.get("budget_ms")
     sub = [kit.verdict_word(v.get("level")) if v.get("level") else "",
-           t("report.head.limit", limit=plain.hum_limit(budget)) if _is_number(budget) and budget > 0 else "",
+           t("report.head.limit", limit=limit) if limit else "",
            _of("report.head.runs", ctx, n=_runs(report)) if _runs(report) else ""]
     # Dig deeper is the agent's tile's button (`picks.js`), drawn here: off
     # until a check is ticked, which the tile's line under its count says.
@@ -660,16 +681,17 @@ def _limit_tile(report: dict[str, Any], limit: dict[str, Any] | None = None) -> 
     kind = kit.tone(v.get("level"))
     now = limit.get("now")
     if limit.get("behind"):
-        body = (kit.figure(plain.hum_limit(now), e(t("report.limit.set"))) if _is_number(now) and now > 0
+        body = (kit.figure(kit.said_ms(plain.hum_limit(now)), e(t("report.limit.set"))) if _is_number(now) and now > 0
                 else f'<p class="lim-none">{e(t("report.limit.none_set"))}</p>')
     elif has:
         top = max(budget, window) * 1.08
-        took = _told(report, plain._Ctx(report))[2] or plain.hum(window)
+        _, took, said = _times(report, plain._Ctx(report))
+        took = took or kit.said_ms(plain.hum(window))
         at, upto = budget / top * 100, window / top * 100
-        drawn = t("report.limit.label", took=took, limit=plain.hum_limit(budget))
-        body = (kit.figure(plain.hum_limit(budget), e(t("report.limit.allowed")))
+        drawn = t("report.limit.label", took=took, limit=said)
+        body = (kit.figure(said, e(t("report.limit.allowed")))
                 + f'<div class="lim-draw" role="img" aria-label="{e(drawn)}">'
-                + _limit_label(at, t("report.limit.k", limit=plain.hum_limit(budget)))
+                + _limit_label(at, t("report.limit.k", limit=said))
                 + f'<div class="lim-bar"><i style="width:{upto:.1f}%"></i><b style="left:{at:.1f}%"></b></div>'
                 + _limit_label(upto, t("report.limit.launch_k", took=took)) + "</div>")
     else:

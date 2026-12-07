@@ -17942,6 +17942,27 @@ def _report_side_gap_check(_report):
     assert ".checks.level { align-items: stretch; }" in css
 
 
+@logic("report: the head, the limit, the launches and the main thread's key say the launch's times as the start page "
+       "does, in one unit and to one decimal, by the one helper of both pages (#1530)")
+def _report_one_unit_check(_report):
+    from . import plain
+    from .pages import kit, report_page
+    from .pages import i18n
+
+    assert kit.took_said(1005.0, 300.0) == ("1.0 s", "0.3 s"), kit.took_said(1005.0, 300.0)
+    assert kit.one_unit([800.0, 88.0, 82.0], "1.0 s") == ["0.8 s", "0.1 s", "0.1 s"]
+    assert kit.one_unit([800.0, 20.0], "1.0 s") == ["0.8 s", "under 0.1 s"]
+    report = {"window": {"duration_ms": 1005.0, "duration_ms_min": 990.0, "duration_ms_max": 1210.0, "runs": 3,
+                         "main_thread": {"on_cpu": 800.0, "sleeping": 88.0, "window_ms": 1005.0}},
+              "budget_ms": 300.0, "detectors": []}
+    report["verdict"] = plain.verdict(report)
+    ctx = plain._Ctx(report)
+    with i18n.use("en"):
+        assert report_page._times(report, ctx) == ("1.0 s", "1.0 s", "0.3 s"), report_page._times(report, ctx)
+        bar = report_page._main_thread(report, "1.0 s", "1.0 s")
+    assert "<b>0.8 s</b>" in bar and "<b>0.1 s</b>" in bar and " ms<" not in bar, bar
+
+
 @logic("ui: a page in Russian writes a decimal with a comma, \"1,9 с\", and thousands apart by a space; in English a "
        "figure is as the CLI writes it (#1517)")
 def _decimal_sign_check(_report):

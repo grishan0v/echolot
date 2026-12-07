@@ -993,9 +993,9 @@ def _to_limit(rep: dict[str, Any]) -> str:
     if not has(took):
         return ""
     if not has(budget) or budget <= 0:
-        return f'<span class="sc-p"><span class="sc-v">{e(_said_ms(plain.hum(took)))}</span></span>'
+        return f'<span class="sc-p"><span class="sc-v">{e(kit.said_ms(plain.hum(took)))}</span></span>'
     ratio = ratio if has(ratio) else round(took / budget, 3)
-    said = e(_took_said(took, budget)[0])
+    said = e(kit.took_said(took, budget)[0])
     if took > budget:
         times = Html(f'<span class="sc-x">{e(t("dash.scenarios.times", n=Figure(f"{ratio:.1f}")))}</span>')
         said = markup("dash.scenarios.over", took=Html(said), times=times)
@@ -1010,29 +1010,6 @@ def _to_limit(rep: dict[str, Any]) -> str:
 _STATES = (("on_cpu", "ln-on"), ("sleeping", "ln-sleep"), ("waiting_for_cpu", "ln-wait"), ("in_kernel", "ln-kernel"))
 
 
-def _beside(times: Sequence[float], head: str) -> list[str]:
-    """Times in the unit, and with the digits, the head says its time in
-    (`head`, as `plain` says it: "1.2 s", "480 ms"): the median the head
-    says reads the same in a cell, and two launches may then read alike
-    (#1482 wrote one median in two precisions on the comparison)."""
-    number, unit = head.split(" ")
-    digits = len(number.split(".")[1]) if "." in number else 0
-    return [_said_ms(f"{ms / 1000 if unit == 's' else ms:.{digits}f} {unit}") for ms in times]
-
-
-def _one_unit(times: Sequence[float], head: str | None = None) -> list[str]:
-    """Times in the unit, and to the digits, the head says its time in
-    (`head`, as `plain` says it), or `plain.hum` says the largest in: one
-    precision on the page, "0.9 s" beside "1.2 s". A time above zero that
-    would read as none at those digits is under their least step ("under
-    0.1 s")."""
-    number, unit = (head or plain.hum(max(times))).split(" ")
-    digits = max(len(number.partition(".")[2]), 1 if unit == "s" else 0)
-    least = _said_ms(_in(10 ** (3 if unit == "s" else 0) * 10 ** -digits, unit, digits))
-    return [t("dash.launches.under", least=least) if 0 < ms and float(_in(ms, unit, digits).split(" ")[0]) == 0
-            else _said_ms(_in(ms, unit, digits)) for ms in times]
-
-
 def _head_time(kpis: Sequence[dash.Kpi]) -> str | None:
     """The time the head says, as `plain` says it (`_kpi_values`): against
     its limit where there is one. None where the head says no time."""
@@ -1040,16 +1017,16 @@ def _head_time(kpis: Sequence[dash.Kpi]) -> str | None:
     limit = next((k.value for k in kpis if k.unit == "limit"), None)
     if took is None or took <= 0:
         return None
-    return _in(took, *_limits_unit(took, limit))
+    return kit.in_unit(took, *kit.limits_unit(took, limit))
 
 
 def _spread_card(rep: dict[str, Any] | None, kpis: Sequence[dash.Kpi]) -> str:
     """The Launches card of the report the page is about: the fastest, the
     median and the slowest launch in cells (`ready.latest`'s `spread`), in
-    the unit and with the digits of the head's time (`_beside`), so the
+    the unit and with the digits of the head's time (`kit.beside`), so the
     median reads as the head does; under them how the main thread spent the
     window, one bar of its states' shares, and their key, its times in the
-    head's unit and digits too (`_one_unit`). The line under its title says how many launches and
+    head's unit and digits too (`kit.one_unit`). The line under its title says how many launches and
     the limit only where the figures beside it do not (`kpis`): no number
     stands twice in one page's head and cards. Nothing where the report has
     neither cells nor a bar."""
@@ -1061,7 +1038,7 @@ def _spread_card(rep: dict[str, Any] | None, kpis: Sequence[dash.Kpi]) -> str:
         words, times = zip(*rep["spread"], strict=True)
         cells = "".join(
             f'<li class="ln-c{" ln-md" if said == "median" else ""}"><span>{e(t("report.runs." + said))}</span>'
-            f'<b>{e(x)}</b></li>' for said, x in zip(words, _beside(times, head or plain.hum(max(times))), strict=True))
+            f'<b>{e(x)}</b></li>' for said, x in zip(words, kit.beside(times, head or plain.hum(max(times))), strict=True))
         cells = f'<ul class="ln-cells" style="--n:{len(times)}">{cells}</ul>'
     budget = rep.get("main_thread") or {}
     window = float(budget.get("window_ms") or 0)
@@ -1070,8 +1047,8 @@ def _spread_card(rep: dict[str, Any] | None, kpis: Sequence[dash.Kpi]) -> str:
         shown = [(k, cls, float(budget.get(k) or 0)) for k, cls in _STATES if float(budget.get(k) or 0) > 0]
         segs = "".join(f'<i class="{cls}" style="flex:{ms:.2f} 1 0"></i>' for _, cls, ms in shown)
         key = "".join(f'<li><i class="ln-sw {cls}"></i>{e(t("report.state." + k))} <b>{e(x)}</b></li>'
-                      for (k, cls, _), x in zip(shown, _one_unit([ms for *_, ms in shown], head), strict=True))
-        spent = t("report.mt.title", took=_said_ms(head or plain.hum(window)))
+                      for (k, cls, _), x in zip(shown, kit.one_unit([ms for *_, ms in shown], head), strict=True))
+        spent = t("report.mt.title", took=kit.said_ms(head or plain.hum(window)))
         bar = (f'<p class="ln-l">{e(t("dash.launches.main"))}</p>'
                f'<div class="ln-bar" role="img" aria-label="{e(spent)}">{segs}</div><ul class="ln-key">{key}</ul>')
     if not (cells or bar):
@@ -1080,7 +1057,7 @@ def _spread_card(rep: dict[str, Any] | None, kpis: Sequence[dash.Kpi]) -> str:
     budget_ms = (rep.get("verdict") or {}).get("budget_ms")
     units = {k.unit for k in kpis} | {"runs" for k in kpis if k.key.startswith("dash.kpi.runs.")}
     sub = [t(f"report.head.runs.{noun}", n=rep["runs"]) if rep.get("runs") and "runs" not in units else "",
-           t("report.head.limit", limit=_said_ms(plain.hum_limit(budget_ms)))
+           t("report.head.limit", limit=kit.said_ms(plain.hum_limit(budget_ms)))
            if isinstance(budget_ms, (int, float)) and budget_ms > 0 and "limit" not in units else ""]
     said = " · ".join(x for x in sub if x)
     return (f'<section class="stack gap-3 ln" id="spread" aria-labelledby="ln-h"><div class="ln-head">'
@@ -1131,7 +1108,7 @@ def _figure_said(c: dict[str, Any]) -> str:
     where it has none: the report gives a check whose rows are moments, not
     stretches, no figure (`anr`, `report_page._figure`)."""
     figure = c.get("figure") or ""
-    return _said_ms(figure) if figure else ""
+    return kit.said_ms(figure) if figure else ""
 
 
 def _flag(c: dict[str, Any]) -> str:
@@ -1415,7 +1392,7 @@ _ICONS = {"dash.primary.check": "play", "dash.primary.read": "play", "dash.prima
 
 def _headline(lay: dash.Layout, titles: dict[str, str]) -> str:
     """The headline in words. A report's is what it measured and the time
-    the verdict judges, said as the figures say it (`_took_said`): the
+    the verdict judges, said as the figures say it (`kit.took_said`): the
     scenario by its title where the card has one, else by its name, else
     the launch, run or recording."""
     n, key = lay.headline.numbers, lay.headline.key
@@ -1423,7 +1400,7 @@ def _headline(lay: dash.Layout, titles: dict[str, str]) -> str:
         return t(key)
     scenario = n.get("scenario")
     what = titles.get(scenario) or scenario or t(f"dash.what.{n['noun']}")
-    return t(key, what=str(what), took=_took_said(n["took"], n["limit"])[0])
+    return t(key, what=str(what), took=kit.took_said(n["took"], n["limit"])[0])
 
 
 def _subtitle(lay: dash.Layout, view: dict[str, Any], check: dict[str, Any] | None) -> list[str]:
@@ -1470,53 +1447,15 @@ def _against(ratio: float) -> str:
     return t("dash.sub.share", n=f"{ratio * 100:.0f}")
 
 
-def _limits_unit(took: float, limit: float | None) -> tuple[str, int]:
-    """The unit and the digits a page says a report's times in: the limit's,
-    as it was set (`plain.hum_limit`): seconds from a 100 ms limit, to a
-    tenth or to as many digits as the limit has, whole milliseconds under
-    it; so the time and its limit are never "620 ms" and "0.5 s", nor
-    "1.21 s" and "2.0 s". One digit more, up to whole milliseconds, only
-    where the time would read as its limit and is not it. Without a limit,
-    the unit `plain.hum` says the time in, to a tenth of a second."""
-    if not limit or limit <= 0:
-        number, unit = plain.hum(took).split(" ")
-        return unit, len(number.split(".")[1]) if "." in number else 0
-    number, unit = plain.hum_limit(limit).split(" ")
-    digits = len(number.split(".")[1]) if "." in number else 0
-    if unit == "s":
-        digits = max(digits, 1)
-    most = 3 if unit == "s" else max(digits, 1)
-    while digits < most and _in(took, unit, digits) == _in(limit, unit, digits) and took != limit:
-        digits += 1
-    return unit, digits
-
-
-def _in(ms: float, unit: str, digits: int) -> str:
-    return f"{ms / 1000 if unit == 's' else ms:.{digits}f} {unit}"
-
-
-def _took_said(took: float, limit: float | None) -> tuple[str, str]:
-    """A report's time and its limit as the page says them, in the limit's
-    unit and digits (`_limits_unit`), in the page's language."""
-    unit, digits = _limits_unit(took, limit)
-    return _said_ms(_in(took, unit, digits)), _said_ms(_in(limit, unit, digits)) if limit else ""
-
-
-def _said_ms(said: str) -> str:
-    """A time `plain` said ("1.9 s", "480 ms") in the page's language, its
-    unit and its decimal sign ("1,9 с", `i18n.figure`)."""
-    return str(i18n.figure(said))
-
-
 def _kpi_values(kpis: Sequence[dash.Kpi]) -> list[str]:
     """Each figure as the page says it: a time and its limit in one unit and
-    with the same digits (`_took_said`), as the head and the cards say them;
+    with the same digits (`kit.took_said`), as the head and the cards say them;
     a count as it is."""
     took = next((k.value for k in kpis if k.unit == "took"), None)
     limit = next((k.value for k in kpis if k.unit == "limit"), None)
     said = {}
     if took is not None:
-        said["took"], said["limit"] = _took_said(took, limit)
+        said["took"], said["limit"] = kit.took_said(took, limit)
     return [said[k.unit] if k.unit in said else str(k.value) for k in kpis]
 
 
