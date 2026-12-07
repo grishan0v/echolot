@@ -419,15 +419,36 @@ def _every_run(row: dict[str, Any]) -> bool:
     return seen is None or seen[0] == seen[1]
 
 
-def _runs(row: dict[str, Any], ctx: _Ctx) -> str:
+def _runs(row: dict[str, Any], ctx: _Ctx) -> Said | str:
     seen = found_in(row)
     if seen is None or seen[1] <= 1:
         return ""
-    k, n = seen
-    return f"in all {n} {ctx.plural}" if k == n else f"in {k} of {n} {ctx.plural}"
+    return _in_runs(*seen, ctx)
 
 
-def _apart(row: dict[str, Any], ctx: _Ctx) -> str:
+def _in_runs(k: int, n: int, ctx: _Ctx) -> Said:
+    """`in all 5 launches`, `in 3 of 5 launches`: in how many of the window's
+    recordings a thing was found."""
+    if k == n:
+        if ctx.noun == "launch":
+            return Said("plain.found.runs.all.launch", f"in all {n} launches", n=n)
+        if ctx.noun == "run":
+            return Said("plain.found.runs.all.run", f"in all {n} runs", n=n)
+        return Said("plain.found.runs.all.recording", f"in all {n} recordings", n=n)
+    if ctx.noun == "launch":
+        return Said("plain.found.runs.some.launch", f"in {k} of {n} launches", k=k, n=n)
+    if ctx.noun == "run":
+        return Said("plain.found.runs.some.run", f"in {k} of {n} runs", k=k, n=n)
+    return Said("plain.found.runs.some.recording", f"in {k} of {n} recordings", k=k, n=n)
+
+
+def _tail(runs: Said | str) -> Said | str:
+    """`, in all 5 launches` after a clause, or nothing: what a sentence's
+    `{runs}` is filled with."""
+    return joined((", ", runs), "") if runs else ""
+
+
+def _apart(row: dict[str, Any], ctx: _Ctx) -> Said | str:
     """` in one launch` where a merged row's longest occurrence is one
     repeat's, and nothing otherwise.
 
@@ -439,7 +460,13 @@ def _apart(row: dict[str, Any], ctx: _Ctx) -> str:
     """
     values = ((row.get("spread") or {}).get("max_ms") or {}).get("values") or []
     nums = [float(v) for v in values if isinstance(v, (int, float))]
-    return f" in one {ctx.noun}" if len(nums) > 1 and max(nums) != min(nums) else ""
+    if not (len(nums) > 1 and max(nums) != min(nums)):
+        return ""
+    if ctx.noun == "launch":
+        return Said("plain.found.apart.launch", " in one launch")
+    if ctx.noun == "run":
+        return Said("plain.found.apart.run", " in one run")
+    return Said("plain.found.apart.recording", " in one recording")
 
 
 def _reason(det: dict[str, Any]) -> str:
@@ -450,24 +477,39 @@ def _reason(det: dict[str, Any]) -> str:
     return _FAILED if det.get("error") else _OLD_REPORT
 
 
-def _clause(text: str, runs: str) -> str:
-    return f"{text}, {runs}" if runs else text
+def _window_of(ctx: _Ctx) -> Said:
+    """The window a share is of, as the sentence names it."""
+    if ctx.noun == "launch":
+        return Said("plain.found.of.launch", "launch")
+    if ctx.noun == "run":
+        return Said("plain.found.of.run", "run")
+    return Said("plain.found.of.recording", "recording")
 
 
-def _sentence(text: str, runs: str) -> str:
-    return _clause(text, runs) + "."
-
-
-def _share(ms: float, ctx: _Ctx, lead: str = "That is") -> str:
-    """` That is 36% of the launch.`, or nothing without a window to say it of."""
+def _share(ms: float, ctx: _Ctx, together: bool = False) -> Said | str:
+    """`That is 36% of the launch.`, `Together that is …` where `together`,
+    or nothing without a window to say it of."""
     if ctx.window_ms <= 0:
         return ""
+    lead = (Said("plain.found.lead.together", "Together that is") if together
+            else Said("plain.found.lead.that", "That is"))
     if ms >= ctx.window_ms:
-        return f" {lead} as long as the whole {ctx.noun}."
+        return Said("plain.found.share.whole", f"{lead} as long as the whole {ctx.noun}.",
+                    lead=lead, noun=_window_of(ctx))
     # Rounded down, so that a sentence saying 15% is one that holds 15%: a
     # piece at 14.6% is "worth a look", and reading "15%" there would not fit.
     pct = int(ms * 100 // ctx.window_ms)
-    return f" {lead} {'less than 1' if pct < 1 else pct}% of the {ctx.noun}."
+    if pct < 1:
+        return Said("plain.found.share.less", f"{lead} less than 1% of the {ctx.noun}.",
+                    lead=lead, noun=_window_of(ctx))
+    return Said("plain.found.share.pct", f"{lead} {pct}% of the {ctx.noun}.",
+                lead=lead, pct=pct, noun=_window_of(ctx))
+
+
+def _said(*parts: Any) -> Said:
+    """A check's sentences as one, each part said in the page's language;
+    an empty part is left out."""
+    return joined([p for p in parts if p])
 
 
 def _name(text: Any) -> str:
@@ -504,7 +546,7 @@ NAMED_MAIN = frozenset({"uninstrumented_cpu", "runnable_starvation", "monitor_co
 # The detectors whose row is a thread, by its name; and those whose row is the
 # thread that let the main thread go.
 THREAD_ROWS = NAMED_MAIN | {"binder_txn", "io_wait"}
-MAIN_SAID = "the main thread"
+MAIN_SAID = Said("plain.main_thread", "the main thread")
 WAKER_ROWS = frozenset({"main_thread_waits", "main_thread_kernel_waits"})
 
 
@@ -518,7 +560,7 @@ def where_said(det_id: str, row: dict[str, Any], ctx: _Ctx | None = None, *, mai
     `on_main`), else read off the row and its report (`ctx`)."""
     location = row.get("location")
     if location in (None, ""):
-        return "(no name)"
+        return Said("plain.no_name", "(no name)")
     if main is None:
         main = ctx is not None and on_main(det_id, row, ctx.main)
     if det_id in THREAD_ROWS and main:
@@ -694,16 +736,24 @@ _FRAMES = re.compile(r"(\d+) of (\d+) frames")
 _NO_SECTION = "(no section)"
 
 
-def _who(det_id: str, row: dict[str, Any], ctx: _Ctx) -> str:
-    return "The main thread" if on_main(det_id, row, ctx.main) else _pool(row)
+def _who(det_id: str, row: dict[str, Any], ctx: _Ctx) -> Said:
+    """Whose time a row is, as a sentence opens on it."""
+    if on_main(det_id, row, ctx.main):
+        return Said("plain.found.who.main", "The main thread")
+    name, n = _name(thread_said(row.get("location"))), _threads(row)
+    if n > 1:
+        return Said("plain.found.who.pool", f"{name} ({n} threads together)", name=name, n=n)
+    return Said("plain.found.who.thread", name, name=name)
 
 
-def _pool(row: dict[str, Any]) -> str:
+def _pool(row: dict[str, Any]) -> Said:
     """A row's thread by name, and how many threads it adds up when that is
     more than one: `DefaultDispatch` alone read as one thread that waited
-    3.8 s in a 5.7 s launch (#511)."""
-    n = _threads(row)
-    return _name(thread_said(row.get("location"))) + (f" ({n} threads together)" if n > 1 else "")
+    3.8 s in a 5.7 s launch (#511). As a sentence says where something is."""
+    name, n = _name(thread_said(row.get("location"))), _threads(row)
+    if n > 1:
+        return Said("plain.found.on.pool", f"{name} ({n} threads together)", name=name, n=n)
+    return Said("plain.found.on.thread", name, name=name)
 
 
 def _threads(row: dict[str, Any]) -> int:
@@ -711,9 +761,17 @@ def _threads(row: dict[str, Any]) -> int:
     return n if isinstance(n, int) else 1
 
 
-def _also(rows: list[dict[str, Any]], one: str, many: str, tail: str) -> str:
-    n = len(rows) - 1
-    return f" {_count(n, one, many)} {tail}" if n > 0 else ""
+def _more(rows: list[dict[str, Any]]) -> int:
+    """How many rows there are past the first, which a sentence's last says."""
+    return len(rows) - 1
+
+
+def _longest_wait(row: dict[str, Any], ctx: _Ctx) -> Said | str:
+    if not row.get("max_ms"):
+        return ""
+    ms = hum(float(row["max_ms"]))
+    apart = _apart(row, ctx)
+    return Said("plain.found.longest_wait", f"The longest wait was {ms}{apart}.", ms=ms, apart=apart)
 
 
 def _f_waits(rows, ctx):
@@ -723,28 +781,34 @@ def _f_waits(rows, ctx):
     top = max(rows, key=_blocked)
     v = _blocked(top)
     idle = _value(top) - v
+    name = _name(thread_said(top["location"]))
+    runs = _tail(_runs(top, ctx))
     if v <= 0:
         # Every row idle: no slice was open, the main thread had nothing to
         # do, and the row's thread posted its next message.
-        n = len(rows) - 1
-        out = (_clause(f"The main thread had nothing to do for {hum(idle)}", _runs(top, ctx))
-               + f", each time until {_name(thread_said(top['location']))} posted its next message.")
-        out += " That is not waiting: while idle, it could still draw and answer taps."
-        if n > 0:
-            out += f" {_count(n, 'other thread', 'other threads')} woke it, too."
-        return out
+        n = _more(rows)
+        ms = hum(idle)
+        return _said(
+            Said("plain.found.waits.idle", f"The main thread had nothing to do for {ms}{runs}, each time "
+                 f"until {name} posted its next message.", ms=ms, runs=runs, name=name),
+            Said("plain.found.waits.idle_not_waiting",
+                 "That is not waiting: while idle, it could still draw and answer taps."),
+            n > 0 and Said("plain.found.waits.idle_others",
+                           f"{_count(n, 'other thread', 'other threads')} woke it, too.", n=n))
     n = sum(1 for r in rows if r is not top and _blocked(r) > 0)
-    out = _sentence(f"The main thread waited {hum(v)} for {_name(thread_said(top['location']))}",
-                    _runs(top, ctx)) + _share(v, ctx)
+    ms = hum(v)
     inside = _BLOCKED_IN.search(str(top.get("detail") or ""))
-    if inside:
-        out += f" It was inside {_name(inside.group(2))} at the time."
-    if idle > 0:
-        out += (f" The {hum(idle)} it sat idle until that thread posted its next message"
-                f" is not counted.")
-    if n > 0:
-        out += f" It also waited for {_count(n, 'other thread', 'other threads')}."
-    return out
+    where = _name(inside.group(2)) if inside else ""
+    sat = hum(idle)
+    return _said(
+        Said("plain.found.waits.main", f"The main thread waited {ms} for {name}{runs}.",
+             ms=ms, name=name, runs=runs),
+        _share(v, ctx),
+        inside and Said("plain.found.waits.inside", f"It was inside {where} at the time.", where=where),
+        idle > 0 and Said("plain.found.waits.idle_not_counted", f"The {sat} it sat idle until that thread "
+                          f"posted its next message is not counted.", ms=sat),
+        n > 0 and Said("plain.found.waits.others",
+                       f"It also waited for {_count(n, 'other thread', 'other threads')}.", n=n))
 
 
 def _f_cpu(rows, ctx):
@@ -753,16 +817,19 @@ def _f_cpu(rows, ctx):
     # the fifth, and was not "busy for" that alone.
     top = rows[0]
     unnamed = "on work that nothing in the recording names"
+    ms, runs = hum(_value(top)), _tail(_runs(top, ctx))
     if len(rows) == 1:
-        return _sentence(f"{_who('uninstrumented_cpu', top, ctx)} spent {hum(_value(top))} "
-                         f"of processor time {unnamed}", _runs(top, ctx))
-    total = sum(_value(r) for r in rows)
-    where = ("the main thread" if on_main("uninstrumented_cpu", top, ctx.main)
-             else _pool(top))
-    return (f"{len(rows)} threads or pools of threads spent {hum(total)} of "
-            f"processor time between them {unnamed}. "
-            + _sentence(f"The largest part is on {where}: "
-                        f"{hum(_value(top))}", _runs(top, ctx)))
+        who = _who("uninstrumented_cpu", top, ctx)
+        return Said("plain.found.cpu.one", f"{who} spent {ms} of processor time {unnamed}{runs}.",
+                    who=who, ms=ms, runs=runs)
+    total, n = hum(sum(_value(r) for r in rows)), len(rows)
+    where = (Said("plain.found.on.main", "the main thread")
+             if on_main("uninstrumented_cpu", top, ctx.main) else _pool(top))
+    return _said(
+        Said("plain.found.cpu.many", f"{n} threads or pools of threads spent {total} of processor time "
+             f"between them {unnamed}.", n=n, ms=total),
+        Said("plain.found.cpu.largest", f"The largest part is on {where}: {ms}{runs}.",
+             where=where, ms=ms, runs=runs))
 
 
 def _f_outlier(rows, ctx):
@@ -771,84 +838,117 @@ def _f_outlier(rows, ctx):
     longest = float(top.get("max_ms") or _value(top))
     apart = _apart(top, ctx)
     usual = _OUTLIER.search(str(top.get("detail") or ""))
+    name, runs = _name(top["location"]), _tail(_runs(top, ctx))
     if count <= 1:
         # One occurrence a repeat: its median, and the longest apart.
         once = _value(top) if apart else longest
-        out = _sentence(f"One {_name(top['location'])} took {hum(once)}", _runs(top, ctx))
+        ms, most = hum(once), hum(longest)
+        first = [Said("plain.found.outlier.once", f"One {name} took {ms}{runs}.", name=name, ms=ms, runs=runs)]
         if apart and longest > once:
-            out += f" In one {ctx.noun} it took {hum(longest)}."
+            if ctx.noun == "launch":
+                first.append(Said("plain.found.outlier.once_apart.launch", f"In one launch it took {most}.", ms=most))
+            elif ctx.noun == "run":
+                first.append(Said("plain.found.outlier.once_apart.run", f"In one run it took {most}.", ms=most))
+            else:
+                first.append(Said("plain.found.outlier.once_apart.recording",
+                                  f"In one recording it took {most}.", ms=most))
     else:
-        out = (_clause(f"{_name(top['location'])} took far longer than usual {count} times",
-                       _runs(top, ctx))
-               + f": {hum(_value(top))} together, {hum(longest)} at worst{apart}.")
-    if usual:
-        out += f" It usually takes {hum(float(usual.group(1)))}."
+        ms, most = hum(_value(top)), hum(longest)
+        first = [Said("plain.found.outlier.many", f"{name} took far longer than usual {count} times{runs}: "
+                      f"{ms} together, {most} at worst{apart}.",
+                      name=name, n=count, runs=runs, ms=ms, worst=most, apart=apart)]
+    takes = hum(float(usual.group(1))) if usual else ""
     mostly = _MOSTLY.search(str(top.get("detail") or ""))
-    if mostly:
-        out += (f" Most of the longest was {_name(mostly.group(1))}, "
-                f"{hum(float(mostly.group(2)))}.")
-    out += _share(_value(top), ctx, "That is" if count <= 1 else "Together that is")
-    out += _also(rows, "more step did", "more steps did", "the same.")
-    return out
+    deep, deep_ms = (_name(mostly.group(1)), hum(float(mostly.group(2)))) if mostly else ("", "")
+    n = _more(rows)
+    return _said(
+        *first,
+        usual and Said("plain.found.outlier.usual", f"It usually takes {takes}.", ms=takes),
+        mostly and Said("plain.found.outlier.mostly", f"Most of the longest was {deep}, {deep_ms}.",
+                        name=deep, ms=deep_ms),
+        _share(_value(top), ctx, together=count > 1),
+        n > 0 and Said("plain.found.outlier.also",
+                       f"{_count(n, 'more step did', 'more steps did')} the same.", n=n))
 
 
 def _f_block(rows, ctx):
     top = rows[0]
-    own = " of its own work" if top.get("self_ms") is not None else ""
-    out = _sentence(f"The heaviest piece is {_name(top['location'])}: "
-                    f"{hum(_value(top))}{own}", _runs(top, ctx)) + _share(_value(top), ctx)
-    return out + _also(rows, "more piece took", "more pieces took", "long, too.")
+    name, ms, runs = _name(top["location"]), hum(_value(top)), _tail(_runs(top, ctx))
+    n = _more(rows)
+    return _said(
+        Said("plain.found.block.own", f"The heaviest piece is {name}: {ms} of its own work{runs}.",
+             name=name, ms=ms, runs=runs) if top.get("self_ms") is not None else
+        Said("plain.found.block", f"The heaviest piece is {name}: {ms}{runs}.", name=name, ms=ms, runs=runs),
+        _share(_value(top), ctx),
+        n > 0 and Said("plain.found.block.also",
+                       f"{_count(n, 'more piece took', 'more pieces took')} long, too.", n=n))
 
 
 def _f_binder(rows, ctx):
     top = rows[0]
     v = _value(top)
     calls = "calls to the system or to other apps"
-    longest = (f" The longest took {hum(float(top['max_ms']))}{_apart(top, ctx)}."
-               if top.get("max_ms") else "")
+    ms, runs = hum(v), _tail(_runs(top, ctx))
+    longest = ""
+    if top.get("max_ms"):
+        most, apart = hum(float(top["max_ms"])), _apart(top, ctx)
+        longest = Said("plain.found.binder.longest", f"The longest took {most}{apart}.", ms=most, apart=apart)
     if on_main("binder_txn", top, ctx.main):
-        out = _sentence(f"The main thread waited {hum(v)} for {calls}", _runs(top, ctx))
-        out += longest + _share(v, ctx)
+        first = [Said("plain.found.binder.main", f"The main thread waited {ms} for {calls}{runs}.",
+                      ms=ms, runs=runs), longest, _share(v, ctx)]
     else:
-        n = _threads(top)
-        who = f"{n} background threads together" if n > 1 else "a background thread"
-        out = _sentence(f"{_name(thread_said(top['location']))}, {who}, spent {hum(v)} "
-                        f"on {calls}", _runs(top, ctx)) + longest
-    return out + _also(rows, "more thread made", "more threads made", "long calls, too.")
+        n, name = _threads(top), _name(thread_said(top["location"]))
+        first = [Said("plain.found.binder.pool", f"{name}, {n} background threads together, spent {ms} "
+                      f"on {calls}{runs}.", name=name, n=n, ms=ms, runs=runs) if n > 1 else
+                 Said("plain.found.binder.thread", f"{name}, a background thread, spent {ms} on {calls}{runs}.",
+                      name=name, ms=ms, runs=runs), longest]
+    n = _more(rows)
+    return _said(*first, n > 0 and Said("plain.found.binder.also",
+                                        f"{_count(n, 'more thread made', 'more threads made')} long calls, too.",
+                                        n=n))
 
 
 def _f_monitor(rows, ctx):
     top = rows[0]
     v = _value(top)
-    out = _sentence(f"{_who('monitor_contention', top, ctx)} waited {hum(v)} for a lock "
-                    f"that another thread held", _runs(top, ctx))
-    if top.get("max_ms"):
-        out += f" The longest wait was {hum(float(top['max_ms']))}{_apart(top, ctx)}."
-    if on_main("monitor_contention", top, ctx.main):
-        out += _share(v, ctx)
-    return out + _also(rows, "more thread waited", "more threads waited", "for locks, too.")
+    who, ms, runs = _who("monitor_contention", top, ctx), hum(v), _tail(_runs(top, ctx))
+    n = _more(rows)
+    return _said(
+        Said("plain.found.monitor", f"{who} waited {ms} for a lock that another thread held{runs}.",
+             who=who, ms=ms, runs=runs),
+        _longest_wait(top, ctx),
+        on_main("monitor_contention", top, ctx.main) and _share(v, ctx),
+        n > 0 and Said("plain.found.monitor.also",
+                       f"{_count(n, 'more thread waited', 'more threads waited')} for locks, too.", n=n))
 
 
-def _piece(row: dict[str, Any]) -> str:
+def _piece(row: dict[str, Any]) -> Said | str:
     if row.get("location") == _NO_SECTION:
-        return "setup code that nothing in the recording names"
+        return Said("plain.found.init.unnamed", "setup code that nothing in the recording names")
     return _name(row.get("location"))
 
 
 def _f_repeated(rows, ctx):
     top = rows[0]
     placed = _ENTERED.search(str(top.get("detail") or ""))
-    places = f"{placed.group(1)} places" if placed else "more than one place"
+    name = _name(top["location"])
+    places = (Said("plain.found.repeated.places", f"{placed.group(1)} places", n=int(placed.group(1)))
+              if placed else Said("plain.found.repeated.more_places", "more than one place"))
     if str(top.get("detail") or "").startswith("near miss"):
-        return (f"A marker, {_name(top['location'])}, is reached from {places}, but its "
-                f"time differs too much between them to be the same work done twice.")
+        return Said("plain.found.repeated.near_miss", f"A marker, {name}, is reached from {places}, but its "
+                    f"time differs too much between them to be the same work done twice.",
+                    name=name, places=places)
     v = _value(top)
-    out = _sentence(f"{_name(top['location'])} is reached from {places} and costs "
-                    f"{hum(v)} together", _runs(top, ctx))
-    out += " Each place costs about the same, so the same work may be done more than once."
-    if on_main("repeated_work", top, ctx.main):
-        out += _share(v, ctx)
-    return out + _also(rows, "more piece of work is", "more pieces of work are", "like it.")
+    ms, runs = hum(v), _tail(_runs(top, ctx))
+    n = _more(rows)
+    return _said(
+        Said("plain.found.repeated", f"{name} is reached from {places} and costs {ms} together{runs}.",
+             name=name, places=places, ms=ms, runs=runs),
+        Said("plain.found.repeated.same",
+             "Each place costs about the same, so the same work may be done more than once."),
+        on_main("repeated_work", top, ctx.main) and _share(v, ctx),
+        n > 0 and Said("plain.found.repeated.also",
+                       f"{_count(n, 'more piece of work is', 'more pieces of work are')} like it.", n=n))
 
 
 def _f_init(rows, ctx):
@@ -857,10 +957,14 @@ def _f_init(rows, ctx):
     # Every row is a piece of one stretch, and the stretch took long in the
     # launches where any piece was reported: as many as the most-seen piece.
     seen = max(rows, key=lambda r: (found_in(r) or (1, 1))[0])
-    out = _sentence("The setup before the first screen was created took long",
-                    _runs(seen, ctx))
-    which = "Its only piece" if len(rows) == 1 else f"The largest of its {len(rows)} pieces"
-    return out + f" {which} is {_piece(top)}: {hum(v)}." + _share(v, ctx)
+    runs = _tail(_runs(seen, ctx))
+    piece, ms, n = _piece(top), hum(v), len(rows)
+    return _said(
+        Said("plain.found.init", f"The setup before the first screen was created took long{runs}.", runs=runs),
+        Said("plain.found.init.only", f"Its only piece is {piece}: {ms}.", piece=piece, ms=ms) if n == 1 else
+        Said("plain.found.init.largest", f"The largest of its {n} pieces is {piece}: {ms}.",
+             n=n, piece=piece, ms=ms),
+        _share(v, ctx))
 
 
 def _f_gc(rows, ctx):
@@ -868,56 +972,74 @@ def _f_gc(rows, ctx):
     v = _value(top)
     thread = str(top.get("thread") or top.get("detail") or "")
     main = on_main("gc_pressure", top, ctx.main)
-    where = " on the main thread" if main else (f" on {_name(thread_said(thread))}" if thread else "")
-    out = _clause(f"Memory clean-up ran {_count(int(top.get('count') or 1), 'time', 'times')}"
-                  f"{where}", _runs(top, ctx)) + f": {hum(v)} together"
+    name = _name(thread_said(thread))
+    where = (Said("plain.found.gc.on_main", " on the main thread") if main else
+             Said("plain.found.gc.on_thread", f" on {name}", name=name) if thread else "")
+    count, ms, runs = int(top.get("count") or 1), hum(v), _tail(_runs(top, ctx))
+    longest = ""
     if top.get("max_ms"):
-        out += f", the longest {hum(float(top['max_ms']))}{_apart(top, ctx)}"
-    out += "." + (_share(v, ctx) if main else "")
-    return out + _also(rows, "more kind", "more kinds", "of clean-up ran a lot, too.")
+        most, apart = hum(float(top["max_ms"])), _apart(top, ctx)
+        longest = Said("plain.found.gc.longest", f", the longest {most}{apart}", ms=most, apart=apart)
+    n = _more(rows)
+    return _said(
+        Said("plain.found.gc", f"Memory clean-up ran {_count(count, 'time', 'times')}{where}{runs}: "
+             f"{ms} together{longest}.", n=count, where=where, runs=runs, ms=ms, longest=longest),
+        main and _share(v, ctx),
+        n > 0 and Said("plain.found.gc.also",
+                       f"{_count(n, 'more kind', 'more kinds')} of clean-up ran a lot, too.", n=n))
 
 
 def _f_runnable(rows, ctx):
     top = rows[0]
     v = _value(top)
-    out = _sentence(f"{_who('runnable_starvation', top, ctx)} was ready to work but had no "
-                    f"free processor core for {hum(v)}", _runs(top, ctx))
-    if top.get("max_ms"):
-        out += f" The longest wait was {hum(float(top['max_ms']))}{_apart(top, ctx)}."
-    if on_main("runnable_starvation", top, ctx.main):
-        out += _share(v, ctx)
-    return out + _also(rows, "more thread waited", "more threads waited", "too.")
+    who, ms, runs = _who("runnable_starvation", top, ctx), hum(v), _tail(_runs(top, ctx))
+    n = _more(rows)
+    return _said(
+        Said("plain.found.runnable", f"{who} was ready to work but had no free processor core for {ms}{runs}.",
+             who=who, ms=ms, runs=runs),
+        _longest_wait(top, ctx),
+        on_main("runnable_starvation", top, ctx.main) and _share(v, ctx),
+        n > 0 and Said("plain.found.runnable.also",
+                       f"{_count(n, 'more thread waited', 'more threads waited')} too.", n=n))
 
 
 def _f_io(rows, ctx):
     top = rows[0]
     v = _value(top)
-    out = _sentence(f"{_who('io_wait', top, ctx)} slept {hum(v)} waiting for the disk",
-                    _runs(top, ctx))
-    if top.get("max_ms"):
-        out += f" The longest wait was {hum(float(top['max_ms']))}{_apart(top, ctx)}."
-    if on_main("io_wait", top, ctx.main):
-        out += _share(v, ctx)
-    return out + _also(rows, "more thread waited", "more threads waited", "for the disk, too.")
+    who, ms, runs = _who("io_wait", top, ctx), hum(v), _tail(_runs(top, ctx))
+    n = _more(rows)
+    return _said(
+        Said("plain.found.io", f"{who} slept {ms} waiting for the disk{runs}.", who=who, ms=ms, runs=runs),
+        _longest_wait(top, ctx),
+        on_main("io_wait", top, ctx.main) and _share(v, ctx),
+        n > 0 and Said("plain.found.io.also",
+                       f"{_count(n, 'more thread waited', 'more threads waited')} for the disk, too.", n=n))
 
 
 def _f_kernel(rows, ctx):
     top = rows[0]
     v = _value(top)
-    out = _sentence(f"The main thread was held up inside the system for {hum(v)}, until "
-                    f"{_name(thread_said(top['location']))} let it go", _runs(top, ctx)) + _share(v, ctx)
-    n = len(rows) - 1
-    if n > 0:
-        out += f" {_count(n, 'other thread', 'other threads')} let it go after a hold-up, too."
-    return out
+    name, ms, runs = _name(thread_said(top["location"])), hum(v), _tail(_runs(top, ctx))
+    n = _more(rows)
+    return _said(
+        Said("plain.found.kernel", f"The main thread was held up inside the system for {ms}, until {name} "
+             f"let it go{runs}.", ms=ms, name=name, runs=runs),
+        _share(v, ctx),
+        n > 0 and Said("plain.found.kernel.others",
+                       f"{_count(n, 'other thread', 'other threads')} let it go after a hold-up, too.", n=n))
 
 
-# Whose deadline the platform says a late frame missed, by the tag its
-# evidence leads with.
-_WHOSE = {"Self Jank": " because of the app", "Other Jank": " because of the system"}
+def _whose(verdict: str) -> Said | str:
+    """Whose deadline the platform says a late frame missed, by the tag its
+    evidence leads with."""
+    if verdict == "Self Jank":
+        return Said("plain.found.jank.app", " because of the app")
+    if verdict == "Other Jank":
+        return Said("plain.found.jank.system", " because of the system")
+    return ""
 
 
-def _frames_of(row: dict[str, Any], ctx: _Ctx, count: float | None = None) -> str:
+def _frames_of(row: dict[str, Any], ctx: _Ctx, count: float | None = None) -> Said:
     """`28 of 1446 frames`: the row's count out of the frames drawn in the
     window, both medians in a merged report. The evidence's two numbers are
     its worst repeat's, and gave "1263 of 1446" beside a row that counted
@@ -926,10 +1048,12 @@ def _frames_of(row: dict[str, Any], ctx: _Ctx, count: float | None = None) -> st
     count = round(float(count if count is not None else row.get("count") or 1))
     said = _FRAMES.search(str(row.get("detail") or ""))
     drawn = ctx.frames or (int(said.group(2)) if said else None)
-    return f"{count} of {drawn} frames" if drawn else _count(count, "frame", "frames")
+    if drawn:
+        return Said("plain.found.frames_of", f"{count} of {drawn} frames", k=count, n=drawn)
+    return Said("plain.found.frames", _count(count, "frame", "frames"), n=count)
 
 
-def unjudged_said(report: dict[str, Any]) -> str | None:
+def unjudged_said(report: dict[str, Any]) -> Said | None:
     """What frames the check did not see, beside whatever it says of the rest:
     the ones the app drew on a surface of its own, a map or a game in a
     `SurfaceView`, that the frame timeline does not hold (#1011). Without
@@ -939,16 +1063,27 @@ def unjudged_said(report: dict[str, Any]) -> str | None:
     surfaces = said_surfaces(frames)
     if not surfaces:
         return None
-    one = len(surfaces) == 1
     names = ", ".join(_name(s.get("surface")) for s in surfaces)
-    drawn = sum(float(s.get("presents") or 0) for s in surfaces)
-    judged = sum(float(s.get("judged") or 0) for s in surfaces)
-    held = "none of those were" if not judged else f"only {round(judged)} of those were"
-    return (f"This checked the {round(float(frames.get('count') or 0))} frames of the "
-            f"app's windows. The app drew {round(drawn)} more on "
-            f"{'a surface' if one else 'surfaces'} of its own ({names}), and {held} "
-            f"checked, so this says nothing about whether {'it' if one else 'they'} "
-            f"moved smoothly.")
+    drawn = round(sum(float(s.get("presents") or 0) for s in surfaces))
+    judged = round(sum(float(s.get("judged") or 0) for s in surfaces))
+    count = round(float(frames.get("count") or 0))
+    checked = Said("plain.found.unjudged.checked", f"This checked the {count} frames of the app's windows.",
+                   n=count)
+    if len(surfaces) == 1:
+        rest = (Said("plain.found.unjudged.one_none", f"The app drew {drawn} more on a surface of its own "
+                     f"({names}), and none of those were checked, so this says nothing about whether it moved "
+                     f"smoothly.", drawn=drawn, names=names) if not judged else
+                Said("plain.found.unjudged.one_some", f"The app drew {drawn} more on a surface of its own "
+                     f"({names}), and only {judged} of those were checked, so this says nothing about whether "
+                     f"it moved smoothly.", drawn=drawn, names=names, judged=judged))
+    else:
+        rest = (Said("plain.found.unjudged.many_none", f"The app drew {drawn} more on surfaces of its own "
+                     f"({names}), and none of those were checked, so this says nothing about whether they moved "
+                     f"smoothly.", drawn=drawn, names=names) if not judged else
+                Said("plain.found.unjudged.many_some", f"The app drew {drawn} more on surfaces of its own "
+                     f"({names}), and only {judged} of those were checked, so this says nothing about whether "
+                     f"they moved smoothly.", drawn=drawn, names=names, judged=judged))
+    return _said(checked, rest)
 
 
 # What `frame_jank` says of a window with none of the app's frames, in place
@@ -983,7 +1118,7 @@ def _verdict(row: dict[str, Any]) -> str:
     return str(row.get("detail") or "").split(" · ")[0]
 
 
-def _late_said(late: list[dict[str, Any]], ctx: _Ctx) -> str:
+def _late_said(late: list[dict[str, Any]], ctx: _Ctx) -> Said:
     """The frames that came late: as many as the top row's verdict had, and
     what the kind of them that cost the most cost.
 
@@ -998,31 +1133,47 @@ def _late_said(late: list[dict[str, Any]], ctx: _Ctx) -> str:
     top = late[0]
     v = _value(top)
     verdict = _verdict(top)
-    whose = _WHOSE.get(verdict, "")
+    whose = _whose(verdict)
     kin = [r for r in late if _verdict(r) == verdict] if whose else [top]
     count = round(float(top.get("count") or 1))
     many = (ctx.late if verdict == "Self Jank" and ctx.late is not None
             else top.get("verdict_frames"))
     many = round(float(many)) if isinstance(many, (int, float)) else None
-    cost = f"{hum(v)} past their deadlines together"
+    ms = hum(v)
     if top.get("max_ms"):
-        cost += f", {hum(float(top['max_ms']))} at worst{_apart(top, ctx)}"
-    tail = "." + _share(v, ctx, "Together that is")
-    if _STUFFED in str(top.get("location") or ""):
-        tail += " That counts the time they waited in a queue behind the frame before, too."
+        most, apart = hum(float(top["max_ms"])), _apart(top, ctx)
+        cost = Said("plain.found.jank.cost_worst", f"{ms} past their deadlines together, {most} at worst{apart}",
+                    ms=ms, worst=most, apart=apart)
+    else:
+        cost = Said("plain.found.jank.cost", f"{ms} past their deadlines together", ms=ms)
+    after = [_share(v, ctx, together=True),
+             _STUFFED in str(top.get("location") or "") and Said(
+                 "plain.found.jank.queued_too",
+                 "That counts the time they waited in a queue behind the frame before, too.")]
     if many is None or many <= count:
-        return (_clause(f"{_frames_of(top, ctx)} came late{whose}", _runs(top, ctx))
-                + f": {cost}{tail}" + _also(late, "more kind", "more kinds", "of late frame, too."))
+        frames, runs = _frames_of(top, ctx), _tail(_runs(top, ctx))
+        n = _more(late)
+        return _said(
+            Said("plain.found.jank.late", f"{frames} came late{whose}{runs}: {cost}.",
+                 frames=frames, whose=whose, runs=runs, cost=cost),
+            *after,
+            n > 0 and Said("plain.found.jank.also",
+                           f"{_count(n, 'more kind', 'more kinds')} of late frame, too.", n=n))
     if verdict == "Self Jank" and ctx.late_runs:
         k, n = ctx.late_runs
-        runs = "" if n <= 1 else (f"in all {n} {ctx.plural}" if k == n
-                                  else f"in {k} of {n} {ctx.plural}")
+        runs = "" if n <= 1 else _in_runs(k, n, ctx)
     else:
         runs = _runs(max(kin, key=lambda r: (found_in(r) or (0, 0))[0]), ctx)
     others = [r for r in late if r not in kin]
-    return (_sentence(f"{_frames_of(top, ctx, many)} came late{whose}", runs)
-            + f" The {count} of the kind that cost the most were {cost}{tail}"
-            + _also([top, *others], "more kind", "more kinds", "of late frame, too."))
+    frames, runs, n = _frames_of(top, ctx, many), _tail(runs), len(others)
+    return _said(
+        Said("plain.found.jank.late_many", f"{frames} came late{whose}{runs}.",
+             frames=frames, whose=whose, runs=runs),
+        Said("plain.found.jank.costliest", f"The {count} of the kind that cost the most were {cost}.",
+             n=count, cost=cost),
+        *after,
+        n > 0 and Said("plain.found.jank.also",
+                       f"{_count(n, 'more kind', 'more kinds')} of late frame, too.", n=n))
 
 
 def _f_jank(rows, ctx):
@@ -1035,35 +1186,56 @@ def _f_jank(rows, ctx):
             if not _stuffed("frame_jank", r) and not _dropped("frame_jank", r)]
     dropped = [r for r in rows if _dropped("frame_jank", r)]
     queued = [r for r in rows if _stuffed("frame_jank", r)]
-    said = []
+    said: list[Any] = []
     if late:
         said.append(_late_said(late, ctx))
     if dropped:
-        said.append(_sentence(f"{_frames_of(dropped[0], ctx)} were never shown",
-                              _runs(dropped[0], ctx))
-                    + " Each was dropped for a later one: whatever moved on the screen "
-                      "skipped a step there. Whose that was, the platform does not say.")
+        frames, runs = _frames_of(dropped[0], ctx), _tail(_runs(dropped[0], ctx))
+        said += [Said("plain.found.jank.dropped", f"{frames} were never shown{runs}.", frames=frames, runs=runs),
+                 Said("plain.found.jank.dropped_why", "Each was dropped for a later one: whatever moved on the "
+                      "screen skipped a step there. Whose that was, the platform does not say.")]
     if queued:
-        said.append(_sentence(f"{_frames_of(queued[0], ctx)} waited in a queue behind the frame "
-                              f"before", _runs(queued[0], ctx))
-                    + " They reached the screen without a stutter, only later than they "
-                      "could: the screen follows a touch a little late.")
-    return " ".join(said)
+        frames, runs = _frames_of(queued[0], ctx), _tail(_runs(queued[0], ctx))
+        said += [Said("plain.found.jank.waited", f"{frames} waited in a queue behind the frame before{runs}.",
+                      frames=frames, runs=runs),
+                 Said("plain.found.jank.waited_why", "They reached the screen without a stutter, only later "
+                      "than they could: the screen follows a touch a little late.")]
+    return _said(*said)
+
+
+def _when(detail: str, ctx: _Ctx) -> Said:
+    """When the system recorded a freeze, against the window."""
+    if detail.startswith("inside"):
+        if ctx.noun == "launch":
+            return Said("plain.found.anr.during.launch", "during the launch")
+        if ctx.noun == "run":
+            return Said("plain.found.anr.during.run", "during the run")
+        return Said("plain.found.anr.during.recording", "during the recording")
+    if detail.startswith("before"):
+        if ctx.noun == "launch":
+            return Said("plain.found.anr.before.launch", "before the launch began")
+        if ctx.noun == "run":
+            return Said("plain.found.anr.before.run", "before the run began")
+        return Said("plain.found.anr.before.recording", "before the recording began")
+    if detail.startswith("after"):
+        if ctx.noun == "launch":
+            return Said("plain.found.anr.after.launch", "after the launch ended")
+        if ctx.noun == "run":
+            return Said("plain.found.anr.after.run", "after the run ended")
+        return Said("plain.found.anr.after.recording", "after the recording ended")
+    return Said("plain.found.anr.in_recording", "in the recording")
 
 
 def _f_anr(rows, ctx):
     top = rows[0]
-    detail = str(top.get("detail") or "")
-    when = (f"during the {ctx.noun}" if detail.startswith("inside") else
-            f"before the {ctx.noun} began" if detail.startswith("before") else
-            f"after the {ctx.noun} ended" if detail.startswith("after") else
-            "in the recording")
-    seen = _runs(top, ctx)
-    tail = f", {seen}" if seen else ""
+    when = _when(str(top.get("detail") or ""), ctx)
+    name, runs = _name(top["location"]), _tail(_runs(top, ctx))
     if len(rows) == 1 and int(top.get("count") or 1) <= 1:
-        return f"The system recorded a freeze {when}: {_name(top['location'])}{tail}."
-    return (f"The system recorded {_count(len(rows), 'freeze', 'freezes')}. One of them "
-            f"{when}: {_name(top['location'])}{tail}.")
+        return Said("plain.found.anr.one", f"The system recorded a freeze {when}: {name}{runs}.",
+                    when=when, name=name, runs=runs)
+    n = len(rows)
+    return Said("plain.found.anr.many", f"The system recorded {_count(n, 'freeze', 'freezes')}. One of them "
+                f"{when}: {name}{runs}.", n=n, when=when, name=name, runs=runs)
 
 
 def _f_risk(rows, ctx):
@@ -1071,28 +1243,39 @@ def _f_risk(rows, ctx):
     count = int(top.get("count") or 1)
     longest = float(top.get("max_ms") or _value(top))
     apart = _apart(top, ctx)
-    what = ("and nothing in the recording names what it was doing"
+    name, runs = _name(top["location"]), _tail(_runs(top, ctx))
+    what = (Said("plain.found.risk.unnamed", "and nothing in the recording names what it was doing")
             if top.get("location") == "uninstrumented work on the main thread"
-            else f"while {_name(top['location'])} was open")
+            else Said("plain.found.risk.open", f"while {name} was open", name=name))
+    most = hum(longest)
     if count <= 1:
-        start = f"The main thread went {hum(_value(top) if apart else longest)} without answering"
+        ms = hum(_value(top) if apart else longest)
+        first = Said("plain.found.risk.once", f"The main thread went {ms} without answering, {what}{runs}.",
+                     ms=ms, what=what, runs=runs)
     elif apart:
-        start = f"The main thread stopped answering {count} times"
+        first = Said("plain.found.risk.times", f"The main thread stopped answering {count} times, {what}{runs}.",
+                     n=count, what=what, runs=runs)
     else:
-        start = (f"The main thread stopped answering {count} times, "
-                 f"for up to {hum(longest)} at a time")
-    out = _sentence(f"{start}, {what}", _runs(top, ctx))
-    if apart and (count > 1 or longest > _value(top)):
-        out += f" The longest{apart}, {hum(longest)}."
-    return out + _share(_value(top), ctx, "That is" if count <= 1 else "Together that is")
+        first = Said("plain.found.risk.times_up_to", f"The main thread stopped answering {count} times, for up "
+                     f"to {most} at a time, {what}{runs}.", n=count, ms=most, what=what, runs=runs)
+    return _said(
+        first,
+        apart and (count > 1 or longest > _value(top)) and Said(
+            "plain.found.risk.longest", f"The longest{apart}, {most}.", apart=apart, ms=most),
+        _share(_value(top), ctx, together=count > 1))
 
 
 def _f_composables(rows, ctx):
     top = rows[0]
     own = top.get("self_ms") if top.get("self_ms") is not None else _value(top)
-    out = _sentence(f"{_name(top['location'])} spent {hum(float(own))} of its own time "
-                    f"building the screen", _runs(top, ctx)) + _share(float(own), ctx)
-    return out + _also(rows, "more part", "more parts", "of the screen took long, too.")
+    name, ms, runs = _name(top["location"]), hum(float(own)), _tail(_runs(top, ctx))
+    n = _more(rows)
+    return _said(
+        Said("plain.found.composables", f"{name} spent {ms} of its own time building the screen{runs}.",
+             name=name, ms=ms, runs=runs),
+        _share(float(own), ctx),
+        n > 0 and Said("plain.found.composables.also",
+                       f"{_count(n, 'more part', 'more parts')} of the screen took long, too.", n=n))
 
 
 def _f_recompose(rows, ctx):
@@ -1100,16 +1283,21 @@ def _f_recompose(rows, ctx):
     # these rows was slowed several times over to write them (#1387).
     top = max(rows, key=lambda r: (float(r.get("groups") or 0), str(r.get("location"))))
     groups = int(float(top.get("groups") or 0))
-    out = _sentence(f"{_name(top['location'])} made "
-                    f"{_count(groups, 'part', 'parts')} of the screen rebuild", _runs(top, ctx))
-    return out + _also(rows, "more cause", "more causes", "made parts of the screen rebuild, too.")
+    name, runs = _name(top["location"]), _tail(_runs(top, ctx))
+    n = _more(rows)
+    return _said(
+        Said("plain.found.recompose", f"{name} made {_count(groups, 'part', 'parts')} of the screen "
+             f"rebuild{runs}.", name=name, n=groups, runs=runs),
+        n > 0 and Said("plain.found.recompose.also",
+                       f"{_count(n, 'more cause', 'more causes')} made parts of the screen rebuild, too.", n=n))
 
 
 def _f_generic(rows, ctx):
     top = rows[0]
-    return (f"{_count(len(rows), 'result', 'results')}. "
-            + _sentence(f"The largest is {_name(top.get('location'))}: {hum(_value(top))}",
-                        _runs(top, ctx)))
+    n, name, ms, runs = len(rows), _name(top.get("location")), hum(_value(top)), _tail(_runs(top, ctx))
+    return _said(Said("plain.found.generic.count", f"{_count(n, 'result', 'results')}.", n=n),
+                 Said("plain.found.generic.largest", f"The largest is {name}: {ms}{runs}.",
+                      name=name, ms=ms, runs=runs))
 
 
 # One for every shipped detector, which a test holds to.
@@ -1322,6 +1510,28 @@ def said_verdict(report: dict[str, Any], ctx: _Ctx | None = None) -> dict[str, A
     if str(fresh) == stored.get("text"):
         stored["text"] = fresh
     return stored
+
+
+def said_plain(det: dict[str, Any], report: dict[str, Any], ctx: _Ctx | None = None) -> dict[str, Any]:
+    """A detector's plain reading with what it found, and what its check did
+    not see (`also`), as the messages a page says them with (#1533), for a
+    report read from its file, where both are plain strings: read anew from
+    the rows where that says what the file says. A report another version
+    wrote keeps its own words."""
+    words = dict(det.get("plain") or {})
+    ctx = ctx or _Ctx(report)
+    for key, read in (("found", lambda: found(det, report, ctx)),
+                      ("also", lambda: unjudged_said(report) if det.get("id") == "frame_jank" else None)):
+        stored = words.get(key)
+        if not stored or isinstance(stored, Said):
+            continue
+        try:
+            fresh = read()
+        except Exception:  # a row this version cannot read keeps the file's words
+            continue
+        if str(fresh) == stored:
+            words[key] = fresh
+    return words
 
 
 # ---------------------------------------------------------------------------

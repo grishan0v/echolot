@@ -101,12 +101,16 @@ def _checks(report: dict[str, Any]) -> list[dict[str, Any]]:
     """The detectors as rows of the table, the ones that need the reader first:
     by level, then by the largest thing found, then as the report lists them."""
     out = []
+    ctx = plain._Ctx(report)
     for i, det in enumerate(report.get("detectors") or []):
         did = str(det.get("id") or "")
         # A detector's own texts in the page's language, where they are the
-        # header's words (`i18n.detector`).
-        words = {k: i18n.detector(did, k, v) if k in i18n.DETECTOR_FIELDS and isinstance(v, str) else v
-                 for k, v in (det.get("plain") or {}).items()}
+        # header's words (`i18n.detector`), and what it found, where the
+        # engine says it with its messages (`plain.said_plain`).
+        read = plain.said_plain(det, report, ctx)
+        english = " ".join(str(t) for t in (read.get("found"), read.get("also")) if t)
+        words = {k: i18n.detector(did, k, v) if k in i18n.DETECTOR_FIELDS and isinstance(v, str) else i18n.said(v)
+                 for k, v in read.items()}
         level = det.get("attention")
         # In the report's order, which a report this version did not write
         # may not keep: a row in every repeat before a longer one seen once.
@@ -124,6 +128,9 @@ def _checks(report: dict[str, Any]) -> list[dict[str, Any]]:
             "title": words.get("title") or det.get("title") or did,
             "why": words.get("why") or "",
             "said": said,
+            # What it found in English, which its tile's big figure is read
+            # from (`_figure`) in every language.
+            "english": english,
             # What can be ticked: a check that found something.
             "hot": bool(rows) and kind in ("red", "yellow"),
             "order": (kit.TONES.index(kind), -max((_value(r) for r in rows), default=0.0), i),
@@ -214,6 +221,9 @@ def _mark(row: dict[str, Any], ctx: Any, subs: list[str], several: bool,
     named = render_mod.shown(row)
     name = (plain.where_said(det_id, named, ctx) if det_id is not None else
             str(named.get("location")) if named.get("location") not in (None, "") else t("report.no_name"))
+    # The main thread is a word of the page's, in its language; a name from
+    # the trace stays as it is, in mono.
+    mono, name = name != plain.MAIN_SAID, str(i18n.said(name))
     spread = (row.get("spread") or {}).get(metric) or {}
     dots = [float(v) for v in spread.get("values") or [] if _is_number(v)] if several else []
     seen = _seen(row)
@@ -243,7 +253,7 @@ def _mark(row: dict[str, Any], ctx: Any, subs: list[str], several: bool,
     if isinstance(threads, int) and threads > 1:
         notes.append(t("report.threads", n=threads))
         tip.append(t("report.tip.threads", n=threads))
-    mark = {"name": name, "mono": name != plain.MAIN_SAID, "subs": subs, "value": value, "dots": dots,
+    mark = {"name": name, "mono": mono, "subs": subs, "value": value, "dots": dots,
             "figure": f"{kit.ms(value)} ms", "notes": notes, "tip": tip}
     return mark, [value, *dots]
 
@@ -340,14 +350,15 @@ def _first(said: str) -> tuple[str, str]:
     return (m.group(1), m.group(2)) if m else (said or "", "")
 
 
-def _figure(c: dict[str, Any], first: str) -> str:
-    """The big figure of a check's tile: the first time its own sentence says,
+def _figure(c: dict[str, Any]) -> str:
+    """The big figure of a check's tile: the first time its own first sentence
+    says in the engine's English (`english`), whatever the page's language,
     so that the figure and the words never disagree ("waited 4 ms" under a
     figure of the row's 16 ms would), or its first row's where the sentence
     says none. Nothing where that is no time at all: a check whose rows are
     moments, not stretches, measured no duration (`anr`), and "0.0 ms" would
     read as a freeze that took none."""
-    found = _TIME.search(re.sub(r"`[^`]*`", "", first))
+    found = _TIME.search(re.sub(r"`[^`]*`", "", _first(c.get("english") or "")[0]))
     figure = f"{found.group(1)} {found.group(2)}" if found else _said_ms(_value(c["rows"][0]))
     return figure if float(figure.split(" ")[0]) > 0 else ""
 
@@ -371,7 +382,7 @@ def _bars(c: dict[str, Any], ctx: Any) -> str:
     biggest = sorted(rows, key=lambda r: -_value(r))
     top = _value(biggest[0]) or 1.0
     names = [plain.where_said(c["id"], r, ctx) for r in biggest[:3]]
-    out = [f'<div class="mb-r"><span class="mb-n{" mb-w" if name == plain.MAIN_SAID else ""}">{e(name)}</span>'
+    out = [f'<div class="mb-r"><span class="mb-n{" mb-w" if name == plain.MAIN_SAID else ""}">{e(i18n.said(name))}</span>'
            f'<span class="mb-v">{e(i18n.figure(_said_ms(_value(r))))}</span>'
            f'<span class="mb-t"><i style="width:{_value(r) / top * 100:.1f}%"></i></span></div>'
            for name, r in zip(names, biggest[:3], strict=True)]
@@ -412,10 +423,11 @@ def _check_tile(c: dict[str, Any], ctx: Any, several: bool, placed: str = "", at
     head = kit.tile_head(c["id"], e(c["title"]), right_html=tick, tag="h3", title_id=f"t-{c['key']}")
     head += f'<p class="c-since">{since}</p>' if since else ""
     where = plain.where_said(c["id"], row, ctx) if row is not None else ""
-    big = _figure(c, first) if row is not None else ""
+    big = _figure(c) if row is not None else ""
+    said = str(i18n.said(where))
     # With no figure the line names its row only where the sentence under it
     # does not: a freeze's reason said twice, once alone, reads as two things.
-    of = "" if not big and where in first else (e(where) if where == plain.MAIN_SAID else f"<code>{e(where)}</code>")
+    of = "" if not big and said in first else (e(said) if where == plain.MAIN_SAID else f"<code>{e(said)}</code>")
     chip = _runs_chip(row, ctx) if row is not None else ""
     figure = kit.figure(big, of, chip) if big or of or chip else ""
     words = ((f'<p class="c-rest">{kit.prose(rest)}</p>' if rest else "")
@@ -1099,7 +1111,7 @@ def board(report: dict[str, Any]) -> list[dict[str, Any]]:
         out.append({"key": c["key"], "id": c["id"], "title": c["title"], "kind": c["kind"], "level": c["level"],
                     "hot": c["hot"],
                     "where": plain.where_said(c["id"], row, ctx) if row is not None else "",
-                    "figure": _figure(c, first) if row is not None else "",
+                    "figure": _figure(c) if row is not None else "",
                     "seen": list(seen) if seen else None, "noun": ctx.noun,
                     "said": first, "rest": rest, "why": c["why"], "start": c["key"] in start})
     return out
