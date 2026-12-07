@@ -172,6 +172,14 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
    the CLI's own words behind it */
 .settings dd { display: grid; gap: var(--s1); line-height: 1.5; }
 .settings dd > * { min-width: 0; }
+/* the sound at the end of a run (`kit.sound`): a switch, and a button to hear each sound */
+.snd { display: grid; gap: var(--s2); margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--line); font-size: var(--t-sm); }
+.snd-h { margin: 0; font-size: var(--t-sm); font-weight: 500; }
+.snd-on { display: flex; align-items: center; gap: var(--s2); cursor: pointer; }
+.snd-on input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--btn); }
+.snd-hear { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.snd-p { min-height: var(--h-s); padding: 0 var(--s3); }
+@media (pointer: coarse) { .snd-p { min-height: 44px; } }
 .settings .says { color: var(--ink2); font-size: var(--t-xs); line-height: 1.5; }
 .settings .who { font-family: var(--mono); padding: 0 6px; border-radius: var(--r-s); background: var(--cell); white-space: nowrap; }
 .yaml { margin: 0; padding: 10px 14px; border-radius: var(--r-m); background: var(--cell); font: 400 var(--t-xs)/1.6 var(--mono);

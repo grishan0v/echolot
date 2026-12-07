@@ -1347,8 +1347,10 @@ def _settings(view: dict[str, Any], launches: Sequence[tuple[str, str]] = (),
     intro = markup("start.settings.intro_limit" if limit and not limit.get("keep") else "start.settings.intro")
     intro = f'<p class="small sub measure">{intro}</p>'
     folder = f'<p class="small sub">{markup("start.settings.read_from", project=view["project"])}{_repo_read(view)}</p>'
+    # The sound at the end of a run is the browser's, not the project's: it
+    # stands apart, under the line that says where the rest is read from.
     return kit.panel("settings", t("start.settings.title"),
-                     f'{ready}{intro}{kit.pairs(rows, "props settings")}{folder}')
+                     f'{ready}{intro}{kit.pairs(rows, "props settings")}{folder}{kit.sound()}')
 
 
 # ---------------------------------------------------------------------------
@@ -1713,7 +1715,11 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
             + (f'<p class="dash-sub">{" · ".join(f"<span>{kit.heading(x)}</span>" for x in sub)}</p>' if sub else "")
             + "</div>" + (f'<div class="dash-act">{button}</div>' if button else "") + "</div>")
     grid = _grid(layout.cards, parts, _kpis(layout.kpis))
-    main = (f'<main><div class="wide dash" data-state="{e(layout.state)}">{head}{grid}'
+    # What the page says when it answers a recording the reader watched end.
+    ended = dash.chime(dash.RECORDING, layout.state,
+                       stopped=((check or {}).get("run") or {}).get("status") == "stopped")
+    main = (f'<main><div class="wide dash" data-state="{e(layout.state)}"{kit.chime(ended, dash.chime_said(ended, layout.state))}>'
+            f'{head}{grid}'
             f'{_settings(view, launches, limit, "" if "ready" in on_page else parts["ready"])}</div></main>')
     # The first stop of Tab leads to the button, where there is one to press.
     skip = f'<a class="skip" href="#{go_id}">{e(t("dash.skip"))}</a>' if go_id else ""

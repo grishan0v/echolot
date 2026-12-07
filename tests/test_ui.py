@@ -1583,11 +1583,14 @@ def test_all_settings_of_a_launch_window(project):
           and fold.one("h2").text == "All settings")
     # The config is one written by hand, and its limit is on a line of its
     # own: the page sets it as it sets the limit of a file it wrote (#818).
-    check("nothing in it can be changed but the time limit: the number of launches is beside the button (#1331)",
+    # The sound at the end of a run is this browser's, not the project's (#1470).
+    check("nothing of the project's in it can be changed but the time limit: the number of launches is beside the"
+          " button (#1331)",
           [(i.attrs.get("name"), i.attrs.get("form"), i.attrs.get("value")) for i in fold.all("input")
-           if i.attrs.get("type") != "hidden"] == [("limit", None, "0.5")]
+           if i.attrs.get("type") != "hidden" and i.attrs.get("id") != "sound-on"] == [("limit", None, "0.5")]
           and not fold.all("select") and not fold.all("textarea")
-          and [b.text for b in fold.all("button")] == ["Set the limit"], [i.attrs for i in fold.all("input")])
+          and [b.text for b in fold.all("button") if "data-chime-play" not in b.attrs] == ["Set the limit"],
+          [i.attrs for i in fold.all("input")])
     check("the build, and whether to measure on it, in scan's words",
           "benchmark. Measure on it: yes — release-like and profileable. It installs as com.example.app."
           in setting(page, "Build to measure").text, setting(page, "Build to measure").text)
@@ -2326,8 +2329,8 @@ def test_what_a_reader_gets_with_script_switched_off(project):
     check("and the number of launches is its field, checked by the browser before a press is sent",
           form.one("input", id="launches").attrs["type"] == "number" and "required" in form.one("input", id="launches").attrs)
     needs = [n for n in page.walk() if "needs-js" in (n.attrs.get("class") or "").split()]
-    check("nothing on the page needs script but the switch of the theme, which is not shown without it",
-          [n.attrs.get("id") for n in needs] == ["theme"], [n.tag for n in needs])
+    check("nothing on the page needs script but the switch of the theme and the sound at the end of a run, which"
+          " are not shown without it", [n.attrs.get("id") for n in needs] == ["theme", "sound"], [n.tag for n in needs])
     check("Refresh is a link, and with no report there is nothing else to open",
           not page.all("a", "btn") and page.one("a", "rd-again").attrs["aria-label"] == "Refresh",
           {a.text for a in page.all("a", "btn")})

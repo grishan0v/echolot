@@ -934,6 +934,17 @@ things in sentences; the terminal's own lines are here:
   self-check, the devices, the next step, the recordings and the reports, and
   what `echolot hunt --list` prints of the investigations.
 
+Under them is **Sound**, which needs script. When a recording you started
+from the start page, or an agent you started from its investigation's page,
+ends while the page is open, the page that says how it ended plays a short
+sound: two tones up when the report or the answer is ready, two tones down
+when the run failed or the phone went away, one soft tone when the page waits
+for you. The sound is on until you switch it off there; the browser remembers
+the choice, and a button for each sound plays it. With the sound on or off, a
+tab in the background says the same in its title, `● Report ready — echolot`,
+until you go back to it, and a screen reader hears the same words, a failure
+as an alert. A page you open yourself says nothing.
+
 ## Dig deeper from the page
 
 A report says what is slow; an agent finds where in the code and what to

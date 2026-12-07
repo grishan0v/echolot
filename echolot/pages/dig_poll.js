@@ -2,7 +2,7 @@
 // where script is off; with script on it asks this server every two seconds
 // what the agent is doing and how long it has worked, says both in place, and
 // draws the page anew when a round came in, the investigation closed, or the
-// agent ended.
+// agent ended: the page drawn anew says how it ended (`echolot.chime`).
 //
 // While it works, the dot beside what it does breathes, as long as someone
 // can see it, and a sentence that changes rolls over to its new words
@@ -22,7 +22,7 @@
     }).then(function (text) {
       var now = new DOMParser().parseFromString(text, 'text/html').getElementById('dig-now');
       if (!now || now.getAttribute('data-state') !== 'running' || now.getAttribute('data-rev') !== rev) {
-        location.replace(location.pathname); return;
+        E.ended(); location.replace(location.pathname); return;
       }
       var words = now.getAttribute('data-said') || '';
       if (phase && phase.textContent !== words) { if (M) M.say(phase, words); else phase.textContent = words; }

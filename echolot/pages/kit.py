@@ -756,6 +756,36 @@ def panel(did: str, title: str, body_html: str) -> str:
             '</div><!--/drawer-->')
 
 
+# The sounds a page plays when a run the reader started from it ends
+# (`dash.chime`), in the order the settings offer them to hear.
+_CHIMES = ("done", "fail", "waiting")
+
+
+def chime(event: str, said: str) -> str:
+    """The attributes of the part of a page a run ended into: what it says
+    of the run (`dash.chime`) and the message that names it (`said`, a key).
+    `base.js` says it only on the page that answers a run the reader watched
+    end, by the sound, the tab's title while the tab is in the background,
+    and a screen reader. Nothing where there is nothing to say."""
+    if event not in _CHIMES or not said:
+        return ""
+    return f' data-chime="{e(event)}" data-chime-said="{e(t(said))}"'
+
+
+def sound() -> str:
+    """The Sound part of All settings: a switch for the sound a page plays
+    when a run the reader started ends, and a button to hear each one. It is
+    on until the reader switches it off, and `base.js` remembers the choice
+    in this browser. A sound needs script, and so does the part."""
+    hear = "".join(f'<button type="button" class="btn snd-p" data-chime-play="{c}">{e(t("chime.play." + c))}</button>'
+                   for c in _CHIMES)
+    return (f'<section class="snd needs-js" id="sound" aria-labelledby="snd-h"><h3 class="snd-h" id="snd-h">{e(t("chime.sound"))}</h3>'
+            f'<label class="snd-on"><input type="checkbox" id="sound-on" checked> {e(t("chime.sound_on"))}</label>'
+            f'<div class="snd-hear" role="group" aria-label="{e(t("chime.hear"))}">'
+            f'<span class="small sub">{e(t("chime.hear"))}</span>{hear}</div>'
+            f'<p class="small sub">{e(t("chime.title_note"))}</p></section>')
+
+
 def closed_tile(icon_name: str, title: str, body_html: str, sub: str = "", ident: str = "") -> str:
     """A tile that is one fold, closed until it is opened: its icon, its
     title and the line under it, and what it holds."""

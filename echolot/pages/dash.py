@@ -343,3 +343,46 @@ def _answer(dig: dict[str, Any], offer: dict[str, Any], many: frozenset[str]) ->
         press = Primary(press.key, None, enabled=False)
     return Layout(ANSWER, Headline("dash.head.answer", {"rounds": rounds}), press, (),
                   Cards(("causes",), ("investigation",), ("compare",) if ROUNDS in many else ()), many)
+
+
+# ---------------------------------------------------------------------------
+# the end of a run, said by a sound, the tab's title and a screen reader (#1470)
+
+# What a page says when a run the reader started from it, and watched, ended
+# into it: the work is ready, the run broke, or the page waits for the reader.
+DONE, FAIL, WAITING, NONE = "done", "fail", "waiting", "none"
+CHIMES = (DONE, FAIL, WAITING)
+# The states of a run the reader starts from a page and watches: a recording
+# on the start page, an agent on its investigation's page.
+RUNS = (RECORDING, HUNTING)
+_READY = (REPORT_OK, REGRESS, ANSWER)
+# A recording that broke, a phone that went away, a computer that cannot record.
+_BROKE = (REC_FAILED, NO_PHONE, PC_FAILED)
+
+
+def chime(was: str | None, now: str, broke: bool = False, stopped: bool = False) -> str:
+    """What the page in state `now` says of the run that ended into it.
+
+    `was` is the state of the page that watched the run, None where the page
+    opened with no run watched: a page opened straight into its report says
+    nothing. `broke` is a run that ended in an error the state does not name
+    (an agent's, whose page stays on the open investigation). A run the
+    reader stopped (`stopped`) is no news to them. A run still
+    under way (`now` is `was`, and nothing broke) says nothing either; one
+    that ended into another state waits for the reader: a step to set the
+    project up, an investigation left open, a check to press again."""
+    if was not in RUNS or stopped:
+        return NONE
+    if broke or now in _BROKE:
+        return FAIL
+    if now in _READY:
+        return DONE
+    return NONE if now == was and was == RECORDING else WAITING
+
+
+def chime_said(event: str, now: str) -> str:
+    """The message that names `event` in the tab's title and to a screen
+    reader: what is ready, that the run failed, or that the page waits."""
+    if event == DONE:
+        return "chime.answer" if now == ANSWER else "chime.report"
+    return {FAIL: "chime.fail", WAITING: "chime.waiting"}.get(event, "")
