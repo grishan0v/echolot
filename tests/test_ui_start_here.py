@@ -417,7 +417,7 @@ def test_the_key_s_times_read_as_the_head_s():
         check("as the head", start_page._one_unit([920.0, 3.0], "1.21 s") == ["0.92 s", "under 0.01 s"])
         check("as the head, in ms", start_page._one_unit([420.0, 0.2], "480 ms") == ["420 ms", "under 1 ms"])
     with i18n.use("ru"):
-        check("in the page's language", start_page._one_unit([920.0, 11.0], "1.2 s") == ["0.9\xa0с", "меньше 0.1\xa0с"])
+        check("in the page's language", start_page._one_unit([920.0, 11.0], "1.2 s") == ["0,9\xa0с", "меньше 0,1\xa0с"])
 
 
 @pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])

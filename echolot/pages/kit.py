@@ -616,7 +616,7 @@ def page_head(title_html: str, sub: Sequence[str] = (), action_html: str = "", *
 def figure(value: str, of_html: str = "", chip_html: str = "") -> str:
     """A tile's big figure, what it is of (already markup), and a chip. No
     figure where there is no `value`: what it is of and the chip stand alone."""
-    return ('<div class="num-row">' + (f'<span class="n-big">{e(value)}</span>' if value else "")
+    return ('<div class="num-row">' + (f'<span class="n-big">{e(i18n.figure(value))}</span>' if value else "")
             + (f'<span class="of">{of_html}</span>' if of_html else "") + chip_html + "</div>")
 
 
@@ -704,17 +704,27 @@ def quiet_list(items: Iterable[tuple[str, str, str]]) -> str:
 # figures and charts
 
 
+def _local(text: str) -> str:
+    """A figure written with thousands apart by commas and a decimal point,
+    "1,919.25", as the page's language writes it: as it is in English,
+    "1 919,25" in Russian (`i18n.decimal`)."""
+    if i18n.decimal("0.5") == "0.5":
+        return text
+    return i18n.decimal(text.replace(",", "\u00a0"))
+
+
 def ms(v: float) -> str:
-    """Milliseconds as a figure: 1,919 · 61.6 · 0.44."""
+    """Milliseconds as a figure: 1,919 · 61.6 · 0.44, in the page's language."""
     if v >= 100:
-        return f"{v:,.0f}"
+        return _local(f"{v:,.0f}")
     text = f"{v:.1f}" if v >= 1 else f"{v:.2f}"
-    return text.rstrip("0").rstrip(".") if "." in text else text
+    return _local(text.rstrip("0").rstrip(".") if "." in text else text)
 
 
 def exact(v: float) -> str:
-    """The same number as the report holds it, for a tooltip."""
-    return f"{v:,.2f}"
+    """The same number as the report holds it, for a tooltip, in the page's
+    language."""
+    return _local(f"{v:,.2f}")
 
 
 _STEPS = (1, 1.2, 1.6, 2, 2.4, 3, 4, 5, 6, 8, 10)
@@ -849,8 +859,9 @@ def areas(cards: Sequence[int | None], cols: int = 3, held: int = 2) -> list[tup
 
 
 def _tick(v: float) -> str:
-    text = f"{v:,.2f}".rstrip("0").rstrip(".")
-    return text or "0"
+    """A figure of a chart's axis: thousands apart, a fraction to two places
+    at most, in the page's language ("1,500.5", "1 500,5" in Russian)."""
+    return _local(f"{v:,.2f}".rstrip("0").rstrip(".") or "0")
 
 
 def chart(rows: Sequence[dict[str, Any]], top: float, *, mark: float | None = None,
@@ -891,7 +902,7 @@ def chart(rows: Sequence[dict[str, Any]], top: float, *, mark: float | None = No
         tip = r.get("tip")
         focus = f' tabindex="0" data-tip="{e(chr(10).join(tip))}"' if tip else ""
         fill = ";background:var(--track)" if r.get("quiet") else ""
-        out.append(f'<div class="cr"{focus}><div class="cr-n">{name}{subs}</div><div class="cr-v"><b>{e(r["figure"])}</b>{notes}</div>'
+        out.append(f'<div class="cr"{focus}><div class="cr-n">{name}{subs}</div><div class="cr-v"><b>{e(i18n.figure(r["figure"]))}</b>{notes}</div>'
                    f'<div class="cr-p">{"" if r.get("unmarked") else line}<i class="bar" '
                    f'style="width:{_pct(r["value"], top)}{fill}"></i>{rings}</div></div>')
     return f'<div class="chart"{" data-rove" if rove else ""}>{"".join(out)}</div>'
@@ -1066,7 +1077,7 @@ def split(parts: Sequence[dict[str, Any]], note: str = "") -> str:
         tip = p.get("tip")
         focus = f' tabindex="0" data-tip="{e(chr(10).join(tip))}"' if tip else ""
         bar.append(f'<i class="{look}" style="width:{share * 100:.2f}%"{focus}></i>')
-        key.append(f'<span><i class="sw {look}"></i><span>{p["name_html"]}, {e(p["figure"])}, {share * 100:.0f}%</span></span>')
+        key.append(f'<span><i class="sw {look}"></i><span>{p["name_html"]}, {e(i18n.figure(p["figure"]))}, {share * 100:.0f}%</span></span>')
     if note:
         key.append(f"<span>{e(note)}</span>")
     return f'<div><div class="split">{"".join(bar)}</div><p class="split-k">{"".join(key)}</p></div>'
@@ -1187,7 +1198,7 @@ def chart2(rows: Sequence[dict[str, Any]], top: float, *, unit: str = "ms, media
         said = "".join(f"<span>{e(n)}</span>" for n in r.get("notes") or () if n)
         tip = r.get("tip")
         focus = f' tabindex="0" data-tip="{e(chr(10).join(tip))}"' if tip else ""
-        out.append(f'<div class="cr"{focus}><div class="cr-n">{name}{subs}</div><div class="cr-v"><b>{e(r["figure"])}</b>{said}</div>'
+        out.append(f'<div class="cr"{focus}><div class="cr-n">{name}{subs}</div><div class="cr-v"><b>{e(i18n.figure(r["figure"]))}</b>{said}</div>'
                    f'<div class="cr-p two">{lanes}</div></div>')
     return f'<div class="chart">{"".join(out)}</div>'
 

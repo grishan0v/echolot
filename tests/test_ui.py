@@ -31,6 +31,7 @@ import hashlib
 import http.client
 import io
 import json
+from html.parser import HTMLParser
 import os
 import re
 import shutil
@@ -1809,7 +1810,7 @@ def test_over_the_limit_a_row_says_how_many_times_the_limit_it_takes(project):
     check("both bars full", [r.one("i").attrs["style"] for r in rows[1:]] == ["width:100.0%"] * 2)
     ru = read(get(site_of(project), **{"Accept-Language": "ru"}).body).one("table", "sc").one("tbody").all("tr")[2]
     ru = ru.one("span", "sc-v").text
-    check("and in Russian, in its own units", ru == "1.92 с · 3.7×", ru)
+    check("and in Russian, in its own units and decimal sign", ru == "1,92 с · 3,7×", ru)
 
 
 def test_one_scenario_has_no_table(project):
@@ -1831,6 +1832,49 @@ def test_no_report_yet(project):
     check("with the way back", read(reply.body).one("a", "btn").attrs["href"] == f"/{site.token}/")
 
 
+class _Shown(HTMLParser):
+    """The text a page shows, a piece per text node, its scripts and styles left out."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.pieces: list[str] = []
+        self.skip = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.skip += tag in ("script", "style")
+
+    def handle_endtag(self, tag: str) -> None:
+        self.skip -= tag in ("script", "style") and self.skip > 0
+
+    def handle_data(self, data: str) -> None:
+        if not self.skip:
+            self.pieces.append(data)
+
+
+def _figures(body: str) -> list[str]:
+    """Every figure with a unit a page shows: a time, a ratio, a share."""
+    shown = _Shown()
+    shown.feed(body)
+    return [f for piece in shown.pieces for f in re.findall(r"\d+[.,]\d+ ?(?:с|мс|раза|s|ms|×)",
+                                                            piece.replace("\xa0", " "))]
+
+
+def test_a_russian_page_writes_its_decimals_with_a_comma(project):
+    """On a page in Russian a figure is "1,9 с", "в 3,8 раза": the start page
+    and the report, the head, the cards and the verdict alike. In English it
+    is "1.9 s", as the CLI and the report's files write it (#1517)."""
+    project.ready().traces().report()
+    site = site_of(project)
+    for path in ("", "report"):
+        ru = [f for f in _figures(get(site, path, **{"Accept-Language": "ru"}).body) if re.search("с|мс|раза|×", f)]
+        check(f"/{path}: there are figures in Russian", len(ru) >= 4, ru)
+        check(f"/{path}: none with a point", not [f for f in ru if "." in f], ru)
+        en = _figures(get(site, path).body)
+        check(f"/{path}: in English none with a comma", en and not [f for f in en if "," in f], en)
+    report = json.loads((project.root / ".echolot/out/report.json").read_text(encoding="utf-8"))
+    check("the report's file is as it was", "1.9 s" in report["verdict"]["text"], report["verdict"]["text"])
+
+
 def test_the_reports_verdict_is_said_in_the_pages_language(project):
     """The Reports card's pill and its line, and the report's head, follow the
     page's language: the sentence is read anew from the report's figures
@@ -1841,13 +1885,13 @@ def test_the_reports_verdict_is_said_in_the_pages_language(project):
     card = read(get(site, **{"Accept-Language": "ru"}).body).one("ul", "reps").one("li")
     check("the pill is Russian", card.one("span", "st").text == "За пределами лимита", card.text)
     check("and so is the line", card.all("p", "measure")[0].text
-          == "Запуск длится 1.9 с. Вы задали 0.5 с, так что это в 3.8 раза дольше.", card.text)
+          == "Запуск длится 1,9 с. Вы задали 0,5 с, так что это в 3,8 раза дольше.", card.text)
     check("no English verdict is left on the card", not any(
         said in card.text for said in ("Over the limit", "The launch takes", "You allowed", "times as long")),
           card.text)
     head = read(get(site, "report", **{"Accept-Language": "ru"}).body)
     check("the report's head says it in Russian too, its time apart",
-          head.one("h1").text == "Запуск длится 1.9 с" and head.one("h1").one("span", "pg-num").text == "1.9 с"
+          head.one("h1").text == "Запуск длится 1,9 с" and head.one("h1").one("span", "pg-num").text == "1,9 с"
           and head.one("p", "pg-sub").all("span")[0].text == "За пределами лимита", head.one("h1").text)
     english = read(get(site).body).one("ul", "reps").one("li")
     check("in English the card says what the file says", english.all("p", "measure")[0].text

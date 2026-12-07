@@ -822,7 +822,9 @@ readings, the lines behind **All settings**, a duration such as `1 min 5 s`
 on the other pages, what the agent wrote. A report's verdict is the page's:
 its word and its sentence, "The launch takes 1.9 s. You allowed 0.5 s, so it
 takes 3.8 times as long.", are said from the report's figures in the page's
-language, on the start page and in the report's head. A run on the start page is the
+language, on the start page and in the report's head. A figure a page
+writes is written as its language writes one: "1.9 s" in English, "1,9 с"
+in Russian. A run on the start page is the
 page's own: its stages, its steps, how each stands and how long it has taken
 are said in the page's language (`1 мин 5 с`). So is what the start page says
 of the project, though echolot composes it: the ready lines and their states,

@@ -9,6 +9,8 @@ or, for a sentence that counts something, its plural forms:
     "@plural": its plural rule, an ordered list of [category, condition], the
                last with no condition: CLDR's syntax for whole numbers
                (`n`, `%`, `=`, `!=`, `a..b`, lists, `and`, `or`)
+    "@decimal": the sign between a number's whole part and its fraction,
+               "," in Russian; a point where the catalog names none
     "start.reports.title": "Reports"
     "start.recorded": {"one": "{n} launch recorded", "other": "{n} launches recorded"}
 
@@ -38,7 +40,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Iterable, Iterator, Mapping
 
-from ..words import Said
+from ..words import Figure, Said
 
 LOCALES = Path(__file__).parent / "locales"
 SOURCE = "en"
@@ -52,6 +54,9 @@ COOKIE = "echolot-lang"
 _CODE = re.compile(r"[a-z]{2,3}(?:-[A-Z]{2})?")
 _PLACE = re.compile(r"\{(\w+)\}")
 _TICKS = re.compile(r"`([^`]+)`")
+# A time as the engine and the pages write it, "1.9 s", "480 ms", "1 919 ms".
+_TIME = re.compile(r"(\d[\d\u00a0]*(?:[.,]\d+)?) (s|ms)")
+_POINT = re.compile(r"(?<=\d)\.(?=\d)")
 
 
 class Html(str):
@@ -222,6 +227,32 @@ def accepted(accept: str | None) -> str | None:
 # a message
 
 
+def decimal(text: Any, code: str | None = None) -> str:
+    """A figure written with the language's decimal sign: "1,9" in Russian,
+    "1.9" in English (#1517)."""
+    code = code or active()
+    sign = str((catalog(code) if known(code) else {}).get("@decimal") or ".")
+    return str(text) if sign == "." else _POINT.sub(sign, str(text))
+
+
+def figure(value: Any, code: str | None = None) -> Any:
+    """A value as a page in `code` writes it: a time, "1.9 s", with its unit
+    and decimal sign in the language ("1,9 с"); a `words.Figure` with its
+    decimal sign; anything else as it is. In English, the value itself.
+    Every placeholder is filled through this, so that one figure reads the
+    same in the head, the cards and the sentences (#1517)."""
+    code = code or active()
+    if code == SOURCE:
+        return value
+    if isinstance(value, Figure):
+        return decimal(value, code)
+    if type(value) is str and (m := _TIME.fullmatch(value)):
+        key = "unit.s" if m.group(2) == "s" else "dash.unit.ms"
+        held = catalog(code).get(key) if known(code) else None
+        return str(held or catalog(SOURCE)[key]).replace("{n}", decimal(m.group(1), code))
+    return value
+
+
 def message(key: str, code: str | None = None) -> tuple[Any, str]:
     """A message as its catalog holds it, and the language it was found in:
     the active one, else the source. A key the source lacks is a fault of
@@ -248,7 +279,7 @@ def t(key: str, **params: Any) -> str:
     """A message as text, its placeholders filled: for an attribute, a title,
     anything `kit.e` escapes after."""
     def fill(m: re.Match[str]) -> str:
-        return str(params[m.group(1)])
+        return str(figure(params[m.group(1)]))
     return _PLACE.sub(fill, _text(key, params))
 
 
@@ -262,7 +293,7 @@ def markup(key: str, **params: Any) -> str:
             if i % 2 == 0:
                 out.append(html.escape(bit, quote=False))
             else:
-                value = params[bit]
+                value = figure(params[bit])
                 out.append(str(value) if isinstance(value, Html) and not code else html.escape(str(value), quote=False))
         return "".join(out)
     return "".join(f"<code>{piece(p, True)}</code>" if i % 2 else piece(p, False)
@@ -297,7 +328,7 @@ def _said(text: Said, code: str) -> str:
     if isinstance(held, dict):
         cat = category(code, text.args.get("n"))
         held = held.get(cat) or next(iter(held.values()))
-    params = {k: _said(v, code) if isinstance(v, Said) else v for k, v in text.args.items()}
+    params = {k: _said(v, code) if isinstance(v, Said) else figure(v, code) for k, v in text.args.items()}
     return _PLACE.sub(lambda m: str(params[m.group(1)]), str(held))
 
 

@@ -46,7 +46,7 @@ from .kit import e
 from ..files import runs as _runs
 from ..plain import found_in as _seen
 from ..plain import with_reading as _read
-from ..words import Said, joined
+from ..words import Figure, Said, joined
 from ..words import is_number as _is_number
 
 CSS = ("base.css", "tiles.css", "picks.css", "report.css")
@@ -372,7 +372,7 @@ def _bars(c: dict[str, Any], ctx: Any) -> str:
     top = _value(biggest[0]) or 1.0
     names = [plain.where_said(c["id"], r, ctx) for r in biggest[:3]]
     out = [f'<div class="mb-r"><span class="mb-n{" mb-w" if name == plain.MAIN_SAID else ""}">{e(name)}</span>'
-           f'<span class="mb-v">{e(_said_ms(_value(r)))}</span>'
+           f'<span class="mb-v">{e(i18n.figure(_said_ms(_value(r))))}</span>'
            f'<span class="mb-t"><i style="width:{_value(r) / top * 100:.1f}%"></i></span></div>'
            for name, r in zip(names, biggest[:3], strict=True)]
     if len(rows) > 3:
@@ -517,7 +517,7 @@ def _runs_cells(report: dict[str, Any], ctx: Any) -> str:
     n = _runs(report)
     cells = "".join(f'<li class="cl{" md" if said == "median" else ""}" tabindex="0" '
                     f'data-tip="{e(t("report.runs." + said))}&#10;{e(kit.exact(x))} ms">'
-                    f'<span>{e(t("report.runs." + said))}</span><b>{x / 1000:.2f} s</b></li>' for said, x in bits)
+                    f'<span>{e(t("report.runs." + said))}</span><b>{e(i18n.figure(f"{x / 1000:.2f} s"))}</b></li>' for said, x in bits)
     budget = (report.get("verdict") or {}).get("budget_ms")
     meta = " · ".join(x for x in (_of("report.head.runs", ctx, n=n),
                                   t("report.head.limit", limit=plain.hum_limit(budget))
@@ -569,11 +569,11 @@ def _main_thread(report: dict[str, Any], took: str) -> str:
         if ms <= 0:
             continue
         share = ms / window * 100
-        label = f"{said} · {plain.hum(ms)}"
+        label = f"{said} · {i18n.figure(plain.hum(ms))}"
         inside = e(label) if _fits_inside(label, share) else ""
-        tip = f"{e(_budget_label(k, labels.get(k, k)))}&#10;{e(t('report.tip.share', value=kit.exact(ms), share=f'{share:.1f}', of=kit.exact(window)))}"
+        tip = f"{e(_budget_label(k, labels.get(k, k)))}&#10;{e(t('report.tip.share', value=kit.exact(ms), share=Figure(f'{share:.1f}'), of=kit.exact(window)))}"
         seg.append(f'<i class="{cls}{"" if inside else " s-small"}" style="flex:{ms:.2f} 1 0" tabindex="0" data-tip="{tip}">{inside}</i>')
-        key.append(f'<li><i class="sw {cls}"></i>{e(said)} <b>{plain.hum(ms)}</b> {share:.0f}%</li>')
+        key.append(f'<li><i class="sw {cls}"></i>{e(said)} <b>{e(i18n.figure(plain.hum(ms)))}</b> {share:.0f}%</li>')
     spent = t("report.mt.title", took=took)
     return (f'<div class="well mt"><p class="mt-t">{e(spent)}</p>'
             f'<div class="seg" role="img" aria-label="{e(spent)}">{"".join(seg)}</div>'
@@ -874,7 +874,7 @@ def _measured(report: dict[str, Any], ctx: Any) -> str:
     # "from 1.9 to 2.0 s": the unit is said once when both have the same one.
     for unit in (" ms", " s"):
         if a.endswith(unit) and b.endswith(unit):
-            a = a[:-len(unit)]
+            a = Figure(a[:-len(unit)])
             break
     return _of("report.measured_range", ctx, n=n, low=a, high=b)
 
@@ -1153,7 +1153,7 @@ def _technical(report: dict[str, Any], ctx: Any, several: bool,
 
 def _share_of(value: float, window: float) -> str:
     """A part of the window in a tooltip: its share of the exact whole."""
-    return t("report.tip.share_of", share=f"{value / window * 100:.1f}", of=kit.exact(window))
+    return t("report.tip.share_of", share=Figure(f"{value / window * 100:.1f}"), of=kit.exact(window))
 
 
 def _no_script(served: bool) -> str:

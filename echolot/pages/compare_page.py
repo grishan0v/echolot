@@ -265,8 +265,8 @@ def _range(low: str, high: str) -> str:
     """From one time to another, the unit said once when both have it: "2.0 – 2.2 s"."""
     for unit in (" ms", " s"):
         if low.endswith(unit) and high.endswith(unit):
-            return f"{low[:-len(unit)]} – {high}"
-    return f"{low} – {high}"
+            return f"{i18n.decimal(low[:-len(unit)])} – {i18n.figure(high)}"
+    return f"{i18n.figure(low)} – {i18n.figure(high)}"
 
 
 def _measured(*sides: dict[str, Any]) -> bool:
@@ -441,7 +441,7 @@ def _mark(row: dict[str, Any], noun: str, plural: str, subs: list[Any]) -> tuple
     before, after = _side_face(row.get("before"), metric), _side_face(row.get("after"), metric)
     name = plain.where_said(str(row.get("detector") or ""), row, main=bool(row.get("on_main")))
     if before and after:
-        figure = f"{kit.ms(before['value'])} → {kit.ms(after['value'])} ms"
+        figure = f"{kit.ms(before['value'])} → {i18n.figure(kit.ms(after['value']) + ' ms')}"
     elif before:
         figure = t("cmp.fig.gone", value=kit.ms(before["value"]))
     elif after:
