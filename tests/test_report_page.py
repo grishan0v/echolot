@@ -578,7 +578,7 @@ def test_only_a_check_that_found_something_can_be_ticked():
         check(f"{did}: a tick in its tile", bool(rows[did].all("input")) == hot)
     tick = rows["binder_txn"].one("input")
     check("one tick a check, with its id", tick.attrs["id"] == "pick-binder_txn" and tick.attrs["data-id"] == "binder_txn")
-    check("it says what it ticks", tick.attrs["aria-label"] == "Tick: Calls to the system or to other apps")
+    check("it says what it ticks", tick.attrs["aria-label"] == "Flag: Calls to the system or to other apps")
     check("the tile that leads to the agent counts what can be ticked",
           page.one("button", id="agent-start").attrs["data-n"] == "3")
 
@@ -1009,9 +1009,9 @@ def test_where_to_start_is_what_needs_attention_or_the_two_largest():
     page = page_of(red)
     check("with one that needs attention, that one", [c["key"] for c in report_page.where_to_start(
         report_page.checks(red))] == ["main_thread_waits"])
-    check("the button says so", page.one("button", id="agent-start").text == "Tick the one that needs attention")
+    check("the button says so", page.one("button", id="agent-start").text == "Flag the one that needs attention")
     check("and so does the tip beside it",
-          any("Tick the one that needs attention and press Dig deeper" in c.text for c in page.all("p", "tip")))
+          any("Flag the one that needs attention and press Dig deeper" in c.text for c in page.all("p", "tip")))
     yellow = plain.annotate(make([entry("binder_txn", [row("Sync", 41.0)]), entry("gc_pressure", [row("gc", 90.0)]),
                                   entry("io_wait", [row("main", 60.0)])], startup=False))
     picks = report_page.where_to_start(report_page.checks(yellow))
@@ -1020,10 +1020,10 @@ def test_where_to_start_is_what_needs_attention_or_the_two_largest():
     page = page_of(yellow)
     check("their weight is on the box for the script to choose by",
           rows_of(page)["gc_pressure"].one("input").attrs["data-weight"] == "90.000")
-    check("and the button says it", page.one("button", id="agent-start").text == "Tick the two largest")
+    check("and the button says it", page.one("button", id="agent-start").text == "Flag the two largest")
     check("more than three ticked is too much for one question: the dialog has the sentence",
           page.one("dialog", "ask").attrs["data-focus"] == "3"
-          and "One investigation looks at one question. With {n} checks ticked"
+          and "One investigation looks at one question. With {n} checks flagged"
           in page.one("dialog", "ask").attrs["data-many-note"]
           and "hidden" in page.one("p", id="ask-many").attrs)
 
@@ -1042,19 +1042,19 @@ def test_where_to_start_is_no_more_than_the_dialog_takes():
     check("of those, the three that found the largest thing",
           picks == ["uninstrumented_cpu", "monitor_contention", "main_thread_waits"] and len(picks) == kit.FOCUS, picks)
     page = page_of(four)
-    check("the button says how many", page.one("button", id="agent-start").text == "Tick the 3 largest that need attention")
+    check("the button says how many", page.one("button", id="agent-start").text == "Flag the 3 largest that need attention")
     check("and the tip beside it, of how many",
-          any("Tick the 3 largest of the 4 that need attention and press Dig deeper" in c.text
+          any("Flag the 3 largest of the 4 that need attention and press Dig deeper" in c.text
               for c in page.all("p", "tip")), [c.text for c in page.all("p", "tip")])
     ask = page.one("dialog", "ask").attrs
     check("the dialog speaks past the same number, and names it",
           ask["data-focus"] == str(kit.FOCUS) == "3"
-          and ask["data-many-note"].endswith("Tick fewer, at most 3: the ones that matter most."), ask)
+          and ask["data-many-note"].endswith("Flag fewer, at most 3: the ones that matter most."), ask)
     three = plain.annotate(make([entry(d, [row("main", 300.0 + 50 * i)]) for i, d in enumerate(RED[:3])]))
     check("three that need attention are all three", len(report_page.where_to_start(report_page.checks(three))) == 3)
     page = page_of(three)
-    check("and are said as before", page.one("button", id="agent-start").text == "Tick the ones that need attention"
-          and any("Tick the 3 that need attention and press Dig deeper" in c.text for c in page.all("p", "tip")))
+    check("and are said as before", page.one("button", id="agent-start").text == "Flag the ones that need attention"
+          and any("Flag the 3 that need attention and press Dig deeper" in c.text for c in page.all("p", "tip")))
 
 
 # `picks.js`, run in node over the few elements it reads: the ticks, the
@@ -1572,7 +1572,7 @@ def test_the_report_opens_with_a_head_of_its_verdict_its_numbers_and_one_action(
           said[:3] == ["Over the limit", "limit 0.5 s", "3 launches"], said)
     why = head.one("span", id="agent-head-why")
     check("and why Dig deeper is off, which a tick hides (`picks.js`)",
-          why.text == "· tick a check to dig deeper" and why.one("span").attrs.get("aria-hidden") == "true", why.text)
+          why.text == "· flag a check to dig deeper" and why.one("span").attrs.get("aria-hidden") == "true", why.text)
     go = head.one("button", "primary")
     check("its one primary action is Dig deeper, the agent's tile's own, off until a check is ticked",
           go.text == "Dig deeper" and go.attrs["id"] == "agent-go" and "disabled" in go.attrs

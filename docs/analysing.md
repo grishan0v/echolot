@@ -21,7 +21,7 @@ writes an investigation the same way: what the agent found, where, and what to c
 `echolot ui` opens a page on this machine with whether everything is ready, a
 button that records and analyses the app, the reports and the agent's answers.
 In a project with no config yet it writes the first one, for how the app opens.
-From a report it starts your own Claude Code or Codex on the checks you tick,
+From a report it starts your own Claude Code or Codex on the checks you flag,
 and shows its rounds as they come in.
 
 A large Kotlin app's cold start, five repeats with default thresholds: twelve
@@ -1399,10 +1399,10 @@ trace. A tile says what it shows; what explains it waits under the tile's
   thread was during the window, every row of every detector on one axis, and
   then `report.md` itself as HTML, line for line.
 
-A check that found something can be ticked in its tile. The tile beside the
-checks says how many are ticked and which, and **Dig deeper** there puts
+A check that found something can be flagged in its tile. The tile beside the
+checks says how many are flagged and which, and **Dig deeper** there puts
 together the request for an agent from them, to copy and paste into an agent
-opened on the project. Once something is ticked and that tile is out of view,
+opened on the project. Once something is flagged and that tile is out of view,
 a pill at the bottom of the window does the same:
 
 ```text
@@ -1419,22 +1419,22 @@ Traces: the 5 behind .echolot/out/report.json (the last report). After which cha
 ```
 
 That is the demo app with "Frames that came late" and "Heavy work on the main
-thread" ticked. One investigation answers one question, so the request leads
+thread" flagged. One investigation answers one question, so the request leads
 with one: how long the scenario takes, against its limit where one is set
 ("against a time limit of 500 ms. Find what makes it slower than the limit"),
 and what to find. The warnings at the top of the report come next, in its own
 words, an anchor that matched nothing first: they say how far its numbers can
-be trusted. The ticked checks follow as the evidence, the first four rows of
+be trusted. The flagged checks follow as the evidence, the first four rows of
 each in the report's order, a row every recording found before a longer one
 found once, and a line saying how many more it has; the agent reads the rest
 from the report.
 
-The button beside **Dig deeper** ticks where to start: the checks that need
+The button beside **Dig deeper** flags where to start: the checks that need
 attention, or with none of those the two that found the largest thing. With
-more than three ticked, the dialog says that one investigation looks at one
-question and suggests ticking three at most. So of more than three that need
-attention, the button ticks the three that found the largest thing, and the
-tip beside it says so: "Tick the 3 largest of the 4 that need attention". A
+more than three flagged, the dialog says that one investigation looks at one
+question and suggests flagging three at most. So of more than three that need
+attention, the button flags the three that found the largest thing, and the
+tip beside it says so: "Flag the 3 largest of the 4 that need attention". A
 page written to disk starts nothing
 itself; the same report served by `echolot ui` can start Claude Code on the
 request ([Dig deeper from the page](ui.md#dig-deeper-from-the-page)).
@@ -1459,7 +1459,7 @@ What holds for the file:
   tiles stack in one column.
 - **With script switched off** every check and its sentences are there, and
   Details and the technical report open with the measurements, since they are
-  folds. Ticking, the tile that leads to the agent and the request need
+  folds. Flagging, the tile that leads to the agent and the request need
   script, and the page says so at the top.
 - **It gates nothing.** A red verdict is still exit 0.
 
