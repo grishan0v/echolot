@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from . import critical as critical_mod
 from . import plain as plain_mod
@@ -1870,19 +1870,24 @@ def clip(text: Any, width: int) -> str:
 _THEIR_STATE = re.compile(r" · (?:owner|its threads?|answered): [^·]+$")
 
 
-def clip_evidence(text: Any, width: int) -> str:
+def clip_evidence(text: Any, width: int, say: Callable[[str], str] | None = None) -> str:
     """Evidence cut to `width`, the other thread's state at its end kept.
 
     A lock's evidence is ART's slice name, two frames long, and the owner's
     state after it is what tells the three fixes apart: cut from the end, it
     was the one part a view of the rows never showed. So the slice's name is
-    what gives way.
+    what gives way. `say` puts the evidence in a page's language, the state
+    and what comes before it each on its own, before it is cut.
     """
+    say = say or str
     text = "" if text is None else str(text)
     tail = _THEIR_STATE.search(text)
-    if len(text) <= width or not tail:
-        return clip(text, width)
-    return clip(text[:tail.start()], max(width - len(tail.group(0)), 24)) + tail.group(0)
+    if not tail:
+        return clip(say(text), width)
+    head, end = say(text[:tail.start()]), " · " + say(tail.group(0)[3:])
+    if len(head) + len(end) <= width:
+        return head + end
+    return clip(head, max(width - len(end), 24)) + end
 
 
 def _minor(version: str | None) -> tuple[int, int] | None:

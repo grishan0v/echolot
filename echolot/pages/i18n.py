@@ -383,6 +383,84 @@ def _sentences(text: str, code: str) -> str | None:
     return " ".join(out)
 
 
+# A row's caption under its bar, as a detector's SQL writes it: pieces joined
+# by " · ", each a phrase of the detector's with names and numbers in it.
+# `caption.<id>.<name>` holds a phrase of one detector, `caption.any.<name>`
+# one several share; a placeholder named as a number (`_NUMBER`) is one,
+# `{list}` is a list of more phrases, and any other is a name from the trace.
+_CAPTION = " · "
+_NUMBER = re.compile(r"(?:n|k|ms|mb|pct|x)\d*")
+
+
+@functools.lru_cache(maxsize=None)
+def _caption_phrases(det_id: str) -> tuple[tuple[str, re.Pattern[str]], ...]:
+    """The phrases a caption of `det_id` can hold, the longest first, each
+    as the pattern its English matches: a pattern for each plural form."""
+    out = []
+    for key, english in catalog(SOURCE).items():
+        if not key.startswith((f"caption.{det_id}.", "caption.any.")):
+            continue
+        for sample in sorted({english} if isinstance(english, str) else set(english.values())):
+            out.append((key, *_pattern(sample)))
+    return tuple((key, rx) for key, rx, _ in sorted(out, key=lambda o: (-o[2], o[0])))
+
+
+def _pattern(sample: str) -> tuple[re.Pattern[str], int]:
+    """The pattern an English phrase matches, and how long its words are."""
+    rx = ""
+    for i, bit in enumerate(_PLACE.split(sample)):
+        if i % 2 == 0:
+            rx += re.escape(bit)
+        elif _NUMBER.fullmatch(bit):
+            rx += rf"(?P<{bit}><1|-?\d+(?:\.\d+)?)"
+        else:
+            rx += rf"(?P<{bit}>.+?)"
+    return re.compile(rx, re.S), len(_PLACE.sub("", sample))
+
+
+def caption(text: Any, det_id: str, code: str | None = None) -> Any:
+    """A row's caption in the page's language (#1558): each piece of it
+    that is a phrase of its detector's said as that phrase's message, its
+    numbers with the language's decimal sign. A name from the trace, and a
+    piece no catalog holds, stay as they are; in English, the caption
+    itself."""
+    code = code or active()
+    if code == SOURCE or not isinstance(text, str) or not text:
+        return text
+    phrases = _caption_phrases(det_id)
+    return _CAPTION.join(_phrase(piece, phrases, code) for piece in text.split(_CAPTION))
+
+
+def _items(text: str) -> list[str]:
+    """A list's items and the commas between them, in turn: a comma inside
+    brackets is an item's own."""
+    out, depth, start = [], 0, 0
+    for at, ch in enumerate(text):
+        depth += (ch in "([") - (ch in ")]")
+        if ch == "," and depth == 0:
+            gap = 2 if text[at + 1:at + 2] == " " else 1
+            out += [text[start:at], text[at:at + gap]]
+            start = at + gap
+    return out + [text[start:]]
+
+
+def _phrase(piece: str, phrases: tuple[tuple[str, re.Pattern[str]], ...], code: str) -> str:
+    for key, rx in phrases:
+        if (m := rx.fullmatch(piece)) is None:
+            continue
+        values = {name: decimal(v, code) if _NUMBER.fullmatch(name)
+                  else "".join(_phrase(bit, phrases, code) if i % 2 == 0 else bit
+                               for i, bit in enumerate(_items(v))) if name == "list"
+                  else v
+                  for name, v in m.groupdict().items()}
+        held, _ = message(key, code)
+        if isinstance(held, dict):
+            n = m.groupdict().get("n")
+            held = held.get(category(code, n)) or next(iter(held.values()))
+        return _PLACE.sub(lambda p, said=values: said[p.group(1)], str(held))
+    return piece
+
+
 # The three texts of a detector's header (`@plain_title`, `@plain_why`,
 # `@plain_clean`), each a message `detector.<id>.<field>` of the catalogs.
 DETECTOR_FIELDS = ("title", "why", "clean")

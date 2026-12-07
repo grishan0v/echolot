@@ -348,6 +348,46 @@ def test_the_russian_report_says_its_technical_lines_reasons_and_no_section_in_r
           and "Where the main thread spent its time" in re.findall(r"</code> ([^<]*)<br>", english_page))
 
 
+def test_the_russian_reports_details_say_their_captions_and_unit_in_russian(marker_report):
+    """#1558: after #1541, an opened Details on the Russian report still had
+    the captions under its bars in English, "blocked in …", and its unit
+    too: "ms" over the axis and in "срабатывает с 20 ms"."""
+    report = json.loads(json.dumps(plain.annotate(json.loads(json.dumps(marker_report)))))
+    with i18n.use("ru"):
+        page = read(report_page.render(report))
+    english_page = read(report_page.render(report))
+    # A check's tile or row: its bars are in what its Details opens.
+    panels = {n.attrs["id"][len("check-"):]: n for n in page.walk()
+              if n.attrs.get("id", "").startswith("check-") and "data-group" in n.attrs}
+    worded, left, unsaid, kept = 0, [], [], []
+    for det in report["detectors"]:
+        did = det["id"]
+        shown = [s.text for s in panels[did].all("span", "cr-s")] if did in panels else []
+        english = [s.text for s in english_page.all("span", "cr-s")]
+        for r in det.get("rows") or []:
+            detail = render_mod.shown(r).get("detail")
+            if not detail:
+                continue
+            ru = render_mod.clip_evidence(detail, report_page.PANEL_DETAIL, lambda part, did=did: i18n.caption(part, did, "ru"))
+            was = render_mod.clip_evidence(detail, report_page.PANEL_DETAIL)
+            if ru == was:
+                continue
+            worded += 1
+            left += [was] if was in shown else []
+            unsaid += [] if ru in shown else [ru]
+            kept += [] if was in english else [was]
+    check("the fixture's rows have captions of words", worded >= 15, worded)
+    check("no caption under a bar is the English one", not left, left)
+    check("each is said in Russian", not unsaid, unsaid)
+    check("the English page keeps them as the report writes them", not kept, kept)
+    units = [n.text for did in panels for n in panels[did].walk()
+             if n.tag in ("span", "p", "b") and re.search(r"(?<![\w])ms\b", n.text)]
+    check("no unit in Details is ms", not units, units)
+    check("the axis is in мс", {n.text for n in page.all("span", "ax-u")} <= {"мс", "мс, медиана"}
+          and page.all("span", "ax-u"), [n.text for n in page.all("span", "ax-u")])
+    check("in English it is ms", {n.text for n in english_page.all("span", "ax-u")} <= {"ms", "ms, median"})
+
+
 def _no_english_title(page: str) -> list[str]:
     """The detectors' English titles a page still names a check by: the
     whole text of an element, a tile's title or a ticket's. A sentence of

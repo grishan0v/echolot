@@ -243,7 +243,7 @@ def _mark(row: dict[str, Any], ctx: Any, subs: list[str], several: bool,
             tip.append(_of("report.tip.found_in", ctx, k=seen[0], n=seen[1]))
     else:
         notes.append(_of("report.one", ctx))
-        tip.append(f"{kit.exact(value)} ms")
+        tip.append(t("report.tip.value", value=kit.exact(value)))
     if _is_number(row.get("count")):
         tip.append(t("report.tip.count", n=f"{row['count']:,}"))
     if _is_number(row.get("max_ms")):
@@ -285,8 +285,9 @@ def _measurements(c: dict[str, Any], ctx: Any, several: bool) -> str:
     marks, values = [], [fires[1]] if fires else []
     for row in rows:
         detail = render_mod.shown(row).get("detail")
-        mark, seen = _mark(row, ctx, [row.get("code"), render_mod.clip_evidence(detail, PANEL_DETAIL)],
-                           several, c["id"])
+        # The caption in the page's language, a name from the trace as it is.
+        said = render_mod.clip_evidence(detail, PANEL_DETAIL, lambda part: i18n.caption(part, c["id"]))
+        mark, seen = _mark(row, ctx, [row.get("code"), said], several, c["id"])
         marks.append(mark)
         values += seen
     out.append(kit.chart(marks, kit.nice_top(max(values)), mark=fires[1] if fires else None, unit=chart_unit(several)))
@@ -304,7 +305,7 @@ def _measurements(c: dict[str, Any], ctx: Any, several: bool) -> str:
 
 def chart_unit(several: bool) -> str:
     """What a chart's axis is in: the median over the recordings, or one."""
-    return t("report.unit.median") if several else "ms"
+    return t("report.unit.median") if several else t("report.unit.one")
 
 
 def _request_lines(c: dict[str, Any]) -> str:
