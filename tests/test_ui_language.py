@@ -48,6 +48,7 @@ from tests import answer_fixture as fx  # noqa: E402
 from tests.test_compare_page import comparison  # noqa: E402
 from tests import test_ui_dig as ui_dig  # noqa: E402
 from tests.test_moves import known as moves_known  # noqa: E402
+from tests.test_report_page import known as report_known  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_report_page import entry, known, make, read, row  # noqa: E402
 from tests.test_ui import EMULATOR, ONE, Adb, Project, get, site_of, ways  # noqa: E402
@@ -338,7 +339,8 @@ def test_the_start_page_in_russian(project):
     steps = [a.text for a in ways(page)]
     check("the rail", steps == ["Обзор", "Отчёт"], steps)
     check("the headline", page.one("h1").text == "coldStart — 1,9 с", page.one("h1").text)
-    check("the reports", "Отчёты" in [h.text for h in page.all("h2")], [h.text for h in page.all("h2")])
+    check("the report, at the board's foot (#1516)", page.one("section", id="board").one("div", "bd-foot")
+          .one("a", "bd-go").text == "Открыть отчёт", page.one("section", id="board").text)
     check("the part that checks the app", page.one("h2", id="check-h").text == "Проверка")
 
 
@@ -577,7 +579,16 @@ START_STATES = {
     "a run under way": lambda p: a_run(p.ready(), "collect", done=1) and p,
     "a run that failed": lambda p: a_run(p.ready(), "analyze", done=3, end="failed") and p,
     "a run that is done": lambda p: a_run(p.ready().traces().report(), "analyze", done=3, end="done") and p,
+    "a report with no checks to lay out": lambda p: p.ready().traces().report(data=_no_checks()),
 }
+
+
+def _no_checks() -> dict:
+    """A report read off its summary alone: no board to lay its checks out,
+    and so the report's own card on the start page (#1516)."""
+    data = report_known()
+    data["detectors"], data["summary"] = [], {"detectors_run": 6, "detectors_fired": 6}
+    return data
 
 
 @pytest.mark.parametrize("state", list(START_STATES))

@@ -18218,3 +18218,25 @@ def _run(tp_binary: str | None, checks) -> list[tuple[str, str | None]]:
         return run_checks(build_report(tp_binary), checks)
     finally:
         _binary = before
+
+
+@logic("ui: the start page's board says the report's lines, its window's warning and notes, a hunt.json that "
+       "does not load, where an old report is and the way to it, the verdict only where the head shows no time, and "
+       "stands in place of the report's card (#1516)")
+def _board_says_the_report_check(_report):
+    from .pages import start_page
+    from .words import Said
+
+    rep = {"key": None, "checks": [], "verdict": {"warning": "The end anchor was not found.", "text": "The launch takes 1.9 s."},
+           "notes": ["Repeat windows diverged 3.3x."], "plain_beside": Said("t.made", "Made from 3 launches."),
+           "old": Said("t.old", "It is at `out/report.json`.")}
+    board = start_page._board(rep, lambda name, **kw: f"/t/{name}", False, "hunt.json does not load")
+    warned = board.split('<div class="bd-warn">', 1)[1].split('<div class="lanes">', 1)[0]
+    assert all(x in warned for x in ("The end anchor was not found.", "notes-board", "hunt.json does not load")), warned
+    foot = board.split('<div class="bd-foot">', 1)[1]
+    assert all(x in foot for x in ("out/report.json", 'href="/t/report"')), foot
+    assert not any(x in foot for x in ("The launch takes 1.9 s.", "Made from 3 launches.")), "the head says those"
+    bare = start_page._board(rep, lambda name, **kw: f"/t/{name}", False, timed=False).split('<div class="bd-foot">', 1)[1]
+    assert "The launch takes 1.9 s." in bare and "Made from" not in bare, "a head with no time leaves it the sentence"
+    view = {"latest": [rep]}
+    assert start_page._reports(view, lambda name, **kw: f"/t/{name}", own=False) == "", "no card of the report"

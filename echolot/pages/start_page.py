@@ -1156,7 +1156,7 @@ def _lane_head(kind: str, cs: Sequence[dict[str, Any]]) -> str:
             f'<span class="lh-c">{len(cs)}</span>')
 
 
-def _board(rep: dict[str, Any], link: Link, flags: bool) -> str:
+def _board(rep: dict[str, Any], link: Link, flags: bool, lost: str | None = None, timed: bool = True) -> str:
     """The Checks board of the report the page is about: a lane for each
     level, the ones that need the reader first. Needs attention and Worth a
     look are open, side by side, each with its first tickets (`_SHOWN`) and
@@ -1165,7 +1165,17 @@ def _board(rep: dict[str, Any], link: Link, flags: bool) -> str:
     lane with nothing in it is not drawn. With `flags`, a check that found
     something has a flag that hands it to the agent (`_for_agent`). Each
     lane's titles are one Tab stop (`rove.js`). How the colours are chosen
-    is in the drawer of the card's head."""
+    is in the drawer of the card's head.
+
+    The card says what the report's own card would, and stands in its place
+    (#1516): what the report says of its window, and a `hunt.json` that
+    does not load (`lost`, where no card of investigations says it), as a
+    row above the lanes; at the foot, where it is when it is from before
+    the config named several scenarios, and the way to it. The foot does
+    not say again what the head and its figures say, the time against its
+    limit and how many launches: only where the head has no time (`timed`
+    False, as with no limit) does it say the verdict's sentence, the one
+    place the time is said."""
     checks = rep.get("checks") or []
     href = (link("report-of", scenario=rep["key"]) if rep.get("key") else link("report"))
     by = {kind: [c for c in checks if c["kind"] == kind] for kind in _OPEN + _FOLDED}
@@ -1191,10 +1201,18 @@ def _board(rep: dict[str, Any], link: Link, flags: bool) -> str:
                       f'</summary>{tickets(by[kind])}</details>')
     colours = kit.drawer("colours", t("report.rule.title"), report_page.colours(_Noun(rep.get("noun") or "recording")),
                          label=t("dash.board.colours"))
+    warned = _warned(rep, "notes-board") + (f'<p class="small measure">{kit.prose(lost)}.</p>' if lost else "")
+    warned = f'<div class="bd-warn">{warned}</div>' if warned else ""
+    verdict = "" if timed else localised((rep.get("verdict") or {}).get("text"))
+    said = (f'<p class="measure">{e(verdict)}</p>' if verdict else "") + (
+        f'<p class="small sub measure">{kit.prose(rep["old"])}</p>' if rep.get("old") else "")
+    go = (f'<a class="bd-go" href="{e(href)}">{e(t("start.see_report"))}{kit.drawn("chev")}</a>' if href else "")
+    foot = ('<div class="bd-foot">' + (f'<div class="bd-made">{said}</div>' if said else "") + f"{go}</div>"
+            if said or go else "")
     return (f'<section class="stack gap-3 board" id="board" aria-labelledby="bd-h"><div class="bd-head"><div class="sc-head">'
             f'<h2 class="t-title" id="bd-h">{e(t("dash.board.title"))}</h2>'
             f'<p class="sc-sub">{e(t("dash.board.sub", n=len(checks)))}</p></div>{colours}</div>'
-            f'<div class="lanes">{board}{"".join(folded)}</div></section>')
+            f'{warned}<div class="lanes">{board}{"".join(folded)}</div>{foot}</section>')
 
 
 def _for_agent(rep: dict[str, Any], action: str) -> str:
@@ -1220,13 +1238,32 @@ def _for_agent(rep: dict[str, Any], action: str) -> str:
             f'<form id="{BOARD_FORM}" method="post" action="{e(action)}"></form></section>')
 
 
-def _reports(view: dict[str, Any], link: Link, far_card: str = "", own: bool = True, boarded: bool = False) -> str:
+def _warned(rep: dict[str, Any], notes_id: str) -> str:
+    """What a report says of its window before its figures, as callouts: a
+    window that is not the scenario's, as where its anchor missed (#557),
+    and what the CLI says of the window beside its length (#927), one line
+    whose More opens the notes. The info line with the info icon, a warning
+    with the warning one, as the report page draws them (#1167)."""
+    warning = (rep.get("verdict") or {}).get("warning")
+    warned = (f'<div class="callout">{kit.icon("red")}<p class="small">{kit.prose(warning)}</p></div>'
+              if warning else "")
+    notes = [kit.marked(note) for note in rep.get("notes") or []]
+    if notes:
+        said = "".join(f'<div class="callout">{kit.note_icon(warns)}<p class="small">{kit.prose(note)}</p></div>'
+                       for warns, note in notes)
+        title = t("start.reports.notes")
+        more = kit.drawer(notes_id, title, said)
+        warned += (f'<div class="callout">{kit.note_icon(any(warns for warns, _ in notes))}'
+                   f'<p class="small">{e(title)} {more}</p></div>')
+    return warned
+
+
+def _reports(view: dict[str, Any], link: Link, far_card: str = "", own: bool = True) -> str:
     """The last report of each scenario, then the report of recordings from
     elsewhere (`far_card`). A report opens; what does not read is said, not
     linked. Not `own` where the Scenarios card has the scenarios' reports
-    (`_scenarios`): then the rest alone, and nothing where there is none.
-    `boarded` where the board stands over the card: the card does not say
-    again how many checks found something, which the board's lanes say."""
+    (`_scenarios`), or the board says what the card would (`_board`): then
+    the rest alone, and nothing where there is none."""
     several = len(view["latest"]) > 1
     cards = []
     for rep in view["latest"] if own else ():
@@ -1237,25 +1274,11 @@ def _reports(view: dict[str, Any], link: Link, far_card: str = "", own: bool = T
             cards.append(f'<li class="rep empty"><p class="sub">{name}{kit.prose(rep["plain"])}</p></li>')
             continue
         name = f'<span class="small sub">{e(rep["scenario"])}</span>' if rep.get("scenario") else ""
-        # A window that is not the scenario's is said on the card too (#557).
-        warning = verdict.get("warning")
-        warned = (f'<div class="callout">{kit.icon("red")}<p class="small">{kit.prose(warning)}</p></div>'
-                  if warning else "")
-        # And what the CLI says of the window beside its length (#927): one
-        # line, and More opens the notes. The info line with the info icon, a
-        # warning with the warning one, as the report page draws them (#1167).
-        notes = [kit.marked(note) for note in rep.get("notes") or []]
-        if notes:
-            said = "".join(f'<div class="callout">{kit.note_icon(warns)}<p class="small">{kit.prose(note)}</p></div>'
-                           for warns, note in notes)
-            title = t("start.reports.notes")
-            more = kit.drawer(f"notes-{len(cards)}", title, said)
-            warned += (f'<div class="callout">{kit.note_icon(any(warns for warns, _ in notes))}'
-                       f'<p class="small">{e(title)} {more}</p></div>')
         cards.append(
-            f'<li class="rep"><div class="rowf">{kit.verdict_pill(verdict.get("level"))}{name}</div>{warned}'
+            f'<li class="rep"><div class="rowf">{kit.verdict_pill(verdict.get("level"))}{name}</div>'
+            f'{_warned(rep, f"notes-{len(cards)}")}'
             f'<p class="measure">{e(localised(verdict.get("text")) or "")}</p>'
-            f'<p class="small sub measure">{kit.prose(rep["plain_beside" if boarded else "plain"])}</p>'
+            f'<p class="small sub measure">{kit.prose(rep["plain"])}</p>'
             f'<div class="rowf"><a class="btn line" href="{e(href)}">{e(t("start.see_report"))}</a></div></li>')
     if far_card:
         cards.append(far_card)
@@ -1689,20 +1712,24 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     # server takes the press.
     cards = layout.cards.left + layout.cards.right + layout.cards.wide
     focus = dash.report_of((check or {}).get("offer") or {}, view["latest"])
+    parts["investigations"] = _investigations(view, link)
+    # A hunt.json that does not load is said where the report is, when the
+    # state has no card of investigations to say it in (#580).
+    lost = view.get("hunt_unreadable")
+    if lost and any(name == "investigations" for column in drawn_parts(layout.cards, parts) for _, name in column):
+        lost = None
     if "board" in cards and focus is not None and focus.get("checks"):
         ask = (link("dig-ask-of", scenario=focus["key"]) if focus.get("key") else link("dig-ask"))
         flags = bool(ask) and "for_agent" in cards and any(c["hot"] for c in focus["checks"])
-        parts["board"] = _board(focus, link, flags)
+        parts["board"] = _board(focus, link, flags, lost, timed=layout.headline.key == "dash.head.took")
         if flags:
             parts["for_agent"] = _for_agent(focus, ask)
             forms.add("dig-ask")
-    parts["reports"] = _reports(view, link, far_card, own=not several, boarded=bool(parts.get("board")))
+    # The board says what the report's card would, in its place (#1516).
+    parts["reports"] = _reports(view, link, far_card, own=not several and not parts.get("board"))
     parts["launches"] = _spread_card(dash.report_of((check or {}).get("offer") or {}, view["latest"]), layout.kpis)
-    parts["investigations"] = _investigations(view, link)
     on_page = {name for column in drawn_parts(layout.cards, parts) for _, name in column}
-    if view.get("hunt_unreadable") and "investigations" not in on_page and "reports" in on_page:
-        # A hunt.json that does not load is said where the reports are, when
-        # the state has no card of investigations to say it in (#580).
+    if lost and "board" not in on_page and "reports" in on_page:
         parts["reports"] += f'<p class="small measure">{kit.prose(view["hunt_unreadable"])}.</p>'
     forms = {form for form in forms if _FORM_PART[form] in on_page}
     choices = ((check or {}).get("offer") or {}).get("choices") or ()

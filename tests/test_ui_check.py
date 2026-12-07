@@ -1193,7 +1193,7 @@ def test_check_again_compares_with_the_report_before_it(project):
     check("one sentence says a comparison was made, in the words of its plain reading", said
           == f"It was compared with the report before it. {verdict['headline']}. {verdict['text']} See what changed"
           and verdict["headline"] == "Faster by 0.4 s", said)
-    check("the new report is the one on show", "The launch takes 1.5 s" in page.one("ul", "reps").text)
+    check("the new report is the one on show, in the head (#1516)", "1.5 s" in page.one("h1").text, page.one("h1").text)
     link = page.one("p", id="run-compare").one("a")
     check("and a link leads to the page of the comparison", link.attrs["href"] == f"/{site.token}/after")
     after = read(get(site, "after").body)
