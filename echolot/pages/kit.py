@@ -665,12 +665,17 @@ def said_ms(said: str) -> str:
 
 def beside(times: Sequence[float], head: str) -> list[str]:
     """Times in the unit, and with the digits, the head says its time in
-    (`head`, as `plain` says it: "1.2 s", "480 ms"): the median the head
-    says reads the same in a cell, and two launches may then read alike
-    (#1482 wrote one median in two precisions on the comparison)."""
+    (`head`, as `plain` says it: "1.2 s", "480 ms"), so one precision runs
+    through the page (#1482 wrote one median in two precisions on the
+    comparison). Where two of them would read alike and are not, all take
+    one digit more (#1522): "1.21 · 1.24 · 1.31 s", not "1.2 · 1.2 · 1.3 s",
+    whose spread is gone."""
     number, unit = head.split(" ")
     digits = len(number.split(".")[1]) if "." in number else 0
-    return [said_ms(f"{ms / 1000 if unit == 's' else ms:.{digits}f} {unit}") for ms in times]
+    said = [in_unit(ms, unit, digits) for ms in times]
+    if len(set(said)) < len(said) and len(set(times)) > len(set(said)):
+        said = [in_unit(ms, unit, digits + 1) for ms in times]
+    return [said_ms(x) for x in said]
 
 
 def one_unit(times: Sequence[float], head: str | None = None) -> list[str]:

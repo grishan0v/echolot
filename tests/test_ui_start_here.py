@@ -263,14 +263,23 @@ def test_the_head_says_the_state_in_one_line_with_one_primary_button_after_the_s
         check("the headline holds the report's time, in its unit", took.split(" ")[-1] in ("s", "ms")
               and took in page.one("h1").text, (took, page.one("h1").text))
     if head == "dash.head.took":
-        # The head's time, the figures, the Launches card's cells and its
-        # key: one unit, the limit's, and one precision ("1.2 s" beside
-        # "2.0 s", "under 0.1 s").
+        # The head's time, the figures and the Launches card's key: one
+        # unit, the limit's, and one precision ("1.2 s" beside "2.0 s",
+        # "under 0.1 s"). Its cells too, or one digit more where two would
+        # read alike (#1522): "1.18 · 1.20 · 1.26 s".
+        def form(x: str) -> tuple[str, int]:
+            return x.split(" ")[-1], len(x.split(" ")[-2].partition(".")[2])
+
         times = [page.one("h1").text.rsplit(" — ", 1)[-1]] + [
             _figure(dd) for dd in page.one("dl", "dash-kpis").all("dd")[:2]] + [
-            b.text for ul in page.all("ul", "ln-cells") + page.all("ul", "ln-key") for b in ul.all("b")]
-        forms = {(x.split(" ")[-1], len(x.split(" ")[-2].partition(".")[2])) for x in times}
+            b.text for ul in page.all("ul", "ln-key") for b in ul.all("b")]
+        cells = [b.text for ul in page.all("ul", "ln-cells") for b in ul.all("b")]
+        forms = {form(x) for x in times}
         check("every time on the page in one unit and to one precision", len(forms) == 1, times)
+        unit, digits = forms.pop()
+        check("the cells in that unit, to its digits or one more where two would read alike",
+              {form(x) for x in cells} <= {(unit, digits), (unit, digits + 1)} and len({form(x) for x in cells}) <= 1
+              and (form(cells[0]) == (unit, digits) or len(set(cells)) == len(cells)), (times, cells))
     crumb = [n.text for n in page.one("span", "crumb").all("span", "mono") + page.one("span", "crumb").all("b")]
     sub = page.all("p", "dash-sub")
     check("the line under the headline does not say the crumb again",
@@ -358,9 +367,10 @@ def _seconds(said: str) -> tuple[float, str, int]:
 def test_report_ok_has_the_launches_card_in_the_head_s_unit(project, low, mid, high):
     """The Launches card beside the checks (#1505): the report's fastest,
     median and slowest launch in three cells, in the unit and with the
-    digits of the head's time, so the one median reads one way on the page
-    even where two launches then read alike; and how the main thread spent
-    the window, with its key in the head's unit and digits too (#1506)."""
+    digits of the head's time, so the one median reads one way on the page;
+    where two would then read alike, all three to one digit more, so the
+    spread stays (#1522); and how the main thread spent the window, with
+    its key in the head's unit and digits (#1506)."""
     page = read(get(_launched(project, low, mid, high)).body)
     check("the page is report_ok", page.one("div", "dash").attrs["data-state"] == dash.REPORT_OK)
     card = page.one("section", id="spread")
@@ -372,14 +382,20 @@ def test_report_ok_has_the_launches_card_in_the_head_s_unit(project, low, mid, h
     check("three cells, the median marked", words == ["fastest", "median", "slowest"]
           and "ln-md" in cells[1].attrs["class"], (words, [c.attrs for c in cells]))
     head = _figure(page.one("dl", "dash-kpis").all("dd")[0])
-    check("the median in the card is the head's, as written", said[1] == head, (said, head))
     got = [_seconds(x) for x in said]
     _, unit, digits = _seconds(head)
+    scale = 1000 if unit == "s" else 1
+    if len({f"{v / scale:.{digits}f}" for v in (low, mid, high)}) < 3:
+        check("two would read alike at the head's digits: all three to one more, apart, the median the head's",
+              len(set(said)) == 3 and f"{got[1][0] / scale:.{digits}f} {unit}" == head, (said, head))
+        digits += 1
+    else:
+        check("the median in the card is the head's, as written", said[1] == head, (said, head))
     half = 0.5 * 10 ** -digits * (1000 if unit == "s" else 1)
     check("the figures are the report's min, median and max",
           all(abs(v - want) <= half + 1e-9 for (v, _, _), want in zip(got, (low, mid, high), strict=True)),
           (said, head))
-    check("written in the head's unit and digits", {(u, d) for _, u, d in got} == {(unit, digits)}, (said, head))
+    check("written in the head's unit, to one precision", {(u, d) for _, u, d in got} == {(unit, digits)}, (said, head))
     key = [li.text for li in card.one("ul", "ln-key").all("li")]
     check("the main thread's bar, with its key in the head's unit and digits",
           card.one("div", "ln-bar").attrs["role"] == "img" and len(card.one("div", "ln-bar").all("i")) == 3
