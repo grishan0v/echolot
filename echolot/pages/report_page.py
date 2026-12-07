@@ -102,9 +102,12 @@ def _checks(report: dict[str, Any]) -> list[dict[str, Any]]:
     by level, then by the largest thing found, then as the report lists them."""
     out = []
     for i, det in enumerate(report.get("detectors") or []):
-        words = det.get("plain") or {}
-        level = det.get("attention")
         did = str(det.get("id") or "")
+        # A detector's own texts in the page's language, where they are the
+        # header's words (`i18n.detector`).
+        words = {k: i18n.detector(did, k, v) if k in i18n.DETECTOR_FIELDS and isinstance(v, str) else v
+                 for k, v in (det.get("plain") or {}).items()}
+        level = det.get("attention")
         # In the report's order, which a report this version did not write
         # may not keep: a row in every repeat before a longer one seen once.
         rows = sorted(det.get("rows") or [], key=merge_mod.standing, reverse=True)

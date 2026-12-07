@@ -43,7 +43,7 @@ from .. import files, moves, plain
 from .. import merge as merge_mod
 from .. import render as render_mod
 from .. import when as when_mod
-from . import kit, md, report_page
+from . import i18n, kit, md, report_page
 from .i18n import markup, t
 from .kit import e
 from ..words import is_number as _is_number
@@ -339,8 +339,8 @@ def _checks(reading: dict[str, Any]) -> list[dict[str, Any]]:
         movement = item.get("movement")
         out.append({"item": item, "id": did, "key": key, "movement": movement,
                     "group": GROUP.get(movement, "unchecked"), "quiet": movement in _QUIET or movement not in GROUP,
-                    "title": str(item.get("title") or did), "text": str(item.get("text") or ""),
-                    "why": str(item.get("why") or ""),
+                    "title": i18n.detector(did, "title", str(item.get("title") or did)),
+                    "text": str(item.get("text") or ""), "why": i18n.detector(did, "why", str(item.get("why") or "")),
                     "before": item.get("before") or {}, "after": item.get("after") or {}})
     return out
 

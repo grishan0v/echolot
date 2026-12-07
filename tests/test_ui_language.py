@@ -251,6 +251,51 @@ def test_every_page_the_server_draws_has_the_switch_in_its_language(project):
                 check("and the page of no address speaks it", back in page.text, page.text)
 
 
+def test_every_detectors_texts_are_in_every_catalog():
+    """#1528: a check's name, why it matters and what a clean result says
+    come from its detector's header, in English. Each is a message of every
+    catalog, `detector.<id>.<field>`, the English one the header's words to
+    the letter."""
+    shipped = plain.shipped_texts()
+    check("the package ships detectors", shipped)
+    for code in i18n.languages():
+        held = i18n.catalog(code)
+        missing = [f"detector.{did}.{field}" for did in shipped for field in i18n.DETECTOR_FIELDS
+                   if not isinstance(held.get(f"detector.{did}.{field}"), str) or not held[f"detector.{did}.{field}"]]
+        check(f"{code}: a message for each detector's every text", not missing, missing)
+    en = i18n.catalog("en")
+    differ = [did for did, texts in shipped.items()
+              if tuple(en[f"detector.{did}.{field}"] for field in i18n.DETECTOR_FIELDS) != texts]
+    check("en.json says each as the header does", not differ, differ)
+
+
+def _no_english_title(page: str) -> list[str]:
+    """The detectors' English titles a page still names a check by: the
+    whole text of an element, a tile's title or a ticket's. A sentence of
+    what a check found is the engine's and not one of these."""
+    return [title for title, *_ in plain.shipped_texts().values()
+            if re.search(rf">\s*{re.escape(html.escape(title, quote=False))}\s*<", page)]
+
+
+def test_the_russian_report_and_board_name_the_checks_in_russian(marker_report, project):
+    """#1528: the Russian report, and the start page's board over the same
+    report, named every check in English."""
+    report = plain.annotate(json.loads(json.dumps(marker_report)))
+    with i18n.use("ru"):
+        page = report_page.render(report)
+    check("the report", not _no_english_title(page), _no_english_title(page))
+    check("which names them in Russian", "Зависания, которые записала система" in page)
+    site = site_of(project.ready().traces().report(data=report))
+    board = get(site, Cookie="echolot-lang=ru").body
+    check("the page is about it, with its board", 'data-card="board"' in board, board[:300])
+    check("the board", not _no_english_title(board), _no_english_title(board))
+    settings = board.split('class="drawer" id="settings"', 1)[1]
+    check("and the thresholds of All settings, by the checks' names", "<b>Зависания, которые записала система</b>" in settings)
+    english = get(site).body
+    check("and in English, the header's words as they were",
+          "Freezes the system recorded" in english and "Зависания" not in english)
+
+
 def test_the_start_page_in_russian(project):
     site = site_of(project.ready().traces().report(within=True))
     page = read(get(site, **{"Cookie": "echolot-lang=ru"}).body)
