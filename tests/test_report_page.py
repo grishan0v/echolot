@@ -460,13 +460,13 @@ def test_a_page_load_with_no_end_anchor_whose_repeats_diverged_says_what_the_cli
     warned = [p.text for p in main_.one("div", id="window-notes").all("p")]
     said = [p.text for p in main_.one("div", id="window-said").all("p")]
     notes = warned + said
-    check("and the two lines report.md writes, near the headline: the one it marks with ⚠️ as a warning, "
-          "the other as what it says (#1167)", len(notes) == 2
-          and warned[0].startswith("Repeat windows diverged 3.9x. These are not repeats of one scenario")
+    check("and the two notes report.md writes, near the headline: the one it marks with ⚠️ as a warning, "
+          "the other as what it says (#1167); the repeats apart in the page's words (#1546)", len(notes) == 2
+          and warned[0].startswith("The repeats' times differ 3.9-fold, so they are not repeats of one scenario")
           and said[0].startswith("No end anchor in the scenario: the window runs to where the process's last "
                                  "slice ends"), (warned, said))
     written = report_mod.to_markdown(rep)
-    check("in its words", all(n.split(":")[0] in written for n in notes))
+    check("the file keeps its own words", "Repeat windows diverged 3.9x" in written and said[0].split(":")[0] in written)
     check("a report with neither has no such note", not page_of(known()).all("div", id="window-notes"))
 
 

@@ -1312,17 +1312,26 @@ def range_lines(rng: dict[str, Any]) -> list[str]:
             f"read with the scenario's process and thresholds."]
 
 
-def mixed_lines(window: dict[str, Any]) -> list[str]:
+def mixed_lines(window: dict[str, Any], say: Any = None) -> list[str]:
     """The warning about a set whose repeats are two windows: the app called
     `reportFullyDrawn` in some and not in others, or went on to another
     activity by itself in some. The medians mix the two, and `compare`
     refuses the report: the warning is said exactly where `mixed` finds the
     set mixed. `report.md` writes it under the window's line, and the start
     page and the report page show it from here (#1283). Empty for a set
-    whose repeats are one window."""
+    whose repeats are one window. `say`, a page's words (#1546):
+    `say.mixed_drawn(called, total, rest)`, or `say.mixed_closed(counted,
+    total)` with each way a repeat closed and in how many."""
     runs = mixed({"window": window})
     if not runs:
         return []
+    if say and FULLY_DRAWN in runs:
+        called, total = (int(n) for n in runs[FULLY_DRAWN].split("/"))
+        rest = sum(int(n.split("/")[0]) for kind, n in runs.items() if kind != FULLY_DRAWN)
+        return [say.mixed_drawn(called, total, rest)]
+    if say:
+        counted = [(kind, int(n.split("/")[0])) for kind, n in sorted(runs.items(), reverse=True)]
+        return [say.mixed_closed(counted, int(next(iter(runs.values())).split("/")[1]))]
     if FULLY_DRAWN in runs:
         # The app called it in some repeats and not in others (#1279): a
         # window run on to the call and one closed without it.

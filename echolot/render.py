@@ -265,15 +265,22 @@ def crashed_said(left: list[dict[str, Any]], read: int) -> str:
             f"other {read}.")
 
 
+def no_window_groups(left: list[dict[str, Any]]) -> dict[str, list[str]]:
+    """The traces `analyze` left out because they gave no window, by the
+    reason each gave: the reason, and the traces' names in backticks."""
+    groups: dict[str, list[str]] = {}
+    for e, shown in zip(left, left_names(left), strict=True):
+        reason = str(e["said"]).replace(f" in trace {Path(e['trace']).name}", "")
+        groups.setdefault(reason if reason.endswith(".") else f"{reason}.", []).append(f"`{shown}`")
+    return groups
+
+
 def no_window_said(left: list[dict[str, Any]], read: int) -> str:
     """The sentence for the traces `analyze` left out because they gave no
     window at all (#466): no process the mask matches, or no launch of it
     under `window: launch`. Each with its reason, the traces of one reason
     together, which in a set is all of them as a rule."""
-    groups: dict[str, list[str]] = {}
-    for e, shown in zip(left, left_names(left), strict=True):
-        reason = str(e["said"]).replace(f" in trace {Path(e['trace']).name}", "")
-        groups.setdefault(reason if reason.endswith(".") else f"{reason}.", []).append(f"`{shown}`")
+    groups = no_window_groups(left)
     named = ", ".join(n for names in groups.values() for n in names)
     if len(groups) == 1:
         (reason, _), = groups.items()
@@ -284,13 +291,15 @@ def no_window_said(left: list[dict[str, Any]], read: int) -> str:
     return f"Left out: {named}. {said} The numbers are over the other {read}."
 
 
-def left_out_lines(report: dict[str, Any]) -> list[str]:
+def left_out_lines(report: dict[str, Any], say: Any = None) -> list[str]:
     """What a merged report says of the recordings it is not over, each kind
     in its own words: one recording named twice, starts that were not cold,
     launches that ended elsewhere or had not ended, an app that crashed while
     it started, traces with no window.
     The report's header and the overview say them under the runs, and the
-    page beside the window's length: each is a set smaller than recorded."""
+    page beside the window's length: each is a set smaller than recorded.
+    `say`, where a page says a note in its own words (`report_page`, #1546):
+    the traces with no window, by `say.no_window(groups, read)`."""
     traces = report.get("traces")
     read = len(traces or [None])
     out = [f"> {sets_mod.said(a)}" for a in report.get("directories") or []
@@ -306,7 +315,8 @@ def left_out_lines(report: dict[str, Any]) -> list[str]:
     if report.get("crashed"):
         out.append(f"> ⚠️ {crashed_said(report['crashed'], read)}")
     if report.get("no_window"):
-        out.append(f"> ⚠️ {no_window_said(report['no_window'], read)}")
+        out.append(say.no_window(no_window_groups(report["no_window"]), read) if say
+                   else f"> ⚠️ {no_window_said(report['no_window'], read)}")
     first = report.get("first_since_install")
     if isinstance(first, list) and first:
         out.append(f"> {first_since_said(first, report)}")
@@ -1601,12 +1611,17 @@ def timeline_lines(moments: list["timeline_mod.Moment"], det_id: str,
     return [line if told else f"{line}. {timeline_mod.HOW}"]
 
 
-def _diverged_lines(w: dict[str, Any]) -> list[str]:
+def _diverged_lines(w: dict[str, Any], say: Any = None) -> list[str]:
     """Repeats of one scenario cannot differ several-fold. If they do, they
-    are not repeats, and a median across them means nothing."""
+    are not repeats, and a median across them means nothing. `say`, a page's
+    words (`left_out_lines`): `say.diverged(times, kind)`, `kind` the launch,
+    the whole recording or anchors."""
     low, high = w.get("duration_ms_min"), w.get("duration_ms_max")
     if not (low and high and high > 2 * low):
         return []
+    if say:
+        kind = "launch" if launch_mod.is_launch(w) else "whole" if launch_mod.is_whole(w) else "anchored"
+        return [say.diverged(f"{high / low:.1f}", kind)]
     return [f"> ⚠️ Repeat windows diverged {high / low:.1f}x. These are not "
             f"repeats of one scenario: "
             + ("the launches did different things"
@@ -1634,7 +1649,7 @@ def _near_said(anchor: dict[str, Any]) -> str:
             + ", which " + ("reads" if len(near) == 1 else "read") + " like it. ")
 
 
-def _window_warning_lines(w: dict[str, Any]) -> list[str]:
+def _window_warning_lines(w: dict[str, Any], say: Any = None) -> list[str]:
     """What makes the numbers below not about the scenario: an anchor that
     missed or never closed, a scenario with none, repeats of different
     processes, a window that opened inside a wait.
@@ -1642,6 +1657,11 @@ def _window_warning_lines(w: dict[str, Any]) -> list[str]:
     The whole report says them above its findings, and so does the overview:
     outside a terminal `analyze` prints the overview alone (#492), and these
     are the lines that decide whether its table is worth reading at all.
+
+    `say`, a page's words (`left_out_lines`): an anchor that matched only
+    before the start, missed in some repeats, was not found or never closed,
+    by `say.anchor(case, key, glob, **facts)`, and a window that opened
+    inside a wait by `say.opened_blocked(inside, launch)`.
     """
     out: list[str] = []
     # An anchor that never matched silently collapses the window onto the whole
@@ -1650,7 +1670,16 @@ def _window_warning_lines(w: dict[str, Any]) -> list[str]:
     for key, label in (("start_anchor", "Start"), ("end_anchor", "End")):
         anchor = w.get(key)
         missed = short_runs(anchor.get("missed")) if anchor else None
-        if anchor and anchor.get("matches") == 0 and anchor.get("before_start"):
+        if say and anchor and anchor.get("matches") == 0 and anchor.get("before_start"):
+            out.append(say.anchor("before_start", key, anchor["glob"], n=anchor["before_start"]))
+        elif say and missed:
+            out.append(say.anchor("missed", key, anchor["glob"], k=missed[0], n=missed[1]))
+        elif say and anchor and anchor.get("matches") == 0:
+            near = [n for n in anchor.get("near") or [] if isinstance(n, str)]
+            out.append(say.anchor("not_found", key, anchor["glob"], near=near))
+        elif say and anchor and anchor.get("unfinished"):
+            out.append(say.anchor("unfinished", key, anchor["glob"]))
+        elif anchor and anchor.get("matches") == 0 and anchor.get("before_start"):
             out.append(
                 f"> ⚠️ {label} anchor `{anchor['glob']}` occurs only before the "
                 f"start anchor ({anchor['before_start']} time(s)), so nothing "
@@ -1698,7 +1727,9 @@ def _window_warning_lines(w: dict[str, Any]) -> list[str]:
     # boundary; thread states are clipped, so the beginning of a stall that
     # started before the anchor is simply not in the report.
     inside = w.get("opened_inside")
-    if inside and inside.get("material") and launch_mod.is_launch(w):
+    if say and inside and inside.get("material"):
+        out.append(say.opened_blocked(inside, launch_mod.is_launch(w)))
+    elif inside and inside.get("material") and launch_mod.is_launch(w):
         # A launch window has no anchor to move: the app was already running
         # when it was brought to the front.
         out.append(
