@@ -341,11 +341,12 @@ def _figure(c: dict[str, Any], first: str) -> str:
     """The big figure of a check's tile: the first time its own sentence says,
     so that the figure and the words never disagree ("waited 4 ms" under a
     figure of the row's 16 ms would), or its first row's where the sentence
-    says none."""
+    says none. Nothing where that is no time at all: a check whose rows are
+    moments, not stretches, measured no duration (`anr`), and "0.0 ms" would
+    read as a freeze that took none."""
     found = _TIME.search(re.sub(r"`[^`]*`", "", first))
-    if found:
-        return f"{found.group(1)} {found.group(2)}"
-    return _said_ms(_value(c["rows"][0]))
+    figure = f"{found.group(1)} {found.group(2)}" if found else _said_ms(_value(c["rows"][0]))
+    return figure if float(figure.split(" ")[0]) > 0 else ""
 
 
 def _runs_chip(row: dict[str, Any], ctx: Any) -> str:
