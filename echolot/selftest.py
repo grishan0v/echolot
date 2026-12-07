@@ -17979,6 +17979,26 @@ def _launch_cells_apart_check(_report):
         assert kit.beside([1210.0, 1240.0, 1310.0], "1.2 s") == ["1,21\u00a0с", "1,24\u00a0с", "1,31\u00a0с"]
 
 
+@logic("ui: the main thread's four states are one neutral scale on the start page and the report, from base.css's "
+       "--st-*, and a segment's word reads at 4.5:1 on it in both themes (#1542)")
+def _state_scale_check(_report):
+    import re as _re
+    from .pages import i18n, kit, report_page, tokens
+
+    for sheet, prefix in (("start.css", "ln"), ("report.css", "s")):
+        css = kit.asset(sheet)
+        for state in ("on", "sleep", "wait", "kernel"):
+            rule = _re.search(rf"\.{prefix}-{state} \{{([^}}]*)\}}", css)
+            assert rule and f"background: var(--st-{state});" in rule.group(1), (sheet, state)
+    for theme in tokens.THEMES:
+        low = [(w, g) for w, g, r in tokens.pairs(theme) if g.startswith("--st-") and r < tokens.MINIMUM]
+        assert len(tokens.states(theme)) == 4 and not low, (theme, low)
+    report = {"window": {"main_thread": {"on_cpu": 700.0, "waiting_for_cpu": 1200.0, "window_ms": 1900.0}}}
+    with i18n.use("en"):
+        bar = report_page._main_thread(report, "1.9 s", "1.9 s")
+    assert '<i class="s-wait s-small"' in bar and '<i class="s-on s-small"' not in bar, bar
+
+
 @logic("ui: a page in Russian writes a decimal with a comma, \"1,9 с\", and thousands apart by a space; in English a "
        "figure is as the CLI writes it (#1517)")
 def _decimal_sign_check(_report):

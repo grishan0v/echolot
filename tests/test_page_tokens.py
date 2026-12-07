@@ -78,10 +78,26 @@ def test_every_word_reads_on_its_ground(theme):
     check("ink and ink2 on every ground, a level's word on its ground, the button's word on the button",
           {(w, g) for w, g, _ in measured} >= {("--ink", "--card over --app"), ("--ink2", "--card over --app"),
                                                ("--red", "--red-b"), ("--amber", "--amber-b"), ("--green", "--green-b"),
-                                               ("--grey", "--grey-b"), ("--blue", "--blue-b"), ("--btnt", "--btn")},
+                                               ("--grey", "--grey-b"), ("--blue", "--blue-b"), ("--btnt", "--btn"),
+                                               ("--btnt", "--st-on"), ("--btnt", "--st-sleep"), ("--ink", "--st-kernel")},
           measured)
     low = [(w, g, round(r, 2)) for w, g, r in measured if r < tokens.MINIMUM]
     check(f"each at 4.5:1 or more in the {theme} theme", not low, low)
+
+
+@pytest.mark.parametrize("theme", tokens.THEMES)
+def test_the_main_threads_states_are_one_neutral_scale(theme):
+    """The four states of the main thread (#1542): the bar's fill, two
+    mixes of it into the track and the track, darkest to lightest in the
+    light theme and lightest to darkest in the dark; no level's colour."""
+    tok, scale = tokens.colours(theme), tokens.states(theme)
+    check("on, sleep, wait and kernel", list(scale) == ["on", "sleep", "wait", "kernel"], scale)
+    check("the scale runs from the fill to the track", scale["on"] == tok["--fill"] and scale["kernel"] == tok["--track"],
+          scale)
+    lum = [sum(scale[k][:3]) for k in ("on", "sleep", "wait", "kernel")]
+    check("in steps one way", lum == sorted(lum) or lum == sorted(lum, reverse=True), lum)
+    check("the wait segment carries no word: its ground holds none at 4.5:1 in the dark",
+          "wait" not in tokens.state_words(), tokens.state_words())
 
 
 def test_the_ratio_is_wcag_s():
@@ -178,3 +194,40 @@ def test_the_picked_scenarios_lines_are_in_the_first_ink_on_its_surface(project,
         check("a card not picked keeps --ink2", rest != ink, rest)
     finally:
         chrome.close()
+
+
+@pytest.mark.skipif(CHROME is None, reason="no Chrome here to open the pages in")
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+def test_a_main_thread_state_is_one_colour_on_the_start_page_and_the_report(project, tmp_path, dark):  # noqa: F811 - the fixture of test_ui
+    """#1542: the report's bar drew "waiting for a free core" blue, where the
+    start page's Launches card drew it on the neutral scale. Both now take
+    the four states from `--st-*`: each state's segment and swatch is one
+    colour on both pages, in both themes."""
+    from echolot import plain
+    from tests.test_report_page import make
+    from tests.test_ui import get, site_of
+    rep = make([], duration=1920.0, budget=500.0)
+    rep["window"] |= {"duration_ms_min": 1900.0, "duration_ms_max": 1980.0, "main_thread": {
+        "on_cpu": 900.0, "sleeping": 500.0, "waiting_for_cpu": 300.0, "in_kernel": 220.0, "window_ms": 1920.0}}
+    project.ready().report(".echolot/out", plain.annotate(rep))
+    site = site_of(project)
+    colours = """(sel) => Object.fromEntries([...document.querySelectorAll(sel)].map(n => [
+      [...n.classList].find(c => /^(ln|s)-(on|sleep|wait|kernel)$/.test(c)).replace(/^(ln|s)-/, ''),
+      getComputedStyle(n).backgroundColor]))"""
+    chrome = browser.Chrome(CHROME)
+    try:
+        got = {}
+        for name, path, bar, key in (("start", "", ".ln-bar i", ".ln-key .ln-sw"), ("report", "report", ".seg i", ".seg-k .sw")):
+            page = tmp_path / f"{name}.html"
+            page.write_text(get(site, path).body, encoding="utf-8")
+            tab = chrome.page(1440, 900, reduce=True, dark=dark)
+            tab.goto(page.as_uri())
+            got[name] = tab.eval(f"({colours})('{bar}')"), tab.eval(f"({colours})('{key}')")
+            tab.close()
+    finally:
+        chrome.close()
+    (start_bar, start_key), (report_bar, report_key) = got["start"], got["report"]
+    check("both bars draw the four states", set(start_bar) == set(report_bar) == {"on", "sleep", "wait", "kernel"}, got)
+    check("each state is one colour on both pages, in its bar and in its key",
+          start_bar == report_bar == start_key == report_key, got)
+    check("four colours, none of them a level's", len(set(start_bar.values())) == 4, start_bar)

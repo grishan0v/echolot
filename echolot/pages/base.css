@@ -59,6 +59,14 @@
     --wash: rgba(255, 255, 255, .06); --wash-on-btn: rgba(0, 0, 0, .12); --scrim: rgba(0, 0, 0, .5);
     color-scheme: dark;
 }
+/* The main thread's four states, on one neutral scale from a bar's fill to its track, in both themes: the start
+   page's Launches card and the report's bar draw them from these, so a state is one colour on every page. A word
+   inside a segment takes the state's `-t`; a state with none carries no word, its ground holds none at 4.5:1. */
+:root {
+  --st-on: var(--fill); --st-sleep: color-mix(in srgb, var(--fill) 64%, var(--track));
+  --st-wait: color-mix(in srgb, var(--fill) 32%, var(--track)); --st-kernel: var(--track);
+  --st-on-t: var(--btnt); --st-sleep-t: var(--btnt); --st-kernel-t: var(--ink);
+}
 /* Names that are no colour of their own: the type, the space, the shapes. */
 :root {
   --sans: "Outfit", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;

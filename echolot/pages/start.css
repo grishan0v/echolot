@@ -465,10 +465,10 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
 .ln-key li { display: inline-flex; align-items: center; gap: var(--s2); }
 .ln-key b { color: var(--ink); font-weight: 500; }
 .ln-sw { width: 8px; height: 8px; border-radius: var(--r-o); flex: none; }
-.ln-on { background: var(--fill); }
-.ln-sleep { background: color-mix(in srgb, var(--fill) 64%, var(--track)); }
-.ln-wait { background: color-mix(in srgb, var(--fill) 32%, var(--track)); }
-.ln-kernel { background: var(--track); }
+.ln-on { background: var(--st-on); }
+.ln-sleep { background: var(--st-sleep); }
+.ln-wait { background: var(--st-wait); }
+.ln-kernel { background: var(--st-kernel); }
 /* Beside Launches the two columns end level where they nearly do: where their own ends are at most 64 px apart,
    `base.js` sets `level` and the last card of each grows to the taller column's end. Further apart, and with script
    off, each card keeps its own height and the shorter column ends where its cards do: a card stretched by hundreds of

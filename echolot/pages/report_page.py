@@ -559,6 +559,9 @@ def _runs_cells(report: dict[str, Any], ctx: Any) -> str:
 # The main thread's states as a reader says them, the report's own words in the tooltip.
 _STATES = (("on_cpu", "report.state.on_cpu", "s-on"), ("sleeping", "report.state.sleeping", "s-sleep"),
            ("waiting_for_cpu", "report.state.waiting_for_cpu", "s-wait"), ("in_kernel", "report.state.in_kernel", "s-kernel"))
+# The states whose segment carries its label where it fits: the ground of `s-wait`, the scale's light grey, holds no
+# word at 4.5:1 in the dark theme (`base.css`, `--st-*`), so its label is in the key and the tip alone.
+_WORDED = ("s-on", "s-sleep", "s-kernel")
 # The narrowest the bar is while it shows names inside it: under 700 px the page leaves them to the key (`report.css`),
 # and at 700 px the bar is what is left of 700 after the page's gutters (2 x 24), the tile's padding (2 x 24), the well's
 # (2 x 18) and a scrollbar: some 550 px, less the gaps between its segments. A name is written inside a segment only where
@@ -601,7 +604,7 @@ def _main_thread(report: dict[str, Any], took: str, head: str = "") -> str:
         said = t(key_)
         share = ms / window * 100
         label = f"{said} · {time}"
-        inside = e(label) if _fits_inside(label, share) else ""
+        inside = e(label) if cls in _WORDED and _fits_inside(label, share) else ""
         tip = f"{e(_budget_label(k, labels.get(k, k)))}&#10;{e(t('report.tip.share', value=kit.exact(ms), share=Figure(f'{share:.1f}'), of=kit.exact(window)))}"
         seg.append(f'<i class="{cls}{"" if inside else " s-small"}" style="flex:{ms:.2f} 1 0" tabindex="0" data-tip="{tip}">{inside}</i>')
         key.append(f'<li><i class="sw {cls}"></i>{e(said)} <b>{e(time)}</b> {share:.0f}%</li>')
