@@ -889,7 +889,7 @@ START_KEYS = frozenset({
     "ready.computer.unchecked", "ready.hunt.kept_one", "ready.hunt.open", "ready.hunt.recorded",
     "ready.inv.answer", "ready.inv.so_far", "ready.lead.app", "ready.lead.computer",
     "ready.lead.phone", "ready.next.no_app", "ready.phone.connected", "ready.phone.not_ready",
-    "ready.phone.several", "ready.repo_read", "ready.report.made", "ready.report.one_nothing", "ready.report.some",
+    "ready.phone.several", "ready.repo_read", "ready.report.made",
     "ready.runs.launch", "ready.state.green", "ready.state.grey", "ready.state.red", "ready.state_said.green",
     "ready.state_said.grey", "ready.state_said.red", "ready.times.once", "setup.app.found_in_variant",
     "setup.app.lead", "setup.cannot.lead", "setup.cannot.title", "setup.going", "setup.limit.hint", "setup.says",

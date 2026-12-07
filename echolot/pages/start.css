@@ -39,6 +39,11 @@
 @media (min-width: 1121px) { .dash-cols:not(.one) .dash-kpis { padding-top: calc(var(--s4) + 1px); } }
 @media (max-width: 1120px) {
   .dash-cols, .dash-cols.one { grid-template-columns: minmax(0, 1fr); }
+  /* One under the other, the checks flagged on the board follow the board: the columns open into the grid, and the
+     agent's card comes after the figures and the board, ahead of the rest of the left column (the report's card). */
+  .dash-cols:has([data-holds="for_agent"]) > .dash-col { display: contents; }
+  .dash-cols:has([data-holds="for_agent"]) > .dash-col > :is(.dash-kpis, [data-holds="board"]) { order: -2; }
+  .dash-cols:has([data-holds="for_agent"]) > .dash-col > [data-holds="for_agent"] { order: -1; }
 }
 @media (max-width: 760px) {
   .dash-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); }
@@ -458,3 +463,70 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
 .dash-cols:has([data-card="launches"]) { align-items: stretch; }
 .dash-cols:has([data-card="launches"]) > .dash-col > .dash-card:last-child { flex-grow: 1; align-content: start; }
 @media (max-width: 760px) { .ln-c { min-height: 52px; padding: var(--s2); } }
+
+/* Checks: the report's checks on a board by level. Needs attention and Worth a look are open lanes side by side, a
+   head on --cell and the first tickets under it, the rest behind "N more"; Fine and Not checked are a row each,
+   folded, its head naming the checks, which opens in place. 8 between heads, tickets and lanes; 12 between lanes
+   side by side. A ticket's title opens it in the drawer and its press covers the ticket; the flag beside the title
+   hands the check to the agent. One lane alone lays its tickets out across the card. One column from 760 px down. */
+.bd-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s3); }
+.bd-head > a { flex: none; min-height: var(--h-s); }
+.lanes { display: flex; flex-direction: column; gap: var(--s2); }
+.bd { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: var(--s3); align-items: start; }
+.lane { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.lh { display: flex; align-items: center; gap: var(--s2); min-height: var(--h-l); padding: 0 var(--s3);
+  border-radius: var(--r-m); background: var(--cell); }
+.lh-c { color: var(--ink2); font-size: var(--t-xs); }
+.dt { display: inline-block; width: 8px; height: 8px; border-radius: var(--r-o); flex: none; background: var(--grey); }
+.dt-red { background: var(--red); }
+.dt-yellow { background: var(--amber); }
+.dt-green { background: var(--green); }
+.tks { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: var(--s2); margin: 0;
+  padding: 0; list-style: none; }
+.bd:not(.alone) .tks { grid-template-columns: minmax(0, 1fr); }
+.tk { position: relative; padding: var(--s3); border-radius: var(--r-m); background: var(--cell); min-width: 0; }
+.tk:hover { box-shadow: inset 0 0 0 999px var(--wash); }
+.tk-t { display: flex; align-items: flex-start; gap: var(--s2); }
+.tk-t > a { flex: 1; min-width: 0; color: var(--ink); font-size: var(--t-sm); overflow-wrap: anywhere; }
+.tk-t > a::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-m); }
+.tk-t > a:focus-visible { outline: none; }
+.tk:has(.tk-t > a:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
+.tk-d { margin: var(--s1) 0 0; color: var(--ink2); font-size: var(--t-xs); overflow-wrap: anywhere; }
+.tk-d code { padding: 0; background: none; }
+.tk-f { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s2); margin: var(--s2) 0 0;
+  color: var(--ink2); font-size: var(--t-xs); }
+.tk-f b { color: var(--ink); font-weight: 500; }
+/* the flag: off on --track, flagged on the primary's ground; the box is the label's whole face */
+.fl { position: relative; z-index: 1; display: grid; place-items: center; width: 24px; height: 24px; flex: none;
+  border-radius: var(--r-s); background: var(--track); color: var(--ink2); cursor: pointer; }
+.fl:has(:checked) { background: var(--btn); color: var(--btnt); }
+.fl:hover { box-shadow: inset 0 0 0 999px var(--wash); }
+.fl svg.i { width: 14px; height: 14px; }
+.fl-i { appearance: none; position: absolute; inset: 0; margin: 0; border-radius: inherit; cursor: pointer; }
+.fl-i:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.tk-more > summary, .lane.row > summary { list-style: none; cursor: pointer; }
+.tk-more > summary::-webkit-details-marker, .lane.row > summary::-webkit-details-marker { display: none; }
+.tk-more > summary { width: fit-content; padding: 0 var(--s3); color: var(--ink2); font-size: var(--t-xs);
+  border-radius: var(--r-s); }
+.tk-more > summary:hover { color: var(--ink); }
+.tk-more[open] > summary { margin-bottom: var(--s2); }
+.lane.row > summary:hover { box-shadow: inset 0 0 0 999px var(--wash); }
+.lane.row > .tks { margin-top: var(--s2); }
+.lh-s { flex: 1; min-width: 0; color: var(--ink2); font-size: var(--t-xs); white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; }
+.lh svg.i { width: 16px; height: 16px; color: var(--ink2); }
+.lane.row[open] > summary svg.i { rotate: 180deg; }
+@media (max-width: 760px) {
+  .bd { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* For the agent: a row for each check flagged on the board, the flag at 12 and the title over where and how much. */
+.fa-list { display: flex; flex-direction: column; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.fa-r { display: flex; align-items: center; gap: var(--s3); padding: var(--s3); border-radius: var(--r-m);
+  background: var(--cell); }
+.fa-r[hidden] { display: none; }
+.fa-r > svg.i { width: 16px; height: 16px; color: var(--ink2); }
+.fa-r .tx { display: grid; flex: 1; min-width: 0; }
+.fa-r .tx span { color: var(--ink2); font-size: var(--t-xs); overflow-wrap: anywhere; }
+.fa-none { margin: 0; color: var(--ink2); font-size: var(--t-sm); }
+.fa-none[hidden] { display: none; }

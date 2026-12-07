@@ -293,6 +293,9 @@ details.tg.big > .tg-b { padding-top: var(--s3); gap: var(--s4); }
 .dr-o .i { width: 16px; height: 16px; transform: rotate(-90deg); }
 .t-head > .dr-o { margin-top: 2px; font-size: var(--t-sm); }
 p > .dr-o:only-child { margin-left: calc(-1 * var(--s2)); }
+/* a drawer's link that is the name of what it explains: the name as it reads, with no chevron */
+.dr-o.dr-face { display: block; padding: 0; color: inherit; font-weight: inherit; text-decoration: none; white-space: normal; }
+.dr-o.dr-face:hover { box-shadow: none; }
 .drawer { display: none; position: fixed; inset: 0; z-index: 50; }
 .no-js .drawer:target, .drawer.on { display: block; }
 html:has(.drawer.on), .no-js:has(.drawer:target) { overflow: hidden; }
@@ -587,7 +590,7 @@ code.at { overflow-wrap: break-word; }
 }
 
 @media print {
-  .needs-js, .theme, .lang, .dr-o { display: none !important; }
+  .needs-js, .theme, .lang, .dr-o:not(.dr-face) { display: none !important; }
   html, body, html:has(> body > .page) { background: var(--app); }
   body:has(> .page) { padding: 0; }
   .page { border: 0; padding-inline: 0; }

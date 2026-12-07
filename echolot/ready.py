@@ -810,15 +810,26 @@ _RUNS = {"launch": ("ready.runs.one_launch", "ready.runs.launch"), "run": ("read
          "recording": ("ready.runs.one_recording", "ready.runs.recording")}
 
 
-def report_words(rep: dict, report: dict[str, Any], said: str) -> str:
+# The levels of a check that found something: what the board's open lanes hold.
+_FOUND = (plain.NEEDS_ATTENTION, plain.WORTH_A_LOOK)
+
+
+def report_words(rep: dict, report: dict[str, Any], said: str, *, counts: bool = True) -> str:
     """What `echolot` says of a report in one line of shorthand, as sentences:
     when it was made and from how many launches, how many checks found
-    something, and whether the settings changed since.
+    something, and whether the settings changed since. Without `counts`, all
+    but how many checks found something: the board beside the report's card
+    says that by its lanes.
 
     The facts are the ones that line is printed from (`state._report`), a
     detector is a check and a recording a launch or a run, as in the plain
-    reading. Whether the config changed since is read off the line itself:
-    the rule is `status`'s.
+    reading. How many checks found something is the report's own reading,
+    the ones that need attention or are worth a look, of every check it
+    holds: what the start page's board has in its open lanes and in all of
+    them. A check that found only a marker to move found no finding, as the
+    rule of the colours says, though the line counts it as fired. Whether
+    the config changed since is read off the line itself: the rule is
+    `status`'s.
     """
     ctx = plain._Ctx(report)
     made = _ago(when.iso_epoch(rep.get("generated_at")))
@@ -826,8 +837,12 @@ def report_words(rep: dict, report: dict[str, Any], said: str) -> str:
     runs = Said(_RUNS.get(ctx.noun, _RUNS["run"])[n != 1], _counted(n, ctx.noun, ctx.plural), n=n)
     out = [Said("ready.report.made_ago", f"Made {made} from {runs}.", made=made, runs=runs) if made
            else Said("ready.report.made", f"Made from {runs}.", runs=runs)]
-    total, found = rep.get("run"), int(rep.get("fired") or 0)
-    if isinstance(total, int) and total > 0:
+    levels = [det.get("attention") for det in report.get("detectors") or []]
+    if levels:
+        total, found = len(levels), sum(level in _FOUND for level in levels)
+    else:
+        total, found = rep.get("run"), int(rep.get("fired") or 0)
+    if isinstance(total, int) and total > 0 and counts:
         if found == 0:
             out.append(Said("ready.report.one_nothing", "The one check found nothing.") if total == 1 else
                        Said("ready.report.none", f"None of the {total} checks found anything.", n=total))
@@ -847,16 +862,20 @@ def report_words(rep: dict, report: dict[str, Any], said: str) -> str:
 def latest(st: dict) -> list[dict[str, Any]]:
     """The last report of each scenario: `key` is the scenario when the config
     has several, None for the one report. `plain` is what the page says of
-    it, `said` the line `echolot` prints, kept for "All settings". A report
+    it, `plain_beside` the same but how many checks found something, for the
+    report's card beside the board, `said` the line `echolot` prints, kept
+    for "All settings". A report
     that reads also gives what its window is (`noun`: launch, run or
-    recording), how long it took (`took_ms`), how long ago its recordings
-    were made (`at`, words; else when it was written, and None where
-    neither is known), how many there are (`runs`), the fastest, the median
-    and the slowest of them (`spread`, as `report_page.spread` gives them)
-    and how the main thread spent the window (`main_thread`, the report's
-    own, None where it has none). A file there that is no report is `unread`; a
-    report from before the config named several scenarios says where it is
-    and where the next one goes (`old`), in `plain` as well."""
+    recording), how long it took (`took_ms`), its checks as the start page's
+    board holds them (`checks`, `report_page.board`), how long ago its
+    recordings were made (`at`, words; else when it was written, and None
+    where neither is known), how many there are (`runs`), the fastest, the
+    median and the slowest of them (`spread`, as `report_page.spread` gives
+    them) and how the main thread spent the window (`main_thread`, the
+    report's own, None where it has none). A file there that is no report
+    is `unread`; a report from before the config named several scenarios
+    says where it is and where the next one goes (`old`), in `plain` as
+    well."""
     project, known = st["project"], st.get("config")
     usable = known if known and not known.get("error") else None
     each = ([(sc["name"], state.report_of(st, sc), sc.get("sha")) for sc in st["scenarios"]] if st.get("scenarios")
@@ -883,9 +902,11 @@ def latest(st: dict) -> list[dict[str, Any]]:
                 ctx = plain._Ctx(report)
                 entry.update(verdict=plain.said_verdict(report, ctx), path=rep["path"],
                              plain=report_words(rep, report, entry["said"]),
+                             plain_beside=report_words(rep, report, entry["said"], counts=False),
                              notes=report_page.window_notes(report), noun=ctx.noun, took_ms=ctx.window_ms,
                              runs=_runs(report), spread=report_page.spread(report),
                              main_thread=(report.get("window") or {}).get("main_thread") or None,
+                             checks=report_page.board(report),
                              at=_ago(when.iso_epoch(report.get("recorded_at") or report.get("generated_at"))))
                 if name and rep is st.get("old_report"):
                     # Made while the config named this scenario alone (#1311).

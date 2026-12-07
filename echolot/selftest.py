@@ -16707,6 +16707,58 @@ def _compared_row(location: str, change: str, after: float | None, *, before: fl
     return row
 
 
+@logic("ui: one under the other, the start page's checks flagged for the agent follow the board, ahead of the "
+       "report's card: each card names its part, and the stacked columns order the agent's card after the board (#1461)")
+def _board_then_agent_check(_report):
+    import re as re_
+
+    from .pages import dash, kit, start_page
+
+    grid = start_page._grid(dash.Cards(left=("board",), right=("for_agent",), wide=()),
+                            {"board": "B", "reports": "R", "for_agent": "A"}, "")
+    assert re_.findall(r'data-holds="(\w+)"', grid) == ["board", "reports", "for_agent"], grid
+    css = kit.asset("start.css")
+    stacked = css[css.index("@media (max-width: 1120px)"):]
+    stacked = stacked[:stacked.index("\n}\n")]
+    assert re_.search(r'\[data-holds="board"\]\) \{ order: -2; \}', stacked), stacked
+    assert re_.search(r'> \[data-holds="for_agent"\] \{ order: -1; \}', stacked), stacked
+
+
+@check("ui: the start page's Checks board puts the report's checks in lanes by level, three open in a lane "
+       "with more, the ones that need attention flagged for the agent, and a flag sends its check")
+def _(report):
+    """The start page listed a report's checks as one long list. Its board
+    lays them out by level (#1461): Needs attention and Worth a look open,
+    each with its first three and the rest behind "N more", Fine and Not
+    checked a folded row each. A check that found something has a flag beside
+    its title, and the ones the report suggests starting from are flagged;
+    each flag is a box of the board's form, named as the report's ticks are,
+    so what it sends is what the screen before the agent reads
+    (`dig.asked`, `dig.picked`)."""
+    import re
+
+    from . import dig
+    from .pages import kit, report_page, start_page
+    from .plain import with_reading
+    checks = report_page.board(with_reading(report))
+    kinds = [c["kind"] for c in checks]
+    assert kinds == sorted(kinds, key=kit.TONES.index), kinds
+    html = start_page._board({"checks": checks, "key": None, "noun": "launch"}, lambda *a, **k: "/r", True)
+    lanes = re.findall(r'data-lane="(\w+)"', html)
+    assert lanes == [k for k in kit.TONES if k in kinds], lanes
+    yellow = [c for c in checks if c["kind"] == "yellow"]
+    lane = html.split('data-lane="yellow"')[1].split("data-lane=")[0]
+    if len(yellow) > 3:
+        shown = lane.split('class="tk-more"')[0]
+        assert shown.count('class="tk"') == 3 and f">{len(yellow) - 3} more<" in lane, lane[:400]
+    red = [c for c in checks if c["kind"] == "red" and c["hot"]]
+    flagged = re.findall(r'name="(pick\.[\w-]+)" value="1" data-key="[\w-]+" aria-label="[^"]*" checked', html)
+    assert flagged == [f"pick.{c['key']}" for c in report_page.where_to_start(report_page.checks(report))], flagged
+    assert red and set(flagged) <= {f"pick.{c['key']}" for c in red}, (flagged, red)
+    picked = dig.picked(report, dig.asked({name: "1" for name in flagged}))
+    assert [c["key"] for c in picked] == [name.removeprefix("pick.") for name in flagged], picked
+
+
 @check("ui: the request of Dig deeper carries what the scenario's last comparison found new in every "
        "run or grown for sure, first and marked as such, and nothing of a comparison of another report")
 def _(report):

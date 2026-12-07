@@ -175,6 +175,22 @@ gives a journey no scenario measures a scenario of its own.
 On a phone's width each row takes three lines. The rows' links are one Tab
 stop, moved with the arrow keys.
 
+Once there is a report, the card **Checks** lays the report's checks out by
+level. **Needs attention** and **Worth a look** are open
+lanes side by side, each with its first three checks and the rest behind
+"N more", which opens in place; alone, a lane shows four across the card.
+**Fine** and **Not checked** are a folded row each that names its checks and
+opens in place too. A check's title opens what it found in a drawer, with why
+it matters and the way to it on the report. **What the colours mean ›** in the card's head
+says how a level is chosen. Over the limit, a check that found something has
+a flag beside its title, and the ones the report suggests starting from are
+flagged already: the card **For the agent** lists what is flagged, and the
+head's **Dig deeper** hands those checks to
+[the screen before an agent starts](#dig-deeper-from-the-page). With nothing
+flagged, the card says so and **Dig deeper** waits. The report's card under
+the board keeps its warnings, when it was made and from how many launches,
+and **See the report**; how many checks found something is the board's to say.
+
 ## Setting a project up
 
 On a project with no `echolot.yml` the start page asks **What do you want to
@@ -923,8 +939,9 @@ change. On a report, tick the checks to start from and press **Dig deeper**.
 Each tick sends the check's name to its row in the Dig deeper tile, or to the
 count of the pill at the bottom when the tile is out of view, and the count and
 the button answer as it lands. The tile keeps three rows for the ticked checks,
-so a tick moves nothing on the page; with more than three ticked, the third
-row says how many more. **Clear** beside the count unticks them all.
+so a tick moves nothing on the page; with nothing ticked, the line that says
+so stands first and the place for the rows under the button beside it; with
+more than three ticked, the third row says how many more. **Clear** beside the count unticks them all.
 The button beside **Dig deeper** ticks where to start: the checks that need attention, or
 with none of those the two that found the largest thing. One investigation
 answers one question, so the request
