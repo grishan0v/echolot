@@ -52,7 +52,7 @@ from tests.test_moves import known as moves_known  # noqa: E402
 from tests.test_report_page import known as report_known  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_report_page import entry, known, make, read, row  # noqa: E402
-from tests.test_ui import EMULATOR, ONE, Adb, Project, get, site_of, ways  # noqa: E402
+from tests.test_ui import EMULATOR, ONE, Adb, Project, _Shown, get, site_of, ways  # noqa: E402
 from tests.test_ui_check import a_run  # noqa: E402
 from tests.test_ui_setup import STATES as SETUP_STATES  # noqa: E402
 from tests import test_ui_start_here as start_here  # noqa: E402
@@ -292,10 +292,8 @@ def test_every_technical_title_and_reason_is_in_every_catalog():
 
 def _without_markdown(page: str) -> str:
     """A report page without what stays English on purpose: the report's
-    Markdown, which the technical tile quotes whole as the CLI writes it;
-    the CLI's notes on the window above the checks; its scripts; and the
-    values of its attributes, where the request to the agent is, in English
-    for the agent."""
+    Markdown, which the technical tile quotes whole as the CLI writes it,
+    and the CLI's notes on the window above the checks."""
     for opening in ('<div class="md">', '<div class="tile warn'):
         while (start := page.find(opening)) >= 0:
             depth, at = 0, len(page)
@@ -305,7 +303,15 @@ def _without_markdown(page: str) -> str:
                     at = start + tag.end()
                     break
             page = page[:start] + page[at:]
-    return re.sub(r'="[^"]*"', '=""', re.sub(r"<script>.*?</script>", "", page, flags=re.S))
+    return page
+
+
+def _shown(page: str) -> str:
+    """The text a page shows: no script, no style, and no attribute, where
+    the request to the agent is, in English for the agent."""
+    shown = _Shown()
+    shown.feed(page)
+    return "".join(shown.pieces)
 
 
 def test_the_russian_report_says_its_technical_lines_reasons_and_no_section_in_russian(marker_report):
@@ -321,22 +327,24 @@ def test_the_russian_report_says_its_technical_lines_reasons_and_no_section_in_r
     check("the fixture has a stretch no section names",
           any(r.get("location") == "(no section)" for r in by_id["app_init"]["rows"]))
     with i18n.use("ru"):
-        page = html.unescape(_without_markdown(report_page.render(report)))
+        page = _without_markdown(report_page.render(report))
+    shown = _shown(page)
     # A technical line is the check's id, its title and its thresholds. The
     # report's Markdown, quoted whole under the technical tile, is the CLI's.
-    lines = re.findall(r"</code> ([^<]*)<br>", page)
+    lines = [html.unescape(line) for line in re.findall(r"</code> ([^<]*)<br>", page)]
     titles = [d.title for d in load_detectors(plain.DETECTOR_DIR)]
     english = [t for t in titles if t in lines]
     check("no technical line names its check in English", lines and not english, english)
     check("which it names in Russian", "На что главный поток тратил время" in lines, lines)
-    left = [s for s in (needs.NO_FRAME_TIMELINE, needs.NO_PLATFORM_STATE.rstrip(".")) if s in page]
-    check("why a check could not run, in Russian", not left and "В записи нет таймлайна кадров" in page
-          and "(1 из 3 записей)" in page, left)
-    check("and a stretch no section names", "(no section)" not in page and "(без секции)" in page)
+    left = [s for s in (needs.NO_FRAME_TIMELINE, needs.NO_PLATFORM_STATE.rstrip(".")) if s in shown]
+    check("why a check could not run, in Russian", not left and "В записи нет таймлайна кадров" in shown
+          and "(1 из 3 записей)" in shown, left)
+    check("and a stretch no section names", "(no section)" not in shown and "(без секции)" in shown)
     check("as a word of the page, not a name in mono", "<code>(без секции)</code>" not in page)
-    english_page = html.unescape(report_page.render(report))
-    check("in English, the report's words as they are", needs.NO_FRAME_TIMELINE in english_page
-          and "(no section)" in english_page
+    english_page = report_page.render(report)
+    english_shown = _shown(english_page)
+    check("in English, the report's words as they are", needs.NO_FRAME_TIMELINE in english_shown
+          and "(no section)" in english_shown
           and "Where the main thread spent its time" in re.findall(r"</code> ([^<]*)<br>", english_page))
 
 
