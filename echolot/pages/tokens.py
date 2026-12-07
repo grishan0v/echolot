@@ -29,6 +29,10 @@ _HEX = re.compile(r"#([0-9a-fA-F]{6})\b")
 _RGBA = re.compile(r"rgba\(\s*(\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\s*\)")
 
 Colour = tuple[float, float, float, float]
+# The main thread's states (`--st-*`): a bar's fill, its track, or the one
+# mixed into the other by a share; and the word a segment of each is set in.
+_STATE = re.compile(r"--st-([a-z]+):\s*(?:var\(--(fill|track)\)|color-mix\(in srgb, var\(--fill\) (\d+)%, var\(--track\)\))\s*;")
+_STATE_WORD = re.compile(r"--st-([a-z]+)-t:\s*var\((--[a-z0-9-]+)\)\s*;")
 
 
 def colours(theme: str) -> dict[str, Colour]:
@@ -44,6 +48,25 @@ def colours(theme: str) -> dict[str, Colour]:
         elif m := _RGBA.fullmatch(value.strip()):
             out[name] = (float(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4)))
     return out
+
+
+def states(theme: str) -> dict[str, Colour]:
+    """The colours of the main thread's states in a theme, by state: each
+    the bar's fill, its track, or the fill mixed into the track by its
+    share, as `color-mix` mixes them."""
+    tok = colours(theme)
+    out = {}
+    for name, whole, share in _STATE.findall(kit.asset("base.css")):
+        part = 1.0 if whole == "fill" else 0.0 if whole == "track" else int(share) / 100
+        fill, track = tok["--fill"], tok["--track"]
+        out[name] = (*(part * f + (1 - part) * t for f, t in zip(fill[:3], track[:3], strict=True)), 1.0)
+    return out
+
+
+def state_words() -> dict[str, str]:
+    """The word each state's segment is set in, by state; a state with none
+    carries no word."""
+    return dict(_STATE_WORD.findall(kit.asset("base.css")))
 
 
 def ground(theme: str, stack: Sequence[str]) -> Colour:
@@ -75,7 +98,7 @@ def pairs(theme: str) -> list[tuple[str, str, float]]:
     ink2 on each ground of `GROUNDS` (ink alone on the selected surface,
     where the second line takes the first colour), each level's word on its
     own pale ground, the button's word on the button, a word on a bar's fill
-    and on its track."""
+    and on its track, and a state's word on its segment (`states`)."""
     tok = colours(theme)
     out = []
     for stack in GROUNDS:
@@ -85,4 +108,7 @@ def pairs(theme: str) -> list[tuple[str, str, float]]:
     for word, on in [*((f"--{x}", f"--{x}-b") for x in LEVELS),
                      ("--btnt", "--btn"), ("--btnt", "--fill"), ("--ink", "--track")]:
         out.append((word, on, contrast(tok[word], tok[on])))
+    scale = states(theme)
+    for state, word in state_words().items():
+        out.append((word, f"--st-{state}", contrast(tok[word], scale[state])))
     return out
