@@ -16728,6 +16728,21 @@ def _compared_row(location: str, change: str, after: float | None, *, before: fl
     return row
 
 
+@logic("ui: the report's button that flags a check draws the board's flag, outlined, filled and dark as the "
+       "board's once flagged (#1525)")
+def _report_flag_icon_check(_report):
+    from .pages import kit
+
+    box = kit.tick_box("binder_txn", "yellow", "Calls", "row")
+    assert kit.drawn("flag") in box, box
+    css = kit.asset("picks.css")
+    assert ".tick-b svg.i {" in css and "fill-opacity: 0;" in css, "outlined while not flagged"
+    assert ".tick:has(input:checked) .tick-b svg.i { fill-opacity: 1; }" in css, "filled once flagged"
+    board = kit.asset("start.css")
+    assert ".fl:has(:checked) { background: var(--btn); color: var(--btnt); }" in board, "the board's flagged flag"
+    assert ".tick:has(input:checked) { background: var(--btn); color: var(--btnt); }" in css, "dark as the board's once flagged"
+
+
 @logic("ui: one under the other, the start page's checks flagged for the agent follow the board, ahead of the "
        "report's card: each card names its part, and the stacked columns order the agent's card after the board (#1461)")
 def _board_then_agent_check(_report):

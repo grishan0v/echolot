@@ -1,30 +1,23 @@
-/* Ticking checks and asking an agent about them: the tick, the tile that leads
+/* Flagging checks and asking an agent about them: the flag, the tile that leads
    to the agent, the pill that follows the reader, and the request to copy. */
 
-/* a tick: a round box and its word, 44 px to hit */
+/* a flag: the start page board's flag and its word, 44 px to hit; outlined, and once the check is flagged filled and
+   dark as the board's flagged flag */
 .tick { position: relative; flex: none; display: inline-flex; align-items: center; gap: var(--s2); height: 38px; padding: 0 14px 0 var(--s2); border-radius: var(--r-o);
   background: var(--cell); color: var(--ink2); font-size: var(--t-sm); font-weight: 500; cursor: pointer; }
 .tick input { position: absolute; inset: -4px; width: calc(100% + 8px); height: calc(100% + 8px); margin: 0; opacity: 0; cursor: pointer; }
-.tick-b { position: relative; width: 22px; height: 22px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--ink2); background: var(--cell);
-  display: grid; place-items: center; }
-.tick-b svg { position: relative; width: 14px; height: 14px; fill: none; stroke: var(--btnt); stroke-width: 2.4; stroke-linecap: round;
-  stroke-linejoin: round; stroke-dasharray: 16; stroke-dashoffset: 16; }
-/* a disc that fills the circle, and a ring that can echo out of it */
-.tick-b::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--btn); opacity: 0; }
-.tick-b::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--ink2); opacity: 0; pointer-events: none; }
-/* "Tick" and "Ticked" share one place as wide as the longer word, so the title beside them never wraps anew */
+.tick-b { display: grid; place-items: center; width: 22px; height: 22px; }
+.tick-b svg.i { width: 18px; height: 18px; fill: currentColor; fill-opacity: 0; }
+/* "Flag" and "Flagged" share one place as wide as the longer word, so the title beside them never wraps anew */
 .tick-w { display: inline-grid; }
 .tick-w > span { grid-area: 1 / 1; }
 .tick-w > .on, .tick:has(input:checked) .tick-w > .off { opacity: 0; }
 .tick:has(input:checked) .tick-w > .on { opacity: 1; }
 .tick:hover { color: var(--ink); }
-.tick:hover .tick-b { box-shadow: inset 0 0 0 1.5px var(--ink2); }
-.tick:has(input:checked) { background: var(--hi); color: var(--ink); }
-.tick:has(input:checked) .tick-b { box-shadow: inset 0 0 0 1.5px var(--btn); }
-.tick:has(input:checked) .tick-b::before { opacity: 1; }
-.tick:has(input:checked) .tick-b svg { stroke-dashoffset: 0; }
+.tick:has(input:checked) { background: var(--btn); color: var(--btnt); }
+.tick:has(input:checked) .tick-b svg.i { fill-opacity: 1; }
 .tick:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
-/* a ticked check's tile is ringed, picked, on a layer of its own, so the ring can fade without repainting the tile */
+/* a flagged check's tile is ringed, picked, on a layer of its own, so the ring can fade without repainting the tile */
 .tile.chk::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--ink2); opacity: 0;
   pointer-events: none; transform: scale(1); }
 .tile.chk:has(.tick input:checked)::after { opacity: 1; }
@@ -104,13 +97,9 @@ pre.req { margin: 0; padding: 14px var(--s4); border-radius: var(--r-m); backgro
 
 @media (prefers-reduced-motion: no-preference) {
   /* what changed fades in or out */
-  .mo .tick-b::before, .mo .tile.chk::after, .mo .tick-w > span { transition: opacity var(--d-fast) var(--ease); }
-  /* a tick: the disc fills from its centre, the check draws, one ring echoes out, the tile's ring comes on */
-  .mo .tick-b::before { opacity: 1; transform: scale(0); transition: transform var(--d-fast) var(--ease); }
-  .mo .tick:has(input:checked) .tick-b::before { transform: scale(1); transition: transform var(--d) var(--ease); }
-  .mo .tick-b svg { transition: stroke-dashoffset var(--d-fast) var(--ease); }
-  .mo .tick:has(input:checked) .tick-b svg { transition: stroke-dashoffset var(--d) var(--ease) 90ms; }
-  .mo .tick:has(input:checked) .tick-b::after { animation: m-echo 600ms var(--ease) 60ms backwards; }
+  .mo .tile.chk::after, .mo .tick-w > span { transition: opacity var(--d-fast) var(--ease); }
+  /* a flag: it fills, and the tile's ring comes on */
+  .mo .tick-b svg.i { transition: fill-opacity var(--d-fast) var(--ease); }
   .mo .tile.chk::after { transition: opacity var(--d-fast) var(--ease); }
   .mo .tile.chk:has(.tick input:checked)::after { animation: m-lock var(--d) var(--ease); transition: none; }
   .mo .tick, .mo .x { transition: background-color var(--d-fast) var(--ease), color var(--d-fast) var(--ease), box-shadow var(--d-fast) var(--ease),

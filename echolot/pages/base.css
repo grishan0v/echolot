@@ -572,7 +572,6 @@ code.at { overflow-wrap: break-word; }
 @keyframes m-wipe { from { clip-path: inset(0 100% 0 0 round 10px); } to { clip-path: inset(-6px round 10px); } }
 @keyframes m-mark { from { opacity: 0; transform: scaleY(.2); } }
 @keyframes m-land { from { opacity: 0; transform: scale(.45); } }
-@keyframes m-echo { from { opacity: .5; transform: scale(1); } to { opacity: 0; transform: scale(1.75); } }
 @keyframes m-echo-sq { from { opacity: .45; transform: scale(1); } to { opacity: 0; transform: scale(1.4); } }
 @keyframes m-halo { from { opacity: .45; transform: scale(1); } to { opacity: 0; transform: scale(1.12, 1.4); } }
 @keyframes m-lock { from { opacity: 0; } }
