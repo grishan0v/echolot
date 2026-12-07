@@ -1623,8 +1623,9 @@ def _grid(cards: dash.Cards, parts: dict[str, str], kpis: str) -> str:
                           for card, name in column] for column in drawn_parts(cards, parts))
     if not left:
         left, right = right, []
-    one = " one" if not right else ""
-    cols = (f'<div class="dash-cols{one}"><div class="dash-col">{kpis}{"".join(left)}</div>'
+    # two columns side by side end level where they nearly do (`base.js`)
+    grid = '<div class="dash-cols one">' if not right else '<div class="dash-cols" data-level=".dash-col">'
+    cols = (f'{grid}<div class="dash-col">{kpis}{"".join(left)}</div>'
             + (f'<div class="dash-col">{"".join(right)}</div>' if right else "") + "</div>")
     return f'<div class="dash-grid">{cols}{"".join(wide)}</div>'
 

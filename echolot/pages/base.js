@@ -670,3 +670,39 @@
   // the page's own arrival
   if (root.classList.contains('arrive')) M.arrive();
 })();
+
+// Two columns side by side end level where they nearly do (#1520, #1531): a
+// grid whose `data-level` names its two columns gets `level` where, with
+// their cards at their own heights, the columns' ends are at most NEAR
+// apart, and the page's styles then grow the shorter column to the taller
+// one's end. Further apart, a card stretched to the other column would be
+// mostly empty: each keeps its own height. The columns are measured again
+// whenever a card in them changes its size, and not where they stand one
+// under the other.
+(function () {
+  var NEAR = 64;
+  Array.prototype.forEach.call(document.querySelectorAll('[data-level]'), function (grid) {
+    var named = grid.getAttribute('data-level');
+    var cols = Array.prototype.filter.call(grid.children, function (el) { return el.matches(named); });
+    if (cols.length !== 2) return;
+    function measure() {
+      grid.classList.remove('level');
+      var a = cols[0].getBoundingClientRect(), b = cols[1].getBoundingClientRect();
+      // Side by side: two boxes at one top. Not where they stand one under
+      // the other, or are opened into the grid and have no box of their own.
+      var side = a.height > 0 && b.height > 0 && Math.abs(a.top - b.top) < 1;
+      grid.classList.toggle('level', side && Math.round(Math.abs(a.height - b.height)) <= NEAR);
+    }
+    measure();
+    if (!window.ResizeObserver) return;
+    // Its own toggle resizes the cards too; the next frame measures once.
+    var due = false;
+    var seen = new ResizeObserver(function () {
+      if (due) return;
+      due = true;
+      requestAnimationFrame(function () { due = false; measure(); });
+    });
+    seen.observe(grid);
+    cols.forEach(function (col) { Array.prototype.forEach.call(col.children, function (el) { seen.observe(el); }); });
+  });
+})();

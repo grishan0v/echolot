@@ -459,7 +459,7 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
 .ln-wait { background: color-mix(in srgb, var(--fill) 32%, var(--track)); }
 .ln-kernel { background: var(--track); }
 /* Beside Launches the two columns end level where they nearly do: where their own ends are at most 64 px apart,
-   `start.js` sets `level` and the last card of each grows to the taller column's end. Further apart, and with script
+   `base.js` sets `level` and the last card of each grows to the taller column's end. Further apart, and with script
    off, each card keeps its own height and the shorter column ends where its cards do: a card stretched by hundreds of
    pixels is mostly empty. What a card holds keeps its own height, at the card's top: the Launches card's cells do not
    grow with the card, each figure stays under its label. */

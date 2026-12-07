@@ -2246,11 +2246,12 @@ def test_the_start_pages_own_styles_keep_to_the_tokens_and_to_themselves():
     # means to build on (`mo` is the page's motion, on the root, `beating`
     # the loop of a page that waits, `i` a drawn icon, `h2` a heading,
     # which a card sets at a card title's size, and `st` a pill, which a
-    # figure sets without its icon's room); any other
+    # figure sets without its icon's room, and `level` the two columns
+    # that end level, which `base.js` sets on either page); any other
     # meeting of the two is an accident. The answer's own sheet is never in
     # the same page, and is held to the same: a name means one thing in the
     # package.
-    meant = {"page", "ico", "rowf", "mo", "beating", "i", "h2", "st"} & mine
+    meant = {"page", "ico", "rowf", "mo", "beating", "i", "h2", "st", "level"} & mine
     check("no class of it is another sheet's by accident", not (mine & theirs) - meant, sorted((mine & theirs) - meant))
     check("the tokens are the shared ones", not _blocks(css, ":root {"))
 

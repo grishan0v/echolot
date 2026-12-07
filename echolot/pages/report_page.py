@@ -801,7 +801,7 @@ def _checks_html(checks: list[dict[str, Any]], report: dict[str, Any], ctx: Any,
                           for (kind, items), w in zip(groups, wide[len(hot):], strict=True))
     none = f'<p class="tile none"{at()}>{e(t("report.none"))}</p>' if not checks else ""
     checked = e(t("report.checked"))
-    return (f'<section class="checks" aria-label="{checked}"><div class="c-side">{_overview(checks, report, ctx)}{agent}</div>'
+    return (f'<section class="checks" aria-label="{checked}" data-level=".c-side, .grid"><div class="c-side">{_overview(checks, report, ctx)}{agent}</div>'
             f'<div class="grid">{tiles}{groups_html}{none}</div></section>')
 
 
