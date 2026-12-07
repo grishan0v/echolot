@@ -1375,3 +1375,99 @@ def test_the_report_flags_a_check_with_the_board_s_flag(boarded):
             tab.close()
     finally:
         chrome.close()
+
+
+# The report's checks once the page's script has measured them, read in a
+# frame where that has happened: whether the grid is `level`, how far apart
+# the side column's own end and the tiles' are, where each ends, and for the
+# cards that stood stretched (#1531) how tall each is beside what it holds.
+SIDE = """(async () => {
+  for (let i = 0; i < 3; i++) await new Promise(r => requestAnimationFrame(r));
+  const grid = document.querySelector('section.checks');
+  const cols = [grid.querySelector(':scope > .c-side'), grid.querySelector(':scope > .grid')];
+  const level = grid.classList.contains('level');
+  grid.classList.remove('level');
+  const own = cols.map(c => c.getBoundingClientRect().height);
+  grid.classList.toggle('level', level);
+  const shown = el => [...el.children].filter(c => c.getClientRects().length);
+  const card = sel => { const el = document.querySelector(sel), s = getComputedStyle(el), kids = shown(el);
+    const top = Math.min(...kids.map(c => c.getBoundingClientRect().top)),
+          end = Math.max(...kids.map(c => c.getBoundingClientRect().bottom));
+    return [Math.round(el.getBoundingClientRect().height),
+            Math.round(end - top + parseFloat(s.paddingTop) + parseFloat(s.paddingBottom)
+                       + parseFloat(s.borderTopWidth) + parseFloat(s.borderBottomWidth))]; };
+  return {level, gap: Math.round(Math.abs(own[0] - own[1])),
+          ends: cols.map(c => Math.round(shown(c).at(-1).getBoundingClientRect().bottom)),
+          cards: {summary: card('.c-side > .tile.sum'), launch: card('.hero > .tile.launch')}};
+})()"""
+
+# The side column made to end `px` above the tiles' end: its last card
+# shown grows by what it takes.
+NEARER = """(px => {
+  const grid = document.querySelector('section.checks');
+  grid.classList.remove('level');
+  const side = grid.querySelector(':scope > .c-side'), tiles = grid.querySelector(':scope > .grid');
+  const last = [...side.children].filter(c => c.getClientRects().length).at(-1);
+  const grow = tiles.getBoundingClientRect().height - side.getBoundingClientRect().height - px;
+  last.style.minHeight = (last.getBoundingClientRect().height + grow) + 'px';
+})"""
+
+# A second policy beside the page's own: a browser enforces both, so the
+# page's script does not run, as with script off, while DevTools still reads it
+NO_SCRIPT = '<meta http-equiv="Content-Security-Policy" content="script-src \'none\'">\n'
+
+
+def _report_file(project, tmp_path, *, script: bool = True) -> Path:
+    """The report page as a file, with its script, or with a policy that
+    keeps it from running."""
+    body = get(site_of(project), "report").body
+    if not script:
+        assert '<meta charset="utf-8">\n' in body, body[:300]
+        body = body.replace('<meta charset="utf-8">\n', '<meta charset="utf-8">\n' + NO_SCRIPT, 1)
+    page = tmp_path / "report.html"
+    page.write_text(body, encoding="utf-8")
+    return page
+
+
+def _ends_level(side: dict) -> bool:
+    return abs(side["ends"][0] - side["ends"][1]) <= 1
+
+
+@pytest.mark.skipif(CHROME is None, reason="no Chrome here to run the page")
+@pytest.mark.parametrize("script", [True, False], ids=["script", "no script"])
+def test_the_report_s_cards_far_shorter_than_their_neighbours_keep_their_own_height(boarded, tmp_path, script):
+    """At 1440 the report's tiles end far below the column that sums the
+    checks up: the summary card is as tall as what it holds, and so is the
+    launch's card at the top beside the open time limit; stretched, each
+    would be mostly empty (#1531)."""
+    chrome = browser.Chrome(CHROME)
+    try:
+        tab = chrome.page(1440, 900, reduce=True)
+        tab.goto(_report_file(boarded, tmp_path, script=script).as_uri())
+        side = tab.eval(SIDE)
+        check("the side column's own end is far above the tiles', and the grid is not level",
+              side["gap"] > 300 and not side["level"] and not _ends_level(side), side)
+        check("the summary card and the launch's card are no taller than what they hold",
+              all(h <= holds + 1 for h, holds in side["cards"].values()), side)
+    finally:
+        chrome.close()
+
+
+@pytest.mark.skipif(CHROME is None, reason="no Chrome here to run the page")
+@pytest.mark.parametrize("script", [True, False], ids=["script", "no script"])
+def test_the_report_s_side_column_ends_level_with_the_tiles_where_they_nearly_do(boarded, tmp_path, script):
+    """At 1440, where the side column ends 40 px above the tiles, its cards
+    grow and the two end level; at 64 px too, as on the start page. With
+    script off nothing measures them, and each keeps its own height (#1531)."""
+    chrome = browser.Chrome(CHROME)
+    try:
+        tab = chrome.page(1440, 900, reduce=True)
+        tab.goto(_report_file(boarded, tmp_path, script=script).as_uri())
+        for px in (40, 64):
+            tab.eval(f"{NEARER}({px})")
+            side = tab.eval(SIDE)
+            check(f"{px} px apart", abs(side["gap"] - px) <= 1, side)
+            check("with script the two end level; without it each keeps its own height",
+                  side["level"] == script and _ends_level(side) == script, side)
+    finally:
+        chrome.close()

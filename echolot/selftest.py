@@ -17903,12 +17903,25 @@ def _side_card_gap_check(_report):
 
     from .pages import kit
 
-    css, js = kit.asset("start.css"), kit.asset("start.js")
+    css, js = kit.asset("start.css"), kit.asset("base.js")
     stretched = re_.findall(r'([^{}\n]*)\{[^}]*(?:align-items: stretch|flex-grow: 1)[^}]*\}', css)
     beside = [sel.strip() for sel in stretched if 'data-card="launches"' in sel]
     assert beside and all(sel.startswith(".dash-cols.level") for sel in beside), beside
-    assert re_.search(r"var NEAR = 64;", js), "start.js measures against 64 px"
+    assert re_.search(r"var NEAR = 64;", js), "base.js measures against 64 px"
     assert "classList.toggle('level'" in js, "and sets the grid's level"
+    assert "[data-level]" in js, "on the grids that name their columns"
+
+
+@logic("ui: the report's side column ends level with its tiles only where the two nearly do, 64 px or less, as the "
+       "start page's columns: further apart each keeps its own height (#1531)")
+def _report_side_gap_check(_report):
+    from .pages import kit, report_page
+
+    page = report_page.render(_report)
+    assert '<section class="checks"' in page and 'data-level=".c-side, .grid"' in page, "the checks name their columns"
+    css = kit.asset("tiles.css")
+    assert ".checks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5); align-items: start; }" in css
+    assert ".checks.level { align-items: stretch; }" in css
 
 
 @logic("ui: the verdict's pill and sentence are said in the page's language, from the report's figures; in English "
