@@ -18151,8 +18151,9 @@ def _found_said_check(_report):
     assert i18n.said(plain.where_said("io_wait", {"location": ""}), "ru") == "(без имени)"
 
 
-@logic("ui: a check's tile names its first row in full once, in the headline; the first bar and the sentence say "
-       "it by its short name, other rows keep theirs, and the report's sentence stays whole (#1549)")
+@logic("ui: a check's tile names its first row in full once, in the headline; every bar and the sentence say "
+       "a row by its short name, its whole name the bar's tooltip, and the report's sentence stays whole "
+       "(#1549, #1557)")
 def _name_once_check(_report):
     from . import plain
     from .pages import i18n, report_page
@@ -18169,8 +18170,10 @@ def _name_once_check(_report):
         start = page.index('id="check-composables"')
         shown = page[start:page.index("<details", start)]
         text = re.sub(r"<[^>]+>", " ", shown.split(">", 1)[1])
-        assert text.count(full) == 1 and other in text, text
-        assert '<span class="mb-n">FeedScreen</span>' in shown and '<code>FeedScreen</code> ' in shown, shown
+        assert text.count(full) == 1 and other not in text, text
+        assert f'<span class="mb-n" title="{full}">FeedScreen</span>' in shown, shown
+        assert f'<span class="mb-n" title="{other}">FeedItem</span>' in shown, shown
+        assert '<code>FeedScreen</code> ' in shown, shown
     assert report_page.short_name("com.example.app.StoreRepository.load") == "StoreRepository.load"
     assert report_page.short_name("(no section)") == "(no section)"
 
