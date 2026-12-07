@@ -17547,7 +17547,7 @@ def _dash_report_check(_report):
 
 
 @check("ui: the dashboard's Launches card says the report's fastest, median and slowest launch in the unit "
-       "of the head's time, and how its main thread spent the window")
+       "of the head's time, one digit more where two would read alike, and how its main thread spent the window")
 def _(report):
     """The card beside the checks of a report (#1505): the start page put
     the launch-count form there, and no figure of the launches. The fixture's
@@ -17574,10 +17574,12 @@ def _(report):
         head = start_page._kpi_values(out.kpis)[0]
     said = re.findall(r'<li class="ln-c[^"]*"><span>(\w+)</span><b>([\d.]+) (s|ms)</b></li>', card)
     assert [x[0] for x in said] == ["fastest", "median", "slowest"], card
-    # The median as the head writes it, though the fastest then reads as it.
-    assert {x[2] for x in said} == {head.split(" ")[1]} and [x[1] for x in said] == ["1.0", "1.0", "1.3"], \
+    # The head's unit; its digits would read the fastest as the median, "1.0 · 1.0 · 1.3 s",
+    # so all three take one more and the spread stays (#1522), the median still the head's.
+    assert {x[2] for x in said} == {head.split(" ")[1]} and len({x[1] for x in said}) == 3, (said, head)
+    assert {len(x[1].partition(".")[2]) for x in said} == {len(head.split(" ")[0].partition(".")[2]) + 1}, \
         (said, head)
-    assert f"{said[1][1]} {said[1][2]}" == head, (said, head)
+    assert f"{float(said[1][1]):.{len(head.split(' ')[0].partition('.')[2])}f} {said[1][2]}" == head, (said, head)
     # The key in one unit, the largest time's: no "88 ms" beside "0.8 s".
     units = re.findall(r'</i>[^<]*<b>[\d.]+ (s|ms)</b></li>', card)
     assert len(set(units)) == 1, units
@@ -17961,6 +17963,20 @@ def _report_one_unit_check(_report):
         assert report_page._times(report, ctx) == ("1.0 s", "1.0 s", "0.3 s"), report_page._times(report, ctx)
         bar = report_page._main_thread(report, "1.0 s", "1.0 s")
     assert "<b>0.8 s</b>" in bar and "<b>0.1 s</b>" in bar and " ms<" not in bar, bar
+
+
+@logic("ui: the Launches cells, on the start page and the report, take one digit more where two would read alike, "
+       "\"1.21 · 1.24 · 1.31 s\", and keep the head's digits where they read apart or are alike (#1522)")
+def _launch_cells_apart_check(_report):
+    from .pages import i18n, kit
+
+    with i18n.use("en"):
+        assert kit.beside([1210.0, 1240.0, 1310.0], "1.2 s") == ["1.21 s", "1.24 s", "1.31 s"]
+        assert kit.beside([1020.0, 1210.0, 1480.0], "1.2 s") == ["1.0 s", "1.2 s", "1.5 s"]
+        assert kit.beside([1200.0, 1200.0, 1310.0], "1.2 s") == ["1.2 s", "1.2 s", "1.3 s"]
+        assert kit.beside([412.0, 414.0, 480.0], "414 ms") == ["412 ms", "414 ms", "480 ms"]
+    with i18n.use("ru"):
+        assert kit.beside([1210.0, 1240.0, 1310.0], "1.2 s") == ["1,21\u00a0с", "1,24\u00a0с", "1,31\u00a0с"]
 
 
 @logic("ui: a page in Russian writes a decimal with a comma, \"1,9 с\", and thousands apart by a space; in English a "
