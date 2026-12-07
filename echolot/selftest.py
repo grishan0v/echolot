@@ -17756,7 +17756,7 @@ def _detector_words_check(_report):
     with i18n.use("ru"):
         assert i18n.detector("anr", "title", title) == "Зависания, которые записала система"
         assert i18n.detector("anr", "why", why).startswith("Когда приложение перестаёт отвечать"), why
-        assert i18n.detector("anr", "clean", clean).startswith("Система не записала"), clean
+        assert i18n.detector("anr", "clean", clean).startswith("За время записи система"), clean
         # A text the reading made of its own, or a header a newer version
         # wrote, is not the message's: it stays as the report says it.
         assert i18n.detector("frame_jank", "clean", plain.NONE_DRAWN) == plain.NONE_DRAWN
