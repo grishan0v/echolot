@@ -30,11 +30,13 @@
 /* a card's title is the card's size, not a section's */
 .dash-card .h2 { font-size: var(--t-md); line-height: 1.3; letter-spacing: 0; }
 
-/* the figures: each over its label, on four columns */
+/* the figures: each over its label, on four columns. A time's pill stands on its own line under the time, in every
+   language: beside it, a cell a quarter of the column wide has no room for "Within the limit" or "В пределах лимита".
+   The figures share their top line and the labels their bottom one, the cells of a row as tall as the tallest. */
 .dash-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s5); }
-.dash-kpi { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: var(--s1); min-width: 0; }
-.dash-kpi dd { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); font-size: var(--t-xl); line-height: 1.15;
-  font-weight: 500; white-space: nowrap; }
+.dash-kpi { display: flex; flex-direction: column-reverse; justify-content: space-between; gap: var(--s1); min-width: 0; }
+.dash-kpi dd { margin: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--s1); font-size: var(--t-xl);
+  line-height: 1.15; font-weight: 500; white-space: nowrap; }
 .dash-kpi dt { color: var(--ink2); font-size: var(--t-xs); }
 /* beside a card, the figures stand on the line of its title: the card's border and padding above them */
 @media (min-width: 1121px) { .dash-cols:not(.one) .dash-kpis { padding-top: calc(var(--s4) + 1px); } }

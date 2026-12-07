@@ -669,3 +669,51 @@ def test_a_warning_s_code_sits_tight_in_its_parentheses(project, tmp_path):
     finally:
         chrome.close()
 
+
+# Each figure of the head's row: its time's pill (on lines of its own, as
+# many as the browser drew), where its label's line ends, where its figure
+# starts, and how far below the figure the pill stands.
+KPIS = """[...document.querySelectorAll('.dash-kpi')].map(k => {
+  const dd = k.querySelector('dd'), dt = k.querySelector('dt'), st = dd.querySelector('.st');
+  const lines = el => { const tops = new Set(), walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) { const r = document.createRange(); r.selectNodeContents(n);
+      for (const x of r.getClientRects()) if (x.width > 0) tops.add(Math.round(x.top)); }
+    return tops.size; };
+  const fig = document.createRange(); fig.selectNodeContents(dd.firstChild);
+  const f = fig.getBoundingClientRect(), r = dt.getBoundingClientRect();
+  return {label: dt.textContent, label_lines: lines(dt), base: Math.round(r.bottom), top: Math.round(f.top),
+          pill: st ? st.textContent : null, pill_lines: st ? lines(st) : 0,
+          under: st ? st.getBoundingClientRect().top >= f.bottom - 1 : null};
+})"""
+
+
+@pytest.mark.parametrize("lang", ["en", "ru"])
+@pytest.mark.parametrize("width", [1280, 390])
+def test_the_figures_keep_their_lines_whatever_the_pill_says(project, tmp_path, lang, width):
+    """Within the limit and over it, in English and in Russian, the time's
+    pill stands on a line of its own under the time, in one line, and the
+    figures of a row share their top line and their labels one baseline:
+    "В пределах лимита" beside "1,9 с" wrapped under it and pushed "запуск"
+    down (#1543)."""
+    chrome_at = browser.find()
+    if chrome_at is None:
+        pytest.skip("no Chrome here to run the page")
+    chrome = browser.Chrome(chrome_at)
+    try:
+        for state, made in (("within", _within), ("over", lambda p: p.ready().traces().report())):
+            root = tmp_path / state
+            root.mkdir()
+            page = root / "start.html"
+            page.write_text(get(site_of(made(Project(root))), Cookie=f"echolot-lang={lang}").body, encoding="utf-8")
+            tab = chrome.page(width, 900, reduce=True)
+            tab.goto(page.as_uri())
+            kpis = tab.eval(KPIS)
+            tab.close()
+            rows = [kpis[i:i + (4 if width > 760 else 2)] for i in range(0, len(kpis), 4 if width > 760 else 2)]
+            pill = next(k for k in kpis if k["pill"])
+            check(f"{state}: the pill under its time, in one line", pill["under"] and pill["pill_lines"] == 1, pill)
+            check(f"{state}: no label wraps", all(k["label_lines"] == 1 for k in kpis), kpis)
+            check(f"{state}: the figures of a row share their top line, their labels one baseline",
+                  all(len({k["top"] for k in row}) == 1 and len({k["base"] for k in row}) == 1 for row in rows), rows)
+    finally:
+        chrome.close()
