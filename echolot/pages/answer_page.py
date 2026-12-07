@@ -47,7 +47,7 @@ from .. import merge as merge_mod
 from .. import render as render_mod
 from .. import verdict as verdict_mod
 from .. import when as when_mod
-from . import kit, report_page
+from . import i18n, kit, report_page
 from .i18n import Html, markup, message, t
 from .kit import e
 from ..files import runs as _runs
@@ -249,7 +249,7 @@ def _source(report: dict[str, Any], det_id: str | None, location: str) -> str:
     for det in _list(report.get("detectors")):
         if isinstance(det, dict) and det.get("id") == det_id:
             title = _dict(det.get("plain")).get("title") or plain.fixed_texts(det_id, str(det.get("title") or ""))[0]
-            return t("answer.source.check", title=title)
+            return t("answer.source.check", title=i18n.detector(det_id, "title", str(title)))
     return det_id
 
 

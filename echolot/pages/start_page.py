@@ -22,7 +22,7 @@ import math
 from typing import Any, Callable, Sequence
 
 from .. import plain
-from . import dash, kit, report_page
+from . import dash, i18n, kit, report_page
 from .i18n import Html, localised, markup, t
 from .kit import e, lasted
 
@@ -1359,7 +1359,7 @@ def _settings(view: dict[str, Any], launches: Sequence[tuple[str, str]] = (),
         each = ""
         if row.get("each"):
             items = "".join(
-                "<li>" + (f'<b>{e(th["title"])}</b> ' if th.get("title") else "") + f'<code>{e(th["id"])}</code> '
+                "<li>" + (f'<b>{e(i18n.detector(th["id"], "title", th["title"]))}</b> ' if th.get("title") else "") + f'<code>{e(th["id"])}</code> '
                 + (f'<span>{e(th["numbers"])}</span> ' if th.get("numbers") else "")
                 + f'<span class="sub">{e(th["source"])}</span></li>' for th in row["each"])
             each = kit.fold(t("start.settings.each"), f'<ul class="each">{items}</ul>')

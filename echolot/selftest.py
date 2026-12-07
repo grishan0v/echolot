@@ -17759,6 +17759,29 @@ def _dash_report_head_check(_report):
         assert go == "setup-go" and "<svg" not in button and "Set it up" in button, button
 
 
+@logic("ui: a check's name, why and clean line are said in the page's language where they are its header's words, "
+       "and the header's English everywhere else")
+def _detector_words_check(_report):
+    """#1528: the names of the checks stayed English on a Russian page,
+    read from each detector's header. The catalogs hold them now, and a
+    page asks for one where the report's text is the header's own."""
+    from . import plain
+    from .pages import i18n
+    title, why, clean = plain.shipped_texts()["anr"]
+    with i18n.use("ru"):
+        assert i18n.detector("anr", "title", title) == "Зависания, которые записала система"
+        assert i18n.detector("anr", "why", why).startswith("Когда приложение перестаёт отвечать"), why
+        assert i18n.detector("anr", "clean", clean).startswith("За время записи система"), clean
+        # A text the reading made of its own, or a header a newer version
+        # wrote, is not the message's: it stays as the report says it.
+        assert i18n.detector("frame_jank", "clean", plain.NONE_DRAWN) == plain.NONE_DRAWN
+        assert i18n.detector("anr", "title", "Freezes") == "Freezes"
+        assert i18n.detector("not_shipped", "title", "A newer check") == "A newer check"
+        assert i18n.detector("anr", "title", "") == ""
+    with i18n.use("en"):
+        assert i18n.detector("anr", "title", title) is title
+
+
 @logic("ui: the start page draws only the cards its layout names, keeps Check again in every state with a report, "
        "opens All settings from the gear with Readiness in it where no card has it, says the note before a first "
        "check and each line of the setup card in one line, and draws the self-check as the card's rows")

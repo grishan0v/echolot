@@ -307,6 +307,26 @@ def english(text: Said) -> str:
     return _said(text, SOURCE)
 
 
+# The three texts of a detector's header (`@plain_title`, `@plain_why`,
+# `@plain_clean`), each a message `detector.<id>.<field>` of the catalogs.
+DETECTOR_FIELDS = ("title", "why", "clean")
+
+
+def detector(det_id: str, field: str, english: str, code: str | None = None) -> str:
+    """A detector's text (`DETECTOR_FIELDS`) in the page's language (#1528):
+    its message from that language's catalog, where `english`, the text a
+    report holds, is the header's words that `en.json` has for it. Any other
+    text, a report's from a version whose header said otherwise or one the
+    reading made of its own, and a language with no such message, stay as
+    they are; in English, `english` itself."""
+    code = code or active()
+    key = f"detector.{det_id}.{field}"
+    if code == SOURCE or not english or catalog(SOURCE).get(key) != english:
+        return english
+    held = catalog(code).get(key) if known(code) else None
+    return held if isinstance(held, str) and held else english
+
+
 def localised(value: Any) -> Any:
     """What the engine handed a page, with every `Said` in it said in the
     page's language: through dicts, lists and tuples, anything else as it
