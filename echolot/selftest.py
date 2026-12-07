@@ -17852,10 +17852,25 @@ def _launches_cells_check(_report):
     from .pages import kit
 
     css = kit.asset("start.css")
-    grows = re_.search(r'\.dash-cols:has\(\[data-card="launches"\]\) > \.dash-col > \.dash-card:last-child \{([^}]*)\}',
-                       css)
+    grows = re_.search(r'\.dash-cols\.level:has\(\[data-card="launches"\]\) > \.dash-col > \.dash-card:last-child '
+                       r'\{([^}]*)\}', css)
     assert grows and "flex-grow: 1" in grows.group(1), "the last cards grow"
     assert "align-content: start" in grows.group(1), grows.group(1)
+
+
+@logic("ui: beside Launches the columns end level only where their own ends are at most 64 px apart: the stretch "
+       "is the `level` grid's, which start.js sets after measuring them, so with script off no card stretches (#1520)")
+def _side_card_gap_check(_report):
+    import re as re_
+
+    from .pages import kit
+
+    css, js = kit.asset("start.css"), kit.asset("start.js")
+    stretched = re_.findall(r'([^{}\n]*)\{[^}]*(?:align-items: stretch|flex-grow: 1)[^}]*\}', css)
+    beside = [sel.strip() for sel in stretched if 'data-card="launches"' in sel]
+    assert beside and all(sel.startswith(".dash-cols.level") for sel in beside), beside
+    assert re_.search(r"var NEAR = 64;", js), "start.js measures against 64 px"
+    assert "classList.toggle('level'" in js, "and sets the grid's level"
 
 
 @logic("ui: the verdict's pill and sentence are said in the page's language, from the report's figures; in English "
