@@ -8687,7 +8687,11 @@ def _(report):
     page = report_page.render(report)
     tile = page.split('id="check-anr"', 1)[1].split("</article>", 1)[0]
     assert "0.0 ms" not in tile and 'class="n-big"' not in tile, tile
-    assert fixture.ANR_SUBJECT in tile, tile
+    # Its reason once on the tile, in the sentence that says what the
+    # system recorded; the tick still hands it to the agent, unseen.
+    shown = tile.split('<details class="more"', 1)[0]
+    text = re.sub(r"<[^>]+>", "", shown)
+    assert text.count(fixture.ANR_SUBJECT) == 1 and 'class="num-row"' not in shown, text
     board = {c["id"]: c for c in report_page.board(plain.annotate(report))}
     assert board["anr"]["figure"] == "", board["anr"]
     measured = page.split('id="check-main_thread_block"', 1)[1].split("</article>", 1)[0]

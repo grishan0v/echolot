@@ -409,8 +409,12 @@ def _check_tile(c: dict[str, Any], ctx: Any, several: bool, placed: str = "", at
     head = kit.tile_head(c["id"], e(c["title"]), right_html=tick, tag="h3", title_id=f"t-{c['key']}")
     head += f'<p class="c-since">{since}</p>' if since else ""
     where = plain.where_said(c["id"], row, ctx) if row is not None else ""
-    figure = (kit.figure(_figure(c, first), e(where) if where == plain.MAIN_SAID else f"<code>{e(where)}</code>",
-                         _runs_chip(row, ctx)) if row is not None else "")
+    big = _figure(c, first) if row is not None else ""
+    # With no figure the line names its row only where the sentence under it
+    # does not: a freeze's reason said twice, once alone, reads as two things.
+    of = "" if not big and where in first else (e(where) if where == plain.MAIN_SAID else f"<code>{e(where)}</code>")
+    chip = _runs_chip(row, ctx) if row is not None else ""
+    figure = kit.figure(big, of, chip) if big or of or chip else ""
     words = ((f'<p class="c-rest">{kit.prose(rest)}</p>' if rest else "")
              + (f'<div><h4 class="more-k">{e(t("report.why"))}</h4><p class="c-why">{e(c["why"])}</p></div>' if c["why"] else "")
              + placed)
