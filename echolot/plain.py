@@ -57,7 +57,7 @@ from typing import Any, Callable
 from . import launch as launch_mod
 from .merge import metric_of, said_surfaces
 from .tp import load_detectors
-from .words import Said, joined
+from .words import Figure, Said, joined
 from .words import counted as _count
 
 NEEDS_ATTENTION = "needs_attention"
@@ -1213,8 +1213,8 @@ def _time(said: str) -> Said:
     says its unit with (#1513)."""
     number, _, unit = said.partition(" ")
     if unit == "s":
-        return Said("plain.unit.s", said, n=number)
-    return Said("plain.unit.ms", said, n=number)
+        return Said("plain.unit.s", said, n=Figure(number))
+    return Said("plain.unit.ms", said, n=Figure(number))
 
 
 def _takes(noun: str, took: Said) -> Said:
@@ -1300,7 +1300,7 @@ def verdict(report: dict[str, Any], ctx: _Ctx | None = None) -> dict[str, Any]:
     else:
         level = WORTH_A_LOOK if ratio <= OVER_BUDGET else NEEDS_ATTENTION
         over = round((ratio - 1) * 100)
-        times = f"{ratio:.1f}"
+        times = Figure(f"{ratio:.1f}")
         rest = (Said("plain.verdict.times", f"You allowed {limit}, so it takes {times} times as long.",
                      limit=limit, times=times) if ratio >= 2 else
                 Said("plain.verdict.over", f"You allowed {limit}, so it runs {over}% over.", limit=limit, over=over)

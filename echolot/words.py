@@ -63,6 +63,12 @@ def as_dict(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+class Figure(str):
+    """A number as the engine writes it, "3.8", in a sentence a page says in
+    its language: the page writes it with its language's decimal sign,
+    "3,8" in Russian (#1517). It is the string itself everywhere else."""
+
+
 class Said(str):
     """A sentence of the engine's, in English, that also names the message a
     page says it with in the reader's language (#1415): `key`, a message of

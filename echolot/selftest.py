@@ -17924,6 +17924,23 @@ def _report_side_gap_check(_report):
     assert ".checks.level { align-items: stretch; }" in css
 
 
+@logic("ui: a page in Russian writes a decimal with a comma, \"1,9 с\", and thousands apart by a space; in English a "
+       "figure is as the CLI writes it (#1517)")
+def _decimal_sign_check(_report):
+    from .pages import i18n, kit
+    from .words import Figure
+
+    with i18n.use("ru"):
+        assert i18n.figure("1.9 s") == "1,9\u00a0с" and i18n.figure("480 ms") == "480 мс", i18n.figure("1.9 s")
+        assert i18n.figure(Figure("3.8")) == "3,8" and i18n.figure("0.19.0") == "0.19.0"
+        assert i18n.t("dash.scenarios.times", n=Figure("3.8")) == "· 3,8×"
+        assert kit.ms(1919) == "1\u00a0919" and kit.ms(61.6) == "61,6" and kit.exact(0.5) == "0,50", kit.ms(1919)
+        assert kit.figure("1.92 s").count("1,92\u00a0с") == 1
+    with i18n.use("en"):
+        assert i18n.figure("1.9 s") == "1.9 s" and kit.ms(1919) == "1,919" and kit.exact(0.5) == "0.50"
+        assert i18n.t("dash.scenarios.times", n=Figure("3.8")) == "· 3.8×"
+
+
 @logic("ui: the verdict's pill and sentence are said in the page's language, from the report's figures; in English "
        "they are the file's words to the letter, and a report another version wrote keeps its own (#1513)")
 def _verdict_said_check(_report):
@@ -17940,7 +17957,7 @@ def _verdict_said_check(_report):
     stored = json.loads(json.dumps({**report, "verdict": v}))
     again = plain.said_verdict(stored)["text"]
     assert again == english and i18n.said(again, "ru") == \
-        "Прогон длится 1.9 с. Вы задали 0.5 с, так что это в 3.8 раза дольше.", i18n.said(again, "ru")
+        "Прогон длится 1,9 с. Вы задали 0,5 с, так что это в 3,8 раза дольше.", i18n.said(again, "ru")
     with i18n.use("ru"):
         assert kit.verdict_word("needs_attention") == "За пределами лимита", kit.verdict_word("needs_attention")
         assert "За пределами лимита" in kit.verdict_pill("needs_attention")

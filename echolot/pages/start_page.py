@@ -22,6 +22,7 @@ import math
 from typing import Any, Callable, Sequence
 
 from .. import plain
+from ..words import Figure
 from . import dash, i18n, kit, report_page
 from .i18n import Html, localised, markup, t
 from .kit import e, lasted
@@ -317,7 +318,8 @@ def _since(seconds: Any, cls: str = "run-for") -> str:
 
 
 def _c(value: float) -> str:
-    return f"{value:.1f}"
+    """A temperature's figure, to a tenth, with the page's decimal sign."""
+    return i18n.decimal(f"{value:.1f}")
 
 
 def _cooled_words(cooled: dict[str, Any]) -> str:
@@ -995,7 +997,7 @@ def _to_limit(rep: dict[str, Any]) -> str:
     ratio = ratio if has(ratio) else round(took / budget, 3)
     said = e(_took_said(took, budget)[0])
     if took > budget:
-        times = Html(f'<span class="sc-x">{e(t("dash.scenarios.times", n=f"{ratio:.1f}"))}</span>')
+        times = Html(f'<span class="sc-x">{e(t("dash.scenarios.times", n=Figure(f"{ratio:.1f}")))}</span>')
         said = markup("dash.scenarios.over", took=Html(said), times=times)
     over = " over" if verdict.get("level") == plain.NEEDS_ATTENTION else ""
     return (f'<span class="sc-p"><span class="sc-bar{over}" aria-hidden="true">'
@@ -1464,7 +1466,7 @@ def _against(ratio: float) -> str:
     on, how many times as long, to one decimal as the verdict's sentence
     says it ("3.8 times as long as the limit")."""
     if ratio >= 1.1:
-        return t("dash.sub.times", n=f"{ratio:.1f}")
+        return t("dash.sub.times", n=Figure(f"{ratio:.1f}"))
     return t("dash.sub.share", n=f"{ratio * 100:.0f}")
 
 
@@ -1501,9 +1503,9 @@ def _took_said(took: float, limit: float | None) -> tuple[str, str]:
 
 
 def _said_ms(said: str) -> str:
-    """A time `plain` said ("1.9 s", "480 ms") in the page's language."""
-    number, unit = said.split(" ")
-    return t("unit.s" if unit == "s" else "dash.unit.ms", n=number)
+    """A time `plain` said ("1.9 s", "480 ms") in the page's language, its
+    unit and its decimal sign ("1,9 с", `i18n.figure`)."""
+    return str(i18n.figure(said))
 
 
 def _kpi_values(kpis: Sequence[dash.Kpi]) -> list[str]:

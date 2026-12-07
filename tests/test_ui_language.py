@@ -301,7 +301,7 @@ def test_the_start_page_in_russian(project):
     page = read(get(site, **{"Cookie": "echolot-lang=ru"}).body)
     steps = [a.text for a in ways(page)]
     check("the rail", steps == ["Обзор", "Отчёт"], steps)
-    check("the headline", page.one("h1").text == "coldStart — 1.9 с", page.one("h1").text)
+    check("the headline", page.one("h1").text == "coldStart — 1,9 с", page.one("h1").text)
     check("the reports", "Отчёты" in [h.text for h in page.all("h2")], [h.text for h in page.all("h2")])
     check("the part that checks the app", page.one("h2", id="check-h").text == "Проверка")
 

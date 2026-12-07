@@ -51,6 +51,7 @@ from . import i18n, kit, report_page
 from .i18n import Html, markup, message, t
 from .kit import e
 from ..files import runs as _runs
+from ..words import Figure
 from ..words import as_dict as _dict
 from ..words import as_list as _list
 from ..words import is_ms as _ms
@@ -117,7 +118,9 @@ def _hum(span: tuple[float, float]) -> str:
     else:
         said = [f"{v:.0f}" if v >= 10 or v == int(v) else f"{v:.1f}" for v in (low, high)]
         unit = "ms"
-    return f"{said[0]} {unit}" if said[0] == said[1] else t("answer.range", low=said[0], high=said[1], unit=unit)
+    if said[0] == said[1]:
+        return str(i18n.figure(f"{said[0]} {unit}"))
+    return t("answer.range", low=Figure(said[0]), high=Figure(said[1]), unit=unit)
 
 
 def _expected(span: tuple[float, float] | None) -> str:
@@ -490,11 +493,11 @@ def _piece(found: tuple[str, float, float, int, dict[str, Any]] | None) -> str:
     measured = report_page.noun_said("answer.piece.median", ctx, n=runs) if runs > 1 else report_page.noun_said("report.one", ctx)
     parts = [
         {"value": value, "figure": plain.hum(value), "name_html": f"<code>{e(location)}</code>",
-         "tip": [location, f"{kit.exact(value)} ms", report_page.noun_said("answer.piece.share", ctx, share=f"{share:.1f}"),
+         "tip": [location, f"{kit.exact(value)} ms", report_page.noun_said("answer.piece.share", ctx, share=Figure(f"{share:.1f}")),
                  t("answer.piece.round", measured=measured, n=n)]},
         {"value": rest, "figure": plain.hum(rest), "name_html": e(report_page.noun_said("answer.piece.rest", ctx)),
          "tip": [report_page.noun_said("answer.piece.else", ctx), f"{kit.exact(rest)} ms",
-                 t("report.tip.share_of", share=f"{100 - share:.1f}", of=kit.exact(window))]},
+                 t("report.tip.share_of", share=Figure(f"{100 - share:.1f}"), of=kit.exact(window))]},
     ]
     return f'<div class="piece">{kit.split(parts, t("answer.piece.note", n=n, measured=measured))}</div>'
 

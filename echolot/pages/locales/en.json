@@ -1,6 +1,7 @@
 {
   "@name": "English",
   "@plural": [["one", "n = 1"], ["other", ""]],
+  "@decimal": ".",
 
   "top.rail": "Pages",
   "top.phone": "The phone:",
