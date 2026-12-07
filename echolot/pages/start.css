@@ -423,10 +423,10 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
 .sc-st, .sc-at { white-space: nowrap; }
 .sc-at { color: var(--ink2); font-size: var(--t-xs); }
 .sc .sc-go-c { text-align: right; white-space: nowrap; }
-.sc-go { display: inline-flex; align-items: center; gap: var(--s1); min-height: var(--h-s); color: var(--ink2);
+.sc-go, .bd-go { display: inline-flex; align-items: center; gap: var(--s1); min-height: var(--h-s); color: var(--ink2);
   text-decoration: none; white-space: nowrap; }
-.sc-go:hover { color: var(--ink); }
-.sc-go svg.i { width: 16px; height: 16px; rotate: -90deg; }
+.sc-go:hover, .bd-go:hover { color: var(--ink); }
+.sc-go svg.i, .bd-go svg.i { width: 16px; height: 16px; rotate: -90deg; }
 @media (max-width: 760px) {
   .sc thead { display: none; }
   .sc tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s2);
@@ -475,6 +475,13 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
 .bd-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s3); }
 .bd-head > a { flex: none; min-height: var(--h-s); }
 .lanes { display: flex; flex-direction: column; gap: var(--s2); }
+/* What the report says of its window, above the lanes; the way to the report at the foot, at its right, with where
+   an old report is and, where the head says no time, the verdict's sentence: the board stands in place of the report's
+   card. The foot's link goes under its line where the two do not fit. */
+.bd-warn { display: flex; flex-direction: column; gap: var(--s2); }
+.bd-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s2) var(--s3); }
+.bd-made { flex: 1 1 18rem; display: flex; flex-direction: column; gap: var(--s1); }
+.bd-made > p { margin: 0; }
 .bd { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: var(--s3); align-items: start; }
 .lane { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
 .lh { display: flex; align-items: center; gap: var(--s2); min-height: var(--h-l); padding: 0 var(--s3);

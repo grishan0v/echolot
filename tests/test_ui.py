@@ -1344,19 +1344,21 @@ def test_a_report_card_says_a_run_and_what_the_cli_says_of_its_window(project):
     rep["window"] |= {"duration_ms_min": 9000.0, "duration_ms_max": 30000.0,
                       "start_anchor": {"glob": "browse_start", "matches": 5}, "end_anchor": None}
     page = start(project.ready().report(data=plain.annotate(rep)))
-    card = page.one("li", "rep")
+    card = board_card(page)
     check("a run, not a launch", "The run takes 23.6 s" in card.text and "launch takes" not in card.text, card.text)
-    notes = page.one("div", id="more-notes-0").text
-    check("with the lines report.md writes of its window, behind More (#1504)", "Repeat windows diverged 3.3x" in notes
-          and "No end anchor in the scenario" in notes and card.one("a", "dr-o").attrs["href"] == "#more-notes-0", notes)
+    notes = page.one("div", id="more-notes-board").text
+    check("with the lines report.md writes of its window, behind More, above the lanes (#1504, #1516)",
+          "Repeat windows diverged 3.3x" in notes and "No end anchor in the scenario" in notes
+          and card.one("div", "bd-warn").one("a", "dr-o").attrs["href"] == "#more-notes-board", notes)
 
 
 def test_a_config_whose_code_is_elsewhere(project):
     tone, text = lines(start(project.config().agents().doctor()))["The app"]
     check("not known is grey, never red: the reports still open", tone == "grey" and "not in this folder" in text, text)
     page = start(project.report())
-    check("and the report is offered", [a.text for a in page.all("a", "btn") if "primary" not in a.attrs["class"]]
-          == ["See the report"], [a.text for a in page.all("a", "btn")])
+    check("and the report is offered, at the board's foot (#1516)", [a.text for a in page.all("a", "btn")
+          if "primary" not in a.attrs["class"]] == [] and page.one("a", "bd-go").text == "See the report",
+          [a.text for a in page.all("a", "btn")])
 
 
 def test_no_app_and_no_config(project):
@@ -1817,10 +1819,36 @@ def test_one_scenario_has_no_table(project):
     project.ready().traces().report()
     page = start(project)
     check("no Scenarios card", not page.all("table", "sc") and not page.all("section", id="scenarios"))
-    check("the report is the list's, as before", len(page.one("ul", "reps").all("li", "rep")) == 1)
+    check("the report is the board's, which stands in place of its card (#1516)",
+          page.all("section", id="board") and not page.all("li", "rep"))
 
 
 # --- the reports ------------------------------------------------------------------------------
+
+def board_card(page):
+    """The board's card, which says what the report's own card would and
+    stands in its place on a start page with a board (#1516)."""
+    return page.one("section", id="board")
+
+
+def test_a_start_page_with_a_board_draws_no_report_card(project):
+    """Where the board stands, it says the report's lines and its card is not
+    drawn under it; where there is no board, the report's card is (#1516)."""
+    project.ready().traces().report()
+    page = start(project)
+    card = board_card(page)
+    foot = card.one("div", "bd-foot")
+    check("the board, with the way to the report at its foot and nothing the head says again",
+          foot.one("a", "bd-go").text == "See the report" and "Made from" not in foot.text
+          and "The launch takes" not in foot.text and not foot.all("div", "bd-made"), foot.text)
+    check("and no card of the report under it", not page.all("li", "rep") and not page.all("ul", "reps")
+          and not page.all("h2", id="reps-h"), [h.text for h in page.all("h2")])
+    data = known()
+    data["detectors"], data["summary"] = [], {"detectors_run": 6, "detectors_fired": 6}
+    page = start(project.report(data=data))
+    check("a report with no checks to lay out: no board, and the report's card", not page.all("section", id="board")
+          and len(page.all("li", "rep")) == 1, [h.text for h in page.all("h2")])
+
 
 def test_no_report_yet(project):
     site = site_of(project.ready().traces())
@@ -1882,10 +1910,9 @@ def test_the_reports_verdict_is_said_in_the_pages_language(project):
     (#1513)."""
     project.ready().traces().report()
     site = site_of(project)
-    card = read(get(site, **{"Accept-Language": "ru"}).body).one("ul", "reps").one("li")
-    check("the pill is Russian", card.one("span", "st").text == "За пределами лимита", card.text)
-    check("and so is the line", card.all("p", "measure")[0].text
-          == "Запуск длится 1,9 с. Вы задали 0,5 с, так что это в 3,8 раза дольше.", card.text)
+    ru = read(get(site, **{"Accept-Language": "ru"}).body)
+    card = board_card(ru)
+    check("the pill is Russian", ru.one("span", "st").text == "За пределами лимита", ru.one("span", "st").text)
     check("no English verdict is left on the card", not any(
         said in card.text for said in ("Over the limit", "The launch takes", "You allowed", "times as long")),
           card.text)
@@ -1893,9 +1920,9 @@ def test_the_reports_verdict_is_said_in_the_pages_language(project):
     check("the report's head says it in Russian too, its time apart",
           head.one("h1").text == "Запуск длится 1,9 с" and head.one("h1").one("span", "pg-num").text == "1,9 с"
           and head.one("p", "pg-sub").all("span")[0].text == "За пределами лимита", head.one("h1").text)
-    english = read(get(site).body).one("ul", "reps").one("li")
-    check("in English the card says what the file says", english.all("p", "measure")[0].text
-          == "The launch takes 1.9 s. You allowed 0.5 s, so it takes 3.8 times as long.", english.text)
+    english = board_card(read(get(site).body))
+    check("in English the board's foot leaves the sentence to the head, which shows the time (#1516)",
+          "You allowed" not in english.one("div", "bd-foot").text, english.text)
 
 
 def test_the_report_is_drawn_from_the_file_when_it_is_asked_for(project):
@@ -1903,12 +1930,12 @@ def test_the_report_is_drawn_from_the_file_when_it_is_asked_for(project):
     (project.root / ".echolot" / "out" / "report.html").write_text("<p>an old page on disk</p>", encoding="utf-8")
     site = site_of(project)
     page = read(get(site).body)
-    card = page.one("ul", "reps").one("li")
+    card = board_card(page)
     check("the start page gives its first line and its level",
-          card.one("span", "st").text == "Over the limit" and "The launch takes 1.9 s." in card.text, card.text)
-    check("and how it was made, in sentences; how many checks found something is the board's, over the card",
-          "Made from 3 launches." in card.text and "checks found" not in card.text
-          and page.one("section", id="board").one("p", "sc-sub").text.startswith("6 checks"), card.text)
+          page.one("span", "st").text == "Over the limit" and "1.9 s" in page.one("h1").text, page.one("h1").text)
+    check("the board's foot does not say again how many launches, which the head's figures give; how many checks "
+          "found something is the board's lanes", "Made from" not in card.one("div", "bd-foot").text
+          and "checks found" not in card.text and card.one("p", "sc-sub").text.startswith("6 checks"), card.text)
     check("status's line of it is under All settings", "report: .echolot/out/report.json" in
           setting(page, "Recordings and reports").text and "3 of 6 detectors fired" in
           setting(page, "Recordings and reports").text, setting(page, "Recordings and reports").text)
@@ -1926,10 +1953,10 @@ def test_the_report_is_drawn_from_the_file_when_it_is_asked_for(project):
 
 def test_how_a_report_was_made_is_said_in_sentences(project):
     """The facts of status's line, `…, 2h ago · 3 run(s) · 3 of 6 detectors
-    fired · made with an older config`, as a beginner reads them: on the
-    report's card all but how many checks found something, which the board
-    over it says; that is in what the page says of the report
-    (`ready.latest`'s `plain`), where no board stands beside it."""
+    fired · made with an older config`, as a beginner reads them: at the
+    board's foot all but how many checks found something, which its lanes
+    say; that is in what the page says of the report (`ready.latest`'s
+    `plain`), on the report's card where no board stands (#1516)."""
     from echolot import state
     project.ready().traces()
     made = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat(timespec="seconds")
@@ -1945,10 +1972,11 @@ def test_how_a_report_was_made_is_said_in_sentences(project):
         project.report(data=data)
         page = start(project)
         line = setting(page, "Recordings and reports").text
-        said = page.one("ul", "reps").one("li").all("p")[1].text
-        boarded = bool(page.all("section", id="board"))
-        check("the card beside the board leaves how many found something to the board, and says it with none",
-              boarded == ("checks found" not in said and "found anything" not in said), (boarded, said))
+        board = page.all("section", id="board")
+        said = (board[0].one("div", "bd-foot") if board else page.one("ul", "reps").one("li").all("p")[1]).text
+        check("the board's foot leaves how it was made to the head and how many found something to its lanes; the "
+              "report's card, with no board, says them", bool(board) == ("checks found" not in said and "found anything"
+                                                                        not in said and "Made " not in said), (board, said))
         st = state.project_state(project.root, str(project.root / "echolot.yml"))
         return ready.latest(st)[0]["plain"], line
 
@@ -1980,8 +2008,9 @@ def test_how_a_report_was_made_is_said_in_sentences(project):
 def test_the_card_of_a_report_whose_anchor_missed_says_so(project):
     from tests.test_report_page import missed_report
     project.ready().traces().report(data=missed_report())
-    card = read(get(site_of(project)).body).one("ul", "reps").one("li")
-    check("the card carries the warning", "did not find where this scenario ends" in card.text
+    card = board_card(read(get(site_of(project)).body))
+    check("the board carries the warning, above its lanes (#1516)",
+          "did not find where this scenario ends" in card.one("div", "bd-warn").text
           and "The launch takes" not in card.text, card.text)
 
 
@@ -1994,9 +2023,10 @@ def test_a_report_from_before_the_plain_keys(project):
         det.pop("reason", None)
     project.ready().traces().report(data=old)
     site = site_of(project)
-    card = read(get(site).body).one("ul", "reps").one("li")
-    check("it is read as `report --plain` reads it", card.one("span", "st").text == "Over the limit"
-          and "The launch takes 1.9 s. You allowed 0.5 s" in card.text, card.text)
+    home = read(get(site).body)
+    check("it is read as `report --plain` reads it", home.one("span", "st").text == "Over the limit"
+          and "1.9 s" in home.one("h1").text and "0.5 s" in home.one("dl", "dash-kpis").text
+          and board_card(home).all("div", "lanes"), home.one("h1").text)
     page = read(get(site, "report").body)
     check("and its page has a level for every check", len(rows_of(page)) == 6
           and all(level_of(page, did) for did in rows_of(page)))
@@ -2161,15 +2191,19 @@ def test_a_hunt_json_with_a_field_of_the_wrong_type_draws_every_page(project, fi
 def test_a_hunt_json_that_does_not_load_is_said_on_the_start_page(project, text):
     """#580: a hunt.json that does not load read as no investigation on the
     start page. Now the page says the file does not load, where the
-    investigations are."""
+    investigations are, or the board where they are not."""
     project.ready().traces().report().hunt(1, "why is it slow", "open", reports=3, current=True)
     (project.root / ".echolot" / "hunt.json").write_text(text, encoding="utf-8")
     site = site_of(project)
     reply = get(site)
     check("the start page is drawn", reply.status == 200, reply.body[:300])
-    body = read(reply.body).one("div", "dash-grid").text
+    home = read(reply.body)
+    body = home.one("div", "dash-grid").text
     check("and says the file does not load", ".echolot/hunt.json does not load" in body
           and "the open investigation is unknown" in body, body)
+    warned = home.one("section", id="board").one("div", "bd-warn").text
+    check("on the board, above its lanes, where no card of investigations says it (#1516)",
+          ".echolot/hunt.json does not load" in warned and body.count(".echolot/hunt.json does not load") == 1, warned)
     for page in HUNT_PAGES[1:]:
         check(f"/{page} is drawn", get(site, page).status != 500)
 

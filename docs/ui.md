@@ -187,9 +187,16 @@ a flag beside its title, and the ones the report suggests starting from are
 flagged already: the card **For the agent** lists what is flagged, and the
 head's **Dig deeper** hands those checks to
 [the screen before an agent starts](#dig-deeper-from-the-page). With nothing
-flagged, the card says so and **Dig deeper** waits. The report's card under
-the board keeps its warnings, when it was made and from how many launches,
-and **See the report**; how many checks found something is the board's to say.
+flagged, the card says so and **Dig deeper** waits. The board stands in
+place of the report's own card in **Reports**: what the report says of its
+window, such as an anchor that missed, and a `hunt.json` that does not load
+stand in a row above the lanes; **See the report** stands at its foot. The
+foot does not say again what the head and its figures say: how long it took
+against the limit, and from how many launches. Only where the head shows no
+time, as with no limit, does the foot say the verdict's sentence. A report
+from before the config named several scenarios says there where it is. How
+many checks found something is the lanes' to say. A report with no checks to
+lay out keeps its card.
 
 ## Setting a project up
 

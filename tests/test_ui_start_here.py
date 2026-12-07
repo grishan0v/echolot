@@ -335,13 +335,17 @@ def test_a_project_with_older_files_hears_to_bring_them_up_to_date(project):
 
 @pytest.mark.parametrize("state", [dash.REPORT_OK, dash.REGRESS])
 def test_the_head_s_figures_name_what_was_measured_and_read_as_the_verdict_says_them(project, adb, state):
-    """The launch and its limit, beside the card whose verdict says them:
-    one number reads the same in both places."""
-    page = read(get(_site(project, adb, state)).body)
+    """The launch and its limit, over the board, read as the report's
+    verdict says them: one number reads the same in both places. The
+    board's foot leaves the sentence to the head (#1516)."""
+    site = _site(project, adb, state)
+    page = read(get(site).body)
     figures = page.one("dl", "dash-kpis")
     named = [dt.text for dt in figures.all("dt")][:2]
     said = [_figure(dd) for dd in figures.all("dd")][:2]
-    verdict = page.one("li", "rep").all("p", "measure")[0].text
+    verdict = read(get(site, "report").body).one("main").text
+    check("the board's foot does not say the sentence again",
+          not page.one("section", id="board").all("div", "bd-made"), page.one("section", id="board").text)
     check("named by what was measured", named == ["launch", "limit"], named)
     check("said as the verdict says them", all(f" {x}" in verdict for x in said), (said, verdict))
 
@@ -641,3 +645,27 @@ def test_a_figures_pill_never_runs_into_the_figure_beside_it(project, tmp_path, 
                                                      and pill[1] < c[3] and c[1] < pill[3]], (pill, others))
     finally:
         chrome.close()
+
+
+def test_a_warning_s_code_sits_tight_in_its_parentheses(project, tmp_path):
+    """The board's warning of a missed end anchor names the marker in code:
+    on the callout's ground the code's chip would read as spaces, "ends (
+    app_marker ) in", so it is the mono alone, tight to "(" and ")"."""
+    from tests.test_report_page import missed_report
+    chrome_at = browser.find()
+    if chrome_at is None:
+        pytest.skip("no Chrome here to run the page")
+    page = tmp_path / "start.html"
+    page.write_text(get(site_of(project.ready().traces().report(data=missed_report()))).body, encoding="utf-8")
+    chrome = browser.Chrome(chrome_at)
+    try:
+        tab = chrome.page(1280, 900, reduce=True)
+        tab.goto(page.as_uri())
+        code = tab.eval("(c => { const s = getComputedStyle(c); return [c.textContent, c.previousSibling.textContent.slice(-1),"
+                        " c.nextSibling.textContent[0], s.paddingLeft, s.paddingRight, s.backgroundColor]; })"
+                        "(document.querySelector('.bd-warn .callout code'))")
+        check("the marker, between its parentheses", code[:3] == ["app_marker", "(", ")"], code)
+        check("with no chip's padding or ground to read as spaces", code[3:] == ["0px", "0px", "rgba(0, 0, 0, 0)"], code)
+    finally:
+        chrome.close()
+

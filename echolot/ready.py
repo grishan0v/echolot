@@ -822,8 +822,8 @@ def report_words(rep: dict, report: dict[str, Any], said: str, *, counts: bool =
     """What `echolot` says of a report in one line of shorthand, as sentences:
     when it was made and from how many launches, how many checks found
     something, and whether the settings changed since. Without `counts`, all
-    but how many checks found something: the board beside the report's card
-    says that by its lanes.
+    but how many checks found something, for the board's foot: its lanes say
+    that.
 
     The facts are the ones that line is printed from (`state._report`), a
     detector is a check and a recording a launch or a run, as in the plain
@@ -867,7 +867,7 @@ def latest(st: dict) -> list[dict[str, Any]]:
     """The last report of each scenario: `key` is the scenario when the config
     has several, None for the one report. `plain` is what the page says of
     it, `plain_beside` the same but how many checks found something, for the
-    report's card beside the board, `said` the line `echolot` prints, kept
+    foot of the board, whose lanes say that, `said` the line `echolot` prints, kept
     for "All settings". A report
     that reads also gives what its window is (`noun`: launch, run or
     recording), how long it took (`took_ms`, the median over its repeats),

@@ -1203,14 +1203,15 @@ def test_the_board_s_lanes_add_up_to_what_the_report_s_card_says_was_found(board
     summary says, and is no finding, as the rule of the colours says. What
     the page says of the report counts what the board's open lanes hold, and
     the marker is in the grey lane, not among what found something. The
-    report's card under the board does not say it again."""
+    board's foot, which says the report's lines, does not say it again
+    (#1516)."""
     home, board = board_of(site_of(boarded))
     check("the report's summary has the marker's check among the ones that fired",
           "repeated_work" in read_report(boarded)["summary"]["fired_ids"])
     counts = {k: int(lane(board, k).one(None, "lh-c").text) for k in ("red", "yellow", "green", "grey")}
-    card = home.one("ul", "reps").text
-    check("the report's card under the board leaves the count to the board", "checks found" not in card
-          and "Made " in card and "See the report" in card, card)
+    card = board.one("div", "bd-foot").text
+    check("the board's foot leaves the count to its lanes and how it was made to the head", "checks found" not in card
+          and "Made " not in card and "See the report" in card and not home.all("ul", "reps"), card)
     st = state.project_state(boarded.root, str(boarded.root / "echolot.yml"))
     said = ready.latest(st)[0]["plain"]
     found = re.search(r"(\d+) of the (\d+) checks found something", said)
@@ -1309,7 +1310,8 @@ def test_a_flag_pressed_in_the_browser_shows_in_the_list_and_none_keeps_dig_deep
 @pytest.mark.skipif(CHROME is None, reason="no Chrome here to run the page")
 def test_on_a_phone_the_checks_flagged_for_the_agent_follow_the_board(boarded):
     """At 390 the columns stand one under the other: the board, then the
-    checks flagged on it for the agent, then the report's card and the rest.
+    checks flagged on it for the agent, then the rest; no report's card,
+    which the board stands in place of (#1516).
     At 1280 the agent's card stands beside the board, at the top of its
     column, as before."""
     order = ("[...document.querySelectorAll('.dash-card')].filter(c => c.offsetParent)"
@@ -1325,8 +1327,9 @@ def test_on_a_phone_the_checks_flagged_for_the_agent_follow_the_board(boarded):
             tab = chrome.page(390, 844, reduce=True)
             tab.goto(url)
             parts = tab.eval(order)
-            check("on a phone: the board, the agent's card, then the report's card and the rest",
-                  parts[:3] == ["board", "for_agent", "reports"] and len(parts) == len(set(parts)), parts)
+            check("on a phone: the board, the agent's card, then the rest, and no report's card",
+                  parts[:2] == ["board", "for_agent"] and "reports" not in parts and len(parts) == len(set(parts)),
+                  parts)
             tab.close()
             tab = chrome.page(1280, 900, reduce=True)
             tab.goto(url)

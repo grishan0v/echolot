@@ -320,6 +320,8 @@ html:has(.drawer.on), .no-js:has(.drawer:target) { overflow: hidden; }
 .callout { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 var(--s3); padding: var(--s3); background: var(--cell); border-radius: var(--r-m); }
 .callout > .ico { margin-top: var(--s1); }
 .callout > :only-child { grid-column: 1 / -1; }
+/* a callout's code is its mono alone: its chip, on the callout's own ground, would read as spaces inside "( )" */
+.callout code { padding: 0; background: none; }
 
 /* a command to copy, on a line of its own, with Copy beside it (`kit.command`) */
 .command { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s2) var(--s3); max-width: var(--col); }
