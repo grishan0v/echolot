@@ -865,7 +865,9 @@ def test_with_script_off_the_field_is_a_form(project):
 def test_all_settings_says_the_limit_is_the_one_thing_it_changes(project):
     written(project)
     page = page_of(served(project)[0])
-    intro = page.one("div", id="settings").all("p", "small")[0].text
+    # The sound at the end of a run comes first: this browser's setting, not the project's (#1470).
+    sound = page.one("section", id="sound").all("p", "small")
+    intro = [p for p in page.one("div", id="settings").all("p", "small") if p not in sound][0].text
     check("the fold's first sentence names the limit and its line: the number of launches is beside the button (#1331)",
           "Nothing here is changed from the page but the time limit, in the one line of echolot.yml that holds it"
           in intro and "launches" not in intro, intro)

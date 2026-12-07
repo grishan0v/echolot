@@ -8,6 +8,7 @@ where one is found (`tests/browser.py`).
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -70,8 +71,12 @@ def test_the_start_page_of_a_report_says_ready_and_has_the_sound_in_all_settings
     sound = page.one("section", id="sound")
     check("the sound needs script and is hidden without it", "needs-js" in sound.attrs["class"].split())
     check("on until switched off", "checked" in sound.one("input", id="sound-on").attrs)
-    check("a button to hear each sound", [b.attrs["data-chime-play"] for b in sound.all("button")]
-          == ["done", "fail", "waiting"])
+    check("a button to hear each sound, each with its mark", [b.attrs["data-chime-play"] for b in sound.all("button")]
+          == ["done", "fail", "waiting"] and all(b.all("svg") for b in sound.all("button")))
+    body = get(site_of(project)).body
+    body = body if isinstance(body, str) else body.decode()
+    check("first in All settings, before what the page reads of the project",
+          re.search(r'<div class="dr-b"><section class="snd needs-js" id="sound"', body) is not None)
 
 
 CHROME = browser.find()

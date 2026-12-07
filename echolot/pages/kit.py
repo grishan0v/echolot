@@ -773,16 +773,17 @@ def chime(event: str, said: str) -> str:
 
 
 def sound() -> str:
-    """The Sound part of All settings: a switch for the sound a page plays
-    when a run the reader started ends, and a button to hear each one. It is
+    """The Sound part of All settings, first in it: the one setting the
+    reader keeps for themselves, a switch for the sound a page plays when a
+    run the reader started ends, and a button to hear each one. It is
     on until the reader switches it off, and `base.js` remembers the choice
     in this browser. A sound needs script, and so does the part."""
-    hear = "".join(f'<button type="button" class="btn snd-p" data-chime-play="{c}">{e(t("chime.play." + c))}</button>'
-                   for c in _CHIMES)
+    hear = "".join(f'<button type="button" class="btn snd-p" data-chime-play="{c}">{drawn("play")}'
+                   f'{e(t("chime.play." + c))}</button>' for c in _CHIMES)
     return (f'<section class="snd needs-js" id="sound" aria-labelledby="snd-h"><h3 class="snd-h" id="snd-h">{e(t("chime.sound"))}</h3>'
             f'<label class="snd-on"><input type="checkbox" id="sound-on" checked> {e(t("chime.sound_on"))}</label>'
             f'<div class="snd-hear" role="group" aria-label="{e(t("chime.hear"))}">'
-            f'<span class="small sub">{e(t("chime.hear"))}</span>{hear}</div>'
+            f'<span class="small sub">{e(t("chime.hear"))}</span><span class="snd-bs">{hear}</span></div>'
             f'<p class="small sub">{e(t("chime.title_note"))}</p></section>')
 
 

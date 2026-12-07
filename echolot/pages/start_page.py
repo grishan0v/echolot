@@ -1348,9 +1348,9 @@ def _settings(view: dict[str, Any], launches: Sequence[tuple[str, str]] = (),
     intro = f'<p class="small sub measure">{intro}</p>'
     folder = f'<p class="small sub">{markup("start.settings.read_from", project=view["project"])}{_repo_read(view)}</p>'
     # The sound at the end of a run is the browser's, not the project's: it
-    # stands apart, under the line that says where the rest is read from.
+    # comes first, apart from what the page reads of the project.
     return kit.panel("settings", t("start.settings.title"),
-                     f'{ready}{intro}{kit.pairs(rows, "props settings")}{folder}{kit.sound()}')
+                     f'{kit.sound()}{ready}{intro}{kit.pairs(rows, "props settings")}{folder}')
 
 
 # ---------------------------------------------------------------------------
