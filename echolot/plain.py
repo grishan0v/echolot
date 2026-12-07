@@ -1434,22 +1434,39 @@ def _unmeasured(ctx: _Ctx) -> Said:
     return Said("plain.verdict.unmeasured.recording", "This recording has no measured recording to judge.")
 
 
+def _unfound(report: dict[str, Any]) -> str:
+    """Which end of the scenario echolot could not find in a window that is
+    not the scenario's: where it starts, when the start anchor found
+    nothing; else where it ends (an end anchor that found nothing, one that
+    comes only before the start, or an end the recording stopped short of)."""
+    anchor = (report.get("window") or {}).get("start_anchor")
+    if isinstance(anchor, dict) and (_of(anchor.get("missed")) or not anchor.get("matches")):
+        return "starts"
+    return "ends"
+
+
 def _past(report: dict[str, Any], ctx: _Ctx, budget: float | None) -> Said:
     """The verdict on a window that is not the scenario's (`window_warning`).
 
     The window is the recording's, and its length says nothing about the
     scenario: neither "the launch takes 18.8 s" nor a red "9.4 times as
-    long" against a limit. The platform's own start, when the trace holds
-    one, is the platform's number, and is said as that."""
-    parts: list[Any] = [Said("plain.verdict.no_measured.launch", "There is no measured launch to judge.")
-                        if ctx.kind == "launch" else
-                        Said("plain.verdict.no_measured.run", "There is no measured run to judge.")]
+    long" against a limit. It says which end of the scenario echolot could
+    not find and that the time was not judged (#1540). The platform's own
+    start, when the trace holds one, is the platform's number, and is said
+    as that."""
+    starts = _unfound(report) == "starts"
     if budget:
         limit = _time(hum_limit(budget))
-        parts.append(Said("plain.verdict.not_scenarios_limit", f"Its window is not the scenario's, so it is not "
-                          f"held against the time limit of {limit}.", limit=limit))
+        parts: list[Any] = [
+            Said("plain.verdict.unjudged.starts_limit", f"echolot could not find where the scenario starts, so it "
+                 f"did not judge the time against the limit of {limit}.", limit=limit) if starts else
+            Said("plain.verdict.unjudged.ends_limit", f"echolot could not find where the scenario ends, so it did "
+                 f"not judge the time against the limit of {limit}.", limit=limit)]
     else:
-        parts.append(Said("plain.verdict.not_scenarios", "Its window is not the scenario's."))
+        parts = [Said("plain.verdict.unjudged.starts", "echolot could not find where the scenario starts, so it "
+                      "did not judge the time.") if starts else
+                 Said("plain.verdict.unjudged.ends", "echolot could not find where the scenario ends, so it did not "
+                      "judge the time.")]
     startup = (report.get("window") or {}).get("startup") or {}
     start_ms = startup.get("dur_ms") if isinstance(startup, dict) else None
     if isinstance(start_ms, (int, float)) and not isinstance(start_ms, bool) and start_ms > 0:

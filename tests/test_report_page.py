@@ -1515,7 +1515,11 @@ def test_a_missed_anchor_heads_the_page():
     raw = report_page.render(missed_report())
     check("under the page's head, above the first card and the first check",
           raw.index("<h1") < raw.index('id="window-warning"') < raw.index('class="tile launch') < raw.index('class="tile chk'))
-    check("the headline judges nothing", page.one("h1").text == "There is no measured launch to judge", page.one("h1").text)
+    check("the headline judges nothing: the start page's head, what was measured and its time (#1540)",
+          page.one("h1").text == "The recording — 1.9 s", page.one("h1").text)
+    head = page.one("header", "pg-head").text
+    check("and the callouts under it say why: no line under the head says it a third time",
+          "could not find" not in head and "did not find" not in head, head)
 
 
 def test_a_page_whose_anchors_matched_draws_no_warning():

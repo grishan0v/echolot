@@ -987,8 +987,10 @@ def missed(budget=None, missed_="3/3", startup_ms=1258.0):
 def test_a_window_whose_end_was_not_found_is_not_judged(budget):
     v = plain.verdict(missed(budget))
     check("not checked, with or without a limit", v["level"] == "not_checked" and v["ratio"] is None, v)
-    check("no 'The launch takes'", "The launch takes" not in v["text"]
-          and v["text"].startswith("There is no measured launch to judge."), v["text"])
+    check("no 'The launch takes', and no window: which end was not found, and the time not judged (#1540)",
+          "The launch takes" not in v["text"] and "window" not in str(v["text"])
+          and v["text"].startswith("echolot could not find where the scenario ends, so it did not judge the time"),
+          v["text"])
     check("the platform's start is said as the platform's", "The platform measured the start at 1.3 s." in v["text"],
           v["text"])
     check("and the warning says what was not found, in how many recordings",
@@ -996,7 +998,8 @@ def test_a_window_whose_end_was_not_found_is_not_judged(budget):
                           "the numbers below are about everything the app did in the recording, not about the "
                           "scenario.", v["warning"])
     if budget:
-        check("the limit is named as not applied", "not held against the time limit of 2.0 s" in v["text"], v["text"])
+        check("the limit is named as not applied", "did not judge the time against the limit of 2.0 s." in v["text"],
+              v["text"])
 
 
 def test_an_end_missed_in_one_recording_of_three_is_said_as_that():

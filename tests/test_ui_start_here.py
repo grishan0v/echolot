@@ -717,3 +717,33 @@ def test_the_figures_keep_their_lines_whatever_the_pill_says(project, tmp_path, 
                   all(len({k["top"] for k in row}) == 1 and len({k["base"] for k in row}) == 1 for row in rows), rows)
     finally:
         chrome.close()
+
+
+@pytest.mark.parametrize("lang", ["en", "ru"])
+def test_a_missed_end_anchor_s_head_sets_no_time_against_the_limit(project, lang):
+    """Where echolot did not find where the scenario ends, the time is the
+    recording's and the verdict did not judge it: the head names the
+    recording, as its figure does, and says it was not checked against the
+    limit, with no ratio to it. The report's head is the same, with no line
+    under it that says again what its callouts say; where a page says the
+    verdict's sentence, it says it with no "window" (#1540)."""
+    from tests.test_report_page import missed_report
+    site = site_of(project.ready().traces().report(data=missed_report()))
+    page = read(get(site, Cookie=f"echolot-lang={lang}").body)
+    head = page.one("div", "dash-head").text
+    words = {"en": ("The recording — 1.9 s", "Not checked against the limit", ("times as long", "of the limit")),
+             "ru": ("Запись — 1,9 с", "С лимитом не сравнивалось", ("раза дольше", "% лимита"))}[lang]
+    check("the head names the recording and its time", head.startswith(words[0]), head)
+    check("and says it was not checked against the limit, with no ratio to it",
+          words[1] in head and not any(ratio in head for ratio in words[2]), head)
+    sentence = {"en": "echolot could not find where the scenario ends, so it did not judge the time against the "
+                      "limit of 0.5 s.",
+                "ru": "echolot не нашёл, где заканчивается сценарий, поэтому не сравнивал время с лимитом 0,5 с."}[lang]
+    report = read(get(site, "report", Cookie=f"echolot-lang={lang}").body)
+    check("the report's head is the same short head, and nothing under its line says the sentence",
+          report.one("h1").text == words[0] and sentence[:30] not in report.one("header", "pg-head").text,
+          report.one("header", "pg-head").text)
+    said = [p.text for p in [*page.one("div", "dash-grid").all("p"), *report.one("main").all("p")]
+            if p.text.startswith(sentence[:30])]
+    check("where a page says the sentence, it is the verdict's, with no window",
+          all(text.startswith(sentence) and not any(w in text.lower() for w in ("window", "окн")) for text in said), said)

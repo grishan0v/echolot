@@ -1424,11 +1424,13 @@ def _headline(lay: dash.Layout, titles: dict[str, str]) -> str:
     """The headline in words. A report's is what it measured and the time
     the verdict judges, said as the figures say it (`kit.took_said`): the
     scenario by its title where the card has one, else by its name, else
-    the launch, run or recording."""
+    the launch, run or recording. A time the verdict did not judge is the
+    launch's, run's or recording's alone, as its figure names it: it is not
+    the scenario's (#1540)."""
     n, key = lay.headline.numbers, lay.headline.key
     if key != "dash.head.took":
         return t(key)
-    scenario = n.get("scenario")
+    scenario = n.get("scenario") if n.get("judged", True) else None
     what = titles.get(scenario) or scenario or t(f"dash.what.{n['noun']}")
     return t(key, what=str(what), took=kit.took_said(n["took"], n["limit"])[0])
 
@@ -1436,9 +1438,10 @@ def _headline(lay: dash.Layout, titles: dict[str, str]) -> str:
 def _subtitle(lay: dash.Layout, view: dict[str, Any], check: dict[str, Any] | None) -> list[str]:
     """The line under the headline, in pieces the page sets apart: the
     headline's numbers in words (the launch of a check, the round of an
-    investigation, how a report's time stands to its limit and how long ago
-    it was recorded, what a press records or reads); before the project is
-    set up, what that asks of the reader. Never the app and scenario: the
+    investigation, how a report's time stands to its limit, or that it was
+    not checked against it, and how long ago it was recorded, what a press
+    records or reads); before the project is set up, what that asks of the
+    reader. Never the app and scenario: the
     top bar says them. Never a figure the row under it says: the limit and
     the launches are the figures'. Why the computer or the phone is not
     ready is its cards'."""
@@ -1461,6 +1464,9 @@ def _subtitle(lay: dash.Layout, view: dict[str, Any], check: dict[str, Any] | No
     out = []
     if n.get("ratio") is not None:
         out.append(_against(n["ratio"]))
+    elif n.get("judged") is False:
+        # In its figure's words: the time is there, and not checked (#1540).
+        out.append(t("dash.sub.not_checked"))
     rep = dash.report_of((check or {}).get("offer") or {}, view.get("latest") or ())
     if rep is not None and rep.get("at"):
         out.append(str(rep["at"]))

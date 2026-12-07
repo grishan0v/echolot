@@ -303,8 +303,13 @@ def _report(rep: dict[str, Any], run: dict[str, Any], offer: dict[str, Any], man
         kpis.append(Kpi(f"dash.kpi.runs.{noun}", rep["runs"]))
     numbers = {"scenario": rep.get("scenario"), "noun": noun}
     if timed:
-        ratio = ratio if isinstance(ratio, (int, float)) else (took / budget if budget else None)
+        # A time the verdict did not judge, as where the scenario's end was not
+        # found, stands to no limit: no ratio (#1540).
+        judged = verdict.get("level") != "not_checked"
+        ratio = ratio if isinstance(ratio, (int, float)) else (took / budget if budget and judged else None)
         numbers.update(took=took, limit=budget, ratio=ratio)
+        if not judged:
+            numbers["judged"] = False
     # No time to say: the headline is the verdict's word, the one its pill
     # and the report's card say ("Over the limit").
     level = verdict.get("level") if verdict.get("level") in _LEVELS else "not_checked"
