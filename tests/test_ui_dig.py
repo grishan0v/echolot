@@ -1336,3 +1336,42 @@ def test_on_a_phone_the_checks_flagged_for_the_agent_follow_the_board(boarded):
             tab.close()
     finally:
         chrome.close()
+
+
+@pytest.mark.skipif(CHROME is None, reason="no Chrome here to run the page")
+def test_the_report_flags_a_check_with_the_board_s_flag(boarded):
+    """The report's button that flags a check draws the flag the start
+    page's board draws, outlined while the check is not flagged and filled
+    once it is, and dark once flagged as the board's flagged flag; the words
+    stay (#1525)."""
+    board_flag = page(get(site_of(boarded))).all("label", "fl")[0].one("svg")
+    report = page(get(site_of(boarded), "report"))
+    marks = [label.one("span", "tick-b").one("svg") for label in report.all("label", "tick")]
+    check("every check that found something has its flag", len(marks) == 13, len(marks))
+    check("the report's mark is the board's flag, the same drawing",
+          all(m.attrs == board_flag.attrs and m.one("path").attrs == board_flag.one("path").attrs for m in marks),
+          (marks[0].attrs, marks[0].one("path").attrs, board_flag.one("path").attrs))
+    first = report.all("label", "tick")[0]
+    check("and the words stay", first.one("span", "off").text == "Flag" and first.one("span", "on").text == "Flagged")
+    filled = ("[...document.querySelectorAll('label.tick')].slice(0, 2).map(l => "
+              "[l.querySelector('input').checked, getComputedStyle(l.querySelector('.tick-b svg')).fillOpacity])")
+    chrome = browser.Chrome(CHROME)
+    try:
+        with running(boarded) as server:
+            tab = chrome.page(1440, 900, reduce=True)
+            tab.goto(f"http://{ui.HOST}:{server.site.port}/{server.site.token}/")
+            tab.eval("document.querySelector('label.fl input').checked = true")
+            board_on = tab.eval("(s => [s.backgroundColor, s.color])(getComputedStyle(document.querySelector('label.fl')))")
+            tab.goto(f"http://{ui.HOST}:{server.site.port}/{server.site.token}/report")
+            tab.eval("[...document.querySelectorAll('input.pick:checked')].forEach(i => i.click())")
+            tab.eval("document.querySelector('label.tick input').click()")
+            check("filled once flagged, outlined while not", tab.eval(filled) == [[True, "1"], [False, "0"]],
+                  tab.eval(filled))
+            dark = ("[...document.querySelectorAll('label.tick')].slice(0, 2).map(l => "
+                    "(s => [s.backgroundColor, s.color])(getComputedStyle(l)))")
+            on, off = tab.eval(dark)
+            check("a flagged check's button is dark as the board's flagged flag, the one beside it is not",
+                  on == board_on and off != board_on, (on, off, board_on))
+            tab.close()
+    finally:
+        chrome.close()

@@ -440,7 +440,6 @@ _SHAPE = {
 TONES = tuple(_SHAPE)
 
 TW = '<svg class="tw" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.8 11 8l-5 4.2Z" fill="currentColor"/></svg>'
-CHECK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.6 8.4 2.9 2.9 5.9-6.5"/></svg>'
 
 
 def tone(level: Any) -> str:
@@ -910,10 +909,12 @@ def chart_key(bar: str = "median", dot: str | None = None, mark: str | None = No
 
 
 def tick_box(ident: str, kind: str, title: str, request: str, weight: float | None = None) -> str:
-    """The tick of a check, at the right of its tile's first line: a round
-    box and the word, 44 px to hit. `request` is what goes to the agent when
-    it is ticked, one line per row. `weight` is how large the largest thing
-    the check found is, for the button that ticks where to start."""
+    """The flag of a check, at the right of its tile's first line: the
+    start page board's flag (`drawn("flag")`), outlined, filled once the
+    check is flagged, and the word, 44 px to hit. `request` is what goes to
+    the agent when it is flagged, one line per row. `weight` is how large
+    the largest thing the check found is, for the button that flags where
+    to start."""
     heavy = f'data-weight="{weight:.3f}" ' if weight is not None else ""
     # The two words take one place as wide as the longer one, so a tick
     # never wraps the title beside it anew. The box's own name says what it
@@ -921,7 +922,7 @@ def tick_box(ident: str, kind: str, title: str, request: str, weight: float | No
     return (f'<label class="tick needs-js"><input type="checkbox" class="pick" id="pick-{e(ident)}" data-id="{e(ident)}" '
             f'data-level="{e(kind)}" {heavy}data-title="{e(title)}" data-req="{e(request)}" '
             f'aria-label="{e(t("kit.tick.label", title=title))}">'
-            f'<span class="tick-b">{CHECK}</span><span class="tick-w" aria-hidden="true"><span class="off">'
+            f'<span class="tick-b">{drawn("flag")}</span><span class="tick-w" aria-hidden="true"><span class="off">'
             f'{e(t("kit.tick.off"))}</span><span class="on">{e(t("kit.tick.on"))}</span></span></label>')
 
 
