@@ -1187,7 +1187,7 @@
   "ready.ago.m": {"one": "{n} minute ago", "other": "{n} minutes ago"},
   "ready.ago.h": {"one": "{n} hour ago", "other": "{n} hours ago"},
   "ready.ago.d": {"one": "{n} day ago", "other": "{n} days ago"},
-  "ready.ago.moments": "moments ago",
+  "ready.ago.just_now": "just now",
   "ready.times.once": "once",
   "ready.times.twice": "twice",
   "ready.times.many": {"one": "{n} time", "other": "{n} times"},

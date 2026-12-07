@@ -217,7 +217,7 @@ def test_the_start_page_says_when_the_repository_was_read(project):
     page = read(get(site).body)
     said = page.one("div", id="settings").text
     check("under All settings, with what reads it again",
-          "echolot read the repository moments ago. It reads it again when a build script, a manifest or the "
+          "echolot read the repository just now. It reads it again when a build script, a manifest or the "
           "build code changes, when a source file comes or goes, and at Refresh." in said, said)
     facts = scan_mod.Facts(root=str(project.root))
     page = read(get(site_of(project, ready.Sources(scan=lambda root: facts,

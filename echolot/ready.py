@@ -776,13 +776,17 @@ def _spelled(short: str) -> str:
 
 
 def _ago(epoch: float | None) -> str | None:
-    """`when.ago` in words: "96 days ago". None for a time that is not known."""
+    """`when.ago` in words: "96 days ago", and "just now" under a minute,
+    where "0 seconds ago" was said of a report made that moment (#1534).
+    None for a time that is not known."""
     said = when.ago(epoch)
     if not said.endswith(" ago"):
         return None
     m = re.fullmatch(r"(\d+)([smhd])", said[:-4].strip())
     if not m:
         return f"{said[:-4]} ago"
+    if m.group(2) == "s" and int(m.group(1)) < 60:
+        return Said("ready.ago.just_now", "just now")
     return Said(_AGO[m.group(2)], f"{_spelled(said[:-4])} ago", n=int(m.group(1)))
 
 
@@ -1029,8 +1033,6 @@ def repo_read(src: Sources) -> str | None:
     ago = _ago(src.kept.read_at)
     if ago is None:
         return None
-    if re.match(r"\d+ seconds? ago", ago):
-        ago = Said("ready.ago.moments", "moments ago") if int(ago.split(" ", 1)[0]) < 10 else ago
     return Said("ready.repo_read", f"echolot read the repository {ago}. It reads it again when a build script, a "
                 "manifest or the build code changes, when a source file comes or goes, and at Refresh.", ago=ago)
 

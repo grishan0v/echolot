@@ -17706,6 +17706,24 @@ def _dash_head_check(_report):
     assert [start_page._kpi_values(kpis[i:i + 1])[0] for i in (0, 1)] == ["1.2 s", "62 ms"], kpis
 
 
+@logic("ui: a time under a minute ago is \"just now\" in every language, from a minute on it is counted")
+def _just_now_check(_report):
+    """#1534: right after a run the line under the start page's head said
+    "0 seconds ago"."""
+    import time
+
+    from . import ready
+    from .pages import i18n
+
+    now = time.time()
+    said = ready._ago(now)
+    assert said == "just now" and i18n.said(said, "ru") == "только что", said
+    assert ready._ago(now - 59) == "just now"
+    assert ready._ago(now - 75) == "75 seconds ago" and i18n.said(ready._ago(now - 75), "ru") == "75 секунд назад"
+    assert ready._ago(now - 600) == "10 minutes ago"
+    assert ready._ago(None) is None
+
+
 @logic("ui: a report's head is the time it judges with its unit, the line under it how that stands to the limit and "
        "when, never the app, the scenario or a figure; four figures, the pill in the verdict's words, an icon on the "
        "primary but Set it up, no skip link to a button that is off, and no button where nothing can press it")
