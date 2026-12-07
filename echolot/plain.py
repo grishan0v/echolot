@@ -239,14 +239,18 @@ def hum_against(took_ms: float, limit_ms: float, ratio: float) -> tuple[str, str
     (`hum_limit`), and the time with at least as many digits, and more where
     the two said would read alike, or where "… times as long" would not be
     their quotient: "takes 0.7 s, you allowed 0.25 s, 2.7 times as long" is
-    2.8 by its own numbers (#868). `ratio` is `verdict.ratio`. A share over
+    2.8 by its own numbers (#868). A time of a second or more stays in
+    seconds, to the thousandth where fewer digits would not do. `ratio` is
+    `verdict.ratio`. A share over
     the limit ("25% over") is the key's, as before: under twice the limit the
     times keep the digits that tell them apart and no more."""
     limit = hum_limit(limit_ms)
     shown = limit.split(" ")[0]
     digits = len(shown.split(".")[1]) if limit.endswith(" s") and "." in shown else 1
+    # A second or more is said in seconds, as the limit beside it is:
+    # "1005 ms" beside "0.3 s" reads as two units for one scale.
     tries = ([f"{took_ms / 1000:.{d}f} s" for d in range(digits, 4)] if took_ms >= 100 else []) \
-        + [f"{took_ms:.0f} ms", f"{took_ms:.1f} ms", f"{took_ms:.2f} ms"]
+        + ([f"{took_ms:.0f} ms", f"{took_ms:.1f} ms", f"{took_ms:.2f} ms"] if took_ms < 1000 else [])
     for took in tries:
         a, b = _ms_of(took), _ms_of(limit)
         if a == b and took_ms != limit_ms:

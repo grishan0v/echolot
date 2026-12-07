@@ -1103,22 +1103,27 @@ def test_the_start_page_draws_the_cards_of_its_layout_and_nothing_else(project, 
 def test_every_state_with_a_report_can_check_again(project, adb, state):
     """#1504's review: `regress` dropped its Check card for the prototype's,
     and with it the press that checks a fixed app again. Every state with a
-    report has one at its head: the primary, or Check again beside it. Off,
-    as while an investigation is still open, it says why."""
+    report has one: the head's primary, or, over the limit, where the head's
+    one press is Dig deeper, the Check card's (#1506's design review). The
+    agent's answer is the exception while its investigation is still open:
+    there the answer is the page's news, and a Check again that cannot be
+    pressed is left out, not drawn off."""
     from tests import test_ui_start_here as start_here
     page = read(get(start_here._site(project, adb, state)).body)
     head = page.one("div", "dash-head")
-    presses = [b for b in head.all("button") if b.text == "Check again"]
-    check("a press that checks again, at the head", len(presses) == 1, head.text)
+    presses = [b for b in page.one("div", "dash").all("button") if b.text == "Check again"]
+    if state == dash.ANSWER:
+        check("no press that cannot be made, at the head", presses == [] and not [
+            b for b in head.all("button") if "disabled" in b.attrs], head.text)
+        return
+    check("one press that checks again", len(presses) == 1, [b.text for b in page.all("button")])
+    check("in the head, or in the Check card where the head's press digs", (presses[0] in head.walk()) == (
+        state != dash.REGRESS), state)
     button = presses[0]
-    form = (next((f for f in head.all("form") if button in f.walk()), None)
+    form = (next((f for f in page.all("form") if button in f.walk()), None)
             or page.one("form", id=button.attrs.get("form")))
     check("it posts a check", form.attrs["action"].endswith("/check") and form.attrs["method"] == "post", form.attrs)
-    if state == dash.ANSWER:
-        check("off while the investigation is open, and it says why", "disabled" in button.attrs
-              and "still open" in button.attrs.get("title", ""), button.attrs)
-    else:
-        check("on", "disabled" not in button.attrs, button.attrs)
+    check("on", "disabled" not in button.attrs, button.attrs)
 
 
 @pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
@@ -1170,9 +1175,9 @@ def test_everything_ready(project):
     check("this computer", said["This computer"] == ("green", "ready: This computer is ready."), said)
     check("the phone, by the model adb gives", said["The phone"] == ("green", "ready: The phone is connected: Pixel_8."), said)
     check("the app, and which build", said["The app"] == ("green", f"ready: {APP} can be measured on the benchmark build."), said)
-    check("the headline says the app can be checked, and the line under it which app",
-          page.one("h1").text == "Ready to check the app" and APP in page.one("p", "dash-sub").text,
-          page.one("h1").text)
+    check("the headline says the app can be checked, the line under it what a press records, and not which app",
+          page.one("h1").text == "Ready to check the app" and page.one("p", "dash-sub").text == "5 launches to record",
+          (page.one("h1").text, page.one("p", "dash-sub").text))
     again = page.all("a", "rd-again")
     check("Refresh reads the page anew, the repository with it (#931), and is not the screen's one step now: "
           "an icon button, named for a screen reader (#1490)",
@@ -2239,12 +2244,13 @@ def test_the_start_pages_own_styles_keep_to_the_tokens_and_to_themselves():
     theirs = set(re.findall(r"\.([a-z][a-z0-9-]*)", re.sub(r"/\*.*?\*/", "", shared, flags=re.S)))
     # A class the start page styles and another sheet styles too is one it
     # means to build on (`mo` is the page's motion, on the root, `beating`
-    # the loop of a page that waits, `i` a drawn icon, and `h2` a heading,
-    # which a card sets at a card title's size); any other
+    # the loop of a page that waits, `i` a drawn icon, `h2` a heading,
+    # which a card sets at a card title's size, and `st` a pill, which a
+    # figure sets without its icon's room); any other
     # meeting of the two is an accident. The answer's own sheet is never in
     # the same page, and is held to the same: a name means one thing in the
     # package.
-    meant = {"page", "ico", "rowf", "mo", "beating", "i", "h2"} & mine
+    meant = {"page", "ico", "rowf", "mo", "beating", "i", "h2", "st"} & mine
     check("no class of it is another sheet's by accident", not (mine & theirs) - meant, sorted((mine & theirs) - meant))
     check("the tokens are the shared ones", not _blocks(css, ":root {"))
 

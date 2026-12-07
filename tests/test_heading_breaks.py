@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A package name in a page's heading breaks after one of its dots, never
-inside a part (#1131). On the start page the package is in the line under
-the headline.
+inside a part (#1131). On the start page the package is in the top bar's
+crumb: the line under the headline says numbers, not the app (#1506).
 
 A heading's `overflow-wrap: anywhere` breaks a word only where its line has
 no other place to break, and a package name is one word to it: the start page
@@ -41,17 +41,17 @@ def test_a_dotted_name_breaks_after_its_dots_and_nowhere_else() -> None:
     check("markup in the text is still text", kit.heading("<b>a.b</b>") == "&lt;b&gt;a.<wbr>b&lt;/b&gt;")
 
 
-def test_the_start_page_heading_writes_the_package_with_its_breaks(project) -> None:  # noqa: F811
+def test_the_start_page_crumb_writes_the_package_with_its_breaks(project) -> None:  # noqa: F811
     project.ready().config(LAUNCH.replace(APP, LONG))
     body = get(site_of(project)).body
     body = body.decode() if isinstance(body, bytes) else body
-    at = body.find('<p class="dash-sub">')
-    check("the line under the start page's headline", "<span>com.<wbr>example.<wbr>mobile.<wbr>android</span>"
-          in body[at:body.find("</p>", at)], body[at:body.find("</p>", at) + 4])
+    at = body.find('<span class="crumb">')
+    check("the start page's crumb", '<b class="mono">com.<wbr>example.<wbr>mobile.<wbr>android</b>'
+          in body[at:body.find("</header>", at)], body[at:body.find("</header>", at)])
 
 
-# The line under the headline, line by line, as the browser laid it out.
-LINES = """(() => { const h = document.querySelector('.dash-sub'), out = []; let cur = '', top = null;
+# The app's id in the crumb, line by line, as the browser laid it out.
+LINES = """(() => { const h = document.querySelector('.crumb b'), out = []; let cur = '', top = null;
   const walk = document.createTreeWalker(h, NodeFilter.SHOW_TEXT);
   for (let n; (n = walk.nextNode());) for (let i = 0; i < n.length; i++) {
     const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 1);
@@ -87,6 +87,6 @@ def test_at_a_phones_width_and_a_laptops_the_package_breaks_at_a_dot(chrome, pro
         lines = tab.eval(LINES)
     finally:
         tab.close()
-    check("the line says the whole name", "".join(lines).startswith(f"{LONG} · "), lines)
+    check("the crumb says the whole name", "".join(lines) == LONG, lines)
     ends = [line for line in lines[:-1] if not line.endswith((" ", "."))]
     check("every line ends at a space or after a dot", not ends, lines)

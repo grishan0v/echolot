@@ -256,7 +256,7 @@ def test_the_start_page_in_russian(project):
     page = read(get(site, **{"Cookie": "echolot-lang=ru"}).body)
     steps = [a.text for a in ways(page)]
     check("the rail", steps == ["Обзор", "Отчёт"], steps)
-    check("the headline", page.one("h1").text == "В пределах лимита", page.one("h1").text)
+    check("the headline", page.one("h1").text == "coldStart — 1.9 с", page.one("h1").text)
     check("the reports", "Отчёты" in [h.text for h in page.all("h2")], [h.text for h in page.all("h2")])
     check("the part that checks the app", page.one("h2", id="check-h").text == "Проверка")
 
@@ -861,17 +861,18 @@ def _start_keys(tmp_path: Path, monkeypatch) -> set[str]:
 # check runs there is no Check card, so no line that its fold for a folder waits. A state draws only the cards its
 # layout names (#1504): the Check card's own button and the reasons it gives only where the head's button is another
 # one (the label, a self-check that failed, a project not set up, an agent digging), the step that resumes an
-# investigation and the empty Reports card are in no state; the head's button says them.
+# investigation and the empty Reports card are in no state; the head's button says them. Nor is why Check again
+# waits for an open investigation: the answer's head leaves out a press it cannot make (#1506).
 START_KEYS = frozenset({
     "check.about.minute", "check.about.minute_half", "check.end.analyze_kept", "check.end.done_short",
     "check.fail.analyze", "check.hint.four_a_side",
     "check.hint.launches", "check.hint.then", "check.note.watch",
     "check.tally.green", "check.tally.grey", "check.tally.red", "check.tally.yellow", "check.todo.fix",
-    "check.why.hunt_left", "dash.<wbr>sub.<wbr>answer",
+    "dash.<wbr>sub.<wbr>answer",
     "dash.<wbr>sub.<wbr>hunting", "dash.<wbr>sub.<wbr>rec_failed_at", "dash.<wbr>sub.<wbr>recording",
-    "dash.<wbr>sub.<wbr>setup", "dash.head.answer", "dash.head.hunting", "dash.head.no_phone", "dash.head.pc_failed",
-    "dash.head.pick_phone", "dash.head.ready", "dash.head.rec_failed", "dash.head.rec_failed_at",
-    "dash.head.recording", "dash.head.regress", "dash.head.report_ok", "dash.head.setup", "dash.kpi.attention",
+    "dash.<wbr>sub.<wbr>setup", "dash.<wbr>head.<wbr>answer", "dash.<wbr>head.<wbr>hunting", "dash.<wbr>head.<wbr>no_phone", "dash.<wbr>head.<wbr>pc_failed",
+    "dash.<wbr>head.<wbr>pick_phone", "dash.<wbr>head.<wbr>ready", "dash.<wbr>head.<wbr>rec_failed", "dash.<wbr>head.<wbr>rec_failed_at",
+    "dash.<wbr>head.<wbr>recording", "dash.<wbr>head.<wbr>took", "dash.<wbr>head.<wbr>setup", "dash.kpi.attention",
     "dash.kpi.limit", "dash.kpi.took.launch", "dash.kpis", "dash.primary.check", "dash.primary.check_again",
     "dash.primary.dig", "dash.primary.doctor", "dash.primary.setup", "dash.primary.stop", "dash.ready.app",
     "dash.ready.app_not_ready", "dash.ready.computer",

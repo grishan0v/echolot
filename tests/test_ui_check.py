@@ -1223,7 +1223,7 @@ def test_a_run_that_ended_is_history_once_something_newer_happened(project):
     os.utime(report, (later, later))        # `analyze` by hand, a minute on
     page = page_of(site)
     check("a report written since: the run is not shown as the state of things", not page.all("ol", "run")
-          and page.one("button", id="board-go").text == "Dig deeper" and page.one("h1").text == "Over its limit")
+          and page.one("button", id="board-go").text == "Dig deeper" and page.one("h1").text == "coldStart — 1.9 s")
     os.utime(report, (later - 3600, later - 3600))
     kept = (project.root / ".echolot" / "log" / "collect.json").read_bytes()
     (project.root / ".echolot" / "log" / "collect.json").write_text(json.dumps({
@@ -1403,8 +1403,9 @@ def test_stop_asks_the_run_to_end_and_the_page_says_it_is_stopping(project):
     check("the browser goes back to the start page", reply.status == 303 and dict(reply.headers)["Location"] == f"/{site.token}/")
     check("the request is left for the run's own process", job.stop_path(project.root, "check").read_text() == str(os.getpid()))
     page = page_of(site)
-    check("until it has ended the page says it is stopping", "Stopping: the launch in progress is being ended."
-          in page.one("p", id="run-note").text and "disabled" in page.one("button", id="dash-go").attrs)
+    check("until it has ended the page says it is stopping, and the head has no Stop to press again",
+          "Stopping: the launch in progress is being ended." in page.one("p", id="run-note").text
+          and not page.one("div", "dash-head").all("button"))
     check("a second Stop changes nothing", press(site, "check/stop").status == 303)
 
 

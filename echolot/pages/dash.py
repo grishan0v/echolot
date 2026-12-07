@@ -39,6 +39,8 @@ _SET_UP_HERE = ("offer", "running", "ended")
 _CUT = ("failed", "stopped", "interrupted")
 # The level of a report's verdict that holds a launch over its limit (`plain`).
 _OVER = "needs_attention"
+# The verdict's levels the catalogs have a word for (`plain.verdict.word.*`).
+_LEVELS = ("needs_attention", "worth_a_look", "fine", "no_limit", "not_checked")
 # What a report's window is, as the plain reading names it: the figure the
 # verdict judges is the launch's, the run's or the whole recording's.
 NOUNS = ("launch", "run", "recording")
@@ -68,10 +70,13 @@ class Primary:
 class Kpi:
     """A figure in the row under the headline: its label, value and unit.
     The units "took" and "limit" are milliseconds the page says as the
-    verdict says a time against its limit."""
+    verdict says a time against its limit. `against` is the verdict's level
+    of a time against its limit, said beside it as the report's card says
+    it."""
     key: str
     value: int | float
     unit: str | None = None
+    against: str | None = None
 
 
 @dataclass(frozen=True)
@@ -145,7 +150,7 @@ def layout(view: dict[str, Any], check: dict[str, Any] | None, setup: dict[str, 
         return Layout(NO_PHONE, Headline(head, {}), _check_press(offer, "check", force_off=True),
                       (), Cards(("check",), ("ready",)), many)
     left = ("check", "scenarios") if SCENARIOS in many else ("check",)
-    return Layout(READY, Headline("dash.head.ready", {}), _check_press(offer, "check"), (),
+    return Layout(READY, Headline("dash.head.ready", _to_press(offer)), _check_press(offer, "check"), (),
                   Cards(left, ("ready",)), many)
 
 
@@ -211,6 +216,18 @@ def _check_press(offer: dict[str, Any], key: str, force_off: bool = False) -> Pr
     return Primary(f"dash.primary.{key}", "check", enabled=not off)
 
 
+def _to_press(offer: dict[str, Any]) -> dict[str, Any]:
+    """What a press of the chosen scenario makes: the launches it records
+    (`record`), or the recordings it reads (`read`); none where it records
+    what echolot does not count."""
+    chosen = _chosen(offer)
+    if chosen.get("do") == "read" and chosen.get("there"):
+        return {"read": chosen["there"]}
+    if chosen.get("counted") and chosen.get("launches"):
+        return {"record": chosen["launches"]}
+    return {}
+
+
 def _launches(run: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
     rows = run.get("rows") or ()
     return [r for r in rows if r.get("launch")], next((r for r in rows if r.get("round")), None)
@@ -258,33 +275,50 @@ def _failed(run: dict[str, Any], offer: dict[str, Any], many: frozenset[str]) ->
 
 
 def _report(rep: dict[str, Any], run: dict[str, Any], offer: dict[str, Any], many: frozenset[str]) -> Layout:
-    """A report on disk: within its limit, or over it. The figures are the
-    verdict's, named by what it measured: the launch (or the run, or the
-    recording) and the limit; and, after a run of the page's own, how many
-    checks need attention. Beside the checks, the Launches card: the
-    fastest, the median and the slowest launch, and how the main thread
-    spent the window."""
+    """A report on disk: within its limit, or over it. The headline is the
+    time the verdict judges, the median over the repeats; the line under it
+    says how it stands to the limit (`ratio`, the verdict's), and the
+    figures say the numbers, named by what it measured: the launch (or the
+    run, or the recording) with where it stands against the limit, the
+    limit, how many checks need attention (after a run of the page's own,
+    as it counted them) and how many launches the report read. Beside the
+    checks, the Launches card: the fastest, the median and the slowest
+    launch, and how the main thread spent the window."""
     verdict = rep["verdict"]
     budget, ratio = verdict.get("budget_ms"), verdict.get("ratio")
     took = rep.get("took_ms")
     if not isinstance(took, (int, float)) and isinstance(budget, (int, float)) and isinstance(ratio, (int, float)):
         took = budget * ratio
+    over = verdict.get("level") == _OVER
+    noun = rep.get("noun") if rep.get("noun") in NOUNS else "run"
     kpis = []
-    if isinstance(took, (int, float)) and isinstance(budget, (int, float)):
-        noun = rep.get("noun") if rep.get("noun") in NOUNS else "run"
-        kpis += [Kpi(f"dash.kpi.took.{noun}", took, "took"), Kpi("dash.kpi.limit", budget, "limit")]
-    attention = next((n for kind, n, *_ in run.get("counts") or () if kind == "red"), None)
+    timed = isinstance(took, (int, float)) and isinstance(budget, (int, float))
+    if timed:
+        kpis += [Kpi(f"dash.kpi.took.{noun}", took, "took", verdict.get("level")),
+                 Kpi("dash.kpi.limit", budget, "limit")]
+    attention = next((n for kind, n, *_ in run.get("counts") or () if kind == "red"), rep.get("attention"))
     if attention is not None:
         kpis.append(Kpi("dash.kpi.attention", attention))
-    numbers = {"scenario": rep.get("scenario")}
-    if verdict.get("level") == _OVER:
-        return Layout(REGRESS, Headline("dash.head.regress", numbers), Primary("dash.primary.dig", "dig-ask"),
-                      tuple(kpis), Cards(("board",), ("for_agent", "launches", "compare")), many)
+    if rep.get("runs"):
+        kpis.append(Kpi(f"dash.kpi.runs.{noun}", rep["runs"]))
+    numbers = {"scenario": rep.get("scenario"), "noun": noun}
+    if timed:
+        ratio = ratio if isinstance(ratio, (int, float)) else (took / budget if budget else None)
+        numbers.update(took=took, limit=budget, ratio=ratio)
+    # No time to say: the headline is the verdict's word, the one its pill
+    # and the report's card say ("Over the limit").
+    level = verdict.get("level") if verdict.get("level") in _LEVELS else "not_checked"
+    head = "dash.head.took" if timed else f"plain.verdict.word.{level}"
+    if over:
+        # Dig deeper is the head's one press; Check again is the Check card's,
+        # under the columns, as the prototype has it.
+        return Layout(REGRESS, Headline(head, numbers), Primary("dash.primary.dig", "dig-ask"),
+                      tuple(kpis), Cards(("board",), ("for_agent", "launches", "compare"), ("check",)), many)
     several = SCENARIOS in many
     right = ("launches", "investigations") if INVESTIGATIONS in many else ("launches",)
     # Check again is the Check card's form, with the number of launches to
     # record: it stays on the page, under the columns.
-    return Layout(REPORT_OK, Headline("dash.head.report_ok", numbers), _check_press(offer, "check_again"),
+    return Layout(REPORT_OK, Headline(head, numbers), _check_press(offer, "check_again"),
                   tuple(kpis), Cards(("scenarios",) if several else ("board",), right,
                                      ("board", "check") if several else ("check",)), many)
 
@@ -303,5 +337,9 @@ def _answer(dig: dict[str, Any], offer: dict[str, Any], many: frozenset[str]) ->
     """The agent's answer: the causes, the investigation beside them, and
     before and after under both once there are several rounds to set apart."""
     rounds = int(dig.get("rounds") or 0)
-    return Layout(ANSWER, Headline("dash.head.answer", {"rounds": rounds}), _check_press(offer, "check_again"), (),
+    press = _check_press(offer, "check_again")
+    if not press.enabled:
+        # The answer is the page's news: no Check again that cannot be pressed.
+        press = Primary(press.key, None, enabled=False)
+    return Layout(ANSWER, Headline("dash.head.answer", {"rounds": rounds}), press, (),
                   Cards(("causes",), ("investigation",), ("compare",) if ROUNDS in many else ()), many)
