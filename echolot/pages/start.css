@@ -184,6 +184,7 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
 .snd-p .i { width: 14px; height: 14px; }
 @media (pointer: coarse) { .snd-p { min-height: 44px; } }
 .settings .says { color: var(--ink2); font-size: var(--t-xs); line-height: 1.5; }
+.settings .says .out { padding: 0; background: none; font-size: inherit; }
 .settings .who { font-family: var(--mono); padding: 0 6px; border-radius: var(--r-s); background: var(--cell); white-space: nowrap; }
 .yaml { margin: 0; padding: 10px 14px; border-radius: var(--r-m); background: var(--cell); font: 400 var(--t-xs)/1.6 var(--mono);
   white-space: pre-wrap; overflow-wrap: anywhere; }

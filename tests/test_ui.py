@@ -1613,9 +1613,9 @@ def test_all_settings_of_a_launch_window(project):
 
 def test_all_settings_of_anchors_a_command_and_tuned_thresholds(project):
     page = start(project.app().config(ANCHORS).agents().doctor())
-    check("where the window opens", setting(page, "The window opens at").text == "bindApplication.")
+    check("where it starts", setting(page, "Starts at").text == "bindApplication.")
     check("where it closes, and that a person confirmed it",
-          setting(page, "The window closes at").text == "reportFullyDrawn() for MainActivity. Confirmed by you in the config.")
+          setting(page, "Ends at").text == "reportFullyDrawn() for MainActivity. Confirmed by you in the config.")
     check("the command that runs it", "adb shell am start -W -n com.example.app/.MainActivity"
           in setting(page, "How it runs on the phone").text)
     check("the runs the config asks for", setting(page, "Runs").text.startswith("3, from runner.iterations."))
@@ -1625,7 +1625,7 @@ def test_all_settings_of_anchors_a_command_and_tuned_thresholds(project):
     thresholds = setting(page, "Thresholds")
     check("how many are the config's", "1 of 16 checks run on thresholds set in the config, the other 15 on the built-in ones. "
           "1 more is switched off in the config." in thresholds.text, thresholds.text)
-    each = {li.one("code").text: li.text for li in thresholds.one("ul", "each").all("li")}
+    each = {li.all("code")[0].text: li.text for li in thresholds.one("ul", "each").all("li")}
     check("each threshold with where it comes from", "min_slice_ms 40, built-in is 16 set in the config" in each["main_thread_block"]
           and each["io_wait"].endswith("min_io_wait_ms 20 built-in") and each["frame_jank"].endswith("switched off in the config"),
           (each["main_thread_block"], each["io_wait"], each["frame_jank"]))
@@ -1698,11 +1698,11 @@ def test_a_project_with_several_scenarios(project):
     check("the other one's opens", get(site, "report/feedScroll").status == 200)
     check("a name the config does not have is no page", get(site, "report/nope").status == 404
           and get(site, "report/coldStart").status == 404)
-    each = {li.one("code").text: li.text for li in setting(page, "Thresholds").one("ul", "each").all("li")}
+    each = {li.all("code")[0].text: li.text for li in setting(page, "Thresholds").one("ul", "each").all("li")}
     check("the thresholds are the first scenario's", each["frame_jank"].endswith("built-in"), each["frame_jank"])
     project.hunt(1, "the feed stutters", "open", current=True, scenario="feedScroll")
     page = read(get(site_of(project)).body)
-    each = {li.one("code").text: li.text for li in setting(page, "Thresholds").one("ul", "each").all("li")}
+    each = {li.all("code")[0].text: li.text for li in setting(page, "Thresholds").one("ul", "each").all("li")}
     check("with an investigation open, the page is about its scenario", "This page is about feedScroll" in setting(page, "Config").text
           and "min_frames 2, built-in is 3" in each["frame_jank"] and each["frame_jank"].endswith("set for this scenario"),
           each["frame_jank"])

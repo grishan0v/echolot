@@ -49,7 +49,7 @@ from . import scan_cache
 from .config import LAUNCH, NO_ANCHOR, Config, ConfigError
 from .config import PACKAGE
 from .pages import report_page
-from .words import Said, joined
+from .words import Figure, Said, joined
 from .words import counted_in_words as _counted
 
 GREEN, RED, GREY = "green", "red", "grey"
@@ -560,48 +560,87 @@ def next_step(st: dict, says: dict[str, list[str]], cfg: Config | None) -> dict[
 # all settings: what the simple page decides, and what stands behind each
 
 
-_SOURCE = {"default": "built-in", "config": "set in the config", "scenario": "set for this scenario"}
+# Where a threshold comes from, in words: built in, the config's, the scenario's.
+_SOURCE = {"default": Said("ready.set.source.default", "built-in"),
+           "config": Said("ready.set.source.config", "set in the config"),
+           "scenario": Said("ready.set.source.scenario", "set for this scenario")}
 
 
-def _source_words(source: str) -> str:
-    return " and ".join(_SOURCE.get(part, part) for part in source.split("+"))
+def _source_words(source: str) -> Said | str:
+    parts = [_SOURCE.get(part, part) for part in source.split("+")]
+    if len(parts) == 2:
+        return Said("ready.set.source.both", f"{parts[0]} and {parts[1]}", a=parts[0], b=parts[1])
+    return parts[0] if len(parts) == 1 else " and ".join(parts)
 
 
-def _provenance(cfg: Config, key: str) -> str:
+def _provenance(cfg: Config, key: str) -> Said | None:
     """What follows an anchor a person confirmed in the config (`Config.confirmed`)."""
     where = "scenario" if cfg.get("scenarios") is None else f"scenarios.{cfg.scenario_name}"
     if f"{where}.{key}.name" in cfg.confirmed():
-        return " Confirmed by you in the config."
-    return ""
+        return Said("ready.set.confirmed", "Confirmed by you in the config.")
+    return None
+
+
+def _anchor(name: str, confirmed: Said | None) -> Said:
+    """An anchor of the window, by its name, and who confirmed it."""
+    said = Said("ready.set.anchor", f"`{name}`.", name=name)
+    return joined([said, confirmed]) if confirmed else said
+
+
+# The names of the rows of "All settings", by what each is about. Each is a
+# message of the pages' catalogs (#1548): a page in another language says
+# the drawer in that one, and `echolot`'s own lines under a row as they are.
+LABEL = {
+    "config": Said("ready.set.label.config", "Config"),
+    "build": Said("ready.set.label.build", "Build to measure"),
+    "noted": Said("ready.set.label.noted", "What scan noted"),
+    "start_from": Said("ready.set.label.start_from", "A config to start from"),
+    "runner": Said("ready.set.label.runner", "How it runs on the phone"),
+    "measured": Said("ready.set.label.measured", "What is measured"),
+    "opens": Said("ready.set.label.opens", "Starts at"),
+    "closes": Said("ready.set.label.closes", "Ends at"),
+    "runs": Said("ready.set.label.runs", "Runs"),
+    "records": Said("ready.set.label.records", "Each run records for"),
+    "limit": Said("ready.set.label.limit", "Time limit"),
+    "thresholds": Said("ready.set.label.thresholds", "Thresholds"),
+    "toolchain": Said("ready.set.label.toolchain", "Toolchain"),
+    "next": Said("ready.set.label.next", "The next step"),
+    "files": Said("ready.set.label.files", "Recordings and reports"),
+    "hunts": Said("ready.set.label.hunts", "Investigations"),
+}
 
 
 def settings(st: dict, head: str, says: dict[str, list[str]], cfg: Config | None,
              facts: scan_mod.Facts | None, said: dict[str, list[str]]) -> list[dict[str, Any]]:
     """The rows of "All settings", read-only: a name, a sentence, and what
-    `echolot` and `echolot scan` say behind it."""
+    `echolot` and `echolot scan` say behind it. `kind` names a row the page
+    draws its own way: the time limit, which it may let the reader set."""
     rows: list[dict[str, Any]] = []
 
-    def row(label: str, text: str, behind: list[tuple[str, str]] | None = None,
+    def row(kind: str, text: str, behind: list[tuple[str, str]] | None = None,
             more: list[str] | None = None) -> None:
-        rows.append({"label": label, "text": text, "more": more or [], "behind": behind or []})
+        rows.append({"kind": kind, "label": LABEL[kind], "text": text, "more": more or [], "behind": behind or []})
 
     status_config = [("echolot", f"config: {s}") for s in says.get("config", [])]
     known = st.get("config")
     if known is None:
-        row("Config", "None yet: the project has no `echolot.yml`. The rows below are what "
-            "`echolot scan` reads from the repository to start one from.", status_config)
+        row("config", Said("ready.set.config.none", "None yet: the project has no `echolot.yml`. The rows below are "
+                           "what `echolot scan` reads from the repository to start one from."), status_config)
     elif known.get("error"):
-        row("Config", f"`echolot.yml` does not load: {_sentence(known['error'])}", status_config)
+        row("config", joined([Said("ready.set.config.broken", "`echolot.yml` does not load:"),
+                              _sentence(known["error"])]), status_config)
     else:
         names = known.get("scenarios") or []
-        text = f"`echolot.yml`, scenario `{known['scenario']}`."
+        scenario = known["scenario"]
+        text: Said = Said("ready.set.config.one", f"`echolot.yml`, scenario `{scenario}`.", scenario=scenario)
         if len(names) > 1:
-            others = ", ".join(f"`{n}`" for n in names if n != known["scenario"])
-            text = (f"`echolot.yml` names {len(names)} scenarios. This page is about `{known['scenario']}`: "
-                    f"the open investigation's, else the first. The others: {others}.")
+            others = ", ".join(f"`{n}`" for n in names if n != scenario)
+            text = Said("ready.set.config.several", f"`echolot.yml` names {len(names)} scenarios. This page is about "
+                        f"`{scenario}`: the open investigation's, else the first. The others: {others}.",
+                        n=len(names), scenario=scenario, others=others)
         if known.get("local"):
-            text += " `local.yml` beside it is applied on top."
-        row("Config", text, status_config)
+            text = joined([text, Said("ready.set.config.local", "`local.yml` beside it is applied on top.")])
+        row("config", text, status_config)
 
     # The build to measure, from the repository.
     found = facts.app if facts is not None else None
@@ -613,27 +652,33 @@ def settings(st: dict, head: str, says: dict[str, list[str]], cfg: Config | None
         if chosen:
             # `measure` is scan's answer to "measure on it?", in its words:
             # "yes — release-like and profileable", "no — debuggable: …".
-            others = [f"`{v['name']}`: {v['measure']}" for v in facts.variants if v["name"] != chosen["name"]]
-            row("Build to measure", f"`{chosen['name']}`. Measure on it: {_sentence(chosen['measure'])}"
-                + (f" It installs as `{chosen['application_id']}`." if chosen.get("application_id") else ""),
-                start,
-                more=[f"The other builds, and whether to measure on each. {'; '.join(others)}."] if others else [])
+            # The page quotes them as `echolot scan` prints them.
+            measure = _sentence(chosen["measure"])
+            text = Said("ready.set.build.chosen", f"`{chosen['name']}`. Measure on it: {measure}",
+                        name=chosen["name"], measure=measure)
+            if chosen.get("application_id"):
+                text = joined([text, Said("ready.set.build.installs", f"It installs as `{chosen['application_id']}`.",
+                                          id=chosen["application_id"])])
+            others = "; ".join(f"`{v['name']}`: {v['measure']}" for v in facts.variants if v["name"] != chosen["name"])
+            row("build", text, start,
+                more=[Said("ready.set.build.others", f"The other builds, and whether to measure on each. {others}.",
+                           others=others)] if others else [])
         else:
-            row("Build to measure", "The build script names no variant echolot can read.",
+            row("build", Said("ready.set.build.no_variant", "The build script names no variant echolot can read."),
                 [("echolot scan", s) for s in said.get("notes", [])])
     else:
-        row("Build to measure", "Not known: the app's code is not in this folder.",
+        row("build", Said("ready.set.build.unknown", "Not known: the app's code is not in this folder."),
             [("echolot scan", s) for s in said.get("notes", [])[:1]])
 
     noted = [("echolot scan", s) for s in said.get("notes", [])]
     if noted and found:
-        row("What scan noted", "Things about the repository and the devices that may need a look.", noted)
+        row("noted", Said("ready.set.noted", "Things about the repository and the devices that may need a look."), noted)
 
     if cfg is None:
         if known is None and facts is not None and found:
-            row("A config to start from", "What `echolot scan` proposes, every value with where it came from.",
-                more=["\n".join(scan_mod.skeleton(facts))])
-        row("Toolchain", _toolchain(head))
+            row("start_from", Said("ready.set.start_from", "What `echolot scan` proposes, every value with where it "
+                                   "came from."), more=["\n".join(scan_mod.skeleton(facts))])
+        row("toolchain", _toolchain(head))
         return rows
 
     # How the scenario runs on the phone.
@@ -642,103 +687,122 @@ def settings(st: dict, head: str, says: dict[str, list[str]], cfg: Config | None
         mode = str(runner.MODE.read(section))
     except ConfigError as e:
         section, mode = {}, ""
-        row("How it runs on the phone", _sentence(str(e)))
+        row("runner", _sentence(str(e)))
     if mode == "launch":
-        row("How it runs on the phone", "echolot stops the app and starts it again itself, once per run "
-            "(`runner.mode: launch`).", status_config)
+        row("runner", Said("ready.set.runner.launch", "echolot stops the app and starts it again itself, once per run "
+                           "(`runner.mode: launch`)."), status_config)
     elif mode == "command":
-        row("How it runs on the phone", "A command of the project starts it, once per run "
-            f"(`runner.mode: command`): `{section.get('command') or 'none named'}`.", status_config)
+        command = runner.COMMAND.read(section) or "none named"
+        row("runner", Said("ready.set.runner.command", "A command of the project starts it, once per run "
+                           f"(`runner.mode: command`): `{command}`.", command=command), status_config)
     elif mode == "gradle":
         task = " ".join(str(x) for x in [runner.GRADLE.read(section), runner.GRADLE_TASK.read(section) or "?",
                                          *(runner.GRADLE_ARGS.read(section) or [])])
-        row("How it runs on the phone", "A macrobenchmark of the project runs it (`runner.mode: gradle`): "
-            f"`{task}`.", status_config + [("echolot scan", s) for s in said.get("benchmarks", [])[:1]])
+        row("runner", Said("ready.set.runner.gradle", "A macrobenchmark of the project runs it (`runner.mode: gradle`): "
+                           f"`{task}`.", task=task), status_config + [("echolot scan", s) for s in said.get("benchmarks", [])[:1]])
     elif mode:
-        row("How it runs on the phone", f"`runner.mode: {mode}`, which echolot does not know.", status_config)
+        row("runner", Said("ready.set.runner.unknown", f"`runner.mode: {mode}`, which echolot does not know.", mode=mode),
+            status_config)
 
     # Where the window opens and closes.
     try:
         if cfg.scenario_window == LAUNCH:
-            row("What is measured", "The launch itself, as the phone records it (`window: launch`): from "
-                "the moment the app is asked to start. The recording decides the end: the launch's end "
-                "as the platform records it, or the app's `reportFullyDrawn` when that comes later. "
-                "The report says which.")
+            row("measured", Said("ready.set.measured.launch", "The launch itself, as the phone records it (`window: "
+                                 "launch`): from the moment the app is asked to start. The recording decides the end: "
+                                 "the launch's end as the platform records it, or the app's `reportFullyDrawn` when "
+                                 "that comes later. The report says which."))
         else:
             first, last = cfg.scenario_start, cfg.scenario_end
-            row("The window opens at", ("The start of the recording: the config names no start."
-                                        if first == NO_ANCHOR else f"`{first}`.{_provenance(cfg, 'start')}"))
-            row("The window closes at", ("The end of the recording: the config names no end."
-                                         if last == NO_ANCHOR else f"`{last}`.{_provenance(cfg, 'end')}"))
+            row("opens", (Said("ready.set.opens.none", "The start of the recording: the config names no start.")
+                          if first == NO_ANCHOR else _anchor(first, _provenance(cfg, "start"))))
+            row("closes", (Said("ready.set.closes.none", "The end of the recording: the config names no end.")
+                           if last == NO_ANCHOR else _anchor(last, _provenance(cfg, "end"))))
     except ConfigError as e:
-        row("What is measured", _sentence(str(e)))
+        row("measured", _sentence(str(e)))
 
     # How many runs, and how long each records.
     if mode == "gradle":
-        row("Runs", "The macrobenchmark decides: it runs as many as its own `measureRepeated` asks for, "
-            "and every recording it writes is gathered.")
+        row("runs", Said("ready.set.runs.gradle", "The macrobenchmark decides: it runs as many as its own "
+                         "`measureRepeated` asks for, and every recording it writes is gathered."))
     elif mode:
         named = "iterations" in section
         runs = runner.ITERATIONS.read(section)
-        text = f"{runs}, from `runner.iterations`." if named else f"{runs}, the default."
+        text = (Said("ready.set.runs.named", f"{runs}, from `runner.iterations`.", n=runs) if named
+                else Said("ready.set.runs.default", f"{runs}, the default.", n=runs))
         if named and runs != 5:
-            text += " A command that says `-n` asks for its own number: `-n` wins."
-        row("Runs", text)
+            text = joined([text, Said("ready.set.runs.own", "A command that says `-n` asks for its own number: "
+                                      "`-n` wins.")])
+        row("runs", text)
         if mode in ("launch", "command"):
             ms = runner.DURATION_MS.read(section)
-            where = "from `runner.duration_ms`" if "duration_ms" in section else "the default"
-            row("Each run records for", f"{_seconds(ms)}, {where}.")
+            span = _seconds(ms)
+            row("records", Said("ready.set.records.named", f"{span}, from `runner.duration_ms`.", span=span)
+                if "duration_ms" in section else Said("ready.set.records.default", f"{span}, the default.", span=span))
 
     # The time limit.
     try:
         budget = cfg.scenario_budget_ms
     except ConfigError as e:
-        row("Time limit", _sentence(str(e)))
+        row("limit", _sentence(str(e)))
     else:
         # The line to edit comes after what the row reads: where the page
         # may rewrite the limit's line, its field stands there instead
         # (`echolot/time_limit.py`).
         under = "scenario" if cfg.get("scenarios") is None else f"scenarios.{cfg.scenario_name}"
         if budget is None:
-            row("Time limit", "None is set. The report then says how long the scenario takes and holds "
-                "that against nothing.", more=[f"A line under `{under}:` in `echolot.yml` sets one, in "
-                                               "milliseconds: `budget_ms: 2000` is 2 seconds."])
+            row("limit", Said("ready.set.limit.none", "None is set. The report then says how long the scenario takes "
+                              "and holds that against nothing."),
+                more=[Said("ready.set.limit.how", f"A line under `{under}:` in `echolot.yml` sets one, in "
+                           "milliseconds: `budget_ms: 2000` is 2 seconds.", under=under)])
         else:
-            row("Time limit", f"{plain.hum_limit(budget)} (`budget_ms: {budget:g}`). The report's first line "
-                "holds the scenario against it.",
-                more=[f"To change it, edit that line under `{under}:` in `echolot.yml`."])
+            limit, ms = plain.hum_limit(budget), f"{budget:g}"
+            row("limit", Said("ready.set.limit.set", f"{limit} (`budget_ms: {ms}`). The report's first line holds "
+                              "the scenario against it.", limit=limit, ms=ms),
+                more=[Said("ready.set.limit.edit", f"To change it, edit that line under `{under}:` in `echolot.yml`.",
+                           under=under)])
 
     # The thresholds, and where each comes from.
     try:
         plan = analyze.plan_detectors(cfg)
         off = sorted(cfg.disabled_detectors)
     except ConfigError as e:
-        row("Thresholds", _sentence(str(e)), status_config)
+        row("thresholds", _sentence(str(e)), status_config)
     else:
         tuned = sum(1 for _, _, source in plan if source != "default")
         total = len(plan)
-        text = (f"All {total} checks run on their built-in thresholds." if not tuned else
-                f"{tuned} of {total} checks run on thresholds set in the config, the other {total - tuned} "
-                "on the built-in ones.")
+        text = (Said("ready.set.thresholds.built_in", f"All {total} checks run on their built-in thresholds.",
+                     n=total) if not tuned else
+                Said("ready.set.thresholds.tuned", f"{tuned} of {total} checks run on thresholds set in the config, "
+                     f"the other {total - tuned} on the built-in ones.", tuned=tuned, n=total, rest=total - tuned))
         if off:
-            text += f" {len(off)} more {'is' if len(off) == 1 else 'are'} switched off in the config."
+            text = joined([text, Said("ready.set.thresholds.off", f"{len(off)} more {'is' if len(off) == 1 else 'are'} "
+                                      "switched off in the config.", n=len(off))])
         each = []
         for det, overrides, source in plan:
             # A pattern is not a threshold: only the numbers, as on the report's panel.
-            numbers = []
+            numbers: list[Any] = []
             for key, value in {**det.params, **overrides}.items():
                 if isinstance(value, bool) or not isinstance(value, (int, float)):
                     continue
                 shipped = det.params.get(key)
-                moved = (f", built-in is {shipped:g}" if key in overrides and shipped != value
-                         and isinstance(shipped, (int, float)) and not isinstance(shipped, bool) else "")
-                numbers.append(f"{key} {value:g}{moved}")
-            each.append({"id": det.id, "title": det.plain_title, "numbers": " · ".join(numbers) or "no threshold",
+                if (key in overrides and shipped != value and isinstance(shipped, (int, float))
+                        and not isinstance(shipped, bool)):
+                    numbers.append(Said("ready.set.threshold.moved", f"`{key}` {value:g}, built-in is {shipped:g}",
+                                        key=key, value=Figure(f"{value:g}"), shipped=Figure(f"{shipped:g}")))
+                else:
+                    numbers.append(Said("ready.set.threshold.value", f"`{key}` {value:g}", key=key,
+                                        value=Figure(f"{value:g}")))
+            each.append({"id": det.id, "title": det.plain_title,
+                         "numbers": joined(numbers, " · ") if numbers else Said("ready.set.threshold.none",
+                                                                               "no threshold"),
                          "source": _source_words(source)})
-        each += [{"id": name, "title": "", "numbers": "", "source": "switched off in the config"} for name in off]
-        rows.append({"label": "Thresholds", "text": text, "more": [], "behind": status_config, "each": each})
+        each += [{"id": name, "title": "", "numbers": "", "source": Said("ready.set.source.off",
+                                                                         "switched off in the config")}
+                 for name in off]
+        rows.append({"kind": "thresholds", "label": LABEL["thresholds"], "text": text, "more": [],
+                     "behind": status_config, "each": each})
 
-    row("Toolchain", _toolchain(head))
+    row("toolchain", _toolchain(head))
     return rows
 
 
@@ -749,10 +813,11 @@ def _seconds(ms: Any) -> str:
         return f"{ms} ms"
 
 
-def _toolchain(head: str) -> str:
-    """The versions of `echolot`'s first line, without the folder it ends with."""
-    parts = [p.strip() for p in head.split(" · ")]
-    return " · ".join(parts[:2]) or "unknown"
+def _toolchain(head: str) -> Said | str:
+    """The versions of `echolot`'s first line, without the folder it ends
+    with, each a name and its version as the CLI writes them."""
+    parts = [p.strip() for p in head.split(" · ") if p.strip()]
+    return " · ".join(f"`{p}`" for p in parts[:2]) or Said("ready.set.toolchain.unknown", "unknown")
 
 
 # ---------------------------------------------------------------------------
@@ -996,15 +1061,15 @@ def behind(ready: list[dict[str, Any]], step: dict[str, Any], says: dict[str, li
     rows = [{"label": line["lead"], "text": _STATE_SAID.get(line["tone"]) or line["state"].capitalize() + ".",
              "behind": line["behind"]} for line in ready]
     if step.get("behind"):
-        rows.append({"label": "The next step", "text": "", "behind": step["behind"]})
+        rows.append({"kind": "next", "label": LABEL["next"], "text": "", "behind": step["behind"]})
     files = [("echolot", f"{key}: {said}") for key in ("traces", "report", "scenario") for said in says.get(key, [])]
     if files:
-        rows.append({"label": "Recordings and reports", "text": "", "behind": files})
+        rows.append({"kind": "files", "label": LABEL["files"], "text": "", "behind": files})
     hunts = [("echolot", f"hunt: {said}") for said in says.get("hunt", [])]
     if any_investigation:
         hunts += [("echolot hunt --list", " ".join(line.split())) for line in hunt_mod.list_rows(project)]
     if hunts:
-        rows.append({"label": "Investigations", "text": "", "behind": hunts})
+        rows.append({"kind": "hunts", "label": LABEL["hunts"], "text": "", "behind": hunts})
     return rows
 
 

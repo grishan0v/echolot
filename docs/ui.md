@@ -922,14 +922,15 @@ compares with the report before it, and says that.
 **All settings** is a fold. It says where the number of launches beside the
 button starts, lists the commands a press runs, and holds, read-only, what the page reads for you, with
 the words `echolot` and `echolot scan` say about each row. The page says
-things in sentences; the terminal's own lines are here:
+things in sentences, in its language; the terminal's own lines are here, in
+English and in the terminal's font, as the terminal prints them:
 
 - the config, and the scenario the page is about (the open investigation's,
   else the first);
 - the build to measure, and whether to measure on each of the others;
 - how the scenario runs on the phone: `runner.mode` with its command or its
   gradle task;
-- where the window opens and closes, or that it is the launch itself
+- where the scenario starts and ends, or that it is the launch itself
   (`window: launch`);
 - how many runs, and for how long each records; with a macrobenchmark, that
   the benchmark decides;

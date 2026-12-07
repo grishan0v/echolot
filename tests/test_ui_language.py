@@ -1278,3 +1278,38 @@ def test_marking_a_check_for_the_agent_has_one_verb_on_every_page():
         verb = words["kit.tick.off"].strip().lower()
         check(f"{code}: the board asks for the report's verb", verb[:5] in words["dash.agent.none"].lower(),
               (verb, words["dash.agent.none"]))
+
+
+# What All settings wrote in English on a page in Russian (#1548): the names of its rows, its sentences, and the
+# words around `echolot`'s own lines.
+SETTINGS_ENGLISH = ("Config", "Build to measure", "How it runs on the phone", "What is measured", "Runs",
+                    "Each run records for", "Time limit", "Thresholds", "Toolchain", "The next step",
+                    "Recordings and reports", "Investigations", "All 17 checks run on their built-in thresholds",
+                    "the default", "The report's first line holds", "built-in", "no threshold", "ago, passed",
+                    "newest", "none open", "Measure on it", "once per run")
+
+
+def _visible_outside_code(markup: str) -> str:
+    """The text of a piece of a page as a reader sees it, without what is
+    in code: a command, a key, a path or a line the terminal prints."""
+    markup = re.sub(r"<(code|pre)\b[^>]*>.*?</\1>", " ", markup, flags=re.S)
+    markup = re.sub(r'<span class="who">.*?</span>', " ", markup, flags=re.S)
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", markup)).split())
+
+
+@pytest.mark.parametrize("state", ["ready, no report", "a report"])
+def test_all_settings_is_said_in_the_pages_language(project, state):
+    """The drawer of a page in Russian says its rows, its sentences and the
+    words of each threshold in Russian; `echolot`'s own lines under a row,
+    and every command, key, path and version, stay as they are, in code."""
+    START_STATES[state](project)
+    project.doctor()
+    page = get(site_of(project), "", Cookie="echolot-lang=ru").body
+    drawer = re.search(r'<div class="drawer" id="settings".*?(?=<div class="drawer"|<script>)', page, re.S).group(0)
+    shown = _visible_outside_code(drawer)
+    left = [said for said in SETTINGS_ENGLISH if re.search(rf"\b{re.escape(said)}\b", shown)]
+    check("no English past the code", not left, (left, shown[:600]))
+    check("the rows' names in Russian", all(name in shown for name in ("Пороги", "Инструменты", "Лимит времени")),
+          shown[:600])
+    check("and the terminal's lines as it prints them", re.search(r'<code class="out">(config|traces|report): ', drawer)
+          is not None, drawer[:400])
