@@ -296,6 +296,19 @@ def test_the_russian_report_and_board_name_the_checks_in_russian(marker_report, 
           "Freezes the system recorded" in english and "Зависания" not in english)
 
 
+def test_a_report_made_this_minute_is_said_to_be_just_now(project):
+    """#1534: right after a run the line under the start page's head said
+    "0 seconds ago", "0 секунд назад"."""
+    from datetime import datetime, timedelta, timezone
+    data = known(budget=2500.0)
+    data["generated_at"] = (datetime.now(timezone.utc) - timedelta(seconds=20)).isoformat(timespec="seconds")
+    site = site_of(project.ready().traces().report(data=data))
+    en = read(get(site).body).one("p", "dash-sub").text
+    ru = read(get(site, Cookie="echolot-lang=ru").body).one("p", "dash-sub").text
+    check("in English", "just now" in en and "seconds ago" not in en, en)
+    check("and in Russian", "только что" in ru and "секунд" not in ru, ru)
+
+
 def test_the_start_page_in_russian(project):
     site = site_of(project.ready().traces().report(within=True))
     page = read(get(site, **{"Cookie": "echolot-lang=ru"}).body)
@@ -931,7 +944,7 @@ START_KEYS = frozenset({
     "project_setup.answer.launch_text", "project_setup.cannot.no_app", "project_setup.first.install",
     "project_setup.hint.init", "project_setup.install.or_task_once", "project_setup.other.init",
     "project_setup.other.init_how", "project_setup.writes.agent", "project_setup.writes.config",
-    "project_setup.writes.notes", "ready.ago.moments", "ready.app.none", "ready.app.ok", "ready.computer.ok",
+    "project_setup.writes.notes", "ready.ago.just_now", "ready.app.none", "ready.app.ok", "ready.computer.ok",
     "ready.computer.unchecked", "ready.hunt.kept_one", "ready.hunt.open", "ready.hunt.recorded",
     "ready.inv.answer", "ready.inv.so_far", "ready.lead.app", "ready.lead.computer",
     "ready.lead.phone", "ready.next.no_app", "ready.phone.connected", "ready.phone.not_ready",

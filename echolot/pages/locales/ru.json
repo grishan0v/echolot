@@ -1186,7 +1186,7 @@
   "ready.ago.m": {"one": "{n} минуту назад", "few": "{n} минуты назад", "many": "{n} минут назад"},
   "ready.ago.h": {"one": "{n} час назад", "few": "{n} часа назад", "many": "{n} часов назад"},
   "ready.ago.d": {"one": "{n} день назад", "few": "{n} дня назад", "many": "{n} дней назад"},
-  "ready.ago.moments": "только что",
+  "ready.ago.just_now": "только что",
   "ready.times.once": "один раз",
   "ready.times.twice": "дважды",
   "ready.times.many": {"one": "{n} раз", "few": "{n} раза", "many": "{n} раз"},
