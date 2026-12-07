@@ -17999,6 +17999,30 @@ def _state_scale_check(_report):
     assert '<i class="s-wait s-small"' in bar and '<i class="s-on s-small"' not in bar, bar
 
 
+@logic("ui: the pages say what report.md notes of the window in their own words and language, without the "
+       "window: repeats apart, a mark that missed, a set that ended two ways; report.md keeps its own (#1546)")
+def _measured_words_check(_report):
+    import re as _re
+    from . import launch, render
+    from .pages import i18n, report_page
+
+    marks = {"start_anchor": {"glob": "feedOpen", "matches": 5}}
+    cases = [{"defined_by": "launch", "duration_ms": 1300.0, "duration_ms_min": 900.0, "duration_ms_max": 3800.0},
+             {**marks, "duration_ms": 1300.0, "end_anchor": {"glob": "feedShown", "matches": 3, "missed": "2/5"}},
+             {"defined_by": "launch and launch+reportFullyDrawn", "duration_ms": 1300.0,
+              "defined_by_runs": {"launch": "2/5", "launch+reportFullyDrawn": "3/5"}}]
+    window = _re.compile(r"\bwindows?\b|окн[оаеуы]", _re.I)
+    for w in cases:
+        report = {"window": w, "runs": 5}
+        file = render._diverged_lines(w) + launch.mixed_lines(w) + render._window_warning_lines(w)
+        assert len(file) == 1 and window.search(file[0]), file
+        for code in ("en", "ru"):
+            with i18n.use(code):
+                notes = report_page.window_notes(report)
+            assert len(notes) == 1 and notes[0].startswith("⚠️ ") and not window.search(notes[0]), (code, notes)
+            assert code == "en" or _re.search("[а-яё]{4}", notes[0]), notes
+
+
 @logic("ui: a page in Russian writes a decimal with a comma, \"1,9 с\", and thousands apart by a space; in English a "
        "figure is as the CLI writes it (#1517)")
 def _decimal_sign_check(_report):

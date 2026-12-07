@@ -218,7 +218,7 @@ def test_compare_and_the_page_say_the_set_is_smaller_than_recorded(
               "its rows nor this comparison."), warnings)
     check("and nothing of the side that kept all", "left-out-before" not in warnings, warnings)
     notes = report_page.window_notes(after)
-    check("the page says it beside the window's length",
+    check("the page says it beside the launch's time, in its words (#1546)",
           notes and notes[0].startswith("⚠️ Left out: `startup_iter003.perfetto-trace`, "
-                                        "`startup_iter004.perfetto-trace`. They give no window"),
+                                        "`startup_iter004.perfetto-trace`. Nothing in them could be measured: "),
           notes)

@@ -82,9 +82,13 @@ def test_the_pages_carry_report_md_s_warning_from_the_function_that_writes_it():
           "the medians below mix them, and `compare` refuses this report" in line, line)
     check("which compare does", launch_mod.differ(rep, rep) is not None)
     notes = report_page.window_notes(rep)
-    check("the pages' notes hold it as written", line in notes, notes)
-    check("and mark it as a warning", kit.marked(line)[0], kit.marked(line))
-    said = _text(kit.prose(kit.marked(line)[1]))
+    # The pages say it in their own words, without the window (#1546).
+    line = next((n.removeprefix("⚠️ ") for n in notes if "reportFullyDrawn" in n), "")
+    check("the pages' notes hold it in their words", line.startswith(
+        "The app called `reportFullyDrawn` in 3 of 5 repeats and not in 2. Those are two different measurements")
+        and "the medians below mix them, and `compare` refuses this report" in line and "window" not in line, notes)
+    check("and mark it as a warning", kit.marked(f"⚠️ {line}")[0], kit.marked(line))
+    said = _text(kit.prose(kit.marked(f"⚠️ {line}")[1]))
     page = report_page.render(rep)
     yellow = re.search(r'<div class="tile warn lv-yellow" id="window-notes" role="note">(.*?)</div></div>',
                        page, re.S)
@@ -141,5 +145,7 @@ def test_a_set_handed_over_in_some_launches_only_is_warned_of_on_the_pages():
                    "defined_by_runs": {launch_mod.HANDOVER: "1/5", launch_mod.LAUNCH: "4/5"}})
     written = launch_mod.mixed_lines(rep["window"])
     check("report.md warns", len(written) == 1 and written[0] in to_markdown(rep), written)
-    check("the pages carry the same line", written[0].removeprefix("> ") in report_page.window_notes(rep),
-          report_page.window_notes(rep))
+    check("the pages carry it in their words, without the window (#1546)",
+          "⚠️ The launch did not end the same way in every repeat: at the end of the launch the app handed over to "
+          "in 1 and at the launch's end in 4 of 5. Those are two different measurements" in "".join(
+              report_page.window_notes(rep)), report_page.window_notes(rep))

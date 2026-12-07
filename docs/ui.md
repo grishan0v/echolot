@@ -191,6 +191,11 @@ flagged, the card says so and **Dig deeper** waits. The board stands in
 place of the report's own card in **Reports**: what the report says of its
 window, such as an anchor that missed, and a `hunt.json` that does not load
 stand in a row above the lanes; **See the report** stands at its foot. The
+page says the notes on what was measured in its own words and language, as
+the report page does: recordings that gave nothing to measure, repeats far
+apart, a start or end mark that matched late, missed or never ended, a main
+thread already blocked when the measuring began, repeats that ended two
+ways; `report.md` keeps its own. The
 foot does not say again what the head and its figures say: how long it took
 against the limit, and from how many launches. Only where the head shows no
 time, as with no limit, does the foot say the verdict's sentence. A report

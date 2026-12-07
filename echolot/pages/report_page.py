@@ -904,21 +904,73 @@ def _timeline_html(found: list[tuple[int, "timeline_mod.Moment"]], href: Any, sh
 # what the verdict says beside its sentence, and where to start
 
 
+class _Notes:
+    """The notes on what was measured that a page says in its own words, in
+    its language (#1546), where `report.md` says the window: the recordings
+    that gave nothing to measure, repeats several-fold apart, a start or end
+    mark that matched only before the start, missed in some repeats, was not
+    found or never ended, a main thread blocked when the measuring began,
+    and repeats that ended two ways. `render` and `launch` decide when each
+    is said, for the file and the page alike; the rest of the notes are the
+    file's lines. Each is marked as a warning, as the file marks it."""
+
+    @staticmethod
+    def no_window(groups: dict[str, list[str]], read: int) -> str:
+        names = ", ".join(n for each in groups.values() for n in each)
+        if len(groups) == 1:
+            (reason, each), = groups.items()
+            return "> ⚠️ " + t("report.note.no_window", n=len(each), names=names, reason=reason, read=read)
+        reasons = " ".join(f"{', '.join(each)}: {reason}" for reason, each in groups.items())
+        return "> ⚠️ " + t("report.note.no_window_several", names=names, reasons=reasons, read=read)
+
+    @staticmethod
+    def diverged(times: str, kind: str) -> str:
+        return "> ⚠️ " + t(f"report.note.diverged.{kind}", times=Figure(times))
+
+    @staticmethod
+    def anchor(case: str, key: str, glob: str, **facts: Any) -> str:
+        mark, fallback = t(f"report.note.mark.{key}"), t(f"report.note.fallback.{key}")
+        if case == "not_found":
+            near = facts.pop("near")
+            facts["near"] = t("report.note.anchor.near", n=len(near), names=", ".join(f"`{n}`" for n in near)) \
+                if near else ""
+        return "> ⚠️ " + t(f"report.note.anchor.{case}", mark=mark, glob=glob, fallback=fallback, **facts)
+
+    @staticmethod
+    def opened_blocked(inside: dict[str, Any], launch: bool) -> str:
+        return "> ⚠️ " + t(f"report.note.blocked.{'launch' if launch else 'anchored'}", state=inside["state"],
+                            total=plain.hum(float(inside["total_ms"])), before=plain.hum(float(inside["before_ms"])))
+
+    @staticmethod
+    def mixed_drawn(called: int, total: int, rest: int) -> str:
+        return "> ⚠️ " + t("report.note.mixed.drawn", called=called, n=total, rest=rest)
+
+    @staticmethod
+    def mixed_closed(counted: Sequence[tuple[str, int]], total: int) -> str:
+        known = (launch_mod.LAUNCH, launch_mod.HANDOVER)
+        said = t("report.note.and").join(
+            t(f"report.note.ended.{kind}", n=n) if kind in known else t("report.note.ended.other", kind=kind, n=n)
+            for kind, n in counted)
+        return "> ⚠️ " + t("report.note.mixed.closed", counted=said, n=total)
+
+
 def window_notes(report: dict[str, Any]) -> list[str]:
-    """What the CLI says of the window beside its length, in its own words:
-    the recordings the set left out, repeats that diverged several-fold,
-    repeats that did not close the launch window the same way (#1283), and
-    a scenario with no start or end anchor, whose window runs to the edge of
-    what the process did. The lines `report.md` writes, from the functions
-    that write them; the page had none of them (#927), and said "measured on
-    14 recordings" of a set of fifteen with one left out (#466).
+    """What the CLI says of the window beside its length: the recordings the
+    set left out, repeats that diverged several-fold, repeats that did not
+    close the launch window the same way (#1283), and a scenario with no
+    start or end anchor, whose window runs to the edge of what the process
+    did. The page had none of them (#927), and said "measured on 14
+    recordings" of a set of fifteen with one left out (#466). The functions
+    that write `report.md`'s lines decide which are said; those that name the
+    window the page says in its own words (`_Notes`, #1546), the rest as the
+    file does.
     A line that warns keeps the CLI's ⚠️ before it (`kit.marked`), so that
     each page draws it with the warning icon and "Read from …" with the
     info icon (#1167)."""
     w = report.get("window") or {}
     try:
-        lines = (render_mod.left_out_lines(report) + render_mod._diverged_lines(w)
-                 + launch_mod.mixed_lines(w) + render_mod._window_warning_lines(w))
+        lines = (render_mod.left_out_lines(report, _Notes) + render_mod._diverged_lines(w, _Notes)
+                 + launch_mod.mixed_lines(w, _Notes) + render_mod._window_warning_lines(w, _Notes))
     except (KeyError, TypeError, ValueError, ZeroDivisionError):
         return []
     return [re.sub(r"^>\s*", "", line).replace("**", "") for line in lines]
