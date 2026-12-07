@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Sequence
 
-from . import kit
+from . import dash, kit
 from .i18n import Html, markup, t
 from .kit import e
 
@@ -553,13 +553,29 @@ def panel(seen: dict[str, Any], link: Link) -> str:
                 f'<p class="small" id="dig-quiet-t">{e(quiet)}</p></div>'
                 f'{button}<p class="vh" role="status" id="dig-said">{e(now)}</p></section>')
     if seen["status"] == "done" and seen.get("verdict"):
-        return (f'<section class="dig stack gap-2" id="dig" data-state="done">'
+        return (f'<section class="dig stack gap-2" id="dig" data-state="done"{_chime(dash.ANSWER)}>'
                 f'<p class="small sub"><b>{e(seen["title"])}</b> {kit.prose(seen["text"])}</p>{_spent(seen)}'
                 f'{_refused(seen)}{_outside(seen)}</section>')
     parts = [f'<p class="measure"><b>{e(seen["title"])}</b> {kit.prose(seen["text"])}</p>',
              _spent(seen), _said(seen.get("said")), _refused(seen), _outside(seen), _left(seen, link),
              _close(seen, link)]
-    return f'<section class="dig stack gap-4" id="dig" data-state="{e(seen["status"])}">{"".join(parts)}</section>'
+    # An agent that ended with no answer leaves its investigation open, for
+    # the reader's next step, unless it broke.
+    broke = seen["status"] in _BROKE
+    return (f'<section class="dig stack gap-4" id="dig" data-state="{e(seen["status"])}"{_chime(dash.HUNTING, broke)}>'
+            f'{"".join(parts)}</section>')
+
+
+# How an agent's run ends in an error (`job`): not stopped by the reader.
+_BROKE = ("failed", "interrupted")
+
+
+def _chime(now: str, broke: bool = False) -> str:
+    """What the page says when it answers an agent the reader watched end
+    (`dash.chime`): the investigation's page is the agent's at work, and then
+    its answer, or the investigation left open."""
+    ended = dash.chime(dash.HUNTING, now, broke)
+    return kit.chime(ended, dash.chime_said(ended, now))
 
 
 def answer_parts(seen: dict[str, Any], link: Link) -> dict[str, Any]:

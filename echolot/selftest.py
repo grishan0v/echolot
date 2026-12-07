@@ -18148,6 +18148,26 @@ def _dash_scenarios_check(_report):
     assert 'class="reps"' in start_page._reports(one, link)
 
 
+@logic("ui: a run the reader started and watched says how it ended: a recording that ends in a report is ready, one "
+       "that broke or lost its phone failed, an agent left with its investigation open waits; a page opened straight "
+       "into its report, and a run the reader stopped, say nothing")
+def _dash_chime_check(_report):
+    from .pages import dash, kit
+
+    assert dash.chime(dash.RECORDING, dash.REPORT_OK) == dash.chime(dash.RECORDING, dash.REGRESS) == dash.DONE
+    assert dash.chime(dash.HUNTING, dash.ANSWER) == dash.DONE
+    assert dash.chime(dash.RECORDING, dash.REC_FAILED) == dash.chime(dash.RECORDING, dash.NO_PHONE) == dash.FAIL
+    assert dash.chime(dash.HUNTING, dash.HUNTING, broke=True) == dash.FAIL
+    assert dash.chime(dash.HUNTING, dash.HUNTING) == dash.chime(dash.RECORDING, dash.READY) == dash.WAITING
+    assert dash.chime(None, dash.REPORT_OK) == dash.chime(dash.READY, dash.REPORT_OK) == dash.NONE
+    assert dash.chime(dash.RECORDING, dash.REC_FAILED, stopped=True) == dash.NONE
+    assert dash.chime(dash.RECORDING, dash.RECORDING) == dash.NONE
+    # What names it: a report or the agent's answer, and the page says it only where there is something to say.
+    assert dash.chime_said(dash.DONE, dash.REGRESS) == "chime.report"
+    assert dash.chime_said(dash.DONE, dash.ANSWER) == "chime.answer"
+    assert kit.chime(dash.NONE, "") == "" and 'data-chime="fail"' in kit.chime(dash.FAIL, "chime.fail")
+
+
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
     """[(check name, None if it passed else why)] — the judging half.
 

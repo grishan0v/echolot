@@ -324,7 +324,7 @@
   // it stood, Stop with it: the page drawn anew has no Stop, and carries on
   // from where this one left off (`settle`) instead of sliding under it.
   function leave(now) {
-    var go = function () { remember(true); location.replace(location.pathname); };
+    var go = function () { remember(true); E.ended(); location.replace(location.pathname); };
     if (!now || !box || !moving() || !M.near(box, 0)) { go(); return; }
     glide(now, run.querySelector(':scope > form'));
     // The page is drawn anew once the glide has ended: every animation that

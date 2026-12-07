@@ -1,7 +1,8 @@
 // What every page shares: two helpers, one tooltip for every mark that
-// carries exact figures, the switch between the themes, and the page's motion
-// (`echolot.motion`, below). The other scripts of a page hang their own pieces
-// on `window.echolot`.
+// carries exact figures, the switch between the themes, the page's motion
+// (`echolot.motion`, below), and what a page says when a run the reader
+// watched ends (`echolot.chime`, last). The other scripts of a page hang their
+// own pieces on `window.echolot`.
 (function () {
   var E = window.echolot = { onPick: [] };
   E.$ = function (id) { return document.getElementById(id); };
@@ -704,5 +705,82 @@
     });
     seen.observe(grid);
     cols.forEach(function (col) { Array.prototype.forEach.call(col.children, function (el) { seen.observe(el); }); });
+  });
+})();
+
+// The end of a run the reader started and watched (#1470): a recording on the
+// start page, an agent on its investigation's page. The page that watched it
+// marks the end (`echolot.ended`) just before it is drawn anew; the page that
+// answers says what the server put on it (`kit.chime`): a sound, unless the
+// reader switched it off in All settings, a mark in the tab's title while the
+// tab is in the background, gone once the tab is shown, and the same words to a
+// screen reader, a failure as an alert. A page opened any other way says
+// nothing. The sounds are tones of Web Audio, not recordings. Ready is two
+// tones up, failed two tones down, waiting one soft tone, each about a quarter
+// second.
+(function () {
+  var E = window.echolot, KEY = 'echolot-sound', ENDED = 'echolot-ended';
+  // [pitch in Hz, start and length in seconds] of each tone, and how loud
+  var TONES = { done: [[660, 0, .11], [880, .12, .13]], fail: [[660, 0, .11], [440, .12, .13]], waiting: [[587, 0, .25]] };
+  var LOUD = { done: .16, fail: .16, waiting: .08 };
+  var audio = null;
+  function on() { try { return localStorage.getItem(KEY) !== 'off'; } catch (err) { return true; } }
+  function play(what) {
+    var Ctx = window.AudioContext || window.webkitAudioContext, tones = TONES[what];
+    if (!Ctx || !tones) return;
+    try {
+      audio = audio || new Ctx();
+      if (audio.state === 'suspended' && audio.resume) audio.resume().then(null, function () { /* not allowed yet */ });
+      var t0 = audio.currentTime + .02;
+      tones.forEach(function (tone) {
+        var osc = audio.createOscillator(), gain = audio.createGain(), at = t0 + tone[1], end = at + tone[2];
+        osc.type = 'sine';
+        osc.frequency.value = tone[0];
+        // a short rise and a fall that dies away: no click at either end
+        gain.gain.setValueAtTime(0.0001, at);
+        gain.gain.linearRampToValueAtTime(LOUD[what], at + .012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, end);
+        osc.connect(gain);
+        gain.connect(audio.destination);
+        osc.start(at);
+        osc.stop(end + .02);
+      });
+    } catch (err) { /* no sound: the title and the screen reader say it all the same */ }
+  }
+  E.chime = { play: play, on: on };
+  E.ended = function () { try { sessionStorage.setItem(ENDED, location.pathname); } catch (err) { /* nothing to carry */ } };
+
+  // The switch and the buttons to hear each sound, in All settings.
+  var box = E.$('sound-on');
+  if (box) {
+    box.checked = on();
+    box.addEventListener('change', function () {
+      try { if (box.checked) localStorage.removeItem(KEY); else localStorage.setItem(KEY, 'off'); } catch (err) { /* this page only */ }
+    });
+  }
+  E.all('[data-chime-play]').forEach(function (b) {
+    b.addEventListener('click', function () { play(b.getAttribute('data-chime-play')); });
+  });
+
+  var was = null;
+  try { was = sessionStorage.getItem(ENDED); sessionStorage.removeItem(ENDED); } catch (err) { was = null; }
+  var at = document.querySelector('[data-chime]');
+  if (!at || was !== location.pathname) return;
+  var what = at.getAttribute('data-chime'), said = at.getAttribute('data-chime-said') || '', title = document.title;
+  document.documentElement.setAttribute('data-chimed', what);
+  if (on()) play(what);
+  // A region that is there before its words is one a screen reader listens to.
+  var live = document.createElement('p');
+  live.className = 'vh';
+  live.id = 'chime-said';
+  live.setAttribute('role', what === 'fail' ? 'alert' : 'status');
+  document.body.appendChild(live);
+  setTimeout(function () { live.textContent = said; }, 300);
+  if (!document.hidden) return;
+  document.title = W('chime.title', { said: said, title: title });
+  document.addEventListener('visibilitychange', function back() {
+    if (document.hidden) return;
+    document.title = title;
+    document.removeEventListener('visibilitychange', back);
   });
 })();
