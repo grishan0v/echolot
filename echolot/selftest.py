@@ -18212,6 +18212,25 @@ def _dash_chime_check(_report):
     assert kit.chime(dash.NONE, "") == "" and 'data-chime="fail"' in kit.chime(dash.FAIL, "chime.fail")
 
 
+@logic("ui: All settings names its rows and says its sentences in the page's language, and quotes the lines "
+       "`echolot` prints under a row as the terminal prints them, in code")
+def _settings_words_check(_report):
+    from . import ready
+    from .pages import i18n, start_page
+
+    with i18n.use("ru"):
+        names = {kind: i18n.said(label) for kind, label in ready.LABEL.items()}
+        built_in = i18n.said(ready._SOURCE["default"])
+        both = i18n.said(ready._source_words("config+scenario"))
+    assert names["thresholds"] == "Пороги" and names["toolchain"] == "Инструменты", names
+    assert all(str(names[k]) != str(ready.LABEL[k]) for k in names), names
+    assert built_in == "встроенный" and both == "задан в конфиге и задан для этого сценария", (built_in, both)
+    with i18n.use("en"):
+        assert i18n.said(ready.LABEL["limit"]) == "Time limit"
+    quoted = start_page._behind([("echolot", "doctor: 2h ago, passed")])
+    assert '<span class="who">echolot</span> <code class="out">doctor: 2h ago, passed</code>' in quoted, quoted
+
+
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
     """[(check name, None if it passed else why)] — the judging half.
 

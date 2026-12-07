@@ -1331,8 +1331,12 @@ def _investigation(inv: dict[str, Any], link: Link) -> str:
 
 
 def _behind(pairs: Sequence[tuple[str, str]]) -> str:
-    """The CLI's own words behind a row: which command says it, and what."""
-    return "".join(f'<p class="says"><span class="who">{e(who)}</span> {kit.prose(said)}</p>' for who, said in pairs)
+    """The CLI's own words behind a row: which command says it, and what, as
+    the terminal prints it. They are a quote, in English in every language
+    and in the terminal's face (#1548): the page says the row in its own
+    words above them."""
+    return "".join(f'<p class="says"><span class="who">{e(who)}</span> <code class="out">{e(said.replace("`", ""))}</code></p>'
+                   for who, said in pairs)
 
 
 def _repo_read(view: dict[str, Any]) -> str:
@@ -1355,7 +1359,7 @@ def _settings(view: dict[str, Any], launches: Sequence[tuple[str, str]] = (),
     for row in [*view["settings"], *view["behind"]]:
         more = "".join(f'<pre class="yaml" tabindex="0">{e(text)}</pre>' if "\n" in text
                        else f"<p>{kit.prose(text)}</p>" for text in row.get("more") or ())
-        if limit and row["label"] == "Time limit":
+        if limit and row.get("kind") == "limit":
             # The field stands in place of the line to edit; a reason not to
             # change the file stands before it.
             more = limit["html"] + (more if limit.get("keep") else "")
@@ -1363,7 +1367,7 @@ def _settings(view: dict[str, Any], launches: Sequence[tuple[str, str]] = (),
         if row.get("each"):
             items = "".join(
                 "<li>" + (f'<b>{e(i18n.detector(th["id"], "title", th["title"]))}</b> ' if th.get("title") else "") + f'<code>{e(th["id"])}</code> '
-                + (f'<span>{e(th["numbers"])}</span> ' if th.get("numbers") else "")
+                + (f'<span>{kit.prose(th["numbers"])}</span> ' if th.get("numbers") else "")
                 + f'<span class="sub">{e(th["source"])}</span></li>' for th in row["each"])
             each = kit.fold(t("start.settings.each"), f'<ul class="each">{items}</ul>')
         said = f'<p>{kit.prose(row["text"])}</p>' if row.get("text") else ""
