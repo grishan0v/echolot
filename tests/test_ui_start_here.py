@@ -25,7 +25,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from echolot import plain, ui  # noqa: E402
-from echolot.pages import dash, i18n  # noqa: E402
+from echolot.pages import dash, i18n, kit  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_ui import HEAD, SEVERAL, Adb, Project, get, site_of  # noqa: E402
 from tests.test_agent_layer_routes import _layer  # noqa: E402
@@ -410,14 +410,13 @@ def test_the_key_s_times_read_as_the_head_s():
     its digits, one precision on the page; without a head's time, in the
     unit `plain` says the largest in, seconds to a tenth. A time above zero
     that would read as none is under the least step (#1506)."""
-    from echolot.pages import start_page
     with i18n.use("en"):
-        check("ms", start_page._one_unit([60.0, 8.0, 0.4]) == ["60 ms", "8 ms", "under 1 ms"])
-        check("s", start_page._one_unit([920.0, 190.0, 11.0]) == ["0.9 s", "0.2 s", "under 0.1 s"])
-        check("as the head", start_page._one_unit([920.0, 3.0], "1.21 s") == ["0.92 s", "under 0.01 s"])
-        check("as the head, in ms", start_page._one_unit([420.0, 0.2], "480 ms") == ["420 ms", "under 1 ms"])
+        check("ms", kit.one_unit([60.0, 8.0, 0.4]) == ["60 ms", "8 ms", "under 1 ms"])
+        check("s", kit.one_unit([920.0, 190.0, 11.0]) == ["0.9 s", "0.2 s", "under 0.1 s"])
+        check("as the head", kit.one_unit([920.0, 3.0], "1.21 s") == ["0.92 s", "under 0.01 s"])
+        check("as the head, in ms", kit.one_unit([420.0, 0.2], "480 ms") == ["420 ms", "under 1 ms"])
     with i18n.use("ru"):
-        check("in the page's language", start_page._one_unit([920.0, 11.0], "1.2 s") == ["0,9\xa0с", "меньше 0,1\xa0с"])
+        check("in the page's language", kit.one_unit([920.0, 11.0], "1.2 s") == ["0,9\xa0с", "меньше 0,1\xa0с"])
 
 
 @pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])

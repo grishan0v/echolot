@@ -1585,9 +1585,9 @@ def test_the_report_opens_with_a_head_of_its_verdict_its_numbers_and_one_action(
           len(page.all("h1")) == 1 and not launch.all("span", "st") and "The launch takes" not in launch.text
           and launch.one("div", "runs"), launch.text)
     cells = launch.one("ul", "cal").all("li")
-    check("the launches are cells: fastest, the median larger, slowest, each with its time",
+    check("the launches are cells: fastest, the median larger, slowest, each with its time, as the head says it",
           [(c.one("span").text, c.one("b").text) for c in cells]
-          == [("fastest", "1.90 s"), ("median", "1.92 s"), ("slowest", "1.98 s")]
+          == [("fastest", "1.9 s"), ("median", "1.9 s"), ("slowest", "2.0 s")]
           and [c.attrs["class"] for c in cells] == ["cl", "cl md", "cl"],
           [(c.one("span").text, c.one("b").text, c.attrs["class"]) for c in cells])
     check("under them how many launches and the limit",
@@ -1627,3 +1627,32 @@ def test_no_limit_set_is_a_sentence_and_not_a_figure():
     check("the tile says it in words, in the size of text", tile.one("p", "lim-none").text == "No limit is set."
           and not tile.all("span", "n-big"), tile.text)
     check("and the head says no limit", [s.text for s in page.one("p", "pg-sub").all("span")][:1] == ["No time limit"])
+
+
+_TIMES = re.compile(r"(\d+(?:[.,]\d+)?)\s?(s|ms|с|мс)\b")
+
+
+@pytest.mark.parametrize("code", ["en", "ru"])
+def test_the_reports_times_are_in_one_unit_and_to_one_decimal(code):
+    """The head, the limit, the launches and the main thread's key say the
+    launch's times as the start page does (#1530): in the limit's unit, to a
+    tenth of a second, where the verdict's sentence says "1.005 s" to keep
+    its ratio its own, and the key's small parts "under 0.1 s", not "88 ms"
+    beside "0.8 s"."""
+    rep = make([entry("gc_pressure", [])], duration=1005.0, budget=300.0)
+    rep["window"] |= {"duration_ms_min": 990.0, "duration_ms_max": 1210.0, "main_thread": {
+        "on_cpu": 800.0, "sleeping": 88.0, "waiting_for_cpu": 0.0, "in_kernel": 82.0, "window_ms": 1005.0}}
+    rep = plain.annotate(rep)
+    check("the verdict's sentence keeps its digits", "takes 1.005 s" in rep["verdict"]["text"], rep["verdict"]["text"])
+    with i18n.use(code):
+        page = read(report_page.render(rep))
+    parts = [page.one("h1"), page.one("p", "pg-sub"), *page.one("ul", "cal").all("b"), page.one("p", "runs-k"),
+             *page.one("ul", "seg-k").all("li"), page.one("article", "lim-tile").one("div", "num-row"),
+             *page.one("article", "lim-tile").all("p", "lim-k")]
+    said = [m for part in parts for m in _TIMES.findall(part.text.replace("\xa0", " "))]
+    check("there are the head's, the limit's, the launches' and the key's", len(said) == 11, said)
+    check("in one unit", {u in ("s", "с") for _, u in said} == {True}, said)
+    check("to one decimal", all(len(n.replace(",", ".").partition(".")[2]) == 1 for n, _ in said), said)
+    check("the head says the launch as its cells do", page.one("h1").one("span", "pg-num").text.replace("\xa0", " ")
+          == ("1.0 s" if code == "en" else "1,0 с"), page.one("h1").text)
+

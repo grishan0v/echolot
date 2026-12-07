@@ -620,6 +620,72 @@ def figure(value: str, of_html: str = "", chip_html: str = "") -> str:
             + (f'<span class="of">{of_html}</span>' if of_html else "") + chip_html + "</div>")
 
 
+
+# ---------------------------------------------------------------------------
+# a page's times: one unit and one precision (#1506, #1530)
+
+
+def limits_unit(took: float, limit: float | None) -> tuple[str, int]:
+    """The unit and the digits a page says a report's times in: the limit's,
+    as it was set (`plain.hum_limit`): seconds from a 100 ms limit, to a
+    tenth or to as many digits as the limit has, whole milliseconds under
+    it; so the time and its limit are never "620 ms" and "0.5 s", nor
+    "1.21 s" and "2.0 s". One digit more, up to whole milliseconds, only
+    where the time would read as its limit and is not it. Without a limit,
+    the unit `plain.hum` says the time in, to a tenth of a second."""
+    if not limit or limit <= 0:
+        number, unit = plain.hum(took).split(" ")
+        return unit, len(number.split(".")[1]) if "." in number else 0
+    number, unit = plain.hum_limit(limit).split(" ")
+    digits = len(number.split(".")[1]) if "." in number else 0
+    if unit == "s":
+        digits = max(digits, 1)
+    most = 3 if unit == "s" else max(digits, 1)
+    while digits < most and in_unit(took, unit, digits) == in_unit(limit, unit, digits) and took != limit:
+        digits += 1
+    return unit, digits
+
+
+def in_unit(ms: float, unit: str, digits: int) -> str:
+    return f"{ms / 1000 if unit == 's' else ms:.{digits}f} {unit}"
+
+
+def took_said(took: float, limit: float | None) -> tuple[str, str]:
+    """A report's time and its limit as the page says them, in the limit's
+    unit and digits (`limits_unit`), in the page's language."""
+    unit, digits = limits_unit(took, limit)
+    return said_ms(in_unit(took, unit, digits)), said_ms(in_unit(limit, unit, digits)) if limit else ""
+
+
+def said_ms(said: str) -> str:
+    """A time `plain` said ("1.9 s", "480 ms") in the page's language, its
+    unit and its decimal sign ("1,9 с", `i18n.figure`)."""
+    return str(i18n.figure(said))
+
+
+def beside(times: Sequence[float], head: str) -> list[str]:
+    """Times in the unit, and with the digits, the head says its time in
+    (`head`, as `plain` says it: "1.2 s", "480 ms"): the median the head
+    says reads the same in a cell, and two launches may then read alike
+    (#1482 wrote one median in two precisions on the comparison)."""
+    number, unit = head.split(" ")
+    digits = len(number.split(".")[1]) if "." in number else 0
+    return [said_ms(f"{ms / 1000 if unit == 's' else ms:.{digits}f} {unit}") for ms in times]
+
+
+def one_unit(times: Sequence[float], head: str | None = None) -> list[str]:
+    """Times in the unit, and to the digits, the head says its time in
+    (`head`, as `plain` says it), or `plain.hum` says the largest in: one
+    precision on the page, "0.9 s" beside "1.2 s". A time above zero that
+    would read as none at those digits is under their least step ("under
+    0.1 s")."""
+    number, unit = (head or plain.hum(max(times))).split(" ")
+    digits = max(len(number.partition(".")[2]), 1 if unit == "s" else 0)
+    least = said_ms(in_unit(10 ** (3 if unit == "s" else 0) * 10 ** -digits, unit, digits))
+    return [t("dash.launches.under", least=least) if 0 < ms and float(in_unit(ms, unit, digits).split(" ")[0]) == 0
+            else said_ms(in_unit(ms, unit, digits)) for ms in times]
+
+
 # ---------------------------------------------------------------------------
 # a fold, a list
 

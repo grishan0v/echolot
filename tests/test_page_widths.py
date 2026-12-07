@@ -100,9 +100,10 @@ def test_at_a_phones_width_the_states_are_named_by_the_key_alone(chrome, tmp_pat
         widths = tab.eval("[...document.querySelectorAll('.seg i')].map(i => [i.scrollWidth, i.clientWidth])")
         check("no name is cut inside the bar", all(inner <= shown for inner, shown in widths), widths)
         key = tab.eval("[...document.querySelectorAll('.seg-k li')].map(li => li.textContent.replace(/\\s+/g, ' ').trim())")
+        # To the head's digits, two where 4.53 s would read as its limit of 4.5 s (`kit.one_unit`).
         check("the key under it has all four, whole", key == [
-            "working 2.1 s 47%", "asleep or idle 1.1 s 25%", "waiting for a free core 0.2 s 5%",
-            "held up in the system 1.0 s 22%"], key)
+            "working 2.13 s 47%", "asleep or idle 1.13 s 25%", "waiting for a free core 0.23 s 5%",
+            "held up in the system 1.00 s 22%"], key)
     finally:
         tab.close()
 
