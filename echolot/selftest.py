@@ -18323,3 +18323,17 @@ def _board_says_the_report_check(_report):
     assert "The launch takes 1.9 s." in bare and "Made from" not in bare, "a head with no time leaves it the sentence"
     view = {"latest": [rep]}
     assert start_page._reports(view, lambda name, **kw: f"/t/{name}", own=False) == "", "no card of the report"
+
+
+@logic("ui: the start page's time keeps its pill on a line of its own under it, and the figures of a row their "
+       "labels on one baseline, in every language (#1543)")
+def _kpi_pill_line_check(_report):
+    import re as re_
+
+    from .pages import kit
+
+    css = kit.asset("start.css")
+    kpi = re_.search(r"\n\.dash-kpi \{([^}]*)\}", css)
+    dd = re_.search(r"\n\.dash-kpi dd \{([^}]*)\}", css)
+    assert kpi and "flex-direction: column-reverse" in kpi[1] and "justify-content: space-between" in kpi[1], kpi
+    assert dd and "flex-direction: column" in dd[1] and "white-space: nowrap" in dd[1], dd
