@@ -1159,3 +1159,30 @@ def test_a_run_on_the_start_page_names_its_stages_steps_and_times_in_the_readers
     check("ru: the stages, the steps and the times in Russian", all(word in ru for word in (
         "Запускаем", "Собираем приложение", "Читаем записи", "Сравниваем с раундом 1 расследования #4",
         "Собрано 5 записей", "уже 1\u00a0мин 35\u00a0с", "Не завершено", "Запись идёт…")), ru)
+
+
+def _texts(value: Any) -> Iterable[str]:
+    """A message's text: the string, or each plural form of it."""
+    if isinstance(value, dict):
+        for form in value.values():
+            yield from _texts(form)
+    elif isinstance(value, str):
+        yield value
+
+
+def test_marking_a_check_for_the_agent_has_one_verb_on_every_page():
+    """The report's checks and the start page's board mark a check for an
+    agent with the same verb, the one of the board's flag (#1514): no
+    English message of `echolot ui` says "tick" for it, and in every
+    catalog the report's word for the flag is the one the board asks for."""
+    catalogs = {path.stem: json.loads(path.read_text(encoding="utf-8"))
+                for path in sorted((PAGES / "locales").glob("*.json"))}
+    ticks = [(key, text) for key, value in catalogs["en"].items() if not key.startswith("@")
+             for text in _texts(value) if re.search(r"\btick(s|ed|ing)?\b", text, re.I)]
+    check("no English message says tick for marking a check", ticks == [], ticks)
+    check("the report's word is Flag", catalogs["en"]["kit.tick.off"] == "Flag"
+          and catalogs["en"]["kit.tick.on"] == "Flagged")
+    for code, words in catalogs.items():
+        verb = words["kit.tick.off"].strip().lower()
+        check(f"{code}: the board asks for the report's verb", verb[:5] in words["dash.agent.none"].lower(),
+              (verb, words["dash.agent.none"]))

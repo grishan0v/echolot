@@ -15497,7 +15497,7 @@ def _(report):
 
 
 @logic("report page: where to start is never more checks than Dig deeper takes without "
-       "saying to tick fewer")
+       "saying to flag fewer")
 def _(report):
     """The page said "Tick the 4 that need attention and press Dig deeper",
     and the dialog, with those 4 ticked, said "Tick fewer" (#932). The advice
@@ -15523,12 +15523,12 @@ def _(report):
     picks = [c["key"] for c in report_page.where_to_start(report_page.checks(four))]
     assert picks == ["uninstrumented_cpu", "monitor_contention", "main_thread_waits"] and len(picks) == kit.FOCUS, picks
     page = report_page.render(four)
-    assert f">Tick the {kit.FOCUS} largest that need attention</button>" in page, page
-    assert f"Tick the {kit.FOCUS} largest of the 4 that need attention and press <b>Dig deeper</b>" in page, page
-    assert f'data-focus="{kit.FOCUS}"' in page and f"Tick fewer, at most {kit.FOCUS}: " in kit.many_note()
+    assert f">Flag the {kit.FOCUS} largest that need attention</button>" in page, page
+    assert f"Flag the {kit.FOCUS} largest of the 4 that need attention and press <b>Dig deeper</b>" in page, page
+    assert f'data-focus="{kit.FOCUS}"' in page and f"Flag fewer, at most {kit.FOCUS}: " in kit.many_note()
     three = made(3)
     assert len(report_page.where_to_start(report_page.checks(three))) == 3
-    assert "Tick the 3 that need attention and press" in report_page.render(three)
+    assert "Flag the 3 that need attention and press" in report_page.render(three)
 
 
 @logic("pages: the top bar of every served page names the phone on two lines, and the language is one press")
@@ -15923,7 +15923,7 @@ def _(report):
     assert len(folds) == 3 and all("Details" in f for f in folds), len(folds)
     said = " ".join(folds)
     for words in ("Measured on 3 launches", "The main thread draws the screen", "How the colours are chosen",
-                  "Tick the checks an agent should take"):
+                  "Flag the checks an agent should take"):
         assert words in said, words
     rows = re.findall(r'<details class="grp-r".*?</details>', page, re.S)
     assert rows and all('class="grp-s"' not in r.split("</summary>")[0] for r in rows), rows[:1]

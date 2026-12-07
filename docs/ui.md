@@ -7,7 +7,7 @@ terminals. `echolot ui` says the same on a page: whether everything is ready,
 a button that checks the app, and the reports and the agent's answers there
 are, each opened as a page. In a project that has no config yet it sets one
 up first, for how the app opens. From a report it can start your own Claude
-Code on the checks you tick, and show its work as it goes.
+Code on the checks you flag, and show its work as it goes.
 
 ```bash
 echolot ui              # starts it and opens the browser
@@ -807,7 +807,7 @@ the pages speak, `EN` or `RU`, and opens a list of every language there is,
 each by its own name. A choice is a form to the server, which the browser
 remembers for the pages of `echolot ui` on this computer, across reloads and
 restarts, and the page comes back in that language as you left it: where it
-was scrolled, the folds you opened, what you ticked, chose and typed. Until a
+was scrolled, the folds you opened, what you flagged, chose and typed. Until a
 language is chosen, a page speaks the one `ECHOLOT_LANG` names (`en`, `ru`),
 else the first of your browser's languages there is one for, else English.
 A page answered to a press (the screen before an agent starts) cannot be
@@ -841,7 +841,7 @@ server hands its own agent the same text. A new language is one file,
 **How the pages move.** A page arrives the way an echo comes back: the mark's
 arcs light up, the tiles come in reading order, the launch time rolls up to
 its value and the bars grow to theirs. It is over in under a second, and
-everything can be clicked from the first moment. A tick sends the check's name
+everything can be clicked from the first moment. A flag sends the check's name
 to the tile that leads to the agent (see [Dig deeper](#dig-deeper-from-the-page)),
 **Details** opens a check's tile to the full width while the tiles around it
 move aside, and a square of the overview leads to its check with a ring. Where
@@ -887,7 +887,7 @@ hidden.
   comparison made in a terminal with neither flag is a table for a terminal,
   and the step stays away. With several scenarios each has its own, behind
   the link of its own run. The page ends with what to do next: **Dig deeper
-  into what got worse**, with the checks that got worse ticked (also under
+  into what got worse**, with the checks that got worse flagged (also under
   the verdict, when something got worse; see
   [Dig deeper from the page](#dig-deeper-from-the-page)), **See the report**,
   the report the comparison's "After" is, and **Check again**, the start
@@ -935,22 +935,22 @@ things in sentences; the terminal's own lines are here:
 ## Dig deeper from the page
 
 A report says what is slow; an agent finds where in the code and what to
-change. On a report, tick the checks to start from and press **Dig deeper**.
-Each tick sends the check's name to its row in the Dig deeper tile, or to the
+change. On a report, flag the checks to start from and press **Dig deeper**.
+Each flag sends the check's name to its row in the Dig deeper tile, or to the
 count of the pill at the bottom when the tile is out of view, and the count and
-the button answer as it lands. The tile keeps three rows for the ticked checks,
-so a tick moves nothing on the page; with nothing ticked, the line that says
+the button answer as it lands. The tile keeps three rows for the flagged checks,
+so a flag moves nothing on the page; with nothing flagged, the line that says
 so stands first and the place for the rows under the button beside it; with
-more than three ticked, the third row says how many more. **Clear** beside the count unticks them all.
-The button beside **Dig deeper** ticks where to start: the checks that need attention, or
+more than three flagged, the third row says how many more. **Clear** beside the count takes every flag off.
+The button beside **Dig deeper** flags where to start: the checks that need attention, or
 with none of those the two that found the largest thing. One investigation
 answers one question, so the request
 ([as the report puts it together](analysing.md#the-report-as-a-page)) leads
-with one, carries the report's warnings, and lists the ticked rows as its
-evidence. With more than three ticked, the page says that one investigation
-looks at one question and suggests ticking three at most; the button that
-ticks where to start never ticks more, and of more than three that need
-attention it ticks the three that found the largest thing.
+with one, carries the report's warnings, and lists the flagged rows as its
+evidence. With more than three flagged, the page says that one investigation
+looks at one question and suggests flagging three at most; the button that
+flags where to start never flags more, and of more than three that need
+attention it flags the three that found the largest thing.
 
 Where `echolot compare` left a comparison of this very report beside it
 (`comparison.json`, whose newer side is this report, or the same recordings
@@ -969,9 +969,9 @@ copies is the one the agent is handed, up to what a run with nobody there
 has to know, which only the agent gets.
 
 **Dig deeper into what got worse**, on the comparison's page, leads to the
-same screen before the start, with the checks that got worse ticked: the
+same screen before the start, with the checks that got worse flagged: the
 ones the report can take, since a check that found nothing above its limit
-there cannot be ticked. Its question is about the change: "`coldStart` got
+there cannot be flagged. Its question is about the change: "`coldStart` got
 worse since the report before it, in the checks below, as `echolot compare`
 found them". It asks that while the comparison is of this report and finds
 something worse in it; once the app was checked again, the question is the
@@ -1096,7 +1096,7 @@ claude -p "<the request>" --output-format json --permission-mode dontAsk --permi
 Where a comparison found the report worse, `--since` names the change since
 the report before it instead, and that report is filed in the investigation
 between the two ([above](#dig-deeper-from-the-page)). The server builds both
-from the config and the report on disk, never from what the browser sent: a press names ticked checks, and they are matched
+from the config and the report on disk, never from what the browser sent: a press names flagged checks, and they are matched
 against the report as it is at that moment. There is one `Edit(…)` rule per
 entry of `instrumentation.allowed`, and with none listed the page starts
 nothing. No permission is bypassed: `dontAsk` refuses what no rule allows,
@@ -1238,7 +1238,7 @@ One thing runs at a time: a check and an agent do not run together, in either
 order. While an agent works, the start page says so above the button, and the
 button says why it waits; while a check runs, **Dig deeper** says that it
 does. With script switched off every step is a form: the report lists the
-checks as boxes to tick, and the agent's page loads itself again every five
+checks as boxes to flag, and the agent's page loads itself again every five
 seconds.
 
 ## What the server answers, and what it refuses
@@ -1272,7 +1272,7 @@ the page it opened and by nothing else:
   used as a path or as a command: a scenario has to be one the config names,
   a number of launches a whole number from 1 to 20, an investigation one the
   project has, what to set up one of the names the page offered, and a time
-  limit a number of seconds from 0.1 to 60, a ticked check one the report on
+  limit a number of seconds from 0.1 to 60, a flagged check one the report on
   disk has and that found something. The one file a setup creates is
   `echolot.yml` in the project's folder, whatever a form says, and the one
   file **Set the limit** changes is that same file, one line of it, and the

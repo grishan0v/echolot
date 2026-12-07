@@ -310,8 +310,8 @@ def test_more_than_three_ticked_is_said_to_be_too_much_for_one_question(project)
     consent = page(press(site, "dig/ask", ticked("main_thread_waits", "uninstrumented_cpu", "binder_txn",
                                                   "gc_pressure")))
     note = [c for c in consent.all("div", "callout") if "One investigation looks at one question" in c.text]
-    check("one investigation looks at one question, and fewer is suggested", note and "With 4 checks ticked"
-          in note[0].text and "Tick fewer" in note[0].text, [c.text for c in consent.all("div", "callout")])
+    check("one investigation looks at one question, and fewer is suggested", note and "With 4 checks flagged"
+          in note[0].text and "Flag fewer" in note[0].text, [c.text for c in consent.all("div", "callout")])
     check("Start is still there: the person decides", consent.all("button", id="dig-start"))
 
 
