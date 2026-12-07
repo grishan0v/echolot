@@ -832,7 +832,10 @@ report's verdict is the page's: its word and its sentence, "The launch takes
 report's figures in the page's language, on the start page and in the
 report's head. So is what each check found, on its tile and on the start
 page's board, said from its rows, and "the main thread" where a bar or a row
-names it; a name from the trace stays as the trace writes it. A figure a page
+names it; a name from the trace stays as the trace writes it. A tile writes
+its first row's name whole once, beside its figure: the bar and the sentence
+under it say the name without its package and its file and line, `FeedScreen`
+for `com.example.app.ui.FeedScreen (FeedScreen.kt:24)`. A figure a page
 writes is written as its language writes one: "1.9 s" in English, "1,9 с"
 in Russian. A run on the start page is the
 page's own: its stages, its steps, how each stands and how long it has taken

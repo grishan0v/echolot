@@ -1663,3 +1663,29 @@ def test_the_reports_times_are_in_one_unit_and_to_one_decimal(code):
     check("the head says the launch as its cells do", page.one("h1").one("span", "pg-num").text.replace("\xa0", " ")
           == ("1.0 s" if code == "en" else "1,0 с"), page.one("h1").text)
 
+
+
+def test_a_long_name_is_said_in_full_once_on_its_tile(fixture_report):
+    """#1549: the composables tile said its first row's whole name three
+    times: in the headline, on the first bar and in the sentence."""
+    import html as html_mod
+    full = "com.example.app.ui.FeedScreen (FeedScreen.kt:24)"
+    report = plain.annotate(json.loads(json.dumps(fixture_report)))
+    for code in ("en", "ru"):
+        with i18n.use(code):
+            page = report_page.render(report)
+        start = page.index('id="check-composables"')
+        shown = page[start:page.index("<details", start)]
+        text = html_mod.unescape(re.sub(r"<[^>]+>", " ", shown.split(">", 1)[1]))
+        check(f"{code}: the headline names the row in full, and only it", text.count(full) == 1, text)
+        check(f"{code}: the first bar and the sentence by its short name",
+              re.search(r'<span class="mb-n">FeedScreen</span>', shown)
+              and re.search(r'<p class="c-said"><code>FeedScreen</code> ', shown), shown)
+        check(f"{code}: another row keeps its name", "com.example.app.ui.FeedItem (FeedItem.kt:31)" in text, text)
+    check("the report's own sentence says the name whole",
+          full in next(d for d in report["detectors"] if d["id"] == "composables")["plain"]["found"])
+    check("a short name drops a file and line and a package, and keeps a name of none",
+          [report_page.short_name(n) for n in (full, "com.example.app.StoreRepository.load", "StuckForever",
+                                               "(no section)", "OkHttp Dispatcher", "a.b (x.kt:1) y")]
+          == ["FeedScreen", "StoreRepository.load", "StuckForever", "(no section)", "OkHttp Dispatcher",
+              "a.b (x.kt:1) y"])

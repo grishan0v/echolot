@@ -334,6 +334,21 @@ def _weight(c: dict[str, Any]) -> float:
 # A time as the sentences say it, "0.7 s" or "85 ms", outside a name in
 # backticks: what a tile's big figure is read from.
 _TIME = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?) (ms|s)\b")
+_POINTER = re.compile(r" \([^()\s]+:\d+\)$")
+
+
+def short_name(name: str) -> str:
+    """A name from the trace without what the tile's headline already says
+    of it: the file and line a composable is declared at, and the package of
+    a class. `com.example.app.ui.FeedScreen (FeedScreen.kt:24)` is
+    `FeedScreen`; `com.example.app.StoreRepository.load` is
+    `StoreRepository.load`. A name of no package is itself."""
+    name = _POINTER.sub("", name)
+    parts = name.split(".")
+    if " " in name or len(parts) < 2:
+        return name
+    first = next((i for i, part in enumerate(parts) if part[:1].isupper()), len(parts) - 1)
+    return ".".join(parts[first:])
 
 
 def _said_ms(v: float) -> str:
@@ -373,16 +388,19 @@ def _runs_chip(row: dict[str, Any], ctx: Any) -> str:
     return f'<span class="runs-c">{e(said)}</span>'
 
 
-def _bars(c: dict[str, Any], ctx: Any) -> str:
+def _bars(c: dict[str, Any], ctx: Any, named: str = "") -> str:
     """A check's largest rows, three at most, as bars in its tint: its
-    measurements at a glance. A check of one row has its figure, and no bar."""
+    measurements at a glance. A check of one row has its figure, and no bar.
+    The row whose name the headline gives in full (`named`) has its short
+    name here."""
     rows = c["rows"]
     if len(rows) < 2:
         return ""
     biggest = sorted(rows, key=lambda r: -_value(r))
     top = _value(biggest[0]) or 1.0
     names = [plain.where_said(c["id"], r, ctx) for r in biggest[:3]]
-    out = [f'<div class="mb-r"><span class="mb-n{" mb-w" if name == plain.MAIN_SAID else ""}">{e(i18n.said(name))}</span>'
+    out = [f'<div class="mb-r"><span class="mb-n{" mb-w" if name == plain.MAIN_SAID else ""}">'
+           f'{e(short_name(named) if named and str(i18n.said(name)) == named else i18n.said(name))}</span>'
            f'<span class="mb-v">{e(i18n.figure(_said_ms(_value(r))))}</span>'
            f'<span class="mb-t"><i style="width:{_value(r) / top * 100:.1f}%"></i></span></div>'
            for name, r in zip(names, biggest[:3], strict=True)]
@@ -428,13 +446,18 @@ def _check_tile(c: dict[str, Any], ctx: Any, several: bool, placed: str = "", at
     # With no figure the line names its row only where the sentence under it
     # does not: a freeze's reason said twice, once alone, reads as two things.
     of = "" if not big and said in first else (e(said) if where == plain.MAIN_SAID else f"<code>{e(said)}</code>")
+    # The headline names the first row in full; under it the bar and the
+    # sentence say it short, so a long name is read once (#1549).
+    named = said if of and where != plain.MAIN_SAID and short_name(said) != said else ""
+    if named:
+        first = str(first).replace(f"`{named}`", f"`{short_name(named)}`")
     chip = _runs_chip(row, ctx) if row is not None else ""
     figure = kit.figure(big, of, chip) if big or of or chip else ""
     words = ((f'<p class="c-rest">{kit.prose(rest)}</p>' if rest else "")
              + (f'<div><h4 class="more-k">{e(t("report.why"))}</h4><p class="c-why">{e(c["why"])}</p></div>' if c["why"] else "")
              + placed)
     return (f'<article class="tile chk{" wide" if wide else ""} {kit.TINT[c["kind"]]}" id="check-{e(c["key"])}" data-group="{c["kind"]}" '
-            f'aria-labelledby="t-{e(c["key"])}"{at}>{head}{figure}{_bars(c, ctx)}<p class="c-said">{kit.prose(first)}</p>'
+            f'aria-labelledby="t-{e(c["key"])}"{at}>{head}{figure}{_bars(c, ctx, named)}<p class="c-said">{kit.prose(first)}</p>'
             + _more(c, f'<div class="more-txt">{words}</div><div class="more-m">{_measurements(c, ctx, several)}</div>')
             + "</article>")
 
