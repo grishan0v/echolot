@@ -18127,6 +18127,30 @@ def _found_said_check(_report):
     assert i18n.said(plain.where_said("io_wait", {"location": ""}), "ru") == "(без имени)"
 
 
+@logic("ui: a check's tile names its first row in full once, in the headline; the first bar and the sentence say "
+       "it by its short name, other rows keep theirs, and the report's sentence stays whole (#1549)")
+def _name_once_check(_report):
+    from . import plain
+    from .pages import i18n, report_page
+
+    full = "com.example.app.ui.FeedScreen (FeedScreen.kt:24)"
+    other = "com.example.app.ui.FeedItem (FeedItem.kt:31)"
+    report = {"window": {"duration_ms": 1000.0}, "detectors": [{"id": "composables", "checked": True, "rows": [
+        {"location": full, "total_ms": 23.0, "self_ms": 23.0}, {"location": other, "total_ms": 15.0}]}]}
+    plain.annotate(report)
+    assert full in report["detectors"][0]["plain"]["found"], report["detectors"][0]["plain"]
+    for code in ("en", "ru"):
+        with i18n.use(code):
+            page = report_page.render(report)
+        start = page.index('id="check-composables"')
+        shown = page[start:page.index("<details", start)]
+        text = re.sub(r"<[^>]+>", " ", shown.split(">", 1)[1])
+        assert text.count(full) == 1 and other in text, text
+        assert '<span class="mb-n">FeedScreen</span>' in shown and '<code>FeedScreen</code> ' in shown, shown
+    assert report_page.short_name("com.example.app.StoreRepository.load") == "StoreRepository.load"
+    assert report_page.short_name("(no section)") == "(no section)"
+
+
 @logic("ui: with several scenarios the start page has a Scenarios table, a row for the last report of each with its "
        "pill, a bar to the limit, the time as the head says it and Report; one scenario keeps the list of reports")
 def _dash_scenarios_check(_report):
