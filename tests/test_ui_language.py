@@ -309,6 +309,29 @@ def test_a_report_made_this_minute_is_said_to_be_just_now(project):
     check("and in Russian", "только что" in ru and "секунд" not in ru, ru)
 
 
+def test_the_russian_report_says_what_each_check_found_in_russian(marker_report, project):
+    """#1533: the Russian report read from its file said what each check
+    found in English, under the Russian title, and named the main thread's
+    bar in English. Names from the trace stay as they are."""
+    report = json.loads(json.dumps(plain.annotate(json.loads(json.dumps(marker_report)))))
+    found = {d["id"]: d["plain"]["found"] for d in report["detectors"] if d["plain"].get("found")}
+    check("the file holds what the checks found, in English", len(found) > 10 and all(
+        type(f) is str for f in found.values()), found)
+    with i18n.use("ru"):
+        page = report_page.render(report)
+    english = {did: [bit.strip() for bit in re.split(r"`[^`]*`", f) if len(bit.strip()) > 12 and bit.strip() in page]
+               for did, f in found.items()}
+    check("no check's sentence is left in English", not any(english.values()), english)
+    check("they read in Russian", "Главный поток ждал" in page and "вместе занимает" in page)
+    check("with the trace's names as they are", "<code>fill_presets</code>" in page)
+    check("the main thread's bar in the page's language", ">главный поток<" in page and ">the main thread<" not in page)
+    site = site_of(project.ready().traces().report(data=report))
+    board = get(site, Cookie="echolot-lang=ru").body
+    check("and the board says it so too", "вместе занимает" in board)
+    check("in English, the engine's words as the file has them", found["repeated_work"].split("`")[2].split(".")[0].strip()
+          in html.unescape(get(site).body).replace("\xa0", " "))
+
+
 def test_the_start_page_in_russian(project):
     site = site_of(project.ready().traces().report(within=True))
     page = read(get(site, **{"Cookie": "echolot-lang=ru"}).body)

@@ -1089,7 +1089,8 @@ def _ticket_said(c: dict[str, Any]) -> str:
     the code in mono, or why the check did not look where it found nothing."""
     where = c.get("where")
     if where:
-        return f'<p class="tk-d">{e(where) if where == plain.MAIN_SAID else f"<code>{e(where)}</code>"}</p>'
+        said = e(i18n.said(where))
+        return f'<p class="tk-d">{said if where == plain.MAIN_SAID else f"<code>{said}</code>"}</p>'
     return f'<p class="tk-d">{kit.prose(c["said"])}</p>' if c["kind"] == "grey" and c.get("said") else ""
 
 

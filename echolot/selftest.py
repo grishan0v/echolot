@@ -18030,6 +18030,83 @@ def _verdict_said_check(_report):
     assert type(plain.said_verdict(stored)["text"]) is str
 
 
+@logic("ui: what each check found, and the main thread's name, are said in the page's language from the report's "
+       "rows; in English they are the file's words to the letter, and words another version wrote stay (#1533)")
+def _found_said_check(_report):
+    import json
+
+    from . import plain
+    from .pages import i18n
+
+    spread = {"max_ms": {"values": [40.0, 90.0, 60.0]}}
+    rows = {
+        "main_thread_waits": [{"location": "worker_pool_#", "total_ms": 300.0, "detail": "blocked in readSession",
+                               "runs": "3/3"}, {"location": "io_#", "total_ms": 20.0, "detail": "blocked in x"}],
+        "uninstrumented_cpu": [{"location": "main", "total_ms": 200.0, "runs": "2/3"},
+                               {"location": "pool-#", "total_ms": 90.0, "threads": 3}],
+        "main_thread_outlier": [{"location": "inflate", "total_ms": 300.0, "count": 4, "max_ms": 90.0,
+                                 "detail": "median 4 ms of 12 · mostly in a › bindViews (70 ms)", "spread": spread},
+                                {"location": "measure", "total_ms": 10.0}],
+        "binder_txn": [{"location": "pool-#", "total_ms": 80.0, "threads": 2, "max_ms": 30.0, "spread": spread}],
+        "monitor_contention": [{"location": "StoreRepository", "total_ms": 60.0, "max_ms": 50.0}],
+        "repeated_work": [{"location": "fill_presets", "total_ms": 200.0, "detail": "entered from 21 places"}],
+        "app_init": [{"location": "(no section)", "total_ms": 48.0}, {"location": "Firebase", "total_ms": 22.0}],
+        "gc_pressure": [{"location": "young", "total_ms": 180.0, "count": 3, "max_ms": 60.0, "thread": "main"}],
+        "frame_jank": [{"location": "App Deadline Missed", "total_ms": 200.0, "count": 5, "max_ms": 44.0,
+                        "detail": "Self Jank · 5 of 24 frames"},
+                       {"location": "Dropped Frame", "total_ms": 30.0, "count": 2},
+                       {"location": "Buffer Stuffing", "total_ms": 20.0, "count": 3}],
+        "anr": [{"location": "Input dispatching timed out", "total_ms": 0.0, "detail": "inside"},
+                {"location": "Broadcast", "total_ms": 0.0, "detail": "after"}],
+        "anr_risk": [{"location": "uninstrumented work on the main thread", "total_ms": 5200.0, "count": 2,
+                      "max_ms": 3000.0, "spread": spread}],
+        "recomposition_causes": [{"location": "FeedScreen", "groups": 1, "total_ms": 1.0}],
+        "a_newer_check": [{"location": "something", "total_ms": 12.0}],
+    }
+    report = {"window": {"duration_ms": 1000.0, "frames": {"count": 24}}, "detectors": [
+        {"id": did, "rows": r, "checked": True} for did, r in rows.items()]}
+    plain.annotate(report)
+    for det in report["detectors"]:
+        said = det["plain"]["found"]
+        ru = i18n.said(said, "ru")
+        assert i18n.english(said) == said, (det["id"], i18n.english(said), said)
+        assert ru != said and not re.search(r"\b(?:the|was|took|more|of)\b", re.sub(r"`[^`]*`", "", ru)), ru
+    # The pieces said by what the window is: a launch, a run, the recording.
+    ctx = plain._Ctx({"window": {"duration_ms": 1000.0}})
+    once = [{"location": "inflate", "total_ms": 40.0, "max_ms": 90.0, "spread": spread}]
+    risk = [{"location": "onBind", "total_ms": 5200.0, "count": 3, "max_ms": 3000.0}]
+    for noun in ("launch", "run", "recording"):
+        ctx.noun = noun
+        pieces = [plain._f_outlier(once, ctx), plain._f_risk(risk, ctx), plain._whose("Other Jank"),
+                  *(plain._when(detail, ctx) for detail in ("inside", "before", "after", ""))]
+        for said in pieces:
+            assert i18n.english(said) == said and i18n.said(said, "ru") != said, said
+    surfaces = {"count": 24, "unjudged": [{"surface": "MapView", "presents": 90},
+                                          {"surface": "GameView", "presents": 30}]}
+    many = plain.unjudged_said({"window": {"frames": surfaces}})
+    assert i18n.english(many) == many and "поверхностях" in i18n.said(many, "ru"), many
+    # What a page reads is the file: each sentence comes back with its messages.
+    stored = json.loads(json.dumps(report))
+    by_id = {d["id"]: d for d in stored["detectors"]}
+    waits = plain.said_plain(by_id["main_thread_waits"], stored)["found"]
+    assert type(waits) is not str and i18n.said(waits, "ru").startswith("Главный поток ждал `worker_pool_#`"), \
+        i18n.said(waits, "ru")
+    assert plain.said_plain(by_id["main_thread_waits"], stored, plain._Ctx(stored))["found"] == waits
+    # A sentence the file says otherwise, one already a message, a row this
+    # version cannot read, and a check with nothing found keep what they had.
+    by_id["main_thread_waits"]["plain"]["found"] = "The main thread waited."
+    assert type(plain.said_plain(by_id["main_thread_waits"], stored)["found"]) is str
+    held = plain.annotate(json.loads(json.dumps(report)))["detectors"][0]
+    assert plain.said_plain(held, report)["found"] is held["plain"]["found"]
+    by_id["main_thread_outlier"]["rows"][0]["count"] = "many"
+    assert type(plain.said_plain(by_id["main_thread_outlier"], stored)["found"]) is str
+    assert plain.said_plain({"plain": {"found": None}}, stored) == {"found": None}
+    # The main thread's own row is named in the page's language.
+    main = plain.where_said("uninstrumented_cpu", {"location": "main"}, main=True)
+    assert main == "the main thread" and i18n.said(main, "ru") == "главный поток"
+    assert i18n.said(plain.where_said("io_wait", {"location": ""}), "ru") == "(без имени)"
+
+
 @logic("ui: with several scenarios the start page has a Scenarios table, a row for the last report of each with its "
        "pill, a bar to the limit, the time as the head says it and Report; one scenario keeps the list of reports")
 def _dash_scenarios_check(_report):
