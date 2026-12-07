@@ -824,8 +824,9 @@ made on, as a reload of it does. A page written to disk by `analyze --html`,
 `ECHOLOT_LANG`'s language, else in English.
 
 The words a page writes itself are translated. What echolot's analysis says
-and a page only shows stays in English, as the CLI does: a check's
-technical line and why it could not run, the lines behind **All settings**,
+and a page only shows stays in English, as the CLI does: the notes on the
+window above the checks, the report's Markdown under the technical tile, the
+lines behind **All settings**,
 a duration such as `1 min 5 s` on the other pages, what the agent wrote. A
 report's verdict is the page's: its word and its sentence, "The launch takes
 1.9 s. You allowed 0.5 s, so it takes 3.8 times as long.", are said from the
@@ -835,7 +836,9 @@ page's board, said from its rows, and "the main thread" where a bar or a row
 names it; a name from the trace stays as the trace writes it. A tile writes
 its first row's name whole once, beside its figure: the bar and the sentence
 under it say the name without its package and its file and line, `FeedScreen`
-for `com.example.app.ui.FeedScreen (FeedScreen.kt:24)`. A figure a page
+for `com.example.app.ui.FeedScreen (FeedScreen.kt:24)`. A check's technical
+line, why a check could not run and a stretch no section names are the
+page's too. A figure a page
 writes is written as its language writes one: "1.9 s" in English, "1,9 с"
 in Russian. A run on the start page is the
 page's own: its stages, its steps, how each stands and how long it has taken

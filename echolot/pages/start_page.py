@@ -1090,7 +1090,7 @@ def _ticket_said(c: dict[str, Any]) -> str:
     where = c.get("where")
     if where:
         said = e(i18n.said(where))
-        return f'<p class="tk-d">{said if where == plain.MAIN_SAID else f"<code>{said}</code>"}</p>'
+        return f'<p class="tk-d">{said if plain.is_word(where) else f"<code>{said}</code>"}</p>'
     return f'<p class="tk-d">{kit.prose(c["said"])}</p>' if c["kind"] == "grey" and c.get("said") else ""
 
 

@@ -338,6 +338,51 @@ def english(text: Said) -> str:
     return _said(text, SOURCE)
 
 
+# A reason a check did not run, as the report keeps it: sentences of
+# `needs.SENTENCES` or of `plain`, joined, and where only some recordings
+# lacked what it reads, how many, after the last (`needs.merged`).
+_SOME = re.compile(r"(.+) \((\d+) of the (\d+) recordings\)\.", re.S)
+_REASONS = ("needs.", "plain.reason.")
+
+
+def reason(text: Any, code: str | None = None) -> Any:
+    """Why a check did not run, in the page's language (#1541): each
+    sentence of it that is a message's English said as that message, and
+    how many of the recordings it was. In English, and for a reason with a
+    sentence no catalog holds, the report's words as they are."""
+    code = code or active()
+    if code == SOURCE or not isinstance(text, str) or not text:
+        return text
+    some = _SOME.fullmatch(text)
+    said = _sentences(some.group(1) + "." if some else text, code)
+    if said is None:
+        return text
+    if not some:
+        return said
+    k, n = int(some.group(2)), int(some.group(3))
+    held = catalog(code).get("needs.some") if known(code) else None
+    if isinstance(held, dict):
+        held = held.get(category(code, n)) or next(iter(held.values()))
+    return str(held or "{reason} ({k} of the {n} recordings).").format(reason=said.rstrip("."), k=k, n=n)
+
+
+def _sentences(text: str, code: str) -> str | None:
+    """`text` as the messages whose English it is made of, one after another,
+    each said in `code`; None where a piece of it is no such message."""
+    english = {v: k for k, v in catalog(SOURCE).items()
+               if k.startswith(_REASONS) and k != "needs.some" and isinstance(v, str)}
+    held = catalog(code) if known(code) else {}
+    out, rest = [], text
+    while rest:
+        match = max((v for v in english if rest.startswith(v)), key=len, default=None)
+        if match is None:
+            return None
+        said = held.get(english[match])
+        out.append(said if isinstance(said, str) and said else match)
+        rest = rest[len(match):].lstrip(" ")
+    return " ".join(out)
+
+
 # The three texts of a detector's header (`@plain_title`, `@plain_why`,
 # `@plain_clean`), each a message `detector.<id>.<field>` of the catalogs.
 DETECTOR_FIELDS = ("title", "why", "clean")

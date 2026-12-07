@@ -18151,6 +18151,30 @@ def _name_once_check(_report):
     assert report_page.short_name("(no section)") == "(no section)"
 
 
+@logic("ui: why a check did not run, its technical title and a stretch no section names are said in the page's "
+       "language, each sentence of a reason by its words; a sentence no catalog holds keeps the report's (#1541)")
+def _reason_said_check(_report):
+    from . import needs, plain
+    from .pages import i18n
+
+    both = f"{needs.NO_FRAME_TIMELINE} {needs.SENTENCES['needs.not_asked.am']}"
+    ru = i18n.reason(both, "ru")
+    assert ru.startswith("В записи нет таймлайна кадров") and "Запись не попросила записи системы" in ru, ru
+    some = f"{needs.NO_PLATFORM_STATE.rstrip('.')} (2 of the 3 recordings)."
+    assert i18n.reason(some, "ru").endswith("читать (2 из 3 записей)."), i18n.reason(some, "ru")
+    assert i18n.reason(f"{needs.FAILED.rstrip('.')} (1 of the 21 recordings).", "ru").endswith("(1 из 21 записи).")
+    assert i18n.reason(str(plain._COULD_NOT), "ru") == "На этих записях она не смогла запуститься."
+    # A sentence this version does not know, in whole or in part, and English.
+    for kept in ("A newer reason.", f"{needs.NO_FRAME_TIMELINE} A newer reason.", "", None):
+        assert i18n.reason(kept, "ru") == kept, kept
+    assert i18n.reason(both, "en") is both
+    title = next(d.title for d in plain.load_detectors(plain.DETECTOR_DIR) if d.id == "monitor_contention")
+    assert i18n.detector("monitor_contention", "technical", title, "ru") == "Борьба за мониторы"
+    where = plain.where_said("app_init", {"location": "(no section)"})
+    assert plain.is_word(where) and i18n.said(where, "ru") == "(без секции)", where
+    assert not plain.is_word(plain.where_said("app_init", {"location": "Firebase"}))
+
+
 @logic("ui: with several scenarios the start page has a Scenarios table, a row for the last report of each with its "
        "pill, a bar to the limit, the time as the head says it and Report; one scenario keeps the list of reports")
 def _dash_scenarios_check(_report):
