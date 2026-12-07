@@ -673,12 +673,18 @@ def _head(report: dict[str, Any], ctx: Any, hot: int, again: str = "") -> str:
     deeper where a check found something, which leads to the tile that
     starts it, else Check again where the page can start one (`again`)."""
     v = report.get("verdict") or {}
-    headline, words, said, _ = _told(report, ctx)
+    headline, words, said, rest = _told(report, ctx)
     # The verdict's words, and its time by the page's rule (`_times`), not the
     # sentence's, which keeps the digits that make its ratio its own (#868).
     _, took, limit = _times(report, ctx)
     title = (f'{kit.heading(words)} <span class="pg-num">{e(took)}</span>' if said and took
              else kit.heading(headline or t("report.doc_title")))
+    if v.get("level") == plain.NOT_CHECKED and v.get("warning") and took:
+        # A time the verdict did not judge: the start page's head, what was
+        # measured and its time. The callouts under the head say why it was
+        # not judged; no line under it says so a third time (#1540).
+        before, _, after = t("dash.head.took", what=t(f"dash.what.{ctx.noun}"), took="\0").partition("\0")
+        title = f'{e(before)}<span class="pg-num">{e(took)}</span>{e(after)}'
     sub = [kit.verdict_word(v.get("level")) if v.get("level") else "",
            t("report.head.limit", limit=limit) if limit else "",
            _of("report.head.runs", ctx, n=_runs(report)) if _runs(report) else ""]

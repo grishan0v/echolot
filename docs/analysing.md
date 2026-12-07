@@ -1334,8 +1334,13 @@ takes the limit in a field when it writes a project's first config.
 A window that is not the scenario's is not judged. When an anchor matched
 nothing, in some recordings or in all, or the end never closed before the
 recording stopped, the verdict is "not checked" with or without a limit, and
-says "There is no measured launch to judge" instead of how long the window
-took: that length is the recording's. Where the trace holds the platform's own
+says which end of the scenario was not found and that the time was not judged
+("echolot could not find where the scenario ends, so it did not judge the time
+against the limit of 0.5 s") instead of how long the window took: that length
+is the recording's. On the start page and the report the head names the
+recording and its time ("The recording — 1.9 s"), and the start page adds
+"Not checked against the limit", with no ratio to it; on the report the
+callouts under the head say why. Where the trace holds the platform's own
 startup, the verdict gives it as the platform's number. The plain reading and
 the page say what was not found before anything else ("echolot did not find
 where this scenario ends (`app_marker`) in 5 of 5 recordings, so the numbers

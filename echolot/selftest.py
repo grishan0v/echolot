@@ -18361,3 +18361,26 @@ def _kpi_pill_line_check(_report):
     dd = re_.search(r"\n\.dash-kpi dd \{([^}]*)\}", css)
     assert kpi and "flex-direction: column-reverse" in kpi[1] and "justify-content: space-between" in kpi[1], kpi
     assert dd and "flex-direction: column" in dd[1] and "white-space: nowrap" in dd[1], dd
+
+
+@logic("plain: a verdict on a window whose end was not found says which end and that the time was not judged, with "
+       "no window and no ratio to the limit (#1540)")
+def _unjudged_verdict_check(_report):
+    import copy
+
+    from . import plain
+
+    rep = copy.deepcopy(_report)
+    rep["budget_ms"] = 500.0
+    rep.pop("verdict", None)
+    window = rep.setdefault("window", {})
+    window["start_anchor"] = {"glob": "bindApplication", "matches": 1}
+    window["end_anchor"] = {"glob": "app_marker", "matches": 0, "missed": "3/3"}
+    v = plain.verdict(rep)
+    text = str(v["text"])
+    assert v["level"] == plain.NOT_CHECKED and v["ratio"] is None, v
+    assert text.startswith("echolot could not find where the scenario ends, so it did not judge the time against the "
+                           "limit of 0.5 s."), text
+    assert "window" not in text, text
+    window["start_anchor"] = {"glob": "bindApplication", "matches": 0, "missed": "3/3"}
+    assert str(plain.verdict(rep)["text"]).startswith("echolot could not find where the scenario starts"), rep["window"]
