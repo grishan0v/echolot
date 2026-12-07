@@ -8677,6 +8677,27 @@ def _(report):
     assert fixture.ANR_UUID in row["detail"], row["detail"]
 
 
+@check("anr: the report's tile of a recorded freeze shows no figure, and a check that measured one keeps it")
+def _(report):
+    """#1524: a recorded ANR has no duration in the trace, and its tile
+    showed "0.0 ms", a freeze that took no time. The figure is a
+    measurement or nothing, as the start page's board already had it."""
+    from . import plain
+    from .pages import report_page
+    page = report_page.render(report)
+    tile = page.split('id="check-anr"', 1)[1].split("</article>", 1)[0]
+    assert "0.0 ms" not in tile and 'class="n-big"' not in tile, tile
+    # Its reason once on the tile, in the sentence that says what the
+    # system recorded; the tick still hands it to the agent, unseen.
+    shown = tile.split('<details class="more"', 1)[0]
+    text = re.sub(r"<[^>]+>", "", shown)
+    assert text.count(fixture.ANR_SUBJECT) == 1 and 'class="num-row"' not in shown, text
+    board = {c["id"]: c for c in report_page.board(plain.annotate(report))}
+    assert board["anr"]["figure"] == "", board["anr"]
+    measured = page.split('id="check-main_thread_block"', 1)[1].split("</article>", 1)[0]
+    assert re.search(r'class="n-big">\d+(\.\d+)?(&nbsp;| )m?s<', measured), measured
+
+
 @check("anr: a record whose counter carries no pid is still ours")
 def _(report):
     # The counter is named either `ErrorId:<process> <pid>#<uuid>` or, on

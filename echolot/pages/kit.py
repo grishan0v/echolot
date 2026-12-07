@@ -615,8 +615,9 @@ def page_head(title_html: str, sub: Sequence[str] = (), action_html: str = "", *
 
 
 def figure(value: str, of_html: str = "", chip_html: str = "") -> str:
-    """A tile's big figure, what it is of (already markup), and a chip."""
-    return (f'<div class="num-row"><span class="n-big">{e(value)}</span>'
+    """A tile's big figure, what it is of (already markup), and a chip. No
+    figure where there is no `value`: what it is of and the chip stand alone."""
+    return ('<div class="num-row">' + (f'<span class="n-big">{e(value)}</span>' if value else "")
             + (f'<span class="of">{of_html}</span>' if of_html else "") + chip_html + "</div>")
 
 

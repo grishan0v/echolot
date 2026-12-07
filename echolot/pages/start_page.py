@@ -1126,10 +1126,10 @@ def _seen_said(c: dict[str, Any]) -> str:
 
 def _figure_said(c: dict[str, Any]) -> str:
     """A ticket's figure in the head's units ("0.4 s", "85 ms"), or nothing
-    where it has none, or it is no time at all: a check whose rows are
-    moments, not stretches, has a figure of zero (`anr`)."""
+    where it has none: the report gives a check whose rows are moments, not
+    stretches, no figure (`anr`, `report_page._figure`)."""
     figure = c.get("figure") or ""
-    return _said_ms(figure) if figure and float(figure.split(" ")[0]) > 0 else ""
+    return _said_ms(figure) if figure else ""
 
 
 def _flag(c: dict[str, Any]) -> str:
