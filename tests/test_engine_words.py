@@ -150,8 +150,9 @@ def test_a_sentence_written_out_whole_is_en_jsons_to_the_letter():
 
 # The comparison's verdict, which the Before and after card says (#1462), is
 # `moves.said_verdict`'s: its facts say less than its English on purpose, and
-# `test_moves.py` holds them.
-NOT_THE_ENGINES = "cmp.verdict."
+# `test_moves.py` holds them. Its notes, which the reading makes beside it, are
+# `moves.said_notes`'s, and `test_compare_page.py` holds them (#1589).
+NOT_THE_ENGINES = ("cmp.verdict.", "cmp.note.")
 
 
 def _held_to_english(seen: list[Said]) -> None:
