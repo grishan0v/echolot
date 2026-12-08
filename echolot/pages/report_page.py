@@ -455,12 +455,15 @@ def _check_tile(c: dict[str, Any], ctx: Any, several: bool, placed: str = "", at
     said = str(i18n.said(where))
     # With no figure the line names its row only where the sentence under it
     # does not: a freeze's reason said twice, once alone, reads as two things.
-    of = "" if not big and said in first else (e(said) if plain.is_word(where) else f"<code>{e(said)}</code>")
-    # The headline names the first row in full; under it the bars and the
-    # sentence say it short, so a long name is read once (#1549, #1557).
-    named = said if of and not plain.is_word(where) and short_name(said) != said else ""
-    if named:
-        first = str(first).replace(f"`{named}`", f"`{short_name(named)}`")
+    # The headline, the bars and the sentence name the first row short, its
+    # whole name the headline's tooltip; Details names every row in full
+    # (#1549, #1557, #1582).
+    short = said if plain.is_word(where) else short_name(said)
+    tip = f' title="{e(said)}"' if short != said else ""
+    of = ("" if not big and said in first else e(said) if plain.is_word(where)
+          else f"<code{tip}>{e(short)}</code>")
+    if short != said:
+        first = str(first).replace(f"`{said}`", f"`{short}`")
     chip = _runs_chip(row, ctx) if row is not None else ""
     figure = kit.figure(big, of, chip) if big or of or chip else ""
     words = ((f'<p class="c-rest">{kit.prose(rest)}</p>' if rest else "")
