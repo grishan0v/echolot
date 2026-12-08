@@ -18344,6 +18344,19 @@ def _caption_said_check(_report):
     assert render.clip_evidence("blocked in x", 80, str) == render.clip_evidence("blocked in x", 80)
 
 
+@logic("ui: the hint under the time limit's field writes its bounds as the page's language writes a number: "
+       "\"От 0,1 до 60\" in Russian, \"From 0.1 to 60\" in English (#1561)")
+def _limit_hint_check(_report):
+    from .pages import i18n, limit_page
+
+    found = {"can": True, "range": (0.1, 60.0), "seen": "a", "rest": "b", "line": 8, "under": "scenario",
+             "kind": "change", "off": False}
+    for code, hint in (("ru", "От 0,1 до 60."), ("en", "From 0.1 to 60.")):
+        with i18n.use(code):
+            page = limit_page.setting(found, lambda *_: "#")["html"]
+        assert f'id="{limit_page.ID}-h">{hint} ' in page, page
+
+
 @logic("ui: with several scenarios the start page has a Scenarios table, a row for the last report of each with its "
        "pill, a bar to the limit, the time as the head says it and Report; one scenario keeps the list of reports")
 def _dash_scenarios_check(_report):

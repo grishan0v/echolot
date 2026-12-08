@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from .. import plain
+from ..words import Figure
 from . import kit
 from .i18n import Html, markup, t
 from .kit import e
@@ -42,7 +43,9 @@ def _field(found: dict[str, Any], action: str, back: str) -> str:
     value = f' value="{e(found["seconds"])}"' if found.get("seconds") else ""
     scenario = (f'<input type="hidden" name="scenario" value="{e(found["scenario"])}">'
                 if found.get("scenario") else "")
-    hint = t("limit.range_off" if found.get("off", True) else "limit.range", low=f"{low:g}", high=f"{high:g}")
+    # The bounds as the page's language writes a number: "0,1" in Russian.
+    hint = t("limit.range_off" if found.get("off", True) else "limit.range",
+             low=Figure(f"{low:g}"), high=Figure(f"{high:g}"))
     return (f'<form method="post" action="{e(action)}" class="lim-form" id="{ID}-form">'
             f'<input type="hidden" name="seen" value="{e(found["seen"])}">'
             f'<input type="hidden" name="rest" value="{e(found["rest"])}">'

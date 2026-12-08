@@ -786,6 +786,18 @@ def test_the_time_limit_writes_nothing_past_the_catalog(marked, name):
         check("every word is a message, or the reading's", not left, left)
 
 
+@pytest.mark.parametrize("name", ["a field", "a line to add"])
+def test_the_russian_limit_hint_writes_its_bounds_with_a_comma(name):
+    """#1561: the hint under the limit's field read "От 0.1 до 60" on a
+    Russian page, where every other figure takes a comma since #1532."""
+    found = LIMITS[name]
+    for code, low in (("ru", "0,1"), ("en", "0.1")):
+        with i18n.use(code):
+            hint = read(limit_page.setting(found, _link)["html"]).one("p", id=f"{limit_page.ID}-h").text
+        check(f"{code}: the hint's bounds as the language writes them", hint.split(" ")[1] == low
+              and ("0.1" in hint) == (code == "en"), hint)
+
+
 SWITCHES = {
     "one scenario": {"can": True, "package": "com.example.app", "scenarios": ["startup"], "stays": ["project", "budget"],
                      "seen": "f", "gone": "scenario: startup", "comes": "scenario: launch", "backup": ".echolot/echolot.yml.kept",
