@@ -16508,6 +16508,24 @@ def _(report):
     assert "Nothing was recorded in this investigation" not in page
 
 
+@logic("ui: what the agent is doing is said from the catalogs in the page's language, every phase of it, and in "
+       "English as the CLI says it (#1600)")
+def _agent_phase_words_check(_report):
+    from . import dig
+    from .pages import dig_page, i18n
+    phases = [(key, words) for key, words, _test in dig._PHASES] + [dig.THINKING]
+    assert sorted(dig_page.PHASE_SAID) == sorted(key for key, _words in phases), sorted(dig_page.PHASE_SAID)
+    for key, words in phases:
+        with i18n.use("en"):
+            assert dig_page.phase_words({"key": key, "words": words}) == words, key
+        with i18n.use("ru"):
+            said = dig_page.phase_words({"key": key, "words": words})
+            now = dig_page.progress({"status": "running", "phase": {"key": key, "words": words, "for": 90}})
+        assert said != words and not _re_english(said) and words not in now and said in now, (key, said, now)
+    with i18n.use("ru"):
+        assert dig_page.phase_words({"key": "nothing we know", "words": "Doing something"}) == "Работает"
+
+
 @logic("ui: the agent's panel says the page closed its investigation when the page did, "
        "and that the agent did only when it did, while it ran")
 def _(report):

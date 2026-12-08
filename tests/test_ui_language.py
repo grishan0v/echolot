@@ -1309,7 +1309,8 @@ def test_what_an_agent_left_writes_nothing_past_the_catalog(marked):
                  dig_page.on_start({**seen, "hunt": 1}, _link), dig_page.panel({**running, "stopping": True,
                                                                                  "idle": True}, _link)]
     for html_ in drawn:
-        left = past_the_catalog(html_, list(_strings([seen, lines, running])))
+        # The phase's words are the CLI's: the page says them from the catalog (#1600).
+        left = past_the_catalog(html_, list(_strings([seen, lines, {**running, "phase": {}}])))
         check("every word is a message, or the run's", not left, left)
 
 
