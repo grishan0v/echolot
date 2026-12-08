@@ -18792,6 +18792,45 @@ def _comparison_notes_said_check(_report):
     assert not isinstance(stale[0]["text"], Said), "a note its facts do not say keeps its English"
 
 
+@logic("pages: what a comparison says of a check, in each of its forms, and a row's caption under its bar read back "
+       "as the catalogs' messages on a Russian page, and stay the reading's own English on an English one (#1606)")
+def _comparison_sentences_check(_report):
+    from . import moves, plain
+    from .pages import compare_page, i18n
+
+    def rep(runs):
+        return {"window": {"duration_ms": 1000.0}, "runs": runs, "detectors": []}
+
+    def side(ms, blind=False):
+        return {"ms": ms, "blind": blind, "reason": None, "found": None}
+
+    few, three = moves._Ctx(rep(3), rep(2)), moves._Ctx(rep(3), rep(3))
+    none = {"gone": 0, "new": 0, "kept": 1}
+    texts = [
+        moves._sentence(moves.BETTER, "", side(300.0), side(200.0), {"gone": 1, "new": 2, "kept": 0}, "", three),
+        moves._sentence(moves.WORSE, "", side(0.0), side(900.0), {"gone": 0, "new": 1, "kept": 1}, "", three),
+        moves._sentence(moves.NO_CHANGE, "overlap", side(300.0), side(310.0), none, "", three),
+        moves._sentence(moves.NO_CHANGE, "share", side(300.0), side(330.0), none, "", three),
+        moves._sentence(moves.NO_CHANGE, "launch", side(30.0), side(40.0), none, "", three),
+        moves._sentence(moves.NO_CHANGE, "few", side(300.0), side(200.0), none, "", few),
+        moves._sentence(moves.NO_CHANGE, "", side(None), side(0.0), none, "", three),
+        moves._sentence(moves.NO_CHANGE, "", side(40.0), side(None), none, "", three),
+        moves._sentence(moves.NOT_CHECKED, "", side(None, blind=True), side(10.0), none, "", three),
+        moves._uncertain("launch", 3, 3), moves._a_side("run", 1, 4).capitalize(),
+        str(plain.limit_said("launch", 1421.0, 520.0)[2]),
+    ]
+    for text in texts:
+        said = i18n.engine(str(text), "ru")
+        assert said != str(text) and not re.search(r"[A-Za-z]{4,}", said.replace("`", "")), (text, said)
+        assert i18n.engine(str(text), "en") == str(text), text
+    # A row's caption under its bar, as the report page says it (#1614).
+    with i18n.use("ru"):
+        said = compare_page._evidence({"detector": "main_thread_waits", "detail": "blocked in loadConfig"})
+    assert said == "заблокирован в loadConfig", said
+    assert compare_page._evidence({"detector": "main_thread_waits", "detail": "blocked in loadConfig"}) \
+        == "blocked in loadConfig"
+
+
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
     """[(check name, None if it passed else why)] — the judging half.
 

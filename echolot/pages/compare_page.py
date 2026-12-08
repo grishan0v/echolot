@@ -43,6 +43,7 @@ from .. import files, moves, plain
 from .. import merge as merge_mod
 from .. import render as render_mod
 from .. import when as when_mod
+from ..words import Said
 from . import i18n, kit, md, report_page
 from .i18n import markup, t
 from .kit import e
@@ -171,7 +172,7 @@ def _one_side(names: Any, noun: str) -> str | None:
                   default=None)
     each = "" if longest is None else (_n("cmp.side.each_one", noun, took=plain.hum(longest)) if n == 1
                                        else _n("cmp.side.each_most", noun, took=plain.hum(longest)))
-    return t("cmp.side.ran", kinds=kinds, where=where, each=each) + moves.NAMES_TAIL
+    return t("cmp.side.ran", kinds=kinds, where=where, each=each) + t("cmp.side.tail")
 
 
 def _notes(reading: dict[str, Any], names: Any = None) -> str:
@@ -182,9 +183,11 @@ def _notes(reading: dict[str, Any], names: Any = None) -> str:
     items = []
     for n in moves.said_notes(reading):
         tone, title, text = kit.tone(n.get("attention")), str(i18n.said(n["title"])), str(i18n.said(n["text"]))
+        text = str(i18n.engine(text)) if not isinstance(n["text"], Said) else text
         short = _one_side(names, noun) if n.get("id") == "names" else None
         listed = text.removesuffix(moves.NAMES_TAIL)
-        items.append((tone, title, short, kit.fold(t("cmp.names"), f'<p class="small">{kit.prose(listed)}</p>'))
+        items.append((tone, title, short, kit.fold(t("cmp.names"),
+                                                   f'<p class="small">{kit.prose(i18n.engine(listed))}</p>'))
                      if short else (tone, title, text))
     return kit.notes(items)
 
@@ -339,6 +342,33 @@ def _window(reading: dict[str, Any]) -> str:
 # a check: one item of the reading, as the page shows it
 
 
+# A check gone or new opens with a sentence of the comparison's and quotes
+# what its report found on the other side: the message, and the side it quotes.
+_QUOTED = {moves.GONE: ("cmp.said.gone_text", "This check finds nothing now. Before: ", "before"),
+           moves.NEW: ("cmp.said.new_text", "This check found nothing before. Now: ", "after")}
+
+
+def _said_check(did: str, item: dict[str, Any]) -> str:
+    """What the reading says of a check, in the page's language (#1606): its
+    sentences read back as the comparison's messages (`i18n.engine`); for a
+    check gone or new, its opening and what its report found, where that is
+    said in the page's language too (`i18n.said`); for a check fine both
+    times, its detector's own words where they are the header's
+    (`i18n.detector`). Anything else keeps the reading's English."""
+    text = str(item.get("text") or "")
+    if i18n.active() == i18n.SOURCE:
+        return text
+    quoted = _QUOTED.get(item.get("movement"))
+    if quoted:
+        key, lead, side = quoted
+        found = (item.get(side) or {}).get("found")
+        said = i18n.said(found)
+        if found and text == lead + str(found) and said is not found:
+            return t(key, found=str(said))
+    said = i18n.engine(text)
+    return said if said != text else i18n.detector(did, "clean", text)
+
+
 def _checks(reading: dict[str, Any]) -> list[dict[str, Any]]:
     """The reading's items, in its order, each with a key that is safe in a
     selector and one of its own."""
@@ -353,7 +383,8 @@ def _checks(reading: dict[str, Any]) -> list[dict[str, Any]]:
         out.append({"item": item, "id": did, "key": key, "movement": movement,
                     "group": GROUP.get(movement, "unchecked"), "quiet": movement in _QUIET or movement not in GROUP,
                     "title": i18n.detector(did, "title", str(item.get("title") or did)),
-                    "text": str(item.get("text") or ""), "why": i18n.detector(did, "why", str(item.get("why") or "")),
+                    "text": _said_check(did, item),
+                    "why": i18n.detector(did, "why", str(item.get("why") or "")),
                     "before": item.get("before") or {}, "after": item.get("after") or {}})
     return out
 
@@ -496,13 +527,16 @@ def _calls_note(calls: Any, noun: str) -> str:
 
 def _evidence(row: dict[str, Any]) -> str | None:
     """What tells this row from its twins, or what the detector said of it on
-    the side that has it."""
+    the side that has it: in the page's language, a name from the trace as
+    it is."""
+    def say(part: str) -> str:
+        return i18n.caption(part, str(row.get("detector") or ""))
     if row.get("detail"):
-        return render_mod.clip_evidence(row["detail"], PANEL_DETAIL)
+        return render_mod.clip_evidence(row["detail"], PANEL_DETAIL, say)
     for side in ("after", "before"):
         face = row.get(side)
         if isinstance(face, dict) and face.get("detail"):
-            return render_mod.clip_evidence(face["detail"], PANEL_DETAIL)
+            return render_mod.clip_evidence(face["detail"], PANEL_DETAIL, say)
     return None
 
 

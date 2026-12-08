@@ -33,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import echolot  # noqa: E402
 from echolot import compare as compare_mod  # noqa: E402
-from echolot import moves, recorder  # noqa: E402
+from echolot import moves, needs, recorder  # noqa: E402
 from echolot import report as report_mod  # noqa: E402
 from echolot.main import main  # noqa: E402
 from echolot.pages import compare_page, i18n, kit  # noqa: E402
@@ -96,10 +96,10 @@ def every_movement():
         pair("main_thread_waits", [steady("worker_pool_#", 700, detail="blocked in loadConfig")], []),
         pair("uninstrumented_cpu", [steady("worker_pool_0", 500), steady("worker_pool_1", 400)], [steady("worker_pool_0", 200)]),
         pair("main_thread_block", [steady("inflate", 300)], [steady("inflate", 600), steady("bind", 250)]),
-        pair("repeated_work", [], [steady("loadConfig", 240, detail="entered from 2: a, b")]),
+        pair("repeated_work", [], [steady("loadConfig", 240, detail="entered from 2: a, b — on main")]),
         pair("binder_txn", [row("main", 40, 200, 230)], [row("main", 45, 50, 52)]),
         pair("gc_pressure", [], []),
-        pair("io_wait", [], [], checked=False, reason="The recording does not carry the phone's own state."),
+        pair("io_wait", [], [], checked=False, reason=needs.NO_PLATFORM_STATE),
     ]
     before = report([b for b, _ in pairs], launches=(1968.0, 2118.0, 2166.0), budget=520.0)
     after = report([a for _, a in pairs], launches=(1418.0, 1421.0, 1477.0), budget=520.0)
@@ -377,7 +377,7 @@ def test_a_russian_comparison_says_its_notes_and_its_times_in_russian():
     check("the note of the limit, in Russian", "Всё ещё дольше лимита. Запуск длится 1,42 с. Вы задали 0,52 с, так что "
           "это в 2,7 раза дольше." in notes.text, notes.text)
     check("and the one on launches too few to say which single changes hold",
-          "По отдельным проверкам пока не сказать. Замеры: 3 до и 3 после." in notes.text, notes.text)
+          "По отдельным проверкам пока не сказать. 3 запусков до и 3 после мало, чтобы сказать" in notes.text, notes.text)
     check("no note in English", not re.search(r"Still over|Not certain|The launch takes|times as long", notes.text),
           notes.text)
     unit = page.one("div", "cmp-fig").one("span", "ax-u").text
@@ -390,6 +390,77 @@ def test_a_russian_comparison_says_its_notes_and_its_times_in_russian():
           re.findall(r".{30}\bms\b.{10}", said))
     tiles = [n.text for n in page.all("div", "ba")]
     check("the tiles say their times so", any("мс" in t for t in tiles), tiles)
+
+
+def _russian(before, after):
+    with i18n.use("ru"):
+        return read(compare_page.render(comparison(before, after)))
+
+
+# What the reading says in English, and a page in Russian may not.
+ENGLISH = ("Added up", "cannot tell a change", "Record 3", "Besides the app", "A time can move",
+           "The technical comparison says", "Too few launches", "In every run", "No check reads these",
+           "are too few to call", "overlap, so it is not counted", "of its findings", "is new.")
+
+
+def test_a_russian_comparison_says_its_checks_and_its_notes_in_russian():
+    """#1606: under «Подробнее» a check said what it found in English ("Added
+    up, what this check found went from 0.3 s to 0.9 s."), and so did the
+    notes on launches too few to tell a change, on two sides not recorded
+    alike, and on work only one side has. `comparison.json` keeps the
+    English; the page reads each sentence back as its message."""
+    from tests.test_one_sided_names import JIT, side
+    page = _russian(*every_movement())
+    said = {c["movement"]: c for c in compare_page._checks(comparison(*every_movement())["plain"])}
+    for movement in (moves.WORSE, moves.BETTER, moves.NO_CHANGE):
+        node = rows_of(page)[said[movement]["key"]]
+        text = " ".join(p.text for p in node.all("p") if {"c-said", "grp-s"} & set(p.attrs.get("class", "").split()))
+        check(f"a {movement} check says what it found in Russian", text.startswith("В сумме найденное этой проверкой")
+              and not any(e in text for e in ENGLISH), text)
+    for movement, lead in ((moves.GONE, "Сейчас эта проверка ничего не находит. Раньше: Главный поток ждал"),
+                           (moves.NEW, "Раньше эта проверка ничего не находила. Сейчас: `loadConfig` вызывается")):
+        node = rows_of(page)[said[movement]["key"]]
+        text = node.one("p", "c-said").text
+        check(f"a check {movement} says its opening, and quotes its report's finding, in Russian",
+              text.startswith(lead.replace("`", "")), text)
+
+    odd = [row("main", 448.0, 430.0, 470.0), row("worker", 90.0, of=3)]
+    few = _russian(report([entry("binder_txn", odd)], launches=(877.0, 938.0, 1076.0), budget=520.0),
+                   report([entry("binder_txn", [row("main", 270.0, 276.0)])], launches=(945.0, 1005.0), budget=520.0))
+    unlike = [report([entry("gc_pressure")]), report([entry("gc_pressure")])]
+    unlike[0]["environment"] = {"compile": {"filter": "speed-profile", "reason": "install-dm"}}
+    unlike[1]["environment"] = {"compile": {"filter": "verify", "reason": "install"}}
+    unlike[0]["config"], unlike[1]["config"] = {"sha": "aaa"}, {"sha": "bbb"}
+    one_side = _russian(side([{"common": 30.0}] * 3), side([{"common": 30.0, JIT: 6.0}] * 3))
+    for name, page, words in (
+            ("too few", few, "Слишком мало запусков, чтобы судить. 3 запусков до и 2 после мало, чтобы отличить"),
+            ("not recorded alike", _russian(*unlike), "Записаны не одинаково. Кроме приложения, между ними отличалось"),
+            ("work only one side has", one_side, "Работа, которая есть только с одной стороны.")):
+        notes = page.one("ul", "notes").text
+        check(f"the note {name} in Russian", words in notes and not any(e in notes for e in ENGLISH), notes)
+    listed = one_side.one("ul", "notes").one("p", "small").text
+    check("and the names it lists", listed.startswith("Во всех прогонах после и ни в одном прогоне до: ")
+          and "(6 мс на прогон, Jit thread pool)" in listed, listed)
+    record = few.one("ul", "notes").text
+    check("a note says its numbers in digits throughout", "4 с каждой стороны или 3 против 5" in record
+          and "четыре" not in record, record)
+
+
+def test_a_russian_check_not_checked_and_its_rows_say_why_in_russian():
+    """#1614: a check the recording gave nothing to read said its reason in
+    English, in its sentence and under each side, and a row's caption under
+    its bar ("blocked in loadConfig") stayed the detector's English."""
+    page = _russian(*every_movement())
+    blind = rows_of(page)["mv-io_wait"]
+    reason = "В записи нет состояния самого телефона"
+    said = [n.text for n in blind.walk() if n.tag == "p" and "grp-s" in n.attrs.get("class", "").split()]
+    check("the check's sentence says why in Russian", said and said[0].startswith("Не проверено ни разу")
+          and reason in said[0], said)
+    sides = panel_of(page, "io_wait").one("dl", "props").text
+    check("and so does each side", sides.count(reason) == 2 and "phone" not in sides, sides)
+    captions = {s.text for s in page.walk() if s.tag == "span" and "cr-s" in s.attrs.get("class", "").split()}
+    check("a row's caption is said in Russian, its names as they are",
+          {"заблокирован в loadConfig", "входы из 2: a, b — в main"} <= captions, captions)
 
 
 def test_the_whole_window_before_and_after():
@@ -679,7 +750,7 @@ def test_a_row_of_the_comparison_is_two_lanes_before_above_after():
     new = panel_of(page, "repeated_work").one("div", "chart").all("div", "cr")[1]
     check("a row that is new has the lane after alone", not new.one("div", "two").all("i", "b")
           and new.one("div", "cr-v").one("b").text == "none → 244 ms" and new.one("div", "cr-v").one("span").text == "new")
-    check("with what the check said of it under its name", new.one("span", "cr-s").text == "entered from 2: a, b")
+    check("with what the check said of it under its name", new.one("span", "cr-s").text == "entered from 2: a, b — on main")
 
 
 def test_a_check_with_no_rows_says_that_it_has_none_and_why():
@@ -687,7 +758,7 @@ def test_a_check_with_no_rows_says_that_it_has_none_and_why():
     fine, blind = panel_of(page, "gc_pressure"), panel_of(page, "io_wait")
     check("fine both times", "No rows: the check found nothing on either side." in fine.text and not fine.all("div", "chart"))
     check("not checked", "No rows to compare: the check could not look on one side or on both" in blind.text)
-    check("and the side that could not look says why", "The recording does not carry the phone's own state."
+    check("and the side that could not look says why", needs.NO_PLATFORM_STATE
           in blind.one("dl", "props").text and "Its level in that report: not checked." in blind.one("dl", "props").text)
 
 
