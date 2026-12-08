@@ -33,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import echolot  # noqa: E402
 from echolot import compare as compare_mod  # noqa: E402
-from echolot import moves, recorder  # noqa: E402
+from echolot import moves, needs, recorder  # noqa: E402
 from echolot import report as report_mod  # noqa: E402
 from echolot.main import main  # noqa: E402
 from echolot.pages import compare_page, i18n, kit  # noqa: E402
@@ -96,10 +96,10 @@ def every_movement():
         pair("main_thread_waits", [steady("worker_pool_#", 700, detail="blocked in loadConfig")], []),
         pair("uninstrumented_cpu", [steady("worker_pool_0", 500), steady("worker_pool_1", 400)], [steady("worker_pool_0", 200)]),
         pair("main_thread_block", [steady("inflate", 300)], [steady("inflate", 600), steady("bind", 250)]),
-        pair("repeated_work", [], [steady("loadConfig", 240, detail="entered from 2: a, b")]),
+        pair("repeated_work", [], [steady("loadConfig", 240, detail="entered from 2: a, b — on main")]),
         pair("binder_txn", [row("main", 40, 200, 230)], [row("main", 45, 50, 52)]),
         pair("gc_pressure", [], []),
-        pair("io_wait", [], [], checked=False, reason="The recording does not carry the phone's own state."),
+        pair("io_wait", [], [], checked=False, reason=needs.NO_PLATFORM_STATE),
     ]
     before = report([b for b, _ in pairs], launches=(1968.0, 2118.0, 2166.0), budget=520.0)
     after = report([a for _, a in pairs], launches=(1418.0, 1421.0, 1477.0), budget=520.0)
@@ -441,6 +441,26 @@ def test_a_russian_comparison_says_its_checks_and_its_notes_in_russian():
     listed = one_side.one("ul", "notes").one("p", "small").text
     check("and the names it lists", listed.startswith("Во всех прогонах после и ни в одном прогоне до: ")
           and "(6 мс на прогон, Jit thread pool)" in listed, listed)
+    record = few.one("ul", "notes").text
+    check("a note says its numbers in digits throughout", "4 с каждой стороны или 3 против 5" in record
+          and "четыре" not in record, record)
+
+
+def test_a_russian_check_not_checked_and_its_rows_say_why_in_russian():
+    """#1614: a check the recording gave nothing to read said its reason in
+    English, in its sentence and under each side, and a row's caption under
+    its bar ("blocked in loadConfig") stayed the detector's English."""
+    page = _russian(*every_movement())
+    blind = rows_of(page)["mv-io_wait"]
+    reason = "В записи нет состояния самого телефона"
+    said = [n.text for n in blind.walk() if n.tag == "p" and "grp-s" in n.attrs.get("class", "").split()]
+    check("the check's sentence says why in Russian", said and said[0].startswith("Не проверено ни разу")
+          and reason in said[0], said)
+    sides = panel_of(page, "io_wait").one("dl", "props").text
+    check("and so does each side", sides.count(reason) == 2 and "phone" not in sides, sides)
+    captions = {s.text for s in page.walk() if s.tag == "span" and "cr-s" in s.attrs.get("class", "").split()}
+    check("a row's caption is said in Russian, its names as they are",
+          {"заблокирован в loadConfig", "входы из 2: a, b — в main"} <= captions, captions)
 
 
 def test_the_whole_window_before_and_after():
@@ -730,7 +750,7 @@ def test_a_row_of_the_comparison_is_two_lanes_before_above_after():
     new = panel_of(page, "repeated_work").one("div", "chart").all("div", "cr")[1]
     check("a row that is new has the lane after alone", not new.one("div", "two").all("i", "b")
           and new.one("div", "cr-v").one("b").text == "none → 244 ms" and new.one("div", "cr-v").one("span").text == "new")
-    check("with what the check said of it under its name", new.one("span", "cr-s").text == "entered from 2: a, b")
+    check("with what the check said of it under its name", new.one("span", "cr-s").text == "entered from 2: a, b — on main")
 
 
 def test_a_check_with_no_rows_says_that_it_has_none_and_why():
@@ -738,7 +758,7 @@ def test_a_check_with_no_rows_says_that_it_has_none_and_why():
     fine, blind = panel_of(page, "gc_pressure"), panel_of(page, "io_wait")
     check("fine both times", "No rows: the check found nothing on either side." in fine.text and not fine.all("div", "chart"))
     check("not checked", "No rows to compare: the check could not look on one side or on both" in blind.text)
-    check("and the side that could not look says why", "The recording does not carry the phone's own state."
+    check("and the side that could not look says why", needs.NO_PLATFORM_STATE
           in blind.one("dl", "props").text and "Its level in that report: not checked." in blind.one("dl", "props").text)
 
 

@@ -527,13 +527,16 @@ def _calls_note(calls: Any, noun: str) -> str:
 
 def _evidence(row: dict[str, Any]) -> str | None:
     """What tells this row from its twins, or what the detector said of it on
-    the side that has it."""
+    the side that has it: in the page's language, a name from the trace as
+    it is."""
+    def say(part: str) -> str:
+        return i18n.caption(part, str(row.get("detector") or ""))
     if row.get("detail"):
-        return render_mod.clip_evidence(row["detail"], PANEL_DETAIL)
+        return render_mod.clip_evidence(row["detail"], PANEL_DETAIL, say)
     for side in ("after", "before"):
         face = row.get(side)
         if isinstance(face, dict) and face.get("detail"):
-            return render_mod.clip_evidence(face["detail"], PANEL_DETAIL)
+            return render_mod.clip_evidence(face["detail"], PANEL_DETAIL, say)
     return None
 
 

@@ -18728,11 +18728,11 @@ def _comparison_notes_said_check(_report):
     assert not isinstance(stale[0]["text"], Said), "a note its facts do not say keeps its English"
 
 
-@logic("pages: what a comparison says of a check, in each of its forms, reads back as the catalogs' messages on a "
-       "Russian page, and stays the reading's own English on an English one (#1606)")
+@logic("pages: what a comparison says of a check, in each of its forms, and a row's caption under its bar read back "
+       "as the catalogs' messages on a Russian page, and stay the reading's own English on an English one (#1606)")
 def _comparison_sentences_check(_report):
     from . import moves, plain
-    from .pages import i18n
+    from .pages import compare_page, i18n
 
     def rep(runs):
         return {"window": {"duration_ms": 1000.0}, "runs": runs, "detectors": []}
@@ -18759,6 +18759,12 @@ def _comparison_sentences_check(_report):
         said = i18n.engine(str(text), "ru")
         assert said != str(text) and not re.search(r"[A-Za-z]{4,}", said.replace("`", "")), (text, said)
         assert i18n.engine(str(text), "en") == str(text), text
+    # A row's caption under its bar, as the report page says it (#1614).
+    with i18n.use("ru"):
+        said = compare_page._evidence({"detector": "main_thread_waits", "detail": "blocked in loadConfig"})
+    assert said == "заблокирован в loadConfig", said
+    assert compare_page._evidence({"detector": "main_thread_waits", "detail": "blocked in loadConfig"}) \
+        == "blocked in loadConfig"
 
 
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
