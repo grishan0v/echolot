@@ -597,7 +597,8 @@ _STATES = (("on_cpu", "report.state.on_cpu", "s-on"), ("sleeping", "report.state
 # (2 x 18) and a scrollbar: some 550 px, less the gaps between its segments. A name is written inside a segment only where
 # it fits there whole at that width: the bar's face (Outfit, 14 px, medium) runs about 6.5 px a character in
 # Chrome, counted here as 7 to leave room for a fallback face, plus the segment's own padding (2 x 12). The key under
-# the bar has every state whole all the same (#1167).
+# the bar has every state whole all the same (#1167). This is the page's guess with script off: with it on, `base.js`
+# measures each segment at the width it has and writes the label wherever it fits there whole (#1572).
 _BAR_PX, _BAR_CHAR_PX, _BAR_PAD_PX = 540, 7.0, 24
 
 
@@ -632,7 +633,9 @@ def _main_thread(report: dict[str, Any], took: str, head: str = "") -> str:
     not when each came, how much of each there was. A state's label goes
     inside its segment where it fits there whole and, in each theme, only
     where it reads on the segment at 4.5:1 (`_mute`); the key under the bar
-    and the tip name every state. Every part in the unit
+    and the tip name every state. Every segment holds its label: `s-small`
+    hides it where `_fits_inside` guesses it does not fit, and `base.js`
+    sets that class anew from what the browser measures (#1572). Every part in the unit
     and to the digits of the head's time (`kit.one_unit`), one under the
     least step "under 0.1 s"."""
     budget = (report.get("window") or {}).get("main_thread") or {}
@@ -647,9 +650,9 @@ def _main_thread(report: dict[str, Any], took: str, head: str = "") -> str:
         said = t(key_)
         share = ms / window * 100
         label = f"{said} · {time}"
-        inside = e(label) if _fits_inside(label, share) else ""
+        small = "" if _fits_inside(label, share) else " s-small"
         tip = f"{e(_budget_label(k, labels.get(k, k)))}&#10;{e(t('report.tip.share', value=kit.exact(ms), share=Figure(f'{share:.1f}'), of=kit.exact(window)))}"
-        seg.append(f'<i class="{cls}{_mute()[cls] if inside else " s-small"}" style="flex:{ms:.2f} 1 0" tabindex="0" data-tip="{tip}">{inside}</i>')
+        seg.append(f'<i class="{cls}{_mute()[cls]}{small}" style="flex:{ms:.2f} 1 0" tabindex="0" data-tip="{tip}">{e(label)}</i>')
         key.append(f'<li><i class="sw {cls}"></i>{e(said)} <b>{e(time)}</b> {share:.0f}%</li>')
     spent = t("report.mt.title", took=took)
     return (f'<div class="well mt"><p class="mt-t">{e(spent)}</p>'

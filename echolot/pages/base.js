@@ -726,6 +726,37 @@
   }); });
 })();
 
+// A segment of the main thread's bar writes its label inside where the label
+// fits it whole at the width the segment has (#1572). The page comes with the
+// server's guess, made for the narrowest bar that shows labels: `s-small` on a
+// segment whose label it thinks does not fit, which hides the label. Here
+// every label is shown, each segment measured, and `s-small` put back on
+// those whose label is cut, all in one pass, so one segment's padding does
+// not move the others while they are measured. Measured again when the bar
+// changes its size, and once the page's face has loaded.
+(function () {
+  var bars = document.querySelectorAll('.seg');
+  if (!bars.length) return;
+  function measure() {
+    Array.prototype.forEach.call(bars, function (bar) {
+      var segs = Array.prototype.filter.call(bar.children, function (i) { return i.textContent; });
+      segs.forEach(function (i) { i.classList.remove('s-small'); });
+      var cut = segs.filter(function (i) { return i.scrollWidth > i.clientWidth; });
+      cut.forEach(function (i) { i.classList.add('s-small'); });
+    });
+  }
+  measure();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(measure);
+  if (!window.ResizeObserver) return;
+  var due = false;
+  var seen = new ResizeObserver(function () {
+    if (due) return;
+    due = true;
+    requestAnimationFrame(function () { due = false; measure(); });
+  });
+  Array.prototype.forEach.call(bars, function (bar) { seen.observe(bar); });
+})();
+
 // The end of a run the reader started and watched (#1470): a recording on the
 // start page, an agent on its investigation's page. The page that watched it
 // marks the end (`echolot.ended`) just before it is drawn anew; the page that

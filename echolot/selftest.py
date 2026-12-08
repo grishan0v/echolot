@@ -15829,20 +15829,27 @@ def _narrow_launch() -> dict:
         "no_window": [{"trace": "coldStart_iter000.perfetto-trace", "said": "no launch of com.example.app in it"}]})
 
 
-@logic("report page: a state's name is written inside the main thread's bar only where it fits whole")
+@logic("report page: a state's name is written inside the main thread's bar only where it fits whole: the server's "
+       "guess with script off, the browser's measure with it on (#1572)")
 def _(report):
     """The bar wrote a state's name and time inside any segment of 14% or
     more, and the segment clipped what did not fit: "asleep or i" at a 25%
     segment (#1167). A name is written inside now only where it fits whole
     at the narrowest bar that shows names, 700 px; under that the page
     leaves them all to the key, which has every state whole."""
-    from .pages import report_page
+    from .pages import kit, report_page
     page = report_page.render(_narrow_launch())
     bar = re.search(r'<div class="seg" [^>]*>(.*?)</div>', page).group(1)
-    inside = [(float(ms), said) for ms, said in re.findall(r'flex:([\d.]+) 1 0"[^>]*>([^<]*)</i>', bar) if said]
+    segs = re.findall(r'<i class="([^"]*)" style="flex:([\d.]+) 1 0"[^>]*>([^<]*)</i>', bar)
+    # Every segment holds its label; `s-small` hides those the server guesses do not fit, and `base.js` measures.
+    assert all(said for *_, said in segs), bar
+    inside = [(float(ms), said) for cls, ms, said in segs if "s-small" not in cls]
     assert [said for _, said in inside] == ["working · 2.1&nbsp;s"], bar
     assert all(report_page._fits_inside(said.replace("&nbsp;", " "), ms / 4529.0 * 100) for ms, said in inside)
     assert bar.count(' s-small"') == 3, bar
+    assert ".seg .s-small { padding: 0; font-size: 0; }" in kit.asset("report.css")
+    script = kit.asset("base.js")
+    assert "querySelectorAll('.seg')" in script and "i.scrollWidth > i.clientWidth" in script
     assert not report_page._fits_inside("asleep or idle · 1.1 s", 25.0)
     key = re.search(r'<ul class="seg-k">(.*?)</ul>', page).group(1)
     words = [re.sub(r"<[^>]*>", "", li).replace("&nbsp;", " ") for li in re.findall(r"<li>(.*?)</li>", key)]
