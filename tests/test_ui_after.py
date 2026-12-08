@@ -434,28 +434,27 @@ def test_a_regression_has_its_before_and_after_card(project):
     ba = page.one("section", id="before-after")
     check("in the card the layout names, beside the board", ba.parent.attrs.get("data-card") == "compare"
           and page.one("main").one("div", "dash").attrs["data-state"] == "regress")
-    check("its title, and what Before is", ba.one("h2").text == "Before and after"
-          and ba.one("p", "sc-sub").text == "Medians of this check and the last", ba.text)
+    check("its title, and the launches of each side", ba.one("h2").text == "Before and after"
+          and ba.one("p", "sc-sub").text == "Median, 3 + 3 launches", ba.text)
     bars = ba.all("span", "ba-bar")
     widths = [b.all("i")[0].attrs["style"] for b in bars]
     check("two bars on one axis to a round top past the limit, after in red",
           widths == ["width:59.21%", "width:88.25%"] and "ba-red" in bars[1].attrs["class"], widths)
     check("the limit's line across both", [b.one("i", "ba-lim").attrs["style"] for b in bars] == ["left:21.67%"] * 2)
     figures = [b.text for b in ba.all("b", "ba-v")]
-    check("before its median; after how far it moved, since the head says its time and no card says it again",
-          figures == ["1.42 s", "+0.70 s"] and "2.12" not in ba.text, figures)
+    check("each row ends in its median, in the head's unit and digits", figures == ["1.42 s", "2.12 s"], figures)
     axis = [s.text for s in ba.one("span", "ba-ax").all("span")]
     check("the axis: the limit under its line, the top at the end, in the head's unit and digits",
           axis == ["", "limit 0.52 s", "2.40 s"], axis)
-    check("the move in a share", ba.one("span", "ba-d").text == "+49%", ba.one("span", "ba-d").text)
-    sure = ba.one("span", id="ba-sure")
-    check("three launches a side are too few to be sure", "grey" in sure.attrs["class"]
-          and sure.text == "Too few launches to be sure", sure.text)
+    said = ba.one("p", "ba-d").text
+    check("under the bars, in words: the move, and that three launches a side are too few to be sure",
+          said == "+0.70 s (+49%) · too few launches to be sure" and not ba.all("span", "st"), said)
     check("and nothing differed besides the app", not ba.all("span", id="ba-caveat"))
-    check("the way to the comparison", ba.one("a", "bd-go").attrs["href"].endswith("/after"))
-    rule = page.one("div", id="more-compare").text
-    check("how a move is called, behind More", "A move is called a change from 20% on" in rule
-          and "95% sure" in rule, rule)
+    rule = page.one("div", id="more-compare")
+    check("how a move is called, behind More", "A move is called a change from 20% on" in rule.text
+          and "95% sure" in rule.text, rule.text)
+    check("and there, the one way to the comparison", rule.one("a", id="ba-go").attrs["href"].endswith("/after")
+          and not ba.all("a", "bd-go"))
     check("the drawn bars say their figures to a screen reader", ba.one("div", "ba-bars").attrs["aria-label"]
           == "Before 1.42 s, after 2.12 s · limit 0.52 s", ba.one("div", "ba-bars").attrs["aria-label"])
 
@@ -465,10 +464,11 @@ def test_five_a_side_say_how_sure_and_what_differed(project):
     patched(folder, runs=5, unlike=["environment-thermal"])
     ba = card(site_of(project))
     sure, caveat = ba.one("span", id="ba-sure"), ba.one("span", id="ba-caveat")
-    check("a move that holds at the comparison's confidence, in its colour",
-          sure.text == "95% sure" and "red" in sure.attrs["class"], sure.text)
-    check("and the one thing that differed, in a few words, as a caveat",
-          caveat.text == "The phone ran hot in one" and "yellow" in caveat.attrs["class"], caveat.text)
+    check("a move that holds at the comparison's confidence, in words",
+          ba.one("p", "ba-d").text == "+0.70 s (+49%) · 95% sure" and sure.text == "95% sure", sure.text)
+    check("and the one thing that differed, whole, as a caveat",
+          caveat.text == "The phone ran hot in one recording" and "yellow" in caveat.attrs["class"], caveat.text)
+    check("five a side, in the line under the title", ba.one("p", "sc-sub").text == "Median, 5 + 5 launches")
     patched(folder, unlike=["environment-thermal", "config"])
     check("more than one thing is counted", card(site_of(project)).one("span", id="ba-caveat").text
           == "2 things differed")
@@ -489,7 +489,7 @@ def test_against_an_investigation_s_round_it_says_which(project):
     folder = compared(project.ready(), worse=True)
     patched(folder, before=str(project.root / ".echolot" / "hunts" / "3" / "reports" / "2.json"))
     check("Before is that round", card(site_of(project)).one("p", "sc-sub").text
-          == "Medians of this check and round 2 of investigation #3")
+          == "Median, 3 + 3 launches · before: round 2 of investigation #3")
 
 
 def test_the_card_in_russian(project):
@@ -497,9 +497,10 @@ def test_the_card_in_russian(project):
     patched(folder, runs=5, unlike=["environment-thermal"])
     ba = card(site_of(project), "ru")
     check("every word from the catalog, the figures with a decimal comma",
-          ba.one("h2").text == "До и после" and [b.text for b in ba.all("b", "ba-v")] == ["1,42 с", "+0,70 с"]
-          and ba.one("span", "ba-d").text == "+49 %" and ba.one("span", id="ba-sure").text == "Уверенность 95 %"
-          and ba.one("span", id="ba-caveat").text == "Телефон грелся в одной", ba.text)
+          ba.one("h2").text == "До и после" and [b.text for b in ba.all("b", "ba-v")] == ["1,42 с", "2,12 с"]
+          and ba.one("p", "sc-sub").text == "Медиана, 5 + 5 запусков"
+          and ba.one("p", "ba-d").text == "+0,70 с (+49 %) · уверенность 95 %"
+          and ba.one("span", id="ba-caveat").text == "Телефон грелся в одной записи", ba.text)
 
 
 def test_no_comparison_no_card(project):

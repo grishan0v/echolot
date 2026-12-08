@@ -499,7 +499,7 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
   margin-top: calc(var(--s2) * -1); min-height: 16px; }
 .ba-at { position: absolute; top: 0; translate: -50% 0; white-space: nowrap; }
 .ba-notes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
-.ba-d { color: var(--ink2); font-size: var(--t-xs); margin-right: var(--s1); }
+.ba-d { color: var(--ink2); font-size: var(--t-xs); }
 
 /* Checks: the report's checks on a board by level. Needs attention and Worth a look are open lanes side by side, a
    head on --cell and the first tickets under it, the rest behind "N more"; Fine and Not checked are a row each,

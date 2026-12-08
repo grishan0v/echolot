@@ -1120,24 +1120,22 @@ def _ms(value: Any) -> float | None:
 
 
 def _sure(cmp: dict[str, Any], movement: Any, runs: tuple[int, int], noun: str) -> str:
-    """How sure the comparison is of its verdict, as a pill: a move that
-    holds at the comparison's confidence ("95% sure") in the move's colour;
-    grey where it cannot be: two reports that are not of one thing, too few
+    """How sure the comparison is of its verdict, in words after the move:
+    the comparison's confidence where a move holds at it ("95% sure"); else
+    why it cannot say: two reports that are not of one thing, too few
     launches to call a move (`moves.LEAST_RUNS`) or to hold one at that
     confidence (`stats.cut`), or no move that holds."""
     nb, na = runs
     if movement == moves.NOT_COMPARED:
-        said, tone = t("move.not_compared"), "grey"
-    elif min(nb, na) < moves.LEAST_RUNS:
-        said, tone = t(f"dash.after.few_to_tell.{noun}"), "grey"
-    elif stats.cut(nb, na) is None:
-        said, tone = t(f"dash.after.few_to_hold.{noun}"), "grey"
-    elif movement in _MOVED:
+        return t("dash.after.not_compared")
+    if min(nb, na) < moves.LEAST_RUNS:
+        return t(f"dash.after.few_to_tell.{noun}")
+    if stats.cut(nb, na) is None:
+        return t(f"dash.after.few_to_hold.{noun}")
+    if movement in _MOVED:
         confidence = cmp.get("confidence") if isinstance(cmp.get("confidence"), (int, float)) else 0.95
-        said, tone = t("dash.after.sure", n=f"{confidence * 100:.0f}"), _MOVED[movement]
-    else:
-        said, tone = t("dash.after.unclear"), "grey"
-    return f'<span class="st {tone}" id="ba-sure">{kit.icon(tone)}{e(said)}</span>'
+        return t("dash.after.sure", n=f"{confidence * 100:.0f}")
+    return t("dash.after.unclear")
 
 
 def _caveat(reading: dict[str, Any]) -> str:
@@ -1156,15 +1154,16 @@ def _caveat(reading: dict[str, Any]) -> str:
 def _before_after(cmp: dict[str, Any] | None, href: str | None, kpis: Sequence[dash.Kpi]) -> str:
     """Before and after: the comparison beside the report the page is about,
     in a card. Its two medians as bars on one axis that ends at the limit,
-    or past it where a time is over, with the limit's line across both;
-    beside the bar after, how far it moved where the head says the time
-    after, which no card says again, else the time; the move, in the head's
-    unit and digits (`kit.one_unit`), with how sure the
-    comparison is of it (`_sure`) and what differed between the two
-    recordings (`_caveat`); the way to the comparison's page. The line under
-    the title says what "Before" is: the last check, or the investigation's
-    round the answer's Check again compared with. Nothing where the
-    comparison has no two times to set apart."""
+    or past it where a time is over, with the limit's line across both, and
+    each median at the end of its row, the one after in the move's colour;
+    under them, in words, the move in the head's unit and digits
+    (`kit.one_unit`) and how sure the comparison is of it (`_sure`), and
+    what differed between the two recordings as a pill (`_caveat`). The line
+    under the title counts the launches of each side, and names the
+    investigation's round where that is "Before", the one the answer's Check
+    again compared with. More says how a move is called and leads to the
+    comparison's page. Nothing where the comparison has no two times to set
+    apart."""
     reading = (cmp or {}).get("plain")
     window = reading.get("window") if isinstance(reading, dict) else None
     if not isinstance(window, dict):
@@ -1185,14 +1184,12 @@ def _before_after(cmp: dict[str, Any] | None, href: str | None, kpis: Sequence[d
     sign = "+" if delta > 0 else "−" if delta < 0 else ""
     by = sign + kit.one_unit([abs(delta)], head)[0]
     pct = f"{sign}{abs(delta) / before * 100:.0f}"
-    # Where the head says the time after, the bar after says how far it moved.
-    shown_a = by if headed and delta else said_a
     mark = (f'<i class="ba-lim" style="left:{budget / top * 100:.2f}%"></i>' if budget and budget < top else "")
     rows = "".join(
         f'<span class="ba-l">{e(label)}</span><span class="ba-bar{cls}"><i style="width:{ms / top * 100:.2f}%"></i>'
         f'{mark}</span><b class="ba-v{cls}">{e(said)}</b>'
         for label, ms, said, cls in ((t("cmp.before"), before, said_b, ""),
-                                     (t("cmp.after"), after, shown_a, f" ba-{tone}" if tone else "")))
+                                     (t("cmp.after"), after, said_a, f" ba-{tone}" if tone else "")))
     # The axis: from nought to the limit, where both times are within it;
     # else to a round top, with the limit under its line.
     end, limit_said = kit.one_unit([top, budget or top], head)
@@ -1209,21 +1206,23 @@ def _before_after(cmp: dict[str, Any] | None, href: str | None, kpis: Sequence[d
     shown = t("dash.after.said", before=said_b, after=said_a) + (
         " · " + t("report.head.limit", limit=limit_said) if budget else "")
     bars = f'<div class="ba-bars" role="img" aria-label="{e(shown)}">{rows}{figures}</div>'
-    moved = (t("dash.after.pct", pct=pct) if shown_a == by else t("dash.after.by", by=by, pct=pct)) if delta \
-        else t("dash.after.same")
+    moved = t("dash.after.by", by=by, pct=pct) if delta else t("dash.after.same")
     runs = tuple(int(side.get("runs") or 1) for side in sides)
-    notes = (f'<div class="ba-notes"><span class="ba-d">{e(moved)}</span>'
-             f'{_sure(cmp or {}, movement, runs, noun)}{_caveat(reading)}</div>')
+    caveat = _caveat(reading)
+    notes = (f'<p class="ba-d"><span id="ba-moved">{e(moved)}</span> · '
+             f'<span id="ba-sure">{e(_sure(cmp or {}, movement, runs, noun))}</span></p>'
+             + (f'<div class="ba-notes">{caveat}</div>' if caveat else ""))
     filed = compare_page.filed_round(cmp or {})
-    sub = (t("dash.after.sub.round", round=filed[1], n=filed[0]) if filed else t("dash.after.sub.last"))
+    sub = t(f"dash.after.sub.{noun}", before=runs[0], after=runs[1], n=runs[1]) + (
+        " · " + t("dash.after.sub.round", round=filed[1], n=filed[0]) if filed else "")
     confidence = cmp.get("confidence") if isinstance((cmp or {}).get("confidence"), (int, float)) else 0.95
     rule = t(f"dash.after.rule.{noun}", share=f"{moves.SHARE:.0%}", sure=f"{confidence * 100:.0f}")
-    more = kit.drawer("compare", t("dash.after.more"), f"<p>{e(rule)}</p>")
-    go = (f'<div class="bd-foot"><a class="bd-go" href="{e(href)}">{e(t("start.run.see_changes"))}'
-          f'{kit.drawn("chev")}</a></div>' if href else "")
+    # The one way to the comparison's page is in More, beside how a move is called.
+    go = f'<p><a class="lnk" id="ba-go" href="{e(href)}">{e(t("start.run.see_changes"))}</a></p>' if href else ""
+    more = kit.drawer("compare", t("dash.after.more"), f"<p>{e(rule)}</p>{go}")
     return (f'<section class="stack gap-3 ba" id="before-after" aria-labelledby="ba-h"><div class="bd-head">'
             f'<div class="sc-head"><h2 class="t-title" id="ba-h">{e(t("dash.after.title"))}</h2>'
-            f'<p class="sc-sub">{e(sub)}</p></div>{more}</div>{bars}{notes}{go}</section>')
+            f'<p class="sc-sub">{e(sub)}</p></div>{more}</div>{bars}{notes}</section>')
 
 
 # ---------------------------------------------------------------------------

@@ -206,15 +206,15 @@ lay out keeps its card.
 Once a check has been compared with the one before it, the card **Before and
 after** sets the two side by side: each one's median as a bar, on one axis
 that ends at the limit, or past it with the limit's line across both bars
-where a time is over it. Where the head already says the time after, the bar
-after says how far it moved instead. Under the bars stand the move as a
-share, how sure the comparison is of it ("95% sure", or grey where there are
-too few launches or no clear change), and, where the two were not recorded
-alike, what differed ("The phone ran hot in one"). The line under its title
-says what "Before" is: the last check, or the investigation's round that the
-answer's **Check again** compared with. **More ›** says how a move is
-called, and **See what changed ›** opens the comparison's page. Where this
-card stands, the Check card does not say the comparison again.
+where a time is over it, and the median at the end of each row. Under the
+bars, in words, stand the move and how sure the comparison is of it
+("+0.70 s (+49%) · 95% sure", or why it cannot be: too few launches, no
+clear change) and, where the two were not recorded alike, what differed
+("The phone ran hot in one recording"). The line under its title counts the
+launches of each side, and names the investigation's round where that is
+"Before", the one the answer's **Check again** compared with. **More ›**
+says how a move is called and opens the comparison's page. Where this card
+stands, the Check card does not say the comparison again.
 
 ## Setting a project up
 
