@@ -153,7 +153,8 @@ def test_a_note_on_what_was_measured_is_said_without_the_window(case, code):
     said = _plain(new[0].removeprefix("⚠️ "))[:24].strip(" ,:(")
     for name, html in (("the report's notes", tiles + more), ("the start page's drawer", card)):
         words = _plain(" ".join(_shown(html)))
-        check(f"{name} carry it", said in words or (name == "the report's notes" and _shown(more)), (said, words))
+        check(f"{name} carry it", said.replace(" ", "") in words.replace(" ", "")
+              or (name == "the report's notes" and _shown(more)), (said, words))
         check(f"{name} say no window", not WINDOW.search(words), words)
 
 

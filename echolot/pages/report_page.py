@@ -1003,8 +1003,8 @@ class _Notes:
 
     @staticmethod
     def _apart(entries: Sequence[dict[str, Any]], report: dict[str, Any], several: bool = True) -> str:
-        """", their times 1520 and 1610 ms against the set's median of
-        1100 ms", where every entry has its time and the report its median."""
+        """"Their times are 1,520 and 1,610 ms against the set's median of
+        1,100 ms.", where every entry has its time and the report its median."""
         median = (report.get("window") or {}).get("duration_ms")
         times = [e.get("window_ms") for e in entries]
         if not (several and median and all(isinstance(ms, (int, float)) for ms in times)):
@@ -1022,7 +1022,8 @@ class _Notes:
         said = (t("report.note.first_since.one", names=named, at=first[0].get("installed_at") or "")
                 if len(first) == 1 else t("report.note.first_since.several", names=named))
         tail = t("report.note.first_since.in_medians", n=len(first)) if several else ""
-        return "> " + said + _Notes._apart(first, report, several) + ". " + tail + t("report.note.first_since.warmup")
+        return "> " + " ".join(x for x in (said + ".", _Notes._apart(first, report, several),
+                                           tail + t("report.note.first_since.warmup")) if x)
 
     @staticmethod
     def _found(state: Any, activity: Any) -> str:
@@ -1038,14 +1039,15 @@ class _Notes:
     def started_apart(apart: dict[str, Any], entries: Sequence[dict[str, Any]], names: Sequence[str],
                       report: dict[str, Any]) -> str:
         named = "; ".join(
-            t("report.note.apart.each", name=t("report.note.repeat_named", name=f"`{name}`", repeat=e["repeat"])
+            t("report.note.apart.each", name=t("report.note.apart.repeat", name=f"`{name}`", repeat=e["repeat"])
               if e.get("repeat") else f"`{name}`", found=_Notes._found(e.get("state"), e.get("activity")))
             for name, e in zip(names, entries, strict=True))
         most = apart.get("most") or {}
         n = most.get("repeats")
         rest = t("report.note.apart.others", n=n) if isinstance(n, int) and n > 1 else t("report.note.apart.other")
         said = t("report.note.apart", names=named, rest=rest, found=_Notes._found(most.get("state"), most.get("activity")))
-        return "> ⚠️ " + said + _Notes._apart(entries, report) + ". " + t("report.note.apart.tail", n=len(entries))
+        return "> ⚠️ " + " ".join(x for x in (said, _Notes._apart(entries, report),
+                                              t("report.note.apart.tail", n=len(entries))) if x)
 
     @staticmethod
     def no_anchor(which: str) -> str:
@@ -1063,22 +1065,24 @@ class _Notes:
     @staticmethod
     def _where(runs: tuple[int, int] | None) -> str:
         if runs is None:
-            return ""
+            return t("report.note.where.one")
         k, n = runs
         return t("report.note.where.each", n=n) if k == n else t("report.note.where.some", k=k, n=n)
 
     @staticmethod
     def lost_ends(lost: dict[str, Any], runs: tuple[int, int] | None) -> list[str]:
-        where, out, parts, how = _Notes._where(runs), [], [], []
-        if n := lost.get("slices") or 0:
+        """"In 2 of 5 recordings the recording does not show where 2 slices
+        and 1 thread state ended", and what echolot takes instead; then the
+        slices a process or thread died with open."""
+        where, out, parts = _Notes._where(runs), [], []
+        n, m = lost.get("slices") or 0, lost.get("states") or 0
+        if n:
             names = ", ".join(f"`{x}`" for x in lost.get("names") or [])
             parts.append(t("report.note.lost.slices", n=n) + (f" ({names})" if names else ""))
-            how.append(t("report.note.lost.how_slice"))
-        if m := lost.get("states") or 0:
+        if m:
             parts.append(t("report.note.lost.states", n=m))
-            how.append(t("report.note.lost.how_state"))
         if parts:
-            out.append("> " + t("report.note.lost", what=t("report.note.and").join(parts), where=where, how="; ".join(how)))
+            out.append("> " + t("report.note.lost", n=n + m, what=t("report.note.and").join(parts), where=where))
         if k := lost.get("died") or 0:
             names = ", ".join(f"`{x}`" for x in lost.get("died_names") or [])
             died = t("report.note.lost.slices", n=k) + (f" ({names})" if names else "")
