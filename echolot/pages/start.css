@@ -605,7 +605,9 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
 .cz-t { min-width: 0; font-weight: 500; }
 .cz-t a { color: inherit; text-decoration: none; }
 .cz-t a:hover { text-decoration: underline; }
-.cz-t svg.i { width: 16px; height: 16px; rotate: -90deg; vertical-align: -3px; margin-left: var(--s1); color: var(--ink2); }
+/* The title's last word and its arrow keep to one line; the no-break space between them is the arrow's gap. */
+.cz-end { white-space: nowrap; }
+.cz-t svg.i { width: 16px; height: 16px; rotate: -90deg; vertical-align: -3px; color: var(--ink2); }
 .cz-fig { display: flex; align-items: baseline; gap: var(--s2); white-space: nowrap; }
 .cz-cost { font-weight: 500; }
 .cz-fig .cz-est { color: var(--ink2); background: var(--card); }

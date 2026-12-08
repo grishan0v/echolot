@@ -37,6 +37,7 @@ import re
 import shlex
 import shutil
 import subprocess
+from html.parser import HTMLParser
 import sys
 import time
 from pathlib import Path
@@ -1105,6 +1106,49 @@ def test_the_causes_card_lists_each_cause_with_its_figures_and_places(project):
     check("in Russian, with its decimal comma and units", russian.one("h2").text == "Причины"
           and said == ["223 мс", "вернёт ≈ 120–160 мс"], said)
 
+def an_answer(project: Project) -> ui.Site:
+    """The site of a project whose investigation has the fixture's answer."""
+    from tests import answer_fixture as fx
+    site, _, _ = serving(project, {"do": "verdict"})
+    press(site, "dig/start", ticked("main_thread_waits"))
+    path = project.root / ".echolot" / "hunt.json"
+    path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "verdict": fx.VERDICT}), encoding="utf-8")
+    return site
+
+
+class Arrows(HTMLParser):
+    """The text of each Causes row's link up to its arrow."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.said: list[str] | None = None
+        self.before: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a" and "#cause-" in (dict(attrs).get("href") or ""):
+            self.said = []
+        elif tag == "svg" and self.said is not None:
+            self.before.append("".join(self.said))
+            self.said = None
+
+    def handle_data(self, data):
+        if self.said is not None:
+            self.said.append(data)
+
+
+def test_a_causes_arrow_keeps_to_its_titles_last_word(project):
+    """#1625: at 390 px the "›" after "The main thread waits for a lock the
+    store holds" stood on a line of its own. A no-break space joins it to
+    the title's last word, so it ends the title's last line."""
+    from tests import answer_fixture as fx
+    site = an_answer(project)
+    for code in ("en", "ru"):
+        arrows = Arrows()
+        arrows.feed(get(site, "", Cookie=f"echolot-lang={code}").body)
+        check(f"each title's last word, a no-break space, then the arrow ({code})",
+              arrows.before == [c["title"] + "\u00a0" for c in fx.VERDICT["causes"]], arrows.before)
+
+
 def test_a_second_press_starts_nothing(project):
     a_dig(project)
     site, claude, echolot = serving(project)
@@ -1656,5 +1700,37 @@ def test_the_report_s_side_column_ends_level_with_the_tiles_where_they_nearly_do
             check(f"{px} px apart", abs(side["gap"] - px) <= 1, side)
             check("with script the two end level; without it each keeps its own height",
                   side["level"] == script and _ends_level(side) == script, side)
+    finally:
+        chrome.close()
+
+
+# For each Causes row: its title, how many lines its link takes, and whether its arrow stands on the line of the
+# title's last word, after it.
+ARROWS = """[...document.querySelectorAll('#causes-card .cz-t a')].map(a => {
+  const v = a.querySelector('svg'), t = v.previousSibling, s = t.textContent.trimEnd(), r = document.createRange();
+  r.setStart(t, s.lastIndexOf(' ') + 1); r.setEnd(t, s.length);
+  const w = [...r.getClientRects()].pop(), box = v.getBoundingClientRect(), mid = (box.top + box.bottom) / 2;
+  return [a.textContent.trim(), new Set([...a.getClientRects()].map(x => Math.round(x.top))).size,
+          mid > w.top && mid < w.bottom && box.left >= w.right - 0.5]; })"""
+
+
+@pytest.mark.skipif(CHROME is None, reason="no Chrome here to run the page")
+def test_on_a_phone_a_causes_arrow_ends_its_titles_last_line(project):
+    """#1625: at 390 px the arrow wrapped onto a line of its own under a
+    long cause's title; it stands on the line of the title's last word."""
+    from echolot.pages import i18n
+    an_answer(project)
+    chrome = browser.Chrome(CHROME)
+    try:
+        with running(project) as server:
+            for code in ("en", "ru"):
+                tab = chrome.page(390, 844, reduce=True)
+                url = f"http://{ui.HOST}:{server.site.port}/{server.site.token}/"
+                tab.send("Network.setCookie", {"name": i18n.COOKIE, "value": code, "url": url})
+                tab.goto(url)
+                rows = tab.eval(ARROWS)
+                check("a title that takes two lines at this width", any(lines > 1 for _, lines, _ in rows), rows)
+                check("every arrow on its title's last word's line, after it", rows and all(ok for *_, ok in rows), rows)
+                tab.close()
     finally:
         chrome.close()

@@ -1642,7 +1642,11 @@ def _causes_card(dug: dict[str, Any] | None, link: Link) -> str:
     for c in shown:
         title = e(c["title"])
         if page:
-            title = f'<a href="{e(page)}#{e(c["key"])}">{title}{kit.drawn("chev")}</a>'
+            # The arrow ends the title's last line, never one of its own (#1625): a no-break space joins it to
+            # the last word, and the two keep to one line, since a browser may break before a drawing anyway.
+            head, gap, last = c["title"].rpartition(" ")
+            title = (f'<a href="{e(page)}#{e(c["key"])}">{e(head)}{gap}'
+                     f'<span class="cz-end">{e(last)}\u00a0{kit.drawn("chev")}</span></a>')
         cost = f'<b class="cz-cost">{e(said(c["cost"]))}</b>' if c["cost"] else ""
         back = (f'<span class="st plain cz-est">{e(t("dash.causes.est", figure=said(c["expected"])))}</span>'
                 if c["expected"] else "")
