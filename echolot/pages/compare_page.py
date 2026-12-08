@@ -93,6 +93,18 @@ def _words(noun: Any) -> tuple[str, str]:
     return noun, noun + ("es" if noun == "launch" else "s")
 
 
+# A report an investigation filed, by where it files them (`hunt.home`).
+_FILED = re.compile(r"[\\/]hunts[\\/](\d+)[\\/]reports[\\/](\d+)\.json$")
+
+
+def filed_round(cmp: dict[str, Any]) -> tuple[int, int] | None:
+    """The investigation and its round whose report is the comparison's
+    "Before", where an investigation filed it (the answer's Check again
+    compares with its last round); None for the check before."""
+    filed = _FILED.search(str((cmp.get("before") or {}).get("path") or ""))
+    return (int(filed[1]), int(filed[2])) if filed else None
+
+
 def _n(base: str, noun: str, **params: Any) -> str:
     """A message that names what the window is, a launch or a run, in the
     words the language has for it (the catalog has one for each)."""

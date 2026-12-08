@@ -21,9 +21,9 @@ import json
 import math
 from typing import Any, Callable, Sequence
 
-from .. import plain
+from .. import moves, plain, stats
 from ..words import Figure
-from . import dash, i18n, kit, report_page
+from . import compare_page, dash, i18n, kit, report_page
 from .i18n import Html, localised, markup, t
 from .kit import e, lasted
 
@@ -710,13 +710,14 @@ def _run(run: dict[str, Any], link: Link, stop_above: bool = False, head: str = 
     return f'<div class="stack gap-3" id="run" data-state="{e(run["status"])}">{"".join(parts)}</div>'
 
 
-def _after(run: dict[str, Any], link: Link) -> str:
+def _after(run: dict[str, Any], link: Link, compared: bool = True) -> str:
     """What a run that left a report says beyond the report: what a
     comparison with the report before found, the recordings that were kept,
     and those of no further use, with Delete. Such a run has no card of its
     own, since the board says its counts and the Launches card its launches:
-    the Check card says these (`_check`, #1565)."""
-    return _compared(run, link) + _left_behind(run, link)
+    the Check card says these (`_check`, #1565), all but the comparison
+    where the Before and after card says it (`compared` false, #1462)."""
+    return (_compared(run, link) if compared else "") + _left_behind(run, link)
 
 
 def _compared(run: dict[str, Any], link: Link) -> str:
@@ -886,7 +887,7 @@ def _count(offer: dict[str, Any], choice: dict[str, Any] | None) -> str:
 
 
 def _check(found: dict[str, Any], step: dict[str, Any], link: Link, far_html: str = "", above: str = "",
-           table: bool = False, note: str = "", reported: bool = False) -> str:
+           table: bool = False, note: str = "", reported: bool = False, compared: bool = True) -> str:
     """The Check card: what comes before the first check (`note`, setup's
     `before` where the state has no card of setup's), the choice of a
     scenario when there are several, the number of launches and how long a
@@ -899,6 +900,8 @@ def _check(found: dict[str, Any], step: dict[str, Any], link: Link, far_html: st
     Once the run left a report that the page's board shows (`reported`), the
     run has no card: the card says what the run left beyond the report
     (`_after`), and See the report is the board's, not the card's (#1565).
+    Its line on the comparison is not said where the Before and after card
+    says it (`compared` false, #1462).
     A report of recordings from elsewhere is not the board's, and keeps its
     button here."""
     offer, run = found["offer"], found["run"]
@@ -918,7 +921,7 @@ def _check(found: dict[str, Any], step: dict[str, Any], link: Link, far_html: st
     elif reported:
         report = None
     if reported:
-        parts.append(_after(run, link))
+        parts.append(_after(run, link, compared))
     parts.append(_form(offer, run, link, report, go_above=above == "check"))
     parts.append(far_html)
     return (f'<section class="stack gap-4" id="check" aria-labelledby="check-h">'
@@ -1098,6 +1101,128 @@ def _spread_card(rep: dict[str, Any] | None, kpis: Sequence[dash.Kpi]) -> str:
     return (f'<section class="stack gap-3 ln" id="spread" aria-labelledby="ln-h"><div class="ln-head">'
             f'<h2 class="t-title" id="ln-h">{e(t(f"dash.launches.title.{noun}"))}</h2>'
             + (f'<p class="ln-sub">{e(said)}</p>' if said else "") + f'</div>{cells}{bar}</section>')
+
+
+# ---------------------------------------------------------------------------
+# Before and after: the comparison of the report the page is about (#1462)
+
+# Which way a time moved, and the tone of the confidence pill that says so.
+_MOVED = {moves.WORSE: "red", moves.SLOWER: "red", moves.BETTER: "green", moves.FASTER: "green"}
+# What differed between the two recordings, where it was one thing that the
+# caveat pill says in a few words (`moves._UNLIKE`); more, it counts them.
+_UNLIKE = ("config", "defaults", "thresholds", "detectors", "environment", "environment-thermal",
+           "environment-load", "environment-cores", "sampling", "compile", "environment-thermal-one-side",
+           "recording", "version", "trace-processor")
+
+
+def _ms(value: Any) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else None
+
+
+def _sure(cmp: dict[str, Any], movement: Any, runs: tuple[int, int], noun: str) -> str:
+    """How sure the comparison is of its verdict, in words after the move:
+    the comparison's confidence where a move holds at it ("95% sure"); else
+    why it cannot say: two reports that are not of one thing, too few
+    launches to call a move (`moves.LEAST_RUNS`) or to hold one at that
+    confidence (`stats.cut`), or no move that holds."""
+    nb, na = runs
+    if movement == moves.NOT_COMPARED:
+        return t("dash.after.not_compared")
+    if min(nb, na) < moves.LEAST_RUNS:
+        return t(f"dash.after.few_to_tell.{noun}")
+    if stats.cut(nb, na) is None:
+        return t(f"dash.after.few_to_hold.{noun}")
+    if movement in _MOVED:
+        confidence = cmp.get("confidence") if isinstance(cmp.get("confidence"), (int, float)) else 0.95
+        return t("dash.after.sure", n=f"{confidence * 100:.0f}")
+    return t("dash.after.unclear")
+
+
+def _caveat(reading: dict[str, Any]) -> str:
+    """What differed between the two besides the app, as a pill: the one
+    thing in a few words, or how many there were (the reading's `unlike`
+    note, `moves._notes`). Nothing where they were recorded alike."""
+    note = next((n for n in reading.get("notes") or () if isinstance(n, dict) and n.get("id") == "unlike"), None)
+    if note is None:
+        return ""
+    ids = [w for w in note.get("warnings") or () if isinstance(w, str)]
+    said = (t(f"dash.after.unlike.{ids[0]}") if len(ids) == 1 and ids[0] in _UNLIKE
+            else t("dash.after.unlike", n=max(len(ids), 1)))
+    return f'<span class="st yellow" id="ba-caveat">{kit.icon("yellow")}{e(said)}</span>'
+
+
+def _before_after(cmp: dict[str, Any] | None, href: str | None, kpis: Sequence[dash.Kpi]) -> str:
+    """Before and after: the comparison beside the report the page is about,
+    in a card. Its two medians as bars on one axis that ends at the limit,
+    or past it where a time is over, with the limit's line across both, and
+    each median at the end of its row, the one after in the move's colour;
+    under them, in words, the move in the head's unit and digits
+    (`kit.one_unit`) and how sure the comparison is of it (`_sure`), and
+    what differed between the two recordings as a pill (`_caveat`). The line
+    under the title counts the launches of each side, and names the
+    investigation's round where that is "Before", the one the answer's Check
+    again compared with. More says how a move is called and leads to the
+    comparison's page. Nothing where the comparison has no two times to set
+    apart."""
+    reading = (cmp or {}).get("plain")
+    window = reading.get("window") if isinstance(reading, dict) else None
+    if not isinstance(window, dict):
+        return ""
+    sides = [window.get("before") or {}, window.get("after") or {}]
+    before, after = (_ms(side.get("ms")) for side in sides)
+    if before is None or after is None:
+        return ""
+    noun = window.get("noun") if window.get("noun") in ("launch", "run") else "run"
+    budget = _ms(window.get("budget_ms"))
+    headed = _head_time(kpis)
+    head = headed or plain.hum(max(before, after))
+    movement = (reading.get("verdict") or {}).get("movement")
+    top = budget if budget and budget >= max(before, after) else kit.nice_top(max(before, after))
+    tone = _MOVED.get(movement, "")
+    said_b, said_a = kit.beside([before, after], head)
+    delta = after - before
+    sign = "+" if delta > 0 else "−" if delta < 0 else ""
+    by = sign + kit.one_unit([abs(delta)], head)[0]
+    pct = f"{sign}{abs(delta) / before * 100:.0f}"
+    mark = (f'<i class="ba-lim" style="left:{budget / top * 100:.2f}%"></i>' if budget and budget < top else "")
+    rows = "".join(
+        f'<span class="ba-l">{e(label)}</span><span class="ba-bar{cls}"><i style="width:{ms / top * 100:.2f}%"></i>'
+        f'{mark}</span><b class="ba-v{cls}">{e(said)}</b>'
+        for label, ms, said, cls in ((t("cmp.before"), before, said_b, ""),
+                                     (t("cmp.after"), after, said_a, f" ba-{tone}" if tone else "")))
+    # The axis: from nought to the limit, where both times are within it;
+    # else to a round top, with the limit under its line.
+    end, limit_said = kit.one_unit([top, budget or top], head)
+    if budget and budget >= max(before, after):
+        axis = f'<span>0</span><span>{e(t("report.head.limit", limit=limit_said))}</span>'
+    else:
+        at = budget / top * 100 if budget else None
+        lim = (f'<span class="ba-at" style="left:{min(max(at, 12.0), 88.0):.2f}%">'
+               f'{e(t("report.head.limit", limit=limit_said))}</span>' if at is not None else "")
+        # A label near either end stands in place of that end's own.
+        zero = "<span>0</span>" if at is None or at >= 30 else "<span></span>"
+        axis = zero + lim + (f"<span>{e(end)}</span>" if at is None or at < 70 else "")
+    figures = f'<span></span><span class="ba-ax">{axis}</span><span></span>'
+    shown = t("dash.after.said", before=said_b, after=said_a) + (
+        " · " + t("report.head.limit", limit=limit_said) if budget else "")
+    bars = f'<div class="ba-bars" role="img" aria-label="{e(shown)}">{rows}{figures}</div>'
+    moved = t("dash.after.by", by=by, pct=pct) if delta else t("dash.after.same")
+    runs = tuple(int(side.get("runs") or 1) for side in sides)
+    caveat = _caveat(reading)
+    notes = (f'<p class="ba-d"><span id="ba-moved">{e(moved)}</span> · '
+             f'<span id="ba-sure">{e(_sure(cmp or {}, movement, runs, noun))}</span></p>'
+             + (f'<div class="ba-notes">{caveat}</div>' if caveat else ""))
+    filed = compare_page.filed_round(cmp or {})
+    sub = t(f"dash.after.sub.{noun}", before=runs[0], after=runs[1], n=runs[1]) + (
+        " · " + t("dash.after.sub.round", round=filed[1], n=filed[0]) if filed else "")
+    confidence = cmp.get("confidence") if isinstance((cmp or {}).get("confidence"), (int, float)) else 0.95
+    rule = t(f"dash.after.rule.{noun}", share=f"{moves.SHARE:.0%}", sure=f"{confidence * 100:.0f}")
+    # The one way to the comparison's page is in More, beside how a move is called.
+    go = f'<p><a class="lnk" id="ba-go" href="{e(href)}">{e(t("start.run.see_changes"))}</a></p>' if href else ""
+    more = kit.drawer("compare", t("dash.after.more"), f"<p>{e(rule)}</p>{go}")
+    return (f'<section class="stack gap-3 ba" id="before-after" aria-labelledby="ba-h"><div class="bd-head">'
+            f'<div class="sc-head"><h2 class="t-title" id="ba-h">{e(t("dash.after.title"))}</h2>'
+            f'<p class="sc-sub">{e(sub)}</p></div>{more}</div>{bars}{notes}</section>')
 
 
 # ---------------------------------------------------------------------------
@@ -1441,7 +1566,7 @@ _PARTS: dict[str, tuple[str, ...]] = {
     "setup": ("setup", "next"), "doctor": ("next",), "ready": ("ready",),
     "check": ("check", "next"), "run": ("run", "check"), "cooling": ("run",), "launches": ("launches", "run"),
     "scenarios": ("scenarios", "reports"), "board": ("board", "reports"), "investigations": ("investigations",),
-    "investigation": ("dig", "investigations"), "for_agent": ("for_agent", "dig"), "causes": ("dig",), "compare": ("run",),
+    "investigation": ("dig", "investigations"), "for_agent": ("for_agent", "dig"), "causes": ("dig",), "compare": ("compare", "run"),
 }
 # The part that holds each form of `_OWN_FORM`.
 _FORM_PART = {"check": "check", "setup": "setup", "doctor": "next", "dig-ask": "for_agent"}
@@ -1653,7 +1778,7 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
            setup: dict[str, Any] | None = None, limit: dict[str, Any] | None = None,
            dig_html: str = "", far_html: str = "", far_card: str = "",
            doctor: dict[str, Any] | None = None, layout: dash.Layout | None = None, icon: str | None = None,
-           watched: str = "") -> str:
+           watched: str = "", compared: dict[str, Any] | None = None) -> str:
     """The start page for one reading of the project (`ready.read`).
 
     `check` is the button and the last run (`check.view`), for a server that
@@ -1697,6 +1822,10 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     ends, it draws the page anew in place (#1463). With script off the page
     is drawn whole by the server, loaded again while a run goes.
 
+    `compared` is the comparison beside the report the page is about
+    (`check.comparison`), where it is of that report: the Before and after
+    card, where the state has one (`_before_after`).
+
     The page opens with a link to its primary action, the first stop of
     Tab, then the headline with a line under it (`_subtitle`), the one
     primary button, and the figures on the left column beside the first card
@@ -1725,6 +1854,9 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     forms: set[str] = set()
     launches: list[tuple[str, str]] = []
     going = False
+    focus = dash.report_of((check or {}).get("offer") or {}, view["latest"])
+    after = (link("after-of", scenario=focus["key"]) if focus and focus.get("key") else link("after"))
+    parts["compare"] = _before_after(compared, after, layout.kpis) if compared else ""
     if check is not None and link("check"):
         going = bool(check["run"]) and check["run"]["status"] == "running"
         launches = [row for row in (_launches(check["offer"]), _commands(check["offer"])) if row]
@@ -1737,7 +1869,8 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
         reported = (run.get("status") == "done" and bool(run.get("report")) and run.get("do") != "elsewhere"
                     and "board" in named and (len(view["latest"]) <= 1 or run.get("scenario") == shown))
         parts["check"] = _check(check, step, link, far_html, above=target or "", table=len(view["latest"]) > 1,
-                                note=first, reported=reported)
+                                note=first, reported=reported,
+                                compared=not (parts["compare"] and "compare" in named))
         parts["run"] = "" if reported else _run_card(check, link, above=target or "", head=layout.headline.key)
         if not going:
             forms.add("check")
@@ -1781,7 +1914,6 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     # with flags where the agent's card is there to take them and the
     # server takes the press.
     cards = layout.cards.left + layout.cards.right + layout.cards.wide
-    focus = dash.report_of((check or {}).get("offer") or {}, view["latest"])
     parts["investigations"] = _investigations(view, link)
     # A hunt.json that does not load is said where the report is, when the
     # state has no card of investigations to say it in (#580).

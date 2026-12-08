@@ -481,6 +481,26 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
 .dash-cols.level:has([data-card="launches"]) > .dash-col > .dash-card:last-child { flex-grow: 1; align-content: start; }
 @media (max-width: 760px) { .ln-c { min-height: 52px; padding: var(--s2); } }
 
+/* Before and after: the two medians as bars on one axis, which ends at the limit where both are within it, and past
+   it at a round top where one is over, the limit's line across both bars; after in the move's colour. Under them the
+   move, how sure the comparison is of it and what differed between the two recordings, a pill each; the way to the
+   comparison at the foot. 8 between label, bar and figure; 12 between the bars, the axis and the pills. */
+.ba-bars { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--s3) var(--s3); align-items: center; }
+.ba-l { color: var(--ink2); font-size: var(--t-xs); }
+.ba-bar { position: relative; height: 6px; border-radius: var(--r-o); background: var(--track); }
+.ba-bar > i:first-child { display: block; height: 100%; border-radius: var(--r-o); background: var(--fill); }
+.ba-bar.ba-red > i:first-child { background: var(--red); }
+.ba-bar.ba-green > i:first-child { background: var(--green); }
+.ba-lim { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--ink); }
+.ba-v { min-width: 56px; text-align: right; font-weight: 500; white-space: nowrap; }
+.ba-v.ba-red { color: var(--red); }
+.ba-v.ba-green { color: var(--green); }
+.ba-ax { position: relative; display: flex; justify-content: space-between; color: var(--ink2); font-size: var(--t-xs);
+  margin-top: calc(var(--s2) * -1); min-height: 16px; }
+.ba-at { position: absolute; top: 0; translate: -50% 0; white-space: nowrap; }
+.ba-notes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.ba-d { color: var(--ink2); font-size: var(--t-xs); }
+
 /* Checks: the report's checks on a board by level. Needs attention and Worth a look are open lanes side by side, a
    head on --cell and the first tickets under it, the rest behind "N more"; Fine and Not checked are a row each,
    folded, its head naming the checks, which opens in place. 8 between heads, tickets and lanes; 12 between lanes

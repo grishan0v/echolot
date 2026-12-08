@@ -1258,12 +1258,13 @@ def test_the_link_to_the_comparison_appears_with_its_page(project, monkeypatch):
     project.ready().traces().report()
     site, _ = serving(project, window=1500.0)
     press(site, fields={"what": "record:coldStart"})
-    link = page_of(site).one("p", id="run-compare").one("a")
+    # Over the limit, the Before and after card says the comparison, and its foot leads to it (#1462).
+    link = page_of(site).one("a", id="ba-go")
     check("a route named `after` is all it takes", link.attrs["href"] == f"/{site.token}/after" and link.text == "See what changed")
     monkeypatch.setattr(ui, "ROUTES", [r for r in ui.ROUTES if r.name != "after"])
-    said = page_of(site).one("p", id="run-compare")
-    check("without the route there is no link: where the whole of it is", not said.all("a") and "comparison.md" in said.text,
-          said.text)
+    page = page_of(site)
+    check("without the route the card has no link to it", page.all("section", id="before-after")
+          and not page.all("a", id="ba-go"))
 
 
 def test_a_run_that_ended_is_history_once_something_newer_happened(project):
@@ -2173,9 +2174,9 @@ def test_check_again_from_the_answer_says_it_compared_with_that_investigation_s_
     page = page_of(site)
     check("the row names it", ran(site)[-1] == ("done", f"Comparing with round 1 of investigation #{fx.N}", "done"),
           ran(site))
-    said = page.one("p", id="run-compare").text
-    check("and so does the sentence the Check card says of the run", said.startswith(
-        f"It was compared with round 1 of investigation #{fx.N}. ") and "the report before it" not in said, said)
+    said = page.one("section", id="before-after").one("p", "sc-sub").text
+    check("and so does the Before and after card, which says the comparison in the Check card's place (#1462)",
+          said.endswith(f" · before: round 1 of investigation #{fx.N}") and not page.all("p", id="run-compare"), said)
     progress = get(site, "check/state").body
     check("the rows a page asks for while it runs say the same",
           f"Comparing with round 1 of investigation #{fx.N}" in progress, progress[:600])

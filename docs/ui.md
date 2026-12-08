@@ -203,6 +203,19 @@ from before the config named several scenarios says there where it is. How
 many checks found something is the lanes' to say. A report with no checks to
 lay out keeps its card.
 
+Once a check has been compared with the one before it, the card **Before and
+after** sets the two side by side: each one's median as a bar, on one axis
+that ends at the limit, or past it with the limit's line across both bars
+where a time is over it, and the median at the end of each row. Under the
+bars, in words, stand the move and how sure the comparison is of it
+("+0.70 s (+49%) · 95% sure", or why it cannot be: too few launches, no
+clear change) and, where the two were not recorded alike, what differed
+("The phone ran hot in one recording"). The line under its title counts the
+launches of each side, and names the investigation's round where that is
+"Before", the one the answer's **Check again** compared with. **More ›**
+says how a move is called and opens the comparison's page. Where this card
+stands, the Check card does not say the comparison again.
+
 ## Setting a project up
 
 On a project with no `echolot.yml` the start page asks **What do you want to

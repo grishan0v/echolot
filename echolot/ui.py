@@ -311,7 +311,9 @@ def _start(visit: Visit, params: dict[str, str]) -> Page:
                                   dig_html=digging, far_html=far,
                                   far_card=elsewhere_page.card(elsewhere.latest(site.project), site.url),
                                   doctor=doctor_page.pc_failed(visit.st, view["next"], site.url),
-                                  layout=layout, icon=icon, watched=_watched(site.project)))
+                                  layout=layout, icon=icon, watched=_watched(site.project),
+                                  compared=_comparison(visit, dash.report_of((found or {}).get("offer") or {},
+                                                                             view["latest"]))))
 
 
 def _anew(visit: Visit, params: dict[str, str]) -> Page:
