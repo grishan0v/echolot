@@ -1958,7 +1958,7 @@ rows[?change == 'appeared' || (change == 'grew' && holds)]
 доля, или двух, ровно между которыми она лежит, — когда окно идёт до конца
 записи), `window` (медиана каждой стороны, самый короткий и самый длинный
 запуск и прогоны; в `startup` — то же для первого кадра у запуска, который
-идёт дальше него), `notes` (`id`: `budget`, `few_runs`, `unlike`, `names`;
+идёт дальше него), `notes` (`id`: `budget`, `few_runs`, `unlike`, `names`, `drew_none`;
 `attention`, `title` и `text`; `unlike` ещё и перечисляет id предупреждений,
 которые называет, в `warnings`) и `checks` — по одному элементу на детектор:
 `movement`, `title`, `why`, предложение `text`, сколько находок (`findings`)

@@ -1893,7 +1893,7 @@ the `late` and `count` of the run the share is of, or of the two it is halfway
 between — where the window runs to the end of the recording), `window` (each side's median, least and
 most launch, and the runs; under `startup` the same of the first frame, for a
 launch that runs past it), `notes` (`id`: `budget`, `few_runs`, `unlike`,
-`names`;
+`names`, `drew_none`;
 `attention`, a `title` and a `text`; `unlike` also lists the ids of the
 warnings it says, under `warnings`) and `checks`, one item per detector:
 `movement`, `title`, `why`, the sentence `text`, how many `findings` went, came
