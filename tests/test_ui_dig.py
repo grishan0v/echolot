@@ -944,6 +944,8 @@ def test_an_agent_running_keeps_a_check_from_starting_and_the_start_page_says_wh
     # The Investigation card says it (#1462): that it runs, the round it is on, the way to its page.
     card = start.one("section", id="investigation")
     now = card.one("li", "now")
+    check("the round it is in is one step, with what it does now and no tick", now.one("a").text == "Round 1"
+          and not now.all("svg") and len(card.all("li")) == 1, card.text)
     check("the start page says an agent is at work, and what it does", card.one("span", id="inv-going").text == "agent at work"
           and "Building the app" in now.text and card.one("a", "bd-go").attrs["href"] == f"/{site.token}/hunt/1/answer"
           and not start.all("div", id="dig-on"), card.text)
@@ -961,6 +963,11 @@ def test_the_investigation_card_says_the_question_three_figures_and_the_last_rou
     launches they recorded and no causes yet, then its last rounds as steps,
     each opening its report, and the earlier ones counted."""
     project.ready().traces().report().hunt(1, "why is the launch <slow>", "open", reports=6, current=True)
+    for k, ms in enumerate((2100.0, 2000.0, 1900.0, 1800.0, 1800.0, 2000.0), start=1):
+        path = project.root / f".echolot/hunts/1/reports/{k:03d}.json"
+        report = json.loads(path.read_text(encoding="utf-8"))
+        report.setdefault("window", {})["duration_ms"] = ms
+        path.write_text(json.dumps(report), encoding="utf-8")
     site, _, _ = serving(project)
     start = page(get(site, ""))
     card = start.one("section", id="investigation")
@@ -977,7 +984,11 @@ def test_the_investigation_card_says_the_question_three_figures_and_the_last_rou
     check("each opens its report, and says which",
           [a.attrs["href"] for a in rounds] == [f"/{site.token}/hunt/1/report/{k}" for k in range(3, 7)]
           and rounds[0].attrs["aria-label"] == "Investigation 1, report 3", rounds[0].attrs)
-    check("with what it measured", all("recorded" in li.text for li in steps.all("li")), steps.text)
+    moved = [li.one("span", "inv-x").all("span")[0].text.split(" · ")[0] for li in steps.all("li")]
+    check("each says what it changed against the round before, so the steps read as progress", moved == [
+        "1.9 s, −0.1 s since round 2", "1.8 s, −0.1 s since round 3", "1.8 s, as in round 4",
+        "2.0 s, +0.2 s since round 5"], moved)
+    check("and how much it recorded", all("recorded" in li.text for li in steps.all("li")), steps.text)
     check("each round's number once, in its name", steps.all("li")[0].text.startswith("Round 3")
           and not steps.all("span", "inv-k"), steps.text)
     check("and its page, with the earlier rounds, is at the foot", card.one("a", "bd-go").text == "Open the investigation"

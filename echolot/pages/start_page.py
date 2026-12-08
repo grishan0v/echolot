@@ -1499,8 +1499,8 @@ def _inv_card(dug: dict[str, Any] | None, link: Link) -> str:
     filed, the launches they recorded, the causes of its answer, a dash
     while it has none), and its rounds as steps, the last ones, each with
     what its report measured (`answer_page.round_facts`). While an agent the
-    page started is at work, the last step says what it does now, and the
-    card says it is running; the way to the investigation's own page is at
+    page started is at work, the round it is in says what it does now, and
+    the card says it is running; the way to the investigation's own page is at
     its foot. Nothing where there is none to read."""
     found = (dug or {}).get("found")
     hunt = (found or {}).get("hunt")
@@ -1532,22 +1532,13 @@ def _inv_card(dug: dict[str, Any] | None, link: Link) -> str:
                             (str(causes), t("dash.inv.causes", n=causes)) if causes is not None
                             else ("—", t("dash.inv.causes_none"))))
     n = hunt.get("n")
-    steps = []
-    for k, report in rounds[-_ROUNDS_SHOWN:]:
-        facts = answer_page.round_facts(report) if report is not None else [t("answer.round_unread")]
-        line = " · ".join(facts)
-        # A round that reads opens its report, as the list of investigations did.
-        href = link("hunt-report", n=n, k=k) if report is not None and isinstance(n, int) else None
-        name = (f'<a href="{e(href)}" aria-label="{e(t("start.inv.report_label", n=n, k=k))}">'
-                f'{e(t("answer.round", n=k))}</a>' if href else e(t("answer.round", n=k)))
-        steps.append(f'<li class="inv-s"><span class="inv-x">{name}<span>{e(line[:1].upper() + line[1:])}</span>'
-                     f'</span>{kit.drawn("fine") if report is not None else ""}</li>')
-    if running:
-        # What the agent does now, after the rounds it filed: no round of its own until it files one,
-        # as the head counts them.
-        doing = (agent.get("phase") or {}).get("words") or t("dig.now.working")
-        steps.append(f'<li class="inv-s now"><span class="inv-x">{e(t("dash.inv.now"))}<span>{e(doing)}</span></span>'
-                     f'<span class="inv-pulse" aria-hidden="true"></span></li>')
+    doing = (agent.get("phase") or {}).get("words") or t("dig.now.working") if running else ""
+    steps = [_inv_step(n, rounds, i, link, doing if running and i == len(rounds) - 1 else "")
+             for i in range(max(len(rounds) - _ROUNDS_SHOWN, 0), len(rounds))]
+    if running and not rounds:
+        # Before its first round the agent's work is a step with no round.
+        steps.append(f'<li class="inv-s now"><span class="inv-x">{e(t("dash.inv.now"))}<span class="inv-doing">'
+                     f'{e(doing)}</span></span><span class="inv-pulse" aria-hidden="true"></span></li>')
     listed = f'<ol class="inv-steps" data-rove="in">{"".join(steps)}</ol>' if steps else ""
     # The earlier rounds are on the investigation's page, where its foot leads.
     href = link("answer-of", n=n) if isinstance(n, int) else None
@@ -1557,6 +1548,45 @@ def _inv_card(dug: dict[str, Any] | None, link: Link) -> str:
             f'<div class="sc-head"><h2 class="t-title" id="inv-h">{e(t("dash.inv.title"))}</h2>'
             f'<p class="sc-sub">{e(sub)}</p></div>{pill}</div>{asked}<div class="inv-fs">{figures}</div>'
             f'{listed}{go}</section>')
+
+
+def _inv_step(n: Any, rounds: list[tuple[int, Any]], i: int, link: Link, doing: str = "") -> str:
+    """One round of the Investigation card: its name, which opens its
+    report, and what it changed against the round before it, the time it
+    took and by how much it moved, so that the steps read as the
+    investigation went; the first, or one after a round with no time, what
+    it measured. The round the agent is in (`doing`, what it does now) has
+    the pulse in place of the tick: the head counts it as the round it is
+    on."""
+    k, report = rounds[i]
+    href = link("hunt-report", n=n, k=k) if report is not None and isinstance(n, int) else None
+    name = (f'<a href="{e(href)}" aria-label="{e(t("start.inv.report_label", n=n, k=k))}">'
+            f'{e(t("answer.round", n=k))}</a>' if href else e(t("answer.round", n=k)))
+    if report is None:
+        line = t("answer.round_unread")
+    else:
+        facts = answer_page.round_facts(report)
+        took = answer_page.round_ms(report)
+        prev_k, prev = rounds[i - 1] if i > 0 else (None, None)
+        before = answer_page.round_ms(prev) if prev is not None else None
+        if took and before:
+            # Both times in the unit and digits the larger is said in, and the
+            # move between them as they read: none where they read alike.
+            number, unit = plain.hum(max(took, before)).split(" ")
+            digits = max(len(number.partition(".")[2]), 1 if unit == "s" else 0)
+            now_, was = (float(kit.in_unit(ms, unit, digits).split(" ")[0]) for ms in (took, before))
+            said = kit.said_ms(kit.in_unit(took, unit, digits))
+            step = abs(now_ - was) * (1000 if unit == "s" else 1)
+            by = ("+" if now_ > was else "−") + kit.said_ms(kit.in_unit(step, unit, digits))
+            facts = [t("dash.inv.moved", took=said, by=by, prev=prev_k) if now_ != was
+                     else t("dash.inv.same", took=said, prev=prev_k), facts[-1]]
+        line = " · ".join(facts)
+        line = line[:1].upper() + line[1:]
+    now = f'<span class="inv-doing">{e(doing)}</span>' if doing else ""
+    mark = ('<span class="inv-pulse" aria-hidden="true"></span>' if doing
+            else kit.drawn("fine") if report is not None else "")
+    return (f'<li class="inv-s{" now" if doing else ""}"><span class="inv-x">{name}<span>{e(line)}</span>{now}</span>'
+            f'{mark}</li>')
 
 
 def _investigation(inv: dict[str, Any], link: Link) -> str:

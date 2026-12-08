@@ -590,6 +590,7 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
 .inv-x { flex: 1; min-width: 0; }
 .inv-x span { display: block; color: var(--ink2); font-size: var(--t-xs); }
 .inv-s .ico { flex: none; color: var(--ink2); }
+.inv-x .inv-doing { color: var(--blue); }
 .inv-pulse { flex: none; width: 8px; height: 8px; border-radius: var(--r-o); background: var(--blue); }
 .st .inv-pulse { width: 6px; height: 6px; margin: 0 2px; }
 @media (prefers-reduced-motion: no-preference) {

@@ -18958,20 +18958,26 @@ def _before_after_card_check(_report):
        "causes, the last rounds as steps that open their reports, and the round an agent is on, in every language "
        "(#1462)")
 def _investigation_card_check(_report):
+    import copy
     import html
     import re as re_
 
     from .pages import answer_page, i18n, start_page
 
     hunt = {"n": 3, "question": "why is the launch slow", "status": "open", "opened_at": "2026-11-11T09:00:00+00:00"}
-    reports = {k: _report for k in range(1, 7)}
+    # Each round the time it took: the last ones move by 0.1 s, then not at all.
+    reports = {}
+    for k, ms in enumerate((1900.0, 1900.0, 1800.0, 1700.0, 1720.0), start=1):
+        reports[k] = copy.deepcopy(_report)
+        reports[k].setdefault("window", {})["duration_ms"] = ms
     reports[6] = None
 
     def link(name, **params):
         return "/" + "/".join([name, *(str(v) for v in params.values())])
 
-    def drawn(agent=None, code="en", **more):
-        dug = {"found": {"hunt": {**hunt, **more}, "reports": reports}, "agent": agent or {}, "now": 1.7e9 + 600}
+    def drawn(agent=None, code="en", filed=None, **more):
+        dug = {"found": {"hunt": {**hunt, **more}, "reports": reports if filed is None else filed}, "agent": agent or {},
+               "now": 1.7e9 + 600}
         with i18n.use(code):
             return html.unescape(start_page._inv_card(dug, link)).replace("\u00a0", " ")
 
@@ -18987,9 +18993,28 @@ def _investigation_card_check(_report):
     assert ">Round 3<" in card and ">3<" not in card, "each round's number once"
     assert 'href="/answer-of/3">Open the investigation<' in card, card
     assert 'id="inv-going"' not in card and "inv-s now" not in card, card
-    going = drawn({"status": "running", "hunt": 3, "phase": {"words": "Building the app"}})
-    assert 'id="inv-going"' in going and re_.search(r'class="inv-s now">.*>Now<span>Building the app<', going), going
-    assert "Round 7" not in going, "no round of its own until the agent files one"
+    # Each round says what it changed against the round before: the steps read as the investigation went.
+    lines = re_.findall(r'</a><span>([^<]*)</span>', card)
+    said = [line.split(" · ")[0] for line in lines]
+    assert said == ["1.8 s, −0.1 s since round 2", "1.7 s, −0.1 s since round 3", "1.7 s, as in round 4"], said
+    # A round whose window missed its end has no time: the round after it says what it measured.
+    missed = copy.deepcopy(reports[2])
+    missed["window"]["end_anchor"] = {"glob": "app_marker", "matches": 0, "missed": "3/3"}
+    assert answer_page.round_ms(missed) is None, missed["window"]
+    after = drawn(filed={1: missed, 2: reports[3]})
+    assert "since round 1" not in after and "The launch takes 1.8 s" in after, after
+    first = drawn(filed={1: reports[1], 2: reports[3]})
+    assert re_.findall(r'</a><span>([^<]*)</span>', first)[0].startswith("The launch takes 1.9 s"), first
+    assert "1.8 s, −0.1 s since round 1" in first, first
+    # The round the agent is in is one step, with what it does now, and no tick.
+    filed = {k: reports[k] for k in range(1, 6)}
+    going = drawn({"status": "running", "hunt": 3, "phase": {"words": "Building the app"}}, filed=filed)
+    now = re_.search(r'<li class="inv-s now">(.*?)</li>', going)
+    assert 'id="inv-going"' in going and now and ">Round 5<" in now[1] and ">Building the app<" in now[1] \
+        and "inv-pulse" in now[1] and "<svg" not in now[1] and going.count('<li class="inv-s') == 4, going
+    # Before its first round, the agent's work is a step of its own.
+    assert re_.search(r'class="inv-s now"><span class="inv-x">Now<span class="inv-doing">Working<',
+                      drawn({"status": "running", "hunt": 3}, filed={})), "no round yet"
     assert 'id="inv-going"' not in drawn({"status": "running", "hunt": 4}), "another investigation's agent"
     closed = drawn(status="concluded", verdict={"causes": [{"title": "a"}, {"title": "b"}]},
                    closed_at="2026-11-11T11:00:00+00:00")
@@ -19001,6 +19026,7 @@ def _investigation_card_check(_report):
         russian
     assert not re_.search(r">[^<]*\b(Round|Open|rounds|causes)\b", russian), russian
     assert start_page._inv_card(None, link) == ""
+
 
 @logic("plain: a verdict on a window whose end was not found says which end and that the time was not judged, with "
        "no window and no ratio to the limit (#1540)")

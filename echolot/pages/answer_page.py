@@ -672,6 +672,14 @@ def round_facts(report: dict[str, Any]) -> list[str]:
     return facts
 
 
+def round_ms(report: dict[str, Any]) -> float | None:
+    """How long one round's window took, in ms: None where its report gives
+    it no time (`round_facts`)."""
+    if plain.window_warning({"window": _dict(report.get("window"))}):
+        return None
+    return _ctx(report).window_ms or None
+
+
 def runs_of(report: dict[str, Any]) -> int:
     """How many recordings a round's report read."""
     return _runs(report)

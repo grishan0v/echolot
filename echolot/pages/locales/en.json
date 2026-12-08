@@ -161,6 +161,8 @@
   "dash.inv.closed_after": "Closed after {span}",
   "dash.inv.running": "agent at work",
   "dash.inv.now": "Now",
+  "dash.inv.moved": "{took}, {by} since round {prev}",
+  "dash.inv.same": "{took}, as in round {prev}",
   "dash.inv.question": "“{question}”",
   "dash.inv.rounds": {"one": "round", "other": "rounds"},
   "dash.inv.recorded": {"one": "recording", "other": "recordings"},

@@ -225,12 +225,16 @@ While an investigation is open, and beside the agent's answer, the card
 **Investigation** shows it. It gives the question in quotes and three
 figures: the rounds it filed, the launches they recorded, and the causes of
 its answer, or a dash while it has none. Under them come the last four
-rounds as steps. Each step's round opens its report and says what that
-report measured; a report that does not read is said, not linked. The steps are one Tab stop,
+rounds as steps. Each step's round opens its report and says what changed
+against the round before: the time it took and its move since then, "1.8 s,
+−0.1 s since round 3", so the steps read as the investigation went. The
+first round, or one after a round with no time, says what it measured. A
+report that does not read is said, not linked. The steps are one Tab stop,
 moved with the arrow keys. While an agent the page started works in it, a
-blue **agent at work** pill stands in the card's head, and the last step, **Now**,
-says what the agent does at the moment: it has no round number until the
-agent files one, as the head counts them. **Open the investigation ›** at the card's foot
+blue **agent at work** pill stands in the card's head. The round it is in,
+the last one the head counts, is one step that says what the agent does at
+the moment, with a pulse in place of the tick; before its first round that
+step is **Now**. **Open the investigation ›** at the card's foot
 opens [its page](#the-other-pages), with every round. The **Reports** list does
 not show this investigation again.
 

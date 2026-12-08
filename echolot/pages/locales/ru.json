@@ -161,6 +161,8 @@
   "dash.inv.closed_after": "Закрыто через {span}",
   "dash.inv.running": "агент работает",
   "dash.inv.now": "Сейчас",
+  "dash.inv.moved": "{took}, {by} к раунду {prev}",
+  "dash.inv.same": "{took}, как в раунде {prev}",
   "dash.inv.question": "«{question}»",
   "dash.inv.rounds": {"one": "раунд", "few": "раунда", "many": "раундов"},
   "dash.inv.recorded": {"one": "запись", "few": "записи", "many": "записей"},
