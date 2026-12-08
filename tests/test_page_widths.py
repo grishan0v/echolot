@@ -245,6 +245,31 @@ def test_a_short_command_keeps_to_one_line_in_its_pill(chrome, tmp_path, lang):
         tab.close()
 
 
+@pytest.mark.parametrize("lang", ["en", "ru"])
+def test_at_a_phones_width_the_flag_stays_inside_its_tile(chrome, tmp_path, lang):
+    """#1580: at 390 px a check's Flag button is its flag alone, and its two
+    words, hidden there, still had boxes as wide as "Отметить" that reached
+    past the tile, in Russian past the screen. Hidden words take no box: the
+    flag and everything of it stays inside its tile."""
+    from echolot.pages import i18n
+    from tests.test_report_page import known
+    with i18n.use(lang):
+        tab = opened(chrome, tmp_path, plain.annotate(known()), 390, 812)
+    try:
+        ticks = tab.eval("[...document.querySelectorAll('.tick')].map(t => { const r = t.getBoundingClientRect(), "
+                         "tile = t.closest('.tile').getBoundingClientRect(); return [r.right, tile.right]; })")
+        check("the report has check tiles with a flag", ticks, ticks)
+        check("each flag inside its tile", all(right <= edge for right, edge in ticks), ticks)
+        past = [p for p in tab.eval(PAST) if p.startswith(("label.tick", "span.off", "span.on", "span.tick"))]
+        check("nothing of a flag runs past its tile", not past, past)
+        check("the page is as wide as the screen and no wider",
+              tab.eval("document.documentElement.scrollWidth") == 390, tab.eval("document.documentElement.scrollWidth"))
+        check("the flag's name is still its box's", all(tab.eval(
+            "[...document.querySelectorAll('.tick input')].map(i => Boolean(i.getAttribute('aria-label')))")))
+    finally:
+        tab.close()
+
+
 # The two labels of the limit's bar, and the bar: where each starts and ends on the screen.
 LABELS = """[...document.querySelectorAll('.lim-k span')].map(s => { const r = s.getBoundingClientRect();
   return [s.textContent, r.left, r.right, r.top, r.bottom]; }).concat([(b => [b.left, b.right])(
