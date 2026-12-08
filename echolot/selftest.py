@@ -18530,6 +18530,28 @@ def _caption_said_check(_report):
     assert render.clip_evidence("blocked in x", 80, str) == render.clip_evidence("blocked in x", 80)
 
 
+@logic("ui: a tile's sentence writes its times as its headline and bars do, \"180 мс собственной работы\" for the "
+       "engine's \"0.2 s of its own work\", which the CLI, the report and every other page keep (#1612)")
+def _sentence_times_check(_report):
+    from . import plain, words
+    from .pages import i18n
+
+    rows = [{"location": "inflate", "self_ms": 180.0, "total_ms": 180.0, "count": 1}]
+    report = {"window": {"duration_ms": 1000.0}, "detectors": [{"id": "main_thread_block", "checked": True,
+                                                                 "rows": rows}]}
+    plain.annotate(report)
+    found = report["detectors"][0]["plain"]["found"]
+    assert "`inflate`: 0.2 s of its own work" in found, found
+    said = plain.said_plain(report["detectors"][0], report, plain._Ctx(report))["found"]
+    assert i18n.english(said) == str(said), said
+    for code, ms in (("ru", "180 мс"), ("en", "180 ms")):
+        assert f" {ms} " in str(i18n.said(said, code, times=True)).replace("\u00a0", " "), i18n.said(said, code)
+    # Without `times`, a page says it as the engine does: the comparison, the board.
+    assert str(i18n.said(said, "en")) == str(said) and " 0,2 с " in str(i18n.said(said, "ru")).replace("\u00a0", " ")
+    time = words.Time("1.9 s", 1919.25)
+    assert time == "1.9 s" and i18n.figure(time, "en") == "1,919 ms" and i18n.figure(time, "ru") == "1\u00a0919 мс"
+
+
 @logic("ui: a tile's headline writes its first row's time as its bars do, \"180 мс\" over a bar of \"180 мс\", "
        "and a Russian page's percent, the colour key's included, has its no-break space (#1597)")
 def _headline_unit_check(_report):

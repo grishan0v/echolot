@@ -57,7 +57,7 @@ from typing import Any, Callable
 from . import launch as launch_mod
 from .merge import metric_of, said_surfaces
 from .tp import load_detectors
-from .words import Figure, Said, joined
+from .words import Figure, Said, Time, joined
 from .words import counted as _count
 
 NEEDS_ATTENTION = "needs_attention"
@@ -168,6 +168,12 @@ def hum(ms: float) -> str:
     if ms >= 1:
         return f"{ms:.0f} ms"
     return f"{ms:.1f} ms"
+
+
+def _hum(ms: float) -> Time:
+    """A row's time in a sentence of what a check found: as `hum` says it,
+    and with its milliseconds, so a page can write it as its bars do."""
+    return Time(hum(ms), ms)
 
 
 def hum_apart(a: float, b: float) -> tuple[str, str]:
@@ -798,7 +804,7 @@ def _more(rows: list[dict[str, Any]]) -> int:
 def _longest_wait(row: dict[str, Any], ctx: _Ctx) -> Said | str:
     if not row.get("max_ms"):
         return ""
-    ms = hum(float(row["max_ms"]))
+    ms = _hum(float(row["max_ms"]))
     apart = _apart(row, ctx)
     return Said("plain.found.longest_wait", f"The longest wait was {ms}{apart}.", ms=ms, apart=apart)
 
@@ -816,7 +822,7 @@ def _f_waits(rows, ctx):
         # Every row idle: no slice was open, the main thread had nothing to
         # do, and the row's thread posted its next message.
         n = _more(rows)
-        ms = hum(idle)
+        ms = _hum(idle)
         return _said(
             Said("plain.found.waits.idle", f"The main thread had nothing to do for {ms}{runs}, each time "
                  f"until {name} posted its next message.", ms=ms, runs=runs, name=name),
@@ -825,10 +831,10 @@ def _f_waits(rows, ctx):
             n > 0 and Said("plain.found.waits.idle_others",
                            f"{_count(n, 'other thread', 'other threads')} woke it, too.", n=n))
     n = sum(1 for r in rows if r is not top and _blocked(r) > 0)
-    ms = hum(v)
+    ms = _hum(v)
     inside = _BLOCKED_IN.search(str(top.get("detail") or ""))
     where = _name(inside.group(2)) if inside else ""
-    sat = hum(idle)
+    sat = _hum(idle)
     return _said(
         Said("plain.found.waits.main", f"The main thread waited {ms} for {name}{runs}.",
              ms=ms, name=name, runs=runs),
@@ -846,12 +852,12 @@ def _f_cpu(rows, ctx):
     # the fifth, and was not "busy for" that alone.
     top = rows[0]
     unnamed = "on work that nothing in the recording names"
-    ms, runs = hum(_value(top)), _tail(_runs(top, ctx))
+    ms, runs = _hum(_value(top)), _tail(_runs(top, ctx))
     if len(rows) == 1:
         who = _who("uninstrumented_cpu", top, ctx)
         return Said("plain.found.cpu.one", f"{who} spent {ms} of processor time {unnamed}{runs}.",
                     who=who, ms=ms, runs=runs)
-    total, n = hum(sum(_value(r) for r in rows)), len(rows)
+    total, n = _hum(sum(_value(r) for r in rows)), len(rows)
     where = (Said("plain.found.on.main", "the main thread")
              if on_main("uninstrumented_cpu", top, ctx.main) else _pool(top))
     return _said(
@@ -871,7 +877,7 @@ def _f_outlier(rows, ctx):
     if count <= 1:
         # One occurrence a repeat: its median, and the longest apart.
         once = _value(top) if apart else longest
-        ms, most = hum(once), hum(longest)
+        ms, most = _hum(once), _hum(longest)
         first = [Said("plain.found.outlier.once", f"One {name} took {ms}{runs}.", name=name, ms=ms, runs=runs)]
         if apart and longest > once:
             if ctx.noun == "launch":
@@ -882,13 +888,13 @@ def _f_outlier(rows, ctx):
                 first.append(Said("plain.found.outlier.once_apart.recording",
                                   f"In one recording it took {most}.", ms=most))
     else:
-        ms, most = hum(_value(top)), hum(longest)
+        ms, most = _hum(_value(top)), _hum(longest)
         first = [Said("plain.found.outlier.many", f"{name} took far longer than usual {count} times{runs}: "
                       f"{ms} together, {most} at worst{apart}.",
                       name=name, n=count, runs=runs, ms=ms, worst=most, apart=apart)]
-    takes = hum(float(usual.group(1))) if usual else ""
+    takes = _hum(float(usual.group(1))) if usual else ""
     mostly = _MOSTLY.search(str(top.get("detail") or ""))
-    deep, deep_ms = (_name(mostly.group(1)), hum(float(mostly.group(2)))) if mostly else ("", "")
+    deep, deep_ms = (_name(mostly.group(1)), _hum(float(mostly.group(2)))) if mostly else ("", "")
     n = _more(rows)
     return _said(
         *first,
@@ -902,7 +908,7 @@ def _f_outlier(rows, ctx):
 
 def _f_block(rows, ctx):
     top = rows[0]
-    name, ms, runs = _name(top["location"]), hum(_value(top)), _tail(_runs(top, ctx))
+    name, ms, runs = _name(top["location"]), _hum(_value(top)), _tail(_runs(top, ctx))
     n = _more(rows)
     return _said(
         Said("plain.found.block.own", f"The heaviest piece is {name}: {ms} of its own work{runs}.",
@@ -917,10 +923,10 @@ def _f_binder(rows, ctx):
     top = rows[0]
     v = _value(top)
     calls = "calls to the system or to other apps"
-    ms, runs = hum(v), _tail(_runs(top, ctx))
+    ms, runs = _hum(v), _tail(_runs(top, ctx))
     longest = ""
     if top.get("max_ms"):
-        most, apart = hum(float(top["max_ms"])), _apart(top, ctx)
+        most, apart = _hum(float(top["max_ms"])), _apart(top, ctx)
         longest = Said("plain.found.binder.longest", f"The longest took {most}{apart}.", ms=most, apart=apart)
     if on_main("binder_txn", top, ctx.main):
         first = [Said("plain.found.binder.main", f"The main thread waited {ms} for {calls}{runs}.",
@@ -940,7 +946,7 @@ def _f_binder(rows, ctx):
 def _f_monitor(rows, ctx):
     top = rows[0]
     v = _value(top)
-    who, ms, runs = _who("monitor_contention", top, ctx), hum(v), _tail(_runs(top, ctx))
+    who, ms, runs = _who("monitor_contention", top, ctx), _hum(v), _tail(_runs(top, ctx))
     n = _more(rows)
     return _said(
         Said("plain.found.monitor", f"{who} waited {ms} for a lock that another thread held{runs}.",
@@ -968,7 +974,7 @@ def _f_repeated(rows, ctx):
                     f"time differs too much between them to be the same work done twice.",
                     name=name, places=places)
     v = _value(top)
-    ms, runs = hum(v), _tail(_runs(top, ctx))
+    ms, runs = _hum(v), _tail(_runs(top, ctx))
     n = _more(rows)
     return _said(
         Said("plain.found.repeated", f"{name} is reached from {places} and costs {ms} together{runs}.",
@@ -987,7 +993,7 @@ def _f_init(rows, ctx):
     # launches where any piece was reported: as many as the most-seen piece.
     seen = max(rows, key=lambda r: (found_in(r) or (1, 1))[0])
     runs = _tail(_runs(seen, ctx))
-    piece, ms, n = _piece(top), hum(v), len(rows)
+    piece, ms, n = _piece(top), _hum(v), len(rows)
     return _said(
         Said("plain.found.init", f"The setup before the first screen was created took long{runs}.", runs=runs),
         Said("plain.found.init.only", f"Its only piece is {piece}: {ms}.", piece=piece, ms=ms) if n == 1 else
@@ -1004,10 +1010,10 @@ def _f_gc(rows, ctx):
     name = _name(thread_said(thread))
     where = (Said("plain.found.gc.on_main", " on the main thread") if main else
              Said("plain.found.gc.on_thread", f" on {name}", name=name) if thread else "")
-    count, ms, runs = int(top.get("count") or 1), hum(v), _tail(_runs(top, ctx))
+    count, ms, runs = int(top.get("count") or 1), _hum(v), _tail(_runs(top, ctx))
     longest = ""
     if top.get("max_ms"):
-        most, apart = hum(float(top["max_ms"])), _apart(top, ctx)
+        most, apart = _hum(float(top["max_ms"])), _apart(top, ctx)
         longest = Said("plain.found.gc.longest", f", the longest {most}{apart}", ms=most, apart=apart)
     n = _more(rows)
     return _said(
@@ -1021,7 +1027,7 @@ def _f_gc(rows, ctx):
 def _f_runnable(rows, ctx):
     top = rows[0]
     v = _value(top)
-    who, ms, runs = _who("runnable_starvation", top, ctx), hum(v), _tail(_runs(top, ctx))
+    who, ms, runs = _who("runnable_starvation", top, ctx), _hum(v), _tail(_runs(top, ctx))
     n = _more(rows)
     return _said(
         Said("plain.found.runnable", f"{who} was ready to work but had no free processor core for {ms}{runs}.",
@@ -1035,7 +1041,7 @@ def _f_runnable(rows, ctx):
 def _f_io(rows, ctx):
     top = rows[0]
     v = _value(top)
-    who, ms, runs = _who("io_wait", top, ctx), hum(v), _tail(_runs(top, ctx))
+    who, ms, runs = _who("io_wait", top, ctx), _hum(v), _tail(_runs(top, ctx))
     n = _more(rows)
     return _said(
         Said("plain.found.io", f"{who} slept {ms} waiting for the disk{runs}.", who=who, ms=ms, runs=runs),
@@ -1048,7 +1054,7 @@ def _f_io(rows, ctx):
 def _f_kernel(rows, ctx):
     top = rows[0]
     v = _value(top)
-    name, ms, runs = _name(thread_said(top["location"])), hum(v), _tail(_runs(top, ctx))
+    name, ms, runs = _name(thread_said(top["location"])), _hum(v), _tail(_runs(top, ctx))
     n = _more(rows)
     return _said(
         Said("plain.found.kernel", f"The main thread was held up inside the system for {ms}, until {name} "
@@ -1168,9 +1174,9 @@ def _late_said(late: list[dict[str, Any]], ctx: _Ctx) -> Said:
     many = (ctx.late if verdict == "Self Jank" and ctx.late is not None
             else top.get("verdict_frames"))
     many = round(float(many)) if isinstance(many, (int, float)) else None
-    ms = hum(v)
+    ms = _hum(v)
     if top.get("max_ms"):
-        most, apart = hum(float(top["max_ms"])), _apart(top, ctx)
+        most, apart = _hum(float(top["max_ms"])), _apart(top, ctx)
         cost = Said("plain.found.jank.cost_worst", f"{ms} past their deadlines together, {most} at worst{apart}",
                     ms=ms, worst=most, apart=apart)
     else:
@@ -1276,9 +1282,9 @@ def _f_risk(rows, ctx):
     what = (Said("plain.found.risk.unnamed", "and nothing in the recording names what it was doing")
             if top.get("location") == "uninstrumented work on the main thread"
             else Said("plain.found.risk.open", f"while {name} was open", name=name))
-    most = hum(longest)
+    most = _hum(longest)
     if count <= 1:
-        ms = hum(_value(top) if apart else longest)
+        ms = _hum(_value(top) if apart else longest)
         first = Said("plain.found.risk.once", f"The main thread went {ms} without answering, {what}{runs}.",
                      ms=ms, what=what, runs=runs)
     elif apart:
@@ -1297,7 +1303,7 @@ def _f_risk(rows, ctx):
 def _f_composables(rows, ctx):
     top = rows[0]
     own = top.get("self_ms") if top.get("self_ms") is not None else _value(top)
-    name, ms, runs = _name(top["location"]), hum(float(own)), _tail(_runs(top, ctx))
+    name, ms, runs = _name(top["location"]), _hum(float(own)), _tail(_runs(top, ctx))
     n = _more(rows)
     return _said(
         Said("plain.found.composables", f"{name} spent {ms} of its own time building the screen{runs}.",
@@ -1323,7 +1329,7 @@ def _f_recompose(rows, ctx):
 
 def _f_generic(rows, ctx):
     top = rows[0]
-    n, name, ms, runs = len(rows), _name(top.get("location")), hum(_value(top)), _tail(_runs(top, ctx))
+    n, name, ms, runs = len(rows), _name(top.get("location")), _hum(_value(top)), _tail(_runs(top, ctx))
     return _said(Said("plain.found.generic.count", f"{_count(n, 'result', 'results')}.", n=n),
                  Said("plain.found.generic.largest", f"The largest is {name}: {ms}{runs}.",
                       name=name, ms=ms, runs=runs))

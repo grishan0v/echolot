@@ -530,6 +530,9 @@ def test_every_word_in_a_row_is_the_reports():
     for det in rep["detectors"]:
         did, words = det["id"], det["plain"]
         said = words["found"] or (words["clean"] if det["attention"] == "fine" else words["reason"])
+        if words["found"]:
+            # As a tile says it: a time as its bars write it (#1612).
+            said = str(i18n.said(plain.said_plain(det, rep, plain._Ctx(rep))["found"], "en", times=True))
         check(f"{did}: the title", title_of(page, did) == words["title"])
         check(f"{did}: what it found, or what clean means, or why it could not look",
               said_of(page, did) == said.replace("`", ""), (said_of(page, did), said))
@@ -657,12 +660,13 @@ def test_the_panel_says_the_rows_sentences_again_and_then_measures():
     page = page_of(known())
     tile = rows_of(page)["main_thread_waits"]
     det = known()["detectors"][-1]
-    first, rest = det["plain"]["found"].replace("`", "").split(". ", 1)
+    first, rest = str(i18n.said(plain.said_plain(det, known(), plain._Ctx(known()))["found"], "en", times=True)).replace(
+        "`", "").split(". ", 1)
     check("the tile: the title, the first sentence of what was found, the level at its foot",
           tile.one("h3").text == det["plain"]["title"] and tile.one("p", "c-said").text == first + "."
           and tile.one("summary").one("span", "st").text == "Needs attention")
-    check("its figure is the time its sentence says (the row is 700 ms, of which it waited 0.5 s), beside the row",
-          tile.one("span", "n-big").text == "0.5 s" and "waited 0.5 s" in first and tile.one("span", "of").text == "worker_pool_#"
+    check("its figure is the time its sentence says (the row is 700 ms, of which it waited 497 ms), beside the row",
+          tile.one("span", "n-big").text == "497 ms" and "waited 497 ms" in first and tile.one("span", "of").text == "worker_pool_#"
           and tile.one("span", "runs-c").text == "in all 3 launches")
     panel = panel_of(page, "main_thread_waits")
     check("Details: the rest of what it found, then why it matters",

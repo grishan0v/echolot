@@ -890,8 +890,10 @@ failed attempts left, in its list, and in what a folder of recordings from
 elsewhere holds. That page says every line in its language too, from what
 the folder holds to the note on whose report it becomes. One value is
 written one way: a time in a caption under a bar has the precision of the
-bar's own figure, "56 ms" beside "56 ms", a tile's headline writes its
-first row's time as the bar under it does, "180 ms" over "180 ms", and a
+bar's own figure, "56 ms" beside "56 ms", a tile's headline and its
+sentence write the first row's time as the bar under them does, "180 ms"
+over "180 ms" and "180 ms of its own work" where the report says "0.2 s of
+its own work", and a
 Russian page puts a no-break space before every percent sign, the colour
 key's included, "39 %". A run on the start page is the
 page's own: its stages, its steps, how each stands and how long it has taken

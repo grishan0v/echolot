@@ -47,7 +47,7 @@ from .kit import e
 from ..files import runs as _runs
 from ..plain import found_in as _seen
 from ..plain import with_reading as _read
-from ..words import Figure, Said, joined
+from ..words import Figure, Said, Time, joined
 from ..words import is_number as _is_number
 
 CSS = ("base.css", "tiles.css", "picks.css", "report.css")
@@ -121,6 +121,10 @@ def _checks(report: dict[str, Any]) -> list[dict[str, Any]]:
         # What the check did not see is said beside what it found, or beside
         # "fine": `frame_jank` sees no frame of a map's `SurfaceView` (#1011).
         said = " ".join(t for t in (said, words.get("also")) if t)
+        # On its tile a time is written as the bars beside it write a row's,
+        # "180 ms" (`words.Time`, #1612); the board keeps the engine's units.
+        timed = {k: i18n.said(read.get(k), times=True) for k in ("found", "also")}
+        tile = " ".join(str(t) for t in timed.values() if t) if read.get("found") else said
         kind = kit.tone(level)
         out.append({
             "det": det, "id": did, "rows": rows, "level": level, "kind": kind,
@@ -130,9 +134,13 @@ def _checks(report: dict[str, Any]) -> list[dict[str, Any]]:
             "title": words.get("title") or det.get("title") or did,
             "why": words.get("why") or "",
             "said": said,
+            # What its tile says, a time as its bars write it.
+            "tile_said": tile,
             # What it found in English, which its tile's big figure is read
             # from (`_figure`) in every language.
             "english": english,
+            # The times it says, with their milliseconds (`words.Time`).
+            "times": [t for k in ("found", "also") for t in _said_times(read.get(k))],
             # What can be ticked: a check that found something.
             "hot": bool(rows) and kind in ("red", "yellow"),
             "order": (kit.TONES.index(kind), -max((_value(r) for r in rows), default=0.0), i),
@@ -372,6 +380,15 @@ def _first(said: str) -> tuple[str, str]:
     return (m.group(1), m.group(2)) if m else (said or "", "")
 
 
+def _said_times(said: Any) -> list[Time]:
+    """The `words.Time`s a sentence of the engine's says, in its order."""
+    if isinstance(said, Time):
+        return [said]
+    if not isinstance(said, Said):
+        return []
+    return [t for part in (*said.parts, *said.args.values()) for t in _said_times(part)]
+
+
 def _figure(c: dict[str, Any]) -> str:
     """The big figure of a check's tile: the first time its own first sentence
     says in the engine's English (`english`), whatever the page's language,
@@ -445,16 +462,20 @@ def _check_tile(c: dict[str, Any], ctx: Any, several: bool, placed: str = "", at
     links to its rows' longest occurrences on the timeline, already drawn;
     `at`, its place in the page's arrival (`kit.arrive`), if it has one;
     `wide`, whether it takes the grid's whole width (`kit.spans`)."""
-    first, rest = _first(c["said"])
+    first, rest = _first(c.get("tile_said") or c["said"])
     row = c["rows"][0] if c["rows"] else None
     tick = kit.tick_box(c["key"], c["kind"], c["title"], _request_lines(c), weight=_weight(c)) if c["hot"] else ""
     head = kit.tile_head(c["id"], e(c["title"]), right_html=tick, tag="h3", title_id=f"t-{c['key']}")
     head += f'<p class="c-since">{since}</p>' if since else ""
     where = plain.where_said(c["id"], row, ctx) if row is not None else ""
     big = _figure(c) if row is not None else ""
-    if big and big in (plain.hum(_value(row)), _said_ms(_value(row))):
-        # The first row's time, as its bars write it (#1597): "180 ms" over a
-        # bar of 180 ms, not "0.2 s".
+    # The headline's time as its bars and its sentence write it (#1597,
+    # #1612): "180 ms" over a bar of 180 ms, not "0.2 s"; a time its sentence
+    # holds as a `Time` by its milliseconds, the first row's where none says.
+    held = next((t for t in c.get("times") or () if str(t) == big), None)
+    if held is not None:
+        big = f"{kit.ms(held.ms)} ms"
+    elif big and big == _said_ms(_value(row)):
         big = f"{kit.ms(_value(row))} ms"
     said = str(i18n.said(where))
     # With no figure the line names its row only where the sentence under it
