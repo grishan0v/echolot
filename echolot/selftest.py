@@ -17227,6 +17227,37 @@ def _sizes_in_the_pages_language_check(_report):
         assert i18n.said(elsewhere.group_title(group)) == "Имена без сценария"
 
 
+@logic("ui: the page for a folder of recordings says its lead in its own language, the CLI's English kept, and the "
+       "Russian note on whose report it becomes names the head's button as the head does (#1584)")
+def _folder_lead_in_the_pages_language_check(_report):
+    from . import elsewhere
+    from .pages import i18n
+    folder = Path("/tmp/r")
+
+    def found(state, groups=(), **kw):
+        return elsewhere.Found(folder, "/tmp/r", state, list(groups), **kw)
+    scenario = elsewhere.Group("coldStart", files=[folder] * 3)
+    cases = {"missing": found("missing"), "file": found("file"), "empty": found("empty", inside=[("a", folder, 2)]),
+             "scenario": found("found", [scenario]), "kinds": found("found", [scenario, elsewhere.Group(None)], cut=True)}
+    for name, one in cases.items():
+        said = elsewhere.summary(one)
+        for part in said.parts or (said,):
+            assert i18n.english(part) == str(part), (name, part)
+        with i18n.use("ru"):
+            ru = i18n.said(said)
+        assert ru != str(said) and not _re_english(ru), (name, ru)
+    assert str(elsewhere.summary(cases["scenario"])) == "echolot found 3 recordings of the scenario `coldStart` in `/tmp/r`."
+    with i18n.use("ru"):
+        assert i18n.said(elsewhere.summary(cases["scenario"])) == "echolot нашёл 3 записи сценария `coldStart` в `/tmp/r`."
+        assert "«Проверить снова»" in i18n.t("ui.look.whose", out=".echolot/out/elsewhere")
+        assert i18n.t("dash.primary.check_again") == "Проверить снова"
+
+
+def _re_english(text: str) -> bool:
+    """Two Latin words in a row outside backticks: a sentence left in English."""
+    return bool(re.search(r"\b[A-Za-z]{2,}\s+[A-Za-z]{2,}\b", re.sub(r"`[^`]*`", "", text)))
+
+
 @logic("ui: recordings read from a folder become a report of their own, by `analyze` alone, and the "
        "scenario's report is not touched")
 def _(report):

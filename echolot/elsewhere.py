@@ -362,32 +362,43 @@ def group_text(group: Group, scenarios: list[str], each_s: float | None = None,
 
 
 def summary(found: Found) -> str:
-    """The page's first sentence about a folder."""
+    """The page's first sentence about a folder, said by a page in its
+    language (#1584)."""
     where = f"`{found.shown}`"
     if found.state == "missing":
-        return f"There is no folder {where}. Check the path, and look again."
+        return Said("elsewhere.summary.missing", f"There is no folder {where}. Check the path, and look again.",
+                    where=where)
     if found.state == "file":
-        return f"{where} is a file, and no recording: echolot reads files whose names end in {SAID_SUFFIXES}."
+        return Said("elsewhere.summary.file", f"{where} is a file, and no recording: echolot reads files whose "
+                    f"names end in {SAID_SUFFIXES}.", where=where)
     if found.state == "closed":
-        return f"echolot cannot open {where}: {found.why}."
+        return Said("elsewhere.summary.closed", f"echolot cannot open {where}: {found.why}.", where=where,
+                    why=found.why)
     if found.state == "empty":
-        text = (f"echolot found no recordings in {where}. It reads the files whose names end in {SAID_SUFFIXES}, "
-                "in the folder itself and not in the folders inside it.")
+        parts = [Said("elsewhere.summary.empty", f"echolot found no recordings in {where}. It reads the files whose "
+                      f"names end in {SAID_SUFFIXES}, in the folder itself and not in the folders inside it.",
+                      where=where)]
         if found.inside:
-            text += " Folders inside it hold some: name the one to read."
-        return text
+            parts.append(Said("elsewhere.summary.inside", "Folders inside it hold some: name the one to read."))
+        return joined(parts)
     n, groups = found.count, found.groups
-    if len(groups) == 1 and groups[0].name is not None:
-        kind = "the test" if groups[0].test else "the scenario"
-        text = f"echolot found {_counted(n, 'recording', 'recordings')} of {kind} `{groups[0].name}` in {where}."
+    count = _counted(n, "recording", "recordings")
+    if len(groups) == 1 and groups[0].test:
+        parts = [Said("elsewhere.summary.test", f"echolot found {count} of the test `{groups[0].name}` in {where}.",
+                      n=n, name=groups[0].name, where=where)]
+    elif len(groups) == 1 and groups[0].name is not None:
+        parts = [Said("elsewhere.summary.scenario", f"echolot found {count} of the scenario `{groups[0].name}` in "
+                      f"{where}.", n=n, name=groups[0].name, where=where)]
     elif len(groups) == 1:
-        text = f"echolot found {_counted(n, 'recording', 'recordings')} in {where}."
+        parts = [Said("elsewhere.summary.found", f"echolot found {count} in {where}.", n=n, where=where)]
     else:
-        text = (f"echolot found {n} recordings in {where}, of {len(groups)} kinds by their names. A report is of "
-                "one kind: choose which to read.")
+        parts = [Said("elsewhere.summary.kinds", f"echolot found {n} recordings in {where}, of {len(groups)} kinds by "
+                      "their names. A report is of one kind: choose which to read.", n=n, where=where,
+                      kinds=len(groups))]
     if found.cut:
-        text += f" The folder holds more than {LISTED} entries, and only the first {LISTED} were looked at."
-    return text
+        parts.append(Said("elsewhere.summary.cut", f"The folder holds more than {LISTED} entries, and only the first "
+                          f"{LISTED} were looked at.", listed=LISTED))
+    return joined(parts)
 
 
 def chosen_group(found: Found, scenarios: list[str], key: str | None = None) -> Group | None:
