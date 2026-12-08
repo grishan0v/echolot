@@ -523,3 +523,65 @@
     later();
   });
 })();
+
+// A cause's fix on the Causes card is one line (#1626). The page comes with
+// the whole fix, cut by the sheet where its row ends. Here a fix longer than
+// its row is cut after the last whole word that fits, and the comma or space
+// before the ellipsis goes with the rest: "…from a snapshot…", not
+// "…from a snapshot, …". The fix's own markup, a name in code, is kept as far
+// as it goes. Cut again from the whole fix when the row changes its width,
+// and once the page's face has loaded.
+(function () {
+  var E = window.echolot;
+  var TAIL = /[\s,;:.\u2013\u2014-]+$/;
+  var wholes = window.WeakMap ? new WeakMap() : null;
+  // The fix as the page brought it, put back in place of what was cut.
+  function restore(el, whole) {
+    while (el.firstChild) el.removeChild(el.firstChild);
+    Array.prototype.forEach.call(whole.childNodes, function (n) { el.appendChild(n.cloneNode(true)); });
+  }
+  function upTo(el, whole, k) {
+    restore(el, whole);
+    var walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), seen = 0;
+    while (walk.nextNode()) {
+      var n = walk.currentNode, re = /\S+/g, m;
+      while ((m = re.exec(n.data))) {
+        if (++seen < k) continue;
+        var rest = document.createRange();
+        rest.setStart(n, m.index + m[0].length); rest.setEndAfter(el.lastChild); rest.deleteContents();
+        n.data = n.data.replace(TAIL, '');
+        el.appendChild(document.createTextNode('\u2026'));
+        return;
+      }
+    }
+  }
+  function fit(el) {
+    if (!wholes) return;
+    if (!wholes.has(el)) wholes.set(el, el.cloneNode(true));
+    var whole = wholes.get(el);
+    restore(el, whole);
+    if (el.scrollWidth <= el.clientWidth) return;
+    var words = (el.textContent.match(/\S+/g) || []).length, lo = 1, hi = words - 1;
+    while (lo < hi) {
+      var k = Math.ceil((lo + hi) / 2);
+      upTo(el, whole, k);
+      if (el.scrollWidth <= el.clientWidth) lo = k; else hi = k - 1;
+    }
+    upTo(el, whole, lo);
+  }
+  E.wire(function () {
+    var fixes = E.all('.cz-fix');
+    if (!fixes.length) return;
+    function all() { fixes.forEach(fit); }
+    all();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(all);
+    if (!window.ResizeObserver) return;
+    var due = false;
+    var seen = new ResizeObserver(function () {
+      if (due) return;
+      due = true;
+      requestAnimationFrame(function () { due = false; all(); });
+    });
+    fixes.forEach(function (el) { if (E.once(el, 'fit')) seen.observe(el.parentNode); });
+  });
+})();

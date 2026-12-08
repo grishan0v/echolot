@@ -1740,3 +1740,53 @@ def test_on_a_phone_a_causes_arrow_ends_its_titles_last_line(project):
                 tab.close()
     finally:
         chrome.close()
+
+
+# For each Causes row's fix, once the page has settled at its width: its text, and whether it fits its row.
+# The page cuts its fixes in the frame after the one in which their rows changed size: three frames on, it has.
+FIXES = """new Promise(done => { const later = n => requestAnimationFrame(() => n ? later(n - 1) : done(
+  [...document.querySelectorAll('#causes-card .cz-fix')].map(f => [f.textContent, f.scrollWidth <= f.clientWidth])));
+  later(3); })"""
+
+
+@pytest.mark.skipif(CHROME is None, reason="no Chrome here to run the page")
+def test_a_causes_fix_cut_to_its_row_ends_on_a_word_and_its_ellipsis(project):
+    """#1626: a fix longer than its row is cut after the last whole word
+    that fits, and the comma or space before the cut goes too: "…from a
+    snapshot…", not "…from a snapshot, …". Cut again from the whole fix as
+    the row changes its width; a fix that fits is whole."""
+    from echolot.pages import i18n
+    from tests import answer_fixture as fx
+    an_answer(project)
+    wholes = [c["fix"].replace("`", "") for c in fx.VERDICT["causes"] if c.get("fix")]
+    chrome = browser.Chrome(CHROME)
+    try:
+        with running(project) as server:
+            for code, widths in (("en", range(340, 641, 10)), ("ru", (390,))):
+                tab = chrome.page(390, 844, reduce=True)
+                url = f"http://{ui.HOST}:{server.site.port}/{server.site.token}/"
+                tab.send("Network.setCookie", {"name": i18n.COOKIE, "value": code, "url": url})
+                tab.goto(url)
+                ends = set()
+                for width in (*widths, 1280):
+                    tab.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": 844, "deviceScaleFactor": 1,
+                                                                    "mobile": width < 700})
+                    fixes = tab.eval(FIXES)
+                    check(f"every fix fits its row ({code}, {width})", len(fixes) == len(wholes)
+                          and all(fits for _, fits in fixes), fixes)
+                    for (said, _), whole in zip(fixes, wholes, strict=True):
+                        kept = said.removesuffix("\u2026")
+                        check(f"a fix whole, or cut after a word of it, then the ellipsis ({code}, {width})",
+                              said == whole or (said.endswith("\u2026") and whole.startswith(kept)
+                                                and kept[-1:].isalnum() and not whole[len(kept)].isalnum()),
+                              (said, whole))
+                        ends.add(said)
+                    if width == 390:
+                        check(f"at 390 the long fixes are cut ({code})", [s for s, _ in fixes] != wholes, fixes)
+                check(f"at 1280 every fix is whole ({code})", [s for s, _ in fixes] == wholes, fixes)
+                if code == "en":
+                    check("where the cut falls after a comma, the comma goes too",
+                          "Read the items from a snapshot\u2026" in ends, sorted(ends))
+                tab.close()
+    finally:
+        chrome.close()
