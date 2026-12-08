@@ -474,6 +474,28 @@ def test_five_a_side_say_how_sure_and_what_differed(project):
           == "2 things differed")
 
 
+def test_the_same_recordings_on_both_sides_say_why_there_is_no_move(project):
+    """Both sides read one set of recordings: the card says that, not a
+    bare "not compared" (#1598)."""
+    _, after = every_movement()
+    after = {**after, "generated_at": "2026-10-15T15:41:27+00:00", "recorded_at": list(LAUNCHED),
+             "config": dict(CONFIG), "traces": [f"/p/.echolot/traces/coldStart_iter{i:03d}.perfetto-trace"
+                                                for i in range(3)]}
+    project.ready().report(data=after)
+    folder = project.root / ".echolot/out"
+    (folder / "before.json").write_text(json.dumps({**after, "generated_at": "2026-10-15T12:23:02+00:00"}),
+                                        encoding="utf-8")
+    code, _, err = run("compare", str(folder / "before.json"), str(folder / "report.json"), "-o", str(folder), "--html")
+    check("the comparison was made, of the same recordings", code == 0 and json.loads(
+        (folder / "comparison.json").read_text(encoding="utf-8"))["plain"]["verdict"]["reason"] == "same", err)
+    site = site_of(project)
+    for lang, said in (("en", "The same recordings on both sides: nothing to compare"),
+                       ("ru", "С обеих сторон те же записи — сравнивать нечего")):
+        line = card(site, lang).one("p", "ba-d")
+        check(f"{lang}: why there is nothing to compare, in place of the move", line.text == said
+              and not line.all("span", id="ba-moved") and not line.all("span", id="ba-sure"), line.text)
+
+
 def test_within_the_limit_the_axis_ends_at_it(project):
     folder = compared(project.ready(), worse=True)
     patched(folder, budget=2500.0)

@@ -1167,13 +1167,14 @@ def _before_after(cmp: dict[str, Any] | None, href: str | None, kpis: Sequence[d
     or past it where a time is over, with the limit's line across both, and
     each median at the end of its row, the one after in the move's colour;
     under them, in words, the move in the head's unit and digits
-    (`kit.one_unit`) and how sure the comparison is of it (`_sure`), and
-    what differed between the two recordings as a pill (`_caveat`). The line
-    under the title counts the launches of each side, and names the
-    investigation's round where that is "Before", the one the answer's Check
-    again compared with. More says how a move is called and leads to the
-    comparison's page. Nothing where the comparison has no two times to set
-    apart."""
+    (`kit.one_unit`) and how sure the comparison is of it (`_sure`), or,
+    where both sides are the same recordings, that there is nothing to
+    compare; and what differed between the two recordings as a pill
+    (`_caveat`). The line under the title counts the launches of each side,
+    and names the investigation's round where that is "Before", the one the
+    answer's Check again compared with. More says how a move is called and
+    leads to the comparison's page. Nothing where the comparison has no two
+    times to set apart."""
     reading = (cmp or {}).get("plain")
     window = reading.get("window") if isinstance(reading, dict) else None
     if not isinstance(window, dict):
@@ -1219,9 +1220,12 @@ def _before_after(cmp: dict[str, Any] | None, href: str | None, kpis: Sequence[d
     moved = t("dash.after.by", by=by, pct=pct) if delta else t("dash.after.same")
     runs = tuple(int(side.get("runs") or 1) for side in sides)
     caveat = _caveat(reading)
-    notes = (f'<p class="ba-d"><span id="ba-moved">{e(moved)}</span> · '
-             f'<span id="ba-sure">{e(_sure(cmp or {}, movement, runs, noun))}</span></p>'
-             + (f'<div class="ba-notes">{caveat}</div>' if caveat else ""))
+    # The same recordings on both sides: why there is no move to say (#1598).
+    same = movement == moves.NOT_COMPARED and (reading.get("verdict") or {}).get("reason") == "same"
+    said = (f'<span id="ba-same">{e(t("dash.after.same_recordings"))}</span>' if same
+            else f'<span id="ba-moved">{e(moved)}</span> · '
+                 f'<span id="ba-sure">{e(_sure(cmp or {}, movement, runs, noun))}</span>')
+    notes = f'<p class="ba-d">{said}</p>' + (f'<div class="ba-notes">{caveat}</div>' if caveat else "")
     filed = compare_page.filed_round(cmp or {})
     sub = t(f"dash.after.sub.{noun}", before=runs[0], after=runs[1], n=runs[1]) + (
         " · " + t("dash.after.sub.round", round=filed[1], n=filed[0]) if filed else "")
