@@ -849,14 +849,21 @@ def _form(offer: dict[str, Any], run: dict[str, Any] | None, link: Link, report:
     # of a press that records, and a card may read instead (#556).
     if several and len({c["label"] for c in choices}) > 1:
         label = t("start.form.start")
-    said = why or (choice["hint"] if choice else "")
-    if several and not why and len({c["hint"] for c in choices}) > 1:
+    def line(c: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
+        # Where the head's button reads, the button beside the line is
+        # Record again, and the line says what that takes (#1610).
+        if go_above and c["do"] == "read" and c.get("anew_hint"):
+            return c["anew_hint"], c.get("anew_hints") or {}
+        return c["hint"], c["hints"]
+
+    said = why or (line(choice)[0] if choice else "")
+    if several and not why and len({line(c)[0] for c in choices}) > 1:
         said = t("start.form.each")
     seen = bool(run and run.get("report") and report)
     # What the script needs to follow the choice and the number of launches:
     # each choice's own number to start at, and whether it takes one at all.
     offers = {f'{c["do"]}:{c["name"]}': {
-        "label": c["label"], "hint": c["hint"], "why": _why(offer, c) or "", "hints": c["hints"],
+        "label": c["label"], "hint": line(c)[0], "why": _why(offer, c) or "", "hints": line(c)[1],
         "anew": c["do"] == "read" and not offer.get("why") and not c.get("no_record"),
         "n": c["launches"], "asks": bool(c.get("asks"))} for c in choices}
     hidden = "" if several or not choice else f'<input type="hidden" name="what" value="{e(choice["do"] + ":" + choice["name"])}">'
