@@ -1493,7 +1493,7 @@ def _investigations(view: dict[str, Any], link: Link, but: Any = None) -> str:
 _ROUNDS_SHOWN = 4
 
 
-def _inv_card(dug: dict[str, Any] | None, view: dict[str, Any], link: Link) -> str:
+def _inv_card(dug: dict[str, Any] | None, link: Link) -> str:
     """The Investigation card: the open investigation, or the one the agent
     answered (`dug`, `ui._dug`): its question, three figures (the rounds it
     filed, the launches they recorded, the causes of its answer, a dash
@@ -1516,7 +1516,8 @@ def _inv_card(dug: dict[str, Any] | None, view: dict[str, Any], link: Link) -> s
     took = (ended if ended is not None else now) - opened if opened is not None and (ended or now) else None
     # In minutes, and only from a minute: "0 s" says nothing of an investigation.
     span = kit.lasted(round(took / 60) * 60) if took is not None and took >= 60 else ""
-    sub = t("dash.inv.open" if is_open else "dash.inv.closed") + (f" · {span}" if span else "")
+    sub = (t("dash.inv.open_for" if is_open else "dash.inv.closed_after", span=span) if span
+           else t("dash.inv.open" if is_open else "dash.inv.closed"))
     pill = (f'<span class="st blue" id="inv-going"><span class="inv-pulse" aria-hidden="true"></span>'
             f'{e(t("dash.inv.running"))}</span>' if running else "")
     question = hunt.get("question") if isinstance(hunt.get("question"), str) else ""
@@ -1539,21 +1540,18 @@ def _inv_card(dug: dict[str, Any] | None, view: dict[str, Any], link: Link) -> s
         href = link("hunt-report", n=n, k=k) if report is not None and isinstance(n, int) else None
         name = (f'<a href="{e(href)}" aria-label="{e(t("start.inv.report_label", n=n, k=k))}">'
                 f'{e(t("answer.round", n=k))}</a>' if href else e(t("answer.round", n=k)))
-        steps.append(f'<li class="inv-s"><span class="inv-k">{k}</span><span class="inv-x">'
-                     f'{name}<span>{e(line[:1].upper() + line[1:])}</span></span>'
-                     f'{kit.drawn("fine") if report is not None else ""}</li>')
+        steps.append(f'<li class="inv-s"><span class="inv-x">{name}<span>{e(line[:1].upper() + line[1:])}</span>'
+                     f'</span>{kit.drawn("fine") if report is not None else ""}</li>')
     if running:
         # What the agent does now, after the rounds it filed: no round of its own until it files one,
         # as the head counts them.
         doing = (agent.get("phase") or {}).get("words") or t("dig.now.working")
-        steps.append(f'<li class="inv-s now"><span class="inv-k"><span class="inv-pulse" aria-hidden="true"></span>'
-                     f'</span><span class="inv-x">{e(t("dash.inv.now"))}<span>{e(doing)}</span></span></li>')
-    earlier = len(rounds) - _ROUNDS_SHOWN
-    before = f'<p class="small sub">{e(t("dash.inv.earlier", n=earlier))}</p>' if earlier > 0 else ""
-    listed = f'{before}<ol class="inv-steps" data-rove="in">{"".join(steps)}</ol>' if steps else ""
-    page = next((inv.get("page") for inv in view.get("investigations") or () if inv.get("n") == n), None)
+        steps.append(f'<li class="inv-s now"><span class="inv-x">{e(t("dash.inv.now"))}<span>{e(doing)}</span></span>'
+                     f'<span class="inv-pulse" aria-hidden="true"></span></li>')
+    listed = f'<ol class="inv-steps" data-rove="in">{"".join(steps)}</ol>' if steps else ""
+    # The earlier rounds are on the investigation's page, where its foot leads.
     href = link("answer-of", n=n) if isinstance(n, int) else None
-    go = (f'<div class="bd-foot"><a class="bd-go" href="{e(href)}">{e(page or t("ready.inv.so_far"))}'
+    go = (f'<div class="bd-foot"><a class="bd-go" href="{e(href)}">{e(t("dash.inv.go"))}'
           f'{kit.drawn("chev")}</a></div>' if href else "")
     return (f'<section class="stack gap-3 inv-card" id="investigation" aria-labelledby="inv-h"><div class="bd-head">'
             f'<div class="sc-head"><h2 class="t-title" id="inv-h">{e(t("dash.inv.title"))}</h2>'
@@ -2018,7 +2016,7 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     # The investigation the state is about, as a card of its own (#1462): the
     # list under it has the others, and no line on an agent at work stands
     # beside the round it works on.
-    parts["inv"] = _inv_card(dug, view, link) if layout.state in (dash.HUNTING, dash.ANSWER) else ""
+    parts["inv"] = _inv_card(dug, link) if layout.state in (dash.HUNTING, dash.ANSWER) else ""
     shown = (((dug or {}).get("found") or {}).get("hunt") or {}).get("n") if parts["inv"] else None
     parts["investigations"] = _investigations(view, link, but=shown)
     if parts["inv"] and ((dug or {}).get("agent") or {}).get("status") == "running":

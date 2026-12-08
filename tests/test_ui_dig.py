@@ -944,7 +944,7 @@ def test_an_agent_running_keeps_a_check_from_starting_and_the_start_page_says_wh
     # The Investigation card says it (#1462): that it runs, the round it is on, the way to its page.
     card = start.one("section", id="investigation")
     now = card.one("li", "now")
-    check("the start page says an agent is at work, and what it does", card.one("span", id="inv-going").text == "running"
+    check("the start page says an agent is at work, and what it does", card.one("span", id="inv-going").text == "agent at work"
           and "Building the app" in now.text and card.one("a", "bd-go").attrs["href"] == f"/{site.token}/hunt/1/answer"
           and not start.all("div", id="dig-on"), card.text)
     check("there is no check to press: the page is the agent's, and its button is Stop (#1504)",
@@ -964,7 +964,7 @@ def test_the_investigation_card_says_the_question_three_figures_and_the_last_rou
     site, _, _ = serving(project)
     start = page(get(site, ""))
     card = start.one("section", id="investigation")
-    check("its head says it is open, and no agent runs", card.one("p", "sc-sub").text.startswith("Open")
+    check("its head says how long it is open, and no agent runs", card.one("p", "sc-sub").text.startswith("Open for ")
           and not card.all("span", id="inv-going"), card.one("p", "sc-sub").text)
     check("the question, as text", card.one("p", "inv-q").text == "“why is the launch <slow>”" and not start.all("slow"))
     figures = [(f.one("b").text, f.one("span").text) for f in card.all("div", "inv-f")]
@@ -978,8 +978,9 @@ def test_the_investigation_card_says_the_question_three_figures_and_the_last_rou
           [a.attrs["href"] for a in rounds] == [f"/{site.token}/hunt/1/report/{k}" for k in range(3, 7)]
           and rounds[0].attrs["aria-label"] == "Investigation 1, report 3", rounds[0].attrs)
     check("with what it measured", all("recorded" in li.text for li in steps.all("li")), steps.text)
-    check("the earlier rounds are counted", "2 earlier rounds are on the investigation's page" in card.text, card.text)
-    check("and its page is at the foot", card.one("a", "bd-go").text == "The rounds so far"
+    check("each round's number once, in its name", steps.all("li")[0].text.startswith("Round 3")
+          and not steps.all("span", "inv-k"), steps.text)
+    check("and its page, with the earlier rounds, is at the foot", card.one("a", "bd-go").text == "Open the investigation"
           and card.one("a", "bd-go").attrs["href"] == f"/{site.token}/hunt/1/answer")
     check("the list of investigations does not say it again", not start.all("ul", "invs"))
 
@@ -992,7 +993,7 @@ def test_the_investigation_card_beside_the_answer_counts_its_causes(project):
     figures = [(f.one("b").text, f.one("span").text) for f in card.all("div", "inv-f")]
     check("closed, with the causes of its answer", card.one("p", "sc-sub").text.startswith("Closed")
           and figures[2] == (str(causes), "cause" if causes == 1 else "causes"), (card.one("p", "sc-sub").text, figures))
-    check("and its page is the agent's answer", card.one("a", "bd-go").text == "Agent's answer")
+    check("and its page is at the foot", card.one("a", "bd-go").attrs["href"] == f"/{site.token}/hunt/1/answer")
 
 def test_a_second_press_starts_nothing(project):
     a_dig(project)

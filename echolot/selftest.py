@@ -18973,7 +18973,7 @@ def _investigation_card_check(_report):
     def drawn(agent=None, code="en", **more):
         dug = {"found": {"hunt": {**hunt, **more}, "reports": reports}, "agent": agent or {}, "now": 1.7e9 + 600}
         with i18n.use(code):
-            return html.unescape(start_page._inv_card(dug, {"investigations": []}, link))
+            return html.unescape(start_page._inv_card(dug, link)).replace("\u00a0", " ")
 
     def figures(html):
         return re_.findall(r'<div class="inv-f"><b>([^<]*)</b><span>([^<]*)</span>', html)
@@ -18981,23 +18981,26 @@ def _investigation_card_check(_report):
     card = drawn(opened_at="2023-11-14T22:13:20+00:00")
     runs = 5 * answer_page.runs_of(_report)
     assert figures(card) == [("6", "rounds"), (str(runs), "recordings"), ("—", "causes")], figures(card)
-    assert ">“why is the launch slow”<" in card and ">Open · 10 min<" in card, card
+    assert ">“why is the launch slow”<" in card and ">Open for 10 min<" in card, card
     assert re_.findall(r'href="/hunt-report/3/(\d)"', card) == ["3", "4", "5"], card
     assert "Its report is on disk and does not read as a report." in card and 'data-rove="in"' in card, card
-    assert "2 earlier rounds are on the investigation's page" in card and 'href="/answer-of/3"' in card, card
+    assert ">Round 3<" in card and ">3<" not in card, "each round's number once"
+    assert 'href="/answer-of/3">Open the investigation<' in card, card
     assert 'id="inv-going"' not in card and "inv-s now" not in card, card
     going = drawn({"status": "running", "hunt": 3, "phase": {"words": "Building the app"}})
     assert 'id="inv-going"' in going and re_.search(r'class="inv-s now">.*>Now<span>Building the app<', going), going
     assert "Round 7" not in going, "no round of its own until the agent files one"
     assert 'id="inv-going"' not in drawn({"status": "running", "hunt": 4}), "another investigation's agent"
     closed = drawn(status="concluded", verdict={"causes": [{"title": "a"}, {"title": "b"}]},
-                   closed_at="2026-11-11T09:00:00+00:00")
-    assert figures(closed)[2] == ("2", "causes") and ">Closed<" in closed, figures(closed)
-    russian = drawn(code="ru")
+                   closed_at="2026-11-11T11:00:00+00:00")
+    assert figures(closed)[2] == ("2", "causes") and ">Closed after 2 h<" in closed, figures(closed)
+    assert ">Closed<" in drawn(status="concluded", closed_at="2026-11-11T09:00:20+00:00"), "no span under a minute"
+    russian = drawn(code="ru", opened_at="2023-11-14T22:13:20+00:00")
+    assert ">Идёт 10 мин<" in russian and ">Открыть расследование<" in russian, russian
     assert "Расследование" in russian and figures(russian)[0] == ("6", "раундов") and "«why is the launch slow»" in russian, \
         russian
     assert not re_.search(r">[^<]*\b(Round|Open|rounds|causes)\b", russian), russian
-    assert start_page._inv_card(None, {"investigations": []}, link) == ""
+    assert start_page._inv_card(None, link) == ""
 
 @logic("plain: a verdict on a window whose end was not found says which end and that the time was not judged, with "
        "no window and no ratio to the limit (#1540)")

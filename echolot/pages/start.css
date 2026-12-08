@@ -587,11 +587,10 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
 .inv-f span { color: var(--ink2); font-size: var(--t-xs); }
 .inv-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
 .inv-s { display: flex; align-items: center; gap: var(--s3); padding: var(--s3); border-radius: var(--r-m); background: var(--cell); }
-.inv-k { flex: none; width: var(--s4); color: var(--ink2); text-align: center; }
 .inv-x { flex: 1; min-width: 0; }
 .inv-x span { display: block; color: var(--ink2); font-size: var(--t-xs); }
 .inv-s .ico { flex: none; color: var(--ink2); }
-.inv-pulse { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: var(--r-o); background: var(--blue); }
+.inv-pulse { flex: none; width: 8px; height: 8px; border-radius: var(--r-o); background: var(--blue); }
 .st .inv-pulse { width: 6px; height: 6px; margin: 0 2px; }
 @media (prefers-reduced-motion: no-preference) {
   .mo .inv-pulse { animation: inv-pulse 1.2s ease-in-out infinite; }

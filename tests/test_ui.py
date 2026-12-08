@@ -741,7 +741,8 @@ def test_a_page_is_one_entry_and_its_link_appears_with_it(project, monkeypatch):
     page = read(get(site).body)
     check("the answer is a step", [a.text for a in ways(page)] == ["Overview", "Report", "Agent's answer"])
     links = [a.text for a in page.one("section", id="investigation").all("a")]
-    check("and the Investigation card links to it, past its round (#1462)", links == ["Round 1", "Agent's answer"], links)
+    check("and the Investigation card links to it, past its round (#1462)", links == ["Round 1", "Open the investigation"],
+          links)
     monkeypatch.setattr(ui, "ROUTES", [r for r in ui.ROUTES if not r.name.startswith("answer")])
     page = read(get(site).body)
     check("without its routes: no step", [a.text for a in ways(page)] == ["Overview", "Report"])
@@ -2171,10 +2172,10 @@ def test_the_investigations_and_what_each_filed(project):
           all(q in listed for q in ("why is it <slow>", "the list stutters", "over the limit", "the lock is held over a read")))
     check("its own page, then each report it filed", [a.attrs["href"].split("/hunt/")[1] for a in items[1].all("a")]
           == ["1/answer", "1/report/1", "1/report/2", "1/report/3"])
-    check("the link says what the page shows: an answer, the rounds so far, the rounds of one that was left",
-          [a.text for a in (card.one("a", "bd-go"), items[0].all("a")[0], items[1].all("a")[0])]
-          == ["The rounds so far", "Its rounds", "Agent's answer"])
-    check("a report that does not read is said, not linked", [a.text for a in card.all("a")] == ["Round 1", "The rounds so far"]
+    check("the link says what the page shows: an answer, the rounds of one that was left",
+          [a.text for a in (items[0].all("a")[0], items[1].all("a")[0])] == ["Its rounds", "Agent's answer"])
+    check("a report that does not read is said, not linked",
+          [a.text for a in card.all("a")] == ["Round 1", "Open the investigation"]
           and "Its report is on disk and does not read as a report." in card.text, card.text)
     check("an investigation that filed none links to its page alone", [a.text for a in items[0].all("a")] == ["Its rounds"])
     archived = read(get(site, "hunt/1/report/2").body)
@@ -2287,7 +2288,7 @@ def test_an_investigations_page_in_each_state(project, demo_report, state):
     if state.startswith("open"):
         # Open, the start page is the investigation's, and its card leads to its page (#1504, #1462).
         go = first.one("section", id="investigation").one("a", "bd-go")
-        check("the start page's link says what it leads to", go.text == link
+        check("the start page's link leads to the investigation's page", go.text == "Open the investigation"
               and go.attrs["href"] == f"/{site.token}/hunt/{fx.N}/answer", go.text)
     else:
         check("ended, the start page has no card of it: the rail leads to it",

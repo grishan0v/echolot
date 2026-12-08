@@ -1183,7 +1183,7 @@ START_KEYS = frozenset({
     "project_setup.other.init_how", "project_setup.writes.agent", "project_setup.writes.config",
     "project_setup.writes.notes", "ready.ago.just_now", "ready.app.none", "ready.app.ok", "ready.computer.ok",
     "ready.computer.unchecked", "ready.hunt.kept_one", "ready.hunt.recorded",
-    "ready.inv.answer", "ready.inv.so_far", "ready.lead.app", "ready.lead.computer",
+    "ready.inv.answer", "ready.lead.app", "ready.lead.computer",
     "ready.lead.phone", "ready.next.no_app", "ready.phone.connected", "ready.phone.not_ready",
     "ready.phone.several", "ready.repo_read", "ready.report.made",
     "ready.runs.launch", "ready.state.green", "ready.state.grey", "ready.state.red", "ready.state_said.green",

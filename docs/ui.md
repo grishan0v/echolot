@@ -226,13 +226,12 @@ While an investigation is open, and beside the agent's answer, the card
 figures: the rounds it filed, the launches they recorded, and the causes of
 its answer, or a dash while it has none. Under them come the last four
 rounds as steps. Each step's round opens its report and says what that
-report measured; a report that does not read is said, not linked. Earlier
-rounds are counted on a line above the steps. The steps are one Tab stop,
+report measured; a report that does not read is said, not linked. The steps are one Tab stop,
 moved with the arrow keys. While an agent the page started works in it, a
-blue **running** pill stands in the card's head, and the last step, **Now**,
+blue **agent at work** pill stands in the card's head, and the last step, **Now**,
 says what the agent does at the moment: it has no round number until the
-agent files one, as the head counts them. The link at the card's foot opens
-[the investigation's page](#the-other-pages). The **Reports** list does
+agent files one, as the head counts them. **Open the investigation ›** at the card's foot
+opens [its page](#the-other-pages), with every round. The **Reports** list does
 not show this investigation again.
 
 ## Setting a project up
