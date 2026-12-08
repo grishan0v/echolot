@@ -569,6 +569,8 @@ def offer(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
         hints = ({str(n): hint(do, mode, n, section, before=before, each_s=each_s, cooled=cooled)
                   for n in range(1, MOST + 1)}
                  if counted else {})
+        anew_hints, anew_hint = _anew(project, name, do, mode, n, section, no_phone, before=before, each_s=each_s,
+                                      package=package, installed=asked.get(package or ""), gathered=len(files or ()))
         report_dir = project / cfg.report_dir
         choice = {"name": name, "mode": mode}
         runs = steps(project, str(known["path"]), choice, do, n if counted else None,
@@ -590,6 +592,8 @@ def offer(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
             # whose Recorded column says when it was last checked.
             "measures": _measures(cfg), "checked": not unread and _reads(report),
             "hints": hints,
+            # Where a press reads, what Record again beside it takes (#1610).
+            "anew_hints": anew_hints, "anew_hint": anew_hint,
             "hint": hints.get(str(n)) or hint(do, mode, None, section, unread=unread, before=before,
                                                      each_s=each_s, package=package,
                                                      installed=asked.get(package or ""),
@@ -1540,6 +1544,27 @@ _ANALYZE_KEPT = Said("check.end.analyze_kept", "The recordings are kept, and no 
 _NOT_ANALYSED = Said("check.end.not_analysed", "Nothing was analysed.")
 _GONE = Said("check.end.gone", "The process that ran it is gone: `echolot ui` was stopped, the terminal was closed, "
              "or the computer went to sleep.")
+def _anew(project: Path, name: str, do: str, mode: str, n: int, section: dict[str, Any], no_phone: Any, *,
+          before: int | None, each_s: float, package: str | None, installed: bool | None,
+          gathered: int) -> tuple[dict[str, Any], Any]:
+    """What recording anew takes, where a press of this choice reads the
+    recordings that are here and Record again beside it records them anew:
+    the line for each number of launches, and the line for this one. It
+    says the phone is needed, which the reading's line says it is not
+    (#1610). Nothing where a press records, or nothing can be recorded."""
+    if do != READ or no_phone:
+        return {}, ""
+    cooled = cool_s(project, name)
+    if mode == "gradle":
+        # A macrobenchmark's round says what it does on the phone itself.
+        return {}, hint(RECORD, mode, None, section, before=before, each_s=each_s, package=package,
+                        installed=installed, took=round_s(project, name), gathered=gathered)
+    lines = {str(k): joined([hint(RECORD, mode, k, section, before=before, each_s=each_s, cooled=cooled), _PHONE])
+             for k in range(1, MOST + 1)}
+    return lines, lines.get(str(n)) or ""
+
+
+_PHONE = Said("check.hint.phone_needed", "The phone is needed.")
 _TODO = Said("check.todo.fix", "What the command says above is the reason. Put that right, then press the button "
              "again.")
 

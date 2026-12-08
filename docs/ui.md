@@ -646,7 +646,8 @@ fix**.
 **Recordings that are already there** are read without the phone: when a
 scenario has recordings newer than its report, or recordings and no report,
 the button is **Read the recordings**, and it runs `analyze` alone. **Record
-again** beside it leaves them and records anew. Recordings in a folder
+again** beside it leaves them and records anew, and the line under it says what
+that takes: the launches, about how long, and that the phone is needed. Recordings in a folder
 elsewhere are read from the page too: see [below](#recordings-made-elsewhere).
 
 ### Measure the build on the phone instead

@@ -1969,15 +1969,33 @@ def test_recordings_that_are_there_are_read_without_the_phone(project, adb):
     check("the phone was asked for nothing but its list", all(a[:2] == ["adb", "devices"] for a in adb.asked))
 
 
+@pytest.mark.parametrize("lang, said, reading", [
+    ("en", ("5 launches, ", " The phone is needed."), ("Reading", "already here", "not needed")),
+    ("ru", ("5 запусков, ", " Нужен телефон."), ("Чтение", "уже здесь", "не нужен"))])
+def test_after_a_failed_reading_the_line_under_record_again_says_what_recording_takes(project, lang, said, reading):
+    """The head's button reads the recordings again; the one beside the
+    line records anew, and the line says what that takes: the launches,
+    about how long, and that the phone is needed (#1610)."""
+    site, _ = serving(project.ready(), fail="analyze", says="no process matches com.example.app")
+    press(site, fields={"what": "record:coldStart"})
+    page = read(get(site, Cookie=f"echolot-lang={lang}").body)
+    check("the head's button reads", button(page).text == {"en": "Read the recordings", "ru": "Прочитать записи"}[lang])
+    check("beside the line, Record again", "hidden" not in page.one("button", id="check-anew").attrs)
+    line = hint(page)
+    check("the line says what recording again takes", line.startswith(said[0]) and line.endswith(said[1]), line)
+    check("and nothing of the reading", not any(word in line for word in reading), line)
+
+
 def test_recordings_newer_than_the_report_wait_to_be_read_and_can_be_left(project):
     project.ready().report(within=True).traces(n=3)
     hour = time.time() - 3600
     os.utime(project.root / ".echolot" / "out" / "report.json", (hour, hour))
     site, echolot = serving(project)
     page = page_of(site)
-    check("they are read, and compared with the report before them", button(page).text == "Read the recordings" and hint(page) == (
-        "3 recordings are already here. Reading them takes about 10 seconds, then a comparison with the report before it. "
-        "The phone is not needed."), hint(page))
+    check("they are read, and compared with the report before them", button(page).text == "Read the recordings")
+    check("the line under Record again says what recording again takes (#1610)", hint(page) == (
+        "5 launches, about a minute and a half, then a comparison with the report before it. Nothing in your code "
+        "changes. The phone is needed."), hint(page))
     anew = page.one("button", id="check-anew")
     check("or left: Record again is the second choice", anew.text == "Record again" and "line" in anew.attrs["class"]
           and anew.attrs["name"] == "anew" and "hidden" not in anew.attrs)
@@ -2035,7 +2053,8 @@ def test_several_scenarios_are_choice_cards(project):
     offers = json.loads(page.one("form", id="check-form").attrs["data-offers"])
     check("the script has each choice's own button and line", {k: (v["label"], v["anew"]) for k, v in offers.items()} == {
         "record:coldStart": ("Check again", False), "read:feedScroll": ("Read the recordings", True)}
-        and offers["read:feedScroll"]["hint"].startswith("2 recordings are already here."), offers)
+        and offers["read:feedScroll"]["hint"].startswith("5 launches, ")
+        and offers["read:feedScroll"]["hint"].endswith(" The phone is needed."), offers)
 
 
 def test_the_scenario_chosen_goes_to_the_commands_as_an_argument(project):

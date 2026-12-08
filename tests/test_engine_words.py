@@ -267,10 +267,12 @@ def test_the_russian_start_page_says_the_engines_sentences_in_russian(project):
     check("the ready lines", "готов." in ready and "is ready." not in ready)
     a_run(project, "collect", done=2, end="stopped")
     page = get(site_of(project), Cookie="echolot-lang=ru").body
+    # The line beside Record again says what recording again takes (#1610).
     for said in ("Прочитать записи", "Остановлено.", "Сохранены 2 записи, ничего не проанализировано.",
-                 "2 записи уже здесь. Чтение займёт"):
+                 "Нужен телефон."):
         check(f"{said!r} is on the page", said in page, said)
-    for said in ("Read the recordings", "recordings are already here", "is ready.", "and nothing was analysed"):
+    for said in ("Read the recordings", "recordings are already here", "is ready.", "and nothing was analysed",
+                 "The phone is needed."):
         check(f"{said!r} is not", said not in page, said)
 
 

@@ -16526,6 +16526,26 @@ def _agent_phase_words_check(_report):
         assert dig_page.phase_words({"key": "nothing we know", "words": "Doing something"}) == "Работает"
 
 
+@logic("ui: where the head's button reads the recordings and Record again records them anew, the line beside it "
+       "says what recording again takes and that the phone is needed, in every language (#1610)")
+def _record_again_line_check(_report):
+    from .pages import i18n, start_page
+    from .words import Said, joined
+    anew = {"1": "1 launch.", "2": "2 launches."}
+    choice = {"do": "read", "name": "coldStart", "label": "Read the recordings", "hint": "Reading takes seconds.",
+              "hints": {}, "launches": 2, "asks": True, "chosen": True,
+              "anew_hint": joined(["2 launches.", Said("check.hint.phone_needed", "The phone is needed.")]),
+              "anew_hints": anew}
+    offer = {"choices": [choice], "most": 20}
+    for code, said in (("en", "The phone is needed."), ("ru", "Нужен телефон.")):
+        with i18n.use(code):
+            above = start_page._form(i18n.localised(offer), None, lambda *a, **k: "/x", None, go_above=True)
+            own = start_page._form(i18n.localised(offer), None, lambda *a, **k: "/x", None)
+        assert said in above and "Reading takes" not in above and "check-anew" in above, above
+        # Where the form's own button reads, the line is the reading's.
+        assert "Reading takes seconds." in own and said not in own.split('id="check-hint"')[1], own
+
+
 @logic("ui: the agent's panel says the page closed its investigation when the page did, "
        "and that the agent did only when it did, while it ran")
 def _(report):
