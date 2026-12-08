@@ -18559,6 +18559,18 @@ def _short_code_check(_report):
     assert "code.nw { white-space: nowrap; }" in kit.asset("base.css")
 
 
+@logic("pages: at a phone's width a check's Flag is its flag alone, and its hidden words take no box past the tile "
+       "(#1580)")
+def _flag_on_a_phone_check(_report):
+    import re as _re
+    from .pages import kit
+
+    phone = _re.search(r"@media \(max-width: 699px\) \{(.*?)\n\}", kit.asset("picks.css"), _re.S).group(1)
+    assert ".tick-w { display: none; }" in phone, phone
+    box = kit.tick_box("frame_jank", "red", "Frames", "req")
+    assert 'class="tick-w" aria-hidden="true"' in box and 'aria-label="' in box, box
+
+
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
     """[(check name, None if it passed else why)] — the judging half.
 
