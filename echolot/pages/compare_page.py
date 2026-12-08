@@ -478,7 +478,7 @@ def _resolved(c: dict[str, Any], noun: str) -> str:
     elif (c["movement"] == moves.NO_CHANGE and c["item"].get("uncounted") in _UNCOUNTED
           and len({said for said, _ in _pair(c, c["before"], c["after"])}) > 1):
         why = c["item"]["uncounted"]
-        share = f"{(moves.LAUNCH_SHARE if why == 'launch' else moves.SHARE):.0%}"
+        share = _pct(moves.LAUNCH_SHARE if why == "launch" else moves.SHARE)
         said = t("cmp.held.share", share=share) if why == "share" else _n(f"cmp.held.{why}", noun, share=share)
     else:
         return ""
@@ -702,11 +702,16 @@ def _overview(checks: list[dict[str, Any]], rule: str) -> str:
             + f'<nav class="legend" data-rove aria-label="{e(t("cmp.ov.label"))}">{"".join(rows)}</nav>{rule}</aside>')
 
 
+def _pct(share: float) -> str:
+    """A share as the page's language writes it, `20%` or «20 %»."""
+    return t("unit.pct", n=f"{share * 100:.0f}")
+
+
 def _rule(noun: str, plural: str, said: str) -> str:
     """The overview's Details: how many checks there are and in what order
     (`said`), and how a movement is decided, in a sentence each, with the
     numbers `moves` holds."""
-    share, launch = f"{moves.SHARE:.0%}", f"{moves.LAUNCH_SHARE:.0%}"
+    share, launch = _pct(moves.SHARE), _pct(moves.LAUNCH_SHARE)
     rows = [
         (moves.BETTER, t("cmp.rule.better_k"), _n("cmp.rule.better", noun, share=share, launch=launch,
                                                    least=moves.LEAST_RUNS)),

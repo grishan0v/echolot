@@ -529,8 +529,11 @@ def test_a_russian_comparison_says_what_was_held_and_what_moved_for_sure_in_russ
     check("and in the verdict's, with its check's name", "Но одна находка сдвинулась наверняка, в проверке, "
           "которая не сдвинулась: Compose:insertMovableContent (Тяжёлая работа на главном потоке)" in words
           and "Опоздавших кадров было 3,5 %, стало 3,5 %." in words, words)
+    with i18n.use("ru"):
+        page = compare_page.render(cmp)
     check("whose headline says that something inside moved", "Явного изменения нет, но внутри кое-что сдвинулось"
           in head.text, head.text)
+    check("and a card says its share as the language writes it", "Меньше 20\u00a0% — не в счёт." in page)
 
 
 def test_the_whole_window_before_and_after():
