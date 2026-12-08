@@ -105,6 +105,8 @@ code, .mono { font-family: var(--mono); font-size: .9em; }
 code { padding: 1px var(--s1); border-radius: var(--r-s); background: var(--cell); overflow-wrap: anywhere; }
 /* A name alone in brackets, "(app_marker)", or before an "'s": no pill, whose padding would read as a space (`kit.prose`). */
 code.in-p { padding: 0; background: none; }
+/* A name a colon, full stop, comma or semicolon follows, "`inflate`:": no right padding, which would read as a space before the mark. */
+code.in-r { padding-right: 0; }
 /* A short name keeps to one line: a command split in two reads as two words (`i18n.SHORT_CODE`). */
 code.nw { white-space: nowrap; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }

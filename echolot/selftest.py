@@ -15875,7 +15875,7 @@ def _(report):
     page = report_page.render(rep)
     grey = re.search(r'<div class="tile warn lv-grey" id="window-said" role="note">(.*?)</div></div>', page).group(1)
     yellow = re.search(r'<div class="tile warn lv-yellow" id="window-notes" role="note">(.*?)</div></div>', page).group(1)
-    assert grey.startswith(kit.icon_tile("info")) and "Read from <code>connected</code>" in grey, grey
+    assert grey.startswith(kit.icon_tile("info")) and "Read from <code class=\"in-r\">connected</code>" in grey, grey
     assert "Left out" not in grey and kit.WARN_MARK not in page, grey
     assert yellow.startswith(kit.icon_tile("warn")) and "<p>Left out: " in yellow, yellow
     view = {"latest": [{"key": "coldStart", "scenario": "coldStart", "path": "out/report.json",
@@ -16772,7 +16772,7 @@ def _(report):
         assert dig.aside(offered) == [lacks] and dig.aside(offered, "codex") == [], dig.aside(offered)
         ask = dig_page.report_parts([], "/t/dig/ask", True, None, who=["Claude Code"], aside=dig.aside(offered))["ask"]
         assert 'id="ask-start"' in ask and 'class="small sub dig-aside"' in ask \
-            and '<code class="nw">.codex/rules/echolot.rules</code>' in ask, ask
+            and '<code class="in-r nw">.codex/rules/echolot.rules</code>' in ask, ask
         absent = dig.Client(key="codex", why="Codex is not installed on this computer.")
         assert dig.aside([(claude, None), (absent, absent.why)]) == []
 
@@ -18771,12 +18771,24 @@ def _start_page_watches_check(_report):
     assert "data-mark" not in start_page.progress(None), "a page that does not wait is not told what to watch"
 
 
+@logic("pages: a name in backticks that a colon, full stop, comma or semicolon follows has no right padding, which "
+       "would read as a space before the mark: `in-r` (#1617)")
+def _marked_code_check(_report):
+    from .pages import kit
+
+    for mark in ":.,;":
+        assert kit.prose(f"`inflate`{mark} x") == f'<code class="in-r">inflate</code>{mark} x', kit.prose(f"`inflate`{mark}")
+    assert kit.prose("(`app_marker`).") == '(<code class="in-p">app_marker</code>).'
+    assert kit.prose("`inflate` x") == "<code>inflate</code> x"
+    assert "code.in-r { padding-right: 0; }" in kit.asset("base.css")
+
+
 @logic("pages: a short name in backticks that a line could break inside, `echolot probe`, keeps to one line in its "
        "pill; a longer one may wrap (#1571)")
 def _short_code_check(_report):
     from .pages import i18n, kit, md
 
-    assert kit.prose("Run `echolot probe`.") == 'Run <code class="nw">echolot probe</code>.'
+    assert kit.prose("Run `echolot probe` now") == 'Run <code class="nw">echolot probe</code> now'
     assert kit.prose("(`app_marker`)") == '(<code class="in-p">app_marker</code>)'
     long = "com.example.app.feature.checkout.ui.StoreRepository"
     assert kit.prose(f"`{long}`") == f"<code>{long}</code>" and len(long) > i18n.SHORT_CODE

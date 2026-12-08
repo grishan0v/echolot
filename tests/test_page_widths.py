@@ -249,6 +249,34 @@ def test_a_short_command_keeps_to_one_line_in_its_pill(chrome, tmp_path, lang):
         tab.close()
 
 
+# For each pill a mark follows, its right edge, where the mark starts, and its right padding.
+MARKED = """[...document.querySelectorAll('main code.in-r')].map(c => { const t = c.nextSibling;
+  if (!t || t.nodeType !== 3) return null; const r = document.createRange(); r.setStart(t, 0); r.setEnd(t, 1);
+  return [c.textContent, t.textContent[0], r.getBoundingClientRect().left - c.getBoundingClientRect().right,
+          getComputedStyle(c).paddingRight]; }).filter(Boolean)"""
+
+
+@pytest.mark.parametrize("lang", ["en", "ru"])
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+def test_a_pill_sits_against_the_mark_after_it(chrome, tmp_path, lang, dark):
+    """#1617: the heaviest piece's sentence read "`waitWhileAllocatingLocked` :
+    180 мс", the pill's right padding a gap before the colon."""
+    from echolot.pages import i18n
+    from tests.test_report_page import entry, row
+    rep = plain.annotate(make([entry("main_thread_block", [row("waitWhileAllocatingLocked", 180.0, self_ms=180.0),
+                                                           row("inflate", 120.0, self_ms=120.0)])]))
+    with i18n.use(lang):
+        tab = opened(chrome, tmp_path, rep, 1024, 800, dark=dark)
+    try:
+        pills = tab.eval(MARKED)
+        check("the sentence's name has a colon after it", any(name == "waitWhileAllocatingLocked" and mark == ":"
+                                                              for name, mark, *_ in pills), pills)
+        check("each sits against its mark, with no right padding",
+              all(gap < 0.5 and pad == "0px" for *_, gap, pad in pills), pills)
+    finally:
+        tab.close()
+
+
 @pytest.mark.parametrize("lang", ["en", "ru"])
 def test_at_a_phones_width_the_flag_stays_inside_its_tile(chrome, tmp_path, lang):
     """#1580: at 390 px a check's Flag button is its flag alone, and its two

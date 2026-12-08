@@ -170,7 +170,7 @@ def test_report_md_says_where_to_look_with_the_same_text_for_the_same_set(marker
 
 def test_a_link_in_report_md_is_its_words_on_a_page_unless_the_server_has_a_page_for_it() -> None:
     line = f"see [the longest of `x`, 1.0 ms, in `run`]({timeline.UI}/#!/?visStart=1&visEnd=2) here"
-    check("on disk: the words, no address", md.inline(line) == "see the longest of <code>x</code>, 1.0 ms, in "
+    check("on disk: the words, no address", md.inline(line) == 'see the longest of <code class="in-r">x</code>, 1.0 ms, in '
           "<code>run</code> here", md.inline(line))
     served = md.inline(line, {f"{timeline.UI}/#!/?visStart=1&visEnd=2": "/t/timeline/3"})
     check("served: the words lead to the server's page", 'href="/t/timeline/3"' in served

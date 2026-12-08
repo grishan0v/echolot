@@ -299,6 +299,9 @@ def t(key: str, **params: Any) -> str:
 # name a line could break inside, at a space, a hyphen or a slash, needs it.
 SHORT_CODE = 30
 _BREAKS = re.compile(r"[\s/-]")
+# The marks that sit against the word before them, which a pill's right
+# padding would part from it (`code_open`).
+_MARKS = (":", ".", ",", ";")
 
 
 def code_open(parts: list[str], i: int, said: str | None = None) -> str:
@@ -306,15 +309,18 @@ def code_open(parts: list[str], i: int, said: str | None = None) -> str:
     of text around it, whose own text is `said` where it is not `parts[i]`
     as it stands (a message's placeholder, filled): `in-p` where it stands
     alone in brackets, "(app_marker)", or takes an "'s", "SplashActivity's
-    frame", where the pill's padding would read as a space, and `nw` where
+    frame", where the pill's padding would read as a space; `in-r` where a
+    colon, a full stop, a comma or a semicolon follows it, "`inflate`: 180
+    ms", where its right padding would (#1617); and `nw` where
     it is short enough to keep to one line and holds a place a line could
     break (`SHORT_CODE`, `base.css`). Every page writes a name in backticks
     with it."""
     after = parts[i + 1] if i + 1 < len(parts) else ""
     alone = (parts[i - 1].endswith("(") and after.startswith(")")) or after.startswith(("'s", "\u2019s"))
+    marked = not alone and after.startswith(_MARKS)
     name = parts[i] if said is None else said
     short = len(name) <= SHORT_CODE and bool(_BREAKS.search(name))
-    classes = " ".join(c for c, on in (("in-p", alone), ("nw", short)) if on)
+    classes = " ".join(c for c, on in (("in-p", alone), ("in-r", marked), ("nw", short)) if on)
     return f'<code class="{classes}">' if classes else "<code>"
 
 
