@@ -985,10 +985,43 @@ def said_verdict(reading: dict[str, Any]) -> tuple[Any, Any]:
     side, and why nothing was compared (`reason`). The facts say less than
     the English does: a page in another language says what was measured,
     not every reason the reading gives. None for a part the reading lacks."""
+    said = _said_facts(reading)
+    if said is None:
+        return None, None
+    head, text, headline, parts, _moved = said
+    return (Said("cmp.verdict.headline", head, said=headline) if head else None,
+            Said("cmp.verdict.text", text, said=joined(parts)) if text else None)
+
+
+def said_line(reading: dict[str, Any]) -> Any:
+    """The verdict as one line, the Check card's: the reading's headline and
+    sentence joined, "Faster by 0.4 s. The launch went …", and in another
+    language a line that says the direction once (#1590): the headline,
+    then what was measured after a colon, «Быстрее на 0,4 с: было 1,9 с,
+    стало 1,5 с (−22 %)». None where the reading has neither."""
+    said = _said_facts(reading)
+    if said is None:
+        return None
+    head, text, headline, parts, moved = said
+    english = ". ".join(str(part).rstrip(".") for part in (head, text) if part) + "."
+    if moved and parts and parts[0].key in _THEN:
+        took = parts[0]
+        then = Said(_THEN[took.key], str(took)[:1].lower() + str(took)[1:], **took.args)
+        first = Said("cmp.verdict.head_then", f"{headline}: {then}", head=headline, then=then)
+        return Said("cmp.verdict.line", english, said=joined([first, *parts[1:]]))
+    stop = Said("cmp.verdict.head_stop", f"{headline}.", head=headline)
+    return Said("cmp.verdict.line", english, said=joined([stop, *parts]))
+
+
+def _said_facts(reading: dict[str, Any]) -> tuple[Any, Any, Said, list[Any], bool] | None:
+    """What `said_verdict` and `said_line` say: the reading's headline and
+    sentence, the headline and the sentence's parts from the facts, and
+    whether the verdict moved, so that its sentence opens on the two times
+    (`then`, `_took`'s word after a colon)."""
     v = reading.get("verdict") or {}
     head, text = v.get("headline"), v.get("text")
     if not head and not text:
-        return None, None
+        return None
     window = reading.get("window") or {}
     move, by, reason = v.get("movement"), v.get("by"), v.get("reason")
     b, a = _number(v.get("before_ms")), _number(v.get("after_ms"))
@@ -1002,6 +1035,7 @@ def said_verdict(reading: dict[str, Any]) -> tuple[Any, Any]:
                      n=runs[0], k=runs[1]) if all(isinstance(r, int) for r in runs) else None)
     few = measured is not None and min(runs) < LEAST_RUNS
     parts: list[Any] = []
+    moved = False
     if reason in _REASONS:
         key, english, text_key, text_english = _REASONS[reason]
         headline = Said(key, english)
@@ -1025,7 +1059,8 @@ def said_verdict(reading: dict[str, Any]) -> tuple[Any, Any]:
         gap = plain.hum(abs(hi - lo)) if move in (BETTER, WORSE) else _ms(abs(hi - lo))[1:]
         key, english = _HEADS[(on_first, move)]
         headline = Said(key, english.format(gap=gap), gap=gap)
-        parts = ([Said("cmp.verdict.first_frame", "To the first frame:"), first] if on_first else [took])
+        # The headline says which way and of what: the sentence says the two times.
+        parts, moved = [first if on_first else took], True
         if move not in (BETTER, WORSE):
             parts.append(Said("cmp.verdict.held", "The move holds, but it is not called a change."))
     else:
@@ -1033,6 +1068,7 @@ def said_verdict(reading: dict[str, Any]) -> tuple[Any, Any]:
         headline = (Said("cmp.verdict.no_change_moved", "No clear change, but something inside moved") if moved
                     else Said("cmp.verdict.no_change", "No clear change") if move == NO_CHANGE
                     else Said("cmp.verdict.not_compared", "Not compared"))
+        moved = False
         parts = [took]
         if move == NO_CHANGE and took is not None and took.key != "cmp.verdict.took" and not few:
             parts.append(Said("cmp.verdict.not_called", "A move that small or that unsure is not called a change."))
@@ -1041,11 +1077,12 @@ def said_verdict(reading: dict[str, Any]) -> tuple[Any, Any]:
                           n=LEAST_RUNS))
     elif reason not in ("apart", "no_time", "same"):
         parts.append(measured)
-    said = joined([p for p in parts if p])
-    return (Said("cmp.verdict.headline", head, said=headline) if head else None,
-            Said("cmp.verdict.text", text, said=said) if text else None)
+    return head, text, headline, [p for p in parts if p], moved
 
 
+# The two times said after a colon, as the line goes on from its headline.
+_THEN = {"cmp.verdict.took": "cmp.verdict.then", "cmp.verdict.took_more": "cmp.verdict.then_more",
+         "cmp.verdict.took_less": "cmp.verdict.then_less"}
 # Why a verdict compared nothing (`reason`): the headline's message and its
 # English, then the sentence's.
 _REASONS = {

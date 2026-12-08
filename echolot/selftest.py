@@ -18065,7 +18065,7 @@ def _report_one_unit_check(_report):
 
 
 @logic("ui: a comparison's verdict is said on a page in its language from the verdict's facts, its times in the "
-       "page's unit, and in English as the reading says it (#1574)")
+       "page's unit and its direction once, and in English as the reading says it (#1574, #1590)")
 def _verdict_from_facts_check(_report):
     import re as _re
     from . import moves
@@ -18098,7 +18098,14 @@ def _verdict_from_facts_check(_report):
         with i18n.use("ru"):
             said = f"{i18n.said(head)} {i18n.said(text)}"
         assert not _re.search(r"[A-Za-z]{3,}|\bms\b|\d\.\d", said), (case, said)
-        stack = [head.args["said"], text.args["said"]]
+        line = moves.said_line({"verdict": v, "window": window})
+        assert str(line) == f"{v['headline']}. {v['text']}", line
+        with i18n.use("ru"):
+            said = i18n.said(line)
+        assert not _re.search(r"[A-Za-z]{3,}|\bms\b|\d\.\d", said), (case, said)
+        # One way said once; "faster to the first frame, slower as a whole" names both, as it should.
+        assert case["by"] == moves.BY_BOTH or len(_re.findall(r"(?i)быстрее|медленнее", said)) <= 1, (case, said)
+        stack = [head.args["said"], text.args["said"], line.args["said"]]
         while stack:
             one = stack.pop()
             if isinstance(one, Said):
@@ -18109,9 +18116,14 @@ def _verdict_from_facts_check(_report):
     with i18n.use("ru"):
         worse = moves.said_verdict({"verdict": {**cases[0], "before_ms": 1420.0, "after_ms": 2120.0,
                                                 "headline": "Slower by 0.7 s", "text": "x"}, "window": window})
-        assert [i18n.said(p) for p in worse] == ["Медленнее на 0,7\u00a0с", "Было 1,4\u00a0с, стало 2,1\u00a0с: на 49% "
-                                                "дольше. Замеры: 5 до и 5 после."], \
+        assert [i18n.said(p) for p in worse] == ["Медленнее на 0,7\u00a0с", "Было 1,4\u00a0с, стало 2,1\u00a0с "
+                                                "(+49\u00a0%). Замеры: 5 до и 5 после."], \
             [i18n.said(p) for p in worse]
+        line = moves.said_line({"verdict": {**cases[1], "before_ms": 1900.0, "after_ms": 1500.0,
+                                            "headline": "Faster by 0.4 s", "text": "x"}, "window": window})
+        # The direction once, the two times after a colon (#1590).
+        assert i18n.said(line) == ("Быстрее на 0,4\u00a0с: было 1,9\u00a0с, стало 1,5\u00a0с (−21\u00a0%). "
+                                   "Замеры: 5 до и 5 после."), i18n.said(line)
 
 
 @logic("ui: the Launches cells, on the start page and the report, take one digit more where two would read alike, "

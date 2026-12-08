@@ -868,8 +868,9 @@ top of the comparison's page: its headline and its sentence are said from
 the comparison's facts, which way it moved and by how much, the two times,
 the share, the launches a side and why nothing was compared, so a page in
 another language says what was measured and leaves out the rest of the
-reading's reasons; `comparison.json`, `comparison.md` and the terminal keep
-the reading's English. So is what each check found, on its tile and on the start
+reading's reasons, and says the direction once: «Быстрее на 0,4 с: было
+1,9 с, стало 1,5 с (−22 %)» on the Check card. `comparison.json`,
+`comparison.md` and the terminal keep the reading's English. So is what each check found, on its tile and on the start
 page's board, said from its rows, and "the main thread" where a bar or a row
 names it; a name from the trace stays as the trace writes it. A tile writes
 its first row's name whole once, beside its figure: its bars and the sentence

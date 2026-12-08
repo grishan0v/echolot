@@ -293,6 +293,7 @@ def test_a_russian_page_says_the_verdict_from_its_facts_in_russian(before, after
         page = read(compare_page.render(cmp))
     said = [page.one("h1").text, page.one("p", "lead").text]
     check("the headline is the facts'", said[0] == headline, said)
+    check("its direction said once (#1590)", len(re.findall(r"(?i)быстрее|медленнее", " ".join(said))) <= 1, said)
     for text in said:
         check("no English sentence, no ms, no point", not re.search(r"[A-Za-z]{3,}|\bms\b|\d\.\d",
                                                                     text.replace("\u00a0", " ")), text)
