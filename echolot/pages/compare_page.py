@@ -180,8 +180,8 @@ def _notes(reading: dict[str, Any], names: Any = None) -> str:
     all, in a fold under it (`_one_side`)."""
     noun, _ = _words((reading.get("window") or {}).get("noun"))
     items = []
-    for n in reading.get("notes") or []:
-        tone, title, text = kit.tone(n.get("attention")), str(n.get("title") or ""), str(n.get("text") or "")
+    for n in moves.said_notes(reading):
+        tone, title, text = kit.tone(n.get("attention")), str(i18n.said(n["title"])), str(i18n.said(n["text"]))
         short = _one_side(names, noun) if n.get("id") == "names" else None
         listed = text.removesuffix(moves.NAMES_TAIL)
         items.append((tone, title, short, kit.fold(t("cmp.names"), f'<p class="small">{kit.prose(listed)}</p>'))
@@ -262,7 +262,7 @@ def _window_row(name: str, side: dict[str, Any], noun: str, plural: str, quiet: 
     ms, low, high, runs = float(side["ms"]), float(side["low_ms"]), float(side["high_ms"]), side.get("runs") or 1
     if runs == 1:
         dots, notes = [ms], [_n("report.one", noun)]
-        tip = [name, f"{kit.exact(ms)} ms"]
+        tip = [name, i18n.figure(f"{kit.exact(ms)} ms")]
     else:
         dots = [low, ms, high] if runs == 3 else [low, high]
         notes = [_range(say(low), say(high))] if low != high else []
@@ -331,7 +331,7 @@ def _window(reading: dict[str, Any]) -> str:
     title = _n("cmp.win.title_first", noun) if two else _n("cmp.win.title", noun)
     return ('<div class="cmp-fig">'
             + kit.chart(rows, top, mark=budget, title=title, per=1000.0 if seconds else 1.0,
-                        unit=(t("cmp.unit.s_median") if several else "s") if seconds else report_page.chart_unit(several))
+                        unit=(t("cmp.unit.s_median") if several else t("cmp.unit.s")) if seconds else report_page.chart_unit(several))
             + key + "</div>")
 
 
@@ -397,9 +397,10 @@ def _figures(c: dict[str, Any]) -> str:
     The arrow is a picture: a screen reader hears which figure is which."""
     (b, bw), (a, aw) = _pair(c, c["before"], c["after"])
     return (f'<div class="ba"><span class="vh">{e(t("cmp.vh.before"))} </span>'
-            f'<span class="ba-b{" ba-w" if bw else ""}">{e(b)}</span>'
+            f'<span class="ba-b{" ba-w" if bw else ""}">{e(i18n.figure(b))}</span>'
             f'<span class="ba-to" aria-hidden="true">{kit.drawn("arrow")}</span>'
-            f'<span class="vh">{e(t("cmp.vh.after"))} </span><span class="ba-a{" ba-w" if aw else ""}">{e(a)}</span></div>')
+            f'<span class="vh">{e(t("cmp.vh.after"))} </span>'
+            f'<span class="ba-a{" ba-w" if aw else ""}">{e(i18n.figure(a))}</span></div>')
 
 
 # Why a sum that moved is not called a change (`moves._check`, `uncounted`), in a line.

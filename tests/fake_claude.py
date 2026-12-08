@@ -74,10 +74,13 @@ def parse(args: list[str]) -> argparse.Namespace:
 
 def _report(n: int) -> dict[str, Any]:
     from tests.test_report_page import known
+    from echolot import plain
     data = known()
-    # Each round a launch 0.1 s quicker: the median and both ends move together.
+    # Each round a launch 0.1 s quicker: the median and both ends move together,
+    # and the verdict is of the launch the round measured, as `analyze` writes it.
     for key in ("duration_ms", "duration_ms_min", "duration_ms_max"):
         data["window"][key] -= 100 * (n - 1)
+    data["verdict"] = plain.verdict(data)
     return data
 
 

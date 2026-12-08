@@ -363,6 +363,35 @@ def test_a_launch_slower_short_of_a_change_is_grey_with_the_arrow_of_its_directi
                                                              for m in (moves.SLOWER, moves.FASTER)), shapes)
 
 
+def test_a_russian_comparison_says_its_notes_and_its_times_in_russian():
+    """#1589: the Russian comparison page said its two notes under the
+    verdict in English ("Still over the limit. The launch takes 1.42 s. …",
+    "Not certain check by check yet."), its axis in «s, медиана», and the
+    times on its check tiles and in their tooltips in "ms". The notes are
+    said anew from the reading's facts, and every time in «с» and «мс». The
+    technical comparison is the CLI's own text, and a check's explanation is
+    the reading's English: both are left out here."""
+    with i18n.use("ru"):
+        page = page_of(*known())
+    notes = page.one("ul", "notes")
+    check("the note of the limit, in Russian", "Всё ещё дольше лимита. Запуск длится 1,42 с. Вы задали 0,52 с, так что "
+          "это в 2,7 раза дольше." in notes.text, notes.text)
+    check("and the one on launches too few to say which single changes hold",
+          "По отдельным проверкам пока не сказать. Замеры: 3 до и 3 после." in notes.text, notes.text)
+    check("no note in English", not re.search(r"Still over|Not certain|The launch takes|times as long", notes.text),
+          notes.text)
+    unit = page.one("div", "cmp-fig").one("span", "ax-u").text
+    check("the axis in seconds, said in Russian", unit == "с, медиана", unit)
+    for node in page.all("div", "md") + page.all("p", "c-said") + page.all("p", "grp-s") + page.all("script"):
+        node.parent.kids.remove(node)
+    said = page.one("body").text + " ".join(v for n in page.walk() for k, v in n.attrs.items()
+                                             if k in ("data-tip", "aria-label", "title"))
+    check("a time in «мс» everywhere, never in ms", not re.search(r"\bms\b", said),
+          re.findall(r".{30}\bms\b.{10}", said))
+    tiles = [n.text for n in page.all("div", "ba")]
+    check("the tiles say their times so", any("мс" in t for t in tiles), tiles)
+
+
 def test_the_whole_window_before_and_after():
     page = page_of(*every_movement())
     fig = page.one("div", "cmp-fig")

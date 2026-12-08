@@ -1521,14 +1521,24 @@ def verdict(report: dict[str, Any], ctx: _Ctx | None = None) -> dict[str, Any]:
                 "text": joined([_takes(ctx.noun, _time(hum(ctx.window_ms))), *handed,
                                 Said("plain.verdict.no_limit",
                                      "No time limit is set, so there is nothing to compare it with.")])}
+    level, ratio, text = limit_said(ctx.noun, ctx.window_ms, budget, handed)
+    return {"level": level, "budget_ms": budget, "ratio": ratio, "warning": None, "text": text}
+
+
+def limit_said(noun: str, window_ms: float, budget: float, handed: list[Any] | None = None) -> tuple[str, float, Said]:
+    """A window held against its limit: the level, the ratio, and the
+    sentence, "The launch takes 1.9 s. You allowed 0.5 s, so it takes 3.8
+    times as long.", with what `handed` says between the two. The
+    comparison's note of the limit is this sentence of the report after, and
+    a page says it anew from the times (`moves.said_notes`)."""
     # The key, and what is said from it: the sentence's ratio is `verdict.ratio`
     # rounded to one decimal, never the rounded window over the rounded budget
     # ("1.9 s" over "0.5 s" is 3.8 where 1919 ms over 520 ms is 3.7).
-    ratio = round(ctx.window_ms / budget, 3)
-    took, limit = (_time(x) for x in hum_against(ctx.window_ms, budget, ratio))
+    ratio = round(window_ms / budget, 3)
+    took, limit = (_time(x) for x in hum_against(window_ms, budget, ratio))
     # Judged by the exact times: a window a tenth of a millisecond over the
     # limit has a ratio that rounds to 1.0 and is still not within it.
-    if ctx.window_ms <= budget:
+    if window_ms <= budget:
         level = FINE
         rest = Said("plain.verdict.within", f"You allowed {limit}, so it is within the limit.", limit=limit)
     else:
@@ -1540,8 +1550,7 @@ def verdict(report: dict[str, Any], ctx: _Ctx | None = None) -> dict[str, Any]:
                 Said("plain.verdict.over", f"You allowed {limit}, so it runs {over}% over.", limit=limit, over=over)
                 if over >= 1 else
                 Said("plain.verdict.just_over", f"You allowed {limit}, so it is just over the limit.", limit=limit))
-    return {"level": level, "budget_ms": budget, "ratio": ratio, "warning": None,
-            "text": joined([_takes(ctx.noun, took), *handed, rest])}
+    return level, ratio, joined([_takes(noun, took), *(handed or []), rest])
 
 
 def said_verdict(report: dict[str, Any], ctx: _Ctx | None = None) -> dict[str, Any]:

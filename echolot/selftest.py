@@ -18705,6 +18705,27 @@ def _window_side_range_check(_report):
     assert one["low_ms"] == one["ms"] == one["high_ms"] == 1500.0, one
 
 
+@logic("pages: a comparison's notes are said anew from the reading's facts where those say its English to the "
+       "letter, and keep their English where they do not (#1589)")
+def _comparison_notes_said_check(_report):
+    from . import moves
+    from .words import Said
+
+    window = {"noun": "launch", "budget_ms": 520.0, "before": {"ms": 2118.0, "runs": 3},
+              "after": {"ms": 1421.0, "runs": 3}}
+    notes = [{"id": "budget", "title": "Still over the limit.",
+              "text": "The launch takes 1.42 s. You allowed 0.52 s, so it takes 2.7 times as long."},
+             {"id": "few_runs", "title": "Not certain check by check yet.",
+              "text": "3 launches before and 3 after are too few to say which single changes hold. It takes four a "
+                      "side, or three against five."}]
+    said = moves.said_notes({"window": window, "notes": notes})
+    assert [n["title"].key for n in said] == ["cmp.note.still_over", "cmp.note.uncertain"], said
+    assert [n["text"].key for n in said] == [None, "cmp.note.uncertain_text"], said
+    assert [str(n["text"]) for n in said] == [n["text"] for n in notes], said
+    stale = moves.said_notes({"window": {**window, "after": {"ms": 1900.0, "runs": 3}}, "notes": notes[:1]})
+    assert not isinstance(stale[0]["text"], Said), "a note its facts do not say keeps its English"
+
+
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
     """[(check name, None if it passed else why)] — the judging half.
 

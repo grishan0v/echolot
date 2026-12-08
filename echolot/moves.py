@@ -455,9 +455,13 @@ class _Ctx:
     @property
     def a_side(self) -> str:
         """"3 launches before and 3 after", "one launch before and one after"."""
-        if self.na == 1:
-            return f"{self.counted(self.nb)} before and one after"
-        return f"{self.counted(self.nb)} before and {self.na} after"
+        return _a_side(self.noun, self.nb, self.na)
+
+
+def _a_side(noun: str, nb: int, na: int) -> str:
+    """The launches a side, as `_Ctx.a_side` says them, from the noun alone."""
+    counted = f"one {noun}" if nb == 1 else f"{nb} {noun + ('es' if noun == 'launch' else 's')}"
+    return f"{counted} before and {'one' if na == 1 else na} after"
 
 
 def _percent(was: float, now: float) -> str:
@@ -1177,9 +1181,9 @@ def _notes(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any],
     if ratio is not None:
         if ratio > 1:
             still = (_number(was.get("ratio")) or 0) > 1
-            title = "Still over the limit." if still else "Over the limit."
+            title = _NOTE_TITLES["Still over the limit." if still else "Over the limit."]
         else:
-            title = "Within the limit."
+            title = _NOTE_TITLES["Within the limit."]
         # The level and the sentence are the report's own, of the launch as it is now.
         text = str(now.get("text") or "")
         if by in (BY_STARTUP, BY_BOTH):
@@ -1189,9 +1193,8 @@ def _notes(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any],
                     "title": title, "text": text})
     if ctx.enough and stats.cut(ctx.nb, ctx.na) is None:
         out.append({"id": "few_runs", "attention": plain.WORTH_A_LOOK,
-                    "title": "Not certain check by check yet.",
-                    "text": f"{ctx.a_side[0].upper() + ctx.a_side[1:]} are too few to say which single changes "
-                            "hold. It takes four a side, or three against five."})
+                    "title": _NOTE_TITLES["Not certain check by check yet."],
+                    "text": _uncertain(ctx.noun, ctx.nb, ctx.na)})
     # The warnings' ids go with the note, for a reader that is not a person:
     # the GitHub Action's `unlike` output is this list (#535).
     unlike, ids = [], []
@@ -1208,13 +1211,55 @@ def _notes(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any],
     if unlike and cmp.get("comparable", True):
         things = "one thing" if len(unlike) == 1 else f"{len(unlike)} things"
         out.append({"id": "unlike", "attention": plain.WORTH_A_LOOK,
-                    "title": "Not recorded alike.",
+                    "title": _NOTE_TITLES["Not recorded alike."],
                     "text": f"Besides the app, {things} differed between the two: {'; '.join(unlike)}. "
                             "A time can move for that reason alone. The technical comparison says more.",
                     "warnings": ids})
     named = _one_side_note(cmp.get("names") or {}, ctx)
     if named is not None:
         out.append(named)
+    return out
+
+
+# A note's title, by its English: the message a page says it with.
+_NOTE_TITLES = {english: Said(key, english) for key, english in (
+    ("cmp.note.still_over", "Still over the limit."), ("cmp.note.over", "Over the limit."),
+    ("cmp.note.within", "Within the limit."), ("cmp.note.uncertain", "Not certain check by check yet."),
+    ("cmp.note.unlike", "Not recorded alike."), ("cmp.note.one_side", "Work only one side has."))}
+
+
+def _uncertain(noun: str, nb: int, na: int) -> Said:
+    """The note of launches enough for a verdict and too few for `compare`'s
+    Holds column: "3 launches before and 3 after are too few to say …"."""
+    side = _a_side(noun, nb, na)
+    return Said("cmp.note.uncertain_text", f"{side[0].upper() + side[1:]} are too few to say which single changes "
+                "hold. It takes four a side, or three against five.",
+                side=Said("cmp.note.a_side", side[0].upper() + side[1:], n=nb, k=na))
+
+
+def said_notes(reading: dict[str, Any]) -> list[dict[str, Any]]:
+    """The reading's notes as a page says them (#1589): each title, and the
+    text of the note of the limit and of the one on launches too few to say
+    which single changes hold, as a `words.Said` read anew from the
+    reading's facts, where those say the English the reading keeps, to the
+    letter. `comparison.json` keeps the English alone; a note whose facts say
+    otherwise, or that the facts cannot say, keeps its English."""
+    w = reading.get("window") or {}
+    noun = str(w.get("noun") or "launch")
+    after, budget = _number((w.get("after") or {}).get("ms")), _number(w.get("budget_ms"))
+    runs = [(w.get(k) or {}).get("runs") for k in ("before", "after")]
+    out = []
+    for note in reading.get("notes") or []:
+        note = dict(note)
+        title, text = str(note.get("title") or ""), str(note.get("text") or "")
+        note["title"] = _NOTE_TITLES.get(title, title)
+        fresh: Any = None
+        if note.get("id") == "budget" and after and budget:
+            fresh = plain.limit_said(noun, after, budget)[2]
+        elif title == "Not certain check by check yet." and all(isinstance(r, int) for r in runs):
+            fresh = _uncertain(noun, runs[0], runs[1])
+        note["text"] = fresh if fresh is not None and str(fresh) == text else text
+        out.append(note)
     return out
 
 
@@ -1251,7 +1296,7 @@ def _one_side_note(names: dict[str, Any], ctx: _Ctx) -> dict[str, str] | None:
     if not parts:
         return None
     return {"id": "names", "attention": plain.WORTH_A_LOOK,
-            "title": "Work only one side has.", "text": " ".join(parts) + NAMES_TAIL}
+            "title": _NOTE_TITLES["Work only one side has."], "text": " ".join(parts) + NAMES_TAIL}
 
 
 def _one_side_runs(rows: list[dict[str, Any]], side: str,
