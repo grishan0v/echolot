@@ -16534,16 +16534,50 @@ def _record_again_line_check(_report):
     anew = {"1": "1 launch.", "2": "2 launches."}
     choice = {"do": "read", "name": "coldStart", "label": "Read the recordings", "hint": "Reading takes seconds.",
               "hints": {}, "launches": 2, "asks": True, "chosen": True,
-              "anew_hint": joined(["2 launches.", Said("check.hint.phone_needed", "The phone is needed.")]),
+              "anew_hint": joined(["2 launches.", Said("check.hint.phone_needed", "Needs the phone.")]),
               "anew_hints": anew}
     offer = {"choices": [choice], "most": 20}
-    for code, said in (("en", "The phone is needed."), ("ru", "Нужен телефон.")):
+    for code, said in (("en", "Needs the phone."), ("ru", "Нужен телефон.")):
         with i18n.use(code):
             above = start_page._form(i18n.localised(offer), None, lambda *a, **k: "/x", None, go_above=True)
             own = start_page._form(i18n.localised(offer), None, lambda *a, **k: "/x", None)
         assert said in above and "Reading takes" not in above and "check-anew" in above, above
         # Where the form's own button reads, the line is the reading's.
         assert "Reading takes seconds." in own and said not in own.split('id="check-hint"')[1], own
+
+
+@logic("ui: an investigation's question is said in the page's language, its times in one unit with the "
+       "page's figures, from the facts kept beside it, and a question typed in as it was typed (#1601)")
+def _question_in_the_page_s_words_check(_report):
+    from .pages import answer_page, i18n
+
+    def hunt(key: str, english: str, **ms: float) -> dict:
+        return {"question": english, "asked": {"key": key, "question": english, "scenario": "coldStart", **ms}}
+
+    over = hunt("dig.question.over", "What makes coldStart take 1,920 ms against a time limit of 500 ms?",
+                took_ms=1920, budget_ms=500)
+    said = {"en": "What makes coldStart take 1.9 s against a time limit of 0.5 s?",
+            "ru": "Почему coldStart занимает 1,9\u00a0с при лимите 0,5\u00a0с?"}
+    for code in ("en", "ru"):
+        with i18n.use(code):
+            assert answer_page.asked(over) == said[code], answer_page.asked(over)
+            took = answer_page.asked(hunt("dig.question.took", "What is behind the 12,500 ms coldStart takes?",
+                                          took_ms=12500))
+            slower = answer_page.asked(hunt("dig.question.slower", "What made coldStart 0.3 s slower than the "
+                                            "report before it?", slower_ms=340))
+            window = answer_page.asked({**over, "asked": {**over["asked"], "scenario": None}})
+            assert "12,500" not in took and " ms" not in took and "мс" not in took, took
+            assert ("0.3 s" if code == "en" else "0,3\u00a0с") in slower, slower
+            # A limit set at 520 ms is said as set, and the time beside it to the same digits.
+            odd = answer_page.asked(hunt("dig.question.over", "What makes coldStart take 1,920 ms against a time "
+                                         "limit of 520 ms?", took_ms=1920, budget_ms=520))
+            assert odd == {"en": "What makes coldStart take 1.92 s against a time limit of 0.52 s?",
+                           "ru": "Почему coldStart занимает 1,92\u00a0с при лимите 0,52\u00a0с?"}[code], odd
+            assert ("the window" if code == "en" else "окно") in window, window
+    typed = {**over, "question": "Why is coldStart slow?"}
+    with i18n.use("ru"):
+        assert answer_page.asked(typed) == "Why is coldStart slow?"
+        assert answer_page.asked({**over, "asked": {**over["asked"], "took_ms": None}}) == over["question"]
 
 
 @logic("ui: the agent's panel says the page closed its investigation when the page did, "

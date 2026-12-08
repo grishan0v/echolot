@@ -1564,7 +1564,7 @@ def _anew(project: Path, name: str, do: str, mode: str, n: int, section: dict[st
     return lines, lines.get(str(n)) or ""
 
 
-_PHONE = Said("check.hint.phone_needed", "The phone is needed.")
+_PHONE = Said("check.hint.phone_needed", "Needs the phone.")
 _TODO = Said("check.todo.fix", "What the command says above is the reason. Put that right, then press the button "
              "again.")
 

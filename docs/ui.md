@@ -1115,6 +1115,18 @@ what one build alone answers). A report with no comparison beside it, or one
 whose comparison found nothing worse, opens with `--since unknown` and
 `Reference: none`, as before.
 
+**The question in the page's words.** The investigation keeps its question
+as the CLI wrote it, in English, and beside it the facts it was asked from:
+which question, the scenario and its times in milliseconds (`asked` in
+`hunt.json`). The investigation's page, its About row and the start page's
+Investigation card say the question from those facts, in the page's
+language, with both times in one unit and the page's figures: "What makes
+coldStart take 1.9 s against a time limit of 0.5 s?", «Почему coldStart
+занимает 1,9 с при лимите 0,5 с?». Both take the digits the limit needs, up
+to hundredths of a second: a limit set at 520 ms reads "0.52 s", and the time
+beside it "1.92 s". A question typed in at `echolot hunt`,
+or one that names what echolot did not find, is said as it was written.
+
 The dialog has **Copy the request**, for an agent of your own, and, where
 the page can start one, **Start it from here**. echolot has no model of its
 own: what it starts is Claude Code or Codex, the one installed on this

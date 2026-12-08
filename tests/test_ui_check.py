@@ -1970,7 +1970,7 @@ def test_recordings_that_are_there_are_read_without_the_phone(project, adb):
 
 
 @pytest.mark.parametrize("lang, said, reading", [
-    ("en", ("5 launches, ", " The phone is needed."), ("Reading", "already here", "not needed")),
+    ("en", ("5 launches, ", " Needs the phone."), ("Reading", "already here", "not needed")),
     ("ru", ("5 запусков, ", " Нужен телефон."), ("Чтение", "уже здесь", "не нужен"))])
 def test_after_a_failed_reading_the_line_under_record_again_says_what_recording_takes(project, lang, said, reading):
     """The head's button reads the recordings again; the one beside the
@@ -1995,7 +1995,7 @@ def test_recordings_newer_than_the_report_wait_to_be_read_and_can_be_left(projec
     check("they are read, and compared with the report before them", button(page).text == "Read the recordings")
     check("the line under Record again says what recording again takes (#1610)", hint(page) == (
         "5 launches, about a minute and a half, then a comparison with the report before it. Nothing in your code "
-        "changes. The phone is needed."), hint(page))
+        "changes. Needs the phone."), hint(page))
     anew = page.one("button", id="check-anew")
     check("or left: Record again is the second choice", anew.text == "Record again" and "line" in anew.attrs["class"]
           and anew.attrs["name"] == "anew" and "hidden" not in anew.attrs)
@@ -2054,7 +2054,7 @@ def test_several_scenarios_are_choice_cards(project):
     check("the script has each choice's own button and line", {k: (v["label"], v["anew"]) for k, v in offers.items()} == {
         "record:coldStart": ("Check again", False), "read:feedScroll": ("Read the recordings", True)}
         and offers["read:feedScroll"]["hint"].startswith("5 launches, ")
-        and offers["read:feedScroll"]["hint"].endswith(" The phone is needed."), offers)
+        and offers["read:feedScroll"]["hint"].endswith(" Needs the phone."), offers)
 
 
 def test_the_scenario_chosen_goes_to_the_commands_as_an_argument(project):

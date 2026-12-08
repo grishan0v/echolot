@@ -357,6 +357,54 @@ def test_a_press_opens_the_investigation_then_starts_the_client_in_it(project, m
           == str(dig.own_bin()) and state["steps"][0]["path"] == [str(dig.own_bin())], claude.env["PATH"])
 
 
+def test_the_question_the_press_asked_is_said_in_the_page_s_language_and_unit(project):
+    """The record keeps the question in the CLI's English, "1,920 ms against
+    a time limit of 500 ms"; a page says it from the facts kept beside it, in
+    its own language, unit and figures (#1601)."""
+    site, _, _ = serving(project, {"do": "nothing"})
+    press(site, "dig/start", ticked("main_thread_waits"))
+    record = hunt_mod.find(project.root, "1")
+    check("the facts are kept beside the question", record["asked"] == {
+        "key": "dig.question.over", "question": record["question"], "scenario": "coldStart",
+        "took_ms": 1920, "budget_ms": 500}, record.get("asked"))
+    for headers, said in (({}, "What makes coldStart take 1.9 s against a time limit of 0.5 s?"),
+                          ({"Cookie": "echolot-lang=ru"}, "Почему coldStart занимает 1,9 с при лимите 0,5 с?")):
+        answer = page(get(site, "hunt/1/answer", **headers))
+        head = answer.one("h1").text
+        check("the head says it", head == said, head)
+        check("and so does the title", said in answer.one("title").text, answer.one("title").text)
+        about = [d.one("dd").text for d in answer.one("dl", "props").all("div")]
+        check("as does the About row", said in about, about)
+        card = page(get(site, "", **headers)).one("section", id="investigation").one("p", "inv-q").text
+        check("and the start page's Investigation card", said in card and "1,920" not in card, card)
+
+
+def test_a_limit_set_at_520_ms_is_said_as_it_was_set():
+    """One unit for both times, to the digits the limit needs: "0.5 s" is a
+    limit nobody set (#1601)."""
+    from echolot.pages import answer_page, i18n
+    english = "What makes coldStart take 1,920 ms against a time limit of 520 ms?"
+    hunt = {"question": english, "asked": {"key": "dig.question.over", "question": english,
+                                           "scenario": "coldStart", "took_ms": 1920, "budget_ms": 520}}
+    for code, said in (("en", "What makes coldStart take 1.92 s against a time limit of 0.52 s?"),
+                       ("ru", "Почему coldStart занимает 1,92 с при лимите 0,52 с?")):
+        with i18n.use(code):
+            check(code, answer_page.asked(hunt).replace("\u00a0", " ") == said, answer_page.asked(hunt))
+    round_one = {"question": english, "asked": {**hunt["asked"], "budget_ms": 500}}
+    with i18n.use("ru"):
+        check("a round limit keeps a tenth", answer_page.asked(round_one).replace("\u00a0", " ")
+              == "Почему coldStart занимает 1,9 с при лимите 0,5 с?", answer_page.asked(round_one))
+
+
+def test_a_question_typed_in_is_said_as_it_was_typed(project):
+    from echolot.pages import answer_page
+    typed = {"question": "Why is coldStart 1,920 ms?", "asked": {"key": "dig.question.over",
+             "question": "What makes coldStart take 1,920 ms against a time limit of 500 ms?",
+             "scenario": "coldStart", "took_ms": 1920, "budget_ms": 500}}
+    check("facts made for another question are not used", answer_page.asked(typed) == typed["question"])
+    check("nor are none", answer_page.asked({"question": "why"}) == "why")
+
+
 def test_a_refusal_with_ways_past_it_is_laid_out_and_the_others_are_sentences():
     """#1272: one way is a line with no bullet; beside a reason of another
     client, each reason is a block of its own and each command's id its

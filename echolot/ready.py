@@ -1042,7 +1042,7 @@ def investigations(project: Path) -> list[dict[str, Any]]:
         out.append({
             "n": h.get("n"), "current": bool(h.get("current")),
             "when": _at(h.get("opened_at")), "status": h.get("status") or "open",
-            "question": h.get("question") or "", "plain": hunt_words(h),
+            "question": h.get("question") or "", "asked": h.get("asked"), "plain": hunt_words(h),
             "conclusion": h.get("conclusion") if isinstance(h.get("conclusion"), str) else None,
             # What its own page shows, for the link to it: the agent's answer
             # (a verdict, or the text it was closed with), the rounds so far

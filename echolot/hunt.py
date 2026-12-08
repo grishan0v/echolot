@@ -316,6 +316,18 @@ def _one_writer(create: bool = False) -> Callable[[_F], _F]:
     return wrap
 
 
+@_one_writer()
+def ask(project: Path, n: int, facts: dict[str, Any]) -> None:
+    """Keep beside investigation `n`'s question the facts it was asked from
+    (`dig.asking`): a page says it from them in its own language and unit
+    (#1601). Nothing where the investigation open now is another, or its
+    question is no longer the one they make."""
+    hunt = load(project)
+    if hunt and hunt.get("n") == n and hunt.get("question") == facts.get("question"):
+        hunt["asked"] = facts
+        save(project, hunt)
+
+
 def home(project: Path, hunt: dict[str, Any] | None) -> Path | None:
     """`.echolot/hunts/<n>/` — where an investigation keeps its own copies.
 

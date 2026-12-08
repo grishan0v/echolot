@@ -725,27 +725,44 @@ def hunt_question(report: dict[str, Any], change: bool = False, ref: Reference |
     what made the window that much slower than the report before it, where
     the comparison calls it slower, else what got worse since that report
     (`changed`)."""
+    return asking(report, change, ref)[0]
+
+
+def asking(report: dict[str, Any], change: bool = False,
+           ref: Reference | None = None) -> tuple[str, dict[str, Any] | None]:
+    """The question (`hunt_question`), and the facts a page says it from in
+    its own language and unit (#1601): the catalog's key, the scenario
+    and the times in milliseconds, with the question they make. None
+    where a part of it is the report's own English (what echolot did not
+    find)."""
     data = report_page._read(report)
     window = (data.get("window") or {}).get("duration_ms")
     name = data.get("scenario") or "the window"
+
+    def asked(key: str, english: str, **ms: float) -> tuple[str, dict[str, Any]]:
+        return english, {"key": key, "question": english, "scenario": data.get("scenario"), **ms}
+
     if ref is not None and ref.slower_ms:
-        return f"What made {name} {plain.hum(ref.slower_ms)} slower than the report before it?"
+        return asked("dig.question.slower", f"What made {name} {plain.hum(ref.slower_ms)} slower than the report before "
+                     "it?", slower_ms=ref.slower_ms)
     if change or ref is not None:
-        return f"What got worse in {name} since the report before it?"
+        return asked("dig.question.worse", f"What got worse in {name} since the report before it?")
     budget = (data.get("verdict") or {}).get("budget_ms")
     missed = report_page.not_found(data, name)
     if missed is not None:
         # What the screen's question says, and no time: the report judges
         # none where the window is not the scenario's in every recording (#861).
-        return f"What is behind what the report found in {name}? echolot did not find {missed[0]}."
+        return f"What is behind what the report found in {name}? echolot did not find {missed[0]}.", None
     if not isinstance(window, (int, float)) or isinstance(window, bool) or window <= 0:
-        return f"What is behind what the report found in {name}?"
+        return asked("dig.question.found", f"What is behind what the report found in {name}?")
     took = f"{window:,.0f} ms"
     if isinstance(budget, (int, float)) and not isinstance(budget, bool) and budget > 0:
         if window > budget:
-            return f"What makes {name} take {took} against a time limit of {budget:,.0f} ms?"
-        return f"What is behind the {took} {name} takes, within its time limit of {budget:,.0f} ms?"
-    return f"What is behind the {took} {name} takes?"
+            return asked("dig.question.over", f"What makes {name} take {took} against a time limit of {budget:,.0f} ms?",
+                         took_ms=window, budget_ms=budget)
+        return asked("dig.question.within", f"What is behind the {took} {name} takes, within its time limit of "
+                     f"{budget:,.0f} ms?", took_ms=window, budget_ms=budget)
+    return asked("dig.question.took", f"What is behind the {took} {name} takes?", took_ms=window)
 
 
 def _listed(items: Sequence[str]) -> str:
@@ -1215,7 +1232,7 @@ def start(project: Path, st: dict[str, Any], lines: list[dict[str, Any]], report
     name = report.get("scenario") or cfg.scenario_name
     several = len(cfg.scenarios) > 1
     ref = reference(project, report, where)
-    question = hunt_question(report, change, ref)
+    question, facts = asking(report, change, ref)
     echolot = [sys.executable, "-m", "echolot"]
     opening = [*echolot, "hunt", question, "--since", since(ref) if ref is not None else "unknown",
                "-c", str(known["path"]), *(["--scenario", name] if several else [])]
@@ -1230,6 +1247,9 @@ def start(project: Path, st: dict[str, Any], lines: list[dict[str, Any]], report
         said = _last_line(done.stderr) or _last_line(done.stdout) or "it said nothing"
         raise Refusal("The investigation could not be opened", f"`echolot hunt` said: {said}", 500)
     n = int(opened["n"])
+    if facts is not None:
+        # What a page says the question from, in its own language (#1601).
+        hunt_mod.ask(project, n, facts)
 
     def close(why: str) -> None:
         # Nobody will work in the investigation just opened: it is closed,

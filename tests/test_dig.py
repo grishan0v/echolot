@@ -668,6 +668,18 @@ def test_the_investigation_s_question_is_one_line_its_page_can_head():
     check("with none", dig.hunt_question(free) == "What is behind the 2,000 ms coldStart takes?")
     none = plain.annotate(make([entry("main_thread_waits", [row("worker", 700.0)])], duration=0))
     check("with no window", dig.hunt_question(none) == "What is behind what the report found in coldStart?")
+    # The catalog's English, filled as the CLI writes its figures, is the
+    # question the record keeps: a page says that one, in its own words (#1601).
+    from echolot.pages import i18n
+    for report in (known(), within, free, none):
+        english, facts = dig.asking(report)
+        times = {k: f"{facts[f]:,.0f} ms" for k, f in (("took", "took_ms"), ("limit", "budget_ms")) if f in facts}
+        with i18n.use("en"):
+            check(f"{facts['key']} says the same", i18n.t(facts["key"], name=facts["scenario"], **times) == english,
+                  (english, facts))
+    english, facts = dig.asking(known(), ref=dig.Reference(Path("r.json"), "r.json", "", 340))
+    with i18n.use("en"):
+        check("so does the slower one", i18n.t(facts["key"], name="coldStart", by=plain.hum(340)) == english, english)
 
 
 def test_a_start_missed_in_some_recordings_is_one_question_with_no_time():
