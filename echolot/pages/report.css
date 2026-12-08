@@ -36,7 +36,8 @@
 .seg { display: flex; gap: var(--s1); height: 40px; }
 .seg i { display: flex; align-items: center; min-width: 6px; border-radius: var(--r-m); padding: 0 var(--s3); overflow: hidden; white-space: nowrap;
   font-style: normal; font-size: var(--t-sm); font-weight: 500; line-height: 1; }
-.seg .s-small { padding: 0; }
+/* A segment whose label does not fit it whole: the label is there, and not drawn (`base.js` measures where it fits). */
+.seg .s-small { padding: 0; font-size: 0; }
 /* A segment's word is drawn only in a theme where it reads on its ground at 4.5:1 (`report_page._main_thread`): in the
    other, the key and the tip name the state. */
 :root[data-theme="light"] .seg .s-mute-light, :root[data-theme="dark"] .seg .s-mute-dark { font-size: 0; padding: 0; }

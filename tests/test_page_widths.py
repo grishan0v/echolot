@@ -162,8 +162,55 @@ def test_a_segment_writes_its_label_only_where_it_fits_and_reads(chrome, tmp_pat
         check("every label drawn inside fits its segment", all(inner <= shown for _, _, inner, shown, _ in drawn), drawn)
         check("and reads at 4.5:1 or more on it", all(r >= 4.5 for *_, r in drawn), drawn)
         check("the narrow segment has none", not segs[3][1], segs[3])
-        check("the two wide ones have theirs, the wait step's in the dark too (#1573)",
-              [s[0] for s in drawn] == ["s-sleep", "s-wait"], segs)
+        check("the wide ones have theirs, the wait step's in the dark too (#1573), and the working one's, which the "
+              "browser finds room for though the server's guess left it out (#1572)",
+              [s[0] for s in drawn] == ["s-on", "s-sleep", "s-wait"], segs)
+    finally:
+        tab.close()
+
+
+# Each segment of the bar: its state, whether its label is drawn, whether the label overflows it, whether the
+# segment has room for its label as the label's own face sets it, and its contrast there.
+ROOM = """(async () => {
+  await document.fonts.ready;
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const pen = document.createElement('canvas').getContext('2d');
+  const rgb = c => { const m = c.match(/^rgba?\\(([^)]*)\\)/), s = c.match(/^color\\(srgb ([^)]*)\\)/);
+    return m ? m[1].split(/[ ,]+/).slice(0, 3).map(Number) : s[1].split(' ').slice(0, 3).map(x => Number(x) * 255); };
+  const lum = c => { const [r, g, b] = rgb(c).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const face = getComputedStyle(document.querySelector('.seg-k li'));
+  return [...document.querySelectorAll('.seg i')].map(i => { const st = getComputedStyle(i);
+    pen.font = `500 14px ${face.fontFamily}`;
+    const need = pen.measureText(i.textContent || i.dataset.tip.split('\\n')[0]).width + 24;
+    return [i.className.split(' ')[0], Boolean(i.textContent) && parseFloat(st.fontSize) > 0, i.scrollWidth > i.clientWidth,
+            i.getBoundingClientRect().width >= need + 2, ratio(st.color, st.backgroundColor)]; });
+})()"""
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+@pytest.mark.parametrize("lang", ["en", "ru"])
+def test_the_browser_draws_a_label_wherever_it_fits(chrome, tmp_path, width, lang):
+    """#1572: whether a label fits was guessed on the server for the
+    narrowest bar, so at 1280 px "working · 0.9 s" was left out of a segment
+    with room for it. The browser measures each segment at the width it has:
+    at 1280 px every segment with room for its label, and a word that reads
+    there, has it; at 390 px no label runs past its segment."""
+    from echolot.pages import i18n
+    rep = a_launch(5000.0, 4500.0)
+    rep["window"]["main_thread"] = {"on_cpu": 900.0, "sleeping": 1700.0, "waiting_for_cpu": 2300.0,
+                                    "in_kernel": 100.0, "window_ms": 5000.0}
+    with i18n.use(lang):
+        tab = opened(chrome, tmp_path, rep, width, 900)
+    try:
+        segs = tab.eval(ROOM)
+        check("no label runs past its segment", not [s for s in segs if s[1] and s[2]], segs)
+        if width > 700:
+            missing = [s for s in segs if s[3] and s[4] >= 4.5 and not s[1]]
+            check("every segment with room for its label, where it reads, has it", not missing, segs)
+            check("the working one's among them, which the server's guess left out",
+                  next(s for s in segs if s[0] == "s-on")[1], segs)
     finally:
         tab.close()
 
