@@ -18183,6 +18183,9 @@ def _measured_words_rest_check(_report):
             russian = report_page.window_notes(report)
         assert len(russian) == len(file) and not set(russian) & set(english), russian
         assert all(_re.search("[а-яё]{4}", n) and not window.search(unquoted(n)) for n in russian), russian
+    with i18n.use("ru"):
+        said = " ".join(report_page.window_notes({"window": {"duration_ms": 1300.0}, **cases[6][1]}))
+    assert "Его время 2,1\u00a0с при медиане 1,3\u00a0с." in said, said  # in the page's unit (#1566)
 
 
 @logic("ui: a page in Russian writes a decimal with a comma, \"1,9 с\", and thousands apart by a space; in English a "

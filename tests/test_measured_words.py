@@ -158,6 +158,45 @@ def test_a_note_on_what_was_measured_is_said_without_the_window(case, code):
         check(f"{name} say no window", not WINDOW.search(words), words)
 
 
+ONE = {"traces": ["t0", "t1", "t2"], "runs": 3}
+ALONE = {"trace": "t0.perfetto-trace", "repeat": 1}
+IN_UNIT = [  # a note's times, said in the page's unit, under a head of 1.3 s (#1566)
+    ({}, ONE | {"first_since_install": [ALONE | {"installed_at": "10:02:11", "window_ms": 2100.0}]},
+     "Its time is 2.1 s against the set's median of 1.3 s.", "Его время 2,1 с при медиане 1,3 с."),
+    ({"start_anchor": {"glob": "feedOpen", "matches": 1}, "end_anchor": {
+        "glob": "feedShown", "matches": 1, "trampoline": {"from": "SplashActivity", "to": "MainActivity",
+                                                          "frame_ms": 412.0, "next_ms": 1310.0}}}, {},
+     "at 0.4 s, and the app went on by itself to `MainActivity` at 1.3 s", "в 0,4 с, а приложение само перешло к `MainActivity` в 1,3 с"),
+    ({"boot_receivers": [{"name": "com.example.app.BootReceiver", "ms": 84.0, "ms_min": 80.0, "ms_max": 96.0,
+                          "runs": "1/1"}]}, {},
+     "`com.example.app.BootReceiver` 0.08 s (0.08–0.10 s).", "`com.example.app.BootReceiver` 0,08 с (0,08–0,10 с)."),
+    ({"lost_ends": {"slices": 2, "states": 1, "died": 1, "died_with": "process", "runs": "1/1"}}, {},
+     "In the recording, the process died with 1 slice still open. echolot takes it to have ended where its thread "
+     "died, not to have run on to the end of the measurement, and `main_thread_outlier` does not count it.",
+     "В записи процесс умер, пока не кончилось 1 событие. echolot считает, что оно кончилось там, где умер его поток, "
+     "а не шло до конца измерения, и `main_thread_outlier` его не учитывает."),
+    ({}, ONE | {"unfinished": [ALONE]}, "Its launch had not drawn its first frame when the recording stopped",
+     "в ней запуск ещё не нарисовал первый кадр, когда запись остановилась"),
+    ({}, ONE | {"ended_elsewhere": [ALONE | {"activity": "LoginActivity", "others": "MainActivity"}]},
+     "(the screen it was left on last time, a login, an onboarding)",
+     "(экран, на котором его оставили в прошлый раз, вход, онбординг)"),
+]
+
+
+@pytest.mark.parametrize("window, top, en, ru", IN_UNIT)
+def test_a_note_says_its_times_in_the_pages_unit_and_one_recording_as_the_recording(window, top, en, ru):
+    """Under a head of 1.3 s a note says "2.1 s against the set's median of
+    1.3 s", not "2,100 ms"; with one recording, "in the recording", not "in
+    each of the 1 recording"."""
+    report = {"window": {"duration_ms": 1300.0, **window}, **top}
+    for code, words in (("en", en), ("ru", ru)):
+        with i18n.use(code):
+            said = " ".join(report_page.window_notes(report)).replace("\u00a0", " ")
+        check(f"{code} says it so", words in said, said)
+        check(f"{code} says no ms beside it", not re.search(r"\d (ms|мс)\b", said), said)
+        check(f"{code} counts no single recording", not re.search(r"\b1 (recording|repeat)\b|1 (записи|повтора)", said), said)
+
+
 MEASURED = re.compile(r"^(report\.note\.|report\.tech\.|report\.the_window$|elsewhere\.window|cmp\.rule\.tail\.)")
 
 
