@@ -284,6 +284,8 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 0; }
 .st.yellow { color: var(--amber); background: var(--amber-b); }
 .st.green { color: var(--green); background: var(--green-b); }
 .st.grey { color: var(--grey); background: var(--grey-b); }
+/* what is running now */
+.st.blue { color: var(--blue); background: var(--blue-b); }
 /* a state that is no level: the same shape, in ink */
 .st.plain { color: var(--ink2); background: var(--cell); }
 

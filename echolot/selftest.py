@@ -19035,6 +19035,82 @@ def _before_after_card_check(_report):
     assert 'id="run-compare"' not in start_page._after(run, lambda *a, **k: "/after", compared=False)
 
 
+@logic("ui: the start page's Investigation card says the question, the rounds, the launches they recorded and the "
+       "causes, the last rounds as steps that open their reports, and the round an agent is on, in every language "
+       "(#1462)")
+def _investigation_card_check(_report):
+    import copy
+    import html
+    import re as re_
+
+    from .pages import answer_page, i18n, start_page
+
+    hunt = {"n": 3, "question": "why is the launch slow", "status": "open", "opened_at": "2026-11-11T09:00:00+00:00"}
+    # Each round the time it took: the last ones move by 0.1 s, then not at all.
+    reports = {}
+    for k, ms in enumerate((1900.0, 1900.0, 1800.0, 1700.0, 1720.0), start=1):
+        reports[k] = copy.deepcopy(_report)
+        reports[k].setdefault("window", {})["duration_ms"] = ms
+    reports[6] = None
+
+    def link(name, **params):
+        return "/" + "/".join([name, *(str(v) for v in params.values())])
+
+    def drawn(agent=None, code="en", filed=None, **more):
+        dug = {"found": {"hunt": {**hunt, **more}, "reports": reports if filed is None else filed}, "agent": agent or {},
+               "now": 1.7e9 + 600}
+        with i18n.use(code):
+            return html.unescape(start_page._inv_card(dug, link)).replace("\u00a0", " ")
+
+    def figures(html):
+        return re_.findall(r'<div class="inv-f"><b>([^<]*)</b><span>([^<]*)</span>', html)
+
+    card = drawn(opened_at="2023-11-14T22:13:20+00:00")
+    runs = 5 * answer_page.runs_of(_report)
+    assert figures(card) == [("6", "rounds"), (str(runs), "recordings"), ("—", "causes")], figures(card)
+    assert ">“why is the launch slow”<" in card and ">Open for 10 min<" in card, card
+    assert re_.findall(r'href="/hunt-report/3/(\d)"', card) == ["3", "4", "5"], card
+    assert "Its report is on disk and does not read as a report." in card and 'data-rove="in"' in card, card
+    assert ">Round 3<" in card and ">3<" not in card, "each round's number once"
+    assert 'href="/answer-of/3">Open the investigation<' in card, card
+    assert 'id="inv-going"' not in card and "inv-s now" not in card, card
+    # Each round says what it changed against the round before: the steps read as the investigation went.
+    lines = re_.findall(r'</a><span>([^<]*)</span>', card)
+    said = [line.split(" · ")[0] for line in lines]
+    assert said == ["1.8 s, −0.1 s since round 2", "1.7 s, −0.1 s since round 3", "1.7 s, as in round 4"], said
+    # A round whose window missed its end has no time: the round after it says what it measured.
+    missed = copy.deepcopy(reports[2])
+    missed["window"]["end_anchor"] = {"glob": "app_marker", "matches": 0, "missed": "3/3"}
+    assert answer_page.round_ms(missed) is None, missed["window"]
+    after = drawn(filed={1: missed, 2: reports[3]})
+    assert "since round 1" not in after and "The launch takes 1.8 s" in after, after
+    first = drawn(filed={1: reports[1], 2: reports[3]})
+    assert re_.findall(r'</a><span>([^<]*)</span>', first)[0].startswith("The launch takes 1.9 s"), first
+    assert "1.8 s, −0.1 s since round 1" in first, first
+    # The round the agent is in is one step, with what it does now, and no tick.
+    filed = {k: reports[k] for k in range(1, 6)}
+    agent = {"status": "running", "hunt": 3, "phase": {"key": "build", "words": "Building the app"}}
+    going = drawn(agent, filed=filed)
+    now = re_.search(r'<li class="inv-s now">(.*?)</li>', going)
+    assert 'id="inv-going"' in going and now and ">Round 5<" in now[1] and ">Building the app<" in now[1] \
+        and "inv-pulse" in now[1] and "<svg" not in now[1] and going.count('<li class="inv-s') == 4, going
+    # Before its first round, the agent's work is a step of its own.
+    assert re_.search(r'class="inv-s now"><span class="inv-x">Now<span class="inv-doing">Working<',
+                      drawn({"status": "running", "hunt": 3}, filed={})), "no round yet"
+    assert ">Сборка приложения<" in drawn(agent, code="ru", filed=filed), "what it does, in the page's language"
+    assert 'id="inv-going"' not in drawn({"status": "running", "hunt": 4}), "another investigation's agent"
+    closed = drawn(status="concluded", verdict={"causes": [{"title": "a"}, {"title": "b"}]},
+                   closed_at="2026-11-11T11:00:00+00:00")
+    assert figures(closed)[2] == ("2", "causes") and ">Closed after 2 h<" in closed, figures(closed)
+    assert ">Closed<" in drawn(status="concluded", closed_at="2026-11-11T09:00:20+00:00"), "no span under a minute"
+    russian = drawn(code="ru", opened_at="2023-11-14T22:13:20+00:00")
+    assert ">Идёт 10 мин<" in russian and ">Открыть расследование<" in russian, russian
+    assert "Расследование" in russian and figures(russian)[0] == ("6", "раундов") and "«why is the launch slow»" in russian, \
+        russian
+    assert not re_.search(r">[^<]*\b(Round|Open|rounds|causes)\b", russian), russian
+    assert start_page._inv_card(None, link) == ""
+
+
 @logic("plain: a verdict on a window whose end was not found says which end and that the time was not judged, with "
        "no window and no ratio to the limit (#1540)")
 def _unjudged_verdict_check(_report):
