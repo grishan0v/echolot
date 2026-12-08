@@ -295,11 +295,13 @@ def code_open(parts: list[str], i: int, said: str | None = None) -> str:
     """The opening tag of the code of `parts[i]`, a name between the pieces
     of text around it, whose own text is `said` where it is not `parts[i]`
     as it stands (a message's placeholder, filled): `in-p` where it stands
-    alone in brackets, "(app_marker)", whose pill's padding would read as a
-    space inside them, and `nw` where it is short enough to keep to one line
-    and holds a place a line could break (`SHORT_CODE`, `base.css`). Every page writes a name in backticks with
-    it."""
-    alone = parts[i - 1].endswith("(") and i + 1 < len(parts) and parts[i + 1].startswith(")")
+    alone in brackets, "(app_marker)", or takes an "'s", "SplashActivity's
+    frame", where the pill's padding would read as a space, and `nw` where
+    it is short enough to keep to one line and holds a place a line could
+    break (`SHORT_CODE`, `base.css`). Every page writes a name in backticks
+    with it."""
+    after = parts[i + 1] if i + 1 < len(parts) else ""
+    alone = (parts[i - 1].endswith("(") and after.startswith(")")) or after.startswith(("'s", "\u2019s"))
     name = parts[i] if said is None else said
     short = len(name) <= SHORT_CODE and bool(_BREAKS.search(name))
     classes = " ".join(c for c, on in (("in-p", alone), ("nw", short)) if on)

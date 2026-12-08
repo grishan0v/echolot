@@ -936,7 +936,7 @@ def _timeline_html(found: list[tuple[int, "timeline_mod.Moment"]], href: Any, sh
 # what the verdict says beside its sentence, and where to start
 
 
-_UNIT = re.compile(r"[ \u00a0][^ \u00a0\d]+$")  # the unit after a figure, "0.08 s"
+_UNIT = re.compile(r"[ \u00a0][^ \u00a0\d]+$")  # the unit after a figure, "84 ms"
 
 
 class _Notes:
@@ -952,15 +952,21 @@ class _Notes:
     is said, for the file and the page alike; the rest of the notes are the
     file's lines. Each is marked as a warning where the file marks it.
 
-    Their times are in the unit and digits of the page's own time (`head`,
-    as `plain` says it, "1.3 s"), so a note says "2.1 s against the set's
-    median of 1.3 s" under a head of 1.3 s, not "2,100 ms"."""
+    Their times are said as the rest of the page says them: from a second,
+    in the unit and digits of the page's own time (`head`, as `plain` says
+    it, "1.3 s"), so a note says "2.1 s against the set's median of 1.3 s"
+    under a head of 1.3 s, not "2,100 ms"; under a second, in whole
+    milliseconds, as the checks' cards say theirs: "84 ms", not "0.1 s"."""
 
     def __init__(self, head: str | None = None) -> None:
         self.head = head
 
     def _times(self, *ms: float) -> list[str]:
-        return kit.beside([float(x) for x in ms], self.head or plain.hum(max(float(x) for x in ms)))
+        times = [float(x) for x in ms]
+        long = [x for x in times if x >= 1000]
+        said = iter(kit.beside(long, self.head if self.head and self.head.endswith(" s") else plain.hum(max(long)))
+                    if long else [])
+        return [next(said) if x >= 1000 else kit.said_ms(f"{x:.0f} ms") for x in times]
 
     def no_window(self, groups: dict[str, list[str]], read: int) -> str:
         names = ", ".join(n for each in groups.values() for n in each)
@@ -1095,8 +1101,11 @@ class _Notes:
         for row in rows:
             ranged = row.get("ms_min") is not None and row["ms_min"] != row["ms_max"]
             said = self._times(row["ms"], row["ms_min"], row["ms_max"]) if ranged else self._times(row["ms"])
-            # "0.08 s (0.08–0.10 s)": one precision, the unit once in the range.
-            spread = f" ({_UNIT.sub('', said[1])}–{said[2]})" if ranged else ""
+            # "84 ms (61–102 ms)": the unit once in the range, where both ends share it.
+            spread = ""
+            if ranged:
+                same = _UNIT.search(said[1]).group() == _UNIT.search(said[2]).group()
+                spread = f" ({_UNIT.sub('', said[1]) if same else said[1]}–{said[2]})"
             runs = str(row.get("runs") or "").split("/")
             where = t("report.note.boot.runs", k=runs[0], n=int(runs[1])) if len(runs) == 2 and int(runs[1]) > 1 else ""
             each.append(t("report.note.boot.each", name=row["name"], ms=said[0], spread=spread, where=where))
