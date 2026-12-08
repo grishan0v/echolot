@@ -18230,6 +18230,74 @@ def _reason_said_check(_report):
     assert not plain.is_word(plain.where_said("app_init", {"location": "Firebase"}))
 
 
+@logic("ui: a row's caption under its bar is said in the page's language, phrase by phrase, its numbers with the "
+       "language's decimal sign; a name from the trace stays, and in English the caption is the report's (#1558)")
+def _caption_said_check(_report):
+    from . import render
+    from .pages import i18n
+
+    captions = {
+        "anr": ["before the window by 12.0 ms · 0a1b", "after the window by 195.0 ms · 0a1b",
+                "inside the window at +40.5 ms · 0a1b"],
+        "anr_risk": ["120.0 ms on CPU · 30.5 ms waiting for one · 5000.0 ms neither · 3 slices",
+                     "1.0 ms on CPU · 2.0 ms waiting for one · 3.0 ms neither · 1 slice"],
+        "app_init": ["ART writes a section for every class it initializes", "an androidx.startup Initializer",
+                     "under androidx.startup, run inside InitializationProvider",
+                     "a section under bindApplication, after makeApplication",
+                     "no section holds it: ContentProviders and Application.onCreate run here and write nothing. "
+                     "echolot mark can name the app's own",
+                     "no section holds it, and the trace has no makeApplication: the stretch is all of "
+                     "bindApplication, the platform's part included"],
+        "binder_txn": ["main thread · to system_server IPackageManager.getPackageInfo 89%, keystore2 11%",
+                       "background · to system_server 60% (getPackageInfo, getService, 2 more), keystore2 40%, "
+                       "1 more · answered: running 40%, waiting for a CPU 9%, waiting on its own lock 8%, "
+                       "in another call 7%, waiting for a GC 6%, reclaiming memory 5%, on the disk 4%, "
+                       "in the kernel 3%, asleep 2%, unknown 16%"],
+        "composables": ["1 in a first composition · 2 in a frame · 2 during measure · 4 elsewhere"],
+        "frame_jank": ["Self Jank · 5 of 24 frames · longest 56.0 ms · the overrun includes the wait in the queue",
+                       "latency, not jank · 3 of 21 frames queued behind the one before · up to 12.5 ms late",
+                       "never shown · 1 of 21 frames dropped for a later one · replaced up to 4.0 ms after the "
+                       "deadline"],
+        "gc_pressure": ["13.7 MB freed a cycle, the heap up to 64.0 MB", "during Alloc 33%, Explicit 20%, 2 more"],
+        "io_wait": ["main · filemap_fault", "background"],
+        "main_thread_kernel_waits": ["waking inside dlopen 40% · main thread inside inflate 60% · kernel: f2fs_sync",
+                                     "waking outside any slice 40% · main thread outside any slice 60%"],
+        "main_thread_outlier": ["median 4.0 ms of 12 · worst 11.0× · mostly in a › bindViews (70.0 ms)"],
+        "main_thread_waits": ["blocked in readSession · its threads: running 39%, waiting for a CPU 5%, "
+                              "in the kernel 2%, asleep 44%, unknown 10%", "blocked in onBind · its thread: asleep 90%"],
+        "monitor_contention": ["Lock contention on a monitor lock (owner tid: 4201) · owner DefaultDispatcher-worker-1 "
+                               "in AppStart · waiting in onCreate · owner: running 71%, asleep 29%"],
+        "recomposition_causes": ["FeedItem ×3 · value Int"],
+        "repeated_work": ["entered from 2: (top level),stage_again — on SeedWorker",
+                          "near miss: entered from 2: seed_first,seed_again — on SeedWorker; occurrences too unlike to "
+                          "be one work. A marker inside a loop reads like this — wrap the unit instead."],
+        "runnable_starvation": ["its core held by the app 40% (RenderThread most), other processes 50%, idle 10% "
+                                "· 1.5 other cores idle on average",
+                                "its core held by the app 40%, other processes 50%, idle 10%"],
+        "uninstrumented_cpu": ["63.0% of CPU outside slices"],
+    }
+    english = re.compile(r"\b(?:the|of|in|to|by|at|on|ms|MB|more|running|asleep|frames?|waiting|owner|entered|"
+                         r"during|median|worst|longest|slices?|elsewhere|idle|kernel|unknown|section|thread|main|"
+                         r"background|answered|value|CPU|disk|lock|shown|late)\b")
+    for did, texts in captions.items():
+        for text in texts:
+            ru = i18n.caption(text, did, "ru")
+            assert i18n.caption(text, did, "en") == text, text
+            names = re.sub(r"\b(?:Self Jank|Lock contention on a monitor lock \(owner tid: 4201\))", "", ru)
+            assert not english.search(names), (did, ru)
+            assert not re.search(r"\d\.\d", ru), ru
+    # A name stays, and so does a piece no catalog holds.
+    said = i18n.caption("blocked in readSession · somewhere else", "main_thread_waits", "ru")
+    assert said == "заблокирован в readSession · somewhere else", said
+    assert i18n.caption("main", "io_wait", "ru") == "главный поток" != i18n.caption("main", "binder_txn", "ru")
+    # Cut to a width, the owner's state is kept whole at the end, in either language.
+    long = "x" * 200 + " · owner: running 71%, asleep 29%"
+    assert render.clip_evidence(long, 80).endswith(" · owner: running 71%, asleep 29%")
+    ru = render.clip_evidence(long, 80, lambda part: i18n.caption(part, "monitor_contention", "ru"))
+    assert ru.endswith(" · владелец: работает 71%, спит 29%") and len(ru) <= 80, ru
+    assert render.clip_evidence("blocked in x", 80, str) == render.clip_evidence("blocked in x", 80)
+
+
 @logic("ui: with several scenarios the start page has a Scenarios table, a row for the last report of each with its "
        "pill, a bar to the limit, the time as the head says it and Report; one scenario keeps the list of reports")
 def _dash_scenarios_check(_report):

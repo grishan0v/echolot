@@ -844,7 +844,9 @@ its first row's name whole once, beside its figure: the bar and the sentence
 under it say the name without its package and its file and line, `FeedScreen`
 for `com.example.app.ui.FeedScreen (FeedScreen.kt:24)`. A check's technical
 line, why a check could not run and a stretch no section names are the
-page's too. A figure a page
+page's too, and so are the captions under the bars in its Details and their
+unit, a phrase at a time: "blocked in `readSession`" reads
+"заблокирован в `readSession`". A figure a page
 writes is written as its language writes one: "1.9 s" in English, "1,9 с"
 in Russian. A run on the start page is the
 page's own: its stages, its steps, how each stands and how long it has taken
