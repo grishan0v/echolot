@@ -18688,6 +18688,23 @@ def _flag_on_a_phone_check(_report):
     assert 'class="tick-w" aria-hidden="true"' in box and 'aria-label="' in box, box
 
 
+@logic("compare: each side's range runs from its own fastest launch to its own slowest, from the launches the "
+       "report keeps when it keeps them, and always holds the side's median (#1588)")
+def _window_side_range_check(_report):
+    from . import moves
+
+    side = {"window": {"duration_ms": 1900.0, "duration_ms_min": 1900.0, "duration_ms_max": 2000.0,
+                       "values": [1500.0, 1900.0, 2000.0]}, "runs": 3}
+    got = moves._window_side(side)
+    assert (got["low_ms"], got["ms"], got["high_ms"]) == (1500.0, 1900.0, 2000.0), got
+    del side["window"]["values"]
+    side["window"]["duration_ms"] = 1520.0
+    got = moves._window_side(side)
+    assert got["low_ms"] <= got["ms"] <= got["high_ms"] and got["low_ms"] == 1520.0, got
+    one = moves._window_side({"window": {"duration_ms": 1500.0}, "runs": 1})
+    assert one["low_ms"] == one["ms"] == one["high_ms"] == 1500.0, one
+
+
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
     """[(check name, None if it passed else why)] — the judging half.
 

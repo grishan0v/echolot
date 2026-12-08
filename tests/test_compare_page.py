@@ -385,6 +385,44 @@ def test_the_whole_window_before_and_after():
           == "Before\nmedian: 2,118.00 ms\neach launch: 1,968.00 · 2,118.00 · 2,166.00", lanes[0].attrs["data-tip"])
 
 
+def _lanes(before, after):
+    """Each side's row of the chart: its range as written, and its median and
+    the launches its dots stand for, in milliseconds, from its tooltip."""
+    out = []
+    for lane in page_of(before, after).one("div", "cmp-fig").all("div", "cr")[1:]:
+        tip = lane.attrs["data-tip"].split("\n")
+        median = float(tip[1].split(": ")[1].removesuffix(" ms").replace(",", ""))
+        each = [float(v.replace(",", "")) for v in tip[2].split(": ")[1].split(" · ")]
+        out.append((lane.one("div", "cr-v").all("span")[0].text, median, each))
+    return out
+
+
+def test_each_side_draws_its_range_from_its_own_launches():
+    """#1588: the "after" side, whose median had moved, was drawn with the
+    range of the launches before it: median 1.52 s, range 1.9 – 2.0 s. Each
+    side's range runs from its own fastest launch to its own slowest, and
+    holds its own median."""
+    before = report([entry("gc_pressure")], launches=(1900.0, 2000.0, 2100.0))
+    after = report([entry("gc_pressure")], launches=(1500.0, 1900.0, 2000.0))
+    got = _lanes(before, after)
+    check("two sides of different ranges, each its own", [g[0] for g in got] == ["1.9 – 2.1 s", "1.5 – 2.0 s"], got)
+    check("the dots are each side's own launches", [g[2] for g in got]
+          == [[1900.0, 2000.0, 2100.0], [1500.0, 1900.0, 2000.0]], got)
+
+    # A side whose report keeps every launch draws its range from them.
+    after["window"]["values"] = [1500.0, 1900.0, 2000.0]
+    after["window"]["duration_ms_min"], after["window"]["duration_ms_max"] = 1900.0, 2000.0
+    check("from the launches the report keeps", _lanes(before, after)[1][0] == "1.5 – 2.0 s", _lanes(before, after))
+
+    # A side whose median moved and whose ends did not: the median stays inside its range.
+    moved = copy.deepcopy(before)
+    moved["window"]["duration_ms"] = 1520.0
+    for text, median, each in _lanes(before, moved):
+        check("a median inside its side's range", min(each) <= median <= max(each), (text, median, each))
+    check("and the side's range is not the other side's", _lanes(before, moved)[1][0] == "1.5 – 2.1 s",
+          _lanes(before, moved))
+
+
 def test_more_than_three_launches_show_the_two_ends_and_say_so(demo):
     page = read(compare_page.render(demo))
     fig = page.one("div", "cmp-fig")

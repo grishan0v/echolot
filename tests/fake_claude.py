@@ -75,7 +75,9 @@ def parse(args: list[str]) -> argparse.Namespace:
 def _report(n: int) -> dict[str, Any]:
     from tests.test_report_page import known
     data = known()
-    data["window"]["duration_ms"] = 1920.0 - 100 * (n - 1)
+    # Each round a launch 0.1 s quicker: the median and both ends move together.
+    for key in ("duration_ms", "duration_ms_min", "duration_ms_max"):
+        data["window"][key] -= 100 * (n - 1)
     return data
 
 
