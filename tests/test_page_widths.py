@@ -215,6 +215,36 @@ def test_the_browser_draws_a_label_wherever_it_fits(chrome, tmp_path, width, lan
         tab.close()
 
 
+@pytest.mark.parametrize("lang", ["en", "ru"])
+def test_a_short_command_keeps_to_one_line_in_its_pill(chrome, tmp_path, lang):
+    """#1571: at 390 px the missed-end banner's More broke `echolot probe`
+    inside its pill, across two lines, where it read as two words. A pill of
+    up to 30 characters keeps to one line; a longer one may wrap, and
+    nothing runs past the screen."""
+    from echolot.pages import i18n
+    rep = make([], duration=4529.0, budget=4500.0, runs=3)
+    rep["window"]["start_anchor"] = {"glob": "bindApplication", "matches": 1}
+    rep["window"]["end_anchor"] = {"glob": "com.example.app.feature.checkout.ui.StoreRepository#onFirstFrameDrawn",
+                                   "matches": 0, "missed": "3/3"}
+    rep = plain.annotate(rep)
+    with i18n.use(lang):
+        tab = opened(chrome, tmp_path, rep, 390, 812)
+    try:
+        tab.eval("document.querySelector('#window-warning details').open = true")
+        pills = tab.eval("[...document.querySelectorAll('#window-warning code')]"
+                         ".map(c => [c.textContent, c.getClientRects().length])")
+        probe = [lines for said, lines in pills if said == "echolot probe"]
+        check("the banner names `echolot probe`", probe, pills)
+        check("on one line", probe == [1], pills)
+        check("the long name may wrap, and does at this width",
+              any(lines > 1 for said, lines in pills if len(said) > 30), pills)
+        check("the page is as wide as the screen and no wider",
+              tab.eval("document.documentElement.scrollWidth") == 390, tab.eval("document.documentElement.scrollWidth"))
+        check("nothing runs past its tile", tab.eval(PAST) == [], tab.eval(PAST))
+    finally:
+        tab.close()
+
+
 # The two labels of the limit's bar, and the bar: where each starts and ends on the screen.
 LABELS = """[...document.querySelectorAll('.lim-k span')].map(s => { const r = s.getBoundingClientRect();
   return [s.textContent, r.left, r.right, r.top, r.bottom]; }).concat([(b => [b.left, b.right])(

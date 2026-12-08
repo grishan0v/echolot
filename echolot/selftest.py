@@ -12806,7 +12806,7 @@ def _(report):
     from .pages import answer_page
     page = answer_page.render({"n": 3, "question": "why is cold start slow", "status": "concluded",
                                "conclusion": "A sync read on the main thread."}, {})
-    assert "<code>echolot reflect --hunt 3</code>" in page, "the answer page does not name reflect --hunt 3"
+    assert '<code class="nw">echolot reflect --hunt 3</code>' in page, "the answer page does not name reflect --hunt 3"
 
 
 @logic("reflect: the advice names what the session did, not the signal's stock sentence")
@@ -16734,7 +16734,7 @@ def _(report):
         assert dig.aside(offered) == [lacks] and dig.aside(offered, "codex") == [], dig.aside(offered)
         ask = dig_page.report_parts([], "/t/dig/ask", True, None, who=["Claude Code"], aside=dig.aside(offered))["ask"]
         assert 'id="ask-start"' in ask and 'class="small sub dig-aside"' in ask \
-            and "<code>.codex/rules/echolot.rules</code>" in ask, ask
+            and '<code class="nw">.codex/rules/echolot.rules</code>' in ask, ask
         absent = dig.Client(key="codex", why="Codex is not installed on this computer.")
         assert dig.aside([(claude, None), (absent, absent.why)]) == []
 
@@ -18494,6 +18494,19 @@ def _start_page_watches_check(_report):
     piece = start_page.progress(None, after)
     assert f'data-mark="{after}"' in piece and 'data-state="none"' in piece, piece
     assert "data-mark" not in start_page.progress(None), "a page that does not wait is not told what to watch"
+
+
+@logic("pages: a short name in backticks that a line could break inside, `echolot probe`, keeps to one line in its "
+       "pill; a longer one may wrap (#1571)")
+def _short_code_check(_report):
+    from .pages import i18n, kit, md
+
+    assert kit.prose("Run `echolot probe`.") == 'Run <code class="nw">echolot probe</code>.'
+    assert kit.prose("(`app_marker`)") == '(<code class="in-p">app_marker</code>)'
+    long = "com.example.app.feature.checkout.ui.StoreRepository"
+    assert kit.prose(f"`{long}`") == f"<code>{long}</code>" and len(long) > i18n.SHORT_CODE
+    assert md._words("`hunt --show`") == '<code class="nw">hunt --show</code>'
+    assert "code.nw { white-space: nowrap; }" in kit.asset("base.css")
 
 
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
