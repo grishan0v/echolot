@@ -1367,9 +1367,9 @@ def test_a_report_card_says_a_run_and_what_the_cli_says_of_its_window(project):
     check("a run, not a launch", "The run takes 23.6 s" in card.text and "launch takes" not in card.text, card.text)
     notes = page.one("div", id="more-notes-board").text
     check("with what report.md says of its window, behind More, above the lanes (#1504, #1516), the repeats "
-          "apart in the page's words, without the window (#1546)",
+          "apart and the missing end mark in the page's words, without the window (#1546, #1560)",
           "The repeats' times differ 3.3-fold" in notes and "Repeat windows" not in notes
-          and "No end anchor in the scenario" in notes
+          and "No end mark in the scenario" in notes and "No end anchor" not in notes
           and card.one("div", "bd-warn").one("a", "dr-o").attrs["href"] == "#more-notes-board", notes)
 
 

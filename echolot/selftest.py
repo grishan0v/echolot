@@ -18178,6 +18178,50 @@ def _measured_words_check(_report):
             assert code == "en" or _re.search("[а-яё]{4}", notes[0]), notes
 
 
+@logic("ui: the rest of what report.md notes of the window, the pages say without it too: no marks, an end on a "
+       "trampoline, ends lost, boot receivers, launches left out, first since an install, repeats apart (#1560)")
+def _measured_words_rest_check(_report):
+    import re as _re
+
+    from . import render
+    from .pages import i18n, report_page
+
+    def unquoted(text: str) -> str:
+        return _re.sub(r"`[^`]*`", "", text)
+
+    traces = {"traces": ["t0", "t1", "t2", "t3", "t4"], "runs": 5}
+    one = [{"trace": "t3.perfetto-trace", "repeat": 3}]
+    cases = [({"start_anchor": None, "end_anchor": None}, {}),
+             ({"start_anchor": {"glob": "feedOpen", "matches": 5}, "end_anchor": {
+                 "glob": "feedShown", "matches": 5, "trampoline": {"from": "SplashActivity", "to": "MainActivity",
+                                                                   "frame_ms": 412.0, "next_ms": 1310.0}}}, {}),
+             ({"lost_ends": {"slices": 2, "states": 1, "died": 1, "died_with": "process", "runs": "5/5"}}, {}),
+             ({"boot_receivers": [{"name": "com.example.app.BootReceiver", "ms": 84.0, "runs": "3/5"}]}, {}),
+             ({}, traces | {"ended_elsewhere": [one[0] | {"activity": "LoginActivity", "others": "MainActivity"}]}),
+             ({}, traces | {"unfinished": one}),
+             ({}, traces | {"first_since_install": [one[0] | {"installed_at": "10:02:11", "window_ms": 2100.0}]}),
+             ({}, traces | {"app_at_start": {"apart": [one[0] | {"state": "stopped", "window_ms": 640.0}],
+                                              "most": {"repeats": 4, "state": "resumed"}}})]
+    window = _re.compile(r"\bwindows?\b|окн[оаеуы]", _re.I)
+    for w, top in cases:
+        report = {"window": {"duration_ms": 1300.0, **w}, **top}
+        file = render.left_out_lines(report) + render._window_warning_lines(report["window"])
+        assert file and all(window.search(line) for line in file), file
+        with i18n.use("en"):
+            english = report_page.window_notes(report)
+        assert len(english) == len(file) and not any(window.search(unquoted(n)) for n in english), english
+        with i18n.use("ru"):
+            russian = report_page.window_notes(report)
+        assert len(russian) == len(file) and not set(russian) & set(english), russian
+        assert all(_re.search("[а-яё]{4}", n) and not window.search(unquoted(n)) for n in russian), russian
+    with i18n.use("ru"):
+        said = " ".join(report_page.window_notes({"window": {"duration_ms": 1300.0}, **cases[6][1]}))
+    assert "Его время 2,1\u00a0с при медиане 1,3\u00a0с." in said, said  # in the page's unit (#1566)
+    with i18n.use("ru"):
+        said = " ".join(report_page.window_notes({"window": {"duration_ms": 1300.0, **cases[3][0]}}))
+    assert "BootReceiver` 84 мс" in said.replace("\u00a0", " "), said  # under a second, in ms, as the checks' cards (#1566)
+
+
 @logic("ui: a page in Russian writes a decimal with a comma, \"1,9 с\", and thousands apart by a space; in English a "
        "figure is as the CLI writes it (#1517)")
 def _decimal_sign_check(_report):
