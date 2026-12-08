@@ -134,12 +134,14 @@ def _activities_lines(w: dict[str, Any]) -> list[str]:
             f"are two journeys, and the medians below mix them. Analyze each by name."]
 
 
-def _boot_lines(w: dict[str, Any]) -> list[str]:
+def _boot_lines(w: dict[str, Any], say: Any = None) -> list[str]:
     """What the report says of the app's `BOOT_COMPLETED` receivers inside its
     window (#910): their time is the reset's, not the start's."""
     rows = w.get("boot_receivers")
     if not rows:
         return []
+    if say:
+        return [say.boot(rows)]
     said = []
     for row in rows:
         spread = (f" ({row['ms_min']}–{row['ms_max']})"
@@ -299,7 +301,10 @@ def left_out_lines(report: dict[str, Any], say: Any = None) -> list[str]:
     The report's header and the overview say them under the runs, and the
     page beside the window's length: each is a set smaller than recorded.
     `say`, where a page says a note in its own words (`report_page`, #1546):
-    the traces with no window, by `say.no_window(groups, read)`."""
+    the traces with no window, by `say.no_window(groups, read)`; launches
+    that ended elsewhere or had not ended, the first launches since an
+    install and repeats that started apart, by `say.elsewhere`,
+    `say.unfinished`, `say.first_since` and `say.started_apart` (#1560)."""
     traces = report.get("traces")
     read = len(traces or [None])
     out = [f"> {sets_mod.said(a)}" for a in report.get("directories") or []
@@ -309,9 +314,12 @@ def left_out_lines(report: dict[str, Any], say: Any = None) -> list[str]:
     if report.get("not_cold"):
         out.append(f"> ⚠️ {not_cold_said(report['not_cold'], read)}")
     if report.get("ended_elsewhere"):
-        out.append(f"> ⚠️ {elsewhere_said(report['ended_elsewhere'], read)}")
+        left = report["ended_elsewhere"]
+        out.append(say.elsewhere(left, left_names(left), read) if say
+                   else f"> ⚠️ {elsewhere_said(left, read)}")
     if report.get("unfinished"):
-        out.append(f"> ⚠️ {unfinished_said(report['unfinished'], read)}")
+        left = report["unfinished"]
+        out.append(say.unfinished(left_names(left), read) if say else f"> ⚠️ {unfinished_said(left, read)}")
     if report.get("crashed"):
         out.append(f"> ⚠️ {crashed_said(report['crashed'], read)}")
     if report.get("no_window"):
@@ -319,10 +327,13 @@ def left_out_lines(report: dict[str, Any], say: Any = None) -> list[str]:
                    else f"> ⚠️ {no_window_said(report['no_window'], read)}")
     first = report.get("first_since_install")
     if isinstance(first, list) and first:
-        out.append(f"> {first_since_said(first, report)}")
+        out.append(say.first_since(first, left_names(first), report) if say
+                   else f"> {first_since_said(first, report)}")
     apart = report.get("app_at_start")
     if isinstance(apart, dict) and apart.get("apart"):
-        out.append(f"> ⚠️ {started_apart_said(apart, report)}")
+        entries = [e for e in apart.get("apart") or [] if isinstance(e, dict)]
+        out.append(say.started_apart(apart, entries, left_names(entries), report) if say
+                   else f"> ⚠️ {started_apart_said(apart, report)}")
     return out
 
 
@@ -1661,7 +1672,9 @@ def _window_warning_lines(w: dict[str, Any], say: Any = None) -> list[str]:
     `say`, a page's words (`left_out_lines`): an anchor that matched only
     before the start, missed in some repeats, was not found or never closed,
     by `say.anchor(case, key, glob, **facts)`, and a window that opened
-    inside a wait by `say.opened_blocked(inside, launch)`.
+    inside a wait by `say.opened_blocked(inside, launch)`; an end anchor on
+    a trampoline's frame by `say.trampoline(glob, seen)`, and the lines of
+    `_no_anchor_lines`, `_lost_end_lines` and `_boot_lines` by theirs.
     """
     out: list[str] = []
     # An anchor that never matched silently collapses the window onto the whole
@@ -1707,11 +1720,13 @@ def _window_warning_lines(w: dict[str, Any], say: Any = None) -> list[str]:
                 f"scenario had not reached its end when the recording stopped, "
                 f"so the window runs to the end of the trace."
             )
+        elif say and anchor and anchor.get("trampoline"):
+            out.append(say.trampoline(anchor["glob"], anchor["trampoline"]))
         elif anchor and anchor.get("trampoline"):
             seen = anchor["trampoline"]
             runs = f" In {seen['runs']} repeats." if seen.get("runs") else ""
             out.append(f"> ⚠️ {launch_mod.trampoline_said(anchor['glob'], seen)}{runs}")
-    out.extend(_no_anchor_lines(w))
+    out.extend(_no_anchor_lines(w, say))
     out.extend(_restart_lines(w))
     processes = w.get("processes")
     if processes:
@@ -1748,9 +1763,9 @@ def _window_warning_lines(w: dict[str, Any], say: Any = None) -> list[str]:
             f"below is the tail of it rather than the whole. Move "
             f"`scenario.start` earlier to see the cause."
         )
-    out.extend(_lost_end_lines(w))
+    out.extend(_lost_end_lines(w, say))
     out.extend(_activities_lines(w))
-    out.extend(_boot_lines(w))
+    out.extend(_boot_lines(w, say))
     return out
 
 
@@ -1781,7 +1796,7 @@ def died_said(lost: dict[str, Any]) -> tuple[str, str]:
     return f"{k} slice{'' if k == 1 else 's'}" + (f" ({names})" if names else ""), who
 
 
-def _lost_end_lines(w: dict[str, Any]) -> list[str]:
+def _lost_end_lines(w: dict[str, Any], say: Any = None) -> list[str]:
     """One line when the trace lost the end of a slice or a thread state
     inside the window (#1040, #1043), and one when a thread died inside a
     slice (#1071).
@@ -1797,6 +1812,10 @@ def _lost_end_lines(w: dict[str, Any]) -> list[str]:
     if not isinstance(lost, dict):
         return []
     k_n = str(lost.get("runs") or "").split("/")
+    if say:
+        runs = (short_runs(lost.get("runs")) or (int(k_n[1]), int(k_n[1]))) \
+            if len(k_n) == 2 and k_n[1] != "1" else None
+        return say.lost_ends(lost, runs)
     where = ""
     if len(k_n) == 2 and k_n[1] != "1":
         short = short_runs(lost.get("runs"))
@@ -2008,7 +2027,7 @@ def _restart_lines(w: dict[str, Any]) -> list[str]:
             f"{' and '.join(others)} did is not in its numbers.{how}{across}"]
 
 
-def _no_anchor_lines(w: dict[str, Any]) -> list[str]:
+def _no_anchor_lines(w: dict[str, Any], say: Any = None) -> list[str]:
     """One line when the scenario names no start or no end anchor.
 
     `null` is what setup writes when no anchor was found, and it is honest
@@ -2023,6 +2042,8 @@ def _no_anchor_lines(w: dict[str, Any]) -> list[str]:
         return []
     start = "start_anchor" in w and w["start_anchor"] is None
     end = "end_anchor" in w and w["end_anchor"] is None
+    if say and (start or end):
+        return [say.no_anchor("both" if start and end else "start" if start else "end")]
     if start and end:
         where = f"the window runs from {SPAN}"
         what = "No anchors in the scenario"

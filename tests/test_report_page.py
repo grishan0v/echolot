@@ -449,7 +449,8 @@ def test_two_times_of_the_verdict_and_its_range_never_read_alike():
 
 def test_a_page_load_with_no_end_anchor_whose_repeats_diverged_says_what_the_cli_says():
     """The page called a page load "the launch" and dropped the CLI's
-    "Repeat windows diverged" and "No end anchor" (#927)."""
+    "Repeat windows diverged" and "No end anchor" (#927). The page says
+    both in its own words, the file in its own (#1546, #1560)."""
     rep = make([entry("main_thread_waits", [row("worker", 700.0)])], duration=1300.0, startup=False, runs=5)
     rep["window"] |= {"duration_ms_min": 1300.0, "duration_ms_max": 5100.0,
                       "start_anchor": {"glob": "pageLoad", "matches": 5}, "end_anchor": None}
@@ -463,10 +464,11 @@ def test_a_page_load_with_no_end_anchor_whose_repeats_diverged_says_what_the_cli
     check("and the two notes report.md writes, near the headline: the one it marks with ⚠️ as a warning, "
           "the other as what it says (#1167); the repeats apart in the page's words (#1546)", len(notes) == 2
           and warned[0].startswith("The repeats' times differ 3.9-fold, so they are not repeats of one scenario")
-          and said[0].startswith("No end anchor in the scenario: the window runs to where the process's last "
-                                 "slice ends"), (warned, said))
+          and said[0].startswith("No end mark in the scenario: the measurement runs on to the app's last event "
+                                 "in the recording"), (warned, said))
     written = report_mod.to_markdown(rep)
-    check("the file keeps its own words", "Repeat windows diverged 3.9x" in written and said[0].split(":")[0] in written)
+    check("the file keeps its own words (#1560)", "Repeat windows diverged 3.9x" in written
+          and "No end anchor in the scenario: the window runs" in written)
     check("a report with neither has no such note", not page_of(known()).all("div", id="window-notes"))
 
 
@@ -1201,13 +1203,13 @@ def test_the_technical_report_draws_the_window_and_every_row(demo_report):
     page = page_of(demo_report)
     fold = page.one("article", id="technical")
     charts = {c.one("p", "chart-h").text: c for c in fold.all("div", "chart")}
-    check("two charts above report.md", list(charts) == ["Where the main thread was during the window",
+    check("two charts above report.md", list(charts) == ["Where the main thread was during the measurement",
                                                          "Every row on one axis"], list(charts))
-    states = [m.one("div", "cr-n").text for m in charts["Where the main thread was during the window"].all("div", "cr")
+    states = [m.one("div", "cr-n").text for m in charts["Where the main thread was during the measurement"].all("div", "cr")
               if "ax" not in m.attrs["class"].split()]
     check("the main thread by its state, in report.md's words",
           states == ["on a CPU", "waiting for a CPU", "blocked in the kernel", "sleeping"], states)
-    first = charts["Where the main thread was during the window"].all("div", "cr")[1]
+    first = charts["Where the main thread was during the measurement"].all("div", "cr")[1]
     check("with the exact figures for the tooltip",
           first.attrs["data-tip"].split("\n") == ["on a CPU", "456.08 ms", "40.1% of 1,136.05 ms"], first.attrs["data-tip"])
     every = [m for m in charts["Every row on one axis"].all("div", "cr") if "ax" not in m.attrs["class"].split()]

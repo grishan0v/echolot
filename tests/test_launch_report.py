@@ -271,7 +271,7 @@ def test_the_plain_readings_shares_are_of_the_launch_window(tmp_path: Path) -> N
 
 # --- the page (#443): its chart of the main thread adds up to a launch window ---------------
 
-CHART = "Where the main thread was during the window"
+CHART = "Where the main thread was during the measurement"
 
 
 def _main_thread_chart(report: dict) -> tuple[list, str]:
@@ -304,7 +304,7 @@ def test_the_pages_chart_of_a_launch_window_adds_up_to_the_window(tmp_path: Path
     late = rows[-1]
     check("with its own figures", late.attrs["data-tip"].split("\n")
           == ["before the process started", "30.00 ms", "15.0% of 200.00 ms"]
-          and late.one("div", "cr-v").text == "30 ms15% of the window", late.attrs["data-tip"])
+          and late.one("div", "cr-v").text == "30 ms15% of the measurement", late.attrs["data-tip"])
     check("it says that it is no state of the main thread",
           late.one("span", "cr-s").text == "no state of the main thread: its process did not "
                                            "exist yet", late.one("div", "cr-n").text)

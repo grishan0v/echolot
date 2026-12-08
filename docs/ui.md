@@ -193,9 +193,12 @@ window, such as an anchor that missed, and a `hunt.json` that does not load
 stand in a row above the lanes; **See the report** stands at its foot. The
 page says the notes on what was measured in its own words and language, as
 the report page does: recordings that gave nothing to measure, repeats far
-apart, a start or end mark that matched late, missed or never ended, a main
-thread already blocked when the measuring began, repeats that ended two
-ways; `report.md` keeps its own. The
+apart, a start or end mark that matched late, missed, never ended or ended
+on a screen that handed over, a scenario with no marks, a main thread
+already blocked when the measurement began, ends the recording lost, boot
+receivers, repeats that ended two ways or started from another state,
+launches that ended elsewhere or had not ended, first launches since an
+install; `report.md` keeps its own. The
 foot does not say again what the head and its figures say: how long it took
 against the limit, and from how many launches. Only where the head shows no
 time, as with no limit, does the foot say the verdict's sentence. A report

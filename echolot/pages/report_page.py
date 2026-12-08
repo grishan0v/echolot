@@ -938,13 +938,16 @@ def _timeline_html(found: list[tuple[int, "timeline_mod.Moment"]], href: Any, sh
 
 class _Notes:
     """The notes on what was measured that a page says in its own words, in
-    its language (#1546), where `report.md` says the window: the recordings
-    that gave nothing to measure, repeats several-fold apart, a start or end
-    mark that matched only before the start, missed in some repeats, was not
-    found or never ended, a main thread blocked when the measuring began,
+    its language (#1546, #1560), where `report.md` says the window: the
+    recordings that gave nothing to measure, launches that ended elsewhere
+    or had not ended, first launches since an install, repeats that started
+    apart, repeats several-fold apart, a start or end mark that matched
+    only before the start, missed in some repeats, was not found, never
+    ended, closed on a trampoline or is not named, a main thread blocked
+    when the measurement began, ends the recording lost, boot receivers,
     and repeats that ended two ways. `render` and `launch` decide when each
     is said, for the file and the page alike; the rest of the notes are the
-    file's lines. Each is marked as a warning, as the file marks it."""
+    file's lines. Each is marked as a warning where the file marks it."""
 
     @staticmethod
     def no_window(groups: dict[str, list[str]], read: int) -> str:
@@ -984,6 +987,115 @@ class _Notes:
             t(f"report.note.ended.{kind}", n=n) if kind in known else t("report.note.ended.other", kind=kind, n=n)
             for kind, n in counted)
         return "> ⚠️ " + t("report.note.mixed.closed", counted=said, n=total)
+
+    @staticmethod
+    def elsewhere(left: Sequence[dict[str, Any]], names: Sequence[str], read: int) -> str:
+        each = ", ".join(t("report.note.elsewhere.each_repeat" if e.get("repeat") else "report.note.elsewhere.each",
+                           name=name, repeat=e.get("repeat") or "", activity=e.get("activity") or "")
+                         for name, e in zip(names, left, strict=True))
+        others = left[0].get("others")
+        rest = t("report.note.elsewhere.others", read=read, activity=others) if others else ""
+        return "> ⚠️ " + t("report.note.elsewhere", n=len(left), names=each, others=rest, read=read)
+
+    @staticmethod
+    def unfinished(names: Sequence[str], read: int) -> str:
+        return "> ⚠️ " + t("report.note.unfinished", n=len(names), names=", ".join(f"`{n}`" for n in names), read=read)
+
+    @staticmethod
+    def _apart(entries: Sequence[dict[str, Any]], report: dict[str, Any], several: bool = True) -> str:
+        """", their times 1520 and 1610 ms against the set's median of
+        1100 ms", where every entry has its time and the report its median."""
+        median = (report.get("window") or {}).get("duration_ms")
+        times = [e.get("window_ms") for e in entries]
+        if not (several and median and all(isinstance(ms, (int, float)) for ms in times)):
+            return ""
+        return t("report.note.against", n=len(times), times=t("report.note.and").join(kit.ms(round(ms)) for ms in times),
+                 median=kit.ms(round(median)))
+
+    @staticmethod
+    def first_since(first: Sequence[dict[str, Any]], names: Sequence[str], report: dict[str, Any]) -> str:
+        named = t("report.note.and").join(
+            t("report.note.repeat_named", name=f"`{name}`", repeat=e["repeat"]) if e.get("repeat") else f"`{name}`"
+            for name, e in zip(names, first, strict=True))
+        traces = report.get("traces")
+        several = bool(traces) and len(traces) > 1
+        said = (t("report.note.first_since.one", names=named, at=first[0].get("installed_at") or "")
+                if len(first) == 1 else t("report.note.first_since.several", names=named))
+        tail = t("report.note.first_since.in_medians", n=len(first)) if several else ""
+        return "> " + said + _Notes._apart(first, report, several) + ". " + tail + t("report.note.first_since.warmup")
+
+    @staticmethod
+    def _found(state: Any, activity: Any) -> str:
+        from ..runner import short_activity
+        if state == "stopped":
+            return t("report.note.found.stopped")
+        if state == "resumed":
+            return t("report.note.found.on", activity=short_activity(activity)) if activity \
+                else t("report.note.found.front")
+        return t("report.note.found.behind")
+
+    @staticmethod
+    def started_apart(apart: dict[str, Any], entries: Sequence[dict[str, Any]], names: Sequence[str],
+                      report: dict[str, Any]) -> str:
+        named = "; ".join(
+            t("report.note.apart.each", name=t("report.note.repeat_named", name=f"`{name}`", repeat=e["repeat"])
+              if e.get("repeat") else f"`{name}`", found=_Notes._found(e.get("state"), e.get("activity")))
+            for name, e in zip(names, entries, strict=True))
+        most = apart.get("most") or {}
+        n = most.get("repeats")
+        rest = t("report.note.apart.others", n=n) if isinstance(n, int) and n > 1 else t("report.note.apart.other")
+        said = t("report.note.apart", names=named, rest=rest, found=_Notes._found(most.get("state"), most.get("activity")))
+        return "> ⚠️ " + said + _Notes._apart(entries, report) + ". " + t("report.note.apart.tail", n=len(entries))
+
+    @staticmethod
+    def no_anchor(which: str) -> str:
+        return "> " + t(f"report.note.no_anchor.{which}")
+
+    @staticmethod
+    def trampoline(glob: str, seen: dict[str, Any]) -> str:
+        first = t("report.note.trampoline.frame_of", name=f"`{seen['from']}`") if seen.get("from") \
+            else t("report.note.trampoline.frame")
+        then = f"`{seen['to']}`" if seen.get("to") else t("report.note.trampoline.another")
+        runs = t("report.note.trampoline.runs", n=seen["runs"]) if seen.get("runs") else ""
+        return "> ⚠️ " + t("report.note.trampoline", glob=glob, first=first, then=then, frame=kit.ms(round(seen["frame_ms"])),
+                            next=kit.ms(round(seen["next_ms"]))) + runs
+
+    @staticmethod
+    def _where(runs: tuple[int, int] | None) -> str:
+        if runs is None:
+            return ""
+        k, n = runs
+        return t("report.note.where.each", n=n) if k == n else t("report.note.where.some", k=k, n=n)
+
+    @staticmethod
+    def lost_ends(lost: dict[str, Any], runs: tuple[int, int] | None) -> list[str]:
+        where, out, parts, how = _Notes._where(runs), [], [], []
+        if n := lost.get("slices") or 0:
+            names = ", ".join(f"`{x}`" for x in lost.get("names") or [])
+            parts.append(t("report.note.lost.slices", n=n) + (f" ({names})" if names else ""))
+            how.append(t("report.note.lost.how_slice"))
+        if m := lost.get("states") or 0:
+            parts.append(t("report.note.lost.states", n=m))
+            how.append(t("report.note.lost.how_state"))
+        if parts:
+            out.append("> " + t("report.note.lost", what=t("report.note.and").join(parts), where=where, how="; ".join(how)))
+        if k := lost.get("died") or 0:
+            names = ", ".join(f"`{x}`" for x in lost.get("died_names") or [])
+            died = t("report.note.lost.slices", n=k) + (f" ({names})" if names else "")
+            who = t("report.note.died.process" if lost.get("died_with") == "process" else "report.note.died.thread")
+            out.append("> " + t("report.note.died", n=k, who=who, what=died, where=where))
+        return out
+
+    @staticmethod
+    def boot(rows: Sequence[dict[str, Any]]) -> str:
+        said = []
+        for row in rows:
+            spread = (f" ({kit.ms(row['ms_min'])}–{kit.ms(row['ms_max'])})"
+                      if row.get("ms_min") is not None and row["ms_min"] != row["ms_max"] else "")
+            runs = str(row.get("runs") or "").split("/")
+            where = t("report.note.boot.runs", k=runs[0], n=int(runs[1])) if len(runs) == 2 else ""
+            said.append(t("report.note.boot.each", name=row["name"], ms=kit.ms(row["ms"]), spread=spread, where=where))
+        return "> ⚠️ " + t("report.note.boot", each="; ".join(said))
 
 
 def window_notes(report: dict[str, Any]) -> list[str]:
