@@ -810,7 +810,9 @@ a bar at the bottom, each icon with its name under it.
 
 The top bar says what the page is about: the app, then the scenario. Beside
 them, on the start page, a chip names the phone a check records on by its
-model. At the right end of the bar a switch turns the page dark or light; the
+model, with its Android version under it. The version is asked of the phone
+once while the server runs, and not while a check records on it: then the
+chip says the one it gave before. At the right end of the bar a switch turns the page dark or light; the
 new theme spreads from it over the page. Until it is pressed, a page follows
 the system's theme; once pressed, the choice holds for the pages of that
 browser tab. The last button, **All settings**, opens the fold of that name

@@ -15552,6 +15552,22 @@ def _(report):
     assert "Flag the 3 that need attention and press" in report_page.render(three)
 
 
+@logic("ui: while a check records, the top bar says the Android version the phone gave before, and asks it nothing")
+def _release_kept_while_recording_check(_report):
+    from . import ready
+
+    asked: list[str] = []
+    real = ready.android_release
+    ready.android_release = lambda serial: asked.append(serial) or "14"
+    try:
+        release = ready.kept_releases()
+        assert release("S1", ask=False) is None and asked == [], "none known yet, and nothing asked"
+        assert release("S1") == "14" and asked == ["S1"], asked
+        assert release("S1", ask=False) == "14" and release("S1") == "14" and asked == ["S1"], asked
+    finally:
+        ready.android_release = real
+
+
 @logic("pages: the top bar of every served page names the phone on two lines, and the language is one press")
 def _(report):
     """`echolot ui` reads the phone for the top bar of whatever page it

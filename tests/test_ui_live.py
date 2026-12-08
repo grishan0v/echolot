@@ -108,23 +108,28 @@ def test_the_start_page_goes_from_ready_to_a_recording_to_its_report_in_place(ch
             ready = tab.eval(LOOK)
             check("ready to check, its check card on the page", ready["state"] == dash.READY and "check" in ready["holds"],
                   ready)
+            field = tab.eval("document.getElementById('launches').value")
             tab.eval(TAG)
-            a_run(project, at="collect", done=1)
+            # The job as a press with the field as it stands writes it: as many launches as it says.
+            a_run(project, at="collect", done=1, launches=int(field))
             recording = _until(tab, dash.RECORDING)
             check("a recording that started elsewhere is drawn in place",
                   recording["state"] == dash.RECORDING and recording["here"] and recording["loads"] == 1, recording)
             check("the head and All settings stayed the same elements; the check's card made way for the run's",
                   _stayed(recording) and recording["holds"][:1] == ["run"], recording)
             check("the run moves on in place", tab.eval("!!document.getElementById('run-live')"), recording)
+            check("and counts the launches the field said", tab.eval("document.querySelector('.dash-sub').textContent")
+                  == f"Launch 2 of {field}", (field, tab.eval("document.querySelector('.dash-sub').textContent")))
             tab.eval(TAG)
             project.report()
-            a_run(project, at="analyze", done=3, end="done")
+            a_run(project, at="analyze", done=int(field), launches=int(field), end="done")
             report = _until(tab, dash.REGRESS)
             check("the run that ended with its report is drawn in place",
                   report["state"] == dash.REGRESS and report["here"] and report["loads"] == 1, report)
             check("the report's cards are there", {"board", "for_agent", "launches"} <= set(report["holds"]), report)
-            check("the cards that stayed, the head and All settings are the same elements",
-                  _stayed(report) and report["kept"], report)
+            check("the head and All settings are the same elements, and the run's card went: the board and the "
+                  "Launches card say the run that left the report (#1565)", _stayed(report) and "run" not in report["holds"],
+                  report)
             if reduce:
                 check("nothing comes in where less motion is asked", report["came"] == [], report)
             else:
@@ -135,6 +140,18 @@ def test_the_start_page_goes_from_ready_to_a_recording_to_its_report_in_place(ch
             check("the report's flags work: one ticked shows in the agent's card", tab.eval(
                 "(() => { const f = document.querySelector('input.fl-i:not(:checked)'); if (!f) return true; f.click();"
                 " return !document.getElementById('fa-' + f.dataset.key).hidden; })()"))
+            # Checked again, and stopped: the run's card stays from the one state to the other.
+            tab.eval(TAG)
+            a_run(project, at="collect", done=1, launches=int(field))
+            again = _until(tab, dash.RECORDING)
+            check("checked again from elsewhere: the recording, in place", again["here"] and again["loads"] == 1, again)
+            tab.eval(TAG)
+            a_run(project, at="collect", done=2, launches=int(field), end="stopped")
+            stopped = _until(tab, dash.REC_FAILED)
+            check("stopped: the run's card is the same element, said anew in place", stopped["here"]
+                  and stopped["loads"] == 1 and "run" in stopped["kept"] and _stayed(stopped)
+                  and "run" not in stopped["came"], stopped)
+            check("and that too is what a page loaded now has", tab.eval(SAME))
             check("nothing went wrong in the page", not [e for e in tab.chrome.events
                                                          if e.get("method") == "Runtime.exceptionThrown"])
         finally:

@@ -910,6 +910,25 @@ def test_the_bar_at_the_bottom_leaves_room_for_itself_and_the_safe_area():
           and ".rail .grp { flex-direction: row; flex: 0 1 440px; padding: 0; border: 0; background: none; }" in narrow)
 
 
+def test_while_a_check_records_the_top_bar_still_says_the_android_version(project, adb):
+    """The phone is asked nothing it need not be while it records, and the
+    top bar said only its model then: the version it gave before stays (the
+    design's pass of #1564)."""
+    from tests.test_ui_check import a_run
+
+    site = site_of(project.ready())
+    get(site)
+    a_run(project, "collect", done=1)
+    chip = read(get(site).body).one("header", "top").one("span", "phone")
+    asked = [args for args in adb.asked if args[3:] == ["shell", "getprop", "ro.build.version.release"]]
+    check("while it records, the model and the version it gave before", chip.one("b").text == "Pixel_8"
+          and chip.one("small").text == "Android 14", chip.text)
+    check("asked of the phone once, before the recording", len(asked) == 1, adb.asked)
+    fresh = read(get(site_of(project)).body).one("header", "top").one("span", "phone")
+    check("a server that never asked does not ask while it records", not fresh.all("small")
+          and len([a for a in adb.asked if a[3:] == ["shell", "getprop", "ro.build.version.release"]]) == 1, fresh.text)
+
+
 def test_the_top_bar_names_the_app_the_scenario_and_the_phone(project, adb):
     site = site_of(project.ready().report())
     page = read(get(site).body)
