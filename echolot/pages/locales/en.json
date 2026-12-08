@@ -131,6 +131,7 @@
   "dash.after.rule.run": "Each bar is a check's median run, on one axis with your limit. A move is called a change from {share} on, when more than half of the faster side's runs beat the fastest run of the slower side; with four runs a side, or three against five, it also has to hold, {sure}% sure. A move that holds and is smaller is called slower or faster. Under the bars: how sure the comparison is, and what differed between the two recordings besides the app. The comparison's page says the rest, check by check.",
   "dash.after.same": "The same time",
   "dash.after.not_compared": "not compared",
+  "dash.after.same_recordings": "The same recordings on both sides: nothing to compare",
   "dash.after.sure": "{n}% sure",
   "dash.after.few_to_tell.launch": "too few launches to tell",
   "dash.after.few_to_tell.run": "too few runs to tell",

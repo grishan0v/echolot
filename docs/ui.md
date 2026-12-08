@@ -212,7 +212,8 @@ that ends at the limit, or past it with the limit's line across both bars
 where a time is over it, and the median at the end of each row. Under the
 bars, in words, stand the move and how sure the comparison is of it
 ("+0.70 s (+49%) · 95% sure", or why it cannot be: too few launches, no
-clear change) and, where the two were not recorded alike, what differed
+clear change; "The same recordings on both sides: nothing to compare" where
+both sides read one set of recordings) and, where the two were not recorded alike, what differed
 ("The phone ran hot in one recording"). The line under its title counts the
 launches of each side, and names the investigation's round where that is
 "Before", the one the answer's **Check again** compared with. **More ›**

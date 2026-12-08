@@ -18835,7 +18835,8 @@ def _kpi_pill_line_check(_report):
 
 
 @logic("ui: the start page's Before and after card draws the comparison's two medians to the limit, says the move and "
-       "how sure it is in words, or why it cannot be, and what differed in a pill, in every language (#1462)")
+       "how sure it is in words, or why it cannot be, and what differed in a pill, in every language (#1462); of the "
+       "same recordings, that there is nothing to compare (#1598)")
 def _before_after_card_check(_report):
     import copy
     import re as re_
@@ -18848,9 +18849,9 @@ def _before_after_card_check(_report):
         "verdict": {"movement": "worse"},
         "notes": [{"id": "unlike", "warnings": ["environment-thermal"]}]}}
 
-    def drawn(movement="worse", runs=5, code="en", kpis=()):
+    def drawn(movement="worse", runs=5, code="en", kpis=(), reason=None):
         cmp = copy.deepcopy(base)
-        cmp["plain"]["verdict"]["movement"] = movement
+        cmp["plain"]["verdict"].update(movement=movement, **({"reason": reason} if reason else {}))
         for side in ("before", "after"):
             cmp["plain"]["window"][side]["runs"] = runs
         with i18n.use(code):
@@ -18868,6 +18869,10 @@ def _before_after_card_check(_report):
     assert ">Median, 5 + 5 launches<" in card and 'id="ba-go" href="/after"' in card, card
     assert sure(drawn("no_change"))[1] == "no clear change", sure(drawn("no_change"))
     assert sure(drawn("not_compared"))[1] == "not compared"
+    for code, said in (("en", "The same recordings on both sides: nothing to compare"),
+                       ("ru", "С обеих сторон те же записи — сравнивать нечего")):
+        same = drawn("not_compared", code=code, reason="same")
+        assert f'<p class="ba-d"><span id="ba-same">{said}</span></p>' in same and not sure(same), same
     assert sure(drawn(runs=2))[1] == "too few launches to tell", sure(drawn(runs=2))
     assert sure(drawn(runs=3))[1] == "too few launches to be sure", sure(drawn(runs=3))
     russian = drawn(code="ru")
