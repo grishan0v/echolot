@@ -388,6 +388,33 @@ def test_the_russian_reports_details_say_their_captions_and_unit_in_russian(mark
     check("in English it is ms", {n.text for n in english_page.all("span", "ax-u")} <= {"ms", "ms, median"})
 
 
+@pytest.mark.parametrize("code", ["ru", "en"])
+def test_a_tiles_sentence_gives_its_time_as_its_headline_does(marker_report, code):
+    """#1612: after #1611 the "Heavy work" tile said "180 мс" in its headline
+    and on its bar, and "0,2 с собственной работы" in its sentence; the late
+    frames "вместе 0,2 с" beside 220 мс."""
+    report = json.loads(json.dumps(plain.annotate(json.loads(json.dumps(marker_report)))))
+    with i18n.use(code):
+        page = read(report_page.render(report))
+    unit = r"(?:мс|с)" if code == "ru" else r"(?:ms|s)"
+    said = {}
+    for tile in page.all("article"):
+        if tile.attrs.get("id", "").startswith("check-") and tile.all("span", "n-big") and tile.all("p", "c-said"):
+            big = " ".join(tile.one("span", "n-big").raw().split())
+            times = [" ".join(m.group(0).split()) for m in
+                     re.finditer(rf"\d[\d\u00a0]*(?:[.,]\d+)?[ \u00a0]{unit}(?!\w)", tile.one("p", "c-said").raw())]
+            said[tile.attrs["id"]] = (big, times)
+    check("the fixture's tiles have headlines and sentences with times",
+          sum(1 for _, times in said.values() if times) >= 10, said)
+    apart = {k: v for k, v in said.items() if v[1] and v[0] not in v[1]}
+    check(f"{code}: a sentence says the headline's time as the headline does", not apart, apart)
+    heavy = said["check-main_thread_block"]
+    check(f"{code}: the heavy work's in ms", heavy == (("180 мс", ["180 мс"]) if code == "ru" else ("180 ms", ["180 ms"])),
+          heavy)
+    check("the report's own sentence keeps the engine's English",
+          "0.2 s of its own work" in next(d for d in report["detectors"] if d["id"] == "main_thread_block")["plain"]["found"])
+
+
 def test_a_russian_tiles_headline_gives_its_time_as_its_bars_do_and_every_percent_its_space(marker_report):
     """#1597: after #1587 the Russian report's "Heavy work" tile said
     "0,2 с" over a bar of "180 мс", the late frames' "0,2 с" over "220 мс",

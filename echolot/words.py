@@ -78,6 +78,23 @@ class Figure(str):
     "3,8" in Russian (#1517). It is the string itself everywhere else."""
 
 
+class Time(str):
+    """A time a sentence of the engine's says, as `plain.hum` says it, "0.2 s",
+    which also holds its milliseconds (`ms`): a page writes it as the bars
+    beside the sentence write a row's time, "180 ms" (`pages.i18n.figure`,
+    #1612). Everywhere else it is the text."""
+
+    ms: float
+
+    def __new__(cls, text: str, ms: float) -> Time:
+        out = super().__new__(cls, text)
+        out.ms = float(ms)
+        return out
+
+    def __getnewargs__(self) -> tuple[Any, ...]:
+        return (str(self), self.ms)
+
+
 class Said(str):
     """A sentence of the engine's, in English, that also names the message a
     page says it with in the reader's language (#1415): `key`, a message of
