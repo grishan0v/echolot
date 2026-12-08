@@ -228,6 +228,10 @@ def _to_press(offer: dict[str, Any]) -> dict[str, Any]:
     return {}
 
 
+# The states of a row that ended before it was done (`check.rows`).
+_ENDED_SHORT = ("failed", "stopped", "cut")
+
+
 def _launches(run: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
     rows = run.get("rows") or ()
     return [r for r in rows if r.get("launch")], next((r for r in rows if r.get("round")), None)
@@ -264,12 +268,15 @@ def _recording(run: dict[str, Any], many: frozenset[str]) -> Layout:
 
 def _failed(run: dict[str, Any], offer: dict[str, Any], many: frozenset[str]) -> Layout:
     """A check that ended short: the launch it ended at, and how many were
-    recorded before that."""
+    recorded before that; or, where no launch did and the reading of the
+    recordings ended short, that the reading did not finish (#1603)."""
     launches, _ = _launches(run)
-    ended = next((r for r in launches if r.get("state") in ("failed", "stopped", "cut")), None)
+    ended = next((r for r in launches if r.get("state") in _ENDED_SHORT), None)
     numbers = ({"launch": ended["launch"], "recorded": sum(1 for r in launches if r.get("state") == "done")}
                if ended else {})
-    return Layout(REC_FAILED, Headline("dash.head.rec_failed_at" if ended else "dash.head.rec_failed", numbers),
+    read = any(r.get("step") == "analyze" and r.get("state") in _ENDED_SHORT for r in run.get("rows") or ())
+    key = "dash.head.rec_failed_at" if ended else "dash.head.read_failed" if read else "dash.head.rec_failed"
+    return Layout(REC_FAILED, Headline(key, numbers),
                   _check_press(offer, "check_again"), (),
                   Cards(("run",), ("ready",) if DEVICES in many else ()), many)
 

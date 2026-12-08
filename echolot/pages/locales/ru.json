@@ -61,6 +61,7 @@
   "dash.head.recording": "Записываем приложение",
   "dash.head.rec_failed": "Запись прервалась",
   "dash.head.rec_failed_at": "Запись прервалась",
+  "dash.head.read_failed": "Чтение не завершилось",
   "dash.head.hunting": "Ищем причину",
   "dash.head.answer": "У агента есть ответ",
   "dash.head.took": "{what} — {took}",

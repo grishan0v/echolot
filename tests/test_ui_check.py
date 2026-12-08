@@ -1843,6 +1843,25 @@ def test_a_command_that_printed_nothing(project):
           and "Это напечатала" not in said and "ничего не вывел)" not in said, said)
 
 
+@pytest.mark.parametrize("lang, head, recording", [("en", "The reading did not finish", "The recording stopped"),
+                                                   ("ru", "Чтение не завершилось", "Запись прервалась")])
+def test_a_reading_that_failed_after_every_launch_was_recorded(project, lang, head, recording):
+    """The recording finished and the reading did not: the head says so, and
+    a command that printed nothing offers no Output to unfold (#1603)."""
+    site, _ = serving(project.ready(), fail="analyze", says="")
+    (project.root / ".echolot" / "log").mkdir(parents=True, exist_ok=True)
+    press(site, fields={"what": "record:coldStart"})
+    (project.root / ".echolot" / "log" / "check.analyze.log").write_text("", encoding="utf-8")
+    page = read(get(site, Cookie=f"echolot-lang={lang}").body)
+    check("every launch was recorded", ["done"] * 5 == [r[0] for r in ran(site)][:5], ran(site))
+    check("the head says the reading did not finish, not the recording", page.one("h1").text == head
+          and recording not in page.one("h1").text, page.one("h1").text)
+    row = page.one(id="run-printed")
+    check("nothing to unfold: no Output, no fold", not row.all("span", "rd-go") and not row.all("summary")
+          and row.tag == "div" and "Output" not in row.text and "Вывод" not in row.text, row.text)
+    check("and nothing under it points at output there is none of", not row.all("p"), row.text)
+
+
 # --- a run cut short from outside ---------------------------------------------------------------
 
 @pytest.mark.parametrize("at, done, said", [

@@ -61,6 +61,7 @@
   "dash.head.recording": "Recording the app",
   "dash.head.rec_failed": "The recording stopped short",
   "dash.head.rec_failed_at": "The recording stopped short",
+  "dash.head.read_failed": "The reading did not finish",
   "dash.head.hunting": "Looking for the cause",
   "dash.head.answer": "The agent has an answer",
   "dash.head.took": "{what} — {took}",

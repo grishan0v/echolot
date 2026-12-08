@@ -1522,7 +1522,11 @@ def reading(project: Path, st: dict[str, Any], run: dict[str, Any] | None,
         view["said"] = {"who": ended.get("shown") or where or "",
                         "lines": job.said(project, JOB, str(where), lines=SAID_LINES),
                         "log": ended.get("log") or "", "gradle": _gradle_log(project, run, ended)}
-        if view["todo"] and any(line.lstrip().startswith("→") for line in view["said"]["lines"]):
+        if not any(line.strip() for line in view["said"]["lines"]):
+            # A command that printed nothing left no reason above to put
+            # right (#1603).
+            view["todo"] = ""
+        elif view["todo"] and any(line.lstrip().startswith("→") for line in view["said"]["lines"]):
             # A failure echolot knows comes with what to do about it, and that
             # is not always to put something right: a cold start that found
             # the app running is most often a one-off.
