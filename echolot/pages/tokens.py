@@ -69,6 +69,13 @@ def state_words() -> dict[str, str]:
     return dict(_STATE_WORD.findall(kit.asset("base.css")))
 
 
+def reads(theme: str) -> dict[str, bool]:
+    """Whether each state's word reads on its segment at 4.5:1 or more in a
+    theme, by state: where it does not, the page draws none inside it."""
+    tok, scale, words = colours(theme), states(theme), state_words()
+    return {state: state in words and contrast(tok[words[state]], scale[state]) >= MINIMUM for state in scale}
+
+
 def ground(theme: str, stack: Sequence[str]) -> Colour:
     """What the browser draws where the tokens of `stack` lie one over the
     other, the lowest first: one opaque colour."""

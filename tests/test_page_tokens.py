@@ -81,8 +81,11 @@ def test_every_word_reads_on_its_ground(theme):
                                                ("--grey", "--grey-b"), ("--blue", "--blue-b"), ("--btnt", "--btn"),
                                                ("--btnt", "--st-on"), ("--btnt", "--st-sleep"), ("--ink", "--st-kernel")},
           measured)
-    low = [(w, g, round(r, 2)) for w, g, r in measured if r < tokens.MINIMUM]
+    low = [(w, g, round(r, 2)) for w, g, r in measured if r < tokens.MINIMUM and not g.startswith("--st-")]
     check(f"each at 4.5:1 or more in the {theme} theme", not low, low)
+    unread = sorted(g for w, g, r in measured if g.startswith("--st-") and r < tokens.MINIMUM)
+    check("a state's word that does not read on its segment is one the page draws in no segment of it (#1555)",
+          unread == sorted(f"--st-{s}" for s, ok in tokens.reads(theme).items() if not ok), unread)
 
 
 @pytest.mark.parametrize("theme", tokens.THEMES)
@@ -96,8 +99,9 @@ def test_the_main_threads_states_are_one_neutral_scale(theme):
           scale)
     lum = [sum(scale[k][:3]) for k in ("on", "sleep", "wait", "kernel")]
     check("in steps one way", lum == sorted(lum) or lum == sorted(lum, reverse=True), lum)
-    check("the wait segment carries no word: its ground holds none at 4.5:1 in the dark",
-          "wait" not in tokens.state_words(), tokens.state_words())
+    check("every state has a word, and the wait step's reads in the light alone: its ground holds none at 4.5:1 "
+          "in the dark (#1555)", set(tokens.state_words()) == set(scale)
+          and tokens.reads(theme)["wait"] == (theme == "light"), tokens.reads(theme))
 
 
 def test_the_ratio_is_wcag_s():
