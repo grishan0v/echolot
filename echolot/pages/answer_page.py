@@ -204,6 +204,7 @@ def _causes(verdict: dict[str, Any]) -> list[dict[str, Any]]:
             "cost_of": _str(c.get("cost_of")),
             "expected": _span(c.get("expected_ms")),
             "confidence": t(_CONFIDENCE[confidence]) if confidence in _CONFIDENCE else confidence.strip(),
+            "level": confidence if confidence in _CONFIDENCE else "",
             "why": _str(c.get("confidence_why")),
             "evidence": _list(c.get("evidence")),
         })
@@ -687,8 +688,10 @@ def runs_of(report: dict[str, Any]) -> int:
 
 def causes(verdict: Any) -> list[dict[str, Any]]:
     """The causes of an answer as its page reads them: each one's `key` (its
-    tile's id there), title, places, measured cost and estimate, as spans in
-    ms. The start page's Causes card says them alike (#1462)."""
+    tile's id there), title, places, fix, measured cost and estimate, as
+    spans in ms, and how sure the agent is: in the page's words, and as the
+    `level` the verdict names, when it names one. The start page's Causes
+    card says them alike (#1462)."""
     return _causes(verdict) if isinstance(verdict, dict) else []
 
 

@@ -1100,7 +1100,13 @@ def test_the_causes_card_lists_each_cause_with_its_figures_and_places(project):
     places = [[c.text for c in r.all("code", "cz-at")] for r in rows]
     check("and where, in mono", places == [["CollectionAdapter.kt:41-58"], ["StoreRepository.kt:30", "StoreRepository.kt:61"],
                                          ["ItemCard.kt:22"]], places)
+    said = [[[x.text for x in r.all("span", "cz-fix")], [x.text for x in r.all("span", "cz-sure")]] for r in rows]
+    check("under the title, the fix on one line and how sure the agent is; a cause with neither, its places alone", said == [
+        [[fx.VERDICT["causes"][0]["fix"]], ["confident"]], [["Read the items from a snapshot, so that find takes no lock."],
+                                                             ["likely"]], [[], []]] and not rows[2].all("div", "cz-do"), said)
     russian = page(get(site, "", Cookie="echolot-lang=ru")).one("section", id="causes-card")
+    check("in Russian, how sure in its words", [x.text for x in russian.all("span", "cz-sure")] == ["уверенно", "вероятно"],
+          [x.text for x in russian.all("span", "cz-sure")])
     first = russian.all("li")[0].one("span", "cz-fig")
     said = [x.text for x in first.all("b") + first.all("span")]
     check("in Russian, with its decimal comma and units", russian.one("h2").text == "Причины"

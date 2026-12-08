@@ -19206,8 +19206,8 @@ def _investigation_card_check(_report):
 
 
 @logic("ui: the start page's Causes card gives each cause of the answer a row: its title opening it on the answer's "
-       "page, what it costs and what its fix wins back on the first line in one unit, its places in mono, in every "
-       "language (#1462)")
+       "page, what it costs and what its fix wins back on the first line in one unit, its fix and how sure the agent "
+       "is under it, its places in mono, in every language (#1462, #1626)")
 def _causes_card_check(_report):
     import html
     import re as re_
@@ -19220,7 +19220,8 @@ def _causes_card_check(_report):
     where = "app/src/main/java/com/example/app/data/StoreRepository.kt"
     causes = [{"title": "The store is read on the main thread", "where": [f"{where}:30", f"{where}:61", f"{where}:90"],
                "cost_ms": [62, 66], "expected_ms": 60},
-              {"title": "Every card is inflated at once", "where": ["CardAdapter.kt:41"], "cost_ms": 223},
+              {"title": "Every card is inflated at once", "where": ["CardAdapter.kt:41"], "cost_ms": 223,
+               "fix": "Inflate only the cards on screen.\nReuse the rest.", "confidence": "medium"},
               {"title": "Text is laid out again"}]
 
     def drawn(verdict, code="en"):
@@ -19238,6 +19239,11 @@ def _causes_card_check(_report):
     assert re_.findall(r'<code class="cz-at">([^<]*)<', card) == ["StoreRepository.kt:30", "StoreRepository.kt:61",
                                                                  "CardAdapter.kt:41"], card
     assert "and 1 more place" in card and 'data-rove="in"' in card, card
+    # Under the title, the fix's first line and how sure the agent is, only what the cause has (#1626).
+    assert re_.findall(r'<div class="cz-do">(.*?)</div>', card) == [
+        '<span class="cz-fix">Inflate only the cards on screen.</span><span class="cz-sure">likely</span>'], card
+    assert 'cz-do' not in drawn({"causes": [{"title": "Odd", "confidence": "fairly"}, causes[2]]}).split("cz-r")[2]
+    assert '<span class="cz-sure">fairly</span>' in drawn({"causes": [{"title": "Odd", "confidence": "fairly"}]})
     # A figure from a second up puts the card's figures in seconds, as exact as the answer gives them.
     slow = drawn({"causes": [{**causes[0], "cost_ms": 1150}, causes[1]]})
     assert [f for pair in figures(slow) for f in pair if f] == ["1.15 s", "est. 0.06 s back", "0.22 s"], figures(slow)
@@ -19246,7 +19252,7 @@ def _causes_card_check(_report):
     assert "The answer names no cause" in drawn({"causes": []}) and start_page._causes_card(None, link) == ""
     russian = drawn({"causes": causes}, code="ru")
     assert "Причины" in russian and figures(russian)[:2] == [("62–66 мс", ""), ("", "вернёт ≈ 60 мс")], figures(russian)
-    assert "и ещё 1 место" in russian and not re_.search(r">[^<]*\b(Causes|est\.|more place)\b", russian), russian
+    assert '<span class="cz-sure">вероятно</span>' in russian and "и ещё 1 место" in russian and not re_.search(r">[^<]*\b(Causes|est\.|more place)\b", russian), russian
 
 @logic("ui: on the start page's Causes card a cause's arrow keeps to its title's last word, joined by a no-break "
        "space on one line, so it never stands on a line of its own (#1625)")

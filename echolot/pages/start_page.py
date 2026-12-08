@@ -1613,13 +1613,31 @@ def _inv_step(n: Any, rounds: list[tuple[int, Any]], i: int, link: Link, doing: 
 _CAUSES_SHOWN = 5
 
 
+# How sure the agent is, as the Causes card says it: a word beside the fix.
+_SURE = {"high": "dash.causes.sure.high", "medium": "dash.causes.sure.medium", "low": "dash.causes.sure.low"}
+
+
+def _cause_do(c: dict[str, Any]) -> str:
+    """A cause's second line on the Causes card: its fix, the first line of
+    it, cut to the row's width where it is longer, and how sure the agent
+    is. The whole fix is on the answer's page. Only what the cause has, and
+    nothing where it has neither."""
+    fix = c["fix"].splitlines()[0].strip() if c["fix"] else ""
+    sure = t(_SURE[c["level"]]) if c["level"] in _SURE else c["confidence"]
+    if not (fix or sure):
+        return ""
+    return ('<div class="cz-do">' + (f'<span class="cz-fix">{kit.prose(fix)}</span>' if fix else "")
+            + (f'<span class="cz-sure">{e(sure)}</span>' if sure else "") + "</div>")
+
+
 def _causes_card(dug: dict[str, Any] | None, link: Link) -> str:
     """The Causes card, beside the agent's answer (`dug`, `ui._dug`): a row
     for each cause it names, in its order. On the row's first line stand its
     title, which opens the cause on the answer's page, and its figures: what
     it costs as measured, and what its fix should win back, which is the
-    agent's estimate and reads as one. Under it, where it is, each place in
-    mono, the file and its lines. Every figure of the card in one unit, as
+    agent's estimate and reads as one. Under it, what to do, on one line,
+    and how sure the agent is, a word (#1626); then where it is, each place
+    in mono, the file and its lines. Every figure of the card in one unit, as
     exact as the answer's page gives it. Nothing where there is no answer."""
     hunt = (((dug or {}).get("found") or {}).get("hunt")) or {}
     verdict = hunt.get("verdict")
@@ -1650,11 +1668,12 @@ def _causes_card(dug: dict[str, Any] | None, link: Link) -> str:
         cost = f'<b class="cz-cost">{e(said(c["cost"]))}</b>' if c["cost"] else ""
         back = (f'<span class="st plain cz-est">{e(t("dash.causes.est", figure=said(c["expected"])))}</span>'
                 if c["expected"] else "")
+        do = _cause_do(c)
         places = c["where"]
         at = "".join(f'<code class="cz-at">{e(p.rpartition("/")[2])}</code>' for p in places[:2])
         more = f'<span class="small sub">{e(t("dash.causes.more_places", n=len(places) - 2))}</span>' if len(places) > 2 else ""
         rows.append(f'<li class="cz-r"><div class="cz-top"><span class="cz-t">{title}</span>'
-                    f'<span class="cz-fig">{cost}{back}</span></div>'
+                    f'<span class="cz-fig">{cost}{back}</span></div>{do}'
                     + (f'<div class="cz-where">{at}{more}</div>' if places else "") + "</li>")
     rest = len(found) - len(shown)
     body = (f'<ol class="cz-list" data-rove="in">{"".join(rows)}</ol>' if rows

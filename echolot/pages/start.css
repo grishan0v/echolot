@@ -613,3 +613,8 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
 .cz-fig .cz-est { color: var(--ink2); background: var(--card); }
 .cz-where { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s2); }
 .cz-at { font-family: var(--mono); font-size: var(--t-xs); color: var(--ink2); overflow-wrap: anywhere; }
+/* A cause's fix, on one line cut where the row ends, and how sure the agent is, after a dot. */
+.cz-do { display: flex; align-items: baseline; gap: var(--s2); min-width: 0; color: var(--ink2); font-size: var(--t-sm); }
+.cz-fix { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cz-sure { flex: none; }
+.cz-fix + .cz-sure::before { content: "·" / ""; margin-right: var(--s2); }
