@@ -746,11 +746,36 @@ def _timeline(rounds: list[tuple[int, dict[str, Any] | None]], hunt: dict[str, A
     return said + timeline if shown else timeline + kit.fold(t("kit.details"), said, "foot")
 
 
+# Each question's times: the word its sentence names one by, and the fact.
+_ASKED: dict[str, tuple[tuple[str, str], ...]] = {
+    "dig.question.slower": (("by", "slower_ms"),), "dig.question.worse": (), "dig.question.found": (),
+    "dig.question.over": (("took", "took_ms"), ("limit", "budget_ms")),
+    "dig.question.within": (("took", "took_ms"), ("limit", "budget_ms")),
+    "dig.question.took": (("took", "took_ms"),)}
+
+
+def asked(hunt: dict[str, Any]) -> str:
+    """The investigation's question in the page's language, its times in one
+    unit and the page's figures (#1601), said from the facts `dig.asking`
+    kept beside it; the question as its record keeps it where there are
+    none, or they made another question: one typed in, or asked again."""
+    question = _str(hunt.get("question"))
+    facts = hunt.get("asked")
+    if not isinstance(facts, dict) or not question or facts.get("question") != question:
+        return question
+    times = _ASKED.get(_str(facts.get("key")))
+    ms = [facts.get(fact) for _, fact in times or ()]
+    if times is None or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 for v in ms):
+        return question
+    said = dict(zip([word for word, _ in times], kit.one_unit(ms) if ms else [], strict=True))
+    return t(facts["key"], name=_str(facts.get("scenario")) or t("dig.question.the_window"), **said)
+
+
 def _about(hunt: dict[str, Any], rounds: list[tuple[int, dict[str, Any] | None]], is_open: bool,
            local: bool = False) -> str:
     rows = []
     if _str(hunt.get("question")):
-        rows.append((t("answer.about.asked"), e(_str(hunt["question"]))))
+        rows.append((t("answer.about.asked"), e(asked(hunt))))
     if _str(hunt.get("since")):
         rows.append((t("answer.about.since"), e(_str(hunt["since"]))))
     if _str(hunt.get("scenario")):
@@ -822,7 +847,7 @@ def render(hunt: dict[str, Any], reports: verdict_mod.Reports, again: str | None
     status = hunt.get("status") or "open"
     is_open = status == "open"
     verdict = hunt.get("verdict") if isinstance(hunt.get("verdict"), dict) else None
-    question = _str(hunt.get("question"))
+    question = asked(hunt)
     conclusion = _str(hunt.get("conclusion"))
     beside = _how_long(hunt, len(rounds), is_open)
     cited = _Cited(reports)

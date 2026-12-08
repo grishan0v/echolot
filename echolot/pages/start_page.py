@@ -1540,7 +1540,7 @@ def _inv_card(dug: dict[str, Any] | None, link: Link) -> str:
            else t("dash.inv.open" if is_open else "dash.inv.closed"))
     pill = (f'<span class="st blue" id="inv-going"><span class="inv-pulse" aria-hidden="true"></span>'
             f'{e(t("dash.inv.running"))}</span>' if running else "")
-    question = hunt.get("question") if isinstance(hunt.get("question"), str) else ""
+    question = answer_page.asked(hunt)
     asked = f'<p class="inv-q">{e(t("dash.inv.question", question=question.strip()))}</p>' if question.strip() else ""
     recorded = sum(answer_page.runs_of(report) for _, report in rounds if report is not None)
     verdict = hunt.get("verdict")
@@ -1617,7 +1617,7 @@ def _investigation(inv: dict[str, Any], link: Link) -> str:
              else t(said[inv["status"]]) if inv["status"] in said else inv["status"])
     head = (f'<p class="inv-h"><b>{e("#" + str(n) if n else t("start.inv.earlier"))}</b>'
             f'<span class="small sub">{e(inv["when"])} · {e(state)}</span></p>')
-    question = f'<p>{e(inv["question"])}</p>' if inv["question"] else ""
+    question = f'<p>{e(answer_page.asked(inv))}</p>' if inv["question"] else ""
     did = f'<p class="small sub">{kit.prose(inv["plain"])}</p>'
     came = f'<p class="small">{e(inv["conclusion"])}</p>' if inv.get("conclusion") else ""
     opens = []

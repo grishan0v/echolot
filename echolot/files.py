@@ -606,6 +606,7 @@ class Hunt(TypedDict, total=False):
     conclusion: str | None
     verdict: dict[str, Any]
     verdict_check: dict[str, Any]
+    asked: dict[str, Any]
 
 
 # A field that holds what echolot never writes there reads as absent, and the
@@ -623,7 +624,7 @@ HUNT: Spec[Hunt] = Spec(
         **{k: may(WHOLE, drop=True) for k in ("collects", "analyzes", "reports")},
         **{k: may(TEXT, drop=True) for k in ("question", "since", "scenario", "config_sha", "status",
                                              "conclusion", "opened_at", "touched_at", "closed_at")},
-        **{k: may(Obj({}), drop=True) for k in ("confirmed", "verdict", "verdict_check")},
+        **{k: may(Obj({}), drop=True) for k in ("confirmed", "verdict", "verdict_check", "asked")},
         "traces": may(ListOf(TEXT, drop=True), drop=True),
         # Whether each report filed is a round or a look (#908): a mark that
         # does not read is left out, and `compare` tells that report from

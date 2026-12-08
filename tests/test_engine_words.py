@@ -272,7 +272,7 @@ def test_the_russian_start_page_says_the_engines_sentences_in_russian(project):
                  "Нужен телефон."):
         check(f"{said!r} is on the page", said in page, said)
     for said in ("Read the recordings", "recordings are already here", "is ready.", "and nothing was analysed",
-                 "The phone is needed."):
+                 "Needs the phone."):
         check(f"{said!r} is not", said not in page, said)
 
 
