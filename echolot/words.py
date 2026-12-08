@@ -106,6 +106,46 @@ class Said(str):
         return (self.key, str(self))
 
 
+def said_data(value: Any) -> Any:
+    """A `Said` as JSON keeps it, so that a page drawn from a file says it in
+    its language too: a sentence's `key`, its English `text` and its `args`;
+    a `joined` one's `parts` and `sep`; a `Figure` as `{"figure": …}`.
+    Anything else as it is."""
+    if isinstance(value, Said):
+        if value.key is None:
+            return {"parts": [said_data(p) for p in value.parts], "sep": value.sep}
+        return {"key": value.key, "text": str(value), "args": {k: said_data(v) for k, v in value.args.items()}}
+    if isinstance(value, Figure):
+        return {"figure": str(value)}
+    return value
+
+
+def said_from(data: Any, english: Any) -> Said | None:
+    """The `Said` that `said_data` kept, where its English is `english`, the
+    text the file holds beside it; None for anything else: no such data, a
+    shape it does not write, or a sentence that is no longer that text."""
+    try:
+        said = _said_from(data)
+    except (TypeError, ValueError, KeyError):
+        return None
+    return said if isinstance(said, Said) and str(said) == english else None
+
+
+def _said_from(data: Any) -> Any:
+    if isinstance(data, (str, int, float, bool)) or data is None:
+        return data
+    if not isinstance(data, dict):
+        raise TypeError(data)
+    if set(data) == {"figure"} and isinstance(data["figure"], str):
+        return Figure(data["figure"])
+    if set(data) == {"parts", "sep"} and isinstance(data["parts"], list) and isinstance(data["sep"], str):
+        return joined([_said_from(p) for p in data["parts"]], data["sep"])
+    if set(data) == {"key", "text", "args"} and isinstance(data["key"], str) and isinstance(data["text"], str) \
+            and isinstance(data["args"], dict):
+        return Said(data["key"], data["text"], **{str(k): _said_from(v) for k, v in data["args"].items()})
+    raise ValueError(data)
+
+
 def joined(parts: Any, sep: str = " ") -> Said:
     """Several sentences, or pieces of one, as one: the English is the parts
     joined by `sep`, and a page says each part in its own language."""

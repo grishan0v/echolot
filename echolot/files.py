@@ -469,7 +469,10 @@ _ROW = Obj({
 _LEVELED = {"movement": may(TEXT), "attention": may(TEXT)}
 _SAID = {"title": may(TEXT), "text": may(TEXT)}
 _PLAIN_SIDE = Obj({**_LEVELED, "ms": may(NUMBER), "found": may(TEXT), "reason": may(TEXT),
-                   "findings": may(WHOLE)})
+                   "findings": may(WHOLE),
+                   # `found`'s messages (`words.said_data`): a shape this
+                   # does not read leaves the English alone.
+                   "found_said": may(Obj({}), drop=True)})
 _WINDOW_SIDE = Obj({"ms": may(NUMBER), "low_ms": may(NUMBER), "high_ms": may(NUMBER), "runs": may(WHOLE)})
 _PLAIN = Obj({
     "verdict": need(Obj({**_LEVELED, "headline": may(TEXT), "text": may(TEXT), "by": may(TEXT),

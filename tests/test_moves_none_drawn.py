@@ -92,6 +92,26 @@ def test_none_before_and_frames_after_does_not_say_hardly_any_came_late_of_both(
           item["text"])
 
 
+def test_a_side_that_drew_none_is_said_in_russian_and_so_is_the_other(tmp_path: Path) -> None:
+    """#1615: the sentence, and what the other side's report said, were the
+    reading's English on a Russian page, drawn or served from the file."""
+    import json
+
+    from echolot import report as report_mod
+    from echolot.pages import i18n
+    from tests.test_compare_page import comparison
+    sides = _sides(tmp_path)
+    for b, a, lead in (("smooth", "none", "После приложение не нарисовало в окне ни одного кадра, так что судить "
+                                          "было не о чем. До: Опоздавших кадров почти не было."),
+                       ("none", "drew", "До приложение не нарисовало в окне ни одного кадра, так что судить было "
+                                        "не о чем. После: 5 из 24 кадров пришли с опозданием")):
+        cmp = comparison(sides[b], sides[a])
+        for how, data in (("drawn", cmp), ("served", json.loads(report_mod.to_json(cmp)))):
+            with i18n.use("ru"):
+                text = next(c for c in compare_page._checks(data["plain"]) if c["id"] == "frame_jank")["text"]
+            check(f"{b} against {a}, {how}", text.startswith(lead), text)
+
+
 def test_late_frames_on_the_side_that_drew_are_not_read_as_gone_or_new(tmp_path: Path) -> None:
     sides = _sides(tmp_path)
     found = next(d for d in plain.annotate(sides["drew"])["detectors"]
