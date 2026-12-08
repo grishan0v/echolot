@@ -43,6 +43,7 @@ from .. import files, moves, plain
 from .. import merge as merge_mod
 from .. import render as render_mod
 from .. import when as when_mod
+from ..words import Said
 from . import i18n, kit, md, report_page
 from .i18n import markup, t
 from .kit import e
@@ -171,7 +172,7 @@ def _one_side(names: Any, noun: str) -> str | None:
                   default=None)
     each = "" if longest is None else (_n("cmp.side.each_one", noun, took=plain.hum(longest)) if n == 1
                                        else _n("cmp.side.each_most", noun, took=plain.hum(longest)))
-    return t("cmp.side.ran", kinds=kinds, where=where, each=each) + moves.NAMES_TAIL
+    return t("cmp.side.ran", kinds=kinds, where=where, each=each) + t("cmp.side.tail")
 
 
 def _notes(reading: dict[str, Any], names: Any = None) -> str:
@@ -182,9 +183,11 @@ def _notes(reading: dict[str, Any], names: Any = None) -> str:
     items = []
     for n in moves.said_notes(reading):
         tone, title, text = kit.tone(n.get("attention")), str(i18n.said(n["title"])), str(i18n.said(n["text"]))
+        text = str(i18n.engine(text)) if not isinstance(n["text"], Said) else text
         short = _one_side(names, noun) if n.get("id") == "names" else None
         listed = text.removesuffix(moves.NAMES_TAIL)
-        items.append((tone, title, short, kit.fold(t("cmp.names"), f'<p class="small">{kit.prose(listed)}</p>'))
+        items.append((tone, title, short, kit.fold(t("cmp.names"),
+                                                   f'<p class="small">{kit.prose(i18n.engine(listed))}</p>'))
                      if short else (tone, title, text))
     return kit.notes(items)
 
@@ -339,6 +342,15 @@ def _window(reading: dict[str, Any]) -> str:
 # a check: one item of the reading, as the page shows it
 
 
+def _said_check(did: str, text: str) -> str:
+    """What the reading says of a check, in the page's language (#1606): its
+    sentences read back as the comparison's messages (`i18n.engine`), or,
+    for a check fine both times, its detector's own words where they are the
+    header's (`i18n.detector`)."""
+    said = i18n.engine(text)
+    return said if said != text else i18n.detector(did, "clean", text)
+
+
 def _checks(reading: dict[str, Any]) -> list[dict[str, Any]]:
     """The reading's items, in its order, each with a key that is safe in a
     selector and one of its own."""
@@ -353,7 +365,8 @@ def _checks(reading: dict[str, Any]) -> list[dict[str, Any]]:
         out.append({"item": item, "id": did, "key": key, "movement": movement,
                     "group": GROUP.get(movement, "unchecked"), "quiet": movement in _QUIET or movement not in GROUP,
                     "title": i18n.detector(did, "title", str(item.get("title") or did)),
-                    "text": str(item.get("text") or ""), "why": i18n.detector(did, "why", str(item.get("why") or "")),
+                    "text": _said_check(did, str(item.get("text") or "")),
+                    "why": i18n.detector(did, "why", str(item.get("why") or "")),
                     "before": item.get("before") or {}, "after": item.get("after") or {}})
     return out
 

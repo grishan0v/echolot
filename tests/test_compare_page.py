@@ -377,7 +377,7 @@ def test_a_russian_comparison_says_its_notes_and_its_times_in_russian():
     check("the note of the limit, in Russian", "Всё ещё дольше лимита. Запуск длится 1,42 с. Вы задали 0,52 с, так что "
           "это в 2,7 раза дольше." in notes.text, notes.text)
     check("and the one on launches too few to say which single changes hold",
-          "По отдельным проверкам пока не сказать. Замеры: 3 до и 3 после." in notes.text, notes.text)
+          "По отдельным проверкам пока не сказать. 3 запусков до и 3 после мало, чтобы сказать" in notes.text, notes.text)
     check("no note in English", not re.search(r"Still over|Not certain|The launch takes|times as long", notes.text),
           notes.text)
     unit = page.one("div", "cmp-fig").one("span", "ax-u").text
@@ -390,6 +390,51 @@ def test_a_russian_comparison_says_its_notes_and_its_times_in_russian():
           re.findall(r".{30}\bms\b.{10}", said))
     tiles = [n.text for n in page.all("div", "ba")]
     check("the tiles say their times so", any("мс" in t for t in tiles), tiles)
+
+
+def _russian(before, after):
+    with i18n.use("ru"):
+        return read(compare_page.render(comparison(before, after)))
+
+
+# What the reading says in English, and a page in Russian may not.
+ENGLISH = ("Added up", "cannot tell a change", "Record 3", "Besides the app", "A time can move",
+           "The technical comparison says", "Too few launches", "In every run", "No check reads these",
+           "are too few to call", "overlap, so it is not counted", "of its findings", "is new.")
+
+
+def test_a_russian_comparison_says_its_checks_and_its_notes_in_russian():
+    """#1606: under «Подробнее» a check said what it found in English ("Added
+    up, what this check found went from 0.3 s to 0.9 s."), and so did the
+    notes on launches too few to tell a change, on two sides not recorded
+    alike, and on work only one side has. `comparison.json` keeps the
+    English; the page reads each sentence back as its message."""
+    from tests.test_one_sided_names import JIT, side
+    page = _russian(*every_movement())
+    said = {c["movement"]: c for c in compare_page._checks(comparison(*every_movement())["plain"])}
+    for movement in (moves.WORSE, moves.BETTER, moves.NO_CHANGE):
+        node = rows_of(page)[said[movement]["key"]]
+        text = " ".join(p.text for p in node.all("p") if {"c-said", "grp-s"} & set(p.attrs.get("class", "").split()))
+        check(f"a {movement} check says what it found in Russian", text.startswith("В сумме найденное этой проверкой")
+              and not any(e in text for e in ENGLISH), text)
+
+    odd = [row("main", 448.0, 430.0, 470.0), row("worker", 90.0, of=3)]
+    few = _russian(report([entry("binder_txn", odd)], launches=(877.0, 938.0, 1076.0), budget=520.0),
+                   report([entry("binder_txn", [row("main", 270.0, 276.0)])], launches=(945.0, 1005.0), budget=520.0))
+    unlike = [report([entry("gc_pressure")]), report([entry("gc_pressure")])]
+    unlike[0]["environment"] = {"compile": {"filter": "speed-profile", "reason": "install-dm"}}
+    unlike[1]["environment"] = {"compile": {"filter": "verify", "reason": "install"}}
+    unlike[0]["config"], unlike[1]["config"] = {"sha": "aaa"}, {"sha": "bbb"}
+    one_side = _russian(side([{"common": 30.0}] * 3), side([{"common": 30.0, JIT: 6.0}] * 3))
+    for name, page, words in (
+            ("too few", few, "Слишком мало запусков, чтобы судить. 3 запусков до и 2 после мало, чтобы отличить"),
+            ("not recorded alike", _russian(*unlike), "Записаны не одинаково. Кроме приложения, между ними отличалось"),
+            ("work only one side has", one_side, "Работа, которая есть только с одной стороны.")):
+        notes = page.one("ul", "notes").text
+        check(f"the note {name} in Russian", words in notes and not any(e in notes for e in ENGLISH), notes)
+    listed = one_side.one("ul", "notes").one("p", "small").text
+    check("and the names it lists", listed.startswith("Во всех прогонах после и ни в одном прогоне до: ")
+          and "(6 мс на прогон, Jit thread pool)" in listed, listed)
 
 
 def test_the_whole_window_before_and_after():

@@ -1172,7 +1172,7 @@ def _notes(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any],
     if not ctx.enough:
         said = ctx.a_side[0].upper() + ctx.a_side[1:]
         out.append({"id": "few_runs", "attention": plain.WORTH_A_LOOK,
-                    "title": f"Too few {ctx.plural} to tell.",
+                    "title": _NOTE_TITLES.get(f"Too few {ctx.plural} to tell.", f"Too few {ctx.plural} to tell."),
                     "text": f"{said} cannot tell a change from a hiccup, so nothing here is called one. "
                             f"Record {LEAST_RUNS} {ctx.plural} or more a side for that, and four a side, or three "
                             "against five, to be sure which single changes hold."})
@@ -1225,7 +1225,9 @@ def _notes(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any],
 _NOTE_TITLES = {english: Said(key, english) for key, english in (
     ("cmp.note.still_over", "Still over the limit."), ("cmp.note.over", "Over the limit."),
     ("cmp.note.within", "Within the limit."), ("cmp.note.uncertain", "Not certain check by check yet."),
-    ("cmp.note.unlike", "Not recorded alike."), ("cmp.note.one_side", "Work only one side has."))}
+    ("cmp.note.unlike", "Not recorded alike."), ("cmp.note.one_side", "Work only one side has."),
+    ("cmp.note.too_few.launch", "Too few launches to tell."), ("cmp.note.too_few.run", "Too few runs to tell."),
+    ("cmp.note.too_few.recording", "Too few recordings to tell."))}
 
 
 def _uncertain(noun: str, nb: int, na: int) -> Said:

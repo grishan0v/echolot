@@ -499,6 +499,106 @@ def _phrase(piece: str, phrases: tuple[tuple[str, re.Pattern[str]], ...], code: 
     return piece
 
 
+# A comparison's sentences as `comparison.json` keeps them, in English
+# (`moves`): each a message of `cmp.said.`, a sentence of a report's verdict
+# that a note repeats (`plain.verdict.`), or a reason a check did not run
+# (`_REASONS`). A placeholder named `code…` is a name from the
+# trace, kept as it is; `names` is a list of names, `list` one of `; `.
+_ENGINE = ("cmp.said.", "cmp.note.", "plain.verdict.", *_REASONS)
+_SAID_WORD = "cmp.said.word."
+
+
+@functools.lru_cache(maxsize=None)
+def _engine_phrases() -> tuple[tuple[str, re.Pattern[str]], ...]:
+    """Every sentence of `_ENGINE`, the longest first, each as the pattern its
+    English matches up to the end of a sentence: one for each plural form."""
+    # An amount is a time with its unit or one in words, never a stretch of the sentence.
+    amount = "|".join([r"<?\d[\d,]*(?:\.\d+)? m?s", *(re.escape(w) for w in _amount_words())])
+    out = []
+    for key, english in catalog(SOURCE).items():
+        if not key.startswith(_ENGINE) or key.startswith(_SAID_WORD) or key == "needs.some":
+            continue
+        for sample in sorted({english} if isinstance(english, str) else set(english.values())):
+            rx, size = _pattern(sample)
+            if size:  # a message of its placeholders alone says nothing to read back
+                body = re.sub(r"\(\?P<(was|now|amount)>\.\+\?\)", lambda m: rf"(?P<{m.group(1)}>{amount})",
+                              rx.pattern)
+                out.append((key, re.compile(body + r"(?=\s|\Z)", re.S), size))
+    return tuple((key, rx) for key, rx, _ in sorted(out, key=lambda o: (-o[2], o[0])))
+
+
+def _amount_words() -> list[str]:
+    """The amounts a comparison says in words, "next to nothing", the longest first."""
+    return sorted((v for k, v in catalog(SOURCE).items() if k.startswith(_SAID_WORD) and isinstance(v, str)),
+                  key=len, reverse=True)
+
+
+def engine(text: Any, code: str | None = None) -> Any:
+    """A sentence or several of a comparison's reading in the page's language
+    (#1606): each read back as the message whose English it is, its times in
+    the language's units and its numbers with its decimal sign, a name from
+    the trace as it is. All or nothing: a text with a piece no catalog holds,
+    a report's own words among them, stays in English, as does every text in
+    English."""
+    code = code or active()
+    if code == SOURCE or not isinstance(text, str) or not text or not known(code):
+        return text
+    said = _read_back(text, code)
+    return text if said is None else said
+
+
+def _read_back(text: str, code: str) -> str | None:
+    out, rest = [], text
+    while rest:
+        for key, rx in _engine_phrases():
+            m = rx.match(rest)
+            if m is None:
+                continue
+            values = {name: _engine_value(name, v, code) for name, v in m.groupdict().items()}
+            if any(v is None for v in values.values()):
+                continue
+            held, _ = message(key, code)
+            if isinstance(held, dict):
+                held = held.get(category(code, m.groupdict().get("n"))) or next(iter(held.values()))
+            out.append(_PLACE.sub(lambda p, said=values: str(said[p.group(1)]), str(held)))
+            rest = rest[m.end():].lstrip()
+            break
+        else:
+            return None
+    return " ".join(out)
+
+
+def _engine_value(name: str, value: str, code: str) -> str | None:
+    """A placeholder's value in `code`, or None where it cannot be said."""
+    if _NUMBER.fullmatch(name):
+        return _number(name, value, code)
+    if name.startswith("code"):
+        return value
+    if name == "list":
+        said = [_engine_word(item, code) for item in value.split("; ")]
+        return None if None in said else "; ".join(str(s) for s in said)
+    if name == "names":
+        bits = _items(value)
+        said = [_read_back(bit, code) if i % 2 == 0 else bit for i, bit in enumerate(bits)]
+        return None if None in said else "".join(str(s) for s in said)
+    if _TIME.fullmatch(value):
+        return str(figure(value, code))
+    if re.fullmatch(r"-?\d+(?:\.\d+)?", value):
+        return decimal(value, code)
+    word = _engine_word(value, code)
+    return word if word is not None else _read_back(value, code)
+
+
+def _engine_word(value: str, code: str) -> str | None:
+    """A word or phrase of a comparison's sentence, `cmp.said.word.…` or an
+    item of the list of what differed, `cmp.said.unlike.…`, in `code`."""
+    for key, english in catalog(SOURCE).items():
+        if key.startswith((_SAID_WORD, "cmp.said.unlike.")) and english == value:
+            held, _ = message(key, code)
+            return str(held)
+    return None
+
+
 # The three texts of a detector's header (`@plain_title`, `@plain_why`,
 # `@plain_clean`), each a message `detector.<id>.<field>` of the catalogs.
 DETECTOR_FIELDS = ("title", "why", "clean")
