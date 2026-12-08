@@ -65,6 +65,7 @@ from typing import Any, Callable
 from . import check, job, project_setup, ready, sets, state, tp, when
 from . import plain as plain_mod
 from .config import ConfigError
+from .words import Figure, Said, joined
 from .words import counted_in_words as _counted
 
 SUFFIXES = (".perfetto-trace", ".pftrace", ".trace")
@@ -92,13 +93,17 @@ _NAME = re.compile(r"^(?P<name>.+?)_iter(?P<i>\d+)\.(?:perfetto-trace|pftrace|tr
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
-def _size(n: int) -> str:
-    """A size as a person reads it: 640 KB, 23 MB, 1.4 GB."""
+def _size(n: int) -> Said:
+    """A size as a person reads it: 640 KB, 23 MB, 1.4 GB. A page says it
+    in its language, with its decimal sign: "1,4 ГБ" (#1575)."""
     if n >= 1024 ** 3:
-        return f"{n / 1024 ** 3:.1f} GB"
+        gb = Figure(f"{n / 1024 ** 3:.1f}")
+        return Said("unit.gb", f"{gb} GB", n=gb)
     if n >= 1024 ** 2:
-        return f"{n / 1024 ** 2:.0f} MB"
-    return f"{max(1, round(n / 1024))} KB"
+        mb = round(n / 1024 ** 2)
+        return Said("unit.mb", f"{mb} MB", n=mb)
+    kb = max(1, round(n / 1024))
+    return Said("unit.kb", f"{kb} KB", n=kb)
 
 
 def is_recording(name: str) -> bool:
@@ -304,44 +309,56 @@ def look(project: Path, path: Path) -> Found:
 
 def group_title(group: Group) -> str:
     if group.name is None:
-        return "Names that say no scenario"
+        return Said("elsewhere.group.unnamed_title", "Names that say no scenario")
     return group.name
 
 
 def group_text(group: Group, scenarios: list[str], each_s: float | None = None,
-               read: list[str] | None = None) -> str:
+               read: list[str] | None = None) -> Said:
     """What one group is, in a sentence or two; with how long reading it
     takes where `each_s` says what one recording takes. `read` is what a
     press reads of a macrobenchmark's test (`sitting`), where that is not
-    every file of it."""
+    every file of it. A page says it in its language (#1575)."""
     n = len(group.files)
     ago = ready._ago(min(group.newest, time.time()))
     if ago and group.by_files:
-        ago += " by the files' time"
+        ago = Said("elsewhere.group.by_files", f"{ago} by the files' time", ago=ago)
     count = _counted(n, "recording", "recordings")
-    head = f"{count[0].upper() + count[1:]}, {_size(group.size)}" + (f", the newest made {ago}" if ago
-                                                                      else "") + "."
-    if group.name is None:
-        what = "Their names do not say which scenario they are."
-    elif group.test:
-        what = f"A macrobenchmark's: the test `{group.name}`."
-    elif group.name in scenarios:
-        what = f"Named by `echolot collect` after the scenario `{group.name}` of your config."
+    count = count[0].upper() + count[1:]
+    size = _size(group.size)
+    if ago:
+        parts = [Said("elsewhere.group.head_ago", f"{count}, {size}, the newest made {ago}.", n=n, size=size, ago=ago)]
     else:
-        what = f"Named after the scenario `{group.name}`, which your config does not name."
-    text = f"{head} {what}"
+        parts = [Said("elsewhere.group.head", f"{count}, {size}.", n=n, size=size)]
+    name = group.name
+    if name is None:
+        parts.append(Said("elsewhere.group.unnamed", "Their names do not say which scenario they are."))
+    elif group.test:
+        parts.append(Said("elsewhere.group.test", f"A macrobenchmark's: the test `{name}`.", name=name))
+    elif name in scenarios:
+        parts.append(Said("elsewhere.group.collected",
+                          f"Named by `echolot collect` after the scenario `{name}` of your config.", name=name))
+    else:
+        parts.append(Said("elsewhere.group.other",
+                          f"Named after the scenario `{name}`, which your config does not name.", name=name))
     if read is not None and len(read) < n:
-        text += (f" These are recordings of more than one sitting, and the latest, {_counted(len(read), 'recording', 'recordings')}, "
-                 "is the one read, as `analyze` reads a macrobenchmark's folder.")
-        n = len(read)
+        k = len(read)
+        parts.append(Said("elsewhere.group.sitting",
+                          f"These are recordings of more than one sitting, and the latest, "
+                          f"{_counted(k, 'recording', 'recordings')}, is the one read, as `analyze` reads a "
+                          "macrobenchmark's folder.", n=k))
+        n = k
     elif group.repeats and read is None:
         first = group.repeats[0]
-        text += (f" The names repeat (iteration {first} is there more than once): these are recordings of more "
-                 "than one sitting, and one report of them all mixes the sittings into one median. A folder that "
-                 "holds one sitting reads as one.")
+        parts.append(Said("elsewhere.group.repeats",
+                          f"The names repeat (iteration {first} is there more than once): these are recordings of "
+                          "more than one sitting, and one report of them all mixes the sittings into one median. A "
+                          "folder that holds one sitting reads as one.", first=first))
     if each_s is not None:
-        text += f" Reading {'it' if n == 1 else 'them'} takes {check.about(n * each_s)}."
-    return text
+        took = check.about(n * each_s)
+        parts.append(Said("elsewhere.group.reading", f"Reading {'it' if n == 1 else 'them'} takes {took}.",
+                          n=n, took=took))
+    return joined(parts)
 
 
 def summary(found: Found) -> str:

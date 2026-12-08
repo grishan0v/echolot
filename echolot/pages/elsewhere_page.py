@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from . import kit
-from .i18n import said, t
+from .i18n import localised, said, t
 from .kit import e
 from .start_page import CSS as START_CSS
 from .start_page import JS as START_JS
@@ -91,7 +91,8 @@ def _inside(view: dict[str, Any]) -> str:
 def look(view: dict[str, Any], link: Link, steps: kit.Steps = ()) -> str:
     """The screen a look draws: what the folder holds and, where it holds
     recordings, the press that reads them. `view` is `ui._look`'s, from
-    `echolot.elsewhere`."""
+    `echolot.elsewhere`, its groups said in the page's language."""
+    view = localised(view)
     home = link("start")
     back = f'<a class="btn quiet" href="{e(home)}">{e(t("notice.back"))}</a>' if home else ""
     parts = [f'<div class="stack gap-3"><h1 class="h1">{e(t("elsewhere.page_title"))}</h1>'

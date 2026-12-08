@@ -849,7 +849,9 @@ page's too, and so are the captions under the bars in its Details and their
 unit, a phrase at a time: "blocked in `readSession`" reads
 "заблокирован в `readSession`". A figure a page
 writes is written as its language writes one: "1.9 s" in English, "1,9 с"
-in Russian. A run on the start page is the
+in Russian, and so is a size: "1.5 GB" and "1,5 ГБ", in the row of what
+failed attempts left, in its list, and in what a folder of recordings from
+elsewhere holds, which the page says in its language too. A run on the start page is the
 page's own: its stages, its steps, how each stands and how long it has taken
 are said in the page's language (`1 мин 5 с`). So is what the start page says
 of the project, though echolot composes it: the ready lines and their states,

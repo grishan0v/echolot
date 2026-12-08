@@ -557,7 +557,8 @@ def tidy(project: Path, gone: Iterable[str] = ()) -> None:
 
 
 def size_text(n: int) -> str:
-    """A size as a person reads it: 640 KB, 23 MB, 1.4 GB."""
+    """A size as a person reads it: 640 KB, 23 MB, 1.4 GB; a page says it in
+    its language (`elsewhere._size`)."""
     from .elsewhere import _size as said
     return said(n)
 

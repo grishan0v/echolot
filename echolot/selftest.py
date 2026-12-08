@@ -17184,6 +17184,26 @@ def _(report):
         assert abs(tp.wall_start(copied / "coldStart_iter000.perfetto-trace") - weeks) < 1e-3
 
 
+@logic("ui: a page says a file's size and what recordings from elsewhere are in its own language, \"1,5 ГБ\", "
+       "and the CLI keeps \"1.5 GB\" (#1575)")
+def _sizes_in_the_pages_language_check(_report):
+    from . import elsewhere, leftovers
+    from .pages import i18n
+    big, small = 3 * 1024 ** 3 // 2, 2048
+    assert [leftovers.size_text(n) for n in (small, 23 * 1024 ** 2, big)] == ["2 KB", "23 MB", "1.5 GB"]
+    with i18n.use("ru"):
+        assert [i18n.said(leftovers.size_text(n)) for n in (small, 23 * 1024 ** 2, big)] == ["2 КБ", "23 МБ", "1,5 ГБ"]
+    group = elsewhere.Group(None, files=[Path("sent.perfetto-trace")], size=big)
+    text = elsewhere.group_text(group, [], 2.5)
+    assert text == ("One recording, 1.5 GB. Their names do not say which scenario they are. "
+                    "Reading it takes about 5 seconds."), text
+    with i18n.use("ru"):
+        said = i18n.said(text)
+        assert said == ("1 запись, 1,5 ГБ. По их именам не видно, какой это сценарий. "
+                        "Чтение займёт около 5 секунд."), said
+        assert i18n.said(elsewhere.group_title(group)) == "Имена без сценария"
+
+
 @logic("ui: recordings read from a folder become a report of their own, by `analyze` alone, and the "
        "scenario's report is not touched")
 def _(report):
