@@ -213,6 +213,11 @@ def test_the_russian_page_for_a_folder_says_every_line_in_russian(project, named
     check("and the button named as the head names it", "Check again" not in reply.body, said)
     if named in ("several kinds", "one scenario"):
         check("«Проверить снова», as in the head", "«Проверить снова»" in said, said)
+    if named == "several kinds":
+        lead = read(reply.body).one("p", "lead").text
+        check("the lead is a sentence, its counts in their forms (#1593)", "по именам — видов" not in said
+              and lead == f"echolot нашёл в папке {folder} 2 записи двух видов по именам. Отчёт строится по одному "
+                          "виду: выберите, какой читать.", lead)
 
 
 # As Macrobenchmark names them: `<Class>_<method>_iterNNN_<yyyy-MM-dd-HH-mm-ss>`.
@@ -229,8 +234,8 @@ def test_a_macrobenchmarks_folder_is_one_kind_per_test_and_its_latest_sitting_is
                         "trace-from-a-colleague.pftrace")
     status, page = look(site, folder)
     check("several kinds: choose one", lead(page) == (
-        f"echolot found 5 recordings in {folder}, of 3 kinds by their names. A report is of one kind: choose which "
-        "to read."), lead(page))
+        f"echolot found 5 recordings of three kinds by their names in {folder}. A report is of one kind: choose "
+        "which to read."), lead(page))
     titles = [opt.one("span", "opt-t").text for opt in page.all("label", "opt")]
     check("a card each, the ones whose names say nothing last",
           set(titles) == {"StartupBenchmark_startup", "ScrollBenchmark_scroll", "Names that say no scenario"}

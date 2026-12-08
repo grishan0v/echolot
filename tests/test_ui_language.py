@@ -1121,7 +1121,9 @@ def _start_keys(tmp_path: Path, monkeypatch) -> set[str]:
 # investigation and the empty Reports card are in no state; the head's button says them. Nor is why Check again
 # waits for an open investigation: the answer's head leaves out a press it cannot make (#1506). A run that left the
 # report the board shows has no card (#1565): the board says its counts, so the short version and its steps are in
-# no state; the answer to how far a run is (`/check/state`) still says them.
+# no state; the answer to how far a run is (`/check/state`) still says them. The run that failed in these states
+# printed nothing, so its row says so in one line (#1593), and the command that printed a line is
+# `test_ui_check.py`'s.
 START_KEYS = frozenset({
     "check.about.minute", "check.about.minute_half", "check.end.analyze_kept",
     "check.fail.analyze", "check.hint.four_a_side",
@@ -1161,12 +1163,12 @@ START_KEYS = frozenset({
     "start.inv.report_label", "start.invs.lead",
     "start.invs.title", "start.launch.recording", "start.launches.how", "start.launches.label", "start.launches.where",
     "start.next", "start.ready_label", "start.refresh", "start.refresh_hint", "start.reports.title", "start.said.log",
-    "start.said.nothing", "start.see_report", "start.settings.each", "start.settings.intro",
+    "start.see_report", "start.settings.each", "start.settings.intro",
     "start.settings.intro_limit", "start.settings.read_from", "start.settings.title", "start.step.analyze",
     "start.switch.go", "start.switch.lead", "start.switch.text", "start.then_label", "top.language",
     "top.phone", "top.rail", "top.settings", "top.theme", "top.theme_dark", "top.theme_light", "unit.s",
     "dash.check.title", "dash.check.fewer", "dash.check.more", "dash.run.launches", "dash.run.output",
-    "dash.run.printed_by"})
+    "dash.run.silent"})
 
 
 def test_every_message_the_start_page_held_is_still_on_it(tmp_path, monkeypatch, keyed):
