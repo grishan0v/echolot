@@ -19123,6 +19123,49 @@ def _investigation_card_check(_report):
     assert start_page._inv_card(None, link) == ""
 
 
+@logic("ui: the start page's Causes card gives each cause of the answer a row: its title opening it on the answer's "
+       "page, what it costs and what its fix wins back on the first line in one unit, its places in mono, in every "
+       "language (#1462)")
+def _causes_card_check(_report):
+    import html
+    import re as re_
+
+    from .pages import i18n, start_page
+
+    def link(name, **params):
+        return "/" + "/".join([name, *(str(v) for v in params.values())])
+
+    where = "app/src/main/java/com/example/app/data/StoreRepository.kt"
+    causes = [{"title": "The store is read on the main thread", "where": [f"{where}:30", f"{where}:61", f"{where}:90"],
+               "cost_ms": [62, 66], "expected_ms": 60},
+              {"title": "Every card is inflated at once", "where": ["CardAdapter.kt:41"], "cost_ms": 223},
+              {"title": "Text is laid out again"}]
+
+    def drawn(verdict, code="en"):
+        with i18n.use(code):
+            return html.unescape(start_page._causes_card({"found": {"hunt": {"n": 4, "verdict": verdict}}}, link)) \
+                .replace("\u00a0", " ")
+
+    def figures(card):
+        return re_.findall(r'class="cz-cost">([^<]*)<|class="st plain cz-est">([^<]*)<', card)
+
+    card = drawn({"causes": causes})
+    assert re_.findall(r'<a href="(/answer-of/4#cause-\d)">', card) == ["/answer-of/4#cause-1", "/answer-of/4#cause-2",
+                                                                          "/answer-of/4#cause-3"], card
+    assert figures(card) == [("62–66 ms", ""), ("", "est. 60 ms back"), ("223 ms", "")], figures(card)
+    assert re_.findall(r'<code class="cz-at">([^<]*)<', card) == ["StoreRepository.kt:30", "StoreRepository.kt:61",
+                                                                 "CardAdapter.kt:41"], card
+    assert "and 1 more place" in card and 'data-rove="in"' in card, card
+    # A figure from a second up puts the card's figures in seconds, as exact as the answer gives them.
+    slow = drawn({"causes": [{**causes[0], "cost_ms": 1150}, causes[1]]})
+    assert [f for pair in figures(slow) for f in pair if f] == ["1.15 s", "est. 0.06 s back", "0.22 s"], figures(slow)
+    many = drawn({"causes": causes + [{"title": f"Cause {i}"} for i in range(4)]})
+    assert many.count('<li class="cz-r">') == 5 and "2 more causes are on the answer's page" in many, many
+    assert "The answer names no cause" in drawn({"causes": []}) and start_page._causes_card(None, link) == ""
+    russian = drawn({"causes": causes}, code="ru")
+    assert "Причины" in russian and figures(russian)[:2] == [("62–66 мс", ""), ("", "вернёт ≈ 60 мс")], figures(russian)
+    assert "и ещё 1 место" in russian and not re_.search(r">[^<]*\b(Causes|est\.|more place)\b", russian), russian
+
 @logic("plain: a verdict on a window whose end was not found says which end and that the time was not judged, with "
        "no window and no ratio to the limit (#1540)")
 def _unjudged_verdict_check(_report):

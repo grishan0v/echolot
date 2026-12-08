@@ -1609,6 +1609,58 @@ def _inv_step(n: Any, rounds: list[tuple[int, Any]], i: int, link: Link, doing: 
             f'{mark}</li>')
 
 
+# The causes the Causes card lists; the rest are on the answer's page.
+_CAUSES_SHOWN = 5
+
+
+def _causes_card(dug: dict[str, Any] | None, link: Link) -> str:
+    """The Causes card, beside the agent's answer (`dug`, `ui._dug`): a row
+    for each cause it names, in its order. On the row's first line stand its
+    title, which opens the cause on the answer's page, and its figures: what
+    it costs as measured, and what its fix should win back, which is the
+    agent's estimate and reads as one. Under it, where it is, each place in
+    mono, the file and its lines. Every figure of the card in one unit, as
+    exact as the answer's page gives it. Nothing where there is no answer."""
+    hunt = (((dug or {}).get("found") or {}).get("hunt")) or {}
+    verdict = hunt.get("verdict")
+    if not isinstance(verdict, dict):
+        return ""
+    n = hunt.get("n")
+    found = answer_page.causes(verdict)
+    shown = found[:_CAUSES_SHOWN]
+    spans = [s for c in shown for s in (c["cost"], c["expected"]) if s]
+    # The agent's figures as exact as the answer's page gives them: ms under
+    # a second, else seconds to two digits; one unit for the card.
+    unit, digits = ("s", 2) if spans and max(v for s in spans for v in s) >= 1000 else ("ms", 0)
+    page = link("answer-of", n=n) if isinstance(n, int) else None
+
+    def said(span: tuple[float, float]) -> str:
+        low, high = (kit.said_ms(kit.in_unit(v, unit, digits)) for v in span)
+        return low if low == high else f"{low.rsplit(maxsplit=1)[0]}–{high}"
+
+    rows = []
+    for c in shown:
+        title = e(c["title"])
+        if page:
+            title = f'<a href="{e(page)}#{e(c["key"])}">{title}{kit.drawn("chev")}</a>'
+        cost = f'<b class="cz-cost">{e(said(c["cost"]))}</b>' if c["cost"] else ""
+        back = (f'<span class="st plain cz-est">{e(t("dash.causes.est", figure=said(c["expected"])))}</span>'
+                if c["expected"] else "")
+        places = c["where"]
+        at = "".join(f'<code class="cz-at">{e(p.rpartition("/")[2])}</code>' for p in places[:2])
+        more = f'<span class="small sub">{e(t("dash.causes.more_places", n=len(places) - 2))}</span>' if len(places) > 2 else ""
+        rows.append(f'<li class="cz-r"><div class="cz-top"><span class="cz-t">{title}</span>'
+                    f'<span class="cz-fig">{cost}{back}</span></div>'
+                    + (f'<div class="cz-where">{at}{more}</div>' if places else "") + "</li>")
+    rest = len(found) - len(shown)
+    body = (f'<ol class="cz-list" data-rove="in">{"".join(rows)}</ol>' if rows
+            else f'<p class="small sub">{e(t("dash.causes.none"))}</p>')
+    later = f'<p class="small sub">{e(t("dash.causes.rest", n=rest))}</p>' if rest > 0 else ""
+    return (f'<section class="stack gap-3 cz-card" id="causes-card" aria-labelledby="cz-h"><div class="sc-head">'
+            f'<h2 class="t-title" id="cz-h">{e(t("dash.causes.title"))}</h2>'
+            f'<p class="sc-sub">{e(t("dash.causes.sub"))}</p></div>{body}{later}</section>')
+
+
 def _investigation(inv: dict[str, Any], link: Link) -> str:
     n = inv.get("n")
     # The state in the reader's language; one the CLI does not write, as hunt.json has it.
@@ -1710,7 +1762,7 @@ _PARTS: dict[str, tuple[str, ...]] = {
     "setup": ("setup", "next"), "doctor": ("next",), "ready": ("ready",),
     "check": ("check", "next"), "run": ("run", "check"), "cooling": ("run",), "launches": ("launches", "run"),
     "scenarios": ("scenarios", "reports"), "board": ("board", "reports"), "investigations": ("investigations",),
-    "investigation": ("inv", "dig", "investigations"), "for_agent": ("for_agent", "dig"), "causes": ("dig",), "compare": ("compare", "run"),
+    "investigation": ("inv", "dig", "investigations"), "for_agent": ("for_agent", "dig"), "causes": ("causes", "dig"), "compare": ("compare", "run"),
 }
 # The part that holds each form of `_OWN_FORM`.
 _FORM_PART = {"check": "check", "setup": "setup", "doctor": "next", "dig-ask": "for_agent"}
@@ -2067,6 +2119,7 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     # list under it has the others, and no line on an agent at work stands
     # beside the round it works on.
     parts["inv"] = _inv_card(dug, link) if layout.state in (dash.HUNTING, dash.ANSWER) else ""
+    parts["causes"] = _causes_card(dug, link) if layout.state == dash.ANSWER else ""
     shown = (((dug or {}).get("found") or {}).get("hunt") or {}).get("n") if parts["inv"] else None
     parts["investigations"] = _investigations(view, link, but=shown)
     if parts["inv"] and ((dug or {}).get("agent") or {}).get("status") == "running":

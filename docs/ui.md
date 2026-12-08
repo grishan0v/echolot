@@ -241,6 +241,17 @@ step is **Now**. **Open the investigation ›** at the card's foot
 opens [its page](#the-other-pages), with every round. The **Reports** list does
 not show this investigation again.
 
+Beside the agent's answer, the card **Causes** gives each cause the answer
+names a row, in the agent's order. On a row's first line stand its title,
+which opens that cause on the answer's page, and its figures: what it costs
+as measured, "223 ms", and what its fix should win back, "est. 120–160 ms
+back", the agent's estimate. Under it stand the places in the code, in mono,
+by file and line, with how many more the cause names past two. The figures
+are as exact as the answer's page gives them, in one unit for the card:
+milliseconds, or seconds once one of them is a second or more. The rows are
+one Tab stop. The card lists the first five causes and counts the rest,
+which are on the answer's page.
+
 ## Setting a project up
 
 On a project with no `echolot.yml` the start page asks **What do you want to

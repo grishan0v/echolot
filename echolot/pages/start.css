@@ -597,3 +597,17 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
   .mo .inv-pulse { animation: inv-pulse 1.2s ease-in-out infinite; }
   @keyframes inv-pulse { 50% { opacity: .25; } }
 }
+/* Causes: a row for each, on its cell. Its title opens the cause on the answer's page; the measured cost and
+   the agent's estimate stand on the row's first line, the places in code in mono under it. */
+.cz-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
+.cz-r { display: grid; gap: var(--s1); padding: var(--s3); border-radius: var(--r-m); background: var(--cell); }
+.cz-top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; }
+.cz-t { min-width: 0; font-weight: 500; }
+.cz-t a { color: inherit; text-decoration: none; }
+.cz-t a:hover { text-decoration: underline; }
+.cz-t svg.i { width: 16px; height: 16px; rotate: -90deg; vertical-align: -3px; margin-left: var(--s1); color: var(--ink2); }
+.cz-fig { display: flex; align-items: baseline; gap: var(--s2); white-space: nowrap; }
+.cz-cost { font-weight: 500; }
+.cz-fig .cz-est { color: var(--ink2); background: var(--card); }
+.cz-where { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s2); }
+.cz-at { font-family: var(--mono); font-size: var(--t-xs); color: var(--ink2); overflow-wrap: anywhere; }
