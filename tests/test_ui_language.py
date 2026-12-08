@@ -698,7 +698,16 @@ START_STATES = {
     "a run that failed": lambda p: a_run(p.ready(), "analyze", done=3, end="failed") and p,
     "a run that is done": lambda p: a_run(p.ready().traces().report(), "analyze", done=3, end="done") and p,
     "a report with no checks to lay out": lambda p: p.ready().traces().report(data=_no_checks()),
+    "a regression compared with the check before (#1462)": lambda p: _compared(p),
 }
+
+
+def _compared(project):
+    """A report slower than the one before it, compared, with each pill of
+    the Before and after card: how sure, and what differed."""
+    from tests.test_ui_after import compared, patched
+    patched(compared(project.ready(), worse=True), runs=5, unlike=["environment-thermal"])
+    return project
 
 
 def _no_checks() -> dict:

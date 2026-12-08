@@ -18604,6 +18604,49 @@ def _kpi_pill_line_check(_report):
     assert dd and "flex-direction: column" in dd[1] and "white-space: nowrap" in dd[1], dd
 
 
+@logic("ui: the start page's Before and after card draws the comparison's two medians to the limit, says how sure it "
+       "is in a pill, grey where too few launches or no move, and what differed in another, in every language (#1462)")
+def _before_after_card_check(_report):
+    import copy
+    import re as re_
+
+    from .pages import i18n, start_page
+
+    base = {"confidence": 0.95, "before": {"path": "/p/.echolot/out/before.json"}, "plain": {
+        "window": {"noun": "launch", "budget_ms": 2000.0, "before": {"ms": 1210.0, "runs": 5},
+                   "after": {"ms": 1420.0, "runs": 5}},
+        "verdict": {"movement": "worse"},
+        "notes": [{"id": "unlike", "warnings": ["environment-thermal"]}]}}
+
+    def drawn(movement="worse", runs=5, code="en", kpis=()):
+        cmp = copy.deepcopy(base)
+        cmp["plain"]["verdict"]["movement"] = movement
+        for side in ("before", "after"):
+            cmp["plain"]["window"][side]["runs"] = runs
+        with i18n.use(code):
+            return start_page._before_after(cmp, "/after", kpis).replace("&nbsp;", " ").replace("\u00a0", " ")
+
+    def sure(html):
+        found = re_.search(r'<span class="st (\w+)" id="ba-sure">(?:<svg.*?</svg>)?([^<]*)</span>', html)
+        return found and (found[1], found[2])
+
+    card = drawn()
+    widths = re_.findall(r'<span class="ba-bar[^"]*"><i style="width:([\d.]+)%"', card)
+    assert widths == ["60.50", "71.00"] and "ba-lim" not in card, widths
+    assert '<b class="ba-v">1.2 s</b>' in card and '<b class="ba-v ba-red">1.4 s</b>' in card, card
+    assert sure(card) == ("red", "95% sure") and ">The phone ran hot in one<" in card, sure(card)
+    assert sure(drawn("no_change")) == ("grey", "No clear change"), sure(drawn("no_change"))
+    assert sure(drawn("not_compared")) == ("grey", "Not compared")
+    assert sure(drawn(runs=2)) == ("grey", "Too few launches to tell"), sure(drawn(runs=2))
+    assert sure(drawn(runs=3)) == ("grey", "Too few launches to be sure"), sure(drawn(runs=3))
+    russian = drawn(code="ru")
+    assert "До и после" in russian and sure(russian) == ("red", "Уверенность 95 %") and "1,2 с" in russian, russian
+    assert not re_.search(r">[^<]*\b(Before|After|sure|limit)\b", russian), russian
+    nothing = copy.deepcopy(base)
+    nothing["plain"]["window"]["after"] = {}
+    assert start_page._before_after(nothing, "/after", ()) == ""
+
+
 @logic("plain: a verdict on a window whose end was not found says which end and that the time was not judged, with "
        "no window and no ratio to the limit (#1540)")
 def _unjudged_verdict_check(_report):
