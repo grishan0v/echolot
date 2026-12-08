@@ -84,7 +84,7 @@ class Sources:
     pick_device: Callable[[str | None], str]
     kept: scan_cache.Kept | None = None
     installed: Callable[[str, str], installed_mod.Build | None] = installed_mod.read
-    release: Callable[[str], str | None] = lambda serial: None
+    release: Callable[..., str | None] = lambda serial, ask=True: None
 
 
 def android_release(serial: str) -> str | None:
@@ -97,14 +97,16 @@ def android_release(serial: str) -> str | None:
     return said.strip() or None
 
 
-def kept_releases() -> Callable[[str], str | None]:
+def kept_releases() -> Callable[..., str | None]:
     """`android_release`, asked once per device: a version a device gave
     stays its own while the server runs, and one it did not give is asked
-    again on the next page."""
+    again on the next page. Without `ask`, only the version already known:
+    while a check records, the phone is asked nothing it need not be, and
+    the top bar still says the version it said before."""
     known: dict[str, str] = {}
 
-    def release(serial: str) -> str | None:
-        if serial not in known and (said := android_release(serial)):
+    def release(serial: str, ask: bool = True) -> str | None:
+        if ask and serial not in known and (said := android_release(serial)):
             known[serial] = said
         return known.get(serial)
     return release
@@ -233,8 +235,9 @@ def phone(cfg: Config | None, facts: scan_mod.Facts | None, said: dict[str, list
     line on an emulator says so in `emulator`, for the page to warn that its
     timings do not describe a phone. Every phone line says it is one in
     `kind`, for the page to draw it with a phone. A green line carries the
-    device's Android version, asked of it only where `android`: not while a
-    recording runs on it."""
+    device's Android version, asked of it only where `android`: while a
+    recording runs on it, the version it gave before, which the server
+    keeps (`kept_releases`), and none where it gave none yet."""
     behind = [("echolot scan", f"devices: {s}") for s in said.get("devices", [])]
     wanted = None
     if cfg is not None:
@@ -276,7 +279,7 @@ def phone(cfg: Config | None, facts: scan_mod.Facts | None, said: dict[str, list
     # model, for the chip in the top bar.
     line = {**_line(GREEN, PHONE, said, behind), "kind": "phone", "serial": serial,
             "emulator": listed["emulator"], "model": listed["model"],
-            "android": src.release(serial) if android else None}
+            "android": src.release(serial, ask=android)}
     # One device and nothing else attached: nothing to pick, as before.
     if len(usable) > 1 or (usable and others):
         line["choice"] = choice(serial)

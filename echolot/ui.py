@@ -311,7 +311,7 @@ def _start(visit: Visit, params: dict[str, str]) -> Page:
                                   dig_html=digging, far_html=far,
                                   far_card=elsewhere_page.card(elsewhere.latest(site.project), site.url),
                                   doctor=doctor_page.pc_failed(visit.st, view["next"], site.url),
-                                  layout=layout, icon=icon))
+                                  layout=layout, icon=icon, watched=_watched(site.project)))
 
 
 def _anew(visit: Visit, params: dict[str, str]) -> Page:
@@ -654,8 +654,27 @@ def _left_delete(visit: Visit, params: dict[str, str]) -> Page:
 
 def _progress(visit: Visit, params: dict[str, str]) -> Page:
     """How far the run is: the rows of its list, for a page that shows a run
-    and redraws them in place. Read from the run's two files alone."""
-    return Page(start_page.progress(check.progress(visit.site.project)))
+    and redraws them in place, and what the start page watches now
+    (`_watched`), for one that waits. Read from those files alone."""
+    project = visit.site.project
+    return Page(start_page.progress(check.progress(project), _watched(project)))
+
+
+def _watched(project: Path) -> str:
+    """What moves the start page from one state to another without a press
+    of its own, as one word: the check's job and the agent's, and the hunt's
+    file, each by its time and size on disk, "-" where there is none. The
+    page carries the word it was drawn with; `start.js` asks for it while
+    the page waits and draws the page anew in place once it differs."""
+    out = []
+    for path in (job.state_path(project, check.JOB), job.state_path(project, dig.JOB), project / hunt_mod.HUNT_FILE):
+        try:
+            got = path.stat()
+        except OSError:
+            out.append("-")
+            continue
+        out.append(f"{got.st_mtime_ns:x}.{got.st_size:x}")
+    return "_".join(out)
 
 
 def _doctor(visit: Visit, params: dict[str, str]) -> Page:

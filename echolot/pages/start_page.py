@@ -579,10 +579,12 @@ def live(rows: Sequence[dict[str, Any]]) -> str:
     return f'<div class="lx">{"".join(parts)}</div>{then}'
 
 
-def progress(found: dict[str, Any] | None) -> str:
+def progress(found: dict[str, Any] | None, watched: str = "") -> str:
     """What a page that shows a run asks for while it runs: the run as it
     stands now (`live`), and whether it is still running. A piece of markup,
-    not a page: `start.js` puts it in place of the one on show."""
+    not a page: `start.js` puts it in place of the one on show. `watched` is
+    what the page watches while it waits (`ui._watched`), which `start.js`
+    holds against the word the page was drawn with (`render`)."""
     found = localised(found)
     status = (found or {}).get("status") or "none"
     rows = (found or {}).get("rows") or ()
@@ -590,7 +592,8 @@ def progress(found: dict[str, Any] | None) -> str:
     # script puts it in place with the run (`dash.recording`).
     sub = _recording_sub(dash.recording_numbers(rows)) if status == "running" else ""
     return (f'<div id="run-now" data-state="{e(status)}" data-said="{e(_plain((found or {}).get("words")))}"'
-            + (f' data-sub="{e(sub)}"' if sub else "") + f'>{live(rows)}</div>')
+            + (f' data-sub="{e(sub)}"' if sub else "") + (f' data-mark="{e(watched)}"' if watched else "")
+            + f'>{live(rows)}</div>')
 
 
 def _recording_sub(numbers: dict[str, Any]) -> str:
@@ -1649,7 +1652,8 @@ def _grid(cards: dash.Cards, parts: dict[str, str], kpis: str) -> str:
 def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str, Any] | None = None,
            setup: dict[str, Any] | None = None, limit: dict[str, Any] | None = None,
            dig_html: str = "", far_html: str = "", far_card: str = "",
-           doctor: dict[str, Any] | None = None, layout: dash.Layout | None = None, icon: str | None = None) -> str:
+           doctor: dict[str, Any] | None = None, layout: dash.Layout | None = None, icon: str | None = None,
+           watched: str = "") -> str:
     """The start page for one reading of the project (`ready.read`).
 
     `check` is the button and the last run (`check.view`), for a server that
@@ -1685,6 +1689,13 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     None where setup wrote none: the top bar and the app's row of Readiness
     show it beside the app's id, or the first letter of the id
     (`kit.app_mark`).
+
+    `watched` is what moves the page from one state to another without a
+    press of its own (`ui._watched`). Where the server says how a run
+    stands (`check-state`), the page carries both: `start.js` asks there
+    while the page waits, and once the word differs, or the run it shows
+    ends, it draws the page anew in place (#1463). With script off the page
+    is drawn whole by the server, loaded again while a run goes.
 
     The page opens with a link to its primary action, the first stop of
     Tab, then the headline with a line under it (`_subtitle`), the one
@@ -1803,7 +1814,10 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     # What the page says when it answers a recording the reader watched end.
     ended = dash.chime(dash.RECORDING, layout.state,
                        stopped=((check or {}).get("run") or {}).get("status") == "stopped")
-    main = (f'<main><div class="wide dash" data-state="{e(layout.state)}"{kit.chime(ended, dash.chime_said(ended, layout.state))}>'
+    poll = link("check-state")
+    watch = f' data-poll="{e(poll)}" data-mark="{e(watched)}"' if poll and watched else ""
+    main = (f'<main><div class="wide dash" data-state="{e(layout.state)}"{watch}'
+            f'{kit.chime(ended, dash.chime_said(ended, layout.state))}>'
             f'{head}{grid}'
             f'{_settings(view, launches, limit, "" if "ready" in on_page else parts["ready"])}</div></main>')
     # The first stop of Tab leads to the button, where there is one to press.

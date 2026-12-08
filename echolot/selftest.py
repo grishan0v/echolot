@@ -15552,6 +15552,22 @@ def _(report):
     assert "Flag the 3 that need attention and press" in report_page.render(three)
 
 
+@logic("ui: while a check records, the top bar says the Android version the phone gave before, and asks it nothing")
+def _release_kept_while_recording_check(_report):
+    from . import ready
+
+    asked: list[str] = []
+    real = ready.android_release
+    ready.android_release = lambda serial: asked.append(serial) or "14"
+    try:
+        release = ready.kept_releases()
+        assert release("S1", ask=False) is None and asked == [], "none known yet, and nothing asked"
+        assert release("S1") == "14" and asked == ["S1"], asked
+        assert release("S1", ask=False) == "14" and release("S1") == "14" and asked == ["S1"], asked
+    finally:
+        ready.android_release = real
+
+
 @logic("pages: the top bar of every served page names the phone on two lines, and the language is one press")
 def _(report):
     """`echolot ui` reads the phone for the top bar of whatever page it
@@ -18418,6 +18434,26 @@ def _missed_end_banner_check(_report):
     with i18n.use("ru"):
         said = i18n.said(page)
     assert said.startswith("Метка конца (`app_marker`) встречается только раньше метки начала, поэтому измерение"), said
+
+
+@logic("ui: the start page carries what it watches while it waits, the server's answer says what it is now, and the word "
+       "changes once a run's job is written: the page draws itself anew in place (#1463)")
+def _start_page_watches_check(_report):
+    from . import job, ui
+    from .pages import start_page
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        before = ui._watched(root)
+        assert before == "-_-_-", before
+        path = job.state_path(root, "check")
+        path.parent.mkdir(parents=True)
+        path.write_text("{}", encoding="utf-8")
+        after = ui._watched(root)
+        assert after != before and after.endswith("_-_-"), after
+    piece = start_page.progress(None, after)
+    assert f'data-mark="{after}"' in piece and 'data-state="none"' in piece, piece
+    assert "data-mark" not in start_page.progress(None), "a page that does not wait is not told what to watch"
 
 
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
