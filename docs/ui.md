@@ -569,7 +569,7 @@ nothing and is told what is running.
 
 | it | the page shows |
 |---|---|
-| finished | "Done. The short version:", how many checks stand at each level, **See the report** and **Check again** |
+| finished | the report it wrote: the Checks board says how many checks stand at each level, with **See the report** at its foot, and the Check card has **Check again**. The run has no card of its own then; where its report is not the one the board shows (recordings from elsewhere, another scenario's), its card says "Done. The short version:" and the counts, with **See the report** beside **Check again** |
 | was stopped | what was kept |
 | failed | which step did not finish and what was kept; then a red row with the last line the command printed and the command as you would type it, and its fold **Output** with the last lines as it printed them and the file with all of them; for a macrobenchmark, also `.echolot/log/gradle.log`, everything its task printed |
 | was cut short from outside (`echolot ui` stopped, the terminal closed, the computer asleep) | that it was cut short, and what was kept. A run whose process is gone is never shown as still running |
@@ -586,7 +586,8 @@ Ctrl-C in the terminal of `echolot ui` ends a check that is running, the way
 **Stop** does, and the page of the next start says that it was cut short.
 
 **What a stopped or failed recording left** that is of no further use is
-said in a row of the run's card, **Delete** at its end, that counts the entries of its list:
+said in a row of the run's card, **Delete** at its end, that counts the entries of its list
+(of the Check card, after a run that wrote the report on show, as is what a comparison found):
 "This attempt left 3 items (12 MB) that won't help later." A fold under it
 lists each entry, where it is, its size and what it is: part of a set that never got all its repeats, the
 macrobenchmark's copy of a recording echolot kept, a recording left on the

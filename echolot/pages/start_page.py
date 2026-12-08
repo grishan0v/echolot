@@ -698,27 +698,49 @@ def _run(run: dict[str, Any], link: Link, stop_above: bool = False, head: str = 
         parts.append(f'<p class="measure" id="run-end"><b>{e(run["title"])}</b>{text}</p>')
     if run["counts"]:
         parts.append(_counts(run["counts"]))
-    if run["compare"]:
-        after = link("after-of", scenario=run["compared_of"]) if run.get("compared_of") else link("after")
-        more = (f' <a class="lnk" href="{e(after)}">{e(t("start.run.see_changes"))}</a>' if after else
-                " " + markup("start.run.whole_comparison"))
-        # The comparison's own plain reading, where it carries one: a sentence
-        # for a person. Without one, the two lines `compare` printed.
-        said = (kit.prose(run["compare"]) if run.get("compared") == "reading" else
-                markup("start.run.compare_says", said=run["compare"]))
-        against = run.get("against") or t("start.run.report_before")
-        parts.append(f'<p class="small sub measure" id="run-compare">'
-                     f'{markup("start.run.compared", against=against, said=Html(said), more=Html(more))}</p>')
+    parts.append(_compared(run, link))
     if run["said"]:
         parts.append(_said(run["said"], run["todo"]))
     elif run["todo"]:
         parts.append(f'<p class="small sub measure">{kit.prose(run["todo"])}</p>')
+    parts.append(_left_behind(run, link))
+    return f'<div class="stack gap-3" id="run" data-state="{e(run["status"])}">{"".join(parts)}</div>'
+
+
+def _after(run: dict[str, Any], link: Link) -> str:
+    """What a run that left a report says beyond the report: what a
+    comparison with the report before found, the recordings that were kept,
+    and those of no further use, with Delete. Such a run has no card of its
+    own, since the board says its counts and the Launches card its launches:
+    the Check card says these (`_check`, #1565)."""
+    return _compared(run, link) + _left_behind(run, link)
+
+
+def _compared(run: dict[str, Any], link: Link) -> str:
+    """What a comparison with the report before found, with the link to
+    the whole of it; nothing where the run compared nothing."""
+    if not run["compare"]:
+        return ""
+    after = link("after-of", scenario=run["compared_of"]) if run.get("compared_of") else link("after")
+    more = (f' <a class="lnk" href="{e(after)}">{e(t("start.run.see_changes"))}</a>' if after else
+            " " + markup("start.run.whole_comparison"))
+    # The comparison's own plain reading, where it carries one: a sentence
+    # for a person. Without one, the two lines `compare` printed.
+    said = (kit.prose(run["compare"]) if run.get("compared") == "reading" else
+            markup("start.run.compare_says", said=run["compare"]))
+    against = run.get("against") or t("start.run.report_before")
+    return (f'<p class="small sub measure" id="run-compare">'
+            f'{markup("start.run.compared", against=against, said=Html(said), more=Html(more))}</p>')
+
+
+def _left_behind(run: dict[str, Any], link: Link) -> str:
+    """The recordings a run kept, and those of no further use, with Delete."""
+    parts = []
     if run.get("kept"):
         parts.append(_kept(run["kept"], bool(link("look"))))
     if run.get("left"):
         parts.append(_leftovers(run["left"], link("left-delete")))
-    return f'<div class="stack gap-3" id="run" data-state="{e(run["status"])}">{"".join(parts)}</div>'
-
+    return "".join(parts)
 
 def _switch(href: str) -> str:
     """After a macrobenchmark's round that wrote no trace, the other way,
@@ -861,7 +883,7 @@ def _count(offer: dict[str, Any], choice: dict[str, Any] | None) -> str:
 
 
 def _check(found: dict[str, Any], step: dict[str, Any], link: Link, far_html: str = "", above: str = "",
-           table: bool = False, note: str = "") -> str:
+           table: bool = False, note: str = "", reported: bool = False) -> str:
     """The Check card: what comes before the first check (`note`, setup's
     `before` where the state has no card of setup's), the choice of a
     scenario when there are several, the number of launches and how long a
@@ -869,7 +891,13 @@ def _check(found: dict[str, Any], step: dict[str, Any], link: Link, far_html: st
     from elsewhere (`far_html`). `above` is
     the route of the head's button, whose press the card does not repeat.
     While a run goes there is none: nothing in it could be pressed then, and
-    the run's card and the head say what runs."""
+    the run's card and the head say what runs.
+
+    Once the run left a report that the page's board shows (`reported`), the
+    run has no card: the card says what the run left beyond the report
+    (`_after`), and See the report is the board's, not the card's (#1565).
+    A report of recordings from elsewhere is not the board's, and keeps its
+    button here."""
     offer, run = found["offer"], found["run"]
     if run and run["status"] == "running":
         return ""
@@ -884,6 +912,10 @@ def _check(found: dict[str, Any], step: dict[str, Any], link: Link, far_html: st
     if run and run.get("do") == "elsewhere":
         # Recordings from a folder made a report of their own (#479).
         report = link("elsewhere-report")
+    elif reported:
+        report = None
+    if reported:
+        parts.append(_after(run, link))
     parts.append(_form(offer, run, link, report, go_above=above == "check"))
     parts.append(far_html)
     return (f'<section class="stack gap-4" id="check" aria-labelledby="check-h">'
@@ -1391,8 +1423,9 @@ def _settings(view: dict[str, Any], launches: Sequence[tuple[str, str]] = (),
 # is to read is a page of the rail, a drawer or All settings away. The run's
 # card has the Check card under it, whose form the head's Check again sends,
 # and holds a wait for the phone as a row; it says what a comparison found,
-# so it stands for the card of before and after too, and a run that ended is
-# said under the Launches card of the report it left. The Check card has the
+# so it stands for the card of before and after too. A run that left the
+# report the board shows has no card: the board and the Launches card say
+# it, and the Check card what it left beyond them (`_after`). The Check card has the
 # next step under it where that step is not the button's: on a page that
 # reads only, the command a person types in place of the press.
 _PARTS: dict[str, tuple[str, ...]] = {
@@ -1678,9 +1711,17 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     if check is not None and link("check"):
         going = bool(check["run"]) and check["run"]["status"] == "running"
         launches = [row for row in (_launches(check["offer"]), _commands(check["offer"])) if row]
+        # A run that left the report the board shows has said all it had to:
+        # the board says its counts, the Launches card its launches (#1565).
+        # Recordings from elsewhere make a report the board does not show, and
+        # with several scenarios the board may show another scenario's.
+        run = check["run"] or {}
+        shown = layout.headline.numbers.get("scenario")
+        reported = (run.get("status") == "done" and bool(run.get("report")) and run.get("do") != "elsewhere"
+                    and "board" in named and (len(view["latest"]) <= 1 or run.get("scenario") == shown))
         parts["check"] = _check(check, step, link, far_html, above=target or "", table=len(view["latest"]) > 1,
-                                note=first)
-        parts["run"] = _run_card(check, link, above=target or "", head=layout.headline.key)
+                                note=first, reported=reported)
+        parts["run"] = "" if reported else _run_card(check, link, above=target or "", head=layout.headline.key)
         if not going:
             forms.add("check")
         # The button takes the step a person would take by hand, so that

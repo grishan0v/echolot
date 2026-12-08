@@ -215,6 +215,13 @@ def page_of(site: ui.Site):
     return read(reply.body)
 
 
+def ran(site: ui.Site) -> list[tuple[str, str, str]]:
+    """The rows of the last run as the answer to how far it is says them:
+    a run that left the report the board shows has no card on the start page
+    (#1565), and that answer keeps its rows."""
+    return rows(read(get(site, "check/state").body))
+
+
 def rows(page) -> list[tuple[str, str, str]]:
     """A run as a list: each step's state, its name and what is said after
     it. The launches are cells, each saying what it is to a reader who does
@@ -222,7 +229,7 @@ def rows(page) -> list[tuple[str, str, str]]:
     it is doing over the cells (a macrobenchmark's, beside its name), and
     each is read back here as the row it stands for. The steps after them
     are the list itself."""
-    run = page.one("div", id="run")
+    run = (page.all("div", id="run") or [page.one("div", id="run-now")])[0]
     out = []
     head = run.all("p", "lx-now")
     label = head[0].one("span").text if head else ""
@@ -437,7 +444,7 @@ def test_the_number_of_launches_is_beside_the_button(project):
         "collect", "-c", str(project.root / "echolot.yml"), "-n", "7"], echolot.ran[0])
     check("and the config is as it was, with no local.yml beside it",
           (project.root / "echolot.yml").read_bytes() == before and not (project.root / "local.yml").exists())
-    check("seven launches, seven rows", len([r for r in rows(page_of(site)) if r[1].startswith("Launch")]) == 7)
+    check("seven launches, seven rows", len([r for r in ran(site) if r[1].startswith("Launch")]) == 7)
 
 
 @pytest.mark.parametrize("launches", ["1", "20"])
@@ -446,7 +453,7 @@ def test_the_fewest_and_the_most_launches_are_taken(project, launches):
     reply = press(site, fields={"what": "record:coldStart", "launches": launches})
     check("the press is taken", reply.status == 303, reply.body)
     check("and recorded as many", echolot.ran[0][-2:] == ["-n", launches], echolot.ran[0])
-    check("a row per launch", len([r for r in rows(page_of(site)) if r[1].startswith("Launch")]) == int(launches))
+    check("a row per launch", len([r for r in ran(site) if r[1].startswith("Launch")]) == int(launches))
 
 
 def test_the_number_of_the_last_check_of_a_scenario_is_where_the_field_starts(project):
@@ -1141,22 +1148,43 @@ def test_a_press_records_reads_and_shows_the_short_version(project):
     traces = [str(project.root / ".echolot" / "traces" / f"coldStart_iter00{i}.perfetto-trace") for i in range(5)]
     check("collect with runner.iterations launches, then analyze over each recording by name, as a page too",
           echolot.ran == [["collect", "-c", config, "-n", "5"], ["analyze", *traces, "-c", config, "--html"]], echolot.ran)
+    check("every launch recorded, the recordings read", ran(site) == [
+        *[("done", f"Launch {i} of 5", "recorded") for i in range(1, 6)], ("done", "Reading the recordings", "done")],
+        ran(site))
     page = page_of(site)
-    check("every launch recorded, the recordings read", rows(page) == [
-        *[("done", f"Launch {i} of 5", "recorded") for i in range(1, 6)], ("done", "Reading the recordings", "done")], rows(page))
-    check("done, and the short version", page.one("p", id="run-end").text == "Done. The short version:")
-    counts = [li.text for li in page.one("ul", "counts").all("li")]
-    check("the report's own counts, a word with every figure",
-          counts == ["1 needs attention", "2 worth a look", "2 are fine", "1 not checked"], counts)
+    check("done: the report is on show, and the run has no card of its own beside it (#1565)",
+          not page.all("div", id="run") and not page.all("section", id="run-card") and page.all("section", id="board"))
     check("no comparison: there was no report before", not page.all("p", id="run-compare"))
-    see = page.one("form", id="check-form").one("a", "btn")
-    check("See the report is beside the form, a plain button", see.text == "See the report" and "line" in see.attrs["class"]
-          and see.attrs["href"] == f"/{site.token}/report" and get(site, "report").status == 200)
+    see = [a for a in page.all("a") if a.text.startswith("See the report")]
+    check("See the report is said once, at the board's foot, not beside the form too (#1565)", len(see) == 1
+          and "bd-go" in see[0].attrs["class"] and see[0].attrs["href"] == f"/{site.token}/report"
+          and get(site, "report").status == 200, [a.attrs for a in see])
     check("and Check again is the head's button, the form's: within its limit there is no Dig deeper",
           button(page).text == "Check again" and button(page).attrs["class"] == "btn primary"
           and button(page).attrs["form"] == "check-form" and not page.all("a", id="dash-go"), button(page).attrs)
     check("a page that shows a run that ended does not load itself again", "http-equiv" not in get(site).body.split("</head>")[0]
           .replace('http-equiv="Content-Security-Policy"', ""))
+
+
+@pytest.mark.parametrize("over", [True, False])
+def test_a_run_that_left_its_report_leaves_no_second_launches_card(project, over):
+    """Right after a check ends, the page is the report's: the board says the
+    counts and, at its foot, See the report. The run had a card of its own
+    under the Launches card, with the same title, the board's counts again
+    and a second See the report beside Check again (#1565)."""
+    project.ready().traces().report(within=not over)
+    a_run(project, "analyze", done=3, end="done")
+    page = page_of(site_of(project))
+    check("the report's state", page.one("div", "dash").attrs["data-state"] == ("regress" if over else "report_ok"))
+    check("no card of the run", not page.all("div", id="run") and not page.all("section", id="run-card"))
+    titles = [h.text for card in page.all("div", "dash-card") for h in card.all("h2")]
+    check("no two cards share a title", len(titles) == len(set(titles)) and "Launches" in titles, titles)
+    see = [a for a in page.all("a") if a.text.startswith("See the report")]
+    check("See the report once, at the board's foot", len(see) == 1 and "bd-go" in see[0].attrs["class"],
+          [a.attrs for a in see])
+    a_run(project, "analyze", done=3, end="stopped")
+    page = page_of(site_of(project))
+    check("a run that ended without its report keeps its card", page.all("div", id="run"))
 
 
 def test_check_again_compares_with_the_report_before_it(project):
@@ -1186,8 +1214,10 @@ def test_check_again_compares_with_the_report_before_it(project):
           (project.root / ".echolot" / "out" / "comparison.md").is_file() and written["kind"] == "comparison")
     check("with its plain reading and the page of it", "plain" in written
           and (project.root / ".echolot" / "out" / "comparison.html").is_file())
+    check("the comparison is a row of the run", ran(site)[-1] == ("done", "Comparing with the report before it", "done"))
     page = page_of(site)
-    check("the comparison is a row of the run", rows(page)[-1] == ("done", "Comparing with the report before it", "done"))
+    check("and the Check card says what it found, the run having no card (#1565)",
+          page.one("section", id="check").all("p", id="run-compare") and not page.all("div", id="run"))
     said = page.one("p", id="run-compare").text
     verdict = written["plain"]["verdict"]
     check("one sentence says a comparison was made, in the words of its plain reading", said
@@ -1215,23 +1245,30 @@ def test_the_link_to_the_comparison_appears_with_its_page(project, monkeypatch):
 
 
 def test_a_run_that_ended_is_history_once_something_newer_happened(project):
+    """A run that left the report the board shows has no card of its own
+    (#1565): whether it is still the last word is what `check.reading`
+    says, and the page follows the report."""
     site, _ = serving(project.ready())
     press(site, fields={"what": "record:coldStart"})
-    check("shown while it is the last word", page_of(site).all("ol", "run"))
+    run = job.read(project.root, "check")
+
+    def news() -> bool:
+        st = state.project_state(project.root, str(project.root / "echolot.yml"))
+        return check_mod.reading(project.root, st, run, now=run["finished"] + 1) is not None
+    check("news while it is the last word", news())
     report = project.root / ".echolot" / "out" / "report.json"
     later = time.time() + 60
     os.utime(report, (later, later))        # `analyze` by hand, a minute on
     page = page_of(site)
-    check("a report written since: the run is not shown as the state of things", not page.all("ol", "run")
+    check("a report written since: the run is not the state of things", not news() and not page.all("ol", "run")
           and page.one("button", id="board-go").text == "Dig deeper" and page.one("h1").text == "coldStart — 1.9 s")
     os.utime(report, (later - 3600, later - 3600))
     kept = (project.root / ".echolot" / "log" / "collect.json").read_bytes()
     (project.root / ".echolot" / "log" / "collect.json").write_text(json.dumps({
         "scenario": "coldStart", "started": later, "pid": 1, "iterations": 5, "done": 5, "finished": later + 9,
         "exit": 0}), encoding="utf-8")
-    check("a recording made elsewhere since: the same", not page_of(site).all("ol", "run"))
+    check("a recording made elsewhere since: the same", not news() and not page_of(site).all("ol", "run"))
     (project.root / ".echolot" / "log" / "collect.json").write_bytes(kept)
-    run = job.read(project.root, "check")
     st = state.project_state(project.root, str(project.root / "echolot.yml"))
     check("with nothing newer it is news for a day", check_mod.reading(project.root, st, run, now=run["finished"] + 3600)
           and check_mod.reading(project.root, st, run, now=run["finished"] + check_mod.NEWS_S + 1) is None)
@@ -1865,9 +1902,8 @@ def test_recordings_that_are_there_are_read_without_the_phone(project, adb):
     check("pressed", press(site, fields={"what": "read:coldStart"}).status == 303)
     check("analyze alone, over the recordings that were there", [r[0] for r in echolot.ran] == ["analyze"]
           and len([a for a in echolot.ran[0] if a.endswith(".perfetto-trace")]) == 4, echolot.ran)
-    page = page_of(site)
-    check("one row, and the short version", rows(page) == [("done", "Reading the recordings", "done")]
-          and page.one("p", id="run-end").text == "Done. The short version:")
+    check("one row", ran(site) == [("done", "Reading the recordings", "done")], ran(site))
+    check("and the report on show", page_of(site).all("section", id="board"))
     check("the phone was asked for nothing but its list", all(a[:2] == ["adb", "devices"] for a in adb.asked))
 
 
@@ -1950,8 +1986,10 @@ def test_the_scenario_chosen_goes_to_the_commands_as_an_argument(project):
         "-c", config, "--scenario", "feedScroll", "--html"]], echolot.ran)
     check("its report is its own", (project.root / ".echolot" / "out" / "feedScroll" / "report.json").is_file())
     page = page_of(site)
-    check("the report on offer after the run is that scenario's",
-          page.one("form", id="check-form").one("a", "btn").attrs["href"] == f"/{site.token}/report/feedScroll")
+    check("the report on offer after the run is that scenario's: the board shows the chosen one's, so the run keeps "
+          "its card and the button to its own (#1565)",
+          page.one("form", id="check-form").one("a", "btn").attrs["href"] == f"/{site.token}/report/feedScroll"
+          and page.one("a", "bd-go").attrs["href"] == f"/{site.token}/report/coldStart" and page.all("div", id="run"))
     echolot.ran.clear()
     check("the first one, checked again", press(site, fields={"what": "record:coldStart", "launches": "4"}).status == 303)
     check("named in every command, and compared with its own report before", echolot.ran[0] == [
@@ -1989,9 +2027,9 @@ def test_a_report_from_before_the_config_named_several_is_its_scenarios(project)
           and before.read_bytes() == earlier, echolot.ran)
     check("the new report is the scenario's own", (project.root / ".echolot" / "out" / "coldStart" / "report.json").is_file())
     check("and nothing was moved", (project.root / ".echolot" / "out" / "report.json").read_bytes() == earlier)
+    check("the comparison ran to its end", ran(site)[-1] == ("done", "Comparing with the report before it", "done"),
+          ran(site))
     page = page_of(site)
-    check("the comparison ran to its end", rows(page)[-1] == ("done", "Comparing with the report before it", "done"),
-          rows(page))
     card = page.one("section", id="scenarios").text
     check("the page now lists the new one, and says no more of the old place", "writes its report to" not in card, card)
 
@@ -2111,10 +2149,10 @@ def test_check_again_from_the_answer_says_it_compared_with_that_investigation_s_
     first = project.root / ".echolot" / "hunts" / str(fx.N) / "reports" / "001.json"
     check("compare was given the investigation's first round", echolot.ran[2][:2] == ["compare", str(first)])
     page = page_of(site)
-    check("the row names it", rows(page)[-1] == ("done", f"Comparing with round 1 of investigation #{fx.N}", "done"),
-          rows(page))
+    check("the row names it", ran(site)[-1] == ("done", f"Comparing with round 1 of investigation #{fx.N}", "done"),
+          ran(site))
     said = page.one("p", id="run-compare").text
-    check("and so does the sentence under the run", said.startswith(
+    check("and so does the sentence the Check card says of the run", said.startswith(
         f"It was compared with round 1 of investigation #{fx.N}. ") and "the report before it" not in said, said)
     progress = get(site, "check/state").body
     check("the rows a page asks for while it runs say the same",
@@ -2122,12 +2160,12 @@ def test_check_again_from_the_answer_says_it_compared_with_that_investigation_s_
     first.unlink()
     check("pressed again, with round 1 gone", press(site, fields={"what": "record:coldStart", "hunt": str(fx.N)}).status
           == 303)
-    check("the round it is compared with is the one compare was given", rows(page_of(site))[-1][1]
+    check("the round it is compared with is the one compare was given", ran(site)[-1][1]
           == f"Comparing with round 2 of investigation #{fx.N}" and echolot.ran[-1][1].endswith("002.json"),
           echolot.ran[-1])
     check("a press from the start page still compares with the report before it",
           press(site, fields={"what": "record:coldStart"}).status == 303
-          and rows(page_of(site))[-1][1] == "Comparing with the report before it")
+          and ran(site)[-1][1] == "Comparing with the report before it")
     site, _ = serving(project, fail="compare", says="these reports measured two scenarios")
     press(site, fields={"what": "record:coldStart", "hunt": str(fx.N)})
     check("a comparison that failed names the one it did not make", page_of(site).one("p", id="run-end").text.endswith(
@@ -2378,7 +2416,7 @@ def test_a_comparison_that_left_nothing_to_quote_is_not_quoted(project):
     project.ready().traces().report()
     a_run(project, "compare", done=3, compare=True, end="done")
     page = page_of(site_of(project))
-    check("done, and no sentence of compare's is made up", page.one("p", id="run-end").text == "Done. The short version:"
+    check("done, and no sentence of compare's is made up", page.all("section", id="board")
           and not page.all("p", id="run-compare"))
     (project.root / ".echolot" / "out" / "comparison.md").write_text("# Comparison\n\nMoved **1** · steady 5\n", encoding="utf-8")
     old = time.time() - 3600

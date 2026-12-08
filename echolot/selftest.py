@@ -17902,6 +17902,27 @@ def _dash_run_card_check(_report):
     assert start_page._check(going, {}, lambda name, **_: f"/{name}") == ""
 
 
+@logic("ui: a run that left the report the board shows has no card of its own, and the Check card says what it "
+       "left beyond the report without a See the report of its own: the board's foot has it (#1565)")
+def _reported_run_has_no_card_check(_report):
+    from .pages import start_page
+
+    def link(name, **_):
+        return f"/{name}"
+    choice = {"do": "record", "name": "coldStart", "chosen": True, "label": "Check again", "hint": "3 launches.",
+              "launches": 3, "hints": {}, "asks": False, "runs": []}
+    run = {"status": "done", "report": True, "scenario": "coldStart", "rows": [], "title": "", "text": "",
+           "counts": None, "said": None, "todo": "", "compare": "Faster by 0.4 s.", "compared": "reading",
+           "compared_of": None, "against": None, "kept": None, "left": None}
+    found = {"offer": {"choices": [choice], "why": None, "most": 20}, "run": run}
+    shown = start_page._check(found, {}, link, reported=True)
+    assert 'id="run-compare"' in shown and "Faster by 0.4 s." in shown, shown
+    assert 'href="/report"' not in shown, "See the report is the board's"
+    beside = start_page._check(found, {}, link)
+    assert 'href="/report"' in beside and 'id="run-compare"' not in beside, beside
+    assert start_page._after(dict(run, compare=None), link) == ""
+
+
 @logic("ui: beside Launches the columns' last cards grow to end level, and what they hold keeps its own height at "
        "the card's top, so the Launches card's cells do not stretch (#1518)")
 def _launches_cells_check(_report):
