@@ -22,8 +22,9 @@ import math
 from typing import Any, Callable, Sequence
 
 from .. import moves, plain, stats
+from ..when import iso_epoch as when_epoch
 from ..words import Figure
-from . import compare_page, dash, i18n, kit, report_page
+from . import answer_page, compare_page, dash, i18n, kit, report_page
 from .i18n import Html, localised, markup, t
 from .kit import e, lasted
 
@@ -1473,10 +1474,11 @@ def _reports(view: dict[str, Any], link: Link, far_card: str = "", own: bool = T
             f'{e(t("start.reports.title"))}</h2><ul class="reps">{"".join(cards)}</ul></section>')
 
 
-def _investigations(view: dict[str, Any], link: Link) -> str:
+def _investigations(view: dict[str, Any], link: Link, but: Any = None) -> str:
     """Every investigation with the reports it filed, newest first, or that
-    the file that lists them does not load. Nothing where there is none."""
-    past = "".join(_investigation(inv, link) for inv in view["investigations"])
+    the file that lists them does not load; all `but` the one the
+    Investigation card says (#1462). Nothing where there is none."""
+    past = "".join(_investigation(inv, link) for inv in view["investigations"] if but is None or inv.get("n") != but)
     damaged = view.get("hunt_unreadable")
     if not past and not damaged:
         return ""
@@ -1487,9 +1489,84 @@ def _investigations(view: dict[str, Any], link: Link) -> str:
             f'{e(t("start.invs.title"))}</h2>{more}</div>{lost}{listed}</section>')
 
 
+# The rounds the Investigation card lists, the last ones; the earlier are counted.
+_ROUNDS_SHOWN = 4
+
+
+def _inv_card(dug: dict[str, Any] | None, view: dict[str, Any], link: Link) -> str:
+    """The Investigation card: the open investigation, or the one the agent
+    answered (`dug`, `ui._dug`): its question, three figures (the rounds it
+    filed, the launches they recorded, the causes of its answer, a dash
+    while it has none), and its rounds as steps, the last ones, each with
+    what its report measured (`answer_page.round_facts`). While an agent the
+    page started is at work, the last step says what it does now, and the
+    card says it is running; the way to the investigation's own page is at
+    its foot. Nothing where there is none to read."""
+    found = (dug or {}).get("found")
+    hunt = (found or {}).get("hunt")
+    if not isinstance(hunt, dict):
+        return ""
+    reports = found.get("reports") or {}
+    rounds = [(k, reports[k]) for k in sorted(reports)]
+    agent = dug.get("agent") or {}
+    running = agent.get("status") == "running" and agent.get("hunt") == hunt.get("n")
+    is_open = (hunt.get("status") or "open") == "open"
+    opened, ended = when_epoch(hunt.get("opened_at")), when_epoch(hunt.get("closed_at")) if not is_open else None
+    now = dug.get("now")
+    took = (ended if ended is not None else now) - opened if opened is not None and (ended or now) else None
+    # In minutes, and only from a minute: "0 s" says nothing of an investigation.
+    span = kit.lasted(round(took / 60) * 60) if took is not None and took >= 60 else ""
+    sub = t("dash.inv.open" if is_open else "dash.inv.closed") + (f" · {span}" if span else "")
+    pill = (f'<span class="st blue" id="inv-going"><span class="inv-pulse" aria-hidden="true"></span>'
+            f'{e(t("dash.inv.running"))}</span>' if running else "")
+    question = hunt.get("question") if isinstance(hunt.get("question"), str) else ""
+    asked = f'<p class="inv-q">{e(t("dash.inv.question", question=question.strip()))}</p>' if question.strip() else ""
+    recorded = sum(answer_page.runs_of(report) for _, report in rounds if report is not None)
+    verdict = hunt.get("verdict")
+    causes = answer_page.causes_of(verdict) if isinstance(verdict, dict) else None
+    figures = "".join(
+        f'<div class="inv-f"><b>{e(said)}</b><span>{e(label)}</span></div>'
+        for said, label in ((str(len(rounds)), t("dash.inv.rounds", n=len(rounds))),
+                            (str(recorded), t("dash.inv.recorded", n=recorded)),
+                            (str(causes), t("dash.inv.causes", n=causes)) if causes is not None
+                            else ("—", t("dash.inv.causes_none"))))
+    n = hunt.get("n")
+    steps = []
+    for k, report in rounds[-_ROUNDS_SHOWN:]:
+        facts = answer_page.round_facts(report) if report is not None else [t("answer.round_unread")]
+        line = " · ".join(facts)
+        # A round that reads opens its report, as the list of investigations did.
+        href = link("hunt-report", n=n, k=k) if report is not None and isinstance(n, int) else None
+        name = (f'<a href="{e(href)}" aria-label="{e(t("start.inv.report_label", n=n, k=k))}">'
+                f'{e(t("answer.round", n=k))}</a>' if href else e(t("answer.round", n=k)))
+        steps.append(f'<li class="inv-s"><span class="inv-k">{k}</span><span class="inv-x">'
+                     f'{name}<span>{e(line[:1].upper() + line[1:])}</span></span>'
+                     f'{kit.drawn("fine") if report is not None else ""}</li>')
+    if running:
+        # What the agent does now, after the rounds it filed: no round of its own until it files one,
+        # as the head counts them.
+        doing = (agent.get("phase") or {}).get("words") or t("dig.now.working")
+        steps.append(f'<li class="inv-s now"><span class="inv-k"><span class="inv-pulse" aria-hidden="true"></span>'
+                     f'</span><span class="inv-x">{e(t("dash.inv.now"))}<span>{e(doing)}</span></span></li>')
+    earlier = len(rounds) - _ROUNDS_SHOWN
+    before = f'<p class="small sub">{e(t("dash.inv.earlier", n=earlier))}</p>' if earlier > 0 else ""
+    listed = f'{before}<ol class="inv-steps" data-rove="in">{"".join(steps)}</ol>' if steps else ""
+    page = next((inv.get("page") for inv in view.get("investigations") or () if inv.get("n") == n), None)
+    href = link("answer-of", n=n) if isinstance(n, int) else None
+    go = (f'<div class="bd-foot"><a class="bd-go" href="{e(href)}">{e(page or t("ready.inv.so_far"))}'
+          f'{kit.drawn("chev")}</a></div>' if href else "")
+    return (f'<section class="stack gap-3 inv-card" id="investigation" aria-labelledby="inv-h"><div class="bd-head">'
+            f'<div class="sc-head"><h2 class="t-title" id="inv-h">{e(t("dash.inv.title"))}</h2>'
+            f'<p class="sc-sub">{e(sub)}</p></div>{pill}</div>{asked}<div class="inv-fs">{figures}</div>'
+            f'{listed}{go}</section>')
+
+
 def _investigation(inv: dict[str, Any], link: Link) -> str:
     n = inv.get("n")
-    state = t("start.inv.open_now") if inv["current"] and inv["status"] == "open" else inv["status"]
+    # The state in the reader's language; one the CLI does not write, as hunt.json has it.
+    said = {"open": "start.inv.open", "concluded": "start.inv.concluded", "abandoned": "start.inv.abandoned"}
+    state = (t("start.inv.open_now") if inv["current"] and inv["status"] == "open"
+             else t(said[inv["status"]]) if inv["status"] in said else inv["status"])
     head = (f'<p class="inv-h"><b>{e("#" + str(n) if n else t("start.inv.earlier"))}</b>'
             f'<span class="small sub">{e(inv["when"])} · {e(state)}</span></p>')
     question = f'<p>{e(inv["question"])}</p>' if inv["question"] else ""
@@ -1585,7 +1662,7 @@ _PARTS: dict[str, tuple[str, ...]] = {
     "setup": ("setup", "next"), "doctor": ("next",), "ready": ("ready",),
     "check": ("check", "next"), "run": ("run", "check"), "cooling": ("run",), "launches": ("launches", "run"),
     "scenarios": ("scenarios", "reports"), "board": ("board", "reports"), "investigations": ("investigations",),
-    "investigation": ("dig", "investigations"), "for_agent": ("for_agent", "dig"), "causes": ("dig",), "compare": ("compare", "run"),
+    "investigation": ("inv", "dig", "investigations"), "for_agent": ("for_agent", "dig"), "causes": ("dig",), "compare": ("compare", "run"),
 }
 # The part that holds each form of `_OWN_FORM`.
 _FORM_PART = {"check": "check", "setup": "setup", "doctor": "next", "dig-ask": "for_agent"}
@@ -1797,7 +1874,8 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
            setup: dict[str, Any] | None = None, limit: dict[str, Any] | None = None,
            dig_html: str = "", far_html: str = "", far_card: str = "",
            doctor: dict[str, Any] | None = None, layout: dash.Layout | None = None, icon: str | None = None,
-           watched: str = "", compared: dict[str, Any] | None = None) -> str:
+           watched: str = "", compared: dict[str, Any] | None = None,
+           dug: dict[str, Any] | None = None) -> str:
     """The start page for one reading of the project (`ready.read`).
 
     `check` is the button and the last run (`check.view`), for a server that
@@ -1840,6 +1918,10 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     while the page waits, and once the word differs, or the run it shows
     ends, it draws the page anew in place (#1463). With script off the page
     is drawn whole by the server, loaded again while a run goes.
+
+    `dug` is the investigation an open or answered state is about, for its
+    card (`_inv_card`, `ui._dug`): its record and filed reports
+    (`state.investigation`), the agent the page started, and the time now.
 
     `compared` is the comparison beside the report the page is about
     (`check.comparison`), where it is of that report: the Before and after
@@ -1933,7 +2015,14 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     # with flags where the agent's card is there to take them and the
     # server takes the press.
     cards = layout.cards.left + layout.cards.right + layout.cards.wide
-    parts["investigations"] = _investigations(view, link)
+    # The investigation the state is about, as a card of its own (#1462): the
+    # list under it has the others, and no line on an agent at work stands
+    # beside the round it works on.
+    parts["inv"] = _inv_card(dug, view, link) if layout.state in (dash.HUNTING, dash.ANSWER) else ""
+    shown = (((dug or {}).get("found") or {}).get("hunt") or {}).get("n") if parts["inv"] else None
+    parts["investigations"] = _investigations(view, link, but=shown)
+    if parts["inv"] and ((dug or {}).get("agent") or {}).get("status") == "running":
+        parts["dig"] = ""
     # A hunt.json that does not load is said where the report is, when the
     # state has no card of investigations to say it in (#580).
     lost = view.get("hunt_unreadable")

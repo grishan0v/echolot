@@ -740,12 +740,12 @@ def test_a_page_is_one_entry_and_its_link_appears_with_it(project, monkeypatch):
     site = site_of(project)
     page = read(get(site).body)
     check("the answer is a step", [a.text for a in ways(page)] == ["Overview", "Report", "Agent's answer"])
-    links = [a.text for a in page.one("ul", "invs").all("a")]
-    check("and the investigation links to it", links == ["Agent's answer", "Report 1"], links)
+    links = [a.text for a in page.one("section", id="investigation").all("a")]
+    check("and the Investigation card links to it, past its round (#1462)", links == ["Round 1", "Agent's answer"], links)
     monkeypatch.setattr(ui, "ROUTES", [r for r in ui.ROUTES if not r.name.startswith("answer")])
     page = read(get(site).body)
     check("without its routes: no step", [a.text for a in ways(page)] == ["Overview", "Report"])
-    check("no link", [a.text for a in page.one("ul", "invs").all("a")] == ["Report 1"]
+    check("no link", [a.text for a in page.one("section", id="investigation").all("a")] == ["Round 1"]
           and not [a for a in page.all("a") if "answer" in a.attrs.get("href", "")])
     check("and no page", get(site, "answer").status == 404 and get(site, "hunt/1/answer").status == 404)
     # This is all the server needs for a page to come.
@@ -1565,8 +1565,8 @@ def test_an_open_investigation_is_the_agents_to_resume(project):
     project.ready().traces().report()
     project.hunt(1, "why <i>is</i> it slow", "open", current=True, touched_at="2026-11-11T09:30:00+00:00")
     page = start(project)
-    question = page.one("ul", "invs").one("li").all("p")[1].text
-    check("the page is the investigation's, its question as text", question == "why <i>is</i> it slow"
+    question = page.one("section", id="investigation").one("p", "inv-q").text
+    check("the page is the investigation's, its question as text", question == "“why <i>is</i> it slow”"
           and page.one("div", "dash").attrs["data-state"] == "hunting" and not page.one("div", "dash-grid").all("i"),
           question)
     check("and the agent's way in, under All settings", "echolot guide" in setting(page, "The next step").text)
@@ -2146,32 +2146,37 @@ def test_the_investigations_and_what_each_filed(project):
     (project.root / ".echolot/hunts/3/reports/002.json").write_text("{ cut short", encoding="utf-8")
     site = site_of(project)
     page = read(get(site).body)
+    # The open one is the Investigation card's (#1462); the list has the others.
+    card = page.one("section", id="investigation")
     items = page.one("ul", "invs").all("li")
-    check("newest first, as hunt --list has them", [i.one("b").text for i in items] == ["#3", "#2", "#1"])
-    check("the open one is said to be open", "open now" in items[0].one("p", "inv-h").text)
+    check("newest first, as hunt --list has them", [i.one("b").text for i in items] == ["#2", "#1"])
+    check("the open one is said to be open", card.one("p", "sc-sub").text.startswith("Open"), card.one("p", "sc-sub").text)
     ended = when_mod.local("2026-11-11T11:00:00+00:00", seconds=False)
     check("what it did, in sentences, and what it came to", (
-        f"The app was recorded 3 times and 3 reports were kept. It ended on {ended}, after 2 hours.") in items[2].text
-        and "the lock is held over a read" in items[2].text, items[2].text)
-    check("one that never recorded, and the open one", "The app was not recorded and no report was kept. It ended."
-          in items[1].text and "The app was recorded twice and 2 reports were kept. It is open." in items[0].text,
-          (items[1].text, items[0].text))
+        f"The app was recorded 3 times and 3 reports were kept. It ended on {ended}, after 2 hours.") in items[1].text
+        and "the lock is held over a read" in items[1].text, items[1].text)
+    check("one that never recorded", "The app was not recorded and no report was kept. It ended." in items[0].text,
+          items[0].text)
+    figures = [f.text for f in card.all("div", "inv-f")]
+    check("and the open one in figures: its rounds, what they recorded, no answer yet",
+          figures == ["2rounds", "3recordings", "—causes"], figures)
     body = page.one("div", "dash-grid").text
     check("the CLI's shorthand is not on the first screen", not re.search(r"\(s\)|detectors fired|\d+[smhd] ago", body), body)
     behind = setting(page, "Investigations").text
     check("it is under All settings, as hunt --list prints it", "3 collect(s) · 3 analyze(s) · open for 2h · 3 report(s) kept"
           in behind and 'concluded "why is it <slow>"' in behind and "hunt: " in behind, behind)
-    check("a question is text", "why is it <slow>" in items[2].text and not page.all("slow"))
+    check("a question is text", "why is it <slow>" in items[1].text and not page.all("slow"))
     listed = said_by(["hunt", "--list"])
     check("every question and conclusion is one hunt --list prints",
           all(q in listed for q in ("why is it <slow>", "the list stutters", "over the limit", "the lock is held over a read")))
-    check("its own page, then each report it filed", [a.attrs["href"].split("/hunt/")[1] for a in items[2].all("a")]
+    check("its own page, then each report it filed", [a.attrs["href"].split("/hunt/")[1] for a in items[1].all("a")]
           == ["1/answer", "1/report/1", "1/report/2", "1/report/3"])
     check("the link says what the page shows: an answer, the rounds so far, the rounds of one that was left",
-          [i.all("a")[0].text for i in items] == ["The rounds so far", "Its rounds", "Agent's answer"])
-    check("a report that does not read is said, not linked", [a.text for a in items[0].all("a")] == ["The rounds so far", "Report 1"]
-          and "Report 2 is there and does not read." in items[0].text, items[0].text)
-    check("an investigation that filed none links to its page alone", [a.text for a in items[1].all("a")] == ["Its rounds"])
+          [a.text for a in (card.one("a", "bd-go"), items[0].all("a")[0], items[1].all("a")[0])]
+          == ["The rounds so far", "Its rounds", "Agent's answer"])
+    check("a report that does not read is said, not linked", [a.text for a in card.all("a")] == ["Round 1", "The rounds so far"]
+          and "Its report is on disk and does not read as a report." in card.text, card.text)
+    check("an investigation that filed none links to its page alone", [a.text for a in items[0].all("a")] == ["Its rounds"])
     archived = read(get(site, "hunt/1/report/2").body)
     check("an archived report is a report page", archived.one("h1").text == "The launch takes 1.9 s")
     check("that says which one it is", "investigation 1, report 2" in archived.one("span", "crumb").text)
@@ -2225,10 +2230,12 @@ def test_a_hunt_json_with_a_field_of_the_wrong_type_draws_every_page(project, fi
         reply = get(site, page)
         check(f"/{page} is drawn", reply.status != 500 and "could not be drawn" not in reply.body, reply.body[:300])
     check("the start page and the answer are there", get(site).status == 200 and get(site, "answer").status == 200)
-    items = read(get(site).body).one("ul", "invs").all("li")
-    said = [q.text for q in items[0].all("p")] if len(items) == 1 else []
-    check("the investigation is listed, with no question nobody asked",
-          ("why is it slow" in said) == (field != "question") and "5" not in said, said)
+    # The Investigation card says it (#1462); with no number it can read it by, the list.
+    home = read(get(site).body)
+    cards = home.all("section", id="investigation")
+    said = [q.text for q in (cards[0] if cards else home.one("ul", "invs").one("li")).all("p")]
+    check("the investigation is said, with no question nobody asked",
+          any("why is it slow" in q for q in said) == (field != "question") and "5" not in said, said)
 
 
 @pytest.mark.parametrize("text", ['{"n": 1, "question": "why is', "", "[1]", "null"])
@@ -2278,10 +2285,10 @@ def test_an_investigations_page_in_each_state(project, demo_report, state):
           served == on_disk)
     first = read(get(site).body)
     if state.startswith("open"):
-        # Open, the start page is the investigation's, and its card lists it (#1504).
-        start_links = first.one("ul", "invs").one("li").all("a")
-        check("the start page's link says what it leads to", start_links[0].text == link
-              and start_links[0].attrs["href"] == f"/{site.token}/hunt/{fx.N}/answer", [a.text for a in start_links])
+        # Open, the start page is the investigation's, and its card leads to its page (#1504, #1462).
+        go = first.one("section", id="investigation").one("a", "bd-go")
+        check("the start page's link says what it leads to", go.text == link
+              and go.attrs["href"] == f"/{site.token}/hunt/{fx.N}/answer", go.text)
     else:
         check("ended, the start page has no card of it: the rail leads to it",
               not first.all("ul", "invs") and item(first, "Agent's answer").attrs["href"] == f"/{site.token}/answer")
@@ -2341,7 +2348,7 @@ def test_a_name_from_the_project_cannot_become_markup(project):
     page = read(body)
     check("one script and one style, the page's own", len(page.all("script")) == 2 and len(page.all("style")) == 1
           and not page.all("img"))
-    check("the names are there as text", nasty in page.one("ul", "invs").text
+    check("the names are there as text", nasty in page.one("section", id="investigation").text
           and "<script>alert(1)</script>" in setting(page, "How it runs on the phone").text)
 
 

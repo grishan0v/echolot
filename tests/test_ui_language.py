@@ -751,6 +751,9 @@ START_STATES = {
     "a run that is done": lambda p: a_run(p.ready().traces().report(), "analyze", done=3, end="done") and p,
     "a report with no checks to lay out": lambda p: p.ready().traces().report(data=_no_checks()),
     "a regression compared with the check before (#1462)": lambda p: _compared(p),
+    "an investigation under way, with one before it (#1462)": lambda p: p.ready().traces().report()
+    .hunt(1, "why is it slow", reports=1, conclusion="the lock is held over a read")
+    .hunt(2, "the list stutters", "open", reports=5, current=True),
 }
 
 
@@ -1152,6 +1155,9 @@ def _start_keys(tmp_path: Path, monkeypatch) -> set[str]:
 # a line, with its file and what to do about what it printed, is `test_ui_check.py`'s. Its launches were all recorded
 # and its reading failed, so its head says the reading did not finish and its card only what was kept (#1603); a
 # recording that stopped short is `test_ui_dash.py`'s.
+# The open investigation is the Investigation card's (#1462), and the list has the others: that one of them is
+# open, what its link was called, and the line of an agent at work with the way to its page, are in no state;
+# the card says them.
 START_KEYS = frozenset({
     "check.about.minute", "check.about.minute_half", "check.end.analyze_kept",
     "check.hint.four_a_side",
@@ -1166,7 +1172,7 @@ START_KEYS = frozenset({
     "dash.primary.dig", "dash.primary.doctor", "dash.primary.setup", "dash.primary.stop", "dash.ready.app",
     "dash.ready.app_not_ready", "dash.ready.computer",
     "dash.ready.more", "dash.ready.not_checked", "dash.ready.phone", "dash.ready.phone_not_ready", "dash.ready.phones",
-    "dash.ready.title", "dash.skip", "dig.on.lead", "doctor.failed_of", "doctor.press", "doctor.running", "doctor.sub",
+    "dash.ready.title", "dash.skip", "doctor.failed_of", "doctor.press", "doctor.running", "doctor.sub",
     "doctor.title", "elsewhere.folder_label", "elsewhere.lead", "elsewhere.look", "elsewhere.placeholder",
     "elsewhere.title", "kit.copied", "kit.copy", "kit.selected", "kit.selected_copy", "limit.again",
     "limit.before", "limit.behind.lead", "limit.behind.text", "limit.does.change", "limit.range_off", "limit.seconds",
@@ -1176,18 +1182,18 @@ START_KEYS = frozenset({
     "project_setup.hint.init", "project_setup.install.or_task_once", "project_setup.other.init",
     "project_setup.other.init_how", "project_setup.writes.agent", "project_setup.writes.config",
     "project_setup.writes.notes", "ready.ago.just_now", "ready.app.none", "ready.app.ok", "ready.computer.ok",
-    "ready.computer.unchecked", "ready.hunt.kept_one", "ready.hunt.open", "ready.hunt.recorded",
+    "ready.computer.unchecked", "ready.hunt.kept_one", "ready.hunt.recorded",
     "ready.inv.answer", "ready.inv.so_far", "ready.lead.app", "ready.lead.computer",
     "ready.lead.phone", "ready.next.no_app", "ready.phone.connected", "ready.phone.not_ready",
     "ready.phone.several", "ready.repo_read", "ready.report.made",
     "ready.runs.launch", "ready.state.green", "ready.state.grey", "ready.state.red", "ready.state_said.green",
     "ready.state_said.grey", "ready.state_said.red", "ready.times.once", "setup.app.found_in_variant",
     "setup.app.lead", "setup.cannot.lead", "setup.cannot.title", "setup.going", "setup.limit.hint", "setup.says",
-    "setup.writes.new", "setup.writes.same_init", "setup.writes.text", "setup.writes.title", "start.again.how_far",
+    "setup.writes.new", "setup.writes.same_init", "setup.writes.text", "setup.writes.title",
     "start.cell.done", "start.cell.failed", "start.cell.launch", "start.cell.now", "start.cell.wait",
     "start.cells_label", "start.choices", "start.commands.label", "start.commands.text", "start.count.label",
     "start.count.wrong", "start.device.emulator_note", "start.device.found_pick", "start.device.label",
-    "start.device.label_emulator", "start.device.writes", "start.ended.failed", "start.form.why_row", "start.inv.open_now", "start.inv.page_label", "start.inv.report",
+    "start.device.label_emulator", "start.device.writes", "start.ended.failed", "start.form.why_row", "start.inv.page_label", "start.inv.report",
     "start.inv.report_label", "start.invs.lead",
     "start.invs.title", "start.launch.recording", "start.launches.how", "start.launches.label", "start.launches.where",
     "start.next", "start.ready_label", "start.refresh", "start.refresh_hint", "start.reports.title",

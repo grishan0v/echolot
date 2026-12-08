@@ -106,6 +106,7 @@ import socketserver
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 import zipfile
 import zlib
@@ -313,7 +314,8 @@ def _start(visit: Visit, params: dict[str, str]) -> Page:
                                   doctor=doctor_page.pc_failed(visit.st, view["next"], site.url),
                                   layout=layout, icon=icon, watched=_watched(site.project),
                                   compared=_comparison(visit, dash.report_of((found or {}).get("offer") or {},
-                                                                             view["latest"]))))
+                                                                             view["latest"])),
+                                  dug=_dug(site.project, layout, agent, view)))
 
 
 def _anew(visit: Visit, params: dict[str, str]) -> Page:
@@ -484,6 +486,22 @@ def _answer(visit: Visit, params: dict[str, str]) -> Page:
     return Page(answer_page.render(hunt, reports, again=again, action_html=action, action_note=note,
                                    steps=visit.steps("answer" if mine else None), policy=kit.SERVED,
                                    agent=_agent_parts(visit, hunt), local_time=True))
+
+
+def _dug(project: Path, layout: dash.Layout, agent: dict[str, Any] | None,
+         view: dict[str, Any]) -> dict[str, Any] | None:
+    """The investigation an open or answered start page is about, for its
+    Investigation card (#1462): the one the agent the page started works in
+    or answered, else the open one. Its record and the reports it filed,
+    the agent, and the time now. None in any other state."""
+    if layout.state not in (dash.HUNTING, dash.ANSWER):
+        return None
+    n = (agent or {}).get("hunt")
+    if not isinstance(n, int):
+        n = next((inv.get("n") for inv in view.get("investigations") or ()
+                  if inv.get("current") and inv.get("status") == "open"), None)
+    found = state.investigation(project, n) if isinstance(n, int) else None
+    return {"found": found, "agent": agent, "now": time.time()} if found else None
 
 
 def _comparison(visit: Visit, rep: dict | None = None) -> dict[str, Any] | None:

@@ -653,17 +653,11 @@ def _markers_left(check: dict[str, Any]) -> tuple[str, str, str] | None:
         (t("answer.mk.claim_and", claim=claim, seen=seen) if claim else seen[0].upper() + seen[1:] + ".") + how
 
 
-def _round(n: int, report: dict[str, Any] | None, opened: Any, cited: _Cited | None) -> str:
-    """What the report of one round showed: the window, how many checks found
-    something, how much of the main thread's time its rows name, how many of
-    the agent's markers were in the app."""
-    if report is None:
-        return (f'<li><span class="when"></span><div><b>{e(t("answer.round", n=n))}</b>'
-                f'<p class="small sub">{e(t("answer.round_unread"))}</p></div></li>')
-    since = _between(opened, report.get("generated_at"))
-    when = t("answer.after", took=_lasted(since)) if since is not None else ""
+def round_facts(report: dict[str, Any]) -> list[str]:
+    """What one round's report measured, first of what a round says: how
+    long the window took, and how much was recorded. The answer's rounds and
+    the start page's Investigation card say it alike (#1462)."""
     ctx = _ctx(report)
-    runs = _runs(report)
     facts = []
     # A window whose anchor missed, in some recordings or in all, or that
     # never closed, is not the scenario's: the report page gives it no time
@@ -674,7 +668,30 @@ def _round(n: int, report: dict[str, Any] | None, opened: Any, cited: _Cited | N
         facts.append(_kind("answer.fact.no_measured", kind))
     elif ctx.window_ms:
         facts.append(_kind("answer.fact.takes", kind, took=plain.hum(ctx.window_ms)))
-    facts.append(_kind("answer.fact.recorded", kind, n=runs))
+    facts.append(_kind("answer.fact.recorded", kind, n=_runs(report)))
+    return facts
+
+
+def runs_of(report: dict[str, Any]) -> int:
+    """How many recordings a round's report read."""
+    return _runs(report)
+
+
+def causes_of(verdict: Any) -> int:
+    """How many causes an answer's verdict names."""
+    return len(_causes(verdict)) if isinstance(verdict, dict) else 0
+
+
+def _round(n: int, report: dict[str, Any] | None, opened: Any, cited: _Cited | None) -> str:
+    """What the report of one round showed: the window, how many checks found
+    something, how much of the main thread's time its rows name, how many of
+    the agent's markers were in the app."""
+    if report is None:
+        return (f'<li><span class="when"></span><div><b>{e(t("answer.round", n=n))}</b>'
+                f'<p class="small sub">{e(t("answer.round_unread"))}</p></div></li>')
+    since = _between(opened, report.get("generated_at"))
+    when = t("answer.after", took=_lasted(since)) if since is not None else ""
+    facts = round_facts(report)
     summary = _dict(report.get("summary"))
     ran, fired = summary.get("detectors_run"), summary.get("detectors_fired")
     if isinstance(ran, int) and isinstance(fired, int) and ran:

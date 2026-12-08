@@ -941,14 +941,58 @@ def test_an_agent_running_keeps_a_check_from_starting_and_the_start_page_says_wh
     a_dig(project)
     site, _, _ = serving(project, table=under("./gradlew assembleDebug"))
     start = page(get(site, ""))
-    on = start.one("div", id="dig-on")
-    check("the start page says an agent is at work, and what it does", on.text.startswith(
-        "An agent is digging deeper. Building the app.") and on.one("a").attrs["href"] == f"/{site.token}/hunt/1/answer")
+    # The Investigation card says it (#1462): that it runs, the round it is on, the way to its page.
+    card = start.one("section", id="investigation")
+    now = card.one("li", "now")
+    check("the start page says an agent is at work, and what it does", card.one("span", id="inv-going").text == "running"
+          and "Building the app" in now.text and card.one("a", "bd-go").attrs["href"] == f"/{site.token}/hunt/1/answer"
+          and not start.all("div", id="dig-on"), card.text)
     check("there is no check to press: the page is the agent's, and its button is Stop (#1504)",
           not start.all("section", id="check") and start.one("div", "dash-head").one("button").text == "Stop")
     reply = press(site, "check", {"what": "record:coldStart"})
     check("and a press of it is refused", reply.status == 409 and "an agent is digging" in reply.body)
 
+
+
+# --- the Investigation card (#1462) -------------------------------------------------------------
+
+def test_the_investigation_card_says_the_question_three_figures_and_the_last_rounds(project):
+    """An investigation left open: its question, the rounds it filed, the
+    launches they recorded and no causes yet, then its last rounds as steps,
+    each opening its report, and the earlier ones counted."""
+    project.ready().traces().report().hunt(1, "why is the launch <slow>", "open", reports=6, current=True)
+    site, _, _ = serving(project)
+    start = page(get(site, ""))
+    card = start.one("section", id="investigation")
+    check("its head says it is open, and no agent runs", card.one("p", "sc-sub").text.startswith("Open")
+          and not card.all("span", id="inv-going"), card.one("p", "sc-sub").text)
+    check("the question, as text", card.one("p", "inv-q").text == "“why is the launch <slow>”" and not start.all("slow"))
+    figures = [(f.one("b").text, f.one("span").text) for f in card.all("div", "inv-f")]
+    check("three figures: rounds, recordings, and a dash for the causes it has not found",
+          figures == [("6", "rounds"), ("18", "recordings"), ("—", "causes")], figures)
+    steps = card.one("ol", "inv-steps")
+    rounds = [li.one("a") for li in steps.all("li")]
+    check("the last four rounds, one Tab stop", [a.text for a in rounds] == ["Round 3", "Round 4", "Round 5", "Round 6"]
+          and steps.attrs["data-rove"] == "in", [a.text for a in rounds])
+    check("each opens its report, and says which",
+          [a.attrs["href"] for a in rounds] == [f"/{site.token}/hunt/1/report/{k}" for k in range(3, 7)]
+          and rounds[0].attrs["aria-label"] == "Investigation 1, report 3", rounds[0].attrs)
+    check("with what it measured", all("recorded" in li.text for li in steps.all("li")), steps.text)
+    check("the earlier rounds are counted", "2 earlier rounds are on the investigation's page" in card.text, card.text)
+    check("and its page is at the foot", card.one("a", "bd-go").text == "The rounds so far"
+          and card.one("a", "bd-go").attrs["href"] == f"/{site.token}/hunt/1/answer")
+    check("the list of investigations does not say it again", not start.all("ul", "invs"))
+
+
+def test_the_investigation_card_beside_the_answer_counts_its_causes(project):
+    site, _, _ = serving(project, {"do": "verdict"})
+    press(site, "dig/start", ticked("main_thread_waits"))
+    card = page(get(site, "")).one("section", id="investigation")
+    causes = len(hunt_mod.load(project.root)["verdict"]["causes"])
+    figures = [(f.one("b").text, f.one("span").text) for f in card.all("div", "inv-f")]
+    check("closed, with the causes of its answer", card.one("p", "sc-sub").text.startswith("Closed")
+          and figures[2] == (str(causes), "cause" if causes == 1 else "causes"), (card.one("p", "sc-sub").text, figures))
+    check("and its page is the agent's answer", card.one("a", "bd-go").text == "Agent's answer")
 
 def test_a_second_press_starts_nothing(project):
     a_dig(project)
