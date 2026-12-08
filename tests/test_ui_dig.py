@@ -1007,6 +1007,20 @@ def test_the_investigation_card_beside_the_answer_counts_its_causes(project):
           and figures[2] == (str(causes), "cause" if causes == 1 else "causes"), (card.one("p", "sc-sub").text, figures))
     check("and its page is at the foot", card.one("a", "bd-go").attrs["href"] == f"/{site.token}/hunt/1/answer")
 
+def test_a_closed_investigation_says_how_long_it_ran(project):
+    """Closed, the card says how long the investigation ran, as the list of
+    investigations does and as an open one says how long it has gone on
+    (#1620)."""
+    site, _, _ = serving(project, {"do": "verdict"})
+    press(site, "dig/start", ticked("main_thread_waits"))
+    path = project.root / ".echolot" / "hunt.json"
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record.update(opened_at="2026-11-11T09:00:00+00:00", closed_at="2026-11-11T11:00:00+00:00")
+    path.write_text(json.dumps(record), encoding="utf-8")
+    said = {code: page(get(site, "", Cookie=f"echolot-lang={code}")).one("section", id="investigation")
+            .one("p", "sc-sub").text for code in ("en", "ru")}
+    check("in every language", said == {"en": "Closed after 2 hours", "ru": "Закрыто, шло 2 часа"}, said)
+
 def test_a_second_press_starts_nothing(project):
     a_dig(project)
     site, claude, echolot = serving(project)

@@ -158,7 +158,7 @@
   "dash.inv.open": "Открыто",
   "dash.inv.closed": "Закрыто",
   "dash.inv.open_for": "Идёт {span}",
-  "dash.inv.closed_after": "Закрыто через {span}",
+  "dash.inv.closed_after": "Закрыто, шло {span}",
   "dash.inv.running": "агент работает",
   "dash.inv.now": "Сейчас",
   "dash.inv.moved": "{took}, {by} к раунду {prev}",
