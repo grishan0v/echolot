@@ -1179,6 +1179,8 @@
   "cmp.said.not_checked_before": "Not checked before, so there is nothing to compare.",
   "cmp.said.none_now": "This check finds nothing now.",
   "cmp.said.none_before": "This check found nothing before.",
+  "cmp.said.gone_text": "This check finds nothing now. Before: {found}",
+  "cmp.said.new_text": "This check found nothing before. Now: {found}",
   "cmp.said.before_found": "Before it found {was}.",
   "cmp.said.now_finds": "Now it finds {now}.",
   "cmp.said.gone_new_one": {"one": "{n} of its findings is gone, {k} is new.", "other": "{n} of its findings are gone, {k} is new."},

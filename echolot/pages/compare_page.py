@@ -342,11 +342,29 @@ def _window(reading: dict[str, Any]) -> str:
 # a check: one item of the reading, as the page shows it
 
 
-def _said_check(did: str, text: str) -> str:
+# A check gone or new opens with a sentence of the comparison's and quotes
+# what its report found on the other side: the message, and the side it quotes.
+_QUOTED = {moves.GONE: ("cmp.said.gone_text", "This check finds nothing now. Before: ", "before"),
+           moves.NEW: ("cmp.said.new_text", "This check found nothing before. Now: ", "after")}
+
+
+def _said_check(did: str, item: dict[str, Any]) -> str:
     """What the reading says of a check, in the page's language (#1606): its
-    sentences read back as the comparison's messages (`i18n.engine`), or,
-    for a check fine both times, its detector's own words where they are the
-    header's (`i18n.detector`)."""
+    sentences read back as the comparison's messages (`i18n.engine`); for a
+    check gone or new, its opening and what its report found, where that is
+    said in the page's language too (`i18n.said`); for a check fine both
+    times, its detector's own words where they are the header's
+    (`i18n.detector`). Anything else keeps the reading's English."""
+    text = str(item.get("text") or "")
+    if i18n.active() == i18n.SOURCE:
+        return text
+    quoted = _QUOTED.get(item.get("movement"))
+    if quoted:
+        key, lead, side = quoted
+        found = (item.get(side) or {}).get("found")
+        said = i18n.said(found)
+        if found and text == lead + str(found) and said is not found:
+            return t(key, found=str(said))
     said = i18n.engine(text)
     return said if said != text else i18n.detector(did, "clean", text)
 
@@ -365,7 +383,7 @@ def _checks(reading: dict[str, Any]) -> list[dict[str, Any]]:
         out.append({"item": item, "id": did, "key": key, "movement": movement,
                     "group": GROUP.get(movement, "unchecked"), "quiet": movement in _QUIET or movement not in GROUP,
                     "title": i18n.detector(did, "title", str(item.get("title") or did)),
-                    "text": _said_check(did, str(item.get("text") or "")),
+                    "text": _said_check(did, item),
                     "why": i18n.detector(did, "why", str(item.get("why") or "")),
                     "before": item.get("before") or {}, "after": item.get("after") or {}})
     return out

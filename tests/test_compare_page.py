@@ -417,6 +417,12 @@ def test_a_russian_comparison_says_its_checks_and_its_notes_in_russian():
         text = " ".join(p.text for p in node.all("p") if {"c-said", "grp-s"} & set(p.attrs.get("class", "").split()))
         check(f"a {movement} check says what it found in Russian", text.startswith("В сумме найденное этой проверкой")
               and not any(e in text for e in ENGLISH), text)
+    for movement, lead in ((moves.GONE, "Сейчас эта проверка ничего не находит. Раньше: Главный поток ждал"),
+                           (moves.NEW, "Раньше эта проверка ничего не находила. Сейчас: `loadConfig` вызывается")):
+        node = rows_of(page)[said[movement]["key"]]
+        text = node.one("p", "c-said").text
+        check(f"a check {movement} says its opening, and quotes its report's finding, in Russian",
+              text.startswith(lead.replace("`", "")), text)
 
     odd = [row("main", 448.0, 430.0, 470.0), row("worker", 90.0, of=3)]
     few = _russian(report([entry("binder_txn", odd)], launches=(877.0, 938.0, 1076.0), budget=520.0),
