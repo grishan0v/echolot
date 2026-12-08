@@ -1833,7 +1833,14 @@ def test_a_command_that_printed_nothing(project):
     (project.root / ".echolot" / "log").mkdir(parents=True, exist_ok=True)
     press(site, fields={"what": "record:coldStart"})
     (project.root / ".echolot" / "log" / "check.analyze.log").write_text("", encoding="utf-8")
-    check("is said to have printed nothing", page_of(site).one("pre", "printed").raw() == "(it printed nothing)")
+    row = page_of(site).one(id="run-printed")
+    check("one line says it printed nothing, and no block of nothing (#1593)",
+          row.one("b", "rd-last").text.endswith("--html printed nothing")
+          and not row.all("pre") and not row.all("span", "rd-sub"), row.text)
+    said = read(get(site, Cookie="echolot-lang=ru").body).one(id="run-printed").text
+    check("in Russian too, never «ничего не вывел» under «Это напечатала»", said.startswith("Команда echolot analyze ")
+          and "--html ничего не вывела" in said
+          and "Это напечатала" not in said and "ничего не вывел)" not in said, said)
 
 
 # --- a run cut short from outside ---------------------------------------------------------------

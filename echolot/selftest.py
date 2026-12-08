@@ -17228,10 +17228,11 @@ def _sizes_in_the_pages_language_check(_report):
 
 
 @logic("ui: the page for a folder of recordings says its lead in its own language, the CLI's English kept, and the "
-       "Russian note on whose report it becomes names the head's button as the head does (#1584)")
+       "Russian note on whose report it becomes names the head's button as the head does; its counts read as a "
+       "sentence, and a command that printed nothing is one line (#1584, #1593)")
 def _folder_lead_in_the_pages_language_check(_report):
     from . import elsewhere
-    from .pages import i18n
+    from .pages import i18n, start_page
     folder = Path("/tmp/r")
 
     def found(state, groups=(), **kw):
@@ -17251,6 +17252,12 @@ def _folder_lead_in_the_pages_language_check(_report):
         assert i18n.said(elsewhere.summary(cases["scenario"])) == "echolot нашёл 3 записи сценария `coldStart` в `/tmp/r`."
         assert "«Проверить снова»" in i18n.t("ui.look.whose", out=".echolot/out/elsewhere")
         assert i18n.t("dash.primary.check_again") == "Проверить снова"
+        # Two kinds in words, the counts in their forms; a command that printed nothing, one line (#1593).
+        kinds = i18n.said(elsewhere.summary(cases["kinds"]))
+        assert kinds.startswith("echolot нашёл в папке `/tmp/r` 3 записи двух видов по именам."), kinds
+        silent = start_page._said({"who": "echolot collect", "lines": [""]})
+        assert "ничего не вывела" in silent and "Это напечатала" not in silent and "<pre" not in silent, silent
+    assert str(elsewhere.summary(cases["kinds"])).startswith("echolot found 3 recordings of two kinds by their names")
 
 
 def _re_english(text: str) -> bool:

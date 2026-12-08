@@ -617,17 +617,27 @@ def _said(said: dict[str, Any] | None, todo: Any = "") -> str:
     printed, which most often names the reason, over the command that
     printed it. Output unfolds all of it as it printed it, the files with
     everything (its own, and the one with everything a macrobenchmark's task
-    printed), and what to do about it (`todo`)."""
+    printed), and what to do about it (`todo`). A command that printed
+    nothing is one line that says so, and unfolds only the files and what to
+    do (#1593)."""
     if not said:
         return ""
-    lines = said.get("lines") or [t("start.said.nothing")]
-    last = next((line.strip() for line in reversed(lines) if line.strip()), t("start.said.nothing"))
+    lines = said.get("lines") or []
+    last = next((line.strip() for line in reversed(lines) if line.strip()), None)
     where = ""
     if said.get("log"):
         where = (markup("start.said.log_gradle", log=said["log"], gradle=said["gradle"]) if said.get("gradle")
                  else markup("start.said.log", log=said["log"]))
         where = f'<p class="small sub">{where}</p>'
     todo_html = f'<p class="small">{kit.prose(todo)}</p>' if todo else ""
+    if last is None:
+        row = (f'{kit.drawn("printed")}<span class="rd-tx"><b class="rd-last">'
+               f'{markup("dash.run.silent", who=said["who"])}</b></span>')
+        if not where and not todo_html:
+            return f'<div class="rd" data-tone="red" id="run-printed"><div class="rd-row">{row}</div></div>'
+        return (f'<details class="rd" data-tone="red" id="run-printed"><summary class="rd-row">{row}'
+                f'<span class="rd-go">{e(t("dash.run.output"))}{kit.drawn("chev")}</span></summary>'
+                f'<div class="rd-says stack gap-2">{where}{todo_html}</div></details>')
     return (f'<details class="rd" data-tone="red" id="run-printed"><summary class="rd-row">{kit.drawn("printed")}'
             f'<span class="rd-tx"><b class="rd-last">{e(last)}</b>'
             f'<span class="rd-sub">{markup("dash.run.printed_by", who=said["who"])}</span></span>'

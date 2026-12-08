@@ -392,13 +392,20 @@ def summary(found: Found) -> str:
     elif len(groups) == 1:
         parts = [Said("elsewhere.summary.found", f"echolot found {count} in {where}.", n=n, where=where)]
     else:
-        parts = [Said("elsewhere.summary.kinds", f"echolot found {n} recordings in {where}, of {len(groups)} kinds by "
-                      "their names. A report is of one kind: choose which to read.", n=n, where=where,
-                      kinds=len(groups))]
+        k = len(groups)
+        kinds = _KINDS.get(k) or Said("elsewhere.kinds.n", f"{k} kinds", n=k)
+        parts = [Said("elsewhere.summary.kinds", f"echolot found {n} recordings of {kinds} by their names in {where}. "
+                      "A report is of one kind: choose which to read.", n=n, where=where, kinds=kinds)]
     if found.cut:
         parts.append(Said("elsewhere.summary.cut", f"The folder holds more than {LISTED} entries, and only the first "
                           f"{LISTED} were looked at.", listed=LISTED))
     return joined(parts)
+
+
+# How many kinds a folder's recordings are of, in words up to five: a
+# language says "двух видов", not "2 видов" (#1593).
+_KINDS = {2: Said("elsewhere.kinds.two", "two kinds"), 3: Said("elsewhere.kinds.three", "three kinds"),
+          4: Said("elsewhere.kinds.four", "four kinds"), 5: Said("elsewhere.kinds.five", "five kinds")}
 
 
 def chosen_group(found: Found, scenarios: list[str], key: str | None = None) -> Group | None:
