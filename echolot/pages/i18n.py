@@ -55,7 +55,7 @@ _CODE = re.compile(r"[a-z]{2,3}(?:-[A-Z]{2})?")
 _PLACE = re.compile(r"\{(\w+)\}")
 _TICKS = re.compile(r"`([^`]+)`")
 # A time as the engine and the pages write it, "1.9 s", "480 ms", "1 919 ms".
-_TIME = re.compile(r"(\d[\d\u00a0]*(?:[.,]\d+)?) (s|ms)")
+_TIME = re.compile(r"([+-]?\d[\d\u00a0]*(?:[.,]\d+)?) (s|ms)")
 _POINT = re.compile(r"(?<=\d)\.(?=\d)")
 
 
@@ -251,7 +251,8 @@ def figure(value: Any, code: str | None = None) -> Any:
     if type(value) is str and (m := _TIME.fullmatch(value)):
         key = "unit.s" if m.group(2) == "s" else "dash.unit.ms"
         held = catalog(code).get(key) if known(code) else None
-        return str(held or catalog(SOURCE)[key]).replace("{n}", decimal(m.group(1), code))
+        number = decimal(m.group(1), code).replace("-", "\u2212", 1)
+        return str(held or catalog(SOURCE)[key]).replace("{n}", number)
     return value
 
 
@@ -534,24 +535,34 @@ def _phrase(piece: str, phrases: tuple[tuple[str, re.Pattern[str]], ...], code: 
 # trace, kept as it is; `names` is a list of names, `list` one of `; `.
 _ENGINE = ("cmp.said.", "cmp.note.", "plain.verdict.", *_REASONS)
 _SAID_WORD = "cmp.said.word."
+# The pieces of a sentence, each read back only where it stands in one
+# (`_engine_value`): a threshold that changed, `{params}`, and a finding
+# that moved for sure, `{clauses}`. A check's sentence for a side that drew
+# no frames is said whole, by the page (`compare_page`).
+_PIECES = {"params": "cmp.said.param.", "clauses": "cmp.said.clause."}
+_NOT_SENTENCES = (_SAID_WORD, *_PIECES.values(), "cmp.said.drew_none.")
 
 
 @functools.lru_cache(maxsize=None)
-def _engine_phrases() -> tuple[tuple[str, re.Pattern[str]], ...]:
+def _engine_phrases(prefix: str | None = None) -> tuple[tuple[str, re.Pattern[str]], ...]:
     """Every sentence of `_ENGINE`, the longest first, each as the pattern its
-    English matches up to the end of a sentence: one for each plural form."""
+    English matches up to the end of a sentence: one for each plural form.
+    With `prefix`, the pieces of one kind (`_PIECES`) instead, each to its end."""
     # An amount is a time with its unit or one in words, never a stretch of the sentence.
-    amount = "|".join([r"<?\d[\d,]*(?:\.\d+)? m?s", *(re.escape(w) for w in _amount_words())])
+    amount = "|".join([r"[<+-]?\d[\d,]*(?:\.\d+)? m?s", *(re.escape(w) for w in _amount_words())])
     out = []
     for key, english in catalog(SOURCE).items():
-        if not key.startswith(_ENGINE) or key.startswith(_SAID_WORD) or key == "needs.some":
+        if prefix is None and (not key.startswith(_ENGINE) or key.startswith(_NOT_SENTENCES)
+                               or key == "needs.some"):
+            continue
+        if prefix is not None and not key.startswith(prefix):
             continue
         for sample in sorted({english} if isinstance(english, str) else set(english.values())):
             rx, size = _pattern(sample)
             if size:  # a message of its placeholders alone says nothing to read back
-                body = re.sub(r"\(\?P<(was|now|amount)>\.\+\?\)", lambda m: rf"(?P<{m.group(1)}>{amount})",
-                              rx.pattern)
-                out.append((key, re.compile(body + r"(?=\s|\Z)", re.S), size))
+                body = re.sub(r"\(\?P<(was|now|amount|low|high)>\.\+\?\)",
+                              lambda m: rf"(?P<{m.group(1)}>{amount})", rx.pattern)
+                out.append((key, re.compile(body + (r"(?=\s|\Z)" if prefix is None else r"\Z"), re.S), size))
     return tuple((key, rx) for key, rx, _ in sorted(out, key=lambda o: (-o[2], o[0])))
 
 
@@ -575,10 +586,12 @@ def engine(text: Any, code: str | None = None) -> Any:
     return text if said is None else said
 
 
-def _read_back(text: str, code: str) -> str | None:
+def _read_back(text: str, code: str, prefix: str | None = None) -> str | None:
+    """`text` as the sentences of `_ENGINE` it is, one after another, or as
+    one piece of the kind `prefix` names; None where it is not."""
     out, rest = [], text
     while rest:
-        for key, rx in _engine_phrases():
+        for key, rx in _engine_phrases(prefix):
             m = rx.match(rest)
             if m is None:
                 continue
@@ -602,8 +615,19 @@ def _engine_value(name: str, value: str, code: str) -> str | None:
         return _number(name, value, code)
     if name.startswith("code"):
         return value
+    if name.startswith("value"):
+        # A config's value: a number in the language's form, `nothing` in
+        # its words, any other as it is.
+        if re.fullmatch(r"-?\d+(?:\.\d+)?", value):
+            return decimal(value, code)
+        word = _engine_word(value, code)
+        return value if word is None else word
     if name == "list":
         said = [_engine_word(item, code) for item in value.split("; ")]
+        return None if None in said else "; ".join(str(s) for s in said)
+    if name in _PIECES:
+        # A piece of its kind, or how many more there are ("and 2 more").
+        said = [_read_back(item, code, _PIECES[name]) or _read_back(item, code) for item in value.split("; ")]
         return None if None in said else "; ".join(str(s) for s in said)
     if name == "names":
         bits = _items(value)

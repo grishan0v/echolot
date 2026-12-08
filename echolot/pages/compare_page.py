@@ -43,7 +43,7 @@ from .. import files, moves, plain
 from .. import merge as merge_mod
 from .. import render as render_mod
 from .. import when as when_mod
-from ..words import Said
+from ..words import Said, said_from
 from . import i18n, kit, md, report_page
 from .i18n import markup, t
 from .kit import e
@@ -346,13 +346,20 @@ def _window(reading: dict[str, Any]) -> str:
 # what its report found on the other side: the message, and the side it quotes.
 _QUOTED = {moves.GONE: ("cmp.said.gone_text", "This check finds nothing now. Before: ", "before"),
            moves.NEW: ("cmp.said.new_text", "This check found nothing before. Now: ", "after")}
+# `frame_jank` where one side drew none of the app's frames (`moves._drew_none`):
+# that side's sentence, then what the other side's report said of its frames.
+_DREW = {side: (key, f"{side.capitalize()}, {plain.NONE_DRAWN[0].lower()}{plain.NONE_DRAWN[1:]} "
+                     f"{other.capitalize()}: ", other)
+         for side, other, key in (("after", "before", "cmp.said.drew_none.after"),
+                                  ("before", "after", "cmp.said.drew_none.before"))}
 
 
 def _said_check(did: str, item: dict[str, Any]) -> str:
     """What the reading says of a check, in the page's language (#1606): its
     sentences read back as the comparison's messages (`i18n.engine`); for a
-    check gone or new, its opening and what its report found, where that is
-    said in the page's language too (`i18n.said`); for a check fine both
+    check gone or new, or one whose side drew no frames, its opening and
+    what its report found, where that is said in the page's language too
+    (`i18n.said`, or the detector's own words); for a check fine both
     times, its detector's own words where they are the header's
     (`i18n.detector`). Anything else keeps the reading's English."""
     text = str(item.get("text") or "")
@@ -365,6 +372,12 @@ def _said_check(did: str, item: dict[str, Any]) -> str:
         said = i18n.said(found)
         if found and text == lead + str(found) and said is not found:
             return t(key, found=str(said))
+    for key, lead, side in _DREW.values():
+        if item.get("movement") == moves.NOT_COMPARED and text.startswith(lead):
+            rest, found = text[len(lead):], (item.get(side) or {}).get("found")
+            said = i18n.said(found) if found and rest == str(found) else i18n.detector(did, "clean", rest)
+            if said is not found and said != rest:
+                return t(key, found=str(said))
     said = i18n.engine(text)
     return said if said != text else i18n.detector(did, "clean", text)
 
@@ -380,6 +393,7 @@ def _checks(reading: dict[str, Any]) -> list[dict[str, Any]]:
             key = f"mv-check-{i}"
         taken.add(key)
         movement = item.get("movement")
+        item = {**item, "before": _found_said(item.get("before")), "after": _found_said(item.get("after"))}
         out.append({"item": item, "id": did, "key": key, "movement": movement,
                     "group": GROUP.get(movement, "unchecked"), "quiet": movement in _QUIET or movement not in GROUP,
                     "title": i18n.detector(did, "title", str(item.get("title") or did)),
@@ -387,6 +401,20 @@ def _checks(reading: dict[str, Any]) -> list[dict[str, Any]]:
                     "why": i18n.detector(did, "why", str(item.get("why") or "")),
                     "before": item.get("before") or {}, "after": item.get("after") or {}})
     return out
+
+
+def _found_said(side: Any) -> dict[str, Any]:
+    """A side of a check, its `found` the `Said` that `comparison.json` keeps
+    beside the English (`found_said`), so that a page drawn from the file
+    says the report's sentence in its language as one drawn as it is built
+    does. Where the two no longer agree, the English as it is."""
+    side = side if isinstance(side, dict) else {}
+    found = side.get("found")
+    if isinstance(found, str) and not isinstance(found, Said) and "found_said" in side:
+        said = said_from(side["found_said"], found)
+        if said is not None:
+            return {**side, "found": said}
+    return side
 
 
 def _figure(c: dict[str, Any], side: dict[str, Any]) -> float | str:
@@ -450,7 +478,7 @@ def _resolved(c: dict[str, Any], noun: str) -> str:
     elif (c["movement"] == moves.NO_CHANGE and c["item"].get("uncounted") in _UNCOUNTED
           and len({said for said, _ in _pair(c, c["before"], c["after"])}) > 1):
         why = c["item"]["uncounted"]
-        share = f"{(moves.LAUNCH_SHARE if why == 'launch' else moves.SHARE):.0%}"
+        share = _pct(moves.LAUNCH_SHARE if why == "launch" else moves.SHARE)
         said = t("cmp.held.share", share=share) if why == "share" else _n(f"cmp.held.{why}", noun, share=share)
     else:
         return ""
@@ -674,11 +702,16 @@ def _overview(checks: list[dict[str, Any]], rule: str) -> str:
             + f'<nav class="legend" data-rove aria-label="{e(t("cmp.ov.label"))}">{"".join(rows)}</nav>{rule}</aside>')
 
 
+def _pct(share: float) -> str:
+    """A share as the page's language writes it, `20%` or «20 %»."""
+    return t("unit.pct", n=f"{share * 100:.0f}")
+
+
 def _rule(noun: str, plural: str, said: str) -> str:
     """The overview's Details: how many checks there are and in what order
     (`said`), and how a movement is decided, in a sentence each, with the
     numbers `moves` holds."""
-    share, launch = f"{moves.SHARE:.0%}", f"{moves.LAUNCH_SHARE:.0%}"
+    share, launch = _pct(moves.SHARE), _pct(moves.LAUNCH_SHARE)
     rows = [
         (moves.BETTER, t("cmp.rule.better_k"), _n("cmp.rule.better", noun, share=share, launch=launch,
                                                    least=moves.LEAST_RUNS)),

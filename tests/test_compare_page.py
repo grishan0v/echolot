@@ -463,6 +463,79 @@ def test_a_russian_check_not_checked_and_its_rows_say_why_in_russian():
           {"заблокирован в loadConfig", "входы из 2: a, b — в main"} <= captions, captions)
 
 
+def _served(before, after):
+    """A comparison as `echolot ui` serves it: of two reports read from their
+    files, and itself read back from comparison.json."""
+    b, a = (json.loads(json.dumps(r)) for r in (before, after))
+    return json.loads(report_mod.to_json(comparison(b, a)))
+
+
+def _texts(cmp):
+    """What the page says of each check, in Russian, by its id."""
+    with i18n.use("ru"):
+        return {c["id"]: c for c in compare_page._checks(cmp["plain"])}
+
+
+def test_a_served_russian_comparison_says_what_each_report_found_in_russian():
+    """#1615: `comparison.json` keeps a report's sentence in English, so the
+    page `echolot ui` serves said a check gone or new, and each side of a
+    check, in English. The file keeps its messages beside it now."""
+    said = _texts(_served(*every_movement()))
+    gone = said["main_thread_waits"]
+    check("a check gone quotes its report in Russian", gone["text"]
+          .startswith("Сейчас эта проверка ничего не находит. Раньше: Главный поток ждал"), gone["text"])
+    check("a check new does", said["repeated_work"]["text"]
+          .startswith("Раньше эта проверка ничего не находила. Сейчас: `loadConfig` вызывается"), said["repeated_work"]["text"])
+    with i18n.use("ru"):
+        side = compare_page._side(said["main_thread_block"]["before"])
+    check("and a side says what its report found in Russian", "Самый тяжёлый кусок" in side
+          and "heaviest" not in side, side)
+    check("a file whose messages no longer say its English keeps the English",
+          compare_page._found_said({"found": "Other words.", "found_said": {"key": "plain.found.block",
+                                                                            "text": "x", "args": {}}})
+          == {"found": "Other words.", "found_said": {"key": "plain.found.block", "text": "x", "args": {}}})
+
+
+@pytest.mark.parametrize("served", [False, True], ids=["drawn", "served"])
+def test_a_russian_comparison_says_what_was_held_and_what_moved_for_sure_in_russian(served):
+    """#1615: why a check was not compared, a compile or a threshold that
+    changed, and a finding that moved for sure in a check that did not,
+    stayed in English, in the check's sentence and in the verdict's."""
+    from tests.test_moves_findings import CLEAN, OTHER, SLOW, journey
+
+    def side(launches, filter_, reason):
+        rep = report([entry("main_thread_block", [steady("inflate", 300, n=5)])], launches=launches)
+        rep["environment"] = {"compile": {"filter": filter_, "reason": reason}}
+        return rep
+    build = _served if served else comparison
+    compiled = _texts(build(side((930.0, 935.0, 940.0, 945.0, 950.0), "verify", "cmdline"),
+                            side((630.0, 635.0, 640.0, 645.0, 650.0), "speed-profile", "install-dm")))
+    check("a compile that changed", compiled["main_thread_block"]["text"].startswith(
+        "До приложение было скомпилировано как `verify` (cmdline), после — как `speed-profile` (install-dm), "
+        "так что сдвиг здесь может быть от компиляции"), compiled["main_thread_block"]["text"])
+    held = _texts(build(report([entry("main_thread_block", [steady("inflate", 300)], params={"min_slice_ms": 83.3})]),
+                        report([entry("main_thread_block", [steady("inflate", 300), steady("bind", 600)],
+                                      params={"min_slice_ms": 16})])))
+    check("a threshold that changed", held["main_thread_block"]["text"].startswith(
+        "Её пороги между ними изменились (min_slice_ms с 83,3 до 16 мс)"), held["main_thread_block"]["text"])
+    cmp = build(journey([OTHER, CLEAN]), journey([OTHER, SLOW]))
+    text = _texts(cmp)["main_thread_block"]["text"]
+    check("a finding that moved for sure, in its check's sentence", "Но одна находка сдвинулась наверняка: "
+          "`Compose:insertMovableContent` — было 137 мс, стало 509 мс, и сдвиг устойчив: с уверенностью 95 % "
+          "он между +343 мс и +403 мс." in text, text)
+    with i18n.use("ru"):
+        head = read(compare_page.render(cmp)).one("article", "cmp-h")
+    words = head.all("p")[0].text
+    check("and in the verdict's, with its check's name", "Но одна находка сдвинулась наверняка, в проверке, "
+          "которая не сдвинулась: Compose:insertMovableContent (Тяжёлая работа на главном потоке)" in words
+          and "Опоздавших кадров было 3,5 %, стало 3,5 %." in words, words)
+    with i18n.use("ru"):
+        page = compare_page.render(cmp)
+    check("whose headline says that something inside moved", "Явного изменения нет, но внутри кое-что сдвинулось"
+          in head.text, head.text)
+    check("and a card says its share as the language writes it", "Меньше 20\u00a0% — не в счёт." in page)
+
+
 def test_the_whole_window_before_and_after():
     page = page_of(*every_movement())
     fig = page.one("div", "cmp-fig")

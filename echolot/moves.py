@@ -82,7 +82,7 @@ from . import launch as launch_mod
 from .merge import metric_of
 from .files import runs as _runs
 from .plain import with_reading as _read
-from .words import Said, joined
+from .words import Figure, Said, joined, said_data
 from .words import counted as _counted
 from .words import counted_in_words as _in_words
 
@@ -337,6 +337,10 @@ def _side(det: dict[str, Any] | None, runs: int,
                            "found": words.get("found"),
                            "reason": words.get("reason") or (det.get("reason") if partly else None),
                            "blind": det.get("attention") == plain.NOT_CHECKED or partly}
+    if isinstance(out["found"], Said):
+        # Its messages, which `comparison.json` keeps beside its English: a
+        # page drawn from the file says it in its language (`said_from`).
+        out["found_said"] = said_data(out["found"])
     if rows or under:
         out["ms"], out["low_ms"], out["high_ms"] = _size([*rows, *(under or [])], runs)
     return out
@@ -606,6 +610,14 @@ def _share_of(share: float) -> str:
     if pct == 0:
         return "none"
     return f"{pct:.0f}%" if pct >= 10 else f"{pct:.1f}%".replace(".0%", "%")
+
+
+def _share_said(share: str) -> Said:
+    """A share of `_share_of` as a page says it: its number in the
+    language's form, and `none` in its words."""
+    if share.endswith("%"):
+        return Said("unit.pct", share, n=Figure(share[:-1]))
+    return Said("cmp.verdict.late_none", share)
 
 
 def _whole(n: float) -> str:
@@ -1070,10 +1082,13 @@ def _said_facts(reading: dict[str, Any]) -> tuple[Any, Any, Said, list[Any], boo
                                                "a change.")]
     elif by == "frames" and v.get("frames"):
         late = [_late_share(v["frames"][k]) for k in ("before", "after")]
+        inside = bool(v.get("checks_moved") or v.get("findings_moved"))
         headline = {BETTER: Said("cmp.verdict.fewer_late", "Fewer frames came late"),
                     WORSE: Said("cmp.verdict.more_late", "More frames came late")}.get(
-            move, Said("cmp.verdict.no_change", "No clear change"))
-        parts = [Said("cmp.verdict.late", f"Late frames went from {late[0]} to {late[1]}.", was=late[0], now=late[1])]
+            move, Said("cmp.verdict.no_change_moved", "No clear change, but something inside moved") if inside
+            else Said("cmp.verdict.no_change", "No clear change"))
+        was, now = (_share_said(share) for share in late)
+        parts = [Said("cmp.verdict.late", f"Late frames went from {late[0]} to {late[1]}.", was=was, now=now)]
     elif move in _REACH and (first if by == BY_STARTUP else took):
         on_first = by == BY_STARTUP
         lo, hi = (fb, fa) if on_first else (b, a)
@@ -1093,12 +1108,42 @@ def _said_facts(reading: dict[str, Any]) -> tuple[Any, Any, Said, list[Any], boo
         parts = [took]
         if move == NO_CHANGE and took is not None and took.key != "cmp.verdict.took" and not few:
             parts.append(Said("cmp.verdict.not_called", "A move that small or that unsure is not called a change."))
+    parts.append(_sure_said(reading))
     if few:
         parts.append(Said("cmp.verdict.few", f"Too few to tell a change from a hiccup: it takes {LEAST_RUNS} a side.",
                           n=LEAST_RUNS))
     elif reason not in ("apart", "no_time", "same"):
         parts.append(measured)
     return head, text, headline, [p for p in parts if p], moved
+
+
+def _sure_said(reading: dict[str, Any]) -> Said | None:
+    """The findings that moved for sure in checks that did not, as the
+    verdict's facts keep them (`findings_moved`), each with its check's
+    title; None for none, or for facts a reading of this version does not
+    write."""
+    v = reading.get("verdict") or {}
+    sure = [f for f in v.get("findings_moved") or [] if isinstance(f, dict)]
+    if not sure:
+        return None
+    noun = (reading.get("window") or {}).get("noun")
+    noun = noun if noun in ("launch", "run", "recording") else "launch"
+    titles = {c.get("id"): c.get("title") for c in reading.get("checks") or [] if isinstance(c, dict)}
+    try:
+        listed = _findings_said([_finding_said(f, noun, Said("detector." + str(f["check"]) + ".title",
+                                                             str(titles.get(f["check"]) or f["check"])))
+                                 for f in sure])
+    except (KeyError, TypeError, ValueError):
+        return None
+    n, checks = len(sure), len({f["check"] for f in sure})
+    if n == 1:
+        return Said("cmp.verdict.sure_one", f"But one finding moved for sure, in a check that did not: {listed}.",
+                    list=listed)
+    if checks == 1:
+        return Said("cmp.verdict.sure_n", f"But {n} findings moved for sure, in a check that did not: {listed}.",
+                    n=n, list=listed)
+    return Said("cmp.verdict.sure_n_checks", f"But {n} findings moved for sure, in checks that did not: {listed}.",
+                n=n, list=listed)
 
 
 # The two times said after a colon, as the line goes on from its headline.
@@ -1377,25 +1422,48 @@ def _for_sure(row: dict[str, Any], ctx: _Ctx) -> dict[str, Any] | None:
     return {**out, "low_ms": shift.get("low_ms"), "high_ms": shift.get("high_ms")}
 
 
-def _finding_said(found: dict[str, Any], ctx: _Ctx, title: str | None = None) -> str:
+def _finding_said(found: dict[str, Any], noun: str, title: Any = None) -> Said:
     """One finding that moved for sure, in a clause: what it was before and
     after, in whole milliseconds as `_ms` says a move (`hum` said 137 ms
     and 509 ms as 0.1 s and 0.5 s), and its range; `title`, its check's,
-    in brackets after its name."""
-    name = f"`{found['location']}`" + (f" ({title})" if title else "")
-    if found["change"] == compare.APPEARED:
-        return f"{name} is new, in every {ctx.noun} after: {_ms(found['after_ms'])[1:]} a {ctx.noun}"
-    if found["change"] == compare.VANISHED:
-        return f"{name} is gone, from every {ctx.noun} before: {_ms(found['before_ms'])[1:]} a {ctx.noun}"
-    return (f"{name} went from {_ms(found['before_ms'])[1:]} to {_ms(found['after_ms'])[1:]}, a move that "
-            f"holds: {stats.CONFIDENCE_PCT}% sure, between {_ms(found['low_ms'])} and {_ms(found['high_ms'])}")
+    in brackets after its name, as the verdict says it."""
+    code = f"`{found['location']}`"
+    name = code + (f" ({title})" if title else "")
+    keys = _CLAUSES_TITLED if title else _CLAUSES
+    if found["change"] in (compare.APPEARED, compare.VANISHED):
+        new = found["change"] == compare.APPEARED
+        amount = _ms(found["after_ms" if new else "before_ms"])[1:]
+        english = (f"{name} is new, in every {noun} after: {amount} a {noun}" if new else
+                   f"{name} is gone, from every {noun} before: {amount} a {noun}")
+        return Said(keys[("new" if new else "gone", noun)], english, code=code, title=title, amount=amount)
+    was, now = _ms(found["before_ms"])[1:], _ms(found["after_ms"])[1:]
+    low, high = _ms(found["low_ms"]), _ms(found["high_ms"])
+    return Said(keys["went"], f"{name} went from {was} to {now}, a move that holds: {stats.CONFIDENCE_PCT}% sure, "
+                              f"between {low} and {high}",
+                code=code, title=title, was=was, now=now, pct=stats.CONFIDENCE_PCT, low=low, high=high)
 
 
-def _findings_said(said: list[str]) -> str:
+# The clauses of `_finding_said`, by how the finding moved and the noun of
+# the window: a check's own, and the verdict's, which name the check.
+_CLAUSES = {"went": "cmp.said.clause.went",
+            ("new", "launch"): "cmp.said.clause.new.launch", ("gone", "launch"): "cmp.said.clause.gone.launch",
+            ("new", "run"): "cmp.said.clause.new.run", ("gone", "run"): "cmp.said.clause.gone.run",
+            ("new", "recording"): "cmp.said.clause.new.recording",
+            ("gone", "recording"): "cmp.said.clause.gone.recording"}
+_CLAUSES_TITLED = {"went": "cmp.verdict.clause.went",
+                   ("new", "launch"): "cmp.verdict.clause.new.launch",
+                   ("gone", "launch"): "cmp.verdict.clause.gone.launch",
+                   ("new", "run"): "cmp.verdict.clause.new.run", ("gone", "run"): "cmp.verdict.clause.gone.run",
+                   ("new", "recording"): "cmp.verdict.clause.new.recording",
+                   ("gone", "recording"): "cmp.verdict.clause.gone.recording"}
+
+
+def _findings_said(said: list[Any]) -> Said:
     """Clauses of `_finding_said`, at most `NAMES_SAID` of them, and how
     many more there are."""
     more = len(said) - NAMES_SAID
-    return "; ".join(said[:NAMES_SAID]) + (f"; and {more} more" if more > 0 else "")
+    tail = [Said("cmp.said.more", f"and {more} more", n=more)] if more > 0 else []
+    return joined([*said[:NAMES_SAID], *tail], "; ")
 
 
 def _findings(rows: list[dict[str, Any]]) -> dict[str, int]:
@@ -1557,7 +1625,7 @@ def _check(did: str, db: dict[str, Any] | None, da: dict[str, Any] | None,
     sure = [f for f in (_for_sure(r, ctx) for r in rows) if f] if movement == NO_CHANGE else []
     if sure:
         text = (f"{text} But {_in_words(len(sure), 'finding', 'findings')} moved for sure: "
-                f"{_findings_said([_finding_said(f, ctx) for f in sure])}.")
+                f"{_findings_said([_finding_said(f, ctx.noun) for f in sure])}.")
     for side in (b, a):
         for key in ("low_ms", "high_ms", "blind"):
             side.pop(key, None)
@@ -1593,11 +1661,30 @@ def _order(check: dict[str, Any], place: int) -> tuple:
 # the reading
 
 
+def _with_said(report: dict[str, Any]) -> dict[str, Any]:
+    """The report with what each check found as the messages a page says it
+    with (`plain.said_plain`), where a report read from its file holds it
+    as a plain string: a side keeps them beside its English (`_side`). The
+    report itself is not touched."""
+    dets = report.get("detectors") or []
+    if all(isinstance((d.get("plain") or {}).get("found"), Said) or not (d.get("plain") or {}).get("found")
+           for d in dets if isinstance(d, dict)):
+        return report
+    ctx = plain._Ctx(report)
+    out = []
+    for det in dets:
+        if isinstance(det, dict) and isinstance(det.get("plain"), dict):
+            fresh = plain.said_plain(det, report, ctx).get("found")
+            det = {**det, "plain": {**det["plain"], "found": fresh}} if isinstance(fresh, Said) else det
+        out.append(det)
+    return {**report, "detectors": out}
+
+
 def read(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any]) -> dict[str, Any]:
     """The plain reading of a comparison: `cmp` is `compare.build` of the two
     reports. Nothing here reads a clock, so the same two reports give the same
     reading."""
-    before, after = _read(before), _read(after)
+    before, after = _with_said(_read(before)), _with_said(_read(after))
     ctx = _Ctx(before, after)
     first = _first_frame(before, after, cmp)
     verdict = _verdict(before, after, cmp, ctx, first)
@@ -1696,7 +1783,7 @@ def _with_checks(verdict: dict[str, Any], checks: list[dict[str, Any]], ctx: _Ct
         where = "a check" if len({c["id"] for c, _ in sure}) == 1 else "checks"
         parts.append(f"{'And' if moved else 'But'} {_in_words(len(sure), 'finding', 'findings')} moved for sure, "
                      f"in {where} that did not: "
-                     + _findings_said([_finding_said(f, ctx, c["title"]) for c, f in sure]) + ".")
+                     + _findings_said([_finding_said(f, ctx.noun, c["title"]) for c, f in sure]) + ".")
     but = " ".join(parts)
     measured = f"Measured on {ctx.a_side}."
     text = str(verdict.get("text") or "")

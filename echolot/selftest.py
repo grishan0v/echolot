@@ -18885,6 +18885,54 @@ def _comparison_sentences_check(_report):
         == "blocked in loadConfig"
 
 
+
+@logic("pages: why a check was not compared and what moved for sure inside it read back in Russian, and a "
+       "report's sentence kept in comparison.json says itself in Russian once read back from the file (#1615)")
+def _comparison_held_check(_report):
+    import json
+
+    from . import compare, moves
+    from .pages import i18n
+    from .words import Said, joined, said_data, said_from
+    sure = [moves._finding_said({"location": "inflate", "change": compare.APPEARED, "after_ms": 412.0}, "run"),
+            moves._finding_said({"location": "bind", "change": compare.VANISHED, "before_ms": 1200.0}, "launch"),
+            moves._finding_said({"location": "load", "change": "grew", "before_ms": 137.0, "after_ms": 509.0,
+                                 "low_ms": -12.0, "high_ms": 403.0}, "recording")]
+    held = "; ".join([moves._threshold("min_slice_ms", 83.3, 16), moves._threshold("mode", "fast", None),
+                      moves._threshold("min_count", 2.5, 3)])
+    texts = [
+        f"But 3 findings moved for sure: {moves._findings_said(sure)}.",
+        f"Its thresholds changed between the two ({held}), so it did not count by the same measure on both sides.",
+        "The app was compiled `verify` (cmdline) before and `speed` (install) after, so a move here may be the "
+        "compile's and not the code's.",
+        "The tool may have read the two differently, so a move here may be the tool's.",
+    ]
+    for text in texts:
+        said = i18n.engine(text, "ru")
+        assert said != text and not re.search(r"\b(?:the|from|went|moved|before|after)\b", said), (text, said)
+    # A report's sentence, kept beside its English, says itself once read back.
+    found = joined([Said("plain.found.block", "The heaviest piece is `x`: 0.3 s.", name="`x`", ms="0.3 s", runs=""),
+                    Said("plain.found.share.pct", "That is 15% of the launch.", lead=Said("plain.found.lead.that",
+                         "That is"), pct=15, noun=Said("plain.found.of.launch", "launch"))])
+    back = said_from(json.loads(json.dumps(said_data(found))), str(found))
+    assert back is not None and i18n.said(back, "ru") == i18n.said(found, "ru") != str(found), back
+    assert said_from(said_data(found), "Other words.") is None
+    for wrong in ([1], {"key": 1, "text": "x", "args": {}}, {"parts": [[1]], "sep": " "}):
+        assert said_from(wrong, "x") is None, wrong
+    assert said_from({"figure": "3.5"}, "3.5") is None  # a figure alone is no sentence
+    # The verdict says each finding, by how many and in how many checks.
+    grew = {"location": "load", "change": "grew", "before_ms": 137.0, "after_ms": 509.0,
+            "low_ms": 300.0, "high_ms": 403.0}
+    checks = [{"id": "main_thread_block", "title": "Heavy work on the main thread"}]
+    keys = []
+    for sure in ([grew], [grew, grew], [grew, {**grew, "check": "binder_txn"}]):
+        sure = [{"check": "main_thread_block", **f} for f in sure]
+        keys.append(moves._sure_said({"verdict": {"findings_moved": sure}, "checks": checks}).key)
+    assert keys == ["cmp.verdict.sure_one", "cmp.verdict.sure_n", "cmp.verdict.sure_n_checks"], keys
+    assert moves._sure_said({"verdict": {"findings_moved": [{"check": "x"}]}}) is None
+    assert i18n.said(moves._share_said("none"), "ru") == "0 %"
+
+
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
     """[(check name, None if it passed else why)] — the judging half.
 
