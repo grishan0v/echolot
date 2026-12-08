@@ -18300,6 +18300,45 @@ def _settings_words_check(_report):
     assert '<span class="who">echolot</span> <code class="out">doctor: 2h ago, passed</code>' in quoted, quoted
 
 
+@logic("report: a missed scenario end is one banner in the page's language, the CLI's line about it under its More")
+def _missed_end_banner_check(_report):
+    import json as json_mod
+
+    from . import plain as plain_mod
+    from .pages import i18n, report_page
+
+    rep = {"window": {"start_anchor": {"glob": "bindApplication", "matches": 1},
+                      "end_anchor": {"glob": "app_marker", "matches": 0, "missed": "3/3"}}}
+    warning = plain_mod.window_warning(rep)
+    assert str(warning).startswith("echolot did not find where this scenario ends (`app_marker`) in any of the 3 "
+                                   "recordings, so the numbers below"), warning
+    with i18n.use("ru"):
+        ru = i18n.said(warning)
+    assert ru.startswith("echolot не нашёл, где заканчивается этот сценарий (`app_marker`), ни в одной из 3 "
+                         "записей"), ru
+    some = dict(rep, window=dict(rep["window"], end_anchor={"glob": "app_marker", "matches": 2, "missed": "1/3"}))
+    with i18n.use("ru"):
+        assert "в 1 из 3 записей" in i18n.said(plain_mod.window_warning(some))
+    notes, anchors, more = report_page.split_notes(rep)
+    assert len(anchors) == 1 and anchors[0] in notes and "app_marker" in anchors[0], (notes, anchors)
+    # The More adds the reason and the step, whole, and not what the banner says (#1554).
+    assert more == ["The measurement ran on to the app's last event in the recording. Check the mark's name: "
+                    "`echolot probe` shows the marks the recording holds."], more
+    # As a page reads it from its file: the warning is English again, said anew.
+    stored = json_mod.loads(json_mod.dumps({**rep, "verdict": {"warning": warning}}))
+    again = plain_mod.said_verdict(stored)["warning"]
+    assert getattr(again, "key", None) is None and getattr(again, "parts", ()) and str(again) == str(warning), again
+    # An end mark only before the start: the CLI keeps its line, a page says the measurement, not the window.
+    swapped = dict(rep, window=dict(rep["window"], end_anchor={"glob": "app_marker", "matches": 0, "before_start": 2}))
+    cli = plain_mod.window_warning(swapped)
+    assert "nothing closed the window" in cli, cli
+    page = plain_mod.said_verdict({**swapped, "verdict": {"warning": str(cli)}})["warning"]
+    assert "nothing ended the measurement" in page and "window" not in page, page
+    with i18n.use("ru"):
+        said = i18n.said(page)
+    assert said.startswith("Метка конца (`app_marker`) встречается только раньше метки начала, поэтому измерение"), said
+
+
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
     """[(check name, None if it passed else why)] — the judging half.
 

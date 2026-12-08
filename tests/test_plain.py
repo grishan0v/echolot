@@ -994,7 +994,7 @@ def test_a_window_whose_end_was_not_found_is_not_judged(budget):
     check("the platform's start is said as the platform's", "The platform measured the start at 1.3 s." in v["text"],
           v["text"])
     check("and the warning says what was not found, in how many recordings",
-          v["warning"] == "echolot did not find where this scenario ends (`app_marker`) in 3 of 3 recordings, so "
+          v["warning"] == "echolot did not find where this scenario ends (`app_marker`) in any of the 3 recordings, so "
                           "the numbers below are about everything the app did in the recording, not about the "
                           "scenario.", v["warning"])
     if budget:

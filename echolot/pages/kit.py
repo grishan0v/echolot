@@ -79,9 +79,9 @@ _CODE = re.compile(r"`([^`]+)`")
 
 def prose(text: Any) -> str:
     """A sentence of the report as markup: a name written in backticks, the
-    way `plain` writes one, becomes <code>."""
+    way `plain` writes one, becomes <code> (`i18n.code_open`)."""
     parts = _CODE.split("" if text is None else str(text))
-    return "".join(f"<code>{e(p)}</code>" if i % 2 else e(p) for i, p in enumerate(parts))
+    return "".join(f"{i18n.code_open(parts, i)}{e(p)}</code>" if i % 2 else e(p) for i, p in enumerate(parts))
 
 
 def command(cid: str, text: str, said: str) -> str:

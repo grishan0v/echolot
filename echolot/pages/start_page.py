@@ -1277,9 +1277,15 @@ def _warned(rep: dict[str, Any], notes_id: str) -> str:
     whose More opens the notes. The info line with the info icon, a warning
     with the warning one, as the report page draws them (#1167)."""
     warning = (rep.get("verdict") or {}).get("warning")
-    warned = (f'<div class="callout">{kit.icon("red")}<p class="small">{kit.prose(warning)}</p></div>'
+    anchors = rep.get("anchor_notes") or [] if warning else []
+    # One row of the missed anchor, as the report page's banner (#1554): not
+    # again under Notes, and its More adds what the row does not say.
+    told = "".join(f'<p class="small">{kit.prose(n)}</p>' for n in dict.fromkeys(rep.get("anchor_more") or []))
+    told = told if warning else ""
+    more = f" {kit.drawer(f'{notes_id}-anchor', t('start.reports.notes'), told)}" if told else ""
+    warned = (f'<div class="callout">{kit.icon("red")}<p class="small">{kit.prose(warning)}{more}</p></div>'
               if warning else "")
-    notes = [kit.marked(note) for note in rep.get("notes") or []]
+    notes = [kit.marked(note) for note in rep.get("notes") or [] if note not in anchors]
     if notes:
         said = "".join(f'<div class="callout">{kit.note_icon(warns)}<p class="small">{kit.prose(note)}</p></div>'
                        for warns, note in notes)

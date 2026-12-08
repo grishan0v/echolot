@@ -364,37 +364,56 @@ def _of(missed: Any) -> tuple[int, int] | None:
     return k, n
 
 
-def window_warning(report: dict[str, Any]) -> str | None:
+def window_warning(report: dict[str, Any], page: bool = False) -> Said | None:
     """What a person has to read before any number of the report, when the
     window is not the scenario's: an anchor that found nothing, in some
     repeats or in all, or an end that never closed. None for a window that is
-    the scenario's. `report.md` says the same in its header, for an agent."""
+    the scenario's. `report.md` says the same in its header, for an agent.
+
+    The page says it in its own language: each sentence is a `Said`, the
+    marker's name in backticks. `page`, in the page's words where they are
+    not the CLI's: a page says "measurement", not "window" (#1546)."""
     window = report.get("window") or {}
     said = []
-    for key, where in (("start_anchor", "starts"), ("end_anchor", "ends")):
+    for key, where in (("start_anchor", _STARTS), ("end_anchor", _ENDS)):
         anchor = window.get(key)
         if not isinstance(anchor, dict):
             continue
         glob = _name(anchor.get("glob") or "?")
         seen = _of(anchor.get("missed"))
-        if not anchor.get("matches") and anchor.get("before_start"):
-            said.append(f"The marker where this scenario ends ({glob}) comes only before the one where "
-                        f"it starts, so nothing closed the window: the numbers below run to the end of "
-                        f"the recording, not to the end of the scenario. Are the two swapped?")
+        if not anchor.get("matches") and anchor.get("before_start") and page:
+            said.append(Said("plain.window.page.before_start",
+                             f"The end mark ({glob}) comes only before the start mark, so nothing ended the "
+                             f"measurement: the numbers below run to the end of the recording, not to the end "
+                             f"of the scenario. Are the two marks swapped?", glob=glob))
+        elif not anchor.get("matches") and anchor.get("before_start"):
+            said.append(Said("plain.window.before_start",
+                             f"The marker where this scenario ends ({glob}) comes only before the one where "
+                             f"it starts, so nothing closed the window: the numbers below run to the end of "
+                             f"the recording, not to the end of the scenario. Are the two swapped?", glob=glob))
         elif seen and seen[0] < seen[1]:
-            said.append(f"echolot did not find where this scenario {where} ({glob}) in {seen[0]} of "
-                        f"{seen[1]} recordings. In those the numbers are about everything the app did "
-                        f"in the recording, and they are part of the numbers below.")
+            said.append(Said("plain.window.missed_some",
+                             f"echolot did not find where this scenario {where} ({glob}) in {seen[0]} of "
+                             f"{seen[1]} recordings. In those the numbers are about everything the app did "
+                             f"in the recording, and they are part of the numbers below.",
+                             where=where, glob=glob, k=seen[0], n=seen[1]))
         elif seen or not anchor.get("matches"):
-            scope = (f" in {seen[0]} of {seen[1]} recordings" if seen and seen[1] > 1 else
-                     " in the recording")
-            said.append(f"echolot did not find where this scenario {where} ({glob}){scope}, so the "
-                        f"numbers below are about everything the app did in the recording, not "
-                        f"about the scenario.")
+            scope = (Said("plain.window.scope.all", f"in any of the {seen[1]} recordings", n=seen[1])
+                     if seen and seen[1] > 1 else _IN_THE_RECORDING)
+            said.append(Said("plain.window.missed",
+                             f"echolot did not find where this scenario {where} ({glob}) {scope}, so the "
+                             f"numbers below are about everything the app did in the recording, not "
+                             f"about the scenario.", where=where, glob=glob, scope=scope))
         elif anchor.get("unfinished"):
-            said.append(f"This scenario had not reached its end ({glob}) when the recording stopped, "
-                        f"so the numbers below run to the end of the recording.")
-    return " ".join(said) or None
+            said.append(Said("plain.window.unfinished",
+                             f"This scenario had not reached its end ({glob}) when the recording stopped, "
+                             f"so the numbers below run to the end of the recording.", glob=glob))
+    return joined(said) if said else None
+
+
+_STARTS = Said("plain.window.where.starts", "starts")
+_ENDS = Said("plain.window.where.ends", "ends")
+_IN_THE_RECORDING = Said("plain.window.scope.recording", "in the recording")
 
 
 def _value(row: dict[str, Any]) -> float:
@@ -1529,9 +1548,13 @@ def said_verdict(report: dict[str, Any], ctx: _Ctx | None = None) -> dict[str, A
     """The report's verdict with its sentence as the messages a page says it
     with (#1513), for a report read from its file, where `text` is a plain
     string: read anew from the report's figures where that says what the
-    file says. A report another version wrote keeps its own words."""
+    file says. A report another version wrote keeps its own words. So does
+    its warning of a window that is not the scenario's, which a page says
+    in its own words where it says what the file says (#1554)."""
     stored = dict(report.get("verdict") or {})
-    if isinstance(stored.get("text"), Said):
+    if stored.get("warning") and str(window_warning(report)) == str(stored["warning"]):
+        stored["warning"] = window_warning(report, page=True)
+    if isinstance(stored.get("text"), Said) or not stored.get("text"):
         return stored
     fresh = verdict(report, ctx)["text"]
     if str(fresh) == stored.get("text"):

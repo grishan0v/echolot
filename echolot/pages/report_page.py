@@ -760,17 +760,25 @@ def _warned(report: dict[str, Any]) -> str:
     scenario's (#557) makes every number under it about something else; a
     set recorded on an emulator, whose every number is the host's (#1390);
     then the CLI's own notes on the window."""
-    v = report.get("verdict") or {}
+    # A report read from its file has the warning as its English: said anew
+    # in the page's language where that says what the file says.
+    v = plain.said_verdict(report) if (report.get("verdict") or {}).get("warning") else {}
     out = []
+    lines, anchors, adds = split_notes(report)
     if v.get("warning"):
+        # One message of the missed anchor (#1554): the CLI's note on it is not
+        # a banner of its own, and the banner's More adds only what it does not say.
+        details = "".join(f"<p>{kit.prose(n)}</p>" for n in dict.fromkeys(adds))
+        more = kit.fold(t("kit.more"), details) if details else ""
         out.append(f'<div class="tile warn lv-red" id="window-warning" role="note">{kit.icon_tile("warn")}'
-                   f'<p>{kit.prose(v["warning"])}</p></div>')
+                   f'<div class="stack gap-2"><p>{kit.prose(i18n.said(v["warning"]))}</p>{more}</div></div>')
+        lines = [n for n in lines if n not in anchors]
     if (report.get("environment") or {}).get("emulator") is True:
         # Every number under it is the host's (#1390).
         out.append(f'<div class="tile warn lv-yellow" id="emulator" role="note">{kit.icon_tile("warn")}'
                    f'<p>{markup("report.emulator")}</p></div>')
     # What only says what was read beside what warns, each with its own icon, as the start page draws them (#1167).
-    notes = [kit.marked(n) for n in window_notes(report)]
+    notes = [kit.marked(n) for n in lines]
     for warns, ident, tint, face in ((False, "window-said", "lv-grey", "info"), (True, "window-notes", "lv-yellow", "warn")):
         said = "".join(f"<p>{kit.prose(n)}</p>" for w, n in notes if w is warns)
         if said:
@@ -973,13 +981,49 @@ def window_notes(report: dict[str, Any]) -> list[str]:
     A line that warns keeps the CLI's ⚠️ before it (`kit.marked`), so that
     each page draws it with the warning icon and "Read from …" with the
     info icon (#1167)."""
+    return split_notes(report)[0]
+
+
+def split_notes(report: dict[str, Any]) -> tuple[list[str], list[str], list[str]]:
+    """`window_notes`; those of them that say where an anchor missed or never
+    closed, which the red banner says in its place (#1554); and what its More
+    adds to the banner on each of those: why the numbers run where they do,
+    and what to check (`_anchor_more`)."""
     w = report.get("window") or {}
+    told: list[str] = []
+    more: list[str] = []
+
+    class Told(_Notes):
+        @staticmethod
+        def anchor(case: str, key: str, glob: str, **facts: Any) -> str:
+            more.append(_anchor_more(case, key, **facts))
+            told.append(line := _Notes.anchor(case, key, glob, **facts))
+            return line
+
     try:
         lines = (render_mod.left_out_lines(report, _Notes) + render_mod._diverged_lines(w, _Notes)
-                 + launch_mod.mixed_lines(w, _Notes) + render_mod._window_warning_lines(w, _Notes))
+                 + launch_mod.mixed_lines(w, _Notes) + render_mod._window_warning_lines(w, Told))
     except (KeyError, TypeError, ValueError, ZeroDivisionError):
-        return []
-    return [re.sub(r"^>\s*", "", line).replace("**", "") for line in lines]
+        return [], [], []
+
+    def bare(line: str) -> str:
+        return re.sub(r"^>\s*", "", line).replace("**", "")
+
+    return [bare(line) for line in lines], [bare(line) for line in told], more
+
+
+def _anchor_more(case: str, key: str, **facts: Any) -> str:
+    """What the banner of a missed or unfinished anchor does not say itself:
+    where the measurement ran instead, the names the recording holds that
+    read like the mark, and what to check, with the whole command."""
+    if case == "unfinished":
+        return t("report.more.unfinished")
+    fallback = t(f"report.more.fallback.{key}")
+    if case == "before_start":
+        return t("report.more.before_start", fallback=fallback)
+    near = [n for n in facts.get("near") or [] if isinstance(n, str)]
+    said = t("report.note.anchor.near", n=len(near), names=", ".join(f"`{n}`" for n in near)) if near else ""
+    return t("report.more.missed", fallback=fallback, near=said)
 
 
 def _measured(report: dict[str, Any], ctx: Any) -> str:

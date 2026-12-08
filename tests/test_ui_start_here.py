@@ -741,9 +741,9 @@ def test_a_missed_end_anchor_s_head_sets_no_time_against_the_limit(project, lang
                 "ru": "echolot не нашёл, где заканчивается сценарий, поэтому не сравнивал время с лимитом 0,5 с."}[lang]
     report = read(get(site, "report", Cookie=f"echolot-lang={lang}").body)
     check("the report's head is the same short head, and nothing under its line says the sentence",
-          report.one("h1").text == words[0] and sentence[:30] not in report.one("header", "pg-head").text,
+          report.one("h1").text == words[0] and sentence[:40] not in report.one("header", "pg-head").text,
           report.one("header", "pg-head").text)
     said = [p.text for p in [*page.one("div", "dash-grid").all("p"), *report.one("main").all("p")]
-            if p.text.startswith(sentence[:30])]
+            if p.text.startswith(sentence[:40])]
     check("where a page says the sentence, it is the verdict's, with no window",
           all(text.startswith(sentence) and not any(w in text.lower() for w in ("window", "окн")) for text in said), said)

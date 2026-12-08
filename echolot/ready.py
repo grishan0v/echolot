@@ -970,10 +970,11 @@ def latest(st: dict) -> list[dict[str, Any]]:
                 # What the verdict measured and how long it took, for the
                 # start page's figures, said as the verdict says them.
                 ctx = plain._Ctx(report)
+                notes, anchor_notes, anchor_more = report_page.split_notes(report)
                 entry.update(verdict=plain.said_verdict(report, ctx), path=rep["path"],
                              plain=report_words(rep, report, entry["said"]),
                              plain_beside=report_words(rep, report, entry["said"], counts=False),
-                             notes=report_page.window_notes(report), noun=ctx.noun, took_ms=ctx.window_ms,
+                             notes=notes, anchor_notes=anchor_notes, anchor_more=anchor_more, noun=ctx.noun, took_ms=ctx.window_ms,
                              runs=_runs(report), spread=report_page.spread(report),
                              main_thread=(report.get("window") or {}).get("main_thread") or None,
                              checks=report_page.board(report),
