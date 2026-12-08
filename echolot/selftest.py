@@ -17260,6 +17260,28 @@ def _folder_lead_in_the_pages_language_check(_report):
     assert str(elsewhere.summary(cases["kinds"])).startswith("echolot found 3 recordings of two kinds by their names")
 
 
+@logic("ui: a check whose every launch was recorded and whose reading ended short says the reading did not finish, "
+       "not the recording, and a command that printed nothing offers no Output to unfold, nor a reason above (#1603)")
+def _reading_failed_head_check(_report):
+    from .pages import dash, i18n, start_page
+    launches = [{"launch": i, "state": "done"} for i in (1, 2, 3)]
+    for state, key in (("failed", "dash.head.read_failed"), ("done", "dash.head.rec_failed")):
+        rows = [*launches, {"step": "analyze", "state": state}]
+        assert dash._failed({"rows": rows}, {}, frozenset()).headline.key == key, (state, key)
+    short = [{"launch": 1, "state": "done"}, {"launch": 2, "state": "failed"}, {"step": "analyze", "state": "wait"}]
+    assert dash._failed({"rows": short}, {}, frozenset()).headline.key == "dash.head.rec_failed_at"
+    for code, said in (("en", "The reading did not finish"), ("ru", "Чтение не завершилось")):
+        with i18n.use(code):
+            assert i18n.t("dash.head.read_failed") == said, code
+            silent = start_page._said({"who": "echolot analyze", "lines": [], "log": ".echolot/log/check.analyze.log"})
+            assert "rd-go" not in silent and "<details" not in silent and "check.analyze.log" not in silent, silent
+            # What came of it first, the command on its own line under it: a long one is cut, not the outcome.
+            assert silent.index(i18n.t("dash.run.silent")) < silent.index('<code class="rd-cmd">echolot analyze</code>'), \
+                silent
+            gradle = start_page._said({"who": "gradle", "lines": [], "log": "a.log", "gradle": ".echolot/log/gradle.log"})
+            assert "rd-go" not in gradle and ".echolot/log/gradle.log" in gradle, gradle
+
+
 def _re_english(text: str) -> bool:
     """Two Latin words in a row outside backticks: a sentence left in English."""
     return bool(re.search(r"\b[A-Za-z]{2,}\s+[A-Za-z]{2,}\b", re.sub(r"`[^`]*`", "", text)))

@@ -460,8 +460,9 @@ def test_a_read_that_fails_says_what_analyze_said(project):
     folder = recordings(project.root.parent / "ci", "coldStart_iter000.perfetto-trace")
     press(site, "elsewhere/read", {"folder": str(folder), "group": "coldStart", "scenario": "coldStart"})
     page = page_of(site)
-    check("the button's own ending", page.one("p", id="run-end").text.startswith(
-        "Reading the recordings did not finish."), page.one("p", id="run-end").text)
+    check("the head says the reading did not finish, and the card what is kept (#1603)",
+          page.one("h1").text == "The reading did not finish" and page.one("p", id="run-end").text
+          == "The recordings are kept, and no report was written from them.", page.one("p", id="run-end").text)
     check("and the command's words", "no trace in it reads" in page.one("pre", "printed").text)
 
 

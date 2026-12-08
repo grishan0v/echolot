@@ -1148,17 +1148,19 @@ def _start_keys(tmp_path: Path, monkeypatch) -> set[str]:
 # waits for an open investigation: the answer's head leaves out a press it cannot make (#1506). A run that left the
 # report the board shows has no card (#1565): the board says its counts, so the short version and its steps are in
 # no state; the answer to how far a run is (`/check/state`) still says them. The run that failed in these states
-# printed nothing, so its row says so in one line (#1593), and the command that printed a line is
-# `test_ui_check.py`'s.
+# printed nothing, so its row says so in one line, with no Output to unfold (#1593, #1603); the command that printed
+# a line, with its file and what to do about what it printed, is `test_ui_check.py`'s. Its launches were all recorded
+# and its reading failed, so its head says the reading did not finish and its card only what was kept (#1603); a
+# recording that stopped short is `test_ui_dash.py`'s.
 START_KEYS = frozenset({
     "check.about.minute", "check.about.minute_half", "check.end.analyze_kept",
-    "check.fail.analyze", "check.hint.four_a_side",
+    "check.hint.four_a_side",
     "check.hint.launches", "check.hint.then", "check.note.watch",
-    "check.todo.fix",
     "dash.<wbr>sub.<wbr>answer",
     "dash.<wbr>sub.<wbr>hunting", "dash.<wbr>sub.<wbr>rec_failed_at", "dash.<wbr>sub.<wbr>recording",
     "dash.<wbr>sub.<wbr>setup", "dash.<wbr>head.<wbr>answer", "dash.<wbr>head.<wbr>hunting", "dash.<wbr>head.<wbr>no_phone", "dash.<wbr>head.<wbr>pc_failed",
-    "dash.<wbr>head.<wbr>pick_phone", "dash.<wbr>head.<wbr>ready", "dash.<wbr>head.<wbr>rec_failed", "dash.<wbr>head.<wbr>rec_failed_at",
+    "dash.<wbr>head.<wbr>pick_phone", "dash.<wbr>head.<wbr>ready", "dash.<wbr>head.<wbr>rec_failed_at",
+    "dash.<wbr>head.<wbr>read_failed",
     "dash.<wbr>head.<wbr>recording", "dash.<wbr>head.<wbr>took", "dash.<wbr>head.<wbr>setup", "dash.kpi.attention",
     "dash.kpi.limit", "dash.kpi.took.launch", "dash.kpis", "dash.primary.check", "dash.primary.check_again",
     "dash.primary.dig", "dash.primary.doctor", "dash.primary.setup", "dash.primary.stop", "dash.ready.app",
@@ -1188,13 +1190,12 @@ START_KEYS = frozenset({
     "start.device.label_emulator", "start.device.writes", "start.ended.failed", "start.form.why_row", "start.inv.open_now", "start.inv.page_label", "start.inv.report",
     "start.inv.report_label", "start.invs.lead",
     "start.invs.title", "start.launch.recording", "start.launches.how", "start.launches.label", "start.launches.where",
-    "start.next", "start.ready_label", "start.refresh", "start.refresh_hint", "start.reports.title", "start.said.log",
+    "start.next", "start.ready_label", "start.refresh", "start.refresh_hint", "start.reports.title",
     "start.see_report", "start.settings.each", "start.settings.intro",
     "start.settings.intro_limit", "start.settings.read_from", "start.settings.title", "start.step.analyze",
     "start.switch.go", "start.switch.lead", "start.switch.text", "start.then_label", "top.language",
     "top.phone", "top.rail", "top.settings", "top.theme", "top.theme_dark", "top.theme_light", "unit.s",
-    "dash.check.title", "dash.check.fewer", "dash.check.more", "dash.run.launches", "dash.run.output",
-    "dash.run.silent"})
+    "dash.check.title", "dash.check.fewer", "dash.check.more", "dash.run.launches", "dash.run.silent"})
 
 
 def test_every_message_the_start_page_held_is_still_on_it(tmp_path, monkeypatch, keyed):

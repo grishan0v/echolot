@@ -618,8 +618,9 @@ def _said(said: dict[str, Any] | None, todo: Any = "") -> str:
     printed it. Output unfolds all of it as it printed it, the files with
     everything (its own, and the one with everything a macrobenchmark's task
     printed), and what to do about it (`todo`). A command that printed
-    nothing is one line that says so, and unfolds only the files and what to
-    do (#1593)."""
+    nothing says so, the command under that, with nothing to unfold: its own file
+    is as empty, and only a macrobenchmark's, with everything its task
+    printed, is said under it (#1593, #1603)."""
     if not said:
         return ""
     lines = said.get("lines") or []
@@ -631,13 +632,13 @@ def _said(said: dict[str, Any] | None, todo: Any = "") -> str:
         where = f'<p class="small sub">{where}</p>'
     todo_html = f'<p class="small">{kit.prose(todo)}</p>' if todo else ""
     if last is None:
-        row = (f'{kit.drawn("printed")}<span class="rd-tx"><b class="rd-last">'
-               f'{markup("dash.run.silent", who=said["who"])}</b></span>')
-        if not where and not todo_html:
-            return f'<div class="rd" data-tone="red" id="run-printed"><div class="rd-row">{row}</div></div>'
-        return (f'<details class="rd" data-tone="red" id="run-printed"><summary class="rd-row">{row}'
-                f'<span class="rd-go">{e(t("dash.run.output"))}{kit.drawn("chev")}</span></summary>'
-                f'<div class="rd-says stack gap-2">{where}{todo_html}</div></details>')
+        where = where if said.get("gradle") else ""
+        # What came of it first, then the command on a line of its own: a
+        # long command is cut, never the outcome (#1603).
+        row = (f'{kit.drawn("printed")}<span class="rd-tx"><b>{e(t("dash.run.silent"))}</b>'
+               f'<code class="rd-cmd">{e(said["who"])}</code></span>')
+        rest = f'<div class="rd-says stack gap-2">{where}{todo_html}</div>' if where or todo_html else ""
+        return f'<div class="rd" data-tone="red" id="run-printed"><div class="rd-row">{row}</div>{rest}</div>'
     return (f'<details class="rd" data-tone="red" id="run-printed"><summary class="rd-row">{kit.drawn("printed")}'
             f'<span class="rd-tx"><b class="rd-last">{e(last)}</b>'
             f'<span class="rd-sub">{markup("dash.run.printed_by", who=said["who"])}</span></span>'
@@ -706,7 +707,11 @@ def _run(run: dict[str, Any], link: Link, stop_above: bool = False, head: str = 
                 f'<p class="vh" role="status" id="run-said">{e(_plain(run["words"]))}</p></div>')
     parts = [rows]
     said_above = head == "dash.head.rec_failed_at" and run["status"] == "failed"
-    if (run["title"] or run["text"]) and not said_above:
+    if head == "dash.head.read_failed" and run["status"] == "failed" and run["text"]:
+        # The head says the reading did not finish: the card says only what
+        # was kept (#1603).
+        parts.append(f'<p class="measure" id="run-end">{kit.prose(run["text"])}</p>')
+    elif (run["title"] or run["text"]) and not said_above:
         text = f" {kit.prose(run['text'])}" if run["text"] else ""
         parts.append(f'<p class="measure" id="run-end"><b>{e(run["title"])}</b>{text}</p>')
     if run["counts"]:

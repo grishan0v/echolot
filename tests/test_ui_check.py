@@ -1807,8 +1807,9 @@ def test_reading_that_fails_keeps_the_recordings(project):
     site, _ = serving(project.ready(), fail="analyze", says="no process matches com.example.app in coldStart_iter000")
     press(site, fields={"what": "record:coldStart"})
     page = page_of(site)
-    check("said, with what is kept", page.one("p", id="run-end").text == (
-        "Reading the recordings did not finish. The recordings are kept, and no report was written from them."))
+    check("the head says the reading did not finish, and the card what is kept (#1603)",
+          page.one("h1").text == "The reading did not finish" and page.one("p", id="run-end").text
+          == "The recordings are kept, and no report was written from them.", page.one("p", id="run-end").text)
     check("analyze's own words", page.one("pre", "printed").raw() == "error: no process matches com.example.app in coldStart_iter000"
           and page.one("div", id="run").all("code")[0].text.startswith("echolot analyze .echolot/traces/coldStart_iter*"))
     check("the launches stay recorded, the reading is what failed", [r[0] for r in rows(page)] == ["done"] * 5 + ["failed"])
@@ -1834,13 +1835,38 @@ def test_a_command_that_printed_nothing(project):
     press(site, fields={"what": "record:coldStart"})
     (project.root / ".echolot" / "log" / "check.analyze.log").write_text("", encoding="utf-8")
     row = page_of(site).one(id="run-printed")
-    check("one line says it printed nothing, and no block of nothing (#1593)",
-          row.one("b", "rd-last").text.endswith("--html printed nothing")
+    check("it says it printed nothing first, the command under that, and no block of nothing (#1593, #1603)",
+          row.one("b").text == "The command printed nothing:"
+          and row.one("code", "rd-cmd").text.startswith("echolot analyze ")
+          and row.one("code", "rd-cmd").text.endswith("--html")
           and not row.all("pre") and not row.all("span", "rd-sub"), row.text)
-    said = read(get(site, Cookie="echolot-lang=ru").body).one(id="run-printed").text
-    check("in Russian too, never «ничего не вывел» under «Это напечатала»", said.startswith("Команда echolot analyze ")
-          and "--html ничего не вывела" in said
-          and "Это напечатала" not in said and "ничего не вывел)" not in said, said)
+    said = read(get(site, Cookie="echolot-lang=ru").body).one(id="run-printed")
+    check("in Russian too, never «ничего не вывел» under «Это напечатала»", said.one("b").text == "Команда ничего не вывела:"
+          and said.one("code", "rd-cmd").text.startswith("echolot analyze ")
+          and "Это напечатала" not in said.text and "ничего не вывел)" not in said.text, said.text)
+
+
+@pytest.mark.parametrize("lang, head, recording", [("en", "The reading did not finish", "The recording stopped"),
+                                                   ("ru", "Чтение не завершилось", "Запись прервалась")])
+def test_a_reading_that_failed_after_every_launch_was_recorded(project, lang, head, recording):
+    """The recording finished and the reading did not: the head says so, and
+    a command that printed nothing offers no Output to unfold (#1603)."""
+    site, _ = serving(project.ready(), fail="analyze", says="")
+    (project.root / ".echolot" / "log").mkdir(parents=True, exist_ok=True)
+    press(site, fields={"what": "record:coldStart"})
+    (project.root / ".echolot" / "log" / "check.analyze.log").write_text("", encoding="utf-8")
+    page = read(get(site, Cookie=f"echolot-lang={lang}").body)
+    check("every launch was recorded", ["done"] * 5 == [r[0] for r in ran(site)][:5], ran(site))
+    check("the head says the reading did not finish, not the recording", page.one("h1").text == head
+          and recording not in page.one("h1").text, page.one("h1").text)
+    row = page.one(id="run-printed")
+    check("nothing to unfold: no Output, no fold", not row.all("span", "rd-go") and not row.all("summary")
+          and row.tag == "div" and "Output" not in row.text and "Вывод" not in row.text, row.text)
+    check("and nothing under it points at output there is none of", not row.all("p"), row.text)
+    end = page.one("p", id="run-end").text
+    check("the card says what was kept, not again that the reading did not finish", end == {
+        "en": "The recordings are kept, and no report was written from them.",
+        "ru": "Записи сохранены, отчёт по ним не записан."}[lang], end)
 
 
 # --- a run cut short from outside ---------------------------------------------------------------
