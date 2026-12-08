@@ -1032,12 +1032,14 @@ def _start_keys(tmp_path: Path, monkeypatch) -> set[str]:
 # layout names (#1504): the Check card's own button and the reasons it gives only where the head's button is another
 # one (the label, a self-check that failed, a project not set up, an agent digging), the step that resumes an
 # investigation and the empty Reports card are in no state; the head's button says them. Nor is why Check again
-# waits for an open investigation: the answer's head leaves out a press it cannot make (#1506).
+# waits for an open investigation: the answer's head leaves out a press it cannot make (#1506). A run that left the
+# report the board shows has no card (#1565): the board says its counts, so the short version and its steps are in
+# no state; the answer to how far a run is (`/check/state`) still says them.
 START_KEYS = frozenset({
-    "check.about.minute", "check.about.minute_half", "check.end.analyze_kept", "check.end.done_short",
+    "check.about.minute", "check.about.minute_half", "check.end.analyze_kept",
     "check.fail.analyze", "check.hint.four_a_side",
     "check.hint.launches", "check.hint.then", "check.note.watch",
-    "check.tally.green", "check.tally.grey", "check.tally.red", "check.tally.yellow", "check.todo.fix",
+    "check.todo.fix",
     "dash.<wbr>sub.<wbr>answer",
     "dash.<wbr>sub.<wbr>hunting", "dash.<wbr>sub.<wbr>rec_failed_at", "dash.<wbr>sub.<wbr>recording",
     "dash.<wbr>sub.<wbr>setup", "dash.<wbr>head.<wbr>answer", "dash.<wbr>head.<wbr>hunting", "dash.<wbr>head.<wbr>no_phone", "dash.<wbr>head.<wbr>pc_failed",
@@ -1074,7 +1076,7 @@ START_KEYS = frozenset({
     "start.next", "start.ready_label", "start.refresh", "start.refresh_hint", "start.reports.title", "start.said.log",
     "start.said.nothing", "start.see_report", "start.settings.each", "start.settings.intro",
     "start.settings.intro_limit", "start.settings.read_from", "start.settings.title", "start.step.analyze",
-    "start.step.done", "start.switch.go", "start.switch.lead", "start.switch.text", "start.then_label", "top.language",
+    "start.switch.go", "start.switch.lead", "start.switch.text", "start.then_label", "top.language",
     "top.phone", "top.rail", "top.settings", "top.theme", "top.theme_dark", "top.theme_light", "unit.s",
     "dash.check.title", "dash.check.fewer", "dash.check.more", "dash.run.launches", "dash.run.output",
     "dash.run.printed_by"})
