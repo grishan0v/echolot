@@ -167,7 +167,7 @@ def test_a_message_fills_its_placeholders_and_escapes_what_it_is_given():
     with i18n.use("en"):
         check("text, filled", i18n.t("start.inv.report", k=3) == "Report 3")
         check("markup: the words escaped, the value too", i18n.markup("dash.run.printed_by", who="<b>x</b>")
-              == "Printed by <code>&lt;b&gt;x&lt;/b&gt;</code>", i18n.markup("dash.run.printed_by", who="<b>x</b>"))
+              == 'Printed by <code class="nw">&lt;b&gt;x&lt;/b&gt;</code>', i18n.markup("dash.run.printed_by", who="<b>x</b>"))
         built = i18n.Html('<a href="#x">here</a>')
         check("a piece the page built goes in as it is", i18n.markup("start.kept.far", n=2, link=built)
               == '<a href="#x">here</a>, below, reads them: the folder is filled in.')

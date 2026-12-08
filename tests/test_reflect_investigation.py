@@ -172,8 +172,8 @@ def test_the_answer_page_names_the_command():
     page = answer_page.render({"n": 3, "question": "why is cold start slow", "status": "concluded",
                                "conclusion": "A sync read on the main thread."}, {})
     check("the Files row names reflect --hunt beside hunt --show",
-          "<code>echolot hunt --show 3</code>" in page
-          and "<code>echolot reflect --hunt 3</code>" in page, page[-1500:])
+          '<code class="nw">echolot hunt --show 3</code>' in page
+          and '<code class="nw">echolot reflect --hunt 3</code>' in page, page[-1500:])
 
 
 def test_two_sessions_that_worked_inside_it_are_both_read(project):

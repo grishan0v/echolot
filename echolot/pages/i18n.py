@@ -283,13 +283,27 @@ def t(key: str, **params: Any) -> str:
     return _PLACE.sub(fill, _text(key, params))
 
 
-def code_open(parts: list[str], i: int) -> str:
+# The longest name a pill keeps to one line: a short command, `echolot probe`,
+# split in two reads as two words; a longer one, a path or a class's whole
+# name, may still wrap, so that nothing runs past a phone's screen. Only a
+# name a line could break inside, at a space, a hyphen or a slash, needs it.
+SHORT_CODE = 30
+_BREAKS = re.compile(r"[\s/-]")
+
+
+def code_open(parts: list[str], i: int, said: str | None = None) -> str:
     """The opening tag of the code of `parts[i]`, a name between the pieces
-    of text around it: `in-p` where it stands alone in brackets,
-    "(app_marker)", whose pill's padding would read as a space inside them
-    (`base.css`). Every page writes a name in backticks with it."""
+    of text around it, whose own text is `said` where it is not `parts[i]`
+    as it stands (a message's placeholder, filled): `in-p` where it stands
+    alone in brackets, "(app_marker)", whose pill's padding would read as a
+    space inside them, and `nw` where it is short enough to keep to one line
+    and holds a place a line could break (`SHORT_CODE`, `base.css`). Every page writes a name in backticks with
+    it."""
     alone = parts[i - 1].endswith("(") and i + 1 < len(parts) and parts[i + 1].startswith(")")
-    return '<code class="in-p">' if alone else "<code>"
+    name = parts[i] if said is None else said
+    short = len(name) <= SHORT_CODE and bool(_BREAKS.search(name))
+    classes = " ".join(c for c, on in (("in-p", alone), ("nw", short)) if on)
+    return f'<code class="{classes}">' if classes else "<code>"
 
 
 def markup(key: str, **params: Any) -> str:
@@ -306,8 +320,8 @@ def markup(key: str, **params: Any) -> str:
                 out.append(str(value) if isinstance(value, Html) and not code else html.escape(str(value), quote=False))
         return "".join(out)
     parts = _TICKS.split(_text(key, params))
-    return "".join(f"{code_open(parts, i)}{piece(p, True)}</code>" if i % 2 else piece(p, False)
-                   for i, p in enumerate(parts))
+    return "".join(f"{code_open(parts, i, html.unescape(piece(p, True)))}{piece(p, True)}</code>" if i % 2
+                   else piece(p, False) for i, p in enumerate(parts))
 
 
 # ---------------------------------------------------------------------------
