@@ -472,12 +472,30 @@ def _percent(was: float, now: float) -> str:
 # the verdict
 
 
+def _ends(ms: float | None, values: list[float], low: float | None = None,
+          high: float | None = None) -> tuple[float | None, float | None]:
+    """A side's fastest and slowest launch: from its launches when the report
+    keeps each of them, else from the two ends it keeps. Either way the range
+    holds the side's own median, which is one of its launches or lies between
+    two; a report whose median was moved and its ends were not still draws a
+    range around its median, never another set's (#1588)."""
+    if values:
+        low, high = min(values), max(values)
+    low, high = (ms if low is None else low), (ms if high is None else high)
+    if ms is None or low is None or high is None:
+        return low, high
+    return min(low, ms), max(high, ms)
+
+
+def _values(side: dict[str, Any]) -> list[float]:
+    return [float(v) for v in side.get("values") or [] if _number(v) is not None]
+
+
 def _window_side(report: dict[str, Any]) -> dict[str, Any]:
     w = report.get("window") or {}
     ms = _number(w.get("duration_ms"))
-    low, high = _number(w.get("duration_ms_min")), _number(w.get("duration_ms_max"))
-    return {"ms": ms, "low_ms": ms if low is None else low, "high_ms": ms if high is None else high,
-            "runs": _runs(report)}
+    low, high = _ends(ms, _values(w), _number(w.get("duration_ms_min")), _number(w.get("duration_ms_max")))
+    return {"ms": ms, "low_ms": low, "high_ms": high, "runs": _runs(report)}
 
 
 def _startup_side(report: dict[str, Any]) -> dict[str, Any]:
@@ -485,9 +503,8 @@ def _startup_side(report: dict[str, Any]) -> dict[str, Any]:
     its median, the fastest and the slowest launch, and the launches."""
     s = (report.get("window") or {}).get("startup") or {}
     ms = _number(s.get("dur_ms"))
-    values = [float(v) for v in s.get("values") or [] if _number(v) is not None]
-    return {"ms": ms, "low_ms": min(values) if values else ms, "high_ms": max(values) if values else ms,
-            "runs": _runs(report)}
+    low, high = _ends(ms, _values(s))
+    return {"ms": ms, "low_ms": low, "high_ms": high, "runs": _runs(report)}
 
 
 def _first_frame(before: dict[str, Any], after: dict[str, Any],
