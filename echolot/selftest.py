@@ -18477,8 +18477,31 @@ def _caption_said_check(_report):
     long = "x" * 200 + " · owner: running 71%, asleep 29%"
     assert render.clip_evidence(long, 80).endswith(" · owner: running 71%, asleep 29%")
     ru = render.clip_evidence(long, 80, lambda part: i18n.caption(part, "monitor_contention", "ru"))
-    assert ru.endswith(" · владелец: работает 71%, спит 29%") and len(ru) <= 80, ru
+    assert ru.endswith(" · владелец: работает 71\u00a0%, спит 29\u00a0%") and len(ru) <= 80, ru
     assert render.clip_evidence("blocked in x", 80, str) == render.clip_evidence("blocked in x", 80)
+
+
+@logic("ui: one value is written one way on the report: a time in a caption has the precision of the bar's figure, "
+       "\"56 мс\" for the SQL's \"56.0 ms\", a tile's bar the Details' one, and a Russian percent has a no-break "
+       "space, \"39 %\" (#1581)")
+def _one_way_check(_report):
+    from . import words
+    from .pages import i18n, kit
+
+    assert [words.ms_figure(v) for v in (9.0, 9.04, 43.5, 0.444, 1919.25)] == ["9", "9", "43.5", "0.44", "1,919"]
+    with i18n.use("ru"):
+        assert kit.ms(9.0) == "9" and kit.ms(1919.25) == "1\u00a0919"
+    said = i18n.caption("Self Jank · 5 of 24 frames · longest 56.0 ms", "frame_jank", "ru")
+    assert said.endswith(" самый долгий 56 мс"), said
+    said = i18n.caption("63.0% of CPU outside slices", "uninstrumented_cpu", "ru")
+    assert said.startswith("63\u00a0% "), said
+    assert i18n.caption("running <1%", "main_thread_waits", "ru") == "работает <1\u00a0%"
+    said = i18n.caption("main thread · to system_server IPackageManager.getPackageInfo 89%, keystore2 11%",
+                        "binder_txn", "ru")
+    assert said.endswith(" IPackageManager.getPackageInfo 89\u00a0%, keystore2 11\u00a0%"), said
+    bare = [k for k, v in i18n.catalog("ru").items()
+            if not k.startswith("@") and re.search(r"[\d}]%", str(v))]
+    assert not bare, bare
 
 
 @logic("ui: the hint under the time limit's field writes its bounds as the page's language writes a number: "

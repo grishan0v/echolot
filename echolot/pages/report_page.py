@@ -412,7 +412,7 @@ def _bars(c: dict[str, Any], ctx: Any) -> str:
         short = said if word else short_name(said)
         tip = f' title="{e(said)}"' if short != said else ""
         out.append(f'<div class="mb-r"><span class="mb-n{" mb-w" if word else ""}"{tip}>{e(short)}</span>'
-                   f'<span class="mb-v">{e(i18n.figure(_said_ms(_value(r))))}</span>'
+                   f'<span class="mb-v">{e(i18n.figure(f"{kit.ms(_value(r))} ms"))}</span>'
                    f'<span class="mb-t"><i style="width:{_value(r) / top * 100:.1f}%"></i></span></div>')
     if len(rows) > 3:
         out.append(f'<p class="mb-more">{e(t("report.bars.more", n=len(rows) - 3))}</p>')

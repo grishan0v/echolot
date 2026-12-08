@@ -374,7 +374,7 @@ def test_the_russian_reports_details_say_their_captions_and_unit_in_russian(mark
                 continue
             worded += 1
             left += [was] if was in shown else []
-            unsaid += [] if ru in shown else [ru]
+            unsaid += [] if " ".join(ru.split()) in shown else [ru]  # `text` makes a no-break space a space
             kept += [] if was in english else [was]
     check("the fixture's rows have captions of words", worded >= 15, worded)
     check("no caption under a bar is the English one", not left, left)
@@ -386,6 +386,32 @@ def test_the_russian_reports_details_say_their_captions_and_unit_in_russian(mark
     check("the axis is in мс", {n.text for n in page.all("span", "ax-u")} <= {"мс", "мс, медиана"}
           and page.all("span", "ax-u"), [n.text for n in page.all("span", "ax-u")])
     check("in English it is ms", {n.text for n in english_page.all("span", "ax-u")} <= {"ms", "ms, median"})
+
+
+def test_the_russian_details_write_one_value_one_way_and_a_percent_with_its_space(marker_report):
+    """#1581: in an opened Details of the Russian report one time was written
+    two ways, "9,0 мс" on the tile's bar and "9 мс" on the Details' one, and
+    "56,0 мс" in a caption beside a bar of "56 мс"; a percent had no space,
+    "39%", where the head writes "77 %"."""
+    report = json.loads(json.dumps(plain.annotate(json.loads(json.dumps(marker_report)))))
+    with i18n.use("ru"):
+        page = read(report_page.render(report))
+    panels = [n for n in page.walk() if n.attrs.get("id", "").startswith("check-") and "data-group" in n.attrs]
+    # `raw`, not `text`: that one makes a no-break space a space.
+    texts = [n.raw() for p in panels for n in p.walk() if n.tag in ("span", "b", "p")]
+    written: dict[float, set[str]] = {}
+    for text in texts:
+        for m in re.finditer(r"(?<![\d,])(\d[\d\u00a0]*(?:,\d+)?)[ \u00a0]?мс\b", text):
+            written.setdefault(float(m.group(1).replace("\u00a0", "").replace(",", ".")), set()).add(m.group(1))
+    check("the details write times", len(written) >= 10, written)
+    twice = {v: said for v, said in written.items() if len(said) > 1}
+    check("each time is written one way", not twice, twice)
+    bare = sorted({m.group(0) for text in texts for m in re.finditer(r"\S*\d%", text)})
+    check("a percent keeps its space", not bare, bare)
+    spaced = [text for text in texts if re.search(r"\d\u00a0%", text)]
+    check("the fixture's details have percents", len(spaced) >= 5, spaced)
+    with_zero = sorted({m.group(0) for text in texts for m in re.finditer(r"\d,0(?!\d)\S*", text)})
+    check("no figure keeps a trailing zero", not with_zero, with_zero)
 
 
 def _no_english_title(page: str) -> list[str]:

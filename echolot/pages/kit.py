@@ -24,7 +24,7 @@ import re
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Sequence
 
-from .. import plain
+from .. import plain, words
 from ..plain import FINE, MOVE_MARKER, NEEDS_ATTENTION, NO_LIMIT, NOT_CHECKED, WORTH_A_LOOK
 from . import i18n
 from .i18n import Html, markup, t
@@ -817,10 +817,7 @@ def _local(text: str) -> str:
 
 def ms(v: float) -> str:
     """Milliseconds as a figure: 1,919 · 61.6 · 0.44, in the page's language."""
-    if v >= 100:
-        return _local(f"{v:,.0f}")
-    text = f"{v:.1f}" if v >= 1 else f"{v:.2f}"
-    return _local(text.rstrip("0").rstrip(".") if "." in text else text)
+    return _local(words.ms_figure(v))
 
 
 def exact(v: float) -> str:
