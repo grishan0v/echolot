@@ -115,7 +115,7 @@
   "dash.run.steps": "Steps",
   "dash.run.output": "Output",
   "dash.run.printed_by": "Printed by `{who}`",
-  "dash.run.silent": "`{who}` printed nothing",
+  "dash.run.silent": "The command printed nothing:",
   "dash.launches.title.launch": "Launches",
   "dash.launches.title.run": "Runs",
   "dash.launches.title.recording": "Recordings",

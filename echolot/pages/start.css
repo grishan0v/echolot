@@ -141,6 +141,9 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
 .rd-last { font-family: var(--mono); font-size: var(--t-xs); font-weight: 400; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .rd[data-tone="red"] .rd-last { color: var(--red); }
+/* The command under what came of it, where it printed nothing: it may wrap to a second line, then it is cut */
+.rd-cmd { font-family: var(--mono); font-size: var(--t-xs); color: var(--ink2); overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .rd-p { font-size: var(--t-sm); line-height: 1.4; }
 #run-left-delete, #run-switch-go { min-height: var(--h-s); padding: 0 var(--s3); font-size: var(--t-sm); }
 .rd-row > :is(a, form) { flex: none; margin-left: auto; }

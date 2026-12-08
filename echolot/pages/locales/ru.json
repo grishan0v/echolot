@@ -115,7 +115,7 @@
   "dash.run.steps": "Шаги",
   "dash.run.output": "Вывод",
   "dash.run.printed_by": "Это напечатала команда `{who}`",
-  "dash.run.silent": "Команда `{who}` ничего не вывела",
+  "dash.run.silent": "Команда ничего не вывела:",
   "dash.launches.title.launch": "Запуски",
   "dash.launches.title.run": "Прогоны",
   "dash.launches.title.recording": "Записи",

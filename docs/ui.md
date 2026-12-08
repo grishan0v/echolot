@@ -588,7 +588,7 @@ nothing and is told what is running.
 |---|---|
 | finished | the report it wrote: the Checks board says how many checks stand at each level, with **See the report** at its foot, and the Check card has **Check again**. The run has no card of its own then; where its report is not the one the board shows (recordings from elsewhere, another scenario's), its card says "Done. The short version:" and the counts, with **See the report** beside **Check again** |
 | was stopped | what was kept |
-| failed | which step did not finish and what was kept; then a red row with the last line the command printed and the command as you would type it, and its fold **Output** with the last lines as it printed them and the file with all of them; for a macrobenchmark, also `.echolot/log/gradle.log`, everything its task printed. A command that printed nothing is one line that says so, with nothing to unfold; for a macrobenchmark, the file with everything gradle printed is under it |
+| failed | which step did not finish and what was kept; then a red row with the last line the command printed and the command as you would type it, and its fold **Output** with the last lines as it printed them and the file with all of them; for a macrobenchmark, also `.echolot/log/gradle.log`, everything its task printed. A command that printed nothing says so first, with the command on a line under it and nothing to unfold; for a macrobenchmark, the file with everything gradle printed is under it |
 | was cut short from outside (`echolot ui` stopped, the terminal closed, the computer asleep) | that it was cut short, and what was kept. A run whose process is gone is never shown as still running |
 
 Above that sentence the run stays drawn the way it was while it went: a cell
@@ -599,7 +599,7 @@ stopped short ("At launch 3, after 2 launches recorded") and the card says no
 sentence of the end under it. A macrobenchmark's round says the same of
 itself. Where every launch was recorded and the reading of them did not
 finish, the head says that ("The reading did not finish"), not that the
-recording stopped short.
+recording stopped short, and the card says only what was kept.
 
 Ctrl-C in the terminal of `echolot ui` ends a check that is running, the way
 **Stop** does, and the page of the next start says that it was cut short.

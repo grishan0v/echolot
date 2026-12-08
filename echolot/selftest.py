@@ -17275,6 +17275,9 @@ def _reading_failed_head_check(_report):
             assert i18n.t("dash.head.read_failed") == said, code
             silent = start_page._said({"who": "echolot analyze", "lines": [], "log": ".echolot/log/check.analyze.log"})
             assert "rd-go" not in silent and "<details" not in silent and "check.analyze.log" not in silent, silent
+            # What came of it first, the command on its own line under it: a long one is cut, not the outcome.
+            assert silent.index(i18n.t("dash.run.silent")) < silent.index('<code class="rd-cmd">echolot analyze</code>'), \
+                silent
             gradle = start_page._said({"who": "gradle", "lines": [], "log": "a.log", "gradle": ".echolot/log/gradle.log"})
             assert "rd-go" not in gradle and ".echolot/log/gradle.log" in gradle, gradle
 

@@ -1124,11 +1124,11 @@ def _start_keys(tmp_path: Path, monkeypatch) -> set[str]:
 # no state; the answer to how far a run is (`/check/state`) still says them. The run that failed in these states
 # printed nothing, so its row says so in one line, with no Output to unfold (#1593, #1603); the command that printed
 # a line, with its file and what to do about what it printed, is `test_ui_check.py`'s. Its launches were all recorded
-# and its reading failed, so its head says the reading did not finish (#1603); a recording that stopped short is
-# `test_ui_dash.py`'s.
+# and its reading failed, so its head says the reading did not finish and its card only what was kept (#1603); a
+# recording that stopped short is `test_ui_dash.py`'s.
 START_KEYS = frozenset({
     "check.about.minute", "check.about.minute_half", "check.end.analyze_kept",
-    "check.fail.analyze", "check.hint.four_a_side",
+    "check.hint.four_a_side",
     "check.hint.launches", "check.hint.then", "check.note.watch",
     "dash.<wbr>sub.<wbr>answer",
     "dash.<wbr>sub.<wbr>hunting", "dash.<wbr>sub.<wbr>rec_failed_at", "dash.<wbr>sub.<wbr>recording",
