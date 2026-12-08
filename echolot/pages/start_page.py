@@ -24,7 +24,7 @@ from typing import Any, Callable, Sequence
 from .. import moves, plain, stats
 from ..when import iso_epoch as when_epoch
 from ..words import Figure
-from . import answer_page, compare_page, dash, i18n, kit, report_page
+from . import answer_page, compare_page, dash, dig_page, i18n, kit, report_page
 from .i18n import Html, localised, markup, t
 from .kit import e, lasted
 
@@ -1532,7 +1532,7 @@ def _inv_card(dug: dict[str, Any] | None, link: Link) -> str:
                             (str(causes), t("dash.inv.causes", n=causes)) if causes is not None
                             else ("—", t("dash.inv.causes_none"))))
     n = hunt.get("n")
-    doing = (agent.get("phase") or {}).get("words") or t("dig.now.working") if running else ""
+    doing = dig_page.phase_words(agent.get("phase")) if running else ""
     steps = [_inv_step(n, rounds, i, link, doing if running and i == len(rounds) - 1 else "")
              for i in range(max(len(rounds) - _ROUNDS_SHOWN, 0), len(rounds))]
     if running and not rounds:

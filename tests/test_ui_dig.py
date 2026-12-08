@@ -606,10 +606,11 @@ def test_a_russian_page_says_each_phase_in_russian(project, args, said):
     english = dig.phase(4900, under(*args).rows)["words"]
     ru = {"Cookie": "echolot-lang=ru"}
     phase = page(get(site, "hunt/1/answer", **ru)).one("section", id="dig").one("b", id="dig-phase").text
-    on = page(get(site, "", **ru)).one("div", id="dig-on").text
+    # On the start page the Investigation card says it, in the round the agent is in (#1462).
+    on = page(get(site, "", **ru)).one("section", id="investigation").one("li", "now").one("span", "inv-doing").text
     check("the dig page says it in Russian", phase.startswith(said) and english not in phase, phase)
     check("and how long it has gone on, as a sentence", not args or phase == f"{said} идёт уже минуту.", phase)
-    check("so does the start page", f"Агент копает глубже. {said}." in on and english not in on, on)
+    check("so does the start page", on == said, on)
 
 
 def test_how_long_it_has_worked_keeps_up_between_rounds(project):

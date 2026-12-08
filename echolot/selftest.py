@@ -19008,13 +19008,15 @@ def _investigation_card_check(_report):
     assert "1.8 s, −0.1 s since round 1" in first, first
     # The round the agent is in is one step, with what it does now, and no tick.
     filed = {k: reports[k] for k in range(1, 6)}
-    going = drawn({"status": "running", "hunt": 3, "phase": {"words": "Building the app"}}, filed=filed)
+    agent = {"status": "running", "hunt": 3, "phase": {"key": "build", "words": "Building the app"}}
+    going = drawn(agent, filed=filed)
     now = re_.search(r'<li class="inv-s now">(.*?)</li>', going)
     assert 'id="inv-going"' in going and now and ">Round 5<" in now[1] and ">Building the app<" in now[1] \
         and "inv-pulse" in now[1] and "<svg" not in now[1] and going.count('<li class="inv-s') == 4, going
     # Before its first round, the agent's work is a step of its own.
     assert re_.search(r'class="inv-s now"><span class="inv-x">Now<span class="inv-doing">Working<',
                       drawn({"status": "running", "hunt": 3}, filed={})), "no round yet"
+    assert ">Сборка приложения<" in drawn(agent, code="ru", filed=filed), "what it does, in the page's language"
     assert 'id="inv-going"' not in drawn({"status": "running", "hunt": 4}), "another investigation's agent"
     closed = drawn(status="concluded", verdict={"causes": [{"title": "a"}, {"title": "b"}]},
                    closed_at="2026-11-11T11:00:00+00:00")
