@@ -363,6 +363,25 @@ def _minutes(seconds: float) -> str:
     return t("dig.minutes.one") if whole == 1 else t("dig.minutes.n", n=whole)
 
 
+# What the agent is doing, said in the page's language: the catalog's
+# sentence for each of `dig._PHASES` and `dig.THINKING`, by its key. The
+# English of each is the CLI's own words, which the self-check holds equal.
+PHASE_SAID = {"record": "dig.phase.record", "install": "dig.phase.install", "build": "dig.phase.build",
+              "put": "dig.phase.put", "read": "dig.phase.read", "compare": "dig.phase.compare",
+              "unmark": "dig.phase.unmark", "mark": "dig.phase.mark", "answer": "dig.phase.answer",
+              "look": "dig.phase.look", "phone": "dig.phase.phone", "echolot": "dig.phase.echolot",
+              "think": "dig.phase.think"}
+
+
+def phase_words(doing: dict[str, Any] | None) -> str:
+    """What the agent is doing, in a few words of the page's language
+    (#1600): the phase's sentence from the catalogs, or "Working" where
+    nothing says it."""
+    doing = doing or {}
+    key = PHASE_SAID.get(doing.get("key") or "")
+    return t(key) if key else t("dig.now.working")
+
+
 def quiet_words(seen: dict[str, Any]) -> str:
     """The watchdog's sentence: nothing has moved for this long, and what was
     running then. Empty while things move (`dig.QUIET_S`)."""
@@ -371,8 +390,8 @@ def quiet_words(seen: dict[str, Any]) -> str:
     long = _minutes(seen.get("quiet") or 0)
     doing = seen.get("phase") or {}
     if doing.get("key") not in (None, "think"):
-        words = doing["words"][0].lower() + doing["words"][1:]
-        return t("dig.quiet.doing", long=long, words=words)
+        words = phase_words(doing)
+        return t("dig.quiet.doing", long=long, words=words[:1].lower() + words[1:])
     if seen.get("ends_idle"):
         # A client that waits for an answer nobody gives, and that the job
         # ends once nothing has moved for that long.
@@ -401,7 +420,7 @@ def _now(seen: dict[str, Any]) -> str:
         return t("dig.now.stopping", who=_who(seen))
     doing = seen.get("phase") or {}
     long = t("dig.now.for", minutes=_minutes(doing["for"])) if doing.get("for") else ""
-    return f"{doing.get('words') or t('dig.now.working')}{long}."
+    return f"{phase_words(doing)}{long}."
 
 
 def _said(said: dict[str, Any] | None) -> str:
@@ -617,7 +636,7 @@ def on_start(seen: dict[str, Any] | None, link: Link) -> str:
     href = link("answer-of", n=seen["hunt"])
     go = f' <a class="lnk" href="{e(href)}">{e(t("start.again.how_far"))}</a>' if href else ""
     if seen["status"] == "running":
-        doing = (seen.get("phase") or {}).get("words") or t("dig.now.working")
+        doing = phase_words(seen.get("phase"))
         return (f'<div class="callout" id="dig-on"><p><b>{e(t("dig.on.lead"))}</b> '
                 f'{e(doing)}.{go}</p></div>')
     if seen.get("can_close"):

@@ -1198,7 +1198,9 @@ line rolls over to the next as the agent moves on. It is read from what runs
 under it and never from what it prints: building the app, putting it on the phone,
 recording, reading the recordings, putting markers in, looking at the
 investigation, writing down the answer (only while it closes the
-investigation), or, with none of those, reading the code and deciding. When nothing
+investigation), or, with none of those, reading the code and deciding. A page
+in another language says each in its own words, and so does the start page
+while the agent works. When nothing
 has moved for about ten minutes (no round, no build, no recording), the page
 says so beside **Stop**. A build can take that long, and the page names it
 when one is still running.

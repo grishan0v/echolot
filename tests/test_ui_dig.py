@@ -583,6 +583,35 @@ def test_each_phase_is_said_from_what_runs_under_the_agent(project, args, said):
           == "running" and fragment.attrs["data-said"] == said)
 
 
+@pytest.mark.parametrize("args, said", [
+    ((), "Чтение отчёта и кода и выбор следующего шага"),
+    (("/bin/zsh -c echolot collect -c echolot.yml", "adb shell perfetto -c -"), "Запись приложения на телефоне"),
+    (("/bin/zsh -c ./gradlew :app:installDebug",), "Сборка приложения и установка на телефон"),
+    (("/bin/zsh -c ./gradlew :app:assembleDebug",), "Сборка приложения"),
+    (("adb install -r app-debug.apk",), "Установка приложения на телефон"),
+    (("echolot analyze .echolot/traces/coldStart_iter000.perfetto-trace",), "Чтение записей"),
+    (("echolot compare before.json report.json",), "Сравнение с прошлым раундом"),
+    (("echolot mark --remove",), "Удаление маркеров из кода"),
+    (("echolot mark --apply",), "Расстановка маркеров в коде"),
+    (("echolot hunt --done --verdict .echolot/verdict.json",), "Оформление ответа"),
+    (("echolot hunt --status",), "Просмотр расследования"),
+    (("adb shell ls",), "Работа с телефоном"),
+    (("echolot doctor",), "Запуск echolot"),
+])
+def test_a_russian_page_says_each_phase_in_russian(project, args, said):
+    """The dig page and the start page say what the agent is doing from the
+    catalogs; the CLI's English words stay its own (#1600)."""
+    a_dig(project)
+    site, _, _ = serving(project, table=under(*args))
+    english = dig.phase(4900, under(*args).rows)["words"]
+    ru = {"Cookie": "echolot-lang=ru"}
+    phase = page(get(site, "hunt/1/answer", **ru)).one("section", id="dig").one("b", id="dig-phase").text
+    on = page(get(site, "", **ru)).one("div", id="dig-on").text
+    check("the dig page says it in Russian", phase.startswith(said) and english not in phase, phase)
+    check("and how long it has gone on, as a sentence", not args or phase == f"{said} идёт уже минуту.", phase)
+    check("so does the start page", f"Агент копает глубже. {said}." in on and english not in on, on)
+
+
 def test_how_long_it_has_worked_keeps_up_between_rounds(project):
     """The page is drawn anew when a round comes in; between two rounds the
     question once a second says how long it has worked, so that at minute five
