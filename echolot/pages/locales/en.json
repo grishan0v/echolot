@@ -1785,6 +1785,7 @@
   "caption.any.kernel": "in the kernel {pct}%",
   "caption.any.asleep": "asleep {pct}%",
   "caption.any.unknown": "unknown {pct}%",
+  "caption.any.share": "{name} {pct}%",
   "caption.any.more": "{n} more",
   "caption.anr.before": "before the window by {ms} ms",
   "caption.anr.after": "after the window by {ms} ms",

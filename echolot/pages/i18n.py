@@ -40,7 +40,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Iterable, Iterator, Mapping
 
-from ..words import Figure, Said
+from ..words import Figure, Said, ms_figure
 
 LOCALES = Path(__file__).parent / "locales"
 SOURCE = "en"
@@ -470,11 +470,23 @@ def _items(text: str) -> list[str]:
     return out + [text[start:]]
 
 
+def _number(name: str, value: str, code: str) -> str:
+    """A caption's number as the page writes it (#1581): a time in the
+    precision of the bar beside it (`words.ms_figure`, "56" for the SQL's
+    "56.0"), any other without a trailing ".0", and all with the language's
+    decimal sign."""
+    if value == "<1":
+        return value
+    if name.startswith("ms"):
+        return decimal(ms_figure(float(value)).replace(",", "\u00a0"), code)
+    return decimal(value.rstrip("0").rstrip(".") if "." in value else value, code)
+
+
 def _phrase(piece: str, phrases: tuple[tuple[str, re.Pattern[str]], ...], code: str) -> str:
     for key, rx in phrases:
         if (m := rx.fullmatch(piece)) is None:
             continue
-        values = {name: decimal(v, code) if _NUMBER.fullmatch(name)
+        values = {name: _number(name, v, code) if _NUMBER.fullmatch(name)
                   else "".join(_phrase(bit, phrases, code) if i % 2 == 0 else bit
                                for i, bit in enumerate(_items(v))) if name == "list"
                   else v

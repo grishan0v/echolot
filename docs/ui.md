@@ -885,7 +885,10 @@ writes is written as its language writes one: "1.9 s" in English, "1,9 с"
 in Russian, and so is a size: "1.5 GB" and "1,5 ГБ", in the row of what
 failed attempts left, in its list, and in what a folder of recordings from
 elsewhere holds. That page says every line in its language too, from what
-the folder holds to the note on whose report it becomes. A run on the start page is the
+the folder holds to the note on whose report it becomes. One value is
+written one way: a time in a caption under a bar has the precision of the
+bar's own figure, "56 ms" beside "56 ms", and a Russian page puts a no-break
+space before a percent sign, "39 %". A run on the start page is the
 page's own: its stages, its steps, how each stands and how long it has taken
 are said in the page's language (`1 мин 5 с`). So is what the start page says
 of the project, though echolot composes it: the ready lines and their states,

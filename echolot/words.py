@@ -30,6 +30,15 @@ def figure(value: float) -> str:
     return f"{value:g}"
 
 
+def ms_figure(v: float) -> str:
+    """Milliseconds in the precision a page writes them, in English: 1,919
+    from 100 up, one digit from 1 (61.6, 9 for 9.0), two below (0.44)."""
+    if v >= 100:
+        return f"{v:,.0f}"
+    text = f"{v:.1f}" if v >= 1 else f"{v:.2f}"
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
 def counted(n: int, one: str, many: str | None = None) -> str:
     """`1 run`, `3 runs`. `many` defaults to `one` with an `s`."""
     return f"{n} {one if n == 1 else (many or one + 's')}"
