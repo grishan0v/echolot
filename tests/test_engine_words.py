@@ -148,9 +148,15 @@ def test_a_sentence_written_out_whole_is_en_jsons_to_the_letter():
     check("each is en.json's message", not other, other[:5])
 
 
+# The comparison's verdict, which the Before and after card says (#1462), is
+# `moves.said_verdict`'s: its facts say less than its English on purpose, and
+# `test_moves.py` holds them.
+NOT_THE_ENGINES = "cmp.verdict."
+
+
 def _held_to_english(seen: list[Said]) -> None:
     keys = set().union(*named().values())
-    each = {id(s): s for s in seen}
+    each = {id(s): s for s in seen if not (s.key or "").startswith(NOT_THE_ENGINES)}
     unknown = sorted({s.key for s in each.values() if s.key is not None and s.key not in keys})
     check("every sentence names a key its module writes out", not unknown, unknown)
     other = [(s.key, str(s), i18n.english(s)) for s in each.values()
