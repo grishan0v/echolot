@@ -388,6 +388,32 @@ def test_the_russian_reports_details_say_their_captions_and_unit_in_russian(mark
     check("in English it is ms", {n.text for n in english_page.all("span", "ax-u")} <= {"ms", "ms, median"})
 
 
+def test_a_russian_tiles_headline_gives_its_time_as_its_bars_do_and_every_percent_its_space(marker_report):
+    """#1597: after #1587 the Russian report's "Heavy work" tile said
+    "0,2 с" over a bar of "180 мс", the late frames' "0,2 с" over "220 мс",
+    and the colour key "не меньше 15% запуска"."""
+    report = json.loads(json.dumps(plain.annotate(json.loads(json.dumps(marker_report)))))
+    with i18n.use("ru"):
+        page = read(report_page.render(report))
+    tiles = [a for a in page.all("article") if a.attrs.get("id", "").startswith("check-") and a.all("span", "n-big")]
+    pairs = {a.attrs["id"]: (a.one("span", "n-big").raw(), (a.all("span", "mb-v") or a.all("b"))[0].raw()) for a in tiles}
+    check("the fixture's tiles have headlines and bars", len(pairs) >= 10, pairs)
+
+    def ms(said: str) -> float:
+        number, unit = said.replace("\u00a0", " ").rsplit(" ", 1)
+        return float(number.replace(" ", "").replace(",", ".")) * (1000 if unit == "с" else 1)
+
+    two = {k: (big, bar) for k, (big, bar) in pairs.items() if big != bar and abs(ms(big) - ms(bar)) < 50}
+    check("a headline writes its first bar's time as the bar does", not two, two)
+    check("the heavy work's is 180 мс", pairs["check-main_thread_block"] == ("180 мс", "180 мс"), pairs)
+    russian = [kid for n in page.walk() if n.tag not in ("style", "script") and not n.inside("style") and not n.inside("script")
+               for kid in [*n.kids, *(v for a, v in n.attrs.items() if a in ("title", "data-tip", "aria-label"))]
+               if isinstance(kid, str) and re.search(r"[а-яё]", kid, re.I)]
+    bare = sorted({m.group(0) for text in russian for m in re.finditer(r"\S*\d%", text)})
+    check("every Russian percent has its space", not bare, bare)
+    check("the colour key's too", any("не меньше 15\u00a0% запуска" in text for text in russian))
+
+
 def test_the_russian_details_write_one_value_one_way_and_a_percent_with_its_space(marker_report):
     """#1581: in an opened Details of the Russian report one time was written
     two ways, "9,0 мс" on the tile's bar and "9 мс" on the Details' one, and

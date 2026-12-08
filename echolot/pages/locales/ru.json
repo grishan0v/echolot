@@ -242,6 +242,7 @@
   "start.head.recorded": {"one": "из {n} запуска записано", "few": "из {n} запусков записано", "many": "из {n} запусков записано"},
   "start.head.so_far": "уже {time}",
   "unit.s": "{n} с",
+  "unit.pct": "{n} %",
   "unit.min": "{n} мин",
   "unit.min_s": "{m} мин {s} с",
   "unit.h": "{n} ч",

@@ -18490,6 +18490,30 @@ def _caption_said_check(_report):
     assert render.clip_evidence("blocked in x", 80, str) == render.clip_evidence("blocked in x", 80)
 
 
+@logic("ui: a tile's headline writes its first row's time as its bars do, \"180 мс\" over a bar of \"180 мс\", "
+       "and a Russian page's percent, the colour key's included, has its no-break space (#1597)")
+def _headline_unit_check(_report):
+    import html
+
+    from . import plain
+    from .pages import i18n, report_page
+
+    rows = [{"location": "inflate", "self_ms": 180.0, "total_ms": 180.0, "count": 1},
+            {"location": "measure", "self_ms": 120.0, "total_ms": 120.0, "count": 1}]
+    report = {"window": {"duration_ms": 1000.0}, "detectors": [{"id": "main_thread_block", "checked": True,
+                                                                 "rows": rows}]}
+    plain.annotate(report)
+    for code, said in (("ru", "180 мс"), ("en", "180 ms")):
+        with i18n.use(code):
+            page = report_page.render(report)
+        start = page.index('id="check-main_thread_block"')
+        tile = html.unescape(page[start:page.index("</article>", start)]).replace("\u00a0", " ")
+        assert f'<span class="n-big">{said}</span>' in tile and f'<span class="mb-v">{said}</span>' in tile, tile
+    with i18n.use("ru"):
+        said = report_page.colours(type("Noun", (), {"noun": "launch"})())
+    assert "не меньше 15\u00a0% " in said, said
+
+
 @logic("ui: one value is written one way on the report: a time in a caption has the precision of the bar's figure, "
        "\"56 мс\" for the SQL's \"56.0 ms\", a tile's bar the Details' one, and a Russian percent has a no-break "
        "space, \"39 %\" (#1581)")

@@ -452,6 +452,10 @@ def _check_tile(c: dict[str, Any], ctx: Any, several: bool, placed: str = "", at
     head += f'<p class="c-since">{since}</p>' if since else ""
     where = plain.where_said(c["id"], row, ctx) if row is not None else ""
     big = _figure(c) if row is not None else ""
+    if big and big in (plain.hum(_value(row)), _said_ms(_value(row))):
+        # The first row's time, as its bars write it (#1597): "180 ms" over a
+        # bar of 180 ms, not "0.2 s".
+        big = f"{kit.ms(_value(row))} ms"
     said = str(i18n.said(where))
     # With no figure the line names its row only where the sentence under it
     # does not: a freeze's reason said twice, once alone, reads as two things.
@@ -656,7 +660,7 @@ def _main_thread(report: dict[str, Any], took: str, head: str = "") -> str:
         small = "" if _fits_inside(label, share) else " s-small"
         tip = f"{e(_budget_label(k, labels.get(k, k)))}&#10;{e(t('report.tip.share', value=kit.exact(ms), share=Figure(f'{share:.1f}'), of=kit.exact(window)))}"
         seg.append(f'<i class="{cls}{_mute()[cls]}{small}" style="flex:{ms:.2f} 1 0" tabindex="0" data-tip="{tip}">{e(label)}</i>')
-        key.append(f'<li><i class="sw {cls}"></i>{e(said)} <b>{e(time)}</b> {share:.0f}%</li>')
+        key.append(f'<li><i class="sw {cls}"></i>{e(said)} <b>{e(time)}</b> {e(t("unit.pct", n=f"{share:.0f}"))}</li>')
     spent = t("report.mt.title", took=took)
     return (f'<div class="well mt"><p class="mt-t">{e(spent)}</p>'
             f'<div class="seg" role="img" aria-label="{e(spent)}">{"".join(seg)}</div>'
@@ -860,7 +864,7 @@ def colours(ctx: Any) -> str:
     """How a level is chosen, a sentence each, with the numbers `plain`
     holds: what a launch (or a run, or a recording) needs to be red, and
     what each other colour says. `ctx` names what the window is (`noun`)."""
-    share, floor = f"{plain.SHARE:.0%}", f"{plain.FLOOR_MS / 1000:g} s"
+    share, floor = t("unit.pct", n=f"{plain.SHARE * 100:.0f}"), f"{plain.FLOOR_MS / 1000:g} s"
     return kit.quiet_list([
         ("red", kit.word(plain.NEEDS_ATTENTION), _of("report.rule.red", ctx, share=share, floor=floor)),
         ("yellow", kit.word(plain.WORTH_A_LOOK), _of("report.rule.yellow", ctx)),
