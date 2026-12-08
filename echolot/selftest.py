@@ -18645,6 +18645,10 @@ def _before_after_card_check(_report):
     nothing = copy.deepcopy(base)
     nothing["plain"]["window"]["after"] = {}
     assert start_page._before_after(nothing, "/after", ()) == ""
+    # Where it is drawn, the Check card does not say the comparison again.
+    run = {"compare": "Slower by 0.7 s.", "compared": "reading"}
+    assert 'id="run-compare"' in start_page._after(run, lambda *a, **k: "/after")
+    assert 'id="run-compare"' not in start_page._after(run, lambda *a, **k: "/after", compared=False)
 
 
 @logic("plain: a verdict on a window whose end was not found says which end and that the time was not judged, with "

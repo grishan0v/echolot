@@ -505,3 +505,16 @@ def test_the_card_in_russian(project):
 def test_no_comparison_no_card(project):
     project.ready().report(".echolot/out")
     check("a report with none before it has no such card", card(site_of(project)) is None)
+
+
+def test_the_check_card_leaves_the_comparison_to_the_before_and_after_card(project):
+    """A check that ended slower than the report before: the Before and
+    after card says the comparison, so the Check card, which says what the
+    run left beyond the report (#1565), does not say it again (#1462)."""
+    from tests.test_ui_check import page_of, press, serving
+    site, _ = serving(project.ready().traces().report(), window=2500.0)
+    check("pressed", press(site, fields={"what": "record:coldStart"}).status == 303)
+    page = page_of(site)
+    check("the Before and after card is drawn", page.all("section", id="before-after"))
+    check("and the Check card has no line on the comparison",
+          page.all("section", id="check") and not page.all("p", id="run-compare"))

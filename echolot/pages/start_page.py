@@ -710,13 +710,14 @@ def _run(run: dict[str, Any], link: Link, stop_above: bool = False, head: str = 
     return f'<div class="stack gap-3" id="run" data-state="{e(run["status"])}">{"".join(parts)}</div>'
 
 
-def _after(run: dict[str, Any], link: Link) -> str:
+def _after(run: dict[str, Any], link: Link, compared: bool = True) -> str:
     """What a run that left a report says beyond the report: what a
     comparison with the report before found, the recordings that were kept,
     and those of no further use, with Delete. Such a run has no card of its
     own, since the board says its counts and the Launches card its launches:
-    the Check card says these (`_check`, #1565)."""
-    return _compared(run, link) + _left_behind(run, link)
+    the Check card says these (`_check`, #1565), all but the comparison
+    where the Before and after card says it (`compared` false, #1462)."""
+    return (_compared(run, link) if compared else "") + _left_behind(run, link)
 
 
 def _compared(run: dict[str, Any], link: Link) -> str:
@@ -886,7 +887,7 @@ def _count(offer: dict[str, Any], choice: dict[str, Any] | None) -> str:
 
 
 def _check(found: dict[str, Any], step: dict[str, Any], link: Link, far_html: str = "", above: str = "",
-           table: bool = False, note: str = "", reported: bool = False) -> str:
+           table: bool = False, note: str = "", reported: bool = False, compared: bool = True) -> str:
     """The Check card: what comes before the first check (`note`, setup's
     `before` where the state has no card of setup's), the choice of a
     scenario when there are several, the number of launches and how long a
@@ -899,6 +900,8 @@ def _check(found: dict[str, Any], step: dict[str, Any], link: Link, far_html: st
     Once the run left a report that the page's board shows (`reported`), the
     run has no card: the card says what the run left beyond the report
     (`_after`), and See the report is the board's, not the card's (#1565).
+    Its line on the comparison is not said where the Before and after card
+    says it (`compared` false, #1462).
     A report of recordings from elsewhere is not the board's, and keeps its
     button here."""
     offer, run = found["offer"], found["run"]
@@ -918,7 +921,7 @@ def _check(found: dict[str, Any], step: dict[str, Any], link: Link, far_html: st
     elif reported:
         report = None
     if reported:
-        parts.append(_after(run, link))
+        parts.append(_after(run, link, compared))
     parts.append(_form(offer, run, link, report, go_above=above == "check"))
     parts.append(far_html)
     return (f'<section class="stack gap-4" id="check" aria-labelledby="check-h">'
@@ -1852,6 +1855,9 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     forms: set[str] = set()
     launches: list[tuple[str, str]] = []
     going = False
+    focus = dash.report_of((check or {}).get("offer") or {}, view["latest"])
+    after = (link("after-of", scenario=focus["key"]) if focus and focus.get("key") else link("after"))
+    parts["compare"] = _before_after(compared, after, layout.kpis) if compared else ""
     if check is not None and link("check"):
         going = bool(check["run"]) and check["run"]["status"] == "running"
         launches = [row for row in (_launches(check["offer"]), _commands(check["offer"])) if row]
@@ -1864,7 +1870,8 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
         reported = (run.get("status") == "done" and bool(run.get("report")) and run.get("do") != "elsewhere"
                     and "board" in named and (len(view["latest"]) <= 1 or run.get("scenario") == shown))
         parts["check"] = _check(check, step, link, far_html, above=target or "", table=len(view["latest"]) > 1,
-                                note=first, reported=reported)
+                                note=first, reported=reported,
+                                compared=not (parts["compare"] and "compare" in named))
         parts["run"] = "" if reported else _run_card(check, link, above=target or "", head=layout.headline.key)
         if not going:
             forms.add("check")
@@ -1908,7 +1915,6 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     # with flags where the agent's card is there to take them and the
     # server takes the press.
     cards = layout.cards.left + layout.cards.right + layout.cards.wide
-    focus = dash.report_of((check or {}).get("offer") or {}, view["latest"])
     parts["investigations"] = _investigations(view, link)
     # A hunt.json that does not load is said where the report is, when the
     # state has no card of investigations to say it in (#580).
@@ -1925,8 +1931,6 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     # The board says what the report's card would, in its place (#1516).
     parts["reports"] = _reports(view, link, far_card, own=not several and not parts.get("board"))
     parts["launches"] = _spread_card(dash.report_of((check or {}).get("offer") or {}, view["latest"]), layout.kpis)
-    after = (link("after-of", scenario=focus["key"]) if focus and focus.get("key") else link("after"))
-    parts["compare"] = _before_after(compared, after, layout.kpis) if compared else ""
     on_page = {name for column in drawn_parts(layout.cards, parts) for _, name in column}
     if lost and "board" not in on_page and "reports" in on_page:
         parts["reports"] += f'<p class="small measure">{kit.prose(view["hunt_unreadable"])}.</p>'

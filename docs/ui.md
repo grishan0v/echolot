@@ -213,7 +213,8 @@ too few launches or no clear change), and, where the two were not recorded
 alike, what differed ("The phone ran hot in one"). The line under its title
 says what "Before" is: the last check, or the investigation's round that the
 answer's **Check again** compared with. **More ›** says how a move is
-called, and **See what changed ›** opens the comparison's page.
+called, and **See what changed ›** opens the comparison's page. Where this
+card stands, the Check card does not say the comparison again.
 
 ## Setting a project up
 
