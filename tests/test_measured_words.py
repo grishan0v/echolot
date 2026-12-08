@@ -209,6 +209,19 @@ def test_a_name_before_its_s_or_alone_in_brackets_has_no_pill():
     check("and a pill elsewhere", "<code>a</code> and <code>b</code>" in said, said)
 
 
+def test_a_name_before_a_colon_full_stop_comma_or_semicolon_has_no_right_padding():
+    """#1617: "`waitWhileAllocatingLocked` : 180 мс" and "…timed out
+    (fixture) .": a pill's right padding before a mark reads as a space, so
+    the name before one is `in-r`, which `base.css` draws without it."""
+    said = kit.prose("`a`: one, `b`. Two `c`, three `d`; four (`e`). `f` and `g`")
+    for name in "abcd":
+        check(f"{name} before its mark", re.search(rf'<code class="in-r[^"]*">{name}</code>[:.,;]', said), said)
+    check("alone in brackets it stays in-p", '(<code class="in-p">e</code>).' in said, said)
+    check("and a pill elsewhere", "<code>f</code> and <code>g</code>" in said, said)
+    css = (Path(kit.__file__).parent / "base.css").read_text(encoding="utf-8")
+    check("the page draws in-r without its right padding", re.search(r"code\.in-r\s*\{\s*padding-right:\s*0", css), css[:0])
+
+
 MEASURED = re.compile(r"^(report\.note\.|report\.tech\.|report\.the_window$|elsewhere\.window|cmp\.rule\.tail\.)")
 
 
