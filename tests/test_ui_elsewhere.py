@@ -185,6 +185,36 @@ def test_a_russian_page_says_the_recordings_of_a_folder_and_their_sizes_in_russi
           and "Names that say no scenario" in page.text, page.text)
 
 
+def _words_of(body: str) -> str:
+    """What a reader reads on a page: no code, no command, no script, no tag."""
+    body = re.sub(r"<(script|style|code|pre|title)\b.*?</\1>", " ", body, flags=re.S)
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body))
+
+
+@pytest.mark.parametrize("named", ["several kinds", "one scenario", "folders inside", "no such folder"])
+def test_the_russian_page_for_a_folder_says_every_line_in_russian(project, named):
+    """#1584: the lead, the note on whose report it becomes, the kinds and
+    the press, in Russian; the button's name as the head says it."""
+    site = site_of(project.ready())
+    base = project.root.parent / "ci-artefact"
+    if named == "several kinds":
+        folder = recordings(base, "coldStart_iter000.perfetto-trace", "sent.perfetto-trace")
+    elif named == "one scenario":
+        folder = recordings(base, *[f"coldStart_iter{i:03d}.perfetto-trace" for i in range(2)])
+    elif named == "folders inside":
+        folder = base
+        recordings(base / "2026-11-20", "coldStart_iter000.perfetto-trace")
+    else:
+        folder = base / "nowhere"
+    reply = press(site, "elsewhere/look", {"folder": str(folder)}, Cookie="echolot-lang=ru")
+    said = _words_of(reply.body)
+    # Two Latin words in a row are English; one is a name: a scenario's, the phone's.
+    check("no English sentence", not re.search(r"\b[A-Za-z]{2,}\s+[A-Za-z]{2,}\b", said), said)
+    check("and the button named as the head names it", "Check again" not in reply.body, said)
+    if named in ("several kinds", "one scenario"):
+        check("«Проверить снова», as in the head", "«Проверить снова»" in said, said)
+
+
 # As Macrobenchmark names them: `<Class>_<method>_iterNNN_<yyyy-MM-dd-HH-mm-ss>`.
 # Its own date form, which this page's names once read in another (#1090).
 STARTUP = ["StartupBenchmark_startup_iter000_2026-11-08-09-30-01.perfetto-trace",
