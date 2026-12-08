@@ -18362,9 +18362,9 @@ def _found_said_check(_report):
     assert i18n.said(plain.where_said("io_wait", {"location": ""}), "ru") == "(без имени)"
 
 
-@logic("ui: a check's tile names its first row in full once, in the headline; every bar and the sentence say "
-       "a row by its short name, its whole name the bar's tooltip, and the report's sentence stays whole "
-       "(#1549, #1557)")
+@logic("ui: a check's tile names a row by its short name in the headline, on every bar and in the sentence, its "
+       "whole name the tooltip of the headline and of a bar; Details writes it whole, and the report's sentence "
+       "stays whole (#1549, #1557, #1582)")
 def _name_once_check(_report):
     from . import plain
     from .pages import i18n, report_page
@@ -18381,7 +18381,9 @@ def _name_once_check(_report):
         start = page.index('id="check-composables"')
         shown = page[start:page.index("<details", start)]
         text = re.sub(r"<[^>]+>", " ", shown.split(">", 1)[1])
-        assert text.count(full) == 1 and other not in text, text
+        assert full not in text and other not in text, text
+        assert f'<code title="{full}">FeedScreen</code>' in shown, shown
+        assert full in page[page.index("<details", start):], page
         assert f'<span class="mb-n" title="{full}">FeedScreen</span>' in shown, shown
         assert f'<span class="mb-n" title="{other}">FeedItem</span>' in shown, shown
         assert '<code>FeedScreen</code> ' in shown, shown

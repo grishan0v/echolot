@@ -1718,7 +1718,7 @@ def test_a_long_name_is_said_in_full_once_on_its_tile(fixture_report):
         start = page.index('id="check-composables"')
         shown = page[start:page.index("<details", start)]
         text = html_mod.unescape(re.sub(r"<[^>]+>", " ", shown.split(">", 1)[1]))
-        check(f"{code}: the headline names the row in full, and only it", text.count(full) == 1, text)
+        check(f"{code}: outside Details the tile writes the row's whole name nowhere (#1582)", full not in text, text)
         check(f"{code}: the first bar and the sentence by its short name",
               re.search(r'<span class="mb-n"[^>]*>FeedScreen</span>', shown)
               and re.search(r'<p class="c-said"><code>FeedScreen</code> ', shown), shown)
@@ -1729,6 +1729,25 @@ def test_a_long_name_is_said_in_full_once_on_its_tile(fixture_report):
                                                "(no section)", "OkHttp Dispatcher", "a.b (x.kt:1) y")]
           == ["FeedScreen", "StoreRepository.load", "StuckForever", "(no section)", "OkHttp Dispatcher",
               "a.b (x.kt:1) y"])
+
+
+def test_a_tiles_headline_names_its_first_row_short_and_details_in_full(fixture_report):
+    """#1582: after #1557 the composables tile's bars said `FeedScreen` and
+    `FeedItem`, and its headline under "23 ms" still said
+    `com.example.app.ui.FeedScreen (FeedScreen.kt:24)`, over two lines."""
+    full = "com.example.app.ui.FeedScreen (FeedScreen.kt:24)"
+    report = plain.annotate(json.loads(json.dumps(fixture_report)))
+    for code in ("en", "ru"):
+        with i18n.use(code):
+            tile = page_of(report).one("article", id="check-composables")
+        more = tile.one("details")
+        outside = " ".join(kid for n in (tile, *tile.walk()) if n.tag != "details" and not n.inside("details")
+                           for kid in n.kids if isinstance(kid, str))
+        check(f"{code}: outside Details the tile's text holds no whole name", full not in outside, outside)
+        name = tile.one("div", "num-row").one("code")
+        check(f"{code}: the headline names it short", name.text == "FeedScreen", name.text)
+        check(f"{code}: with its whole name as the tooltip", name.attrs.get("title") == full, name.attrs)
+        check(f"{code}: Details writes it whole", full in more.text, more.text)
 
 
 def test_every_bar_on_a_tile_is_named_by_its_short_name(fixture_report):
@@ -1746,8 +1765,8 @@ def test_every_bar_on_a_tile_is_named_by_its_short_name(fixture_report):
               [b.attrs.get("title") for b in bars] == ["com.example.app.ui.FeedScreen (FeedScreen.kt:24)",
                                                         "com.example.app.ui.FeedItem (FeedItem.kt:31)"],
               [b.attrs for b in bars])
-        check(f"{code}: the headline keeps the first one whole",
-              tile.one("div", "num-row").text.endswith("com.example.app.ui.FeedScreen (FeedScreen.kt:24)"),
+        check(f"{code}: the headline names the first one short too (#1582)",
+              tile.one("div", "num-row").text.endswith("FeedScreen") and "com.example" not in tile.one("div", "num-row").text,
               tile.one("div", "num-row").text)
     with i18n.use("ru"):
         threads = page_of(report).one("article", id="check-monitor_contention").one("div", "mb").all("span", "mb-n")
