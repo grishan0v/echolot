@@ -840,6 +840,23 @@ def test_the_head_of_each_state_writes_nothing_past_the_catalog(project, adb, mo
     check("every word is a message, or the project's and the engine's", not left, left)
 
 
+def test_the_causes_card_writes_nothing_past_the_catalog(marked):
+    """The Causes card's rows: a cause with its cost and estimate, one with
+    more places than its row names, one with neither, and more causes than
+    the card shows (#1462). A place is said by its file and its lines."""
+    import copy
+    verdict = copy.deepcopy(fx.VERDICT)
+    verdict["causes"][1]["where"] += ["feature/collection/src/main/java/com/example/app/data/ItemCache.kt:9"]
+    verdict["causes"] += [{"title": f"Another cause {i}"} for i in range(4)]
+    with i18n.use(marked):
+        drawn = [start_page._causes_card({"found": {"hunt": {"n": 1, "verdict": verdict}}}, _link),
+                 start_page._causes_card({"found": {"hunt": {"n": 1, "verdict": {"causes": []}}}}, _link)]
+    places = [p.rpartition("/")[2] for c in verdict["causes"] for p in c.get("where") or ()]
+    for html_ in drawn:
+        left = past_the_catalog(html_, list(_strings(verdict)) + places)
+        check("every word is a message, or the answer's", not left, left)
+
+
 @pytest.mark.parametrize("state", list(SETUP_STATES))
 def test_setting_a_project_up_writes_nothing_past_the_catalog(project, monkeypatch, marked, state):
     SETUP_STATES[state](project)

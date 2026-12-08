@@ -685,6 +685,13 @@ def runs_of(report: dict[str, Any]) -> int:
     return _runs(report)
 
 
+def causes(verdict: Any) -> list[dict[str, Any]]:
+    """The causes of an answer as its page reads them: each one's `key` (its
+    tile's id there), title, places, measured cost and estimate, as spans in
+    ms. The start page's Causes card says them alike (#1462)."""
+    return _causes(verdict) if isinstance(verdict, dict) else []
+
+
 def causes_of(verdict: Any) -> int:
     """How many causes an answer's verdict names."""
     return len(_causes(verdict)) if isinstance(verdict, dict) else 0

@@ -1021,6 +1021,42 @@ def test_a_closed_investigation_says_how_long_it_ran(project):
             .one("p", "sc-sub").text for code in ("en", "ru")}
     check("in every language", said == {"en": "Closed after 2 hours", "ru": "Закрыто, шло 2 часа"}, said)
 
+# --- the Causes card (#1462) -----------------------------------------------------------------
+
+def test_the_causes_card_lists_each_cause_with_its_figures_and_places(project):
+    """Beside the agent's answer, a row for each cause, in its order: the
+    title, which opens the cause on the answer's page, what it costs as
+    measured and what its fix should win back on the first line, as exact as
+    the answer gives them and in one unit, and where it is in mono under it."""
+    from tests import answer_fixture as fx
+    site, _, _ = serving(project, {"do": "verdict"})
+    press(site, "dig/start", ticked("main_thread_waits"))
+    path = project.root / ".echolot" / "hunt.json"
+    path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "verdict": fx.VERDICT}), encoding="utf-8")
+    start = page(get(site, ""))
+    card = start.one("section", id="causes-card")
+    check("its title, beside the investigation", card.one("h2").text == "Causes" and start.all("section", id="investigation"))
+    rows = card.one("ol", "cz-list").all("li")
+    links = [r.one("a") for r in rows]
+    check("a row for each cause, in its order, one Tab stop", [a.text for a in links] == [
+        c["title"] for c in fx.VERDICT["causes"]] and card.one("ol", "cz-list").attrs["data-rove"] == "in",
+        [a.text for a in links])
+    check("each opens its cause on the answer's page", [a.attrs["href"] for a in links]
+          == [f"/{site.token}/hunt/1/answer#cause-{k}" for k in (1, 2, 3)], [a.attrs["href"] for a in links])
+    answer = page(get(site, "hunt/1/answer"))
+    check("where the answer's page has it", all(answer.all("article", id=f"cause-{k}") for k in (1, 2, 3)))
+    figures = [[x.text for x in r.one("span", "cz-fig").all("b") + r.one("span", "cz-fig").all("span")] for r in rows]
+    check("the figures on the first line: measured, then the estimate", figures == [
+        ["223 ms", "est. 120–160 ms back"], ["62–66 ms", "est. 60 ms back"], []], figures)
+    places = [[c.text for c in r.all("code", "cz-at")] for r in rows]
+    check("and where, in mono", places == [["CollectionAdapter.kt:41-58"], ["StoreRepository.kt:30", "StoreRepository.kt:61"],
+                                         ["ItemCard.kt:22"]], places)
+    russian = page(get(site, "", Cookie="echolot-lang=ru")).one("section", id="causes-card")
+    first = russian.all("li")[0].one("span", "cz-fig")
+    said = [x.text for x in first.all("b") + first.all("span")]
+    check("in Russian, with its decimal comma and units", russian.one("h2").text == "Причины"
+          and said == ["223 мс", "вернёт ≈ 120–160 мс"], said)
+
 def test_a_second_press_starts_nothing(project):
     a_dig(project)
     site, claude, echolot = serving(project)
