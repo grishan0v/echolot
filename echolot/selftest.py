@@ -18005,7 +18005,7 @@ def _launch_cells_apart_check(_report):
 
 
 @logic("ui: the main thread's four states are one neutral scale on the start page and the report, from base.css's "
-       "--st-*, and a segment's word is drawn only in a theme where it reads at 4.5:1 on it (#1542, #1555)")
+       "--st-*, and a segment's word is drawn only in a theme where it reads at 4.5:1 on it (#1542, #1555, #1573)")
 def _state_scale_check(_report):
     import re as _re
     from .pages import i18n, kit, report_page, tokens
@@ -18019,13 +18019,14 @@ def _state_scale_check(_report):
         low = {g[len("--st-"):] for w, g, r in tokens.pairs(theme) if g.startswith("--st-") and r < tokens.MINIMUM}
         muted = {cls[2:] for cls, said in report_page._mute().items() if f"s-mute-{theme}" in said}
         assert len(tokens.states(theme)) == 4 and low == muted, (theme, low, muted)
-    assert report_page._mute()["s-wait"] == " s-mute-dark", report_page._mute()
+    # Each state's word reads on its step in both themes, the dark wait step's too (#1573).
+    assert report_page._mute() == dict.fromkeys(("s-on", "s-sleep", "s-wait", "s-kernel"), ""), report_page._mute()
     report = {"window": {"main_thread": {"on_cpu": 700.0, "waiting_for_cpu": 1200.0, "in_kernel": 20.0,
                                          "window_ms": 1920.0}}}
     with i18n.use("en"):
         bar = report_page._main_thread(report, "1.9 s", "1.9 s")
     # The same rule for every state: a word where it fits, and out of the theme where it does not read.
-    assert '<i class="s-wait s-mute-dark"' in bar and '<i class="s-on"' in bar, bar
+    assert '<i class="s-wait"' in bar and '<i class="s-on"' in bar, bar
     assert '<i class="s-kernel s-small"' in bar, bar
 
 

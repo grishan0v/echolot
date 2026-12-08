@@ -99,9 +99,24 @@ def test_the_main_threads_states_are_one_neutral_scale(theme):
           scale)
     lum = [sum(scale[k][:3]) for k in ("on", "sleep", "wait", "kernel")]
     check("in steps one way", lum == sorted(lum) or lum == sorted(lum, reverse=True), lum)
-    check("every state has a word, and the wait step's reads in the light alone: its ground holds none at 4.5:1 "
-          "in the dark (#1555)", set(tokens.state_words()) == set(scale)
-          and tokens.reads(theme)["wait"] == (theme == "light"), tokens.reads(theme))
+    check("every state has a word, and it reads on its step (#1555, #1573)", set(tokens.state_words()) == set(scale)
+          and all(tokens.reads(theme).values()), tokens.reads(theme))
+
+
+def test_the_dark_wait_step_carries_a_readable_word():
+    """#1573: in the dark theme no word reached 4.5:1 on the wait step, the
+    fill mixed into the track at 32%, so its segment never had a label. The
+    dark theme mixes less, a step nearer the track, and keeps the order of
+    the four shades, lightest to darkest."""
+    tok, scale = tokens.colours("dark"), tokens.states("dark")
+    best = max(tokens.contrast(tok[word], scale["wait"]) for word in ("--ink", "--ink2", "--btnt"))
+    check("a word reads on it at 4.5:1 or more", best >= tokens.MINIMUM, round(best, 2))
+    lum = [sum(scale[k][:3]) for k in ("on", "sleep", "wait", "kernel")]
+    check("the four shades run from the lightest to the darkest", lum == sorted(lum, reverse=True)
+          and len(set(lum)) == 4, lum)
+    light = tokens.colours("light")
+    check("the light theme's wait step is as it was", [round(x, 6) for x in tokens.states("light")["wait"][:3]]
+          == [round(0.32 * f + 0.68 * t, 6) for f, t in zip(light["--fill"][:3], light["--track"][:3], strict=True)])
 
 
 def test_the_ratio_is_wcag_s():

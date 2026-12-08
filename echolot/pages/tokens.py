@@ -32,16 +32,23 @@ Colour = tuple[float, float, float, float]
 # The main thread's states (`--st-*`): a bar's fill, its track, or the one
 # mixed into the other by a share; and the word a segment of each is set in.
 _STATE = re.compile(r"--st-([a-z]+):\s*(?:var\(--(fill|track)\)|color-mix\(in srgb, var\(--fill\) (\d+)%, var\(--track\)\))\s*;")
+# The block that sets the states for every theme.
+_SHARED = re.compile(r":root \{([^}]*--st-on:[^}]*)\}")
 _STATE_WORD = re.compile(r"--st-([a-z]+)-t:\s*var\((--[a-z0-9-]+)\)\s*;")
+
+
+def _block(theme: str) -> str:
+    """What `base.css` sets for a theme alone, between its braces."""
+    css = kit.asset("base.css")
+    start = css.index("{", css.index(_OPENERS[theme])) + 1
+    return css[start:css.index("}", start)]
 
 
 def colours(theme: str) -> dict[str, Colour]:
     """The colour tokens of a theme: each name and its red, green, blue (0 to
     255) and alpha (0 to 1)."""
-    css = kit.asset("base.css")
-    start = css.index("{", css.index(_OPENERS[theme])) + 1
     out = {}
-    for name, value in re.findall(r"(--[a-z0-9-]+):\s*([^;]+);", css[start:css.index("}", start)]):
+    for name, value in re.findall(r"(--[a-z0-9-]+):\s*([^;]+);", _block(theme)):
         if m := _HEX.fullmatch(value.strip()):
             h = m.group(1)
             out[name] = (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), 1.0)
@@ -53,10 +60,15 @@ def colours(theme: str) -> dict[str, Colour]:
 def states(theme: str) -> dict[str, Colour]:
     """The colours of the main thread's states in a theme, by state: each
     the bar's fill, its track, or the fill mixed into the track by its
-    share, as `color-mix` mixes them."""
+    share, as `color-mix` mixes them. A theme may set a state of its own:
+    the dark one, its wait step (#1573)."""
     tok = colours(theme)
+    shared = _SHARED.search(kit.asset("base.css")).group(1)
+    found = {name: (whole, share) for name, whole, share in _STATE.findall(shared)}
+    found |= {name: (whole, share) for name, whole, share in _STATE.findall(_block(theme))}
     out = {}
-    for name, whole, share in _STATE.findall(kit.asset("base.css")):
+    # In the order the states' words are set in: on, sleep, wait, kernel.
+    for name, (whole, share) in sorted(found.items(), key=lambda kv: list(state_words()).index(kv[0])):
         part = 1.0 if whole == "fill" else 0.0 if whole == "track" else int(share) / 100
         fill, track = tok["--fill"], tok["--track"]
         out[name] = (*(part * f + (1 - part) * t for f, t in zip(fill[:3], track[:3], strict=True)), 1.0)

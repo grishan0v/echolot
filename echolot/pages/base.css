@@ -29,6 +29,7 @@
   --grey-b: #e3e0dd; --grey: #57534f;
   --blue-b: #dfe5f8; --blue: #3d52ad;
   --wash: rgba(0, 0, 0, .05); --wash-on-btn: rgba(255, 255, 255, .14); --scrim: rgba(0, 0, 0, .18);
+  --st-wait: color-mix(in srgb, var(--fill) 32%, var(--track));
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -43,6 +44,7 @@
     --grey-b: #2c2a29; --grey: #b3aea9;
     --blue-b: #252b40; --blue: #a9b9f7;
     --wash: rgba(255, 255, 255, .06); --wash-on-btn: rgba(0, 0, 0, .12); --scrim: rgba(0, 0, 0, .5);
+    --st-wait: color-mix(in srgb, var(--fill) 22%, var(--track));
     color-scheme: dark;
   }
 }
@@ -57,15 +59,16 @@
     --grey-b: #2c2a29; --grey: #b3aea9;
     --blue-b: #252b40; --blue: #a9b9f7;
     --wash: rgba(255, 255, 255, .06); --wash-on-btn: rgba(0, 0, 0, .12); --scrim: rgba(0, 0, 0, .5);
+    --st-wait: color-mix(in srgb, var(--fill) 22%, var(--track));
     color-scheme: dark;
 }
 /* The main thread's four states, on one neutral scale from a bar's fill to its track, in both themes: the start
    page's Launches card and the report's bar draw them from these, so a state is one colour on every page. A word
    inside a segment takes the state's `-t`, and is drawn only in a theme where it reads on its ground at 4.5:1
-   (`tokens.reads`, `report.css`): the wait step's holds none in the dark. */
+   (`tokens.reads`, `report.css`). The wait step is each theme's own: the dark one mixes less fill into it, a step
+   nearer the track, so that its word reads there too. */
 :root {
-  --st-on: var(--fill); --st-sleep: color-mix(in srgb, var(--fill) 64%, var(--track));
-  --st-wait: color-mix(in srgb, var(--fill) 32%, var(--track)); --st-kernel: var(--track);
+  --st-on: var(--fill); --st-sleep: color-mix(in srgb, var(--fill) 64%, var(--track)); --st-kernel: var(--track);
   --st-on-t: var(--btnt); --st-sleep-t: var(--btnt); --st-wait-t: var(--ink); --st-kernel-t: var(--ink);
 }
 /* Names that are no colour of their own: the type, the space, the shapes. */
