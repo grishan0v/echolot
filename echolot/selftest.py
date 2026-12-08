@@ -18348,6 +18348,26 @@ def _missed_end_banner_check(_report):
     assert said.startswith("Метка конца (`app_marker`) встречается только раньше метки начала, поэтому измерение"), said
 
 
+@logic("ui: the start page carries what it watches while it waits, the server's answer says what it is now, and the word "
+       "changes once a run's job is written: the page draws itself anew in place (#1463)")
+def _start_page_watches_check(_report):
+    from . import job, ui
+    from .pages import start_page
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        before = ui._watched(root)
+        assert before == "-_-_-", before
+        path = job.state_path(root, "check")
+        path.parent.mkdir(parents=True)
+        path.write_text("{}", encoding="utf-8")
+        after = ui._watched(root)
+        assert after != before and after.endswith("_-_-"), after
+    piece = start_page.progress(None, after)
+    assert f'data-mark="{after}"' in piece and 'data-state="none"' in piece, piece
+    assert "data-mark" not in start_page.progress(None), "a page that does not wait is not told what to watch"
+
+
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
     """[(check name, None if it passed else why)] — the judging half.
 

@@ -56,10 +56,14 @@ def test_the_page_carries_what_it_says_and_nothing_where_there_is_nothing() -> N
 
 
 def test_the_watching_scripts_mark_the_end_before_the_page_is_drawn_anew() -> None:
+    """The investigation's page is loaded again and says the end as it loads;
+    the start page draws itself anew in place and says it once it has, or,
+    where it cannot, marks it and is loaded again (#1463)."""
     pages = Path(kit.__file__).parent
-    for name in ("start.js", "dig_poll.js"):
-        text = (pages / name).read_text(encoding="utf-8")
-        check(name, "E.ended(); location.replace(location.pathname)" in text)
+    check("dig_poll.js", "E.ended(); location.replace(location.pathname)" in (pages / "dig_poll.js").read_text(encoding="utf-8"))
+    text = (pages / "start.js").read_text(encoding="utf-8")
+    check("start.js", "E.chime.say(document.querySelector('.dash[data-chime]'))" in text
+          and "E.ended(); } location.replace(location.pathname)" in text)
 
 
 def test_the_start_page_of_a_report_says_ready_and_has_the_sound_in_all_settings(project) -> None:  # noqa: F811

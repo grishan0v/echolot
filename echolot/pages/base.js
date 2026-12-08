@@ -7,6 +7,23 @@
   var E = window.echolot = { onPick: [] };
   E.$ = function (id) { return document.getElementById(id); };
   E.all = function (sel, root) { return [].slice.call((root || document).querySelectorAll(sel)); };
+  // What a script wires on the page's elements is a wiring (`E.wire`): run
+  // once as the page loads, and again (`E.rewire`) after the start page drew
+  // its main area anew in place (`start.js`), where some elements stayed and
+  // some came new. A wiring binds an element once (`E.once`, by what it binds
+  // it for) and sets what it sets each time it runs.
+  var wires = [], bound = {};
+  E.wire = function (fn) { wires.push(fn); fn(); };
+  E.rewire = function () {
+    wires.forEach(function (fn) { try { fn(); } catch (err) { /* one wiring that fails leaves the others */ } });
+  };
+  E.once = function (el, why) {
+    var seen = bound[why] = bound[why] || (window.WeakSet ? new WeakSet() : null);
+    if (!seen) { var k = '__w_' + why; if (el[k]) return false; el[k] = true; return true; }
+    if (seen.has(el)) return false;
+    seen.add(el);
+    return true;
+  };
 
   // The same text on hover and on focus. It lives inside the open dialog of
   // the mark it describes: a modal dialog is drawn above everything outside it.
@@ -597,9 +614,9 @@
     }
     return out;
   }
-  E.all('details').forEach(function (d) {
+  E.wire(function () { E.all('details').forEach(function (d) {
     var s = d.querySelector(':scope > summary');
-    if (!s || d.classList.contains('lang')) return;
+    if (!s || d.classList.contains('lang') || !E.once(s, 'fold')) return;
     s.addEventListener('click', function (ev) {
       if (!M.on() || ev.defaultPrevented) return;
       // a link or a button inside the summary does what it does
@@ -619,7 +636,7 @@
         M.glide(tile || d.parentElement, toggle, { watch: below(d, d.closest('main')).concat(opening ? [] : body) });
       }
     });
-  });
+  }); });
 
   // A square of the overview, or a level's count, leads to its check: a smooth scroll, then one ring on the check.
   E.all('.dots a, .legend a').forEach(function (a) {
@@ -682,10 +699,11 @@
 // under the other.
 (function () {
   var NEAR = 64;
-  Array.prototype.forEach.call(document.querySelectorAll('[data-level]'), function (grid) {
+  var E = window.echolot;
+  E.wire(function () { Array.prototype.forEach.call(document.querySelectorAll('[data-level]'), function (grid) {
     var named = grid.getAttribute('data-level');
     var cols = Array.prototype.filter.call(grid.children, function (el) { return el.matches(named); });
-    if (cols.length !== 2) return;
+    if (cols.length !== 2 || !E.once(grid, 'level')) return;
     function measure() {
       grid.classList.remove('level');
       var a = cols[0].getBoundingClientRect(), b = cols[1].getBoundingClientRect();
@@ -705,7 +723,7 @@
     });
     seen.observe(grid);
     cols.forEach(function (col) { Array.prototype.forEach.call(col.children, function (el) { seen.observe(el); }); });
-  });
+  }); });
 })();
 
 // The end of a run the reader started and watched (#1470): a recording on the
@@ -747,40 +765,51 @@
       });
     } catch (err) { /* no sound: the title and the screen reader say it all the same */ }
   }
-  E.chime = { play: play, on: on };
   E.ended = function () { try { sessionStorage.setItem(ENDED, location.pathname); } catch (err) { /* nothing to carry */ } };
 
   // The switch and the buttons to hear each sound, in All settings.
-  var box = E.$('sound-on');
-  if (box) {
-    box.checked = on();
-    box.addEventListener('change', function () {
-      try { if (box.checked) localStorage.removeItem(KEY); else localStorage.setItem(KEY, 'off'); } catch (err) { /* this page only */ }
+  E.wire(function () {
+    var box = E.$('sound-on');
+    if (box && E.once(box, 'sound')) {
+      box.checked = on();
+      box.addEventListener('change', function () {
+        try { if (box.checked) localStorage.removeItem(KEY); else localStorage.setItem(KEY, 'off'); } catch (err) { /* this page only */ }
+      });
+    }
+    E.all('[data-chime-play]').forEach(function (b) {
+      if (E.once(b, 'sound')) b.addEventListener('click', function () { play(b.getAttribute('data-chime-play')); });
+    });
+  });
+
+  // What the page says of the end at `at`: its sound, the words to a screen
+  // reader, and the mark in the title of a tab in the background. The page
+  // drawn anew after a run ended says it as it loads; the start page, which
+  // draws itself anew in place, says it once it has (`start.js`).
+  function say(at) {
+    if (!at) return;
+    var what = at.getAttribute('data-chime'), said = at.getAttribute('data-chime-said') || '', title = document.title;
+    document.documentElement.setAttribute('data-chimed', what);
+    if (on()) play(what);
+    // A region that is there before its words is one a screen reader listens to.
+    var live = E.$('chime-said');
+    if (live) live.remove();
+    live = document.createElement('p');
+    live.className = 'vh';
+    live.id = 'chime-said';
+    live.setAttribute('role', what === 'fail' ? 'alert' : 'status');
+    document.body.appendChild(live);
+    setTimeout(function () { live.textContent = said; }, 300);
+    if (!document.hidden) return;
+    document.title = W('chime.title', { said: said, title: title });
+    document.addEventListener('visibilitychange', function back() {
+      if (document.hidden) return;
+      document.title = title;
+      document.removeEventListener('visibilitychange', back);
     });
   }
-  E.all('[data-chime-play]').forEach(function (b) {
-    b.addEventListener('click', function () { play(b.getAttribute('data-chime-play')); });
-  });
+  E.chime = { play: play, on: on, say: say };
 
   var was = null;
   try { was = sessionStorage.getItem(ENDED); sessionStorage.removeItem(ENDED); } catch (err) { was = null; }
-  var at = document.querySelector('[data-chime]');
-  if (!at || was !== location.pathname) return;
-  var what = at.getAttribute('data-chime'), said = at.getAttribute('data-chime-said') || '', title = document.title;
-  document.documentElement.setAttribute('data-chimed', what);
-  if (on()) play(what);
-  // A region that is there before its words is one a screen reader listens to.
-  var live = document.createElement('p');
-  live.className = 'vh';
-  live.id = 'chime-said';
-  live.setAttribute('role', what === 'fail' ? 'alert' : 'status');
-  document.body.appendChild(live);
-  setTimeout(function () { live.textContent = said; }, 300);
-  if (!document.hidden) return;
-  document.title = W('chime.title', { said: said, title: title });
-  document.addEventListener('visibilitychange', function back() {
-    if (document.hidden) return;
-    document.title = title;
-    document.removeEventListener('visibilitychange', back);
-  });
+  if (was === location.pathname) say(document.querySelector('[data-chime]'));
 })();

@@ -789,6 +789,14 @@ seconds. With script on the list is redrawn in place once a second, and the
 button and its line follow the choice of a scenario and the number of launches
 as you change them.
 
+With script on, the start page also changes state without loading again: when
+a run starts or ends, an agent ends or a hunt closes, including one started
+from a terminal, the page draws its new state in place. It asks the server
+every two seconds while it waits. A card that stays keeps its place and what
+you did on it, such as an open fold or a number typed; a card that comes new
+fades in, and nothing moves where the system asks for less motion. A phone
+plugged in or out still shows once the page is loaded again.
+
 ## The other pages
 
 A rail of icons at the left of every page leads to them: **Overview** (the

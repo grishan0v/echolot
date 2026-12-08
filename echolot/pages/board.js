@@ -6,14 +6,15 @@
 // shows the flags the page was drawn with, and Dig deeper sends what is
 // flagged when it is pressed.
 (function () {
-  var form = document.getElementById('board-form');
-  if (!form) return;
-  var hint = document.getElementById('fa-hint');
-  var go = document.querySelector('button[type="submit"][form="board-form"]');
-  function flags() { return Array.prototype.slice.call(document.querySelectorAll('input.fl-i')); }
+  var E = window.echolot;
+  // What is flagged now, on the board as it stands: the start page may have
+  // drawn it anew in place (`start.js`).
   function sync() {
+    if (!document.getElementById('board-form')) return;
+    var hint = document.getElementById('fa-hint');
+    var go = document.querySelector('button[type="submit"][form="board-form"]');
     var n = 0;
-    flags().forEach(function (f) {
+    Array.prototype.slice.call(document.querySelectorAll('input.fl-i')).forEach(function (f) {
       var row = document.getElementById('fa-' + f.dataset.key);
       if (row) row.hidden = !f.checked;
       if (f.checked) n++;
@@ -24,5 +25,5 @@
   document.addEventListener('change', function (ev) {
     if (ev.target.classList && ev.target.classList.contains('fl-i')) sync();
   });
-  sync();
+  if (E && E.wire) E.wire(sync); else sync();
 })();

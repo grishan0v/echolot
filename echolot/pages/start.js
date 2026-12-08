@@ -6,26 +6,30 @@
     var range = document.createRange(); range.selectNodeContents(el);
     var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
   }
-  E.all('[data-copy]').forEach(function (btn) {
-    var src = E.$(btn.getAttribute('data-copy')), said = E.$('next-said'), word = btn.textContent, back = null;
+  E.wire(function () { E.all('[data-copy]').forEach(function (btn) {
+    if (!E.once(btn, 'copy')) return;
+    var word = btn.textContent, back = null;
+    var src = function () { return E.$(btn.getAttribute('data-copy')); };
+    var said = E.$('next-said');
     function say(text, shown) {
+      said = E.$('next-said');
       btn.textContent = shown; if (said) said.textContent = text;
       clearTimeout(back); back = setTimeout(function () { btn.textContent = word; }, 2000);
     }
     function byHand() {
-      select(src);
+      select(src());
       var done = false;
       try { done = document.execCommand('copy'); } catch (err) { done = false; }
       if (done) say(W('kit.copied'), W('kit.copied')); else say(W('kit.selected_copy'), W('kit.selected'));
     }
     btn.addEventListener('click', function () {
-      if (!src) return;
-      var text = src.textContent;
+      if (!src()) return;
+      var text = src().textContent;
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).then(function () { say(W('kit.copied'), W('kit.copied')); }, byHand);
       } else byHand();
     });
-  });
+  }); });
 })();
 
 // The button that checks the app. It is a form and works without any of
@@ -33,7 +37,7 @@
 // of a scenario and the number of launches, and the list of a run is redrawn
 // in place instead of the whole page being loaded again.
 (function () {
-  var E = window.echolot, form = E.$('check-form'), go = E.$('check-go'), hint = E.$('check-hint');
+  var E = window.echolot;
   // A sentence of the page's, with a name written in backticks as code.
   function say(el, text) {
     el.textContent = '';
@@ -42,87 +46,115 @@
       node.textContent = part; el.appendChild(node);
     });
   }
-  if (form && go && hint) {
+  // The form's pieces as the page stands now: the start page may have drawn
+  // them anew in place.
+  function parts() {
+    return { form: E.$('check-form'), go: E.$('check-go'), hint: E.$('check-hint'), count: E.$('launches'),
+             field: E.$('launches-f'), anew: E.$('check-anew') };
+  }
+  var typed = false, sent = false;
+  function picked(form) {
     var offers = {};
     try { offers = JSON.parse(form.getAttribute('data-offers') || '{}'); } catch (err) { offers = {}; }
-    var count = E.$('launches'), field = E.$('launches-f'), anew = E.$('check-anew'), typed = false;
-    function picked() {
-      var one = E.all('input[name="what"]').filter(function (el) { return el.type !== 'radio' || el.checked; })[0];
-      return one ? offers[one.value] : null;
-    }
-    // The number in the field, when it is one the server takes; '' else.
-    function number() {
-      if (!count || count.disabled || !count.validity.valid || !/^[0-9]+$/.test(count.value)) return '';
-      return String(parseInt(count.value, 10));
-    }
-    // `chose`: another scenario was chosen. The field takes its number,
-    // unless one was typed: that one is the person's.
-    function show(chose) {
-      var offer = picked(); if (!offer) return;
-      if (count) {
-        if (chose && !typed && offer.n) count.value = String(offer.n);
-        // A choice whose launches a macrobenchmark decides takes no number:
-        // none is shown, and none is sent.
-        if (field) field.hidden = !offer.asks;
-        count.disabled = !offer.asks;
-      }
-      var n = number(), wrong = !!count && !count.disabled && !n;
-      if (count) {
-        if (wrong) count.setAttribute('aria-invalid', 'true'); else count.removeAttribute('aria-invalid');
-      }
-      // The head's button opens with the state's word for the press, and
-      // takes the choice's once another scenario is chosen.
-      if (chose || !go.hasAttribute('data-dash')) go.textContent = offer.label;
-      go.disabled = !!offer.why;
-      say(hint, offer.why || (wrong ? W('start.count.wrong', { min: count.min, max: count.max })
-        : (offer.hints && offer.hints[n]) || offer.hint));
-      // What a press runs says the number a press would send.
-      if (n && offer.hints && offer.hints[n]) {
-        E.all('pre[data-n]').forEach(function (pre) { pre.textContent = pre.textContent.replace(/ -n [0-9]+/, ' -n ' + n); });
-      }
-      if (anew) anew.hidden = !offer.anew;
-    }
-    E.all('input[name="what"]').forEach(function (el) { el.addEventListener('change', function () { show(true); }); });
-    if (count) count.addEventListener('input', function () { typed = true; show(false); });
-    // Fewer and More, drawn hidden for a page without script: each steps the
-    // number by one within the field's bounds, and is off at its bound.
-    var steps = E.all('.step-b');
-    function bounds() {
-      var n = parseInt(count.value, 10);
-      steps.forEach(function (b) {
-        var by = +b.getAttribute('data-step');
-        b.disabled = count.disabled || (/^[0-9]+$/.test(count.value) && (by < 0 ? n <= +count.min : n >= +count.max));
-      });
-    }
+    var one = E.all('input[name="what"]').filter(function (el) { return el.type !== 'radio' || el.checked; })[0];
+    return one ? offers[one.value] : null;
+  }
+  // The number in the field, when it is one the server takes; '' else.
+  function number(count) {
+    if (!count || count.disabled || !count.validity.valid || !/^[0-9]+$/.test(count.value)) return '';
+    return String(parseInt(count.value, 10));
+  }
+  // `chose`: another scenario was chosen. The field takes its number,
+  // unless one was typed: that one is the person's.
+  function show(chose) {
+    var x = parts(), count = x.count, go = x.go;
+    if (!x.form || !go || !x.hint) return;
+    var offer = picked(x.form); if (!offer) return;
     if (count) {
-      steps.forEach(function (b) {
+      if (chose && !typed && offer.n) count.value = String(offer.n);
+      // A choice whose launches a macrobenchmark decides takes no number:
+      // none is shown, and none is sent.
+      if (x.field) x.field.hidden = !offer.asks;
+      count.disabled = !offer.asks;
+    }
+    var n = number(count), wrong = !!count && !count.disabled && !n;
+    if (count) {
+      if (wrong) count.setAttribute('aria-invalid', 'true'); else count.removeAttribute('aria-invalid');
+    }
+    // The head's button opens with the state's word for the press, and
+    // takes the choice's once another scenario is chosen.
+    if (chose || !go.hasAttribute('data-dash')) go.textContent = offer.label;
+    go.disabled = !!offer.why;
+    say(x.hint, offer.why || (wrong ? W('start.count.wrong', { min: count.min, max: count.max })
+      : (offer.hints && offer.hints[n]) || offer.hint));
+    // What a press runs says the number a press would send.
+    if (n && offer.hints && offer.hints[n]) {
+      E.all('pre[data-n]').forEach(function (pre) { pre.textContent = pre.textContent.replace(/ -n [0-9]+/, ' -n ' + n); });
+    }
+    if (x.anew) x.anew.hidden = !offer.anew;
+  }
+  // Fewer and More, drawn hidden for a page without script: each steps the
+  // number by one within the field's bounds, and is off at its bound.
+  function bounds() {
+    var count = E.$('launches');
+    if (!count) return;
+    var n = parseInt(count.value, 10);
+    E.all('.step-b').forEach(function (b) {
+      var by = +b.getAttribute('data-step');
+      b.disabled = count.disabled || (/^[0-9]+$/.test(count.value) && (by < 0 ? n <= +count.min : n >= +count.max));
+    });
+  }
+  E.wire(function () {
+    var x = parts();
+    if (!x.form || !x.go || !x.hint) return;
+    E.all('input[name="what"]').forEach(function (el) {
+      if (E.once(el, 'check')) el.addEventListener('change', function () { show(true); bounds(); });
+    });
+    if (x.count && E.once(x.count, 'check')) {
+      typed = false;
+      x.count.addEventListener('input', function () { typed = true; show(false); bounds(); });
+    }
+    if (x.count) {
+      E.all('.step-b').forEach(function (b) {
         b.hidden = false;
+        if (!E.once(b, 'check')) return;
         b.addEventListener('click', function () {
+          var count = E.$('launches');
+          if (!count) return;
           var n = parseInt(count.value, 10), by = +b.getAttribute('data-step');
           n = isNaN(n) ? +count.min : Math.min(+count.max, Math.max(+count.min, n + by));
           count.value = String(n); typed = true; show(false); bounds();
         });
       });
-      count.addEventListener('input', bounds);
-      E.all('input[name="what"]').forEach(function (el) { el.addEventListener('change', bounds); });
-      bounds();
     }
     // One press is one press: a second click while the first is on its way
     // would be answered "a check is already running" in place of the run.
-    var sent = false;
-    form.addEventListener('submit', function (ev) { if (sent) ev.preventDefault(); sent = true; });
-    window.addEventListener('pageshow', function () { sent = false; });
+    if (E.once(x.form, 'check')) {
+      sent = false;
+      x.form.addEventListener('submit', function (ev) { if (sent) ev.preventDefault(); sent = true; });
+    }
     // A browser may bring the page back with another choice than it was drawn with.
     show(false);
-  }
+    bounds();
+  });
+  window.addEventListener('pageshow', function () { sent = false; });
 
-  var run = E.$('run'), url = run && run.getAttribute('data-poll'), live = E.$('run-live'), said = E.$('run-said');
-  // The part of the page that changes height with the run: the run's card
-  // where it has one, else the part that checks the app.
-  var M = E.motion, box = (run && run.closest('section')) || E.$('check'), root = document.documentElement;
-  // The line under the page's headline, which names the launch under way.
-  var sub = document.querySelector('.dash-sub > span');
-  var going = !!run && run.getAttribute('data-state') === 'running';
+  // The run's pieces, read again whenever the page is drawn anew in place
+  // (`read`): `url` is where the page asks how things stand, `box` the part
+  // of the page that changes height with the run (the run's card where it
+  // has one, else the part that checks the app), `sub` the line under the
+  // page's headline, which names the launch under way.
+  var M = E.motion, root = document.documentElement;
+  var run, url, live, said, box, sub, going;
+  function read() {
+    var dash = document.querySelector('.dash');
+    run = E.$('run'); live = E.$('run-live'); said = E.$('run-said');
+    url = (dash && dash.getAttribute('data-poll')) || (run && run.getAttribute('data-poll'));
+    box = (run && run.closest('section')) || E.$('check');
+    sub = document.querySelector('.dash-sub > span');
+    going = !!run && run.getAttribute('data-state') === 'running';
+  }
+  read();
   // Motion here is all or nothing (#1391): where the reader asked for less of
   // it, or the browser plays none, the run changes at once.
   function moving() { return !!M && M.on(); }
@@ -137,8 +169,9 @@
       sessionStorage.setItem(KEY, JSON.stringify({ h: box ? box.getBoundingClientRect().height : 0, run: going, ended: !!ended }));
     } catch (err) { /* no storage: the page comes in as a page that is opened does */ }
   }
-  if (box) box.addEventListener('submit', function (ev) {
-    if (!ev.defaultPrevented && ev.target && (ev.target.id === 'check-form' || (run && run.contains(ev.target)))) remember(false);
+  document.addEventListener('submit', function (ev) {
+    if (!box || !ev.target || !box.contains(ev.target) || ev.defaultPrevented) return;
+    if (ev.target.id === 'check-form' || (run && run.contains(ev.target))) remember(false);
   });
   var press = null;
   try { press = JSON.parse(sessionStorage.getItem(KEY) || 'null'); sessionStorage.removeItem(KEY); } catch (err) { press = null; }
@@ -195,15 +228,36 @@
   settle();
 
   // While the phone works, the mark in the top bar pings slowly and what is
-  // under way breathes, as long as someone can see them (`motion.loop`).
-  if (going && M) {
+  // under way breathes, as long as someone can see them (`motion.loop`):
+  // until the run ends, on this page as it is drawn anew in place.
+  var loops = [];
+  function loop() {
+    loops.forEach(function (l) { l.stop(); });
+    loops = [];
+    if (!going || !M) return;
     var mark = document.querySelector('.top .mark');
-    if (mark) M.loop(mark, 'ping');
-    M.loop(run, 'beating');
+    if (mark) loops.push(M.loop(mark, 'ping'));
+    loops.push(M.loop(run, 'beating'));
   }
-  if (!url || !live || !window.fetch || !window.DOMParser) return;
-  var last = null;
-  function later() { setTimeout(ask, 1000); }
+  loop();
+  if (!url || !window.fetch || !window.DOMParser) return;
+  // How often the page asks: every second while a run goes, else every
+  // IDLE ms, whether anything that moves the page from one state to another
+  // happened without it: a run started or ended, an agent, a hunt
+  // (`ui._watched`).
+  var IDLE = 2000, last = null, timer = null;
+  function later(ms) { clearTimeout(timer); timer = setTimeout(going && live ? ask : look, ms || (going && live ? 1000 : IDLE)); }
+  function look() {
+    fetch(url, { cache: 'no-store', credentials: 'same-origin' }).then(function (reply) {
+      if (!reply.ok) throw new Error('refused');
+      return reply.text();
+    }).then(function (text) {
+      var now = new DOMParser().parseFromString(text, 'text/html').getElementById('run-now');
+      var dash = document.querySelector('.dash'), mark = now && now.getAttribute('data-mark');
+      if (mark && dash && mark !== dash.getAttribute('data-mark')) { redraw(false); return; }
+      later();
+    }).catch(function () { later(); });
+  }
 
   // The run as the server drew it is put in place piece by piece, and only
   // what changed: a step under way keeps breathing, a time moves on in
@@ -324,7 +378,7 @@
   // it stood, Stop with it: the page drawn anew has no Stop, and carries on
   // from where this one left off (`settle`) instead of sliding under it.
   function leave(now) {
-    var go = function () { remember(true); E.ended(); location.replace(location.pathname); };
+    var go = function () { redraw(true); };
     if (!now || !box || !moving() || !M.near(box, 0)) { go(); return; }
     glide(now, run.querySelector(':scope > form'));
     // The page is drawn anew once the glide has ended: every animation that
@@ -352,7 +406,120 @@
       var line = now.getAttribute('data-sub');
       if (sub && line && sub.textContent !== line) { if (moving()) M.say(sub, line); else sub.textContent = line; }
       later();
-    }).catch(later);
+    }).catch(function () { later(); });
   }
-  later();
+
+  // ---------- the page drawn anew in place ----------
+  // Something moved the page to another state (a run started or ended, an
+  // agent ended, a hunt closed): the page as the server draws it now is put
+  // in place of this one, and the page is not loaded again. A card that
+  // stays is the same element, brought up to date without a motion; a card
+  // that comes is new, and comes in (`M.T.state`) where motion is on; one
+  // that goes, goes. What the reader did on a card that stays stays: an open
+  // fold, a number typed. The wirings of the page's scripts run again
+  // (`E.rewire`). Where the page that answers needs other scripts than this
+  // one has, or does not answer, the page is loaded again as it was before.
+  // A run that ended says how (`echolot.chime`) once the page is in place.
+  function redraw(ended) {
+    clearTimeout(timer);
+    var back = function () { if (ended) { remember(true); E.ended(); } location.replace(location.pathname); };
+    fetch(location.pathname + location.search, { cache: 'no-store', credentials: 'same-origin' }).then(function (reply) {
+      if (!reply.ok) throw new Error('refused');
+      return reply.text();
+    }).then(function (text) {
+      if (!fit(new DOMParser().parseFromString(text, 'text/html'))) { back(); return; }
+      last = null;
+      E.rewire();
+      if (ended && E.chime) E.chime.say(document.querySelector('.dash[data-chime]'));
+    }).catch(back);
+  }
+  // A child is found among the old ones by what it is: a card by the part it
+  // holds, anything with an id by its id, a piece of the run by its name,
+  // the rest by its place among the unnamed.
+  function named(n) { return n.nodeType === 1 ? (n.getAttribute('data-holds') || n.id || n.getAttribute('data-k') || '') : ''; }
+  function alike(a, b) { return a.nodeType === b.nodeType && a.nodeName === b.nodeName && named(a) === named(b); }
+  var spare = {}, fresh = [];
+  // `a` brought up to `b`, a node of this document that is no part of it yet.
+  function same(a, b) {
+    if (a.nodeType === 3 || a.nodeType === 8) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; return; }
+    if (a.nodeType !== 1) return;
+    // a fold stays as the reader left it
+    var mine = function (name) { return name === 'open' && a.nodeName === 'DETAILS'; };
+    [].slice.call(b.attributes).forEach(function (at) { if (!mine(at.name) && a.getAttribute(at.name) !== at.value) a.setAttribute(at.name, at.value); });
+    [].slice.call(a.attributes).forEach(function (at) { if (!mine(at.name) && !b.hasAttribute(at.name)) a.removeAttribute(at.name); });
+    var ac = kids(a), bc = [].slice.call(b.childNodes), keyed = {}, out = [];
+    ac.forEach(function (n) { if (named(n)) keyed[named(n)] = n; });
+    var loose = ac.filter(function (n) { return !named(n); });
+    bc.forEach(function (n) {
+      var k = named(n), old = k ? keyed[k] || spare[k] : loose.shift();
+      if (k) { delete keyed[k]; delete spare[k]; }
+      if (old && alike(old, n)) { same(old, n); out.push(old); } else { out.push(n); adopt(n); }
+    });
+    ac.forEach(function (n) { if (out.indexOf(n) < 0 && n.parentNode === a) n.remove(); });
+    for (var i = out.length - 1, ref = null; i >= 0; ref = out[i], i--) {
+      if (out[i].parentNode !== a || out[i].nextSibling !== ref) a.insertBefore(out[i], ref);
+    }
+  }
+  // A part that came new may hold a card that stood elsewhere on the page:
+  // that card, brought up to date, takes its place in it.
+  function adopt(n) {
+    if (n.nodeType !== 1) return;
+    fresh.push(n);
+    E.all('[data-holds]', n).forEach(function (c) {
+      var k = c.getAttribute('data-holds'), old = spare[k];
+      if (!old || old.nodeName !== c.nodeName) return;
+      delete spare[k];
+      same(old, c);
+      c.parentNode.replaceChild(old, c);
+    });
+  }
+  function fit(doc) {
+    var mine = document.querySelector('body > script'), theirs = doc.querySelector('body > script');
+    var page = document.querySelector('body > .page'), next = doc.querySelector('body > .page');
+    if (!mine || !theirs || mine.textContent !== theirs.textContent || !page || !next || !document.querySelector('.dash')
+        || !next.querySelector('.dash')) return false;
+    var style = document.querySelector('head > style'), styled = doc.querySelector('head > style');
+    if (style && styled && style.textContent !== styled.textContent) style.textContent = styled.textContent;
+    document.title = doc.title;
+    // A card may change columns: it is the same card in its new place.
+    spare = {}; fresh = [];
+    E.all('.dash [data-holds]').forEach(function (c) { spare[c.getAttribute('data-holds')] = c; });
+    var had = E.all('.dash-card, .dash-kpis');
+    same(page, document.importNode(next, true));
+    // The drawers stand after the page (`kit.document`), in the server's
+    // order: each by its id.
+    var drawers = {};
+    E.all('body > .drawer').forEach(function (d) { drawers[d.id] = d; });
+    E.all('body > .drawer', doc).forEach(function (d) {
+      var old = drawers[d.id], n = document.importNode(d, true);
+      delete drawers[d.id];
+      if (old) same(old, n);
+      document.body.insertBefore(old || n, mine);
+    });
+    Object.keys(drawers).forEach(function (id) {
+      var d = drawers[id];
+      if (d.classList.contains('on')) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      d.remove();
+    });
+    // What came new comes in: the cards, and the figures over them.
+    if (moving()) {
+      fresh.forEach(function (n) {
+        (n.matches('.dash-card, .dash-kpis') ? [n] : E.all('.dash-card, .dash-kpis', n)).forEach(function (card) {
+          if (had.indexOf(card) >= 0) return;
+          M.anim(card, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }],
+            { duration: M.T.state, easing: M.E.out, fill: 'backwards' });
+        });
+      });
+    }
+    return true;
+  }
+
+  // The run's part of the page, wired again once the page is drawn anew in place.
+  var first = true;
+  E.wire(function () {
+    if (first) { first = false; later(); return; }
+    read();
+    loop();
+    later();
+  });
 })();

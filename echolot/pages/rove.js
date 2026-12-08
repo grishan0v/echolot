@@ -10,8 +10,10 @@
 // row, as the start page's scenarios have. Without script every item is a Tab
 // stop of its own, as a link is.
 (function () {
-  var lists = document.querySelectorAll('[data-rove]');
-  Array.prototype.forEach.call(lists, function (list) {
+  var E = window.echolot;
+  // The items of a list as it stands now: a list the start page drew anew in
+  // place may have other items than it was wired with.
+  function itemsOf(list) {
     // Rows of a table, or items that hold more than their link (`data-rove="in"`,
     // the tickets of the start page's board, whose flags stay Tab stops of
     // their own): the link of each.
@@ -19,32 +21,39 @@
     var items = inner
       ? Array.prototype.map.call(inner, function (el) { return el.querySelector('a'); }).filter(Boolean)
       : Array.prototype.filter.call(list.children, function (el) { return el.matches('a, button, [data-tip]'); });
+    return { inner: inner, items: items };
+  }
+  function wire() { Array.prototype.forEach.call(document.querySelectorAll('[data-rove]'), function (list) {
+    var items = itemsOf(list).items;
     if (items.length < 2) return;
     var on = items.filter(function (el) { return el.getAttribute('aria-pressed') === 'true'; })[0] || items[0];
     items.forEach(function (el) { el.tabIndex = el === on ? 0 : -1; });
+    if (!E.once(list, 'rove')) return;
     // How many items stand in the first row: the step of up and down.
     // A table's rows stand in a column: one row at a time.
-    function row() {
+    function row(got) {
+      var inner = got.inner, items = got.items;
       if (list.tagName === 'TBODY') return 1;
       if (inner) return items.filter(function (el) { return el.closest('li').offsetTop === inner[0].offsetTop; }).length || 1;
       var top = items[0].offsetTop, n = 0;
       while (n < items.length && items[n].offsetTop === top) n++;
       return n || 1;
     }
-    function go(i) {
-      var to = items[Math.max(0, Math.min(items.length - 1, i))];
-      items.forEach(function (el) { el.tabIndex = el === to ? 0 : -1; });
-      to.focus();
-    }
     list.addEventListener('keydown', function (ev) {
-      var at = items.indexOf(document.activeElement);
+      var got = itemsOf(list), items = got.items, at = items.indexOf(document.activeElement);
       if (at < 0) return;
-      var step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: row(), ArrowUp: -row() }[ev.key];
+      function go(i) {
+        var to = items[Math.max(0, Math.min(items.length - 1, i))];
+        items.forEach(function (el) { el.tabIndex = el === to ? 0 : -1; });
+        to.focus();
+      }
+      var step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: row(got), ArrowUp: -row(got) }[ev.key];
       if (step) go(at + step);
       else if (ev.key === 'Home') go(0);
       else if (ev.key === 'End') go(items.length - 1);
       else return;
       ev.preventDefault();
     });
-  });
+  }); }
+  if (E && E.wire) E.wire(wire); else wire();
 })();
