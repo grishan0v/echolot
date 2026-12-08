@@ -1352,10 +1352,14 @@ def compare_reads(report_dir: Path, since: float) -> tuple[str, str] | None:
         fresh = False
     found = comparison(report_dir) if fresh else None
     if found is not None:
-        verdict = found["plain"]["verdict"]
-        said = ". ".join(str(part).rstrip(".") for part in (verdict.get("headline"), verdict.get("text")) if part)
-        if said:
-            return said + ".", "reading"
+        # Its headline and sentence, each said by a page in its language
+        # from the verdict's facts (#1574): "Slower by 0.7 s. It went …".
+        from . import moves
+        parts = [part for part in moves.said_verdict(found["plain"]) if part]
+        if parts:
+            ends = [Said(part.key, str(part).rstrip("."), **part.args) for part in parts]
+            ends[-1] = Said(ends[-1].key, str(ends[-1]) + ".", **ends[-1].args)
+            return joined(ends, ". "), "reading"
     said = compare_says(report_dir, since)
     return (said, "table") if said else None
 

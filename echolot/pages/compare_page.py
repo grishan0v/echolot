@@ -187,13 +187,14 @@ def _verdict(reading: dict[str, Any], again: str = "", go: str = "", names: Any 
     "After" read again, and what a colour means on this page; beside them
     the whole window before and after."""
     v = reading["verdict"]
+    headline, text = (i18n.said(part) for part in moves.said_verdict(reading))
     scenario = f'<span class="small sub">{e(reading["scenario"])}</span>' if reading.get("scenario") else ""
     noted = _notes(reading, names)
     told = f'{go_said}{again}<p class="small sub">{e(_colours(bool(noted)))}</p>'
     return (f'<article class="tile cmp-h" aria-labelledby="cmp-h"><div class="cmp-say">'
             f'<div class="rowf">{kit.move_pill(v.get("movement"), large=True)}{scenario}</div>'
-            f'<h1 class="h1" id="cmp-h">{kit.heading(v.get("headline"))}</h1>'
-            f'<p class="lead">{kit.prose(v.get("text"))}</p>{warned}{go}{noted}'
+            f'<h1 class="h1" id="cmp-h">{kit.heading(headline)}</h1>'
+            f'<p class="lead">{kit.prose(text)}</p>{warned}{go}{noted}'
             f'{kit.fold(t("kit.details"), told, "foot")}</div>{_window(reading)}</article>')
 
 

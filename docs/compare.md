@@ -1875,7 +1875,11 @@ few runs. `confidence` is the level the ranges are drawn at.
 With `--plain` or `--html` the file holds one more key, `plain`, after all the
 others: `scenario` and `process`, what the two reports are of; `verdict`
 (`movement`: `better`, `worse`, `slower`, `faster`, `no_change` or
-`not_compared`; a `headline` and the sentence, `text`; `checks_moved`, the ids
+`not_compared`; a `headline` and the sentence, `text`; `reason`, why a
+verdict of `not_compared` compared nothing: `same` for one set of recordings
+on both sides, `apart` for two apps or two stretches, `no_time`, `compiled`
+for an app compiled differently, or `window` for a changed anchor;
+`checks_moved`, the ids
 of the checks that moved under a verdict of no clear change, slower or
 faster; `findings_moved`, the findings that moved for sure inside checks
 that did not, under no clear change in a window that runs to the end of the

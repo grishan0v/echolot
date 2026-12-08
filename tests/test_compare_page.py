@@ -271,6 +271,37 @@ def test_the_verdict_is_the_readings_and_the_notes_follow_it():
     check("each with the icon of how much attention it needs", all(n.all("svg") for n in notes))
 
 
+def _same_set(launches):
+    rep = report([entry("gc_pressure")], launches=launches)
+    rep["traces"] = [f"coldStart_iter{i:03d}.perfetto-trace" for i in range(len(launches))]
+    return rep
+
+
+@pytest.mark.parametrize("before, after, headline", [
+    ((1000.0, 1010.0, 1020.0, 1030.0, 1040.0), (2000.0, 2010.0, 2020.0, 2030.0, 2040.0), "Медленнее на 1,0 с"),
+    ((2000.0, 2010.0, 2020.0, 2030.0, 2040.0), (1000.0, 1010.0, 1020.0, 1030.0, 1040.0), "Быстрее на 1,0 с"),
+    ((1920.0, 1900.0, 1980.0), None, "С обеих сторон одни и те же записи")])
+def test_a_russian_page_says_the_verdict_from_its_facts_in_russian(before, after, headline):
+    """#1574: the headline and the sentence of the verdict in the page's
+    language, its times in the page's unit; the English page the reading's."""
+    sides = ((_same_set(before), _same_set(before)) if after is None else
+             (report([entry("gc_pressure")], launches=before), report([entry("gc_pressure")], launches=after)))
+    cmp = comparison(*sides)
+    v = cmp["plain"]["verdict"]
+    check("the same recordings say their raw window in English", after is not None or "1920.0 ms" in v["text"], v)
+    with i18n.use("ru"):
+        page = read(compare_page.render(cmp))
+    said = [page.one("h1").text, page.one("p", "lead").text]
+    check("the headline is the facts'", said[0] == headline, said)
+    for text in said:
+        check("no English sentence, no ms, no point", not re.search(r"[A-Za-z]{3,}|\bms\b|\d\.\d",
+                                                                    text.replace("\u00a0", " ")), text)
+    with i18n.use("en"):
+        page = read(compare_page.render(cmp))
+    check("in English the reading's own words", [page.one("h1").text, page.one("p", "lead").text]
+          == [v["headline"], v["text"]], v)
+
+
 def test_the_median_after_is_written_one_way_beside_its_limit():
     """#1482: the sentence under the headline said the launch went "to 1.4 s",
     the note under it that it "takes 1.42 s", and the chart's figure 1.4 s

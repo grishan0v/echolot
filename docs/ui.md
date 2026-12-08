@@ -847,7 +847,13 @@ a duration such as `1 min 5 s` on the other pages, what the agent wrote. A
 report's verdict is the page's: its word and its sentence, "The launch takes
 1.9 s. You allowed 0.5 s, so it takes 3.8 times as long.", are said from the
 report's figures in the page's language, on the start page and in the
-report's head. So is what each check found, on its tile and on the start
+report's head. So is a comparison's verdict, on the Check card and at the
+top of the comparison's page: its headline and its sentence are said from
+the comparison's facts, which way it moved and by how much, the two times,
+the share, the launches a side and why nothing was compared, so a page in
+another language says what was measured and leaves out the rest of the
+reading's reasons; `comparison.json`, `comparison.md` and the terminal keep
+the reading's English. So is what each check found, on its tile and on the start
 page's board, said from its rows, and "the main thread" where a bar or a row
 names it; a name from the trace stays as the trace writes it. A tile writes
 its first row's name whole once, beside its figure: its bars and the sentence

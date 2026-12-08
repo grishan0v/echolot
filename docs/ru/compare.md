@@ -1941,7 +1941,10 @@ rows[?change == 'appeared' || (change == 'grew' && holds)]
 С `--plain` или `--html` в файле есть ещё один ключ, `plain`, после всех
 остальных: `scenario` и `process` — о чём два отчёта; `verdict` (`movement`:
 `better`, `worse`, `slower`, `faster`, `no_change` или `not_compared`;
-`headline` и предложение, `text`; `checks_moved` — id проверок, которые
+`headline` и предложение, `text`; `reason` — почему вердикт `not_compared`
+ничего не сравнил: `same` — с обеих сторон одни и те же записи, `apart` — два
+приложения или два отрезка, `no_time`, `compiled` — приложение собрано
+по-разному, `window` — сменился якорь; `checks_moved` — id проверок, которые
 сдвинулись при вердикте «no clear change», `slower` или `faster`;
 `findings_moved` — находки, которые сдвинулись наверняка внутри проверок,
 оставшихся без изменения, при «no clear change» в окне, которое идёт до конца

@@ -28,6 +28,7 @@ import http.client
 import io
 import json
 import os
+import re
 import socket
 import sys
 import time
@@ -1230,6 +1231,27 @@ def test_check_again_compares_with_the_report_before_it(project):
     check("which says the same, as a page", after.one("h1").text == "Faster by 0.4 s"
           and [a.text for a in ways(after)] == ["Overview", "Report", "Comparison"]
           and after.one("nav", "rail").one("a", aria_current="page").text == "Comparison")
+
+
+# A verdict a Russian page says holds none of the reading's English (#1574): no
+# word of three Latin letters, no "ms", no figure with a decimal point.
+NOT_RUSSIAN = re.compile(r"[A-Za-z]{3,}|\bms\b|\d\.\d")
+
+
+@pytest.mark.parametrize("window, headline", [(1500.0, "Быстрее на 0,4 с"), (2500.0, "Явного изменения нет"),
+                                              (None, "С обеих сторон одни и те же записи")])
+def test_a_russian_check_card_says_the_comparison_in_russian(project, window, headline):
+    project.ready().traces().report()
+    site, _ = serving(project, window=window)
+    press(site, fields={"what": "record:coldStart"})
+    english = read(get(site).body).one("p", id="run-compare").text
+    said = read(get(site, Cookie="echolot-lang=ru").body).one("p", id="run-compare")
+    verdict = said.text.replace("\u00a0", " ")
+    verdict = verdict[verdict.index(".") + 1:verdict.rindex("Посмотреть")].strip()
+    check("the verdict, from the comparison's facts", verdict.startswith(headline + ". "), verdict)
+    check("and none of the reading's English", not NOT_RUSSIAN.search(verdict), verdict)
+    check("the English page says the reading's words", "It was compared with the report before it. " in english
+          and "Measured on" in english or window is None, english)
 
 
 def test_the_link_to_the_comparison_appears_with_its_page(project, monkeypatch):
