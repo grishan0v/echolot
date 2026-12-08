@@ -1544,17 +1544,22 @@ def test_a_missed_end_is_one_banner_in_the_pages_language(code):
           [(n.attrs.get("id"), n.text) for n in about])
     said = about[0].all("p")[0]
     check("the marker in code font", said.one("code").text == "app_marker", said.text)
-    english = "echolot did not find where this scenario ends (app_marker) in 3 of 3 recordings, so"
+    english = "echolot did not find where this scenario ends (app_marker) in any of the 3 recordings, so"
     if code == "en":
         check("the English says it as the CLI does", english in said.text, said.text)
     else:
         check("the Russian page says it in Russian", "did not find" not in said.text
-              and "не нашёл, где заканчивается этот сценарий (app_marker), в 3 из 3 записей" in said.text, said.text)
+              and "не нашёл, где заканчивается этот сценарий (app_marker), ни в одной из 3 записей" in said.text, said.text)
     more = about[0].one("details")
     with i18n.use(code):
         word = i18n.t("kit.more")
-    check("the technical line is behind its More", more.one("summary").text.strip() == word
-          and "app_marker" in more.text and "app_marker" not in more.one("summary").text, more.text)
+    added = more.one("div", "tg-b").text
+    check("its More adds the reason and the step, with the whole command", more.one("summary").text.strip() == word
+          and "echolot probe" in added, added)
+    check("and does not say again what the banner says", not any(again in added for again in (
+        "app_marker", "not about your scenario", "не о вашем сценарии")), added)
+    check("the marker's name stands in the brackets with no pill around it (#1554)",
+          'class="in-p">app_marker</code>)' in report_page.render(rep) if code == "en" else True)
     check("and the yellow tile does not say it again", not page.all("div", id="window-notes")
           or "app_marker" not in page.one("div", id="window-notes").text)
 

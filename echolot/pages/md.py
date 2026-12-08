@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import re
 
+from . import i18n
 from .kit import e, icon
 
 _CODE = re.compile(r"`([^`]+)`")
@@ -41,7 +42,7 @@ _LINK = re.compile(r"\[((?:[^\]\\]|\\.)+)\]\((https://ui\.perfetto\.dev/[^)\s]*)
 
 def _words(text: str) -> str:
     parts = _CODE.split(text)
-    return "".join(f"<code>{e(p)}</code>" if i % 2 else _BOLD.sub(r"<b>\1</b>", e(p))
+    return "".join(f"{i18n.code_open(parts, i)}{e(p)}</code>" if i % 2 else _BOLD.sub(r"<b>\1</b>", e(p))
                    for i, p in enumerate(parts))
 
 

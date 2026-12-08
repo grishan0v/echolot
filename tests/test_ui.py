@@ -2035,7 +2035,8 @@ def test_the_start_page_says_a_missed_end_as_the_report_does(project, lang):
           and ("не нашёл, где заканчивается этот сценарий" in said) == (lang == "ru"), said)
     opens = rows[0].one("a", "dr-o").attrs["href"].lstrip("#")
     told = page.one("div", id=opens).text
-    check("the CLI's line behind its More", "app_marker" in told and told not in said, told)
+    check("its More adds the reason and the step, not what the row says",
+          "echolot probe" in told and "app_marker" not in told, told)
 
 
 def test_a_report_from_before_the_plain_keys(project):

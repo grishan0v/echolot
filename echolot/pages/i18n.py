@@ -283,6 +283,15 @@ def t(key: str, **params: Any) -> str:
     return _PLACE.sub(fill, _text(key, params))
 
 
+def code_open(parts: list[str], i: int) -> str:
+    """The opening tag of the code of `parts[i]`, a name between the pieces
+    of text around it: `in-p` where it stands alone in brackets,
+    "(app_marker)", whose pill's padding would read as a space inside them
+    (`base.css`). Every page writes a name in backticks with it."""
+    alone = parts[i - 1].endswith("(") and i + 1 < len(parts) and parts[i + 1].startswith(")")
+    return '<code class="in-p">' if alone else "<code>"
+
+
 def markup(key: str, **params: Any) -> str:
     """A message as markup, for an element's text and never an attribute's:
     its words escaped, a name in backticks as <code>, a value that is `Html`
@@ -296,8 +305,9 @@ def markup(key: str, **params: Any) -> str:
                 value = figure(params[bit])
                 out.append(str(value) if isinstance(value, Html) and not code else html.escape(str(value), quote=False))
         return "".join(out)
-    return "".join(f"<code>{piece(p, True)}</code>" if i % 2 else piece(p, False)
-                   for i, p in enumerate(_TICKS.split(_text(key, params))))
+    parts = _TICKS.split(_text(key, params))
+    return "".join(f"{code_open(parts, i)}{piece(p, True)}</code>" if i % 2 else piece(p, False)
+                   for i, p in enumerate(parts))
 
 
 # ---------------------------------------------------------------------------

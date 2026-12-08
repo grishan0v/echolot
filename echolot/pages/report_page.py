@@ -764,11 +764,11 @@ def _warned(report: dict[str, Any]) -> str:
     # in the page's language where that says what the file says.
     v = plain.said_verdict(report) if (report.get("verdict") or {}).get("warning") else {}
     out = []
-    lines, anchors = split_notes(report)
+    lines, anchors, adds = split_notes(report)
     if v.get("warning"):
-        # One message of the missed anchor (#1554): what the CLI says of it is
-        # its technical side, behind the banner's More, not a banner of its own.
-        details = "".join(f"<p>{kit.prose(n)}</p>" for _, n in (kit.marked(a) for a in anchors))
+        # One message of the missed anchor (#1554): the CLI's note on it is not
+        # a banner of its own, and the banner's More adds only what it does not say.
+        details = "".join(f"<p>{kit.prose(n)}</p>" for n in dict.fromkeys(adds))
         more = kit.fold(t("kit.more"), details) if details else ""
         out.append(f'<div class="tile warn lv-red" id="window-warning" role="note">{kit.icon_tile("warn")}'
                    f'<div class="stack gap-2"><p>{kit.prose(i18n.said(v["warning"]))}</p>{more}</div></div>')
@@ -984,16 +984,19 @@ def window_notes(report: dict[str, Any]) -> list[str]:
     return split_notes(report)[0]
 
 
-def split_notes(report: dict[str, Any]) -> tuple[list[str], list[str]]:
-    """`window_notes`, and those of them that say where an anchor missed or
-    never closed: the red banner's More holds them where it says the same
-    (#1554)."""
+def split_notes(report: dict[str, Any]) -> tuple[list[str], list[str], list[str]]:
+    """`window_notes`; those of them that say where an anchor missed or never
+    closed, which the red banner says in its place (#1554); and what its More
+    adds to the banner on each of those: why the numbers run where they do,
+    and what to check (`_anchor_more`)."""
     w = report.get("window") or {}
     told: list[str] = []
+    more: list[str] = []
 
     class Told(_Notes):
         @staticmethod
         def anchor(case: str, key: str, glob: str, **facts: Any) -> str:
+            more.append(_anchor_more(case, key, **facts))
             told.append(line := _Notes.anchor(case, key, glob, **facts))
             return line
 
@@ -1001,12 +1004,26 @@ def split_notes(report: dict[str, Any]) -> tuple[list[str], list[str]]:
         lines = (render_mod.left_out_lines(report, _Notes) + render_mod._diverged_lines(w, _Notes)
                  + launch_mod.mixed_lines(w, _Notes) + render_mod._window_warning_lines(w, Told))
     except (KeyError, TypeError, ValueError, ZeroDivisionError):
-        return [], []
+        return [], [], []
 
     def bare(line: str) -> str:
         return re.sub(r"^>\s*", "", line).replace("**", "")
 
-    return [bare(line) for line in lines], [bare(line) for line in told]
+    return [bare(line) for line in lines], [bare(line) for line in told], more
+
+
+def _anchor_more(case: str, key: str, **facts: Any) -> str:
+    """What the banner of a missed or unfinished anchor does not say itself:
+    where the measurement ran instead, the names the recording holds that
+    read like the mark, and what to check, with the whole command."""
+    if case == "unfinished":
+        return t("report.more.unfinished")
+    fallback = t(f"report.more.fallback.{key}")
+    if case == "before_start":
+        return t("report.more.before_start", fallback=fallback)
+    near = [n for n in facts.get("near") or [] if isinstance(n, str)]
+    said = t("report.note.anchor.near", n=len(near), names=", ".join(f"`{n}`" for n in near)) if near else ""
+    return t("report.more.missed", fallback=fallback, near=said)
 
 
 def _measured(report: dict[str, Any], ctx: Any) -> str:
