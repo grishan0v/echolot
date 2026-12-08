@@ -82,6 +82,7 @@ from . import launch as launch_mod
 from .merge import metric_of
 from .files import runs as _runs
 from .plain import with_reading as _read
+from .words import Said, joined
 from .words import counted as _counted
 from .words import counted_in_words as _in_words
 
@@ -826,14 +827,14 @@ def _verdict(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any],
         else:
             said = ("The two reports do not measure the same stretch of the app, so every time differs "
                     "for that reason alone.")
-        return {**out, "headline": "These two cannot be compared", "text": said}
+        return {**out, "reason": "apart", "headline": "These two cannot be compared", "text": said}
     if not b["ms"] or not a["ms"]:
-        return {**out, "headline": "No time to compare",
+        return {**out, "reason": "no_time", "headline": "No time to compare",
                 "text": f"One of the two reports has no measured {ctx.noun}, so there are no two times to "
                         "hold against each other."}
     same = _same(before, after, cmp)
     if same:
-        return {**out, "headline": "The same recordings on both sides",
+        return {**out, "reason": "same", "headline": "The same recordings on both sides",
                 "text": f"Both sides are the same recordings: {same}. Nothing in the app can have moved "
                         "between them, so no check below is called better or worse: what moved is the "
                         "tool's or the config's."}
@@ -847,7 +848,7 @@ def _verdict(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any],
         pct = _percent(b["ms"], a["ms"])
         was, now = ctx.say(b["ms"]), ctx.say(a["ms"])
         took = f"The {ctx.noun} took {was} before and {now} after" + (f", {pct}" if pct and was != now else "")
-        return {**out, "by": "window", "headline": "Can't tell: the app was compiled differently",
+        return {**out, "by": "window", "reason": "compiled", "headline": "Can't tell: the app was compiled differently",
                 "text": _said(f"{took}, but the app was compiled {apart[0]} before and {apart[1]} after.",
                               "The same code runs at another speed compiled another way, a cold launch by "
                               "30% or more on one phone, so no move here is called a change: record both on "
@@ -962,13 +963,129 @@ def _window_changed(verdict: dict[str, Any], before: dict[str, Any], after: dict
     pct = _percent(b, a)
     was, now = ctx.say(b), ctx.say(a)
     took = f"The {ctx.noun} took {was} before and {now} after" + (f", {pct}" if pct and was != now else "")
-    return {**verdict, "movement": NOT_COMPARED,
+    return {**verdict, "movement": NOT_COMPARED, "reason": "window",
             "headline": "The window changed: " + ", ".join(compare.anchors_moved(before, after, quote="")),
             "text": _said(f"{took}. The window is not the same on the two sides: "
                           f"{'; '.join(compare.anchors_moved(before, after))}, so the two reports measure "
                           "different stretches and the move may be the anchor's and not the app's.",
                           "No move here is called a change: compare against a report with the new anchor "
                           "on both sides.")}
+
+
+# ---------------------------------------------------------------------------
+# the verdict as a page says it
+
+
+def said_verdict(reading: dict[str, Any]) -> tuple[Any, Any]:
+    """The verdict's headline and its sentence as a page says them (#1574):
+    each the reading's own English, as `comparison.json` keeps it, and a
+    `words.Said` whose message a page in another language says instead,
+    composed from the verdict's facts: which way it moved and by what, the
+    two times in the form the English says them, the share, the launches a
+    side, and why nothing was compared (`reason`). The facts say less than
+    the English does: a page in another language says what was measured,
+    not every reason the reading gives. None for a part the reading lacks."""
+    v = reading.get("verdict") or {}
+    head, text = v.get("headline"), v.get("text")
+    if not head and not text:
+        return None, None
+    window = reading.get("window") or {}
+    move, by, reason = v.get("movement"), v.get("by"), v.get("reason")
+    b, a = _number(v.get("before_ms")), _number(v.get("after_ms"))
+    budget = _number(window.get("budget_ms"))
+    startup = window.get("startup") or {}
+    fb, fa = (_number((startup.get(k) or {}).get("ms")) for k in ("before", "after"))
+    took = _took(b, a, budget) if b and a else None
+    first = _took(fb, fa, None) if fb and fa else None
+    runs = [(window.get(k) or {}).get("runs") for k in ("before", "after")]
+    measured = (Said("cmp.verdict.measured", f"Measured on {runs[0]} before and {runs[1]} after.",
+                     n=runs[0], k=runs[1]) if all(isinstance(r, int) for r in runs) else None)
+    few = measured is not None and min(runs) < LEAST_RUNS
+    parts: list[Any] = []
+    if reason in _REASONS:
+        key, english, text_key, text_english = _REASONS[reason]
+        headline = Said(key, english)
+        parts = [took if reason in ("compiled", "window") else None, Said(text_key, text_english)]
+    elif by == BY_BOTH and first:
+        faster = fa < fb
+        headline = (Said("cmp.verdict.both_first_faster", "Faster to the first frame, slower as a whole") if faster
+                    else Said("cmp.verdict.both_first_slower", "Slower to the first frame, faster as a whole"))
+        parts = [Said("cmp.verdict.first_frame", "To the first frame:"), first, took,
+                 Said("cmp.verdict.both_text", "One reads as faster and the other as slower, so neither is called "
+                                               "a change.")]
+    elif by == "frames" and v.get("frames"):
+        late = [_late_share(v["frames"][k]) for k in ("before", "after")]
+        headline = {BETTER: Said("cmp.verdict.fewer_late", "Fewer frames came late"),
+                    WORSE: Said("cmp.verdict.more_late", "More frames came late")}.get(
+            move, Said("cmp.verdict.no_change", "No clear change"))
+        parts = [Said("cmp.verdict.late", f"Late frames went from {late[0]} to {late[1]}.", was=late[0], now=late[1])]
+    elif move in _REACH and (first if by == BY_STARTUP else took):
+        on_first = by == BY_STARTUP
+        lo, hi = (fb, fa) if on_first else (b, a)
+        gap = plain.hum(abs(hi - lo)) if move in (BETTER, WORSE) else _ms(abs(hi - lo))[1:]
+        key, english = _HEADS[(on_first, move)]
+        headline = Said(key, english.format(gap=gap), gap=gap)
+        parts = ([Said("cmp.verdict.first_frame", "To the first frame:"), first] if on_first else [took])
+        if move not in (BETTER, WORSE):
+            parts.append(Said("cmp.verdict.held", "The move holds, but it is not called a change."))
+    else:
+        moved = bool(v.get("checks_moved") or v.get("findings_moved"))
+        headline = (Said("cmp.verdict.no_change_moved", "No clear change, but something inside moved") if moved
+                    else Said("cmp.verdict.no_change", "No clear change") if move == NO_CHANGE
+                    else Said("cmp.verdict.not_compared", "Not compared"))
+        parts = [took]
+        if move == NO_CHANGE and took is not None and took.key != "cmp.verdict.took" and not few:
+            parts.append(Said("cmp.verdict.not_called", "A move that small or that unsure is not called a change."))
+    if few:
+        parts.append(Said("cmp.verdict.few", f"Too few to tell a change from a hiccup: it takes {LEAST_RUNS} a side.",
+                          n=LEAST_RUNS))
+    elif reason not in ("apart", "no_time", "same"):
+        parts.append(measured)
+    said = joined([p for p in parts if p])
+    return (Said("cmp.verdict.headline", head, said=headline) if head else None,
+            Said("cmp.verdict.text", text, said=said) if text else None)
+
+
+# Why a verdict compared nothing (`reason`): the headline's message and its
+# English, then the sentence's.
+_REASONS = {
+    "same": ("cmp.verdict.same", "The same recordings on both sides", "cmp.verdict.same_text",
+             "Nothing in the app can have moved between them, so no check below is called better or worse."),
+    "apart": ("cmp.verdict.apart", "These two cannot be compared", "cmp.verdict.apart_text",
+              "The two reports are of two apps or of two stretches of one, so nothing here is a change in one."),
+    "no_time": ("cmp.verdict.no_time", "No time to compare", "cmp.verdict.no_time_text",
+                "One of the two reports has no measured time, so there are no two times to hold against each "
+                "other."),
+    "compiled": ("cmp.verdict.compiled", "Can't tell: the app was compiled differently", "cmp.verdict.compiled_text",
+                 "The app was compiled differently before and after, so no move here is called a change."),
+    "window": ("cmp.verdict.window_changed", "The window changed", "cmp.verdict.window_changed_text",
+               "The window is not the same on the two sides, so no move here is called a change."),
+}
+# A move's headline, by whether the first frame decided it and which way it
+# went: the message and its English.
+_HEADS = {
+    (False, BETTER): ("cmp.verdict.faster", "Faster by {gap}"),
+    (False, WORSE): ("cmp.verdict.slower", "Slower by {gap}"),
+    (False, FASTER): ("cmp.verdict.faster_short", "Faster by {gap}, short of a change"),
+    (False, SLOWER): ("cmp.verdict.slower_short", "Slower by {gap}, short of a change"),
+    (True, BETTER): ("cmp.verdict.first_faster", "Faster to the first frame by {gap}"),
+    (True, WORSE): ("cmp.verdict.first_slower", "Slower to the first frame by {gap}"),
+    (True, FASTER): ("cmp.verdict.first_faster_short", "Faster to the first frame by {gap}, short of a change"),
+    (True, SLOWER): ("cmp.verdict.first_slower_short", "Slower to the first frame by {gap}, short of a change"),
+}
+
+
+def _took(b: float, a: float, budget: float | None) -> Said:
+    """"It went from 1.42 s to 2.12 s, 49% more.": the two times in the
+    form the reading says the window's (`_Ctx.said`), and the share."""
+    pair = plain.hum_beside(b, a, budget), plain.hum_beside(a, a, budget)
+    was, now = pair if pair[0] != pair[1] or b == a else plain.hum_apart(b, a)
+    pct = round(abs(a - b) / b * 100) if b > 0 else 0
+    if pct < 1 or was == now:
+        return Said("cmp.verdict.took", f"It went from {was} to {now}.", was=was, now=now)
+    if a > b:
+        return Said("cmp.verdict.took_more", f"It went from {was} to {now}, {pct}% more.", was=was, now=now, pct=pct)
+    return Said("cmp.verdict.took_less", f"It went from {was} to {now}, {pct}% less.", was=was, now=now, pct=pct)
 
 
 # ---------------------------------------------------------------------------

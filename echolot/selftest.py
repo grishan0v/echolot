@@ -18033,6 +18033,56 @@ def _report_one_unit_check(_report):
     assert "<b>0.8 s</b>" in bar and "<b>0.1 s</b>" in bar and " ms<" not in bar, bar
 
 
+@logic("ui: a comparison's verdict is said on a page in its language from the verdict's facts, its times in the "
+       "page's unit, and in English as the reading says it (#1574)")
+def _verdict_from_facts_check(_report):
+    import re as _re
+    from . import moves
+    from .pages import i18n
+    from .words import Said
+
+    def side(ms):
+        return {"ms": ms, "runs": 5}
+    middle = {"middle": [{"late": 3, "count": 16}]}
+    window = {"before": {"runs": 5}, "after": {"runs": 5}, "budget_ms": None,
+              "startup": {"before": side(900.0), "after": side(1300.0)}}
+    cases = [dict(movement=m, by=by, reason=r, frames={"before": middle, "after": middle} if by == "frames" else None,
+                  checks_moved=["gc"] if m == moves.NO_CHANGE and r == "moved" else None)
+             for m, by, r in [(moves.WORSE, "window", None), (moves.BETTER, "window", None),
+                              (moves.SLOWER, "window", None), (moves.FASTER, "window", None),
+                              (moves.WORSE, moves.BY_STARTUP, None), (moves.FASTER, moves.BY_STARTUP, None),
+                              (moves.NO_CHANGE, moves.BY_BOTH, None), (moves.WORSE, "frames", None),
+                              (moves.NO_CHANGE, "window", None), (moves.NO_CHANGE, "window", "moved"),
+                              (moves.NOT_COMPARED, None, None)]
+             + [(moves.NOT_COMPARED, "window", r) for r in ("same", "apart", "no_time", "compiled", "window")]]
+    seen = []
+    for case in cases:
+        reason = case["reason"] if case["reason"] != "moved" else None
+        v = {**case, "reason": reason, "before_ms": 1420.0, "after_ms": 2120.0,
+             "headline": "The reading's headline", "text": "The reading's sentence, 1920.0 ms."}
+        head, text = moves.said_verdict({"verdict": v, "window": window})
+        assert str(head) == v["headline"] and str(text) == v["text"], (head, text)
+        with i18n.use("en"):
+            assert i18n.said(head) == v["headline"] and i18n.said(text) == v["text"]
+        with i18n.use("ru"):
+            said = f"{i18n.said(head)} {i18n.said(text)}"
+        assert not _re.search(r"[A-Za-z]{3,}|\bms\b|\d\.\d", said), (case, said)
+        stack = [head.args["said"], text.args["said"]]
+        while stack:
+            one = stack.pop()
+            if isinstance(one, Said):
+                seen.append(one)
+                stack += [*one.parts, *one.args.values()]
+    told = [(s.key, str(s), i18n.english(s)) for s in seen if s.key and i18n.english(s) != str(s)]
+    assert not told, told
+    with i18n.use("ru"):
+        worse = moves.said_verdict({"verdict": {**cases[0], "before_ms": 1420.0, "after_ms": 2120.0,
+                                                "headline": "Slower by 0.7 s", "text": "x"}, "window": window})
+        assert [i18n.said(p) for p in worse] == ["Медленнее на 0,7\u00a0с", "Было 1,4\u00a0с, стало 2,1\u00a0с: на 49% "
+                                                "дольше. Замеры: 5 до и 5 после."], \
+            [i18n.said(p) for p in worse]
+
+
 @logic("ui: the Launches cells, on the start page and the report, take one digit more where two would read alike, "
        "\"1.21 · 1.24 · 1.31 s\", and keep the head's digits where they read apart or are alike (#1522)")
 def _launch_cells_apart_check(_report):
