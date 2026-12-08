@@ -45,7 +45,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from echolot import fixture, job, plain, project_setup, recorder, time_limit, ui  # noqa: E402
 from echolot import main as main_mod  # noqa: E402
 from echolot.config import Config  # noqa: E402
-from echolot.pages import kit, limit_page, report_page, start_page  # noqa: E402
+from echolot.pages import i18n, kit, limit_page, report_page, start_page  # noqa: E402
 from tests import browser  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_report_page import REACHING_OUT, _blocks, known, make, read  # noqa: E402
@@ -159,6 +159,35 @@ def test_no_limit_yet_the_field_sets_one(project):
     row = limit_row(site)
     check("and the field shows it", row.one("input", name="limit").attrs.get("value") == "2.5"
           and "2.5 s (budget_ms: 2500)" in row.text, row.text)
+
+
+def test_the_drawers_code_in_parentheses_sits_against_its_brackets(project):
+    """#1583: the limit's row in the settings drawer was seen to read
+    "( budget_ms: 2000 )", the pill's padding inside the brackets. A name
+    alone in brackets takes `in-p` (`i18n.code_open`), which `base.css`
+    draws with no padding, and no space stands between it and a bracket."""
+    written(project, "2")
+    site, _ = served(project)
+    for code in ("en", "ru"):
+        with i18n.use(code):
+            body = get(site, "").body
+        drawer = read(body).one("div", id="settings")
+        pills = []
+        for node in drawer.walk():
+            for i, kid in enumerate(node.kids):
+                if getattr(kid, "tag", None) == "code":
+                    before = node.kids[i - 1] if i and isinstance(node.kids[i - 1], str) else ""
+                    after = node.kids[i + 1] if i + 1 < len(node.kids) and isinstance(node.kids[i + 1], str) else ""
+                    if before.rstrip().endswith("(") and after.lstrip().startswith(")"):
+                        pills.append((before, kid, after))
+        check(f"{code}: the limit's row has its key in brackets",
+              any(kid.text == "budget_ms: 2000" for _, kid, _ in pills), [kid.text for _, kid, _ in pills])
+        loose = [(b[-3:], kid.text, a[:3], kid.attrs.get("class")) for b, kid, a in pills
+                 if b.endswith((" ", "\u00a0")) or a.startswith((" ", "\u00a0")) or kid.text != kid.text.strip()
+                 or "in-p" not in (kid.attrs.get("class") or "").split()]
+        check(f"{code}: each sits against its brackets, with no padding", not loose, loose)
+        style = "".join(n.raw() for n in read(body).all("style"))
+        check(f"{code}: and the page draws in-p with none", re.search(r"code\.in-p\s*\{[^}]*padding:\s*0", style), style[:200])
 
 
 def test_a_limit_that_is_set_is_changed(project):
