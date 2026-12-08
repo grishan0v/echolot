@@ -15879,10 +15879,14 @@ def _(report):
     cards, ink in two strengths, a black button, a pale ground for each
     level's word. A token changed by hand could take a pair of them under
     WCAG's 4.5:1 in one theme only; `tokens.pairs` measures every pair a
-    page sets text in, glass laid over what is under it, in both."""
-    from .pages import kit, tokens
+    page sets text in, glass laid over what is under it, in both. A
+    state's word on its segment the report draws only in a theme where it
+    reads (`report_page._mute`, #1555)."""
+    from .pages import kit, report_page, tokens
     for theme in tokens.THEMES:
-        low = [(word, on, round(ratio, 2)) for word, on, ratio in tokens.pairs(theme) if ratio < tokens.MINIMUM]
+        muted = {f"--st-{cls[2:]}" for cls, said in report_page._mute().items() if f"s-mute-{theme}" in said}
+        low = [(word, on, round(ratio, 2)) for word, on, ratio in tokens.pairs(theme)
+               if ratio < tokens.MINIMUM and on not in muted]
         assert not low, (theme, low)
     faces = kit.fonts()
     assert faces.count('font-family: "Outfit"') == 2 and "font-weight: 400;" in faces and "font-weight: 500;" in faces, faces[:300]
@@ -18001,7 +18005,7 @@ def _launch_cells_apart_check(_report):
 
 
 @logic("ui: the main thread's four states are one neutral scale on the start page and the report, from base.css's "
-       "--st-*, and a segment's word reads at 4.5:1 on it in both themes (#1542)")
+       "--st-*, and a segment's word is drawn only in a theme where it reads at 4.5:1 on it (#1542, #1555)")
 def _state_scale_check(_report):
     import re as _re
     from .pages import i18n, kit, report_page, tokens
@@ -18012,12 +18016,17 @@ def _state_scale_check(_report):
             rule = _re.search(rf"\.{prefix}-{state} \{{([^}}]*)\}}", css)
             assert rule and f"background: var(--st-{state});" in rule.group(1), (sheet, state)
     for theme in tokens.THEMES:
-        low = [(w, g) for w, g, r in tokens.pairs(theme) if g.startswith("--st-") and r < tokens.MINIMUM]
-        assert len(tokens.states(theme)) == 4 and not low, (theme, low)
-    report = {"window": {"main_thread": {"on_cpu": 700.0, "waiting_for_cpu": 1200.0, "window_ms": 1900.0}}}
+        low = {g[len("--st-"):] for w, g, r in tokens.pairs(theme) if g.startswith("--st-") and r < tokens.MINIMUM}
+        muted = {cls[2:] for cls, said in report_page._mute().items() if f"s-mute-{theme}" in said}
+        assert len(tokens.states(theme)) == 4 and low == muted, (theme, low, muted)
+    assert report_page._mute()["s-wait"] == " s-mute-dark", report_page._mute()
+    report = {"window": {"main_thread": {"on_cpu": 700.0, "waiting_for_cpu": 1200.0, "in_kernel": 20.0,
+                                         "window_ms": 1920.0}}}
     with i18n.use("en"):
         bar = report_page._main_thread(report, "1.9 s", "1.9 s")
-    assert '<i class="s-wait s-small"' in bar and '<i class="s-on s-small"' not in bar, bar
+    # The same rule for every state: a word where it fits, and out of the theme where it does not read.
+    assert '<i class="s-wait s-mute-dark"' in bar and '<i class="s-on"' in bar, bar
+    assert '<i class="s-kernel s-small"' in bar, bar
 
 
 @logic("ui: the pages say what report.md notes of the window in their own words and language, without the "

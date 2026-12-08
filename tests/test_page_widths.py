@@ -126,6 +126,48 @@ def test_where_the_bar_names_its_states_no_name_is_cut(chrome, tmp_path, width):
         tab.close()
 
 
+# Each segment of the main thread's bar: its state, whether a word is drawn inside it, the word's width and the
+# segment's, and the ratio of the word's colour to the segment's, as WCAG counts it.
+SEGMENTS = """(() => {
+  const rgb = c => { const m = c.match(/^rgba?\\(([^)]*)\\)/), s = c.match(/^color\\(srgb ([^)]*)\\)/);
+    return m ? m[1].split(/[ ,]+/).slice(0, 3).map(Number) : s[1].split(' ').slice(0, 3).map(x => Number(x) * 255); };
+  const lum = c => { const [r, g, b] = rgb(c).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  return [...document.querySelectorAll('.seg i')].map(i => { const st = getComputedStyle(i);
+    return [i.className.split(' ')[0], Boolean(i.textContent) && parseFloat(st.fontSize) > 0, i.scrollWidth, i.clientWidth,
+            ratio(st.color, st.backgroundColor)]; });
+})()"""
+
+
+@pytest.mark.parametrize("width", [700, 1280])
+@pytest.mark.parametrize("theme", ["light", "dark", "dark by the switch"])
+def test_a_segment_writes_its_label_only_where_it_fits_and_reads(chrome, tmp_path, width, theme):
+    """#1555: a state's label went inside its segment by a rule of its own
+    state's, and "waiting for a free core" got none in either theme. One rule
+    for every segment now: the label is inside where it fits there whole and
+    reads at 4.5:1 in the theme the page is in; elsewhere the key and the
+    tip name it. Over a launch of all four states: two wide enough for their
+    labels, one too narrow for its own, and one very narrow."""
+    rep = a_launch(5000.0, 4500.0)
+    rep["window"]["main_thread"] = {"on_cpu": 900.0, "sleeping": 1700.0, "waiting_for_cpu": 2300.0,
+                                    "in_kernel": 100.0, "window_ms": 5000.0}
+    tab = opened(chrome, tmp_path, rep, width, 900, dark=theme == "dark")
+    try:
+        if theme == "dark by the switch":
+            tab.eval("document.documentElement.dataset.theme = 'dark'")
+        segs = tab.eval(SEGMENTS)
+        check("the bar draws the four states", [s[0] for s in segs] == ["s-on", "s-sleep", "s-wait", "s-kernel"], segs)
+        drawn = [s for s in segs if s[1]]
+        check("every label drawn inside fits its segment", all(inner <= shown for _, _, inner, shown, _ in drawn), drawn)
+        check("and reads at 4.5:1 or more on it", all(r >= 4.5 for *_, r in drawn), drawn)
+        check("the narrow segment has none", not segs[3][1], segs[3])
+        check("the two wide ones have theirs where they read: the wait step's in the light alone",
+              [s[0] for s in drawn] == (["s-sleep", "s-wait"] if theme == "light" else ["s-sleep"]), segs)
+    finally:
+        tab.close()
+
+
 # The two labels of the limit's bar, and the bar: where each starts and ends on the screen.
 LABELS = """[...document.querySelectorAll('.lim-k span')].map(s => { const r = s.getBoundingClientRect();
   return [s.textContent, r.left, r.right, r.top, r.bottom]; }).concat([(b => [b.left, b.right])(

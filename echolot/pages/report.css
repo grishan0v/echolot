@@ -37,10 +37,15 @@
 .seg i { display: flex; align-items: center; min-width: 6px; border-radius: var(--r-m); padding: 0 var(--s3); overflow: hidden; white-space: nowrap;
   font-style: normal; font-size: var(--t-sm); font-weight: 500; line-height: 1; }
 .seg .s-small { padding: 0; }
+/* A segment's word is drawn only in a theme where it reads on its ground at 4.5:1 (`report_page._main_thread`): in the
+   other, the key and the tip name the state. */
+:root[data-theme="light"] .seg .s-mute-light, :root[data-theme="dark"] .seg .s-mute-dark { font-size: 0; padding: 0; }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .seg .s-mute-light { font-size: 0; padding: 0; } }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .seg .s-mute-dark { font-size: 0; padding: 0; } }
 /* The start page's scale for the four states (`base.css`, `--st-*`). */
 .s-on { background: var(--st-on); color: var(--st-on-t); }
 .s-sleep { background: var(--st-sleep); color: var(--st-sleep-t); }
-.s-wait { background: var(--st-wait); }
+.s-wait { background: var(--st-wait); color: var(--st-wait-t); }
 .s-kernel { background: var(--st-kernel); color: var(--st-kernel-t); }
 .seg-k { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); font-size: var(--t-sm); color: var(--ink2); }
 .seg-k li { display: inline-flex; align-items: center; gap: var(--s2); }

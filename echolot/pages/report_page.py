@@ -29,6 +29,7 @@ is read and nothing is numbered at random.
 
 from __future__ import annotations
 
+import functools
 import re
 from typing import Any, Sequence
 
@@ -39,7 +40,7 @@ from .. import merge as merge_mod
 from .. import render as render_mod
 from .. import timeline as timeline_mod
 from ..tp import load_detectors
-from . import kit, md
+from . import kit, md, tokens
 from . import i18n
 from .i18n import markup, message, t
 from .kit import e
@@ -587,9 +588,6 @@ def _runs_cells(report: dict[str, Any], ctx: Any) -> str:
 # The main thread's states as a reader says them, the report's own words in the tooltip.
 _STATES = (("on_cpu", "report.state.on_cpu", "s-on"), ("sleeping", "report.state.sleeping", "s-sleep"),
            ("waiting_for_cpu", "report.state.waiting_for_cpu", "s-wait"), ("in_kernel", "report.state.in_kernel", "s-kernel"))
-# The states whose segment carries its label where it fits: the ground of `s-wait`, the scale's light grey, holds no
-# word at 4.5:1 in the dark theme (`base.css`, `--st-*`), so its label is in the key and the tip alone.
-_WORDED = ("s-on", "s-sleep", "s-kernel")
 # The narrowest the bar is while it shows names inside it: under 700 px the page leaves them to the key (`report.css`),
 # and at 700 px the bar is what is left of 700 after the page's gutters (2 x 24), the tile's padding (2 x 24), the well's
 # (2 x 18) and a scrollbar: some 550 px, less the gaps between its segments. A name is written inside a segment only where
@@ -615,9 +613,22 @@ def _fits_inside(label: str, share: float) -> bool:
     return share / 100 * _BAR_PX >= len(label) * _BAR_CHAR_PX + _BAR_PAD_PX
 
 
+@functools.cache
+def _mute() -> dict[str, str]:
+    """The classes that keep a state's word out of its segment in each theme
+    where it does not read there at 4.5:1 (`tokens.reads`, `report.css`), by
+    the segment's class: `s-mute-dark` on the wait step's."""
+    unread = {theme: tokens.reads(theme) for theme in tokens.THEMES}
+    return {cls: "".join(f" s-mute-{theme}" for theme in tokens.THEMES if not unread[theme].get(cls[2:]))
+            for *_, cls in _STATES}
+
+
 def _main_thread(report: dict[str, Any], took: str, head: str = "") -> str:
     """How the main thread spent the window, as one bar of its states' shares:
-    not when each came, how much of each there was. Every part in the unit
+    not when each came, how much of each there was. A state's label goes
+    inside its segment where it fits there whole and, in each theme, only
+    where it reads on the segment at 4.5:1 (`_mute`); the key under the bar
+    and the tip name every state. Every part in the unit
     and to the digits of the head's time (`kit.one_unit`), one under the
     least step "under 0.1 s"."""
     budget = (report.get("window") or {}).get("main_thread") or {}
@@ -632,9 +643,9 @@ def _main_thread(report: dict[str, Any], took: str, head: str = "") -> str:
         said = t(key_)
         share = ms / window * 100
         label = f"{said} · {time}"
-        inside = e(label) if cls in _WORDED and _fits_inside(label, share) else ""
+        inside = e(label) if _fits_inside(label, share) else ""
         tip = f"{e(_budget_label(k, labels.get(k, k)))}&#10;{e(t('report.tip.share', value=kit.exact(ms), share=Figure(f'{share:.1f}'), of=kit.exact(window)))}"
-        seg.append(f'<i class="{cls}{"" if inside else " s-small"}" style="flex:{ms:.2f} 1 0" tabindex="0" data-tip="{tip}">{inside}</i>')
+        seg.append(f'<i class="{cls}{_mute()[cls] if inside else " s-small"}" style="flex:{ms:.2f} 1 0" tabindex="0" data-tip="{tip}">{inside}</i>')
         key.append(f'<li><i class="sw {cls}"></i>{e(said)} <b>{e(time)}</b> {share:.0f}%</li>')
     spent = t("report.mt.title", took=took)
     return (f'<div class="well mt"><p class="mt-t">{e(spent)}</p>'
