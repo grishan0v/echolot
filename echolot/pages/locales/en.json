@@ -242,6 +242,7 @@
   "start.head.recorded": {"one": "of {n} launch recorded", "other": "of {n} launches recorded"},
   "start.head.so_far": "{time} so far",
   "unit.s": "{n} s",
+  "unit.pct": "{n}%",
   "unit.min": "{n} min",
   "unit.min_s": "{m} min {s} s",
   "unit.h": "{n} h",

@@ -1176,7 +1176,7 @@ def split(parts: Sequence[dict[str, Any]], note: str = "") -> str:
         tip = p.get("tip")
         focus = f' tabindex="0" data-tip="{e(chr(10).join(tip))}"' if tip else ""
         bar.append(f'<i class="{look}" style="width:{share * 100:.2f}%"{focus}></i>')
-        key.append(f'<span><i class="sw {look}"></i><span>{p["name_html"]}, {e(i18n.figure(p["figure"]))}, {share * 100:.0f}%</span></span>')
+        key.append(f'<span><i class="sw {look}"></i><span>{p["name_html"]}, {e(i18n.figure(p["figure"]))}, {e(t("unit.pct", n=f"{share * 100:.0f}"))}</span></span>')
     if note:
         key.append(f"<span>{e(note)}</span>")
     return f'<div><div class="split">{"".join(bar)}</div><p class="split-k">{"".join(key)}</p></div>'
