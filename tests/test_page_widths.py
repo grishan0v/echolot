@@ -127,8 +127,12 @@ def test_where_the_bar_names_its_states_no_name_is_cut(chrome, tmp_path, width):
 
 
 # Each segment of the main thread's bar: its state, whether a word is drawn inside it, the word's width and the
-# segment's, and the ratio of the word's colour to the segment's, as WCAG counts it.
-SEGMENTS = """(() => {
+# segment's, and the ratio of the word's colour to the segment's, as WCAG counts it. Read once the fonts are in
+# and base.js has measured each label against its segment, a frame after: read before that, a label is where
+# the server's estimate put it, in the face the browser fell back to.
+SEGMENTS = """(async () => {
+  await document.fonts.ready;
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
   const rgb = c => { const m = c.match(/^rgba?\\(([^)]*)\\)/), s = c.match(/^color\\(srgb ([^)]*)\\)/);
     return m ? m[1].split(/[ ,]+/).slice(0, 3).map(Number) : s[1].split(' ').slice(0, 3).map(x => Number(x) * 255); };
   const lum = c => { const [r, g, b] = rgb(c).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
