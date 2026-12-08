@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -162,6 +163,26 @@ def test_recordings_named_by_collect_are_one_scenario(project):
     check("the command, as a person would type it",
           pre == f"echolot analyze {folder}/coldStart_iter*.perfetto-trace -c echolot.yml --html "
                  "-o .echolot/out/elsewhere", pre)
+
+
+def test_a_russian_page_says_the_recordings_of_a_folder_and_their_sizes_in_russian(project):
+    """#1575: what each kind is, its size with the page's unit and decimal
+    sign, in the page's language; the English page as it was."""
+    site = site_of(project.ready())
+    folder = recordings(project.root.parent / "ci-artefact", *[f"coldStart_iter{i:03d}.perfetto-trace" for i in range(3)],
+                        size=2048)
+    with (folder / "sent.perfetto-trace").open("wb") as f:
+        f.truncate(3 * 1024 ** 3 // 2)
+    reply = press(site, "elsewhere/look", {"folder": str(folder)}, Cookie="echolot-lang=ru")
+    kinds = read(reply.body).one("div", "opts").text.replace("\u00a0", " ")
+    for said in ("3 записи, 6 КБ", "Названы командой echolot collect по сценарию coldStart",
+                 "Имена без сценария", "1 запись, 1,5 ГБ", "Чтение займёт около"):
+        check(f"{said!r} is said", said in kinds, kinds)
+    check("no English unit, no decimal point, no English sentence",
+          not re.search(r"\b[KMG]B\b|\d\.\d|recording|Named", kinds), kinds)
+    _, page = look(site, folder)
+    check("the English page as it was", "One recording, 1.5 GB, the newest made" in page.text.replace("\u00a0", " ")
+          and "Names that say no scenario" in page.text, page.text)
 
 
 # As Macrobenchmark names them: `<Class>_<method>_iterNNN_<yyyy-MM-dd-HH-mm-ss>`.

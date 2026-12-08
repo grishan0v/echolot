@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -32,7 +33,8 @@ from tests.test_collect_fake_adb import (  # noqa: E402,F401
     wrapper,
 )
 from tests.test_ui_check import a_run, adb, page_of, press, project, quiet  # noqa: E402,F401
-from tests.test_ui import site_of  # noqa: E402
+from tests.test_report_page import read  # noqa: E402
+from tests.test_ui import get, site_of  # noqa: E402
 
 
 class Phone(_CtrlC):
@@ -303,6 +305,29 @@ def test_the_start_page_offers_what_a_failed_round_left_and_deletes_exactly_that
           and not recording.sidecar(trace).exists() and (whole / "coldStart_iter000.perfetto-trace").exists(),
           (reply.status, list(traces.rglob("*"))))
     check("and the line is gone", not page_of(site).all("div", id="run-left"))
+
+
+def test_a_russian_page_says_the_sizes_left_in_its_own_units(project):  # noqa: F811
+    """#1575: «2 КБ», «1,5 ГБ» on a Russian page, in the row and in its fold."""
+    a_run(project.ready(), "collect", end="failed", done=1)
+    traces = project.root / ".echolot" / "traces"
+    traces.mkdir(parents=True, exist_ok=True)
+    big, small = traces / "coldStart_iter000.perfetto-trace", traces / "coldStart_iter001.perfetto-trace"
+    with big.open("wb") as f:
+        f.truncate(3 * 1024 ** 3 // 2)
+    small.write_bytes(b"x" * 2048)
+    for trace in (big, small):
+        recording.write(trace, {"scenario": "coldStart"})
+    leftovers.ended(project.root, {"scenario": "coldStart", "started": time.time() - 30, "out": str(traces),
+                                   "wrote": [str(big), str(small)]}, "failed")
+    said = read(get(site_of(project), Cookie="echolot-lang=ru").body).one("div", id="run-left")
+    row, fold = (said.one("p").text.replace("\u00a0", " "), said.one("ul").text.replace("\u00a0", " "))
+    check("the row says the whole in Russian", "1,5 ГБ" in row, row)
+    check("and the fold each item", "1,5 ГБ" in fold and "2 КБ" in fold, fold)
+    for text in (row, fold):
+        check("no English unit, no decimal point", not re.search(r"\b[KMG]B\b|\d\.\d", text), text)
+    english = page_of(site_of(project)).one("div", id="run-left").text.replace("\u00a0", " ")
+    check("the English page as it was", "(1.5 GB)" in english, english)
 
 
 def test_a_run_that_ended_well_says_earlier_attempts_left_it(project):  # noqa: F811

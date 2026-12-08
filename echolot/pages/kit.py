@@ -181,10 +181,10 @@ HEAD_SCRIPT = """<script>
 """
 
 
-# A number and the unit after it, in a page's text: "1.2 s", "280 ms", "1,919 ms", "64 MB". The CLI's words join them
-# with a plain space (`plain.hum`), which is right for a terminal; on a page the line may break between them and leave
-# "1.2" at a line's end and "s" at the next one's start (#1167).
-_UNIT = re.compile(r"(?<=\d) (?=(?:ns|µs|ms|s|min|h|KB|kB|KiB|MB|MiB|GB|GiB|Hz|fps)(?![\w]))")
+# A number and the unit after it, in a page's text: "1.2 s", "280 ms", "1,919 ms", "64 MB", "2 КБ". The CLI's words
+# join them with a plain space (`plain.hum`), which is right for a terminal; on a page the line may break between them
+# and leave "1.2" at a line's end and "s" at the next one's start (#1167).
+_UNIT = re.compile(r"(?<=\d) (?=(?:ns|µs|ms|s|min|h|KB|kB|KiB|MB|MiB|GB|GiB|КБ|МБ|ГБ|Hz|fps)(?![\w]))")
 # A tag, a comment, or what an element holds that is not a reader's text: a script's, a style's, or code a reader may
 # copy, where a no-break space would go along into a terminal.
 _RAW = re.compile(r"<(script|style|textarea|pre|code)\b[^>]*>.*?</\1\s*>|<!--.*?-->|<[^>]*>", re.S | re.I)
