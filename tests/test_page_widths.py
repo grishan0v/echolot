@@ -162,8 +162,8 @@ def test_a_segment_writes_its_label_only_where_it_fits_and_reads(chrome, tmp_pat
         check("every label drawn inside fits its segment", all(inner <= shown for _, _, inner, shown, _ in drawn), drawn)
         check("and reads at 4.5:1 or more on it", all(r >= 4.5 for *_, r in drawn), drawn)
         check("the narrow segment has none", not segs[3][1], segs[3])
-        check("the two wide ones have theirs where they read: the wait step's in the light alone",
-              [s[0] for s in drawn] == (["s-sleep", "s-wait"] if theme == "light" else ["s-sleep"]), segs)
+        check("the two wide ones have theirs, the wait step's in the dark too (#1573)",
+              [s[0] for s in drawn] == ["s-sleep", "s-wait"], segs)
     finally:
         tab.close()
 
