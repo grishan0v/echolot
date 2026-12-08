@@ -19068,7 +19068,7 @@ def _investigation_card_check(_report):
     card = drawn(opened_at="2023-11-14T22:13:20+00:00")
     runs = 5 * answer_page.runs_of(_report)
     assert figures(card) == [("6", "rounds"), (str(runs), "recordings"), ("—", "causes")], figures(card)
-    assert ">“why is the launch slow”<" in card and ">Open for 10 min<" in card, card
+    assert ">“why is the launch slow”<" in card and ">Open for 10 minutes<" in card, card
     assert re_.findall(r'href="/hunt-report/3/(\d)"', card) == ["3", "4", "5"], card
     assert "Its report is on disk and does not read as a report." in card and 'data-rove="in"' in card, card
     assert ">Round 3<" in card and ">3<" not in card, "each round's number once"
@@ -19101,10 +19101,10 @@ def _investigation_card_check(_report):
     assert 'id="inv-going"' not in drawn({"status": "running", "hunt": 4}), "another investigation's agent"
     closed = drawn(status="concluded", verdict={"causes": [{"title": "a"}, {"title": "b"}]},
                    closed_at="2026-11-11T11:00:00+00:00")
-    assert figures(closed)[2] == ("2", "causes") and ">Closed after 2 h<" in closed, figures(closed)
+    assert figures(closed)[2] == ("2", "causes") and ">Closed after 2 hours<" in closed, figures(closed)
     assert ">Closed<" in drawn(status="concluded", closed_at="2026-11-11T09:00:20+00:00"), "no span under a minute"
     russian = drawn(code="ru", opened_at="2023-11-14T22:13:20+00:00")
-    assert ">Идёт 10 мин<" in russian and ">Открыть расследование<" in russian, russian
+    assert ">Идёт 10 минут<" in russian and ">Открыть расследование<" in russian, russian
     assert "Расследование" in russian and figures(russian)[0] == ("6", "раундов") and "«why is the launch slow»" in russian, \
         russian
     assert not re_.search(r">[^<]*\b(Round|Open|rounds|causes)\b", russian), russian

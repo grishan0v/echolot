@@ -1496,8 +1496,22 @@ def _investigations(view: dict[str, Any], link: Link, but: Any = None) -> str:
             f'{e(t("start.invs.title"))}</h2>{more}</div>{lost}{listed}</section>')
 
 
-# The rounds the Investigation card lists, the last ones; the earlier are counted.
+# The rounds the Investigation card lists, the last ones.
 _ROUNDS_SHOWN = 4
+# How long an investigation ran, in words, by the unit it is said in.
+_SPAN_SAID = {"m": "ready.span.m", "h": "ready.span.h", "d": "ready.span.d"}
+
+
+def _inv_span(seconds: float) -> str:
+    """How long an investigation has run or ran, in words, rounded as the
+    list of investigations says it (`hunt._ran_for`): "2 hours", "27 days"
+    (#1620). Nothing under a minute: "0 minutes" says nothing of it."""
+    mins = seconds / 60
+    if mins < 1:
+        return ""
+    n, unit = ((round(mins), "m") if mins < 90 else (round(mins / 60), "h") if mins < 2880
+               else (round(mins / 1440), "d"))
+    return t(_SPAN_SAID[unit], n=n)
 
 
 def _inv_card(dug: dict[str, Any] | None, link: Link) -> str:
@@ -1521,8 +1535,7 @@ def _inv_card(dug: dict[str, Any] | None, link: Link) -> str:
     opened, ended = when_epoch(hunt.get("opened_at")), when_epoch(hunt.get("closed_at")) if not is_open else None
     now = dug.get("now")
     took = (ended if ended is not None else now) - opened if opened is not None and (ended or now) else None
-    # In minutes, and only from a minute: "0 s" says nothing of an investigation.
-    span = kit.lasted(round(took / 60) * 60) if took is not None and took >= 60 else ""
+    span = _inv_span(took) if took is not None else ""
     sub = (t("dash.inv.open_for" if is_open else "dash.inv.closed_after", span=span) if span
            else t("dash.inv.open" if is_open else "dash.inv.closed"))
     pill = (f'<span class="st blue" id="inv-going"><span class="inv-pulse" aria-hidden="true"></span>'

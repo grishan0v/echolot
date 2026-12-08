@@ -222,7 +222,10 @@ says how a move is called and opens the comparison's page. Where this card
 stands, the Check card does not say the comparison again.
 
 While an investigation is open, and beside the agent's answer, the card
-**Investigation** shows it. It gives the question in quotes and three
+**Investigation** shows it. Under its title it says how long the
+investigation has gone on, "Open for 27 days", or how long it ran once
+closed, "Closed after 2 hours", in the words the list of investigations
+uses. It gives the question in quotes and three
 figures: the rounds it filed, the launches they recorded, and the causes of
 its answer, or a dash while it has none. Under them come the last four
 rounds as steps. Each step's round opens its report and says what changed
