@@ -368,7 +368,7 @@ def test_the_question_the_press_asked_is_said_in_the_page_s_language_and_unit(pr
         "key": "dig.question.over", "question": record["question"], "scenario": "coldStart",
         "took_ms": 1920, "budget_ms": 500}, record.get("asked"))
     for headers, said in (({}, "What makes coldStart take 1.9 s against a time limit of 0.5 s?"),
-                          ({"Cookie": "echolot-lang=ru"}, "Почему coldStart занимает 1,9 с при пределе 0,5 с?")):
+                          ({"Cookie": "echolot-lang=ru"}, "Почему coldStart занимает 1,9 с при лимите 0,5 с?")):
         answer = page(get(site, "hunt/1/answer", **headers))
         head = answer.one("h1").text
         check("the head says it", head == said, head)
@@ -377,6 +377,23 @@ def test_the_question_the_press_asked_is_said_in_the_page_s_language_and_unit(pr
         check("as does the About row", said in about, about)
         card = page(get(site, "", **headers)).one("section", id="investigation").one("p", "inv-q").text
         check("and the start page's Investigation card", said in card and "1,920" not in card, card)
+
+
+def test_a_limit_set_at_520_ms_is_said_as_it_was_set():
+    """One unit for both times, to the digits the limit needs: "0.5 s" is a
+    limit nobody set (#1601)."""
+    from echolot.pages import answer_page, i18n
+    english = "What makes coldStart take 1,920 ms against a time limit of 520 ms?"
+    hunt = {"question": english, "asked": {"key": "dig.question.over", "question": english,
+                                           "scenario": "coldStart", "took_ms": 1920, "budget_ms": 520}}
+    for code, said in (("en", "What makes coldStart take 1.92 s against a time limit of 0.52 s?"),
+                       ("ru", "Почему coldStart занимает 1,92 с при лимите 0,52 с?")):
+        with i18n.use(code):
+            check(code, answer_page.asked(hunt).replace("\u00a0", " ") == said, answer_page.asked(hunt))
+    round_one = {"question": english, "asked": {**hunt["asked"], "budget_ms": 500}}
+    with i18n.use("ru"):
+        check("a round limit keeps a tenth", answer_page.asked(round_one).replace("\u00a0", " ")
+              == "Почему coldStart занимает 1,9 с при лимите 0,5 с?", answer_page.asked(round_one))
 
 
 def test_a_question_typed_in_is_said_as_it_was_typed(project):

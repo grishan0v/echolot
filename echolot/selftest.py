@@ -16557,7 +16557,7 @@ def _question_in_the_page_s_words_check(_report):
     over = hunt("dig.question.over", "What makes coldStart take 1,920 ms against a time limit of 500 ms?",
                 took_ms=1920, budget_ms=500)
     said = {"en": "What makes coldStart take 1.9 s against a time limit of 0.5 s?",
-            "ru": "Почему coldStart занимает 1,9\u00a0с при пределе 0,5\u00a0с?"}
+            "ru": "Почему coldStart занимает 1,9\u00a0с при лимите 0,5\u00a0с?"}
     for code in ("en", "ru"):
         with i18n.use(code):
             assert answer_page.asked(over) == said[code], answer_page.asked(over)
@@ -16568,6 +16568,11 @@ def _question_in_the_page_s_words_check(_report):
             window = answer_page.asked({**over, "asked": {**over["asked"], "scenario": None}})
             assert "12,500" not in took and " ms" not in took and "мс" not in took, took
             assert ("0.3 s" if code == "en" else "0,3\u00a0с") in slower, slower
+            # A limit set at 520 ms is said as set, and the time beside it to the same digits.
+            odd = answer_page.asked(hunt("dig.question.over", "What makes coldStart take 1,920 ms against a time "
+                                         "limit of 520 ms?", took_ms=1920, budget_ms=520))
+            assert odd == {"en": "What makes coldStart take 1.92 s against a time limit of 0.52 s?",
+                           "ru": "Почему coldStart занимает 1,92\u00a0с при лимите 0,52\u00a0с?"}[code], odd
             assert ("the window" if code == "en" else "окно") in window, window
     typed = {**over, "question": "Why is coldStart slow?"}
     with i18n.use("ru"):

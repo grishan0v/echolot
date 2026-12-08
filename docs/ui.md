@@ -1111,7 +1111,9 @@ which question, the scenario and its times in milliseconds (`asked` in
 Investigation card say the question from those facts, in the page's
 language, with both times in one unit and the page's figures: "What makes
 coldStart take 1.9 s against a time limit of 0.5 s?", «Почему coldStart
-занимает 1,9 с при пределе 0,5 с?». A question typed in at `echolot hunt`,
+занимает 1,9 с при лимите 0,5 с?». Both take the digits the limit needs, up
+to hundredths of a second: a limit set at 520 ms reads "0.52 s", and the time
+beside it "1.92 s". A question typed in at `echolot hunt`,
 or one that names what echolot did not find, is said as it was written.
 
 The dialog has **Copy the request**, for an agent of your own, and, where

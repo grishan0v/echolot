@@ -754,6 +754,18 @@ _ASKED: dict[str, tuple[tuple[str, str], ...]] = {
     "dig.question.took": (("took", "took_ms"),)}
 
 
+def _times(ms: list[float]) -> list[str]:
+    """A question's times in one unit (`kit.one_unit`), to the digits its
+    limit, the second, needs, up to hundredths of a second: a limit set at
+    520 ms reads "0.52 s", not a "0.5 s" nobody typed, and a round one keeps
+    a tenth (#1601)."""
+    if len(ms) < 2 or not plain.hum(max(ms)).endswith(" s"):
+        return kit.one_unit(ms) if ms else []
+    limit = ms[1] / 1000
+    digits = 1 if round(limit, 1) == round(limit, 2) else 2
+    return kit.one_unit(ms, f"{max(ms) / 1000:.{digits}f} s")
+
+
 def asked(hunt: dict[str, Any]) -> str:
     """The investigation's question in the page's language, its times in one
     unit and the page's figures (#1601), said from the facts `dig.asking`
@@ -767,7 +779,7 @@ def asked(hunt: dict[str, Any]) -> str:
     ms = [facts.get(fact) for _, fact in times or ()]
     if times is None or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 for v in ms):
         return question
-    said = dict(zip([word for word, _ in times], kit.one_unit(ms) if ms else [], strict=True))
+    said = dict(zip([word for word, _ in times], _times(ms), strict=True))
     return t(facts["key"], name=_str(facts.get("scenario")) or t("dig.question.the_window"), **said)
 
 
