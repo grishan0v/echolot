@@ -1529,6 +1529,36 @@ def test_a_page_whose_anchors_matched_draws_no_warning():
     check("no warning", not page.all("div", id="window-warning"))
 
 
+@pytest.mark.parametrize("code", ["en", "ru"])
+def test_a_missed_end_is_one_banner_in_the_pages_language(code):
+    """#1554: the red banner and a yellow one under it both said the end was
+    not found, and on a Russian page the red one was English. One banner
+    says it, in the page's language, the marker in code font; what the CLI
+    says of the anchor is under its More. The report as the page reads it
+    from its file, where the warning is the English it was written in."""
+    rep = json.loads(json.dumps(missed_report()))
+    with i18n.use(code):
+        page = page_of(rep)
+    about = [n for n in page.all("div", role="note") if "app_marker" in n.text]
+    check("one banner about the missed end", len(about) == 1 and about[0].attrs.get("id") == "window-warning",
+          [(n.attrs.get("id"), n.text) for n in about])
+    said = about[0].all("p")[0]
+    check("the marker in code font", said.one("code").text == "app_marker", said.text)
+    english = "echolot did not find where this scenario ends (app_marker) in 3 of 3 recordings, so"
+    if code == "en":
+        check("the English says it as the CLI does", english in said.text, said.text)
+    else:
+        check("the Russian page says it in Russian", "did not find" not in said.text
+              and "не нашёл, где заканчивается этот сценарий (app_marker), в 3 из 3 записей" in said.text, said.text)
+    more = about[0].one("details")
+    with i18n.use(code):
+        word = i18n.t("kit.more")
+    check("the technical line is behind its More", more.one("summary").text.strip() == word
+          and "app_marker" in more.text and "app_marker" not in more.one("summary").text, more.text)
+    check("and the yellow tile does not say it again", not page.all("div", id="window-notes")
+          or "app_marker" not in page.one("div", id="window-notes").text)
+
+
 def test_the_request_does_not_lead_with_a_time_of_the_whole_recording():
     q = report_page.question(missed_report())
     check("no 'takes'", "takes" not in q and "no measured window" in q, q)

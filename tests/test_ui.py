@@ -2019,6 +2019,25 @@ def test_the_card_of_a_report_whose_anchor_missed_says_so(project):
           and "The launch takes" not in card.text, card.text)
 
 
+@pytest.mark.parametrize("lang", ["en", "ru"])
+def test_the_start_page_says_a_missed_end_as_the_report_does(project, lang):
+    """#1554: the board's warning row is the report's one message, in the
+    page's language, and what the CLI says of the anchor is behind its More:
+    no second row says it."""
+    from tests.test_report_page import missed_report
+    project.ready().traces().report(data=missed_report())
+    page = read(get(site_of(project), **{"Accept-Language": lang}).body)
+    warn = board_card(page).one("div", "bd-warn")
+    rows = [c for c in warn.all("div", "callout") if "app_marker" in c.text]
+    check("one row about the missed end", len(rows) == 1, [c.text for c in warn.all("div", "callout")])
+    said = rows[0].one("p").text
+    check("in the page's language", ("echolot did not find where this scenario ends" in said) == (lang == "en")
+          and ("не нашёл, где заканчивается этот сценарий" in said) == (lang == "ru"), said)
+    opens = rows[0].one("a", "dr-o").attrs["href"].lstrip("#")
+    told = page.one("div", id=opens).text
+    check("the CLI's line behind its More", "app_marker" in told and told not in said, told)
+
+
 def test_a_report_from_before_the_plain_keys(project):
     old = known()
     del old["verdict"]

@@ -111,6 +111,8 @@ def test_a_note_on_what_was_measured_is_said_without_the_window(case, code):
         check("and in Russian", re.search(r"[а-яё]{4}", warned[0]), warned[0])
     tiles = "".join(re.findall(r'<div class="tile warn lv-(?:yellow|grey)" id="window-(?:notes|said)".*?</div></div>',
                                page, re.S))
+    # Where the red banner says the anchor missed, the note is under its More (#1554).
+    tiles += "".join(re.findall(r'id="window-warning".*?<div class="tg-b">(.*?)</div></details>', page, re.S))
     for name, html in (("the report's notes", tiles), ("the start page's drawer", card)):
         words = " ".join(_shown(html))
         check(f"{name} carry it", warned[0][3:12] in words, words)

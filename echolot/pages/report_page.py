@@ -760,17 +760,25 @@ def _warned(report: dict[str, Any]) -> str:
     scenario's (#557) makes every number under it about something else; a
     set recorded on an emulator, whose every number is the host's (#1390);
     then the CLI's own notes on the window."""
-    v = report.get("verdict") or {}
+    # A report read from its file has the warning as its English: said anew
+    # in the page's language where that says what the file says.
+    v = plain.said_verdict(report) if (report.get("verdict") or {}).get("warning") else {}
     out = []
+    lines, anchors = split_notes(report)
     if v.get("warning"):
+        # One message of the missed anchor (#1554): what the CLI says of it is
+        # its technical side, behind the banner's More, not a banner of its own.
+        details = "".join(f"<p>{kit.prose(n)}</p>" for _, n in (kit.marked(a) for a in anchors))
+        more = kit.fold(t("kit.more"), details) if details else ""
         out.append(f'<div class="tile warn lv-red" id="window-warning" role="note">{kit.icon_tile("warn")}'
-                   f'<p>{kit.prose(v["warning"])}</p></div>')
+                   f'<div class="stack gap-2"><p>{kit.prose(i18n.said(v["warning"]))}</p>{more}</div></div>')
+        lines = [n for n in lines if n not in anchors]
     if (report.get("environment") or {}).get("emulator") is True:
         # Every number under it is the host's (#1390).
         out.append(f'<div class="tile warn lv-yellow" id="emulator" role="note">{kit.icon_tile("warn")}'
                    f'<p>{markup("report.emulator")}</p></div>')
     # What only says what was read beside what warns, each with its own icon, as the start page draws them (#1167).
-    notes = [kit.marked(n) for n in window_notes(report)]
+    notes = [kit.marked(n) for n in lines]
     for warns, ident, tint, face in ((False, "window-said", "lv-grey", "info"), (True, "window-notes", "lv-yellow", "warn")):
         said = "".join(f"<p>{kit.prose(n)}</p>" for w, n in notes if w is warns)
         if said:
@@ -973,13 +981,32 @@ def window_notes(report: dict[str, Any]) -> list[str]:
     A line that warns keeps the CLI's ⚠️ before it (`kit.marked`), so that
     each page draws it with the warning icon and "Read from …" with the
     info icon (#1167)."""
+    return split_notes(report)[0]
+
+
+def split_notes(report: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """`window_notes`, and those of them that say where an anchor missed or
+    never closed: the red banner's More holds them where it says the same
+    (#1554)."""
     w = report.get("window") or {}
+    told: list[str] = []
+
+    class Told(_Notes):
+        @staticmethod
+        def anchor(case: str, key: str, glob: str, **facts: Any) -> str:
+            told.append(line := _Notes.anchor(case, key, glob, **facts))
+            return line
+
     try:
         lines = (render_mod.left_out_lines(report, _Notes) + render_mod._diverged_lines(w, _Notes)
-                 + launch_mod.mixed_lines(w, _Notes) + render_mod._window_warning_lines(w, _Notes))
+                 + launch_mod.mixed_lines(w, _Notes) + render_mod._window_warning_lines(w, Told))
     except (KeyError, TypeError, ValueError, ZeroDivisionError):
-        return []
-    return [re.sub(r"^>\s*", "", line).replace("**", "") for line in lines]
+        return [], []
+
+    def bare(line: str) -> str:
+        return re.sub(r"^>\s*", "", line).replace("**", "")
+
+    return [bare(line) for line in lines], [bare(line) for line in told]
 
 
 def _measured(report: dict[str, Any], ctx: Any) -> str:
