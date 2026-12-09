@@ -1158,7 +1158,8 @@ so a flag moves nothing on the page; with nothing flagged, the line that says
 so stands first and the place for the rows under the button beside it; with
 more than three flagged, the third row says how many more. **Clear** beside the count takes every flag off.
 The button beside **Dig deeper** flags where to start: the checks that need attention, or
-with none of those the two that found the largest thing. One investigation
+with none of those the two that found the largest thing. It is drawn as a
+button, filled apart from its tile, since it is the tile's one action. One investigation
 answers one question, so the request
 ([as the report puts it together](analysing.md#the-report-as-a-page)) leads
 with one, carries the report's warnings, and lists the flagged rows as its
