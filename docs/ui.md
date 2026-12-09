@@ -1196,8 +1196,9 @@ there cannot be flagged. Its question is about the change: "`coldStart` got
 worse since the report before it, in the checks below, as `echolot compare`
 found them". It asks that while the comparison is of this report and finds
 something worse in it; once the app was checked again, the question is the
-report's own. Dig deeper on the report asks the report's question in the
-request, as before.
+report's own. Dig deeper on the report asks the same change while the
+investigation it opens is set against the report before it (below), and the
+report's own question otherwise.
 
 **Set against the report before it.** While that comparison is of this
 report and finds something worse in it, the investigation Dig deeper opens,
@@ -1207,7 +1208,9 @@ the report, after **Check again**), filed in the investigation as its
 report 1 before the agent starts. The investigation's question names the
 change: "What made coldStart 0.5 s slower than the report before it?" where
 the comparison calls the window slower, "What got worse in coldStart since
-the report before it?" where it does not. `--since` says "what changed since
+the report before it?" where it does not. The screen before the start and
+the request the agent gets ask the same change, in the longer words above,
+not the time limit. `--since` says "what changed since
 the report before it, written <when>", and so does the request's last line.
 The agent is told that report 1 is the reference, the build before the
 change, that the recordings behind the report are round 2, and how its
