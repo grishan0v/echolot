@@ -1282,7 +1282,8 @@ keeps the markers until it is built and installed again.
 **When it ends**:
 
 - closed with a verdict: the investigation's page is the answer, with one
-  quiet line on how long it ran and what Claude Code says it spent;
+  quiet line on how long it ran and what Claude Code says it spent, both in
+  the page's language, the sum in its number form ("$1.23", «1,23 $»);
 - closed with a few words and no verdict: those words head the page;
 - stopped: said so, with what it left in the code;
 - stopped at the spending cap: "It reached the spending cap of $10", with

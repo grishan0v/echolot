@@ -69,7 +69,7 @@ from .check import Refusal, _stops_recording
 from .config import DEFAULT_PREFIX, PACKAGE, Config, ConfigError
 from .mark import allowed_entry
 from .pages import compare_page, report_page
-from .words import is_ms
+from .words import Figure, Said, is_ms
 
 JOB = "dig"
 STEP = "agent"
@@ -1414,10 +1414,12 @@ def result(project: Path) -> dict[str, Any] | None:
 
 
 def cost(found: dict[str, Any] | None) -> str | None:
+    """What Claude Code says it spent, "$1.23"; a page writes the number in
+    its language's form, "1,23 $" (#1653)."""
     value = (found or {}).get("total_cost_usd")
     if not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0:
         return None
-    return f"${value:,.2f}"
+    return Said("dig.cost.usd", f"${value:,.2f}", usd=Figure(f"{value:,.2f}".replace(",", "\u00a0")))
 
 
 # How Claude Code says a run ended at `--max-budget-usd` (the Agent SDK's
@@ -1545,8 +1547,8 @@ def view(project: Path, st: dict[str, Any] | None = None, run: dict[str, Any] | 
     by = " from this page" if later == "page" else ""
     words = agent.last_words(found)
     if status == job.DONE and out["verdict"]:
-        out["title"] = f"{who} finished."
-        out["text"] = "Its answer is on this page."
+        out["title"] = Said("dig.ended.answer.title", f"{who} finished.", who=who)
+        out["text"] = Said("dig.ended.answer.text", "Its answer is on this page.")
     elif out["capped"] and status in (job.DONE, job.FAILED):
         # Whatever its exit code: the cap is the reason, and the page says so.
         out["title"] = f"It reached the spending cap of ${out['budget']:g}."
