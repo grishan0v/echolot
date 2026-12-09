@@ -995,8 +995,9 @@ def latest(st: dict) -> list[dict[str, Any]]:
             # Made while the config named this scenario alone (#1311).
             at = cli._rel_to(rep["path"], project)
             entry["old"] = Said(
-                "ready.latest.old", f"It is at `{at}`, from before the config named several scenarios; the "
-                f"next check of {name} compares with it and writes its report to `.echolot/out/{name}/`.",
+                "ready.latest.old", f"{name}'s report is still at `{at}`, where it was written before the config "
+                f"named several scenarios; the next check of {name} compares with it and writes its report to "
+                f"`.echolot/out/{name}/`.",
                 path=at, scenario=name)
             entry["plain"] = joined([entry["plain"], entry["old"]])
         out.append(entry)

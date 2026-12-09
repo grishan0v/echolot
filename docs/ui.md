@@ -236,6 +236,10 @@ cell is a dash: a time with no limit to go to is no distance to one, and of a
 `window: whole` scenario it is only the recording's length. On a wide screen the
 bar is at most 200 px. A scenario with no report
 yet, or with a file that does not read, says so in its pill and has no link.
+A scenario whose report is still the one from before the config named several
+scenarios has a line right under its row that says so in a sentence of its
+own, *coldStart's report is still at `.echolot/out/report.json`*, and where
+its next report goes.
 **Other scenario ›** beside the card's title opens a panel that says where a
 scenario is written, under `scenarios:` in `echolot.yml`, and that the agent
 gives a journey no scenario measures a scenario of its own.
@@ -270,7 +274,8 @@ foot does not say again what the head and its figures say: how long it took
 against the limit, and from how many launches. Only where the head shows no
 time, as in a report that does not say how long it took, does the foot say the
 verdict's sentence. A report
-from before the config named several scenarios says there where it is, and
+from before the config named several scenarios says there where it is, unless
+the card **Scenarios** says it under its row, and
 every link to it opens it, its comparison too: until the scenario has a
 report of its own, the report page reads the one shown here. How
 many checks found something is the lanes' to say. A report with no checks to

@@ -1964,7 +1964,7 @@
   "ready.report.older_config": "The settings have changed since.",
   "ready.latest.none": "No report yet. It appears here once its recordings are read.",
   "ready.latest.unread": "A report file is there and does not read. Run `echolot analyze` again to write it anew.",
-  "ready.latest.old": "It is at `{path}`, from before the config named several scenarios; the next check of {scenario} compares with it and writes its report to `.echolot/out/{scenario}/`.",
+  "ready.latest.old": "{scenario}'s report is still at `{path}`, where it was written before the config named several scenarios; the next check of {scenario} compares with it and writes its report to `.echolot/out/{scenario}/`.",
   "ready.hunt.recorded": "The app was recorded {times}",
   "ready.hunt.not_recorded": "The app was not recorded",
   "ready.hunt.kept_none": " and no report was kept.",
