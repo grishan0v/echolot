@@ -51,6 +51,7 @@ import re
 import shutil
 import sys
 import textwrap
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, Callable
 
@@ -1378,11 +1379,42 @@ FOUND: dict[str, Callable[[list[dict[str, Any]], _Ctx], str]] = {
 }
 
 
+def _binder_calls(report: dict[str, Any], ctx: _Ctx) -> Callable[[str], bool] | None:
+    """Which slice names are `binder_txn`'s calls, where it found some on the
+    main thread: the ones its `name_glob` takes and its `skip_glob` leaves,
+    as its entry ran them, or as its header ships them in an entry that does
+    not say. None where it found none there."""
+    det = next((d for d in report.get("detectors") or [] if d.get("id") == "binder_txn"), None)
+    if not det or not any(on_main("binder_txn", r, ctx.main) for r in det.get("rows") or []):
+        return None
+    shipped = next((d.params for d in load_detectors(DETECTOR_DIR) if d.id == "binder_txn"), {})
+    params = {**shipped, **(det.get("params") or {})}
+    take, skip = str(params.get("name_glob") or ""), str(params.get("skip_glob") or "")
+    return lambda name: fnmatchcase(name, take) and not (skip and fnmatchcase(name, skip))
+
+
+def own_rows(det: dict[str, Any], report: dict[str, Any], ctx: _Ctx | None = None) -> list[dict[str, Any]]:
+    """A check's rows less those another check of the report tells, which its
+    sentence, its tile's figure and its bars leave to that check.
+
+    A binder call on the main thread is a wait for another process: where
+    `binder_txn` found calls there, it tells how long the main thread
+    waited on them, and `main_thread_block` leaves out its rows of those
+    calls. A check whose every row is told elsewhere keeps them all, as
+    does every other check."""
+    rows = list(det.get("rows") or [])
+    if det.get("id") != "main_thread_block":
+        return rows
+    calls = _binder_calls(report, ctx or _Ctx(report))
+    rest = [r for r in rows if not (calls and calls(str(r.get("location") or "")))]
+    return rest or rows
+
+
 def found(det: dict[str, Any], report: dict[str, Any],
           ctx: _Ctx | None = None) -> str | None:
-    """One sentence on what a detector found, from its rows alone. None when it
-    found nothing."""
-    rows = sorted(det.get("rows") or [], key=lambda r: -_value(r))
+    """One sentence on what a detector found, from its own rows
+    (`own_rows`). None when it found nothing."""
+    rows = sorted(own_rows(det, report, ctx), key=lambda r: -_value(r))
     if not rows:
         return None
     return FOUND.get(det.get("id"), _f_generic)(rows, ctx or _Ctx(report))

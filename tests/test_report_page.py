@@ -1813,3 +1813,90 @@ def test_a_whole_recording_heads_with_what_the_checks_found(lang):
     with i18n.use(lang):
         five, three = i18n.t("report.in_all.recording", n=5), i18n.t("report.in_all.recording", n=3)
     check("the rows count the recordings the line does", five in page.text and three not in page.text, page.text[:400])
+
+
+# --- the heavy-work tile beside the binder tile ---------------------------------------------
+
+BINDER_ON_MAIN = [row(MAIN, 72.1, runs="5/5", count=31, max_ms=9.4, thread="main thread", detail="main thread")]
+BLOCK_UNDER_BINDER = [row("binder transaction", 72.1, runs="5/5", count=31, self_ms=72.1, max_ms=9.4, detail=MAIN),
+                      row("activityStart", 120.0, runs="5/5", self_ms=56.5, max_ms=120.0, detail=MAIN),
+                      row("makeApplication", 90.0, runs="5/5", self_ms=44.8, max_ms=90.0, detail=MAIN)]
+
+
+def heavy_work(binder_rows, block_rows=BLOCK_UNDER_BINDER):
+    """The heavy-work tile and its report: a cold start whose main thread's
+    largest slice is `binder transaction`, beside a binder check with
+    `binder_rows`."""
+    report = plain.annotate(make([entry("binder_txn", copy.deepcopy(binder_rows)),
+                                  entry("main_thread_block", copy.deepcopy(block_rows))], duration=900.0, runs=5))
+    return page_of(report).one("article", id="check-main_thread_block"), report
+
+
+def test_the_heavy_work_tile_leaves_the_binder_tiles_calls_to_it():
+    """A binder call on the main thread is a wait for another process, and the
+    binder tile says how long the main thread waited on them: the heavy-work
+    tile does not lead with the same figure and call it its own work."""
+    tile, report = heavy_work(BINDER_ON_MAIN)
+    binder = page_of(report).one("article", id="check-binder_txn").one("span", "n-big").text
+    head = tile.one("div", "num-row")
+    check("the binder tile's figure is the calls'", binder.replace("\xa0", " ") == "72.1 ms", binder)
+    check("the heavy-work tile's headline is not the binder tile's figure",
+          head.one("span", "n-big").text != binder, head.text)
+    check("it names the heaviest of the rest", head.one("code").text == "activityStart", head.text)
+    bars = [b.text for b in tile.one("div", "mb").all("span", "mb-n")]
+    check("its bars leave the calls out", bars == ["activityStart", "makeApplication"], bars)
+    check("its headline is its first bar's figure",
+          head.one("span", "n-big").text == tile.one("div", "mb").all("span", "mb-v")[0].text, head.text)
+    said = tile.one("p", "c-said").text
+    check("its sentence says no own work of the calls", "binder transaction" not in said
+          and said.startswith("The heaviest piece is activityStart"), said)
+    found = next(d for d in report["detectors"] if d["id"] == "main_thread_block")["plain"]["found"]
+    check("nor does the report's", "`binder transaction`" not in found, found)
+    check("Details still lists every row", "binder transaction" in tile.one("details").text, tile.one("details").text)
+
+
+@pytest.mark.parametrize("binder_rows", [
+    pytest.param([], id="binder-found-nothing"),
+    pytest.param([row("Sync Worker", 72.1, runs="5/5", count=31, max_ms=9.4, thread="background",
+                      detail="background")], id="binder-found-another-thread")])
+def test_without_the_binder_tile_on_the_main_thread_the_heavy_work_tile_leads_with_the_calls(binder_rows):
+    """Where the binder tile says nothing of the main thread, the heavy-work
+    tile is the only one to tell its calls, and keeps them first."""
+    tile, report = heavy_work(binder_rows)
+    head = tile.one("div", "num-row")
+    check("it leads with the calls", head.one("code").text == "binder transaction", head.text)
+    bars = [b.text for b in tile.one("div", "mb").all("span", "mb-n")]
+    check("its bars keep them", bars == ["binder transaction", "activityStart", "makeApplication"], bars)
+    check("and so does its sentence", tile.one("p", "c-said").text.startswith(
+        "The heaviest piece is binder transaction: 72.1 ms of its own work"), tile.one("p", "c-said").text)
+
+
+def test_a_heavy_work_tile_of_nothing_but_calls_still_tells_them():
+    """With every row a binder call, there is no rest to lead with: the tile
+    tells the calls as it would alone."""
+    tile, _ = heavy_work(BINDER_ON_MAIN, BLOCK_UNDER_BINDER[:1])
+    check("it leads with the calls", tile.one("div", "num-row").one("code").text == "binder transaction",
+          tile.one("div", "num-row").text)
+    check("in its sentence too", tile.one("p", "c-said").text.startswith("The heaviest piece is binder transaction"),
+          tile.one("p", "c-said").text)
+
+
+def test_a_heavy_work_tile_read_from_its_file_says_what_its_sentence_says():
+    """Read back from report.json, the tile leaves the calls to the binder tile
+    where its sentence is this version's, and leads with them where the
+    report keeps the sentence another version wrote of every row: its
+    figure, its headline and its sentence then tell one row."""
+    _, report = heavy_work(BINDER_ON_MAIN)
+    report = json.loads(json.dumps(report))
+    tile = page_of(report).one("article", id="check-main_thread_block")
+    check("this version's sentence: the rest leads", tile.one("div", "num-row").one("code").text == "activityStart",
+          tile.one("div", "num-row").text)
+    block = next(d for d in report["detectors"] if d["id"] == "main_thread_block")
+    block["plain"]["found"] = ("The heaviest piece is `binder transaction`: 72 ms of its own work, in all 5 launches. "
+                               "That is 8% of the launch. 2 more pieces took long, too.")
+    tile = page_of(report).one("article", id="check-main_thread_block")
+    head = tile.one("div", "num-row")
+    check("another version's sentence: its row leads", head.one("code").text == "binder transaction"
+          and head.one("span", "n-big").text.replace("\xa0", " ") == "72.1 ms", head.text)
+    bars = [b.text for b in tile.one("div", "mb").all("span", "mb-n")]
+    check("with every row on its bars", bars == ["binder transaction", "activityStart", "makeApplication"], bars)
