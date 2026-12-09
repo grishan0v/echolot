@@ -1052,6 +1052,7 @@
   "answer.rounds.no_new": "новых записей нет",
   "answer.rounds.no_new_yet": "новых записей пока нет",
   "answer.rounds.so_far": {"one": "пока {n} раунд", "few": "пока {n} раунда", "many": "пока {n} раундов"},
+  "answer.piece.marked": "то, что отметил агент",
   "answer.piece.round": "{measured}, раунд {n}",
   "answer.piece.note": "измерено в раунде {n}, {measured}",
   "answer.against.title": "Сравнение с отчётом {n}",

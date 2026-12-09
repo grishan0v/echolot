@@ -319,7 +319,7 @@ def test_the_split_bar_is_the_piece_inside_against_the_rest_of_the_window(states
           any(b is bar for b in hero.all("div", "split")) and hero.one("div", "piece") is not None)
 
 
-def marked(state, prefix="AGENTTMP_"):
+def marked_state(state, prefix="AGENTTMP_"):
     """The state with its piece a temporary marker of the agent's: the row
     the verdict's `inside` names carries the prefix, in the reports too."""
     hunt, reports = copy.deepcopy(state)
@@ -328,41 +328,39 @@ def marked(state, prefix="AGENTTMP_"):
     return hunt, {n: json.loads(json.dumps(r).replace(*swap)) if r is not None else None for n, r in reports.items()}
 
 
-@pytest.mark.parametrize("lang, head, rest", [
-    ("en", "Cause: CollectionAdapter.kt:41-58 — 0.9 s of 1.1 s", "the rest of the launch"),
-    ("ru", "Причина: CollectionAdapter.kt:41-58 — 0,9 с из 1,1 с", "остаток запуска"),
+@pytest.mark.parametrize("lang, head, marked", [
+    ("en", "Most of the launch is one screen being built: collection_load takes 0.9 s of the 1.1 s launch",
+     "what the agent marked, 0.9 s, 81%"),
+    ("ru", "Most of the launch is one screen being built: collection_load takes 0.9 s of the 1.1 s launch",
+     "то, что отметил агент, 0,9 с, 81 %"),
 ])
-def test_a_temporary_marker_is_never_the_headlines_name(states, lang, head, rest):
+def test_a_temporary_marker_is_never_the_headlines_name(states, lang, head, marked):
     """#1721: the agent's own marker, put in for a round and taken out of
-    the code before it closed, headed the page. The first cause's place in
-    the code does, and the bar's key says the same."""
+    the code before it closed, headed the page. No cause takes its name
+    either, since a cause's own time is not the marker's: the summary heads
+    the page, and the bar says what the agent marked."""
     with i18n.use(lang):
-        page = page_of(marked(states["many"]))
-    check("the head names the first cause's file and lines, not the marker",
-          page.one("h1").text == head, page.one("h1").text)
+        page = page_of(marked_state(states["many"]))
+    check("the summary's first sentence is the head", page.one("h1").text == head, page.one("h1").text)
     key = page.one("p", "split-k").text
-    check("and so does the bar's key", key.startswith("CollectionAdapter.kt:41-58, 0") and rest in key, key)
-    check("the marker is in neither", "AGENTTMP_" not in page.one("h1").text + key)
-
-
-def test_a_temporary_marker_with_no_place_is_named_by_its_cause_and_with_no_cause_not_at_all(states):
-    hunt, reports = marked(states["many"])
-    hunt["verdict"]["causes"][0]["where"] = []
-    check("a cause with no place: its title", page_of((hunt, reports)).one("h1").text.startswith(
-        f"Cause: {hunt['verdict']['causes'][0]['title']} — "))
-    hunt["verdict"]["causes"] = []
-    page = page_of((hunt, reports))
-    check("no cause: no piece, no bar, and the summary heads the page",
-          "AGENTTMP_" not in page.one("h1").text and not page.all("div", "split"), page.one("h1").text)
+    check("the bar says what the agent marked, with its time and share", key.startswith(marked), key)
+    tip = page.one("div", "split").all("i")[0].attrs["data-tip"].split("\n")
+    check("and so does its tooltip", marked.startswith(tip[0] + ", 0"), tip)
+    causes = [c["title"] for c in states["many"][0]["verdict"]["causes"]]
+    check("the marker is in neither, nor is a cause given the marker's time",
+          "AGENTTMP_" not in page.one("h1").text + key + tip[0]
+          and not any(where in page.one("h1").text + key for where in ("CollectionAdapter", *causes)))
 
 
 def test_a_project_s_own_prefix_is_a_temporary_marker_too(states):
-    hunt, reports = marked(states["many"], prefix="TMPMARK_")
+    hunt, reports = marked_state(states["many"], prefix="TMPMARK_")
     for r in reports.values():
         if r is not None:
             r.setdefault("markers", {})["prefix"] = "TMPMARK_"
+    page = page_of((hunt, reports))
     check("the report's prefix is the one the marker carries",
-          page_of((hunt, reports)).one("h1").text.startswith("Cause: CollectionAdapter.kt:41-58 — "))
+          not page.one("h1").text.startswith("Cause:")
+          and page.one("p", "split-k").text.startswith("what the agent marked"), page.one("h1").text)
 
 
 def test_no_split_bar_without_a_piece_that_is_a_part_of_the_window(states):

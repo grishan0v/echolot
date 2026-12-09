@@ -466,7 +466,7 @@ def _first(lead: str, more: str = "", told: str = "") -> str:
             + (kit.fold(t("kit.details"), told, "foot") if told else "") + "</article>")
 
 
-def _inside(verdict: dict[str, Any], cited: _Cited) -> tuple[str, float, float, int, dict[str, Any]] | None:
+def _inside(verdict: dict[str, Any], cited: _Cited) -> tuple[str | None, float, float, int, dict[str, Any]] | None:
     """The piece that was found, when the verdict names one (`inside`) and
     the report still holds it as a part of the window: its name, its time,
     the window's, the round and its report."""
@@ -485,23 +485,19 @@ def _inside(verdict: dict[str, Any], cited: _Cited) -> tuple[str, float, float, 
     # threads can pass it, and is no part of it to draw.
     if not _ms(value) or not _ms(window) or not 0 < value < window:
         return None
-    named = _named(location, verdict, report)
-    return (named, value, window, n, report) if named else None
+    return _named(location, report), value, window, n, report
 
 
-def _named(location: str, verdict: dict[str, Any], report: dict[str, Any]) -> str | None:
-    """What the head and the bar call the piece. Its name in the report,
-    unless that is one of the agent's temporary markers: the agent put it
-    into the code for a round and took it out before it closed, so it is
-    nowhere in the app the reader wrote (#1721). Then the first cause's
-    place in the code, its file and lines, and where that cause names no
-    place, its title. None where there is neither."""
+def _named(location: str, report: dict[str, Any]) -> str | None:
+    """What the head and the bar call the piece: its name in the report.
+    None where that is one of the agent's temporary markers, by the prefix
+    the report's markers carry or the default one (#1721). The agent put the
+    marker into the code for a round and took it out before it closed, so
+    it is nowhere in the app the reader wrote. No cause takes its place: a
+    cause's own time is not the marker's. The summary heads the page, and
+    the bar says what the agent marked."""
     prefix = _dict(report.get("markers")).get("prefix")
-    if not location.startswith(prefix if isinstance(prefix, str) and prefix else DEFAULT_PREFIX):
-        return location
-    first = next((c for c in _list(verdict.get("causes")) if isinstance(c, dict)), {})
-    place = next((str(w).strip() for w in _list(first.get("where")) if _str(w)), "")
-    return place.rpartition("/")[2] or _str(first.get("title")) or None
+    return None if location.startswith(prefix if isinstance(prefix, str) and prefix else DEFAULT_PREFIX) else location
 
 
 def _cause_headline(found: tuple[str, float, float, int, dict[str, Any]]) -> str:
@@ -511,9 +507,9 @@ def _cause_headline(found: tuple[str, float, float, int, dict[str, Any]]) -> str
     return t("answer.head.cause", what=location, took=plain.hum(value), of=plain.hum(window))
 
 
-def _piece(found: tuple[str, float, float, int, dict[str, Any]] | None) -> str:
+def _piece(found: tuple[str | None, float, float, int, dict[str, Any]] | None) -> str:
     """The piece that was found against the rest of the window, drawn
-    (`_inside`)."""
+    (`_inside`); one of the agent's markers is what the agent marked."""
     if found is None:
         return ""
     location, value, window, n, report = found
@@ -523,8 +519,9 @@ def _piece(found: tuple[str, float, float, int, dict[str, Any]] | None) -> str:
     share = value / window * 100
     measured = report_page.noun_said("answer.piece.median", ctx, n=runs) if runs > 1 else report_page.noun_said("report.one", ctx)
     parts = [
-        {"value": value, "figure": plain.hum(value), "name_html": f"<code>{e(location)}</code>",
-         "tip": [location, f"{kit.exact(value)} ms", report_page.noun_said("answer.piece.share", ctx, share=Figure(f"{share:.1f}")),
+        {"value": value, "figure": plain.hum(value),
+         "name_html": f"<code>{e(location)}</code>" if location else e(t("answer.piece.marked")),
+         "tip": [location or t("answer.piece.marked"), f"{kit.exact(value)} ms", report_page.noun_said("answer.piece.share", ctx, share=Figure(f"{share:.1f}")),
                  t("answer.piece.round", measured=measured, n=n)]},
         {"value": rest, "figure": plain.hum(rest), "name_html": e(report_page.noun_said("answer.piece.rest", ctx)),
          "tip": [report_page.noun_said("answer.piece.else", ctx), f"{kit.exact(rest)} ms",
@@ -910,7 +907,7 @@ def render(hunt: dict[str, Any], reports: verdict_mod.Reports, again: str | None
         # The piece first: it looks the cited rows up, and what the page says
         # of the rounds and of the citations is counted from that.
         inside = _inside(verdict, cited)
-        if inside is not None:
+        if inside is not None and inside[0]:
             # The head names the piece in a line; the summary leads the card under it, whole.
             headline, lead = _cause_headline(inside), _said(summary)
         else:

@@ -1052,6 +1052,7 @@
   "answer.rounds.no_new": "no new recording",
   "answer.rounds.no_new_yet": "no new recording yet",
   "answer.rounds.so_far": {"one": "{n} round so far", "other": "{n} rounds so far"},
+  "answer.piece.marked": "what the agent marked",
   "answer.piece.round": "{measured}, round {n}",
   "answer.piece.note": "measured in round {n}, {measured}",
   "answer.against.title": "Set against report {n}",
