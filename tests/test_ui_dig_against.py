@@ -134,6 +134,59 @@ def test_a_report_a_comparison_found_worse_is_set_against_the_report_before_it(p
     check("and says after which change", CHANGE in answer.body)
 
 
+@pytest.mark.parametrize("about", [None, dig.CHANGE], ids=["from the report", "from the comparison"])
+def test_the_screen_the_request_and_the_investigation_ask_one_question(project, about):
+    """#1717: a report over its limit that the comparison found slower. The
+    screen before the start and the agent's request asked what makes it
+    slower than the limit, and the investigation opened asked what made it
+    slower than the report before it. All three ask the change now."""
+    checked_again(project)
+    site, claude, echolot = serving(project)
+    sent = {**ticked("main_thread_block"), **({"about": about} if about else {})}
+    consent = page(press(site, "dig/ask", sent))
+    asked = " ".join(consent.one("p", "lead").text.split())
+    change = "`coldStart` got worse since the report before it"
+    check("the screen's question is the change", change.replace("`", "") in asked.replace("`", "")
+          and "time limit" not in asked, asked)
+    copied = consent.one("pre", id="dig-request").text
+    check("and so is the request it hands to copy", change in copied and "slower than the limit" not in copied,
+          copied[:400])
+    check("Start", press(site, "dig/start", sent).status == 303)
+    request = claude.argv[2]
+    check("the agent is asked the change, not the limit", change in request
+          and "slower than the limit" not in request, request[:400])
+    record = hunt_mod.find(project.root, "1")
+    check("the investigation it works in asks the same change, in a line",
+          record["question"] == SLOWER == echolot.ran[0][1], record["question"])
+
+
+@pytest.mark.parametrize("lang, said", [
+    ("en", "coldStart got worse since the report before it, in the checks below, as echolot compare found them."),
+    ("ru", "В coldStart стало хуже с предыдущего отчёта — в проверках ниже, как их нашёл echolot compare."),
+])
+def test_the_screen_says_the_change_in_the_page_s_language_and_the_agent_gets_it_in_english(project, lang, said):
+    """#1717: the question about the change showed in English on a Russian
+    screen. The screen says it from the catalog; the request the agent gets
+    keeps the English, the same words as the English screen."""
+    checked_again(project)
+    site, _, _ = serving(project)
+    consent = page(press(site, "dig/ask", ticked("main_thread_block"), Cookie=f"echolot-lang={lang}"))
+    asked = " ".join(consent.one("p", "lead").text.split())
+    check("the screen says the change in its language", said in asked, asked)
+    copied = consent.one("pre", id="dig-request").text
+    check("and the request it hands to copy keeps the English question",
+          "`coldStart` got worse since the report before it, in the checks below, as `echolot compare` found "
+          "them. Find what made them worse, and where that is in the code." in copied, copied[:400])
+
+
+def test_the_english_change_question_is_the_request_s_own():
+    from echolot.pages import i18n, report_page
+    with i18n.use("en"):
+        said = dig.change_said({"scenario": "coldStart"})
+    check("the screen's English is the request's question, word for word",
+          said == report_page.question({"scenario": "coldStart"}, change=True), said)
+
+
 def test_a_comparison_that_found_checks_worse_and_the_launch_no_slower_asks_what_got_worse(project):
     checked_again(project, "faster")
     site, claude, echolot = serving(project)

@@ -788,6 +788,7 @@ def _timeline(rounds: list[tuple[int, dict[str, Any] | None]], hunt: dict[str, A
 # Each question's times: the word its sentence names one by, and the fact.
 _ASKED: dict[str, tuple[tuple[str, str], ...]] = {
     "dig.question.slower": (("by", "slower_ms"),), "dig.question.worse": (), "dig.question.found": (),
+    "dig.question.change": (),
     "dig.question.over": (("took", "took_ms"), ("limit", "budget_ms")),
     "dig.question.within": (("took", "took_ms"), ("limit", "budget_ms")),
     "dig.question.took": (("took", "took_ms"),)}

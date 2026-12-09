@@ -1376,13 +1376,15 @@ def _request(report: dict[str, Any], where: str | None, last: bool, change: bool
     report before it is what it is set against (`dig.since`), else unknown.
     The rows between them are the ticked checks' own. The page's dialog
     holds these two as they are (`kit.ask`), so its copy is this request
-    (#1124)."""
+    (#1124). Set against the report before it, the question is the change,
+    as the investigation's own is (`dig.asking`): the agent answers the
+    question the investigation is opened with (#1717)."""
     n = _runs(report)
     traces = "the one" if n == 1 else f"the {n}"
     which = " (the last report)" if last and where else ""
     tail = f"Traces: {traces} behind {where or 'that report'}{which}. After which change: {since or 'unknown'}."
     warned = warnings(_read(report))
-    blocks = [REQUEST_LEAD + question(report, change),
+    blocks = [REQUEST_LEAD + question(report, change or since is not None),
               *(["\n".join([WARN_HEAD, *(f"- {said}" for said in warned)])] if warned else []),
               *([compared] if compared else [])]
     return "\n\n".join(blocks), tail

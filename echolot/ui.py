@@ -1149,7 +1149,11 @@ def _dig_ask(visit: Visit, params: dict[str, str]) -> Page:
     others = [(dig.adapter(c.key).name, _dig_url(site, "dig-ask", c.key, named))
               for c, w in offered if w is None and c.key != client.key]
     return Page(dig_page.consent({
-        "question": report_page.question(data, change), "picks": picks, "client": client, "why": why,
+        # The question the investigation opens with and the agent gets:
+        # set against the report before it, the change (#1717), said in the
+        # page's language; the request the agent gets keeps it in English.
+        "question": dig.change_said(data) if change or ref is not None else report_page.question(data),
+        "picks": picks, "client": client, "why": why,
         "paths": paths, "phone": _phone(lines), "rounds": rounds, "changed": dig.changed_files(site.project),
         **agent.terms(site.project), "commands": dig.COMMANDS,
         "verdict": dig.VERDICT, "opening": opening,

@@ -19901,3 +19901,19 @@ def _answer_marker_unnamed_check(_report):
     assert answer_page._named("collection_load", report) == "collection_load"
     assert answer_page._named("TMPMARK_x", {"markers": {"prefix": "TMPMARK_"}}) is None
     assert answer_page._named("AGENTTMP_x", {}) is None
+
+
+@logic("dig: set against the report before it, the request the agent gets asks the change, as the investigation it "
+       "opens does, and not the time limit; with no report before it, the report's own question (#1717)")
+def _request_asks_the_change_check(report):
+    from .pages import report_page
+
+    over = {**report, "verdict": {**(report.get("verdict") or {}), "budget_ms": 1.0}}
+    against, _ = report_page._request(over, None, True, since="what changed since the report before it")
+    alone, _ = report_page._request(over, None, True)
+    assert "got worse since the report before it" in against and "slower than the limit" not in against, against
+    assert "got worse since" not in alone, alone
+    from . import dig
+    from .pages import i18n
+    with i18n.use("en"):
+        assert dig.change_said({"scenario": "x"}) == report_page.question({"scenario": "x"}, change=True)
