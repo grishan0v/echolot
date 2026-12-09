@@ -17,7 +17,7 @@ from typing import Any, Callable
 
 from .. import plain
 from ..words import Figure
-from . import kit
+from . import i18n, kit
 from .i18n import Html, markup, t
 from .kit import e
 
@@ -75,7 +75,7 @@ def _behind(found: dict[str, Any], link: Link, look: str) -> str:
                  f'<input type="hidden" name="what" value="{e(behind["what"])}">'
                  '<input type="hidden" name="again" value="1">'
                  f'<button type="submit" class="btn {look}"{" disabled" if why else ""}>{e(t("limit.again"))}</button>'
-                 f'<p class="small sub lim-hint"{status}>{kit.prose(why or behind["hint"])}</p></form>')
+                 f'<p class="small sub lim-hint"{status}>{kit.prose(i18n.said(why or behind["hint"]))}</p></form>')
     elif not behind.get("n"):
         text += " " + e(t("limit.behind.none"))
     return (f'<div class="callout lim-was" id="{ID}-was">{kit.icon("grey")}<div class="stack gap-3">'

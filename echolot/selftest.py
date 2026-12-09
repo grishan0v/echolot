@@ -19081,6 +19081,19 @@ def _comparison_held_check(_report):
     assert "до конца записи" in i18n.said(said, "ru"), i18n.said(said, "ru")
 
 
+
+@logic("ui: the line under Read the recordings again on the limit's card is said in the page's language, as the "
+       "start page says the same button's cost (#1651)")
+def _read_again_line_check(_report):
+    from . import check as check_mod
+    from .pages import i18n
+    said = check_mod.read_again(5, False)
+    assert str(said) == "The 5 recordings that are here are read again: about 10 seconds. The phone is not needed."
+    assert i18n.said(said, "ru").replace("\u00a0", " ") == \
+        "5 записей уже здесь. Чтение займёт около 10 секунд. Телефон не нужен.", i18n.said(said, "ru")
+    assert i18n.said(check_mod.read_again(2, True), "ru").startswith("2 записи ждут чтения")
+    assert i18n.said(check_mod.CHECK_RUNNING, "ru").startswith("Не сейчас: идёт проверка")
+
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
     """[(check name, None if it passed else why)] — the judging half.
 
