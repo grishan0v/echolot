@@ -1037,17 +1037,24 @@ def said_verdict(reading: dict[str, Any]) -> tuple[Any, Any]:
             Said("cmp.verdict.text", text, said=joined(parts)) if text else None)
 
 
-def said_line(reading: dict[str, Any]) -> Any:
+def said_line(reading: dict[str, Any], seconds: bool = False) -> Any:
     """The verdict as one line, the Check card's: the reading's headline and
     sentence joined, "Faster by 0.4 s. The launch went …", and in another
     language a line that says the direction once (#1590): the headline,
     then what was measured after a colon, «Быстрее на 0,4 с: было 1,9 с,
-    стало 1,5 с (−22 %)». None where the reading has neither."""
-    said = _said_facts(reading)
+    стало 1,5 с (−22 %)». None where the reading has neither.
+
+    With `seconds`, the line of a page that says its times in seconds (the
+    start page): a pair under a second in seconds to the hundredth, "from
+    0.17 s to 0.40 s", not the comparison page's "from 170 ms to 400 ms"
+    beside a head of "0.4 s" (#1643)."""
+    said = _said_facts(reading, seconds)
     if said is None:
         return None
     head, text, headline, parts, moved = said
     head = _window_head(reading, head, headline)
+    if seconds:
+        head, text = (_in_seconds(part, reading) for part in (head, text))
     english = ". ".join(str(part).rstrip(".") for part in (head, text) if part) + "."
     if moved and parts and parts[0].key in _THEN:
         took = parts[0]
@@ -1058,6 +1065,33 @@ def said_line(reading: dict[str, Any]) -> Any:
     return Said("cmp.verdict.line", english, said=joined([stop, *parts]))
 
 
+def _seconds(b: float, a: float) -> tuple[str, str]:
+    """Two times under a second in seconds to the hundredth, "0.17 s" and
+    "0.40 s", or the thousandth where the hundredth says them alike."""
+    for digits in (2, 3):
+        said = f"{b / 1000:.{digits}f} s", f"{a / 1000:.{digits}f} s"
+        if said[0] != said[1] or b == a:
+            break
+    return said
+
+
+def _in_seconds(text: Any, reading: dict[str, Any]) -> Any:
+    """The reading's English headline or sentence with a pair under a second,
+    and the gap between them, said as `_seconds` says them: the reading says
+    them in whole milliseconds (`_by_window`)."""
+    v = reading.get("verdict") or {}
+    b, a = _number(v.get("before_ms")), _number(v.get("after_ms"))
+    if not isinstance(text, str) or not b or not a or max(b, a) >= 1000:
+        return text
+    (was, now), gap = _seconds(b, a), _seconds(abs(a - b), abs(a - b))[0]
+    ms = f"{b:.0f} ms", f"{a:.0f} ms", f"{abs(a - b):.0f} ms"
+    for old, new in ((f"from {ms[0]} to {ms[1]}", f"from {was} to {now}"),
+                     (f"took {ms[0]} before and {ms[1]} after", f"took {was} before and {now} after"),
+                     (f" by {ms[2]}", f" by {gap}")):
+        text = text.replace(old, new, 1)
+    return text
+
+
 def _window_head(reading: dict[str, Any], head: Any, headline: Said) -> Any:
     """The headline a page says of a verdict its changed anchors decided:
     "The window changed", whose anchors the sentence and the note name, and
@@ -1065,11 +1099,11 @@ def _window_head(reading: dict[str, Any], head: Any, headline: Said) -> Any:
     return str(headline) if head and (reading.get("verdict") or {}).get("reason") == "window" else head
 
 
-def _said_facts(reading: dict[str, Any]) -> tuple[Any, Any, Said, list[Any], bool] | None:
+def _said_facts(reading: dict[str, Any], seconds: bool = False) -> tuple[Any, Any, Said, list[Any], bool] | None:
     """What `said_verdict` and `said_line` say: the reading's headline and
     sentence, the headline and the sentence's parts from the facts, and
     whether the verdict moved, so that its sentence opens on the two times
-    (`then`, `_took`'s word after a colon)."""
+    (`then`, `_took`'s word after a colon). `seconds` as `said_line`'s."""
     v = reading.get("verdict") or {}
     head, text = v.get("headline"), v.get("text")
     if not head and not text:
@@ -1080,8 +1114,8 @@ def _said_facts(reading: dict[str, Any]) -> tuple[Any, Any, Said, list[Any], boo
     budget = _number(window.get("budget_ms"))
     startup = window.get("startup") or {}
     fb, fa = (_number((startup.get(k) or {}).get("ms")) for k in ("before", "after"))
-    took = _took(b, a, budget) if b and a else None
-    first = _took(fb, fa, None) if fb and fa else None
+    took = _took(b, a, budget, seconds) if b and a else None
+    first = _took(fb, fa, None, seconds) if fb and fa else None
     runs = [(window.get(k) or {}).get("runs") for k in ("before", "after")]
     measured = (Said("cmp.verdict.measured", f"Measured on {runs[0]} before and {runs[1]} after.",
                      n=runs[0], k=runs[1]) if all(isinstance(r, int) for r in runs) else None)
@@ -1112,7 +1146,8 @@ def _said_facts(reading: dict[str, Any]) -> tuple[Any, Any, Said, list[Any], boo
         on_first = by == BY_STARTUP
         lo, hi = (fb, fa) if on_first else (b, a)
         # The gap in the unit the two times are said in (`_took`): "slower by 230 ms" over 170 and 400 ms.
-        gap = ((plain.hum(abs(hi - lo)) if max(lo, hi) >= 1000 else f"{abs(hi - lo):.0f} ms")
+        gap = ((plain.hum(abs(hi - lo)) if max(lo, hi) >= 1000 else
+                _seconds(abs(hi - lo), abs(hi - lo))[0] if seconds else f"{abs(hi - lo):.0f} ms")
                if move in (BETTER, WORSE) else _ms(abs(hi - lo))[1:])
         key, english = _HEADS[(on_first, move)]
         headline = Said(key, english.format(gap=gap), gap=gap)
@@ -1207,10 +1242,11 @@ _HEADS = {
 }
 
 
-def _took(b: float, a: float, budget: float | None) -> Said:
+def _took(b: float, a: float, budget: float | None, seconds: bool = False) -> Said:
     """"It went from 1.42 s to 2.12 s, 49% more.": the two times in the
-    form the reading says the window's (`_Ctx.said`), and the share."""
-    was, now = plain.hum_pair(b, a, budget)
+    form the reading says the window's (`_Ctx.said`), and the share; with
+    `seconds`, a pair under a second in seconds (`_seconds`, `said_line`)."""
+    was, now = _seconds(b, a) if seconds and max(b, a) < 1000 else plain.hum_pair(b, a, budget)
     pct = round(abs(a - b) / b * 100) if b > 0 else 0
     if pct < 1 or was == now:
         return Said("cmp.verdict.took", f"It went from {was} to {now}.", was=was, now=now)

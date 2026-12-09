@@ -909,9 +909,11 @@ the share, the launches a side and why nothing was compared, so a page in
 another language says what was measured and leaves out the rest of the
 reading's reasons, and says the direction once: «Быстрее на 0,4 с: было
 1,9 с, стало 1,5 с (−22 %)» on the Check card. Where both times are under
-a second they are said in whole milliseconds, there and on the comparison's
-chart, «было 170 мс, стало 400 мс (+135 %)»: in tenths of a second the same
-move read «0,2 с … 0,4 с (+136 %)», a share its figures do not give.
+a second, the comparison's page says them in whole milliseconds, in its
+head and on its chart, «было 170 мс, стало 400 мс (+135 %)», and the Check
+card in seconds to the hundredth, as the start page says its other times,
+«было 0,17 с, стало 0,40 с (+135 %)»: in tenths of a second the same move
+read «0,2 с … 0,4 с (+136 %)», a share its figures do not give.
 `comparison.json`,
 `comparison.md` and the terminal keep the reading's English. So is what each check found, on its tile and on the start
 page's board, said from its rows, and "the main thread" where a bar or a row
