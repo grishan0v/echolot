@@ -623,7 +623,7 @@ def test_two_builds_compiled_differently_get_no_direction():
     check("the note still names it", "compile" in next(n for n in got["notes"] if n["id"] == "unlike")["warnings"])
     same = reading(slow, side((630.0, 635.0, 640.0, 645.0, 650.0), "verify", "install"))
     check("the same filter by another reason is judged as ever (#809)",
-          same["verdict"]["movement"] == moves.BETTER and same["verdict"]["headline"] == "Faster by 0.3 s",
+          same["verdict"]["movement"] == moves.BETTER and same["verdict"]["headline"] == "Faster by 300 ms",
           same["verdict"])
 
 

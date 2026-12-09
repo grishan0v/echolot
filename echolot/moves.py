@@ -445,7 +445,10 @@ class _Ctx:
 
     def said(self, b: float, a: float) -> tuple[str, str]:
         """The window's two times as `say` says them, and with the digits
-        that tell them apart where they would read alike (`plain.hum_apart`)."""
+        that tell them apart where they would read alike (`plain.hum_apart`);
+        in whole milliseconds where both are under a second (`plain.hum_pair`)."""
+        if max(b, a) < 1000:
+            return plain.hum_pair(b, a)
         pair = self.say(b), self.say(a)
         return pair if pair[0] != pair[1] or b == a else plain.hum_apart(b, a)
 
@@ -720,7 +723,9 @@ def _by_window(b: dict[str, Any], a: dict[str, Any], ctx: _Ctx,
     window that runs to the end of the recording is as long as the
     recording, and its late frames judge it."""
     say = ctx.say if whole else plain.hum
-    was, now = say(b["ms"]), say(a["ms"])
+    # Under a second, both in whole milliseconds, as the verdict's sentence says them (`plain.hum_pair`, #1643).
+    under = max(b["ms"], a["ms"]) < 1000
+    was, now = (f"{b['ms']:.0f} ms", f"{a['ms']:.0f} ms") if under else (say(b["ms"]), say(a["ms"]))
     pct = _percent(b["ms"], a["ms"])
     what = what or ctx.noun
     fast, slow = (a, b) if a["ms"] < b["ms"] else (b, a)
@@ -731,14 +736,14 @@ def _by_window(b: dict[str, Any], a: dict[str, Any], ctx: _Ctx,
     unsure = shift is not None and (tested or {}).get("holds") is False
     if ctx.enough and far and agree and not unsure:
         faster = a["ms"] < b["ms"]
-        gap = plain.hum(abs(a["ms"] - b["ms"]))
+        gap = f"{abs(a['ms'] - b['ms']):.0f} ms" if under else plain.hum(abs(a["ms"] - b["ms"]))
         return {"movement": BETTER if faster else WORSE,
                 "headline": f"{'Faster' if faster else 'Slower'}{to} by {gap}",
                 "took": f"The {what} went from {was} to {now}, {pct}.", "why": "", "few": False}
     held = _holds_past(tested, a["ms"] - b["ms"], slow["ms"]) if named and ctx.enough else None
     if held:
         faster = a["ms"] < b["ms"]
-        said_b, said_a = ctx.said(b["ms"], a["ms"]) if whole else plain.hum_apart(b["ms"], a["ms"])
+        said_b, said_a = ctx.said(b["ms"], a["ms"]) if whole else plain.hum_pair(b["ms"], a["ms"])
         took = (f"The {what} went from {said_b} to {said_a}" + (f", {pct}" if pct else "")
                 + f", and the move holds: {stats.CONFIDENCE_PCT}% sure, it lies between "
                 f"{_ms(held['low_ms'])} and {_ms(held['high_ms'])}, more than {HELD_SHARE:.0%} of the "
@@ -1106,7 +1111,9 @@ def _said_facts(reading: dict[str, Any]) -> tuple[Any, Any, Said, list[Any], boo
     elif move in _REACH and (first if by == BY_STARTUP else took):
         on_first = by == BY_STARTUP
         lo, hi = (fb, fa) if on_first else (b, a)
-        gap = plain.hum(abs(hi - lo)) if move in (BETTER, WORSE) else _ms(abs(hi - lo))[1:]
+        # The gap in the unit the two times are said in (`_took`): "slower by 230 ms" over 170 and 400 ms.
+        gap = ((plain.hum(abs(hi - lo)) if max(lo, hi) >= 1000 else f"{abs(hi - lo):.0f} ms")
+               if move in (BETTER, WORSE) else _ms(abs(hi - lo))[1:])
         key, english = _HEADS[(on_first, move)]
         headline = Said(key, english.format(gap=gap), gap=gap)
         # The headline says which way and of what: the sentence says the two times.
@@ -1203,8 +1210,7 @@ _HEADS = {
 def _took(b: float, a: float, budget: float | None) -> Said:
     """"It went from 1.42 s to 2.12 s, 49% more.": the two times in the
     form the reading says the window's (`_Ctx.said`), and the share."""
-    pair = plain.hum_beside(b, a, budget), plain.hum_beside(a, a, budget)
-    was, now = pair if pair[0] != pair[1] or b == a else plain.hum_apart(b, a)
+    was, now = plain.hum_pair(b, a, budget)
     pct = round(abs(a - b) / b * 100) if b > 0 else 0
     if pct < 1 or was == now:
         return Said("cmp.verdict.took", f"It went from {was} to {now}.", was=was, now=now)

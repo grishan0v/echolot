@@ -16546,6 +16546,17 @@ def _record_again_line_check(_report):
         assert "Reading takes seconds." in own and said not in own.split('id="check-hint"')[1], own
 
 
+@logic("compare: a pair of times under a second is said in whole milliseconds, in the verdict's sentence and "
+       "its headline; a pair that reaches a second keeps seconds (#1643)")
+def _verdict_under_a_second_in_ms_check(_report):
+    from . import moves, plain
+    assert plain.hum_pair(170, 400) == ("170 ms", "400 ms")
+    assert plain.hum_pair(170.4, 170.2) == ("170.4 ms", "170.2 ms")
+    assert plain.hum_pair(980, 1420)[1].endswith(" s") and plain.hum_pair(980, 1420)[0].endswith(" s")
+    took = moves._took(170.0, 400.0, None)
+    assert str(took) == "It went from 170 ms to 400 ms, 135% more.", str(took)
+
+
 @logic("ui: an investigation's question is said in the page's language, its times in one unit with the "
        "page's figures, from the facts kept beside it, and a question typed in as it was typed (#1601)")
 def _question_in_the_page_s_words_check(_report):

@@ -908,7 +908,11 @@ the comparison's facts, which way it moved and by how much, the two times,
 the share, the launches a side and why nothing was compared, so a page in
 another language says what was measured and leaves out the rest of the
 reading's reasons, and says the direction once: «Быстрее на 0,4 с: было
-1,9 с, стало 1,5 с (−22 %)» on the Check card. `comparison.json`,
+1,9 с, стало 1,5 с (−22 %)» on the Check card. Where both times are under
+a second they are said in whole milliseconds, there and on the comparison's
+chart, «было 170 мс, стало 400 мс (+135 %)»: in tenths of a second the same
+move read «0,2 с … 0,4 с (+136 %)», a share its figures do not give.
+`comparison.json`,
 `comparison.md` and the terminal keep the reading's English. So is what each check found, on its tile and on the start
 page's board, said from its rows, and "the main thread" where a bar or a row
 names it; a name from the trace stays as the trace writes it. A tile names

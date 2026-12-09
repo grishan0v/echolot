@@ -135,7 +135,7 @@ def test_a_verdict_to_its_anchor_says_no_such_thing() -> None:
 
 @pytest.mark.parametrize("code, said", [
     ("en", "It was compared with the report before it. The measurement changed. The launch took"),
-    ("ru", "Этот отчёт сравнили с предыдущим. Измерение изменилось. Было 0,2 с, стало 0,4 с")])
+    ("ru", "Этот отчёт сравнили с предыдущим. Измерение изменилось. Было 151 мс, стало 357 мс (+136 %)")])
 def test_the_check_card_says_the_measurement_as_the_comparisons_page_does(code: str, said: str) -> None:
     """The start page's Check card says the comparison in one line
     (`moves.said_line`), the same report's English (#1635)."""

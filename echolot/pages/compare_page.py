@@ -323,8 +323,9 @@ def _window(reading: dict[str, Any]) -> str:
     two = isinstance(fb, dict) and isinstance(fa, dict) and _measured(fb, fa)
     budget = w.get("budget_ms") if _is_number(w.get("budget_ms")) and w["budget_ms"] > 0 else None
 
-    # The chart's axis is in the unit the verdict says the median after in, and every figure on it too (#1491).
-    seconds = plain.hum_beside(float(a["ms"]), float(a["ms"]), budget).endswith(" s")
+    # The chart's axis is in the unit the verdict says the two medians in, and every figure on it too (#1491):
+    # whole milliseconds where both are under a second (`plain.hum_pair`, #1643).
+    seconds = max(float(b["ms"]), float(a["ms"])) >= 1000
 
     def say(ms: float) -> str:
         # The whole window's median in the form the note of the limit says the one after in (#1482).
@@ -347,8 +348,9 @@ def _window(reading: dict[str, Any]) -> str:
     exact = b.get("runs") == 3 and a.get("runs") == 3
     several = (b.get("runs") or 1) > 1 or (a.get("runs") or 1) > 1
     dot = (_n("report.key.each", noun) if exact else _n("cmp.key.ends", noun)) if several else None
-    limit = ((_n("cmp.key.limit_whole", noun, limit=plain.hum_limit(budget)) if two else
-              t("cmp.key.limit", limit=plain.hum_limit(budget))) if budget else None)
+    set_at = (plain.hum_limit(budget) if seconds else f"{kit.ms(budget)} ms") if budget else ""
+    limit = ((_n("cmp.key.limit_whole", noun, limit=set_at) if two else
+              t("cmp.key.limit", limit=set_at)) if budget else None)
     key = kit.chart_key(t("report.key.median") if several else _n("cmp.key.the", noun), dot, limit)
     title = _n("cmp.win.title_first", noun) if two else _n("cmp.win.title", noun)
     return ('<div class="cmp-fig">'

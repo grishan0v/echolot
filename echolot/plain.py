@@ -222,6 +222,23 @@ def hum_beside(ms: float, took_ms: float, limit_ms: float | None) -> str:
     return f"{ms / 1000 if unit == 's' else ms:.{digits}f} {unit}"
 
 
+def hum_pair(before: float, after: float, limit_ms: float | None = None) -> tuple[str, str]:
+    """Two times of one window, before and after, as a comparison's verdict
+    says them: whole milliseconds where both are under a second, "170 ms"
+    and "400 ms", not a "0.2 s" and "0.4 s" whose share reads as +100% where
+    it is +136% (#1643); otherwise in the form the verdict says the one after
+    in against its limit (`hum_beside`), with the digits that tell two
+    different times apart (`hum_apart`)."""
+    if max(before, after) < 1000:
+        for form in ("{:.0f} ms", "{:.1f} ms", "{:.2f} ms"):
+            said = form.format(before), form.format(after)
+            if said[0] != said[1] or before == after:
+                return said
+        return said
+    said = hum_beside(before, after, limit_ms), hum_beside(after, after, limit_ms)
+    return said if said[0] != said[1] or before == after else hum_apart(before, after)
+
+
 def _ms_of(said: str) -> float:
     number, unit = said.split(" ")
     return float(number) * (1000 if unit == "s" else 1)
