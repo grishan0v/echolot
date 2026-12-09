@@ -775,6 +775,7 @@ def test_the_marked_language_is_seen_as_such(marked):
 START_STATES = {
     "nothing set up": lambda p: p,
     "ready, no report": lambda p: p.ready(),
+    "a config that does not load": lambda p: p.ready().config("project: [\n"),
     "a report": lambda p: p.ready().traces().report(),
     "a run under way": lambda p: a_run(p.ready(), "collect", done=1) and p,
     "a run that failed": lambda p: a_run(p.ready(), "analyze", done=3, end="failed") and p,

@@ -763,3 +763,27 @@ def test_the_checks_card_says_needs_attention_as_the_figure_above_it_does(projec
     page = read(get(_site(project, adb, dash.REPORT_OK), Cookie=f"{i18n.COOKIE}={lang}").body)
     line = page.one("section", id="board").one("p", "sc-sub").text
     check("the card's line says needs attention, in the page's language", line == said and never not in line, line)
+
+
+@pytest.mark.parametrize("lang", ["en", "ru"])
+@pytest.mark.parametrize("loads", [False, True])
+def test_readiness_is_not_all_ready_while_the_config_does_not_load(project, lang, loads):
+    """Computer, phone and app all pass. With an `echolot.yml` that does not
+    parse, the head says to fix the config and the Readiness card beside it
+    says the config is in the way, over the same ticks; with one that loads,
+    the card is All ready."""
+    project.ready()
+    if not loads:
+        project.config("project: [\n")
+    page = read(get(site_of(project), Cookie=f"{i18n.COOKIE}={lang}").body)
+    with i18n.use(lang):
+        head = i18n.t("dash.head.ready" if loads else "dash.head.fix_config", what="coldStart")
+        title = i18n.t("dash.ready.all" if loads else "dash.ready.config")
+        everything = i18n.t("dash.ready.all")
+    check("the head is the state's", page.one("h1").text.startswith(head), page.one("h1").text)
+    ticks = [(li.attrs["data-row"], li.attrs["data-tone"]) for li in page.one("ul", "ready").all("li")]
+    check("three ticks, every line green", ticks == [("computer", "green"), ("phone", "green"), ("app", "green")]
+          and len(page.one("ul", "ready").all("span", "rd-ok")) == 3, ticks)
+    said = page.one("h2", id="ready-h").text
+    check("the card's title is the config in the way, or All ready where it loads", said == title, said)
+    check("never All ready over a config that does not load", loads or said != everything, said)
