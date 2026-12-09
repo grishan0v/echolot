@@ -18020,7 +18020,8 @@ def _dash_only_its_cards_check(_report):
     no Check card, so the head's Check again is a form of its own that sends
     the choice the page is about; off, it says why. A report over its limit
     has Dig deeper at its head and Check again beside it, and so has one
-    under no limit that the comparison holds worse (#1690). All settings is a
+    under no limit that the comparison holds worse (#1690); one under no
+    limit heads with its time (#1686). All settings is a
     drawer the gear opens, the Readiness card first in it where the state
     draws none, and the note before a first check keeps one line, the rest
     behind More. So does the setup card: the question, the app, the limit
@@ -18071,6 +18072,12 @@ def _dash_only_its_cards_check(_report):
     for movement in (moves.SLOWER, moves.BETTER, moves.NO_CHANGE):
         cmp["plain"]["verdict"]["movement"] = movement
         assert dash.layout(view, {"offer": offer, "run": None}, None, None, [bare], cmp).state == dash.REPORT_OK
+    # With no limit and no comparison, the head is the time and its line
+    # that no limit is set, not the word alone (#1686).
+    alone = dash.layout(view, {"offer": offer, "run": None}, None, None, [bare])
+    assert (alone.headline.key, alone.headline.numbers.get("unlimited")) == ("dash.head.took", True), alone
+    assert start_page._headline(alone, {}) == "coldStart — 712 ms", start_page._headline(alone, {})
+    assert start_page._subtitle(alone, view, None) == ["No time limit"], start_page._subtitle(alone, view, None)
     settings = start_page._settings({"settings": [], "behind": [], "project": "/work/app"})
     assert settings.startswith('<!--drawer--><div class="drawer" id="settings"') and "<details" not in settings, settings
     settings = start_page._settings({"settings": [], "behind": [], "project": "/work/app"}, ready="<i>ready</i>")

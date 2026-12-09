@@ -281,6 +281,21 @@ def test_a_held_slowdown_lays_out_the_regression_with_or_without_a_limit(many, l
         assert out.primary.key == "dash.primary.check_again"
 
 
+def test_a_report_with_no_limit_heads_with_its_time():
+    """#1686: with no limit, as every report has right after Set it up,
+    the head was the word "No time limit". It is the time, as the report
+    page heads it, the word its line (`unlimited`); no figure repeats it."""
+    rep = {**reports()[0], "verdict": {"level": "no_limit"}, "took_ms": 423.0}
+    out = dash.layout(view(), check(), None, None, [rep])
+    assert out.state == dash.REPORT_OK
+    assert out.headline == dash.Headline("dash.head.took", {"scenario": "coldStart", "noun": "launch", "took": 423.0,
+                                                            "limit": None, "ratio": None, "unlimited": True})
+    assert out.kpis == (Kpi("dash.kpi.attention", 0), Kpi("dash.kpi.runs.launch", 5))
+    # No time to say: the word, as before.
+    del rep["took_ms"]
+    assert dash.layout(view(), check(), None, None, [rep]).headline.key == "plain.verdict.word.no_limit"
+
+
 def test_a_report_over_its_limit_keeps_its_time_in_the_head_beside_a_slowdown():
     """Over the limit and worse than before: the time against the limit
     heads, as it did before a comparison could lay the page out."""

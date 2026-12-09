@@ -47,7 +47,7 @@ says what each says.
 | is ready | "Ready to check the app" · "5 launches to record", or "5 recordings to read" for a set copied in | **Check the app**, or **Read the recordings** |
 | is being checked | "Recording the app" · "Launch 3 of 5"; "Checking the app" while no launch is under way | **Stop** |
 | ended a check short | "The recording stopped short" · "At launch 3, after 2 launches recorded", or "The reading did not finish" | **Check again** |
-| has a report within its limit, or no limit | "coldStart — 0.4 s" · "84% of the limit"; with no limit, the report's verdict | **Check again** |
+| has a report within its limit, or no limit | "coldStart — 0.4 s" · "84% of the limit"; with no limit, "coldStart — 423 ms" · "No time limit" | **Check again** |
 | has a report over its limit | "coldStart — 0.7 s" · "1.4 times as long as the limit" | **Dig deeper** |
 | has an investigation open | "Looking for the cause" · "Round 2" | **Stop** while the page's agent works, else **Dig deeper** |
 | has the agent's answer | "The agent has an answer" · "After 3 rounds" | **Check again** |
@@ -261,7 +261,8 @@ launches that ended elsewhere or had not ended, first launches since an
 install; `report.md` keeps its own. The
 foot does not say again what the head and its figures say: how long it took
 against the limit, and from how many launches. Only where the head shows no
-time, as with no limit, does the foot say the verdict's sentence. A report
+time, as in a report that does not say how long it took, does the foot say the
+verdict's sentence. A report
 from before the config named several scenarios says there where it is. How
 many checks found something is the lanes' to say. A report with no checks to
 lay out keeps its card.

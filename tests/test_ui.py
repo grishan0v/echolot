@@ -1375,14 +1375,17 @@ def test_a_package_whose_suffix_is_not_read(project):
 
 def test_a_report_card_says_a_run_and_what_the_cli_says_of_its_window(project):
     """"browseScroll: The launch takes 23.6 s" for a journey with no end
-    anchor, and no word of the windows that diverged (#927)."""
+    anchor, and no word of the windows that diverged (#927). With no limit
+    the head says the time, and the board does not say it again (#1686)."""
     from echolot import plain
     rep = make([entry("main_thread_waits", [row("worker", 700.0)])], duration=23600.0, startup=False, runs=5)
     rep["window"] |= {"duration_ms_min": 9000.0, "duration_ms_max": 30000.0,
                       "start_anchor": {"glob": "browse_start", "matches": 5}, "end_anchor": None}
     page = start(project.ready().report(data=plain.annotate(rep)))
     card = board_card(page)
-    check("a run, not a launch", "The run takes 23.6 s" in card.text and "launch takes" not in card.text, card.text)
+    check("the time in the head, not again on the board, and never a launch",
+          page.one("h1").text.endswith("— 23.6 s") and "23.6 s" not in card.text
+          and "launch takes" not in page.text, (page.one("h1").text, card.text))
     notes = page.one("div", id="more-notes-board").text
     check("with what report.md says of its window, behind More, above the lanes (#1504, #1516), the repeats "
           "apart and the missing end mark in the page's words, without the window (#1546, #1560)",
