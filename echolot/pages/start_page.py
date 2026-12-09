@@ -1175,7 +1175,8 @@ def _caveat(reading: dict[str, Any]) -> str:
     return f'<span class="st yellow" id="ba-caveat">{kit.icon("yellow")}{e(said)}</span>'
 
 
-def _before_after(cmp: dict[str, Any] | None, href: str | None, kpis: Sequence[dash.Kpi]) -> str:
+def _before_after(cmp: dict[str, Any] | None, href: str | None, kpis: Sequence[dash.Kpi],
+                  changed: bool = False) -> str:
     """Before and after: the comparison beside the report the page is about,
     in a card. Its two medians as bars on one axis that ends at the limit,
     or past it where a time is over, with the limit's line across both, and
@@ -1188,7 +1189,9 @@ def _before_after(cmp: dict[str, Any] | None, href: str | None, kpis: Sequence[d
     and names the investigation's round where that is "Before", the one the
     answer's Check again compared with. More says how a move is called and
     leads to the comparison's page. Nothing where the comparison has no two
-    times to set apart."""
+    times to set apart. Under a head that says the change (`changed`,
+    "Slower by 289 ms", #1690), two times under a second are in its whole
+    milliseconds."""
     reading = (cmp or {}).get("plain")
     window = reading.get("window") if isinstance(reading, dict) else None
     if not isinstance(window, dict):
@@ -1200,7 +1203,8 @@ def _before_after(cmp: dict[str, Any] | None, href: str | None, kpis: Sequence[d
     noun = window.get("noun") if window.get("noun") in ("launch", "run") else "run"
     budget = _ms(window.get("budget_ms"))
     headed = _head_time(kpis)
-    head = headed or plain.hum(max(before, after))
+    head = headed or (f"{max(before, after):.0f} ms" if changed and max(before, after) < 1000
+                      else plain.hum(max(before, after)))
     movement = (reading.get("verdict") or {}).get("movement")
     top = budget if budget and budget >= max(before, after) else kit.nice_top(max(before, after))
     tone = _MOVED.get(movement, "")
@@ -1803,14 +1807,19 @@ _ICONS = {"dash.primary.check": "play", "dash.primary.read": "play", "dash.prima
           "start.refresh": "refresh"}
 
 
-def _headline(lay: dash.Layout, titles: dict[str, str]) -> str:
+def _headline(lay: dash.Layout, titles: dict[str, str], compared: dict[str, Any] | None = None) -> str:
     """The headline in words. A report's is what it measured and the time
     the verdict judges, said as the figures say it (`kit.took_said`): the
     scenario by its title where the card has one, else by its name, else
     the launch, run or recording. A time the verdict did not judge is the
     launch's, run's or recording's alone, as its figure names it: it is not
-    the scenario's (#1540)."""
+    the scenario's (#1540). A report worse than the one before it, with no
+    limit crossed, heads with the change, as the comparison's page heads
+    ("Slower by 289 ms", #1690)."""
     n, key = lay.headline.numbers, lay.headline.key
+    if key == "dash.head.worse":
+        said = moves.said_verdict((compared or {}).get("plain") or {})[0]
+        return str(i18n.said(said)) if said is not None else t("dash.head.worse")
     if key != "dash.head.took":
         return t(key)
     scenario = n.get("scenario") if n.get("judged", True) else None
@@ -1818,7 +1827,8 @@ def _headline(lay: dash.Layout, titles: dict[str, str]) -> str:
     return t(key, what=str(what), took=kit.took_said(n["took"], n["limit"])[0])
 
 
-def _subtitle(lay: dash.Layout, view: dict[str, Any], check: dict[str, Any] | None) -> list[str]:
+def _subtitle(lay: dash.Layout, view: dict[str, Any], check: dict[str, Any] | None,
+              compared: dict[str, Any] | None = None) -> list[str]:
     """The line under the headline, in pieces the page sets apart: the
     headline's numbers in words (the launch of a check, the round of an
     investigation, how a report's time stands to its limit, or that it was
@@ -1847,7 +1857,12 @@ def _subtitle(lay: dash.Layout, view: dict[str, Any], check: dict[str, Any] | No
     if lay.state not in (dash.REPORT_OK, dash.REGRESS):
         return []
     out = []
-    if n.get("ratio") is not None:
+    took = moves.said_took((compared or {}).get("plain") or {}) if key == "dash.head.worse" else None
+    if took is not None:
+        # The two times the change is between, as the comparison's page says
+        # them, with no full stop: a piece of the line, as the others are.
+        out.append(str(i18n.said(took)).rstrip("."))
+    elif n.get("ratio") is not None:
         out.append(_against(n["ratio"]))
     elif n.get("judged") is False:
         # In its figure's words: the time is there, and not checked (#1540).
@@ -2058,7 +2073,7 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     """
     if layout is None:
         setup_state = {"state": setup["state"]} if setup and setup.get("state") else None
-        layout = dash.layout(view, check, setup_state, None, view.get("latest") or ())
+        layout = dash.layout(view, check, setup_state, None, view.get("latest") or (), compared)
     said = said_of(view)
     stopped_by = getattr(((check or {}).get("offer") or {}).get("why"), "key", None)
     view, check = localised(view), localised(check)
@@ -2079,7 +2094,8 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     going = False
     focus = dash.report_of((check or {}).get("offer") or {}, view["latest"])
     after = (link("after-of", scenario=focus["key"]) if focus and focus.get("key") else link("after"))
-    parts["compare"] = _before_after(compared, after, layout.kpis) if compared else ""
+    parts["compare"] = (_before_after(compared, after, layout.kpis, layout.headline.key == "dash.head.worse")
+                        if compared else "")
     if check is not None and link("check"):
         going = bool(check["run"]) and check["run"]["status"] == "running"
         launches = [row for row in (_launches(check["offer"]), _commands(check["offer"])) if row]
@@ -2169,8 +2185,9 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     chosen = next((c for c in choices if c.get("chosen")), choices[0] if choices else None)
     why = _why((check or {}).get("offer") or {}, chosen)
     button, go_id = _primary(layout, link, _dig_href(view, check, link), forms, chosen, why)
-    sub = _subtitle(layout, view, check)
-    head = (f'<div class="dash-head"><div class="dash-tt"><h1 class="h1">{kit.heading(_headline(layout, titles))}</h1>'
+    sub = _subtitle(layout, view, check, compared)
+    head = (f'<div class="dash-head"><div class="dash-tt"><h1 class="h1">'
+            f'{kit.heading(_headline(layout, titles, compared))}</h1>'
             + (f'<p class="dash-sub">{" · ".join(f"<span>{kit.heading(x)}</span>" for x in sub)}</p>' if sub else "")
             + "</div>" + (f'<div class="dash-act">{button}</div>' if button else "") + "</div>")
     grid = _grid(layout.cards, parts, _kpis(layout.kpis))

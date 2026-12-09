@@ -307,14 +307,14 @@ def _start(visit: Visit, params: dict[str, str]) -> Page:
     far = (elsewhere_page.on_start(look, folder=kept.get("folder") or "")
            if look and found is not None and found["offer"]["choices"] else "")
     # The state the page is in and its cards, from the same readings.
-    layout = dash.layout(view, found, set_up, agent, view["latest"])
+    compared = _comparison(visit, dash.report_of((found or {}).get("offer") or {}, view["latest"]))
+    layout = dash.layout(view, found, set_up, agent, view["latest"], compared)
     return Page(start_page.render(view, site.url, visit.steps("start"), check=found, setup=setup, limit=limit,
                                   dig_html=digging, far_html=far,
                                   far_card=elsewhere_page.card(elsewhere.latest(site.project), site.url),
                                   doctor=doctor_page.pc_failed(visit.st, view["next"], site.url),
                                   layout=layout, icon=icon, watched=_watched(site.project),
-                                  compared=_comparison(visit, dash.report_of((found or {}).get("offer") or {},
-                                                                             view["latest"])),
+                                  compared=compared,
                                   dug=_dug(site.project, layout, agent, view)))
 
 

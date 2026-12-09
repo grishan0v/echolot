@@ -67,6 +67,7 @@
   "dash.head.hunting": "Looking for the cause",
   "dash.head.answer": "The agent has an answer",
   "dash.head.took": "{what} — {took}",
+  "dash.head.worse": "Worse than the report before",
   "dash.what.launch": "The launch",
   "dash.what.run": "The run",
   "dash.what.recording": "The recording",

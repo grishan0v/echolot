@@ -67,6 +67,7 @@
   "dash.head.hunting": "Ищем причину",
   "dash.head.answer": "У агента есть ответ",
   "dash.head.took": "{what} — {took}",
+  "dash.head.worse": "Хуже, чем в прошлом отчёте",
   "dash.what.launch": "Запуск",
   "dash.what.run": "Прогон",
   "dash.what.recording": "Запись",

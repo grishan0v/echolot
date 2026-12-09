@@ -279,6 +279,15 @@ launches of each side, and names the investigation's round where that is
 says how a move is called and opens the comparison's page. Where this card
 stands, the Check card does not say the comparison again.
 
+A comparison that holds a change for the worse is the page's news whether or
+not the report crossed a limit, and with no limit set, as every project starts
+after **Set it up**, it decides the page: the head says the change as the
+comparison's page heads ("Slower by 289 ms"), the line under it the two times
+("It went from 423 ms to 712 ms, 68% more"), **Dig deeper** is the head's
+press, and the Before and after card stands beside the board. A report over
+its limit keeps its time in the head. A move short of a change, or one for
+the better, leaves the page on the report.
+
 While an investigation is open, and beside the agent's answer, the card
 **Investigation** shows it. Under its title it says how long the
 investigation has gone on, "Open for 27 days", or how long it ran once

@@ -249,6 +249,46 @@ def test_regress(many):
                         Kpi("dash.kpi.attention", 2), Kpi("dash.kpi.runs.launch", 5))
 
 
+def comparison(movement: str, before: float = 423.0, after: float = 712.0) -> dict[str, Any]:
+    """`check.comparison`: the plain reading of a comparison, its verdict's
+    movement and two times."""
+    return {"plain": {"verdict": {"movement": movement, "before_ms": before, "after_ms": after},
+                      "window": {"noun": "launch"}}}
+
+
+@AMOUNTS
+@pytest.mark.parametrize("level", ["no_limit", "fine"])
+def test_a_held_slowdown_lays_out_the_regression_with_or_without_a_limit(many, level):
+    """A report under no limit, as every project starts, or within its
+    limit, beside a comparison that holds a change for the worse: the
+    regression, with Dig deeper and the compare card, and a head on the
+    change with its two times (#1690)."""
+    latest = reports(many, level=level)
+    if level == "no_limit":
+        latest[0]["verdict"] = {"level": "no_limit"}
+    run = {"status": "done", "report": True, "rows": []}
+    for kw in ({"run": run}, {}):
+        out = dash.layout(view(many), check(many, **kw), None, None, latest, comparison("worse"))
+        assert out.state == dash.REGRESS
+        assert (out.primary.key, out.primary.target) == ("dash.primary.dig", "dig-ask")
+        assert out.cards == cards(("board",), ("for_agent", "launches", "compare"), ("check",))
+        assert out.headline.key == "dash.head.worse"
+        assert (out.headline.numbers["before"], out.headline.numbers["after"]) == (423.0, 712.0)
+    # No change, one short of a change, one for the better, or none: the report as it is.
+    for cmp in (comparison("no_change"), comparison("slower"), comparison("better", 712.0, 423.0), None, {}):
+        out = dash.layout(view(many), check(many, run=run), None, None, latest, cmp)
+        assert out.state == dash.REPORT_OK, cmp
+        assert out.primary.key == "dash.primary.check_again"
+
+
+def test_a_report_over_its_limit_keeps_its_time_in_the_head_beside_a_slowdown():
+    """Over the limit and worse than before: the time against the limit
+    heads, as it did before a comparison could lay the page out."""
+    out = dash.layout(view(), check(), None, None, reports(level="needs_attention"), comparison("worse"))
+    assert out.state == dash.REGRESS and out.headline.key == "dash.head.took"
+    assert "before" not in out.headline.numbers
+
+
 @AMOUNTS
 def test_hunting(many):
     dig = {"status": "running", "hunt": 3, "rounds": 3 if many else 1, "verdict": False, "stopping": False}

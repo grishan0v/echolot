@@ -1076,6 +1076,17 @@ def said_line(reading: dict[str, Any], seconds: bool = False) -> Any:
     return Said("cmp.verdict.line", english, said=joined([stop, *parts]))
 
 
+def said_took(reading: dict[str, Any]) -> Said | None:
+    """The verdict's two times and the share, "It went from 423 ms to
+    712 ms, 68% more.", as the comparison's sentence opens (`_took`); None
+    where the verdict names no two times."""
+    v = reading.get("verdict") or {}
+    b, a = _number(v.get("before_ms")), _number(v.get("after_ms"))
+    if not b or not a:
+        return None
+    return _took(b, a, _number((reading.get("window") or {}).get("budget_ms")))
+
+
 def _seconds(b: float, a: float) -> tuple[str, str]:
     """Two times under a second in seconds to the hundredth, "0.17 s" and
     "0.40 s", or the thousandth where the hundredth says them alike."""
