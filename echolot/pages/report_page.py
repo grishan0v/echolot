@@ -117,6 +117,11 @@ def _checks(report: dict[str, Any]) -> list[dict[str, Any]]:
         # In the report's order, which a report this version did not write
         # may not keep: a row in every repeat before a longer one seen once.
         rows = sorted(det.get("rows") or [], key=merge_mod.standing, reverse=True)
+        # The rows its tile's figure and bars are of, as its sentence says
+        # them: its own, less those another check tells (`plain.own_rows`),
+        # where the sentence is this version's reading, and every row where
+        # it is the words another version wrote of them all.
+        own = plain.own_rows(det, report, ctx) if isinstance(read.get("found"), Said) else rows
         said = words.get("found") or (words.get("clean") if level == plain.FINE else words.get("reason")) or ""
         # What the check did not see is said beside what it found, or beside
         # "fine": `frame_jank` sees no frame of a map's `SurfaceView` (#1011).
@@ -128,6 +133,7 @@ def _checks(report: dict[str, Any]) -> list[dict[str, Any]]:
         kind = kit.tone(level)
         out.append({
             "det": det, "id": did, "rows": rows, "level": level, "kind": kind,
+            "lead": [r for r in rows if any(r is o for o in own)],
             # An id is a file name and safe in a selector. One that is not, from
             # a report this version did not write, is replaced by its place.
             "key": did if _SAFE_ID.fullmatch(did) else f"check-{i}",
@@ -393,12 +399,12 @@ def _figure(c: dict[str, Any]) -> str:
     """The big figure of a check's tile: the first time its own first sentence
     says in the engine's English (`english`), whatever the page's language,
     so that the figure and the words never disagree ("waited 4 ms" under a
-    figure of the row's 16 ms would), or its first row's where the sentence
-    says none. Nothing where that is no time at all: a check whose rows are
+    figure of the row's 16 ms would), or its first own row's (`lead`) where
+    the sentence says none. Nothing where that is no time at all: a check whose rows are
     moments, not stretches, measured no duration (`anr`), and "0.0 ms" would
     read as a freeze that took none."""
     found = _TIME.search(re.sub(r"`[^`]*`", "", _first(c.get("english") or "")[0]))
-    figure = f"{found.group(1)} {found.group(2)}" if found else _said_ms(_value(c["rows"][0]))
+    figure = f"{found.group(1)} {found.group(2)}" if found else _said_ms(_value(c["lead"][0]))
     return figure if float(figure.split(" ")[0]) > 0 else ""
 
 
@@ -413,11 +419,11 @@ def _runs_chip(row: dict[str, Any], ctx: Any) -> str:
 
 
 def _bars(c: dict[str, Any], ctx: Any) -> str:
-    """A check's largest rows, three at most, as bars in its tint: its
-    measurements at a glance. A check of one row has its figure, and no bar.
+    """A check's largest own rows (`lead`), three at most, as bars in its
+    tint: its measurements at a glance. A check of one row has its figure, and no bar.
     Each bar names its row by its short name (`short_name`), and the whole
     name is its tooltip: the headline above gives the first one whole."""
-    rows = c["rows"]
+    rows = c["lead"]
     if len(rows) < 2:
         return ""
     biggest = sorted(rows, key=lambda r: -_value(r))
@@ -463,7 +469,7 @@ def _check_tile(c: dict[str, Any], ctx: Any, several: bool, placed: str = "", at
     `at`, its place in the page's arrival (`kit.arrive`), if it has one;
     `wide`, whether it takes the grid's whole width (`kit.spans`)."""
     first, rest = _first(c.get("tile_said") or c["said"])
-    row = c["rows"][0] if c["rows"] else None
+    row = c["lead"][0] if c["lead"] else None
     tick = kit.tick_box(c["key"], c["kind"], c["title"], _request_lines(c), weight=_weight(c)) if c["hot"] else ""
     head = kit.tile_head(c["id"], e(c["title"]), right_html=tick, tag="h3", title_id=f"t-{c['key']}")
     head += f'<p class="c-since">{since}</p>' if since else ""
@@ -1456,7 +1462,7 @@ def board(report: dict[str, Any]) -> list[dict[str, Any]]:
     """The checks of a report with its plain reading (`plain.with_reading`)
     as the start page's board holds them, in the page's order: each with its
     `key`, `id`, `title`, `level`, `kind` and `hot`, as the table has them; `where`
-    its first row is and its `figure`, as its tile says them, and in how many
+    its first own row (`lead`) is and its `figure`, as its tile says them, and in how many
     recordings that row was `seen` (`[k, n]`, or None), which the window's
     `noun` counts; its first sentence (`said`), the rest (`rest`) and `why`;
     and `start`, whether the report suggests starting there
@@ -1466,7 +1472,7 @@ def board(report: dict[str, Any]) -> list[dict[str, Any]]:
     start = {c["key"] for c in where_to_start(checks)}
     out = []
     for c in checks:
-        row = c["rows"][0] if c["rows"] else None
+        row = c["lead"][0] if c["lead"] else None
         first, rest = _first(c["said"])
         seen = _seen(row) if row is not None else None
         out.append({"key": c["key"], "id": c["id"], "title": c["title"], "kind": c["kind"], "level": c["level"],

@@ -18866,6 +18866,42 @@ def _headline_unit_check(_report):
     assert "не меньше 15\u00a0% " in said, said
 
 
+@logic("plain: where `binder_txn` found calls on the main thread, `main_thread_block`'s sentence and tile lead with "
+       "the heaviest of its other rows, not the calls as \"its own work\"; with no such calls, or nothing else, "
+       "they are as before")
+def _block_beside_binder_check(_report):
+    import html
+
+    from . import plain
+    from .pages import report_page
+
+    def block(binder_rows, block_rows, binder_params=None):
+        report = {"window": {"process": "com.example.app", "duration_ms": 900.0}, "detectors": [
+            {"id": "binder_txn", "checked": True, "rows": binder_rows, "params": binder_params or {}},
+            {"id": "main_thread_block", "checked": True, "rows": block_rows}]}
+        plain.annotate(report)
+        page = report_page.render(report)
+        start = page.index('id="check-main_thread_block"')
+        # From its figure to its sentence: the tick's request names every row.
+        tile = page[page.index('<div class="num-row">', start):page.index("<details", start)]
+        return report["detectors"][1]["plain"]["found"], html.unescape(tile).replace("\u00a0", " ")
+
+    main = [{"location": "main", "total_ms": 72.1, "count": 31, "max_ms": 9.4, "thread": "main thread"}]
+    pool = [{**main[0], "location": "Sync Worker", "thread": "background"}]
+    calls = {"location": "binder transaction", "self_ms": 72.1, "total_ms": 72.1, "count": 31}
+    rest = [calls, {"location": "StoreRepository.load", "self_ms": 56.5, "total_ms": 80.0, "count": 1},
+            {"location": "inflate", "self_ms": 44.8, "total_ms": 44.8, "count": 1}]
+    found, tile = block(main, rest)
+    assert found.startswith("The heaviest piece is `StoreRepository.load`: 56 ms") and "binder" not in found, found
+    assert '<span class="n-big">56.5 ms</span>' in tile and "binder transaction" not in tile, tile
+    for binder_rows, block_rows, params in ((pool, rest, None), ([], rest, None), (main, rest[:1], None),
+                                            (main, rest, {"name_glob": "binder reply*"})):
+        found, tile = block(binder_rows, block_rows, params)
+        assert found.startswith("The heaviest piece is `binder transaction`: 72 ms of its own work"), found
+        assert '<span class="n-big">72.1 ms</span>' in tile, tile
+    assert plain.own_rows({"id": "binder_txn", "rows": main}, {"detectors": []}) == main
+
+
 @logic("ui: one value is written one way on the report: a time in a caption has the precision of the bar's figure, "
        "\"56 мс\" for the SQL's \"56.0 ms\", a tile's bar the Details' one, and a Russian percent has a no-break "
        "space, \"39 %\" (#1581)")
