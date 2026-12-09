@@ -19248,6 +19248,25 @@ def _causes_card_check(_report):
     assert "Причины" in russian and figures(russian)[:2] == [("62–66 мс", ""), ("", "вернёт ≈ 60 мс")], figures(russian)
     assert "и ещё 1 место" in russian and not re_.search(r">[^<]*\b(Causes|est\.|more place)\b", russian), russian
 
+@logic("ui: on the start page's Causes card a cause's arrow keeps to its title's last word, joined by a no-break "
+       "space on one line, so it never stands on a line of its own (#1625)")
+def _causes_arrow_check(_report):
+    import re as re_
+
+    from .pages import start_page
+
+    def link(name, **params):
+        return "/" + "/".join([name, *(str(v) for v in params.values())])
+
+    titles = ["The main thread waits for a lock the store holds", "Inflation"]
+    card = start_page._causes_card({"found": {"hunt": {"n": 4, "verdict": {"causes": [{"title": t} for t in titles]}}}},
+                                   link)
+    ends = re_.findall(r'#cause-\d">([^<]*)<span class="cz-end">([^<]*)<svg', card)
+    assert ends == [("The main thread waits for a lock the store ", "holds\u00a0"), ("", "Inflation\u00a0")], ends
+    assert ".cz-end { white-space: nowrap; }" in (Path(start_page.__file__).parent / "start.css").read_text(
+        encoding="utf-8")
+
+
 @logic("plain: a verdict on a window whose end was not found says which end and that the time was not judged, with "
        "no window and no ratio to the limit (#1540)")
 def _unjudged_verdict_check(_report):
