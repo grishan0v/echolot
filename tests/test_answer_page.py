@@ -39,7 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import echolot  # noqa: E402
 from echolot import verdict as verdict_mod  # noqa: E402
-from echolot.pages import answer_page, kit, report_page  # noqa: E402
+from echolot.pages import answer_page, i18n, kit, report_page  # noqa: E402
 from tests import answer_fixture as fx  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_report_page import NASTY, SCHEME, _blocks, outside, own_face, read  # noqa: E402
@@ -317,6 +317,50 @@ def test_the_split_bar_is_the_piece_inside_against_the_rest_of_the_window(states
     hero = page.one("article", "ans-h")
     check("it is drawn in the answer's own tile, under its words",
           any(b is bar for b in hero.all("div", "split")) and hero.one("div", "piece") is not None)
+
+
+def marked_state(state, prefix="AGENTTMP_"):
+    """The state with its piece a temporary marker of the agent's: the row
+    the verdict's `inside` names carries the prefix, in the reports too."""
+    hunt, reports = copy.deepcopy(state)
+    hunt["verdict"]["inside"]["location"] = f"{prefix}collection_load"
+    swap = json.dumps("collection_load"), json.dumps(f"{prefix}collection_load")
+    return hunt, {n: json.loads(json.dumps(r).replace(*swap)) if r is not None else None for n, r in reports.items()}
+
+
+@pytest.mark.parametrize("lang, head, marked", [
+    ("en", "Most of the launch is one screen being built: collection_load takes 0.9 s of the 1.1 s launch",
+     "what the agent marked, 0.9 s, 81%"),
+    ("ru", "Most of the launch is one screen being built: collection_load takes 0.9 s of the 1.1 s launch",
+     "то, что отметил агент, 0,9 с, 81 %"),
+])
+def test_a_temporary_marker_is_never_the_headlines_name(states, lang, head, marked):
+    """#1721: the agent's own marker, put in for a round and taken out of
+    the code before it closed, headed the page. No cause takes its name
+    either, since a cause's own time is not the marker's: the summary heads
+    the page, and the bar says what the agent marked."""
+    with i18n.use(lang):
+        page = page_of(marked_state(states["many"]))
+    check("the summary's first sentence is the head", page.one("h1").text == head, page.one("h1").text)
+    key = page.one("p", "split-k").text
+    check("the bar says what the agent marked, with its time and share", key.startswith(marked), key)
+    tip = page.one("div", "split").all("i")[0].attrs["data-tip"].split("\n")
+    check("and so does its tooltip", marked.startswith(tip[0] + ", 0"), tip)
+    causes = [c["title"] for c in states["many"][0]["verdict"]["causes"]]
+    check("the marker is in neither, nor is a cause given the marker's time",
+          "AGENTTMP_" not in page.one("h1").text + key + tip[0]
+          and not any(where in page.one("h1").text + key for where in ("CollectionAdapter", *causes)))
+
+
+def test_a_project_s_own_prefix_is_a_temporary_marker_too(states):
+    hunt, reports = marked_state(states["many"], prefix="TMPMARK_")
+    for r in reports.values():
+        if r is not None:
+            r.setdefault("markers", {})["prefix"] = "TMPMARK_"
+    page = page_of((hunt, reports))
+    check("the report's prefix is the one the marker carries",
+          not page.one("h1").text.startswith("Cause:")
+          and page.one("p", "split-k").text.startswith("what the agent marked"), page.one("h1").text)
 
 
 def test_no_split_bar_without_a_piece_that_is_a_part_of_the_window(states):

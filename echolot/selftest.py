@@ -19860,3 +19860,15 @@ def _agent_start_button_check(_report):
     assert found is not None, tile
     classes = found.group(1).split()
     assert "btn" in classes and "quiet" not in classes, classes
+
+
+@logic("answer: a temporary marker of the agent's is never the name the answer's head and bar give its piece, and no "
+       "cause takes it: a cause's own time is not the marker's (#1721)")
+def _answer_marker_unnamed_check(_report):
+    from .pages import answer_page
+
+    report = {"markers": {"prefix": "AGENTTMP_"}}
+    assert answer_page._named("AGENTTMP_app_oncreate", report) is None
+    assert answer_page._named("collection_load", report) == "collection_load"
+    assert answer_page._named("TMPMARK_x", {"markers": {"prefix": "TMPMARK_"}}) is None
+    assert answer_page._named("AGENTTMP_x", {}) is None
