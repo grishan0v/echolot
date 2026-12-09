@@ -1640,7 +1640,7 @@ def _inv_card(dug: dict[str, Any] | None, link: Link) -> str:
     # The report it is set against is said apart, and is none of its rounds (#1718).
     rounds = answer_page.rounds_of(hunt, reports)
     ref = answer_page.reference_of(hunt, reports)
-    before = (f'<p class="inv-before" id="inv-before">{e(answer_page.before_said(ref))}</p>'
+    before = (f'<p class="inv-before" id="inv-before">{answer_page.before_said(ref)}</p>'
               if ref is not None else "")
     agent = dug.get("agent") or {}
     running = agent.get("status") == "running" and agent.get("hunt") == hunt.get("n")
