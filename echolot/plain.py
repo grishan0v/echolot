@@ -531,7 +531,9 @@ def _window_of(ctx: _Ctx) -> Said:
 
 def _share(ms: float, ctx: _Ctx, together: bool = False) -> Said | str:
     """`That is 36% of the launch.`, `Together that is …` where `together`,
-    or nothing without a window to say it of."""
+    or nothing without a window to say it of. It is the share of `ms`, so a
+    card says it right after the sentence that gives `ms`: after a sentence
+    about one call or one wait, it reads as that one's share."""
     if ctx.window_ms <= 0:
         return ""
     lead = (Said("plain.found.lead.together", "Together that is") if together
@@ -820,6 +822,8 @@ def _more(rows: list[dict[str, Any]]) -> int:
 
 
 def _longest_wait(row: dict[str, Any], ctx: _Ctx) -> Said | str:
+    """`The longest wait was 12 ms.`, or nothing for a row without one. A
+    card says it after the share of its total, which is not this wait's."""
     if not row.get("max_ms"):
         return ""
     ms = _hum(float(row["max_ms"]))
@@ -948,7 +952,7 @@ def _f_binder(rows, ctx):
         longest = Said("plain.found.binder.longest", f"The longest took {most}{apart}.", ms=most, apart=apart)
     if on_main("binder_txn", top, ctx.main):
         first = [Said("plain.found.binder.main", f"The main thread waited {ms} for {calls}{runs}.",
-                      ms=ms, runs=runs), longest, _share(v, ctx)]
+                      ms=ms, runs=runs), _share(v, ctx), longest]
     else:
         n, name = _threads(top), _name(thread_said(top["location"]))
         first = [Said("plain.found.binder.pool", f"{name}, {n} background threads together, spent {ms} "
@@ -969,8 +973,8 @@ def _f_monitor(rows, ctx):
     return _said(
         Said("plain.found.monitor", f"{who} waited {ms} for a lock that another thread held{runs}.",
              who=who, ms=ms, runs=runs),
-        _longest_wait(top, ctx),
         on_main("monitor_contention", top, ctx.main) and _share(v, ctx),
+        _longest_wait(top, ctx),
         n > 0 and Said("plain.found.monitor.also",
                        f"{_count(n, 'more thread waited', 'more threads waited')} for locks, too.", n=n))
 
@@ -1050,8 +1054,8 @@ def _f_runnable(rows, ctx):
     return _said(
         Said("plain.found.runnable", f"{who} was ready to work but had no free processor core for {ms}{runs}.",
              who=who, ms=ms, runs=runs),
-        _longest_wait(top, ctx),
         on_main("runnable_starvation", top, ctx.main) and _share(v, ctx),
+        _longest_wait(top, ctx),
         n > 0 and Said("plain.found.runnable.also",
                        f"{_count(n, 'more thread waited', 'more threads waited')} too.", n=n))
 
@@ -1063,8 +1067,8 @@ def _f_io(rows, ctx):
     n = _more(rows)
     return _said(
         Said("plain.found.io", f"{who} slept {ms} waiting for the disk{runs}.", who=who, ms=ms, runs=runs),
-        _longest_wait(top, ctx),
         on_main("io_wait", top, ctx.main) and _share(v, ctx),
+        _longest_wait(top, ctx),
         n > 0 and Said("plain.found.io.also",
                        f"{_count(n, 'more thread waited', 'more threads waited')} for the disk, too.", n=n))
 

@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-from . import kit
-from .i18n import localised, said, t
+from . import kit, start_page
+from .i18n import localised, t
 from .kit import e
 from .start_page import CSS as START_CSS
 from .start_page import JS as START_JS
@@ -126,16 +126,16 @@ def look(view: dict[str, Any], link: Link, steps: kit.Steps = ()) -> str:
 
 
 def card(latest: dict[str, Any] | None, link: Link) -> str:
-    """The report of recordings from elsewhere, in the start page's list."""
+    """The report of recordings from elsewhere, in the start page's list
+    under its own name, in brief (`start_page.brief`): its time, when and
+    from what it was made, and a button that says it opens the folder's
+    report."""
     if not latest:
         return ""
     href = link("elsewhere-report")
-    name = f'<span class="small sub">{e(t("elsewhere.card"))}</span>'
     verdict = latest.get("verdict")
     if verdict is None or not href:
         return (f'<li class="rep empty"><p class="sub"><b>{e(t("elsewhere.card"))}</b> {kit.prose(latest["plain"])}</p>'
                 '</li>')
-    return (f'<li class="rep"><div class="rowf">{kit.verdict_pill(verdict.get("level"))}{name}</div>'
-            f'<p class="measure">{e(said(verdict.get("text")) or "")}</p>'
-            f'<p class="small sub measure">{kit.prose(latest["plain"])}</p>'
-            f'<div class="rowf"><a class="btn line" href="{e(href)}">{e(t("start.see_report"))}</a></div></li>')
+    return start_page.brief(verdict.get("level"), t("elsewhere.card"), latest.get("took_ms"), latest["plain"], href,
+                            t("elsewhere.see_report"))

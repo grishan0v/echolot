@@ -878,7 +878,11 @@ The read is a run like the button's: one at a time, **Stop** stops it, the
 start page shows its row and how it ended, "Done. The short version: 4
 recordings from `~/Downloads/ci`, read as a report of their own", and **See
 the report** opens it. **Reports** lists it after the scenarios' reports,
-with where its recordings came from. It is refused for the reasons the
+under its own name, with its time, when it was made and where its recordings
+came from, and **See the folder's report**. Where the board is the
+scenario's report, the list names that one first, with its time and when it
+was made, and **See the report** opens it as the board's foot does; neither
+entry says the verdict's sentence again. It is refused for the reasons the
 button is (an investigation open, a recording running, the setup not done)
 and when the recordings it was to read are no longer in the folder.
 

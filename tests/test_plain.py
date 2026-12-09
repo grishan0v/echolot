@@ -113,7 +113,7 @@ SAMPLES = {
         [row(MAIN, 310.0, count=87, max_ms=17.5, detail="main thread")],
         "needs_attention",
         "The main thread waited 0.3 s for calls to the system or to other apps, in all 3 "
-        "launches. The longest took 18 ms. That is 15% of the launch."),
+        "launches. That is 15% of the launch. The longest took 18 ms."),
     "monitor_contention": (
         [row("Sync Worker", 40.0, runs="2/3", count=4, max_ms=12.0,
              detail="monitor contention with owner Sync Worker 2 (4455)")],
@@ -146,12 +146,12 @@ SAMPLES = {
         [row(MAIN, 90.0, count=12, max_ms=30.0, state="R", detail="state R")],
         "worth_a_look",
         "The main thread was ready to work but had no free processor core for 90 ms, in all 3 "
-        "launches. The longest wait was 30 ms. That is 4% of the launch."),
+        "launches. That is 4% of the launch. The longest wait was 30 ms."),
     "io_wait": (
         [row(MAIN, 260.0, count=9, max_ms=80.0, thread="main", detail="main · wait_on_page")],
         "worth_a_look",
-        "The main thread slept 0.3 s waiting for the disk, in all 3 launches. The longest wait was "
-        "80 ms. That is 13% of the launch."),
+        "The main thread slept 0.3 s waiting for the disk, in all 3 launches. That is 13% of the "
+        "launch. The longest wait was 80 ms."),
     "main_thread_kernel_waits": (
         [row("worker_pool_#", 130.0, count=14, max_ms=40.0, detail="waking outside any slice 90%")],
         "worth_a_look",
@@ -1106,3 +1106,39 @@ def test_the_verdict_speaks_of_the_limit_not_of_the_checks():
               and plain.verdict_word(level) not in [kit.word(w) for w in kit.WORD], plain.verdict_word(level))
     rep = plain.annotate(known())
     check("the terminal says which limit", plain.render(rep, width=100).startswith("OVER THE LIMIT"))
+
+
+def test_the_binder_card_says_its_share_after_the_total():
+    """The share of the launch is the total's, so it follows the sentence of
+    the total: after the longest call it reads as that call's share."""
+    from echolot.pages import i18n
+    rep = make([entry("binder_txn", [row(MAIN, 72.0, count=40, max_ms=12.0, detail="main thread")])],
+               duration=423.0)
+    said = plain.found(rep["detectors"][0], rep)
+    check("English: the share follows the total",
+          str(said) == "The main thread waited 72 ms for calls to the system or to other apps, in all 3 "
+                       "launches. That is 17% of the launch. The longest took 12 ms.", str(said))
+    russian = i18n.said(said, "ru")
+    check("Russian: the share follows the total",
+          "приложениям, во всех 3 запусках. Это 17\u00a0% запуска. Самый долгий вызов занял 12 мс." in russian
+          and "занял 12 мс. Это" not in russian, russian)
+
+
+@pytest.mark.parametrize("did,location", [("monitor_contention", MAIN), ("runnable_starvation", MAIN),
+                                          ("io_wait", MAIN)])
+def test_a_card_with_a_longest_wait_says_its_share_before_it(did, location):
+    """The longest wait is one wait; the share beside the card's total is the
+    total's, said before the longest so it is not read as the wait's."""
+    said = says(did, [row(location, 72.0, count=40, max_ms=12.0, state="R", detail="main")], duration=423.0)
+    check("the share comes before the longest wait",
+          said.index("That is 17% of the launch.") < said.index("The longest wait was 12 ms."), said)
+    check("and not right after it", "12 ms. That is" not in said, said)
+
+
+def test_cards_without_a_longest_keep_their_share_where_it_was():
+    """A card whose share follows its own total keeps it there."""
+    said = says("main_thread_block", [row("Screen.render", 72.0, count=3, max_ms=12.0, detail=MAIN)],
+                duration=423.0)
+    check("the heaviest piece, then its share",
+          said == "The heaviest piece is `Screen.render`: 72 ms, in all 3 launches. That is 17% of the launch.",
+          said)

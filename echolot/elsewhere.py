@@ -569,7 +569,8 @@ def entry(project: Path, st: dict[str, Any]) -> dict[str, Any] | None:
 
 def latest(project: Path) -> dict[str, Any] | None:
     """The report of recordings from elsewhere, for the start page's list:
-    its verdict, where the recordings came from, and when it was made. None
+    its verdict, how long its window took (`took_ms`, the median over its
+    repeats), where the recordings came from, and when it was made. None
     when there is none."""
     path = report_path(project)
     if not path.is_file():
@@ -586,4 +587,5 @@ def latest(project: Path) -> dict[str, Any] | None:
     plain = (f"Made {made} from {_counted(runs, 'recording', 'recordings')}{where}, with the window of "
              f"`{report.get('scenario') or 'the scenario'}`. A report of its own: your scenarios' reports stay as "
              "they were.") if made else "A report of its own: your scenarios' reports stay as they were."
-    return {"path": path, "verdict": plain_mod.said_verdict(report), "plain": plain}
+    return {"path": path, "verdict": plain_mod.said_verdict(report), "plain": plain,
+            "took_ms": plain_mod._Ctx(report).window_ms}

@@ -15933,6 +15933,38 @@ def _(report):
     assert kit.note_icon(False) != kit.icon("yellow") and kit.note_icon(True) == kit.icon("yellow")
 
 
+@logic("start: beside the board of the one scenario's report, the list of reports holds it first and the "
+       "folder's from elsewhere after it, each in brief, and their buttons say which report they open")
+def _(report):
+    """The board says the verdict of the report it is: the list under it
+    names that report, its time and the line of when and from what it was
+    made, and the report of recordings from elsewhere under its own name the
+    same way, with no verdict's paragraph in either; See the report opens
+    the board's report, and the folder's button says it is the folder's."""
+    from .pages import elsewhere_page, i18n, start_page
+    links = {"report": "/t/report", "elsewhere-report": "/t/elsewhere"}
+    def link(name, **kw):
+        return links.get(name)
+    verdict = {"level": "no_limit", "text": "The launch takes 1.9 s. No time limit is set."}
+    rep = {"key": None, "scenario": "coldStart", "path": "out/report.json", "verdict": verdict, "took_ms": 1920.0,
+           "plain": "Made just now from 3 launches. 3 of the 6 checks found something.",
+           "plain_beside": "Made just now from 3 launches."}
+    with i18n.use("en"):
+        far = elsewhere_page.card({"path": "out/elsewhere/report.json", "verdict": verdict, "took_ms": 812.0,
+                                   "plain": "Made 2 minutes ago from 2 recordings."}, link)
+        listed = start_page._reports({"latest": [rep]}, link, far, own=False)
+        alone = start_page._reports({"latest": [rep]}, link, "", own=False)
+        several = start_page._reports({"latest": [rep, {**rep, "key": "feedScroll"}]}, link, far, own=False)
+    names = re.findall(r'<span class="small sub">(.*?)</span>', listed)
+    assert names == ["coldStart · 1.9 s", "Recordings from elsewhere · 0.8 s"], names
+    assert re.findall(r'<a class="btn line" href="([^"]*)">([^<]*)</a>', listed) == [
+        ("/t/report", "See the report"), ("/t/elsewhere", "See the folder&#x27;s report")], listed
+    assert "Made just now from 3 launches.</p>" in listed and "found something" not in listed, listed
+    assert verdict["text"] not in listed, listed
+    assert alone == "", alone
+    assert several.count('<li class="rep">') == 1 and "coldStart" not in several, several
+
+
 @logic("pages: every word a page sets reads at 4.5:1 or more on its ground, in the light theme and the dark, "
        "and the pages' face is Outfit, its two weights written into the page")
 def _(report):
@@ -20180,6 +20212,30 @@ def _unjudged_verdict_check(_report):
     assert "window" not in text, text
     window["start_anchor"] = {"glob": "bindApplication", "matches": 0, "missed": "3/3"}
     assert str(plain.verdict(rep)["text"]).startswith("echolot could not find where the scenario starts"), rep["window"]
+
+
+@logic("plain: a card's share of the launch follows the sentence of its total, not the one of its longest call or "
+       "wait, in English and in Russian (#1682)")
+def _share_after_total_check(_report):
+    from . import plain
+    from .pages import i18n
+
+    def found(did):
+        row = {"location": "com.example.app", "runs": "3/3", "count": 40, "total_ms": 72.0, "max_ms": 12.0,
+               "detail": "main thread"}
+        rep = {"schema": 1, "scenario": "coldStart", "budget_ms": None, "runs": 3, "summary": {"absent_ids": []},
+               "window": {"process": "com.example.app", "pid": 4100, "duration_ms": 423.0,
+                          "startup": {"type": "cold", "dur_ms": 423.0}},
+               "detectors": [{"id": did, "title": did, "rows": [row], "error": None, "checked": True}]}
+        return plain.found(rep["detectors"][0], rep)
+
+    binder = found("binder_txn")
+    assert str(binder).endswith("in all 3 launches. That is 17% of the launch. The longest took 12 ms."), binder
+    russian = i18n.said(binder, "ru")
+    assert russian.endswith("Это 17 % запуска. Самый долгий вызов занял 12 мс."), russian
+    for did in ("monitor_contention", "runnable_starvation", "io_wait"):
+        text = str(found(did))
+        assert text.endswith("That is 17% of the launch. The longest wait was 12 ms."), (did, text)
 
 
 @logic("ui: a red App row under a green phone heads the start page with the app not ready, its press off, and the "
