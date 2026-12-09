@@ -18819,6 +18819,21 @@ def _reason_said_check(_report):
     assert not plain.is_word(plain.where_said("app_init", {"location": "Firebase"}))
 
 
+@logic("ui: the line under a ticket on the start page's board sets the main thread as text in every language, "
+       "after the page has said it in its own, and a name from the trace in mono")
+def _ticket_place_check(_report):
+    from . import plain
+    from .pages import i18n, start_page
+
+    main = plain.where_said("binder_txn", {"location": "main"}, main=True)
+    named = plain.where_said("binder_txn", {"location": "StoreWorker"}, main=False)
+    tickets = [{"key": "k", "kind": "red", "where": w, "word": plain.is_word(w)} for w in (main, named)]
+    for code, said in (("en", "the main thread"), ("ru", "главный поток")):
+        with i18n.use(code):
+            lines = [start_page._ticket_said(c) for c in i18n.localised(tickets)]
+        assert lines == [f'<p class="tk-d">{said}</p>', '<p class="tk-d"><code>StoreWorker</code></p>'], lines
+
+
 @logic("ui: a row's caption under its bar is said in the page's language, phrase by phrase, its numbers with the "
        "language's decimal sign; a name from the trace stays, and in English the caption is the report's (#1558)")
 def _caption_said_check(_report):
