@@ -1874,14 +1874,17 @@ def _repo_read(view: dict[str, Any]) -> str:
 
 
 def _settings(view: dict[str, Any], launches: Sequence[tuple[str, str]] = (),
-              limit: dict[str, Any] | None = None, ready: str = "") -> str:
+              limit: dict[str, Any] | None = None, ready: str = "", ran: str | None = None) -> str:
     """All settings, a drawer the gear of the top bar opens (`kit.panel`):
     first the Readiness card where the state draws none (`ready`), so that
     what the computer, the phone and the app are is a press away from every
     state; where the number of launches beside the button starts and the commands
     the button runs (`launches`), every setting the page reads, then what
     `echolot` prints behind the sentences the page says in its own words. All
-    but the time limit (`limit`, `limit_page.setting`) is read-only."""
+    but the time limit (`limit`, `limit_page.setting`) is read-only. The
+    config's sentence names the scenario the page is about: `ran`, that of a
+    check that ended done (`_ran`), where the reading has a sentence for it,
+    else the one the reading names."""
     rows = list(launches or ())
     for row in [*view["settings"], *view["behind"]]:
         more = "".join(f'<pre class="yaml" tabindex="0">{e(text)}</pre>' if "\n" in text
@@ -1897,7 +1900,8 @@ def _settings(view: dict[str, Any], launches: Sequence[tuple[str, str]] = (),
                 + (f'<span>{kit.prose(th["numbers"])}</span> ' if th.get("numbers") else "")
                 + f'<span class="sub">{e(th["source"])}</span></li>' for th in row["each"])
             each = kit.fold(t("start.settings.each"), f'<ul class="each">{items}</ul>')
-        said = f'<p>{kit.prose(row["text"])}</p>' if row.get("text") else ""
+        text = (row.get("ran") or {}).get(ran) or row.get("text")
+        said = f'<p>{kit.prose(text)}</p>' if text else ""
         rows.append((row["label"], f'{said}{more}{each}{_behind(row.get("behind") or ())}'))
     intro = markup("start.settings.intro_limit" if limit and not limit.get("keep") else "start.settings.intro")
     intro = f'<p class="small sub measure">{intro}</p>'
@@ -2386,6 +2390,9 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     forms = {form for form in forms if _FORM_PART[form] in on_page}
     choices = ((check or {}).get("offer") or {}).get("choices") or ()
     chosen = next((c for c in choices if c.get("chosen")), choices[0] if choices else None)
+    # The scenario a check that ended done put the page on: the top bar and
+    # All settings name it.
+    ran = _ran(check, chosen)
     why = _why((check or {}).get("offer") or {}, chosen)
     opened = next((i for i in view.get("investigations") or () if i.get("current") and i.get("status") == "open"), {})
     hunt_page = link("answer-of", n=opened["n"]) if isinstance(opened.get("n"), int) else link("answer")
@@ -2404,10 +2411,10 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     main = (f'<main><div class="wide dash" data-state="{e(layout.state)}"{watch}'
             f'{kit.chime(ended, dash.chime_said(ended, layout.state))}>'
             f'{head}{grid}'
-            f'{_settings(view, launches, limit, "" if "ready" in on_page else parts["ready"])}</div></main>')
+            f'{_settings(view, launches, limit, "" if "ready" in on_page else parts["ready"], ran)}</div></main>')
     # The first stop of Tab leads to the button, where there is one to press.
     skip = f'<a class="skip" href="#{go_id}">{e(t("dash.skip"))}</a>' if go_id else ""
-    crumbs = [name, _ran(check, chosen) or view.get("scenario")]
+    crumbs = [name, ran or view.get("scenario")]
     page = f'<div class="page no-dock">{skip}{kit.topbar(crumbs, steps, view.get("chip"), mark)}{main}</div>'
     return kit.document("echolot" + (f": {name}" if name else ""), page, css=css, js=js, policy=kit.SERVED,
                         head_html=_REFRESH if going else "")

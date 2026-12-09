@@ -1160,7 +1160,7 @@ things in sentences, in its language; the terminal's own lines are here, in
 English and in the terminal's font, as the terminal prints them:
 
 - the config, and the scenario the page is about (the open investigation's,
-  else the first);
+  else that of a check that just ended, else the first);
 - the build to measure, and whether to measure on each of the others;
 - how the scenario runs on the phone: `runner.mode` with its command or its
   gradle task;

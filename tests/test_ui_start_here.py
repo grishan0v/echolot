@@ -171,9 +171,43 @@ def test_a_check_that_ended_done_keeps_the_page_on_its_scenario(project, ran):
     check("no run has a card of its own: the board says what it found", not page.all("section", id="run-card"))
 
 
+_ABOUT = {
+    "en": ("Config", {
+        None: "`echolot.yml` names 2 scenarios. This page is about `coldStart`: the open investigation's, else "
+              "the first. The others: `feedScroll`.",
+        "feedScroll": "`echolot.yml` names 2 scenarios. This page is about `feedScroll`: the check that just "
+                      "ended. The others: `coldStart`."}),
+    "ru": ("Конфиг", {
+        None: "`echolot.yml` называет 2 сценария. Эта страница — о `coldStart`: это сценарий открытого "
+              "расследования, а если его нет, первый. Остальные: `feedScroll`.",
+        "feedScroll": "`echolot.yml` называет 2 сценария. Эта страница — о `feedScroll`: это сценарий проверки, "
+                      "которая только что закончилась. Остальные: `coldStart`."}),
+}
+
+
+@pytest.mark.parametrize("lang", ["en", "ru"])
+@pytest.mark.parametrize("ran", [None, "feedScroll"])
+def test_all_settings_names_the_scenario_the_page_is_about(project, ran, lang):
+    """The config's sentence under All settings names the scenario the page
+    lays itself out on, and why: a check that ended done, else the open
+    investigation's, else the first."""
+    from tests.test_ui import setting
+    page = _two_reported(project, ran, Cookie=f"echolot-lang={lang}")
+    label, said = _ABOUT[lang]
+    config = setting(page, label)
+    words = re.sub(r"\s+", " ", config.all("p")[0].text).strip()
+    expected = re.sub(r"`([^`]*)`", r"\1", said[ran])
+    check("the sentence names the page's scenario, and why", words == expected, words)
+    check("the top bar names the same one", page.one("span", "crumb").all("span", "mono")[-1].text
+          == (ran or "coldStart"))
+
+
 def test_an_open_investigation_keeps_the_page_off_a_finished_check_of_another_scenario(project):
     page = _two_reported(project, "feedScroll", hunt=True)
     check("the investigation's scenario", page.one("span", "crumb").all("span", "mono")[-1].text == "coldStart")
+    from tests.test_ui import setting
+    words = setting(page, "Config").text
+    check("and All settings says so", "This page is about coldStart: the open investigation's" in words, words)
 
 
 @pytest.mark.parametrize("lang", ["en", "ru"])
