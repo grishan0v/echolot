@@ -18231,7 +18231,10 @@ def _verdict_from_facts_check(_report):
             said = f"{i18n.said(head)} {i18n.said(text)}"
         assert not _re.search(r"[A-Za-z]{3,}|\bms\b|\d\.\d", said), (case, said)
         line = moves.said_line({"verdict": v, "window": window})
-        assert str(line) == f"{headline}. {v['text']}", line
+        # A verdict its changed anchors decided is said once, the same in both languages (#1642).
+        assert str(line) == (f"{headline}. {v['text']}" if reason != "window" else
+                             "The measurement changed, so no move here is called a change. Measured on 5 "
+                             "launches before and 5 after."), line
         with i18n.use("ru"):
             said = i18n.said(line)
         assert not _re.search(r"[A-Za-z]{3,}|\bms\b|\d\.\d", said), (case, said)
