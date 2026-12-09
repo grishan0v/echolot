@@ -102,6 +102,7 @@
   "dash.unit.ms": "{n} мс",
   "dash.ready.title": "Готовность",
   "dash.ready.all": "Всё готово",
+  "dash.ready.config": "Мешает конфиг",
   "dash.ready.computer": "Компьютер",
   "dash.ready.phone": "Телефон",
   "dash.ready.app": "Приложение",

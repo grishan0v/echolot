@@ -816,3 +816,27 @@ def test_a_scenario_s_own_report_is_read_before_the_one_from_before(project):
               and read(reply.body).one("h1").text == "The launch takes 1.9 s", reply.body[:300])
     links = _served(site, read(get(site).body))
     check("and every link of the start page to it opens", links and all(status == 200 for _, status in links), links)
+
+
+@pytest.mark.parametrize("lang", ["en", "ru"])
+@pytest.mark.parametrize("loads", [False, True])
+def test_readiness_is_not_all_ready_while_the_config_does_not_load(project, lang, loads):
+    """Computer, phone and app all pass. With an `echolot.yml` that does not
+    parse, the head says to fix the config and the Readiness card beside it
+    says the config is in the way, over the same ticks; with one that loads,
+    the card is All ready."""
+    project.ready()
+    if not loads:
+        project.config("project: [\n")
+    page = read(get(site_of(project), Cookie=f"{i18n.COOKIE}={lang}").body)
+    with i18n.use(lang):
+        head = i18n.t("dash.head.ready" if loads else "dash.head.fix_config", what="coldStart")
+        title = i18n.t("dash.ready.all" if loads else "dash.ready.config")
+        everything = i18n.t("dash.ready.all")
+    check("the head is the state's", page.one("h1").text.startswith(head), page.one("h1").text)
+    ticks = [(li.attrs["data-row"], li.attrs["data-tone"]) for li in page.one("ul", "ready").all("li")]
+    check("three ticks, every line green", ticks == [("computer", "green"), ("phone", "green"), ("app", "green")]
+          and len(page.one("ul", "ready").all("span", "rd-ok")) == 3, ticks)
+    said = page.one("h2", id="ready-h").text
+    check("the card's title is the config in the way, or All ready where it loads", said == title, said)
+    check("never All ready over a config that does not load", loads or said != everything, said)

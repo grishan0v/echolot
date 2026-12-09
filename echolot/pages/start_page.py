@@ -73,7 +73,10 @@ def _readiness(view: dict[str, Any], said: Sequence[Message], again: str, pick: 
     A green line whose sentence says no more than its name is a tick, the
     name beside a check and the sentence there for a screen reader. Where
     every line is one, the card is compact: "All ready" over one line of
-    three ticks (#1490). Any other line opens as a row, ahead of the ticks:
+    three ticks (#1490), or, where `echolot.yml` is there and does not load
+    (`config_broken`), "The config is in the way" over them: the lines are
+    read without it, and the card is never all ready while a recording
+    cannot start for it. Any other line opens as a row, ahead of the ticks:
     its icon, its name and a few words under it (`_short`), and More, which
     unfolds the sentence; a red computer's goes to its self-check card
     instead where the page has one (`doctor`), which runs the check the
@@ -111,7 +114,7 @@ def _readiness(view: dict[str, Any], said: Sequence[Message], again: str, pick: 
     refresh = t("start.refresh")
     button = (f'<a class="ib rd-again" href="{e(again)}" aria-label="{e(refresh)}" '
               f'title="{e(refresh)}. {e(t("start.refresh_hint"))}">{kit.drawn("refresh")}</a>')
-    title = t("dash.ready.title" if rows else "dash.ready.all")
+    title = t("dash.ready.title" if rows else "dash.ready.config" if view.get("config_broken") else "dash.ready.all")
     return (f'<section class="start-ready stack gap-3" aria-labelledby="ready-h">'
             f'<div class="rd-head"><h2 class="t-title" id="ready-h">{e(title)}</h2>{button}</div>'
             f'<ul class="ready" aria-label="{e(t("start.ready_label"))}">{"".join(rows + ticks)}</ul>{under}</section>')

@@ -82,7 +82,9 @@ bar at the bottom.
 
 **Readiness**, a card of three lines, **Computer**, **Phone** and **App**. A
 line that passes is a tick beside its name; where all three pass, the card is
-titled **All ready** and holds one line of ticks. Any other line opens as a
+titled **All ready** and holds one line of ticks, or **The config is in the
+way** where `echolot.yml` is there and does not load: the lines are read
+without it, and no recording starts until it is fixed. Any other line opens as a
 row above the ticks: its icon, its name and a few words under it, and
 **More**, which unfolds the sentence that says what is in the way and what to
 do; on a page that offers **Check computer**, the computer's **More** goes to
