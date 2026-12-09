@@ -129,9 +129,10 @@ def card(latest: dict[str, Any] | None, link: Link) -> str:
     """The report of recordings from elsewhere, in the start page's list
     under its own name, in brief (`start_page.brief`): its time, when and
     from what it was made, and a button that says it opens the folder's
-    report."""
+    report. Its line is said in the page's language (`i18n.localised`)."""
     if not latest:
         return ""
+    latest = localised(latest)
     href = link("elsewhere-report")
     verdict = latest.get("verdict")
     if verdict is None or not href:

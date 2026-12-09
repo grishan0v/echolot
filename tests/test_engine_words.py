@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import ast
 import copy
+import html
 import json
 import pickle
 import re
@@ -50,8 +51,12 @@ from tests.test_ui_language import START_STATES  # noqa: E402
 from tests.test_ui_setup import STATES as SETUP_STATES  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-MODULES = {name: ROOT / "echolot" / f"{name}.py" for name in ("ready", "check", "project_setup", "plain", "scan")}
-KEY = re.compile(r"(?:ready|check|project_setup|plain|scan)\.[a-z_]+(?:\.[a-z_]+)*")
+MODULES = {name: ROOT / "echolot" / f"{name}.py"
+           for name in ("ready", "check", "project_setup", "plain", "scan", "elsewhere")}
+KEY = re.compile(r"(?:ready|check|project_setup|plain|scan|elsewhere)\.[a-z_]+(?:\.[a-z_]+)*")
+# The modules that draw the pages, whose own messages may share a prefix with
+# an engine module's sentences: `elsewhere.card` is the page's.
+PAGES = [ROOT / "echolot" / "ui.py", *sorted((ROOT / "echolot" / "pages").glob("*.py"))]
 
 # Keys whose sentence stays English in every language, each with why. None:
 # every sentence of these modules has its message.
@@ -66,6 +71,12 @@ def named() -> dict[str, set[str]]:
         out[name] = {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)
                      and KEY.fullmatch(n.value) and n.value.startswith(f"{name}.")}
     return out
+
+
+def pages_named() -> set[str]:
+    """Every key a page names, as a string written out in its source."""
+    return {n.value for path in PAGES for n in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and KEY.fullmatch(n.value)}
 
 
 def every(found: Any) -> list[Said]:
@@ -116,7 +127,8 @@ def test_every_key_the_engine_names_has_a_message_in_every_language_or_is_englis
         check(f"{code} has a message for each", not missing, missing)
     stray = sorted(k for k in ENGLISH_ON_PURPOSE if k not in keys or k in i18n.catalog("en"))
     check("what is English on purpose is a key the engine names, and no catalog's", not stray, stray)
-    gone = sorted(k for k in i18n.catalog("en") if k.split(".")[0] in MODULES and k not in keys)
+    pages = pages_named()
+    gone = sorted(k for k in i18n.catalog("en") if k.split(".")[0] in MODULES and k not in keys and k not in pages)
     check("and no catalog keeps a message the engine no longer names", not gone, gone)
 
 
@@ -127,7 +139,7 @@ def test_a_key_is_written_out_where_it_is_named():
     for name, path in MODULES.items():
         for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(n, ast.JoinedStr) and n.values and isinstance(n.values[0], ast.Constant) \
-                    and re.match(r"(?:ready|check|project_setup|plain)\.", str(n.values[0].value)):
+                    and re.match(r"(?:ready|check|project_setup|plain|elsewhere)\.", str(n.values[0].value)):
                 built.append(f"{name}.py:{n.lineno}")
     check("no key is built from pieces", not built, built)
 
@@ -274,6 +286,47 @@ def test_the_russian_start_page_says_the_engines_sentences_in_russian(project):
     for said in ("Read the recordings", "recordings are already here", "is ready.", "and nothing was analysed",
                  "Needs the phone."):
         check(f"{said!r} is not", said not in page, said)
+
+
+def _far_entry(project: Project, code: str) -> str:
+    """The text of the Reports card's entry for the folder's report, on the
+    start page in the language `code`."""
+    page = get(site_of(project), Cookie=f"echolot-lang={code}").body
+    title = i18n.catalog(code)["elsewhere.card"]
+    entry = next((li for li in re.findall(r'<li class="rep[^"]*">.*?</li>', page, re.S) if title in li), "")
+    check("the folder's report is in the list", entry, page[-3000:])
+    return html.unescape(re.sub(r"<[^>]+>", "", entry))
+
+
+def test_the_folders_report_on_the_russian_start_page_says_when_and_from_what_in_russian(project):
+    """The line under the folder's report in the Reports card, beside the
+    scenario's report: when it was made, from how many recordings, in which
+    folder and with which scenario's window, said in Russian with the
+    folder and the scenario as they are."""
+    START_STATES["a report beside one of recordings from elsewhere"](project)
+    report = project.root / ".echolot" / "out" / "elsewhere" / "report.json"
+    data = json.loads(report.read_text(encoding="utf-8"))
+    data["generated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 600))
+    data["traces"] = [f"/tmp/far/run-{i}.perfetto-trace" for i in range(5)]
+    report.write_text(json.dumps(data), encoding="utf-8")
+    scenario = data.get("scenario") or "сценария"
+    said = _far_entry(project, "ru")
+    check("the Russian sentence", f"Сделан 10 минут назад из 5 записей в /tmp/far, с окном {scenario}. Отдельный "
+          "отчёт: отчёты ваших сценариев остались прежними." in said, said)
+    for english in ("Made", "from 5 recordings", "A report of its own", "minutes ago"):
+        check(f"{english!r} is not said", english not in said, said)
+    english = _far_entry(project, "en")
+    check("the English page says it as the engine does", f"Made 10 minutes ago from 5 recordings in /tmp/far, with "
+          f"the window of {data.get('scenario') or 'the scenario'}. A report of its own: your scenarios' reports stay "
+          "as they were." in english, english)
+    data["traces"] = ["/tmp/far/run-0.perfetto-trace", "/tmp/near/run-1.perfetto-trace"]
+    report.write_text(json.dumps(data), encoding="utf-8")
+    check("recordings of two folders: no folder named", "Сделан 10 минут назад из 2 записей, с окном "
+          in _far_entry(project, "ru"))
+    report.write_text("{", encoding="utf-8")
+    said = _far_entry(project, "ru")
+    check("a report that does not read says so in Russian", "Отчёт по записям из другой папки на месте, но не "
+          "читается." in said and "does not read" not in said, said)
 
 
 def test_the_russian_setup_offers_its_scenario_in_russian(project):

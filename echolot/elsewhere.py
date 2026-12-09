@@ -567,25 +567,42 @@ def entry(project: Path, st: dict[str, Any]) -> dict[str, Any] | None:
     return {**found, "far": True} if found.get("path") is not None else None
 
 
+# What the folder's report is to the scenarios' own, said after when it was made.
+OWN = Said("elsewhere.latest.own", "A report of its own: your scenarios' reports stay as they were.")
+
+
+def _made_from(project: Path, report: dict[str, Any], made: str) -> Said:
+    """When the folder's report was made, from how many recordings, in which
+    folder where they all are in one, and with which scenario's window."""
+    traces = [str(t) for t in report.get("traces") or [] if isinstance(t, str)]
+    n = len(traces) or 1
+    runs = (Said("elsewhere.latest.one_recording", "one recording") if n == 1 else
+            Said("elsewhere.latest.recordings", f"{n} recordings", n=n))
+    window = report.get("scenario") or Said("elsewhere.latest.the_scenario", "the scenario")
+    folders = {str(Path(t).parent) for t in traces}
+    if len(folders) == 1:
+        folder = shown(project, Path(folders.pop()))
+        return Said("elsewhere.latest.made_in", f"Made {made} from {runs} in `{folder}`, with the window of "
+                    f"`{window}`.", made=made, runs=runs, folder=folder, window=window)
+    return Said("elsewhere.latest.made", f"Made {made} from {runs}, with the window of `{window}`.", made=made,
+                runs=runs, window=window)
+
+
 def latest(project: Path) -> dict[str, Any] | None:
     """The report of recordings from elsewhere, for the start page's list:
     its verdict, how long its window took (`took_ms`, the median over its
-    repeats), where the recordings came from, and when it was made. None
-    when there is none."""
+    repeats), where the recordings came from, and when it was made, said
+    (`plain`) as a `Said` a page says in its language. None when there is
+    none."""
     path = report_path(project)
     if not path.is_file():
         return None
     report = ready._report(path)
     if report is None:
-        return {"path": path, "verdict": None, "plain": "A report of recordings from elsewhere is there and does "
-                "not read. Read the folder again to write it anew."}
-    traces = [str(t) for t in report.get("traces") or [] if isinstance(t, str)]
-    folders = {str(Path(t).parent) for t in traces}
-    where = f" in `{shown(project, Path(folders.pop()))}`" if len(folders) == 1 else ""
+        return {"path": path, "verdict": None, "plain": Said(
+            "elsewhere.latest.unread", "A report of recordings from elsewhere is there and does not read. Read the "
+            "folder again to write it anew.")}
     made = ready._ago(when.iso_epoch(report.get("generated_at"))) or ready._ago(path.stat().st_mtime)
-    runs = len(traces) or 1
-    plain = (f"Made {made} from {_counted(runs, 'recording', 'recordings')}{where}, with the window of "
-             f"`{report.get('scenario') or 'the scenario'}`. A report of its own: your scenarios' reports stay as "
-             "they were.") if made else "A report of its own: your scenarios' reports stay as they were."
+    plain = joined([_made_from(project, report, made), OWN]) if made else OWN
     return {"path": path, "verdict": plain_mod.said_verdict(report), "plain": plain,
             "took_ms": plain_mod._Ctx(report).window_ms}

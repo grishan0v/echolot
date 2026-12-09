@@ -17504,6 +17504,43 @@ def _folder_lead_in_the_pages_language_check(_report):
     assert str(elsewhere.summary(cases["kinds"])).startswith("echolot found 3 recordings of two kinds by their names")
 
 
+@logic("ui: the folder's report in the start page's list says when, from how many recordings and with which window "
+       "it was made in the page's language, its folder and scenario as they are, and the CLI keeps its English "
+       "(#1689)")
+def _far_report_line_check(_report):
+    from . import elsewhere, ready
+    from .pages import elsewhere_page, i18n
+    from .words import joined
+    made = ready._ago(time.time() - 600)
+    traces = [f"/tmp/far/{i}.perfetto-trace" for i in range(5)]
+    project = Path("/tmp/p")
+
+    def line(**report) -> str:
+        return joined([elsewhere._made_from(project, report, made), elsewhere.OWN])
+    said = {n: line(traces=traces[:n], scenario="coldStart") for n in (1, 2, 5)}
+    assert said[5] == ("Made 10 minutes ago from 5 recordings in `/tmp/far`, with the window of `coldStart`. "
+                       "A report of its own: your scenarios' reports stay as they were."), said[5]
+    assert str(said[1]).startswith("Made 10 minutes ago from one recording in"), said[1]
+    apart = line(traces=["/tmp/a/0.perfetto-trace", "/tmp/b/1.perfetto-trace"])
+    assert str(apart).startswith("Made 10 minutes ago from 2 recordings, with the window of `the scenario`."), apart
+    with tempfile.TemporaryDirectory() as tmp:
+        path = elsewhere.report_path(Path(tmp))
+        path.parent.mkdir(parents=True)
+        path.write_text("{", encoding="utf-8")
+        unread = elsewhere.latest(Path(tmp))
+    assert str(unread["plain"]).startswith("A report of recordings from elsewhere is there and does not read"), unread
+    with i18n.use("ru"):
+        ru = {n: i18n.said(s) for n, s in said.items()}
+        assert ru[5] == ("Сделан 10 минут назад из 5 записей в `/tmp/far`, с окном `coldStart`. "
+                         "Отдельный отчёт: отчёты ваших сценариев остались прежними."), ru[5]
+        assert ru[1].startswith("Сделан 10 минут назад из одной записи в") and "из 2 записей" in ru[2], ru
+        assert i18n.said(apart).startswith("Сделан 10 минут назад из 2 записей, с окном `сценария`."), apart
+        card = elsewhere_page.card({"plain": said[5], "verdict": None}, lambda *_a, **_k: "")
+        drawn = elsewhere_page.card(unread, lambda *_a, **_k: "")
+    assert "Сделан 10 минут назад" in card and "Made" not in card, card
+    assert "не читается" in drawn and not _re_english(re.sub(r"<[^>]+>", " ", drawn).replace("Записи", "")), drawn
+
+
 @logic("ui: a check whose every launch was recorded and whose reading ended short says the reading did not finish, "
        "not the recording, and a command that printed nothing offers no Output to unfold, nor a reason above (#1603)")
 def _reading_failed_head_check(_report):
