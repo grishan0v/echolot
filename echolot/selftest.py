@@ -19724,3 +19724,18 @@ def _red_computer_line_check(_report):
             said[code] = [start_page._short("computer", line, state) for state in (dash.PC_FAILED, dash.READY)]
     assert said["en"] == ["Self-check did not pass"] * 2, said["en"]
     assert said["ru"] == ["Самопроверка не прошла"] * 2, said["ru"]
+
+
+@logic("ui: under a note that names the App row's step, the Check card's line beside its button does not point at "
+       "the row again, and a line with no such note still says why it cannot run (#1706)")
+def _app_step_said_once_check(_report):
+    from .pages import start_page
+
+    why = "Not yet: the App row under Readiness says what is in the way."
+    offer = {"why": why, "most": 20, "choices": [{"name": "coldStart", "chosen": True, "do": "record", "why": None,
+                                                  "label": "Check the app", "hint": "5 launches", "hints": {},
+                                                  "launches": 5, "asks": True}]}
+    hushed = start_page._form(offer, None, lambda *_a, **_k: "/check", None, go_above=True, noted=True)
+    said = start_page._form(offer, None, lambda *_a, **_k: "/check", None, go_above=True)
+    assert 'id="check-hint" role="status"></p>' in hushed and "&quot;noted&quot;: true" in hushed, hushed
+    assert why in said, said

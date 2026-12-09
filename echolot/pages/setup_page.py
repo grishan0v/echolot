@@ -193,6 +193,9 @@ _FIRST_LINE = {"project_setup.first.on_phone": "setup.first.line.on_phone",
                "project_setup.first.profileable": "setup.first.line.profileable",
                "project_setup.first.reinstall": "setup.first.line.reinstall",
                "project_setup.first.app": "setup.first.line.app"}
+# The notes whose line is the App row's step (#1668): the Check card's line
+# beside its button need not point at that row again (#1706).
+_APP_STEP = frozenset({"project_setup.first.profileable", "project_setup.first.reinstall", "project_setup.first.app"})
 
 
 def _first(text: str, key: str | None = None) -> str:
@@ -211,7 +214,8 @@ def parts(found: dict[str, Any] | None, link: start_page.Link, icon: str | None 
     stands in place of the button and the next step, `before` goes in front
     of them, `going` says the page shows something under way, `state` is the
     setup's (`offer` while its form waits for a press), and `css` and `js`
-    are this part's own files. None where there is nothing to draw. `icon` is
+    are this part's own files, and `app_step` says the note before the first
+    check names the App row's step. None where there is nothing to draw. `icon` is
     the address of the app's icon, where setup wrote one (`ui._icon`)."""
     action = link("setup")
     if found is None or not action:
@@ -219,7 +223,8 @@ def parts(found: dict[str, Any] | None, link: start_page.Link, icon: str | None 
     first_key = getattr(found.get("first"), "key", None)
     found = localised(found)
     kind = found.get("state")
-    out: dict[str, Any] = {"css": CSS, "js": JS, "instead": None, "before": "", "going": False, "state": kind}
+    out: dict[str, Any] = {"css": CSS, "js": JS, "instead": None, "before": "", "going": False, "state": kind,
+                           "app_step": first_key in _APP_STEP}
     if kind == "offer":
         out["instead"] = _offer(found, action, icon)
     elif kind == "running":

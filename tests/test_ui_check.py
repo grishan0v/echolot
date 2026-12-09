@@ -608,7 +608,8 @@ def blocked(project: Project, site: ui.Site | None = None, echolot: Echolot | No
     nothing. Beside the disabled button the page says it whole, or, where
     the page shows it elsewhere already, a line that points there (#1458):
     a ready line's at its row of the Readiness card, a self-check that did
-    not pass at its card. A state whose layout has no Check card (setting
+    not pass at its card. Under a note on the Check card that names the App
+    row's step, the line says nothing of it (#1706). A state whose layout has no Check card (setting
     up, a self-check that did not pass, an investigation open) has no check
     to press: its head's
     button takes the step that comes first (#1504)."""
@@ -629,8 +630,9 @@ def blocked(project: Project, site: ui.Site | None = None, echolot: Echolot | No
     why = read(reply.body).one("p", "lead").text if reply.status == 409 else ""
     pointers = {f"Not yet: the {row} row under Readiness says what is in the way." for row in ("Phone", "App")}
     pointers.add("Not yet: the self-check comes first.")
+    noted = beside == "" and page.one("div", "dash").attrs["data-state"] == "no_app" and page.all("aside", id="setup-first")
     check("a press that reaches the server all the same is refused with the reason whole, which the page says "
-          "or points at", reply.status == 409 and (beside is None or beside == why or beside in pointers),
+          "or points at", reply.status == 409 and (beside is None or beside == why or beside in pointers or noted),
           (reply.status, beside, why))
     check("nothing started, nothing written", not echolot.ran and files(project.root) == before)
     return why

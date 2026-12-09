@@ -152,3 +152,19 @@ def test_another_scenario_brings_its_own_number_unless_one_was_typed(chrome, pro
                   and tab.eval(HINT).startswith("9 launches,"), (tab.eval(value), tab.eval(HINT)))
         finally:
             tab.close()
+
+
+def test_a_number_typed_under_the_app_rows_step_keeps_the_line_quiet(chrome, project):
+    """#1706: the note above the field names the App row's step, so the line
+    beside it says nothing of why a press cannot run, and typing a number
+    does not bring it back; the button stays off."""
+    with running(project.app(profileable=False).config().agents().doctor()) as server:
+        tab = chrome.page(1280, 800, reduce=True)
+        try:
+            tab.goto(url(server))
+            check("the line is quiet as drawn", tab.eval(HINT) == "", tab.eval(HINT))
+            tab.eval(TYPE % "7")
+            check("and stays quiet after a number is typed", tab.eval(HINT) == "", tab.eval(HINT))
+            check("the button stays off", tab.eval("document.getElementById('check-go').disabled") is True)
+        finally:
+            tab.close()
