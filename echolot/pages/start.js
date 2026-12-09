@@ -85,8 +85,10 @@
     // takes the choice's once another scenario is chosen.
     if (chose || !go.hasAttribute('data-dash')) go.textContent = offer.label;
     go.disabled = !!offer.why;
-    say(x.hint, offer.why || (wrong ? W('start.count.wrong', { min: count.min, max: count.max })
-      : (offer.hints && offer.hints[n]) || offer.hint));
+    // A why the note above already names (`noted`) is not said again.
+    say(x.hint, offer.why ? (offer.noted ? '' : offer.why)
+      : wrong ? W('start.count.wrong', { min: count.min, max: count.max })
+      : (offer.hints && offer.hints[n]) || offer.hint);
     // What a press runs says the number a press would send.
     if (n && offer.hints && offer.hints[n]) {
       E.all('pre[data-n]').forEach(function (pre) { pre.textContent = pre.textContent.replace(/ -n [0-9]+/, ' -n ' + n); });

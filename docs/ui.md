@@ -104,7 +104,8 @@ a press that reaches the server all the same is refused with the sentence
 whole. A red app row, under a phone that is ready, heads the page with "The
 app is not ready to measure", and the Check card's note before the first
 check names the row's step ahead of the install: make the build profileable,
-or build and install it again.
+or build and install it again. The line beside the launches then says
+nothing of why a press cannot run: the note above it has said it.
 
 **Whether the app can be traced is the installed build's.** `collect`
 records the build on the phone, so where the phone is connected and has the

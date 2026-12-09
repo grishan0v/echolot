@@ -833,14 +833,16 @@ def _why(offer: dict[str, Any], choice: dict[str, Any] | None) -> str | None:
 
 
 def _form(offer: dict[str, Any], run: dict[str, Any] | None, link: Link, report: str | None,
-          go_above: bool = False) -> str:
+          go_above: bool = False, noted: bool = False) -> str:
     """The button with the line beside it: what a press does, how long it
     takes, and that the code is not touched; or, disabled, why it cannot run.
     After a run that left a report, See the report comes first.
 
     The page's one primary button is in its head: where that is this one
     (`go_above`), the form has none of its own and the head's is its
-    (`form="check-form"`); else the form's is a plain one."""
+    (`form="check-form"`); else the form's is a plain one. Where the note
+    above the form already names the step in the way (`noted`), the line
+    does not say why again (#1706)."""
     action = link("check")
     choices = offer["choices"]
     several = len(choices) > 1
@@ -859,7 +861,7 @@ def _form(offer: dict[str, Any], run: dict[str, Any] | None, link: Link, report:
             return c["anew_hint"], c.get("anew_hints") or {}
         return c["hint"], c["hints"]
 
-    said = why or (line(choice)[0] if choice else "")
+    said = "" if why and noted else why or (line(choice)[0] if choice else "")
     if several and not why and len({line(c)[0] for c in choices}) > 1:
         said = t("start.form.each")
     seen = bool(run and run.get("report") and report)
@@ -867,7 +869,7 @@ def _form(offer: dict[str, Any], run: dict[str, Any] | None, link: Link, report:
     # each choice's own number to start at, and whether it takes one at all.
     offers = {f'{c["do"]}:{c["name"]}': {
         "label": c["label"], "hint": line(c)[0], "why": _why(offer, c) or "", "hints": line(c)[1],
-        "anew": c["do"] == "read" and not offer.get("why") and not c.get("no_record"),
+        "anew": c["do"] == "read" and not offer.get("why") and not c.get("no_record"), "noted": noted,
         "n": c["launches"], "asks": bool(c.get("asks"))} for c in choices}
     hidden = "" if several or not choice else f'<input type="hidden" name="what" value="{e(choice["do"] + ":" + choice["name"])}">'
     # Recordings that wait can be read, or left: the second button records anew.
@@ -912,13 +914,16 @@ def _count(offer: dict[str, Any], choice: dict[str, Any] | None) -> str:
 
 
 def _check(found: dict[str, Any], step: dict[str, Any], link: Link, far_html: str = "", above: str = "",
-           table: bool = False, note: str = "", reported: bool = False, compared: bool = True) -> str:
+           table: bool = False, note: str = "", reported: bool = False, compared: bool = True,
+           noted: bool = False) -> str:
     """The Check card: what comes before the first check (`note`, setup's
     `before` where the state has no card of setup's), the choice of a
     scenario when there are several, the number of launches and how long a
     press takes (`_form`), and at its foot the fold that reads recordings
     from elsewhere (`far_html`). `above` is
     the route of the head's button, whose press the card does not repeat.
+    `noted` is a note that names the step in the way, which the line beside
+    the button then does not point at again.
     While a run goes there is none: nothing in it could be pressed then, and
     the run's card and the head say what runs.
 
@@ -947,7 +952,7 @@ def _check(found: dict[str, Any], step: dict[str, Any], link: Link, far_html: st
         report = None
     if reported:
         parts.append(_after(run, link, compared))
-    parts.append(_form(offer, run, link, report, go_above=above == "check"))
+    parts.append(_form(offer, run, link, report, go_above=above == "check", noted=bool(note) and noted))
     parts.append(far_html)
     return (f'<section class="stack gap-4" id="check" aria-labelledby="check-h">'
             f'<h2 class="t-title" id="check-h">{e(t("dash.check.title"))}</h2>{"".join(parts)}</section>')
@@ -2110,7 +2115,8 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
                     and "board" in named and (len(view["latest"]) <= 1 or run.get("scenario") == shown))
         parts["check"] = _check(check, step, link, far_html, above=target or "", table=len(view["latest"]) > 1,
                                 note=first, reported=reported,
-                                compared=not (parts["compare"] and "compare" in named))
+                                compared=not (parts["compare"] and "compare" in named),
+                                noted=layout.state == dash.NO_APP and bool((setup or {}).get("app_step")))
         parts["run"] = "" if reported else _run_card(check, link, above=target or "", head=layout.headline.key)
         if not going:
             forms.add("check")

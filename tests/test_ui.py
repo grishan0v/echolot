@@ -1336,6 +1336,22 @@ def test_an_app_that_cannot_be_measured_heads_the_page_with_it(project, lang):
     check("the Check card names the App row's step", first.startswith(step) and install not in first, first)
 
 
+@pytest.mark.parametrize("lang", ["en", "ru"])
+def test_the_check_card_says_the_app_rows_step_once(project, lang):
+    """#1706: under a red App row the Check card's note named the row's step,
+    and the line beside the launches pointed at the row again. The note
+    stays, and the line says nothing of it, in the page's language."""
+    site = site_of(project.app(profileable=False).config().agents().doctor())
+    page = read(get(site, Cookie=f"{i18n.COOKIE}={lang}").body)
+    with i18n.use(lang):
+        step = i18n.t("setup.first.line.profileable")
+        pointer = i18n.t("start.form.why_row", row=i18n.t("dash.ready.app"))
+    card = page.one("section", id="check").text
+    check("the note names the step, once", card.count(step) == 1, card)
+    check("and the line beside the launches does not point at the row again",
+          pointer not in card and page.one("p", id="check-hint").text == "", card)
+
+
 def test_an_app_with_debug_builds_only(project):
     tone, text = lines(start(project.app(gradle=DEBUG_ONLY).config().agents().doctor()))["The app"]
     check("red: a debug build is not what a user gets", tone == "red" and "only debuggable builds" in text, text)
