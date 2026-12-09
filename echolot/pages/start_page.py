@@ -1168,6 +1168,19 @@ def _sure(cmp: dict[str, Any], movement: Any, runs: tuple[int, int], noun: str) 
     return t("dash.after.unclear")
 
 
+def _sure_of(cmp: dict[str, Any] | None) -> str | None:
+    """How sure a comparison is of its verdict (`_sure`), from its plain
+    reading's window: the launches a side, what they are and the verdict's
+    movement. None where the reading has no window."""
+    reading = (cmp or {}).get("plain")
+    window = reading.get("window") if isinstance(reading, dict) else None
+    if not isinstance(window, dict):
+        return None
+    runs = tuple(int((window.get(k) or {}).get("runs") or 1) for k in ("before", "after"))
+    noun = window.get("noun") if window.get("noun") in ("launch", "run") else "run"
+    return _sure(cmp or {}, (reading.get("verdict") or {}).get("movement"), runs, noun)
+
+
 def _caveat(reading: dict[str, Any]) -> str:
     """What differed between the two besides the app, as a pill: the one
     thing in a few words, or how many there were (the reading's `unlike`
@@ -1197,7 +1210,8 @@ def _before_after(cmp: dict[str, Any] | None, href: str | None, kpis: Sequence[d
     leads to the comparison's page. Nothing where the comparison has no two
     times to set apart. Under a head that says the change (`changed`,
     "Slower by 289 ms", #1690), two times under a second are in its whole
-    milliseconds."""
+    milliseconds, and how sure the comparison is stands in the head's line,
+    not here (#1711)."""
     reading = (cmp or {}).get("plain")
     window = reading.get("window") if isinstance(reading, dict) else None
     if not isinstance(window, dict):
@@ -1246,9 +1260,11 @@ def _before_after(cmp: dict[str, Any] | None, href: str | None, kpis: Sequence[d
     caveat = _caveat(reading)
     # The same recordings on both sides: why there is no move to say (#1598).
     same = movement == moves.NOT_COMPARED and (reading.get("verdict") or {}).get("reason") == "same"
+    # Under a head that says the change, how sure it is stands in the head's
+    # line (`_subtitle`, #1711): the card says the move alone.
+    sure = "" if changed else f' · <span id="ba-sure">{e(_sure(cmp or {}, movement, runs, noun))}</span>'
     said = (f'<span id="ba-same">{e(t("dash.after.same_recordings"))}</span>' if same
-            else f'<span id="ba-moved">{e(moved)}</span> · '
-                 f'<span id="ba-sure">{e(_sure(cmp or {}, movement, runs, noun))}</span>')
+            else f'<span id="ba-moved">{e(moved)}</span>{sure}')
     notes = f'<p class="ba-d">{said}</p>' + (f'<div class="ba-notes">{caveat}</div>' if caveat else "")
     filed = compare_page.filed_round(cmp or {})
     sub = t(f"dash.after.sub.{noun}", before=runs[0], after=runs[1], n=runs[1]) + (
@@ -1873,6 +1889,11 @@ def _subtitle(lay: dash.Layout, view: dict[str, Any], check: dict[str, Any] | No
         # The two times the change is between, as the comparison's page says
         # them, with no full stop: a piece of the line, as the others are.
         out.append(str(i18n.said(took)).rstrip("."))
+        # And how sure the comparison is of it, which the Before and after
+        # card leaves to this line (#1711).
+        sure = _sure_of(compared)
+        if sure:
+            out.append(sure)
     elif n.get("ratio") is not None:
         out.append(_against(n["ratio"]))
     elif n.get("unlimited"):

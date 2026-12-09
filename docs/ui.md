@@ -286,8 +286,10 @@ A comparison that holds a change for the worse is the page's news whether or
 not the report crossed a limit, and with no limit set, as every project starts
 after **Set it up**, it decides the page: the head says the change as the
 comparison's page heads ("Slower by 289 ms"), the line under it the two times
-("It went from 423 ms to 712 ms, 68% more"), **Dig deeper** is the head's
-press, and the Before and after card stands beside the board. A report over
+and how sure the comparison is of the move ("It went from 423 ms to 712 ms,
+68% more · too few launches to be sure"), **Dig deeper** is the head's press,
+and the Before and after card stands beside the board, saying the move
+without how sure, which the head's line has said. A report over
 its limit keeps its time in the head. A move short of a change, or one for
 the better, leaves the page on the report.
 

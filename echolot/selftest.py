@@ -18021,7 +18021,9 @@ def _dash_only_its_cards_check(_report):
     the choice the page is about; off, it says why. A report over its limit
     has Dig deeper at its head and Check again beside it, and so has one
     under no limit that the comparison holds worse (#1690); one under no
-    limit heads with its time (#1686). All settings is a
+    limit heads with its time (#1686), and how sure a comparison is stands
+    in the head's line, not on the Before and after card (#1711). All
+    settings is a
     drawer the gear opens, the Readiness card first in it where the state
     draws none, and the note before a first check keeps one line, the rest
     behind More. So does the setup card: the question, the app, the limit
@@ -18069,6 +18071,14 @@ def _dash_only_its_cards_check(_report):
     worse = dash.layout(view, {"offer": offer, "run": None}, None, None, [bare], cmp)
     assert (worse.state, worse.headline.key, worse.primary.target) == (dash.REGRESS, "dash.head.worse", "dig-ask"), worse
     assert str(moves.said_took(cmp["plain"])) == "It went from 423 ms to 712 ms, 68% more."
+    # How sure the comparison is goes in the head's line, and the Before and
+    # after card under that head says the move alone (#1711).
+    sides = {"before": {"ms": 423.0, "runs": 3}, "after": {"ms": 712.0, "runs": 3}, "noun": "launch"}
+    told = {"plain": {**cmp["plain"], "window": sides}}
+    assert start_page._subtitle(worse, view, None, told)[-1] == "too few launches to be sure", told
+    card = start_page._before_after(told, "/after", (), changed=True)
+    assert 'id="ba-moved"' in card and 'id="ba-sure"' not in card, card
+    assert 'id="ba-sure"' in start_page._before_after(told, "/after", ())
     for movement in (moves.SLOWER, moves.BETTER, moves.NO_CHANGE):
         cmp["plain"]["verdict"]["movement"] = movement
         assert dash.layout(view, {"offer": offer, "run": None}, None, None, [bare], cmp).state == dash.REPORT_OK
