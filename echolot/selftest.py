@@ -19645,6 +19645,22 @@ def _fix_config_quote_check(_report):
     assert '<code class="out">echolot.yml: does not parse (line 21, column 14): expected &#x27;,&#x27; or ' in drawn, drawn
     assert drawn.index('<p class="measure">') < drawn.index('<p class="says">'), drawn
 
+
+@logic("answer page: the reference in echolot's own words, which the agent copies into its verdict, is said in the "
+       "page's language, and the agent's own words as it wrote them (#1722)")
+def _reference_words_check(_report):
+    from . import verdict
+    from .pages import i18n
+
+    what = verdict.reference_what("2026-12-09 08:31 CET")
+    said = verdict.reference_said(what)
+    assert said == what == "the report before it, written 2026-12-09 08:31 CET", said
+    assert i18n.english(said) == what, i18n.english(said)
+    assert i18n.said(said, "ru") == "предыдущим, записанным 2026-12-09 08:31 CET", i18n.said(said, "ru")
+    bare = verdict.reference_said(verdict.reference_what(""))
+    assert bare == "the report before it" and i18n.said(bare, "ru") == "предыдущим", bare
+    assert verdict.reference_said("the release before, 4.1") is None
+
 @logic("answer page: every way an agent's run ends with no answer is a sentence of the catalogs, its English the "
        "engine's own word for word, said in the page's language with the client's name and the minutes in it (#1657)")
 def _agent_card_ends_check(_report):

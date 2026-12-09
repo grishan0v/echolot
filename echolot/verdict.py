@@ -57,6 +57,7 @@ reference measured the same scenario as the rows it is set against.
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from .words import Said
@@ -74,6 +75,31 @@ CLEANUP = ("removed", "none_added", "left")
 TOP_FIELDS = ("summary", "against", "inside", "causes", "suggestions", "ruled_out",
               "also_measured", "unresolved_alternatives", "cleanup")
 AGAINST_FIELDS = ("report", "what")
+
+# What a reference is, in the words echolot hands the agent for its verdict's
+# `against.what` (`dig`), which the agent copies as they are: a page reads
+# them back and says them in its own language (`reference_said`, #1722).
+BEFORE = "the report before it"
+_BEFORE = re.compile(re.escape(BEFORE) + r"(?:, written (?P<written>.+?))?\.?")
+
+
+def reference_what(written: str) -> str:
+    """The report a reference is, for the verdict's `against.what`: the one
+    before it, and when it was written where that is known."""
+    return BEFORE + (f", written {written}" if written else "")
+
+
+def reference_said(what: str) -> Said | None:
+    """`against.what` as a page says it, where it is echolot's own words
+    (`reference_what`); None where it is the agent's, which a page shows as
+    the agent wrote them."""
+    found = _BEFORE.fullmatch(what.strip())
+    if found is None:
+        return None
+    written = found.group("written")
+    if written:
+        return Said("verdict.against.before_written", reference_what(written), written=written)
+    return Said("verdict.against.before", BEFORE)
 CAUSE_FIELDS = ("title", "where", "mechanism", "evidence", "cost_ms", "cost_of",
                 "fix", "expected_ms", "confidence", "confidence_why")
 CITATION_FIELDS = ("report", "detector", "location")

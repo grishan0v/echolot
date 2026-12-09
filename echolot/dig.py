@@ -64,6 +64,7 @@ from . import files as files_mod
 from . import hunt as hunt_mod
 from . import job, moves, plain, state
 from . import render as render_mod
+from . import verdict as verdict_mod
 from . import when as when_mod
 from .check import Refusal, _stops_recording
 from .config import DEFAULT_PREFIX, PACKAGE, Config, ConfigError
@@ -642,7 +643,7 @@ def reference(project: Path, report: dict[str, Any], where: str) -> Reference | 
 def since(ref: Reference) -> str:
     """After which change an investigation set against `ref` is, as
     `--since` records it."""
-    return "what changed since the report before it" + (f", written {ref.written}" if ref.written else "")
+    return f"what changed since {verdict_mod.reference_what(ref.written)}"
 
 
 # ---------------------------------------------------------------------------
@@ -895,7 +896,7 @@ def facts(n: int, aside: tuple[str, int] | None, ref: Reference | None = None,
     if ref is not None and against:
         # The comparison's older side, filed as the investigation opened:
         # what a reference is to the loop and to the verdict alike.
-        what = "the report before it" + (f", written {ref.written}" if ref.written else "")
+        what = verdict_mod.reference_what(ref.written)
         change = (f"- After which change: {since(ref)}. Reference: report {against} of this investigation, filed "
                   f"by the page when it opened: the report before it, `{ref.shown}`, which `echolot compare` found "
                   "this one worse than. It is the build before the change, filed already: do not analyse or record "
