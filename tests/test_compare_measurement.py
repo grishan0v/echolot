@@ -133,16 +133,45 @@ def test_a_verdict_to_its_anchor_says_no_such_thing() -> None:
     check("nothing of the recording's length", "до конца записи" not in text, text)
 
 
-@pytest.mark.parametrize("code, said", [
-    ("en", "It was compared with the report before it. The measurement changed. The launch took"),
-    ("ru", "Этот отчёт сравнили с предыдущим. Измерение изменилось. Было 0,15 с, стало 0,36 с (+136 %)")])
-def test_the_check_card_says_the_measurement_as_the_comparisons_page_does(code: str, said: str) -> None:
-    """The start page's Check card says the comparison in one line
-    (`moves.said_line`), the same report's English (#1635)."""
+CARD = {"en": "It was compared with the report before it. The measurement changed, so no move here is called a "
+                "change. Runs: 5 before and 5 after.",
+         "ru": "Этот отчёт сравнили с предыдущим. Измерение изменилось, поэтому ни один сдвиг здесь не назван "
+               "изменением. Замеры: 5 до и 5 после."}
+
+
+def _card(code: str) -> str:
+    """The start page's Check card's line of a comparison whose anchors
+    changed (`moves.said_line`), as a reader sees it in `code`."""
     line = moves.said_line(_anchors()["plain"], seconds=True)
     with i18n.use(code):
         run = {"compare": i18n.localised(line), "compared": "reading", "compared_of": None, "against": None}
-        shown = " ".join(html.unescape(re.sub(r"<[^>]+>", "", start_page._compared(run, lambda *a, **k: "/t/after")))
-                         .replace(" ", " ").split())
-    check("it says the measurement", said in shown, shown)
-    check("and no window", "window" not in shown.lower() and "окн" not in shown, shown)
+        shown = html.unescape(re.sub(r"<[^>]+>", "", start_page._compared(run, lambda *a, **k: "/t/after")))
+    return " ".join(shown.replace("\u00a0", " ").split())
+
+
+@pytest.mark.parametrize("code", ["en", "ru"])
+def test_the_check_card_says_the_changed_measurement_once(code: str) -> None:
+    """#1635, #1642: the card says the measurement changed once, and what
+    follows from it, the same in both languages; the anchors, the sentence
+    and the advice are the comparison's page's."""
+    shown = _card(code)
+    check("the same line in both languages", shown.startswith(CARD[code]), shown)
+    check("the change said once, and no window",
+          shown.lower().count("measurement") + shown.lower().count("измерение") == 1
+          and "window" not in shown.lower() and "окн" not in shown, shown)
+    check("no anchor", "traversal" not in shown and "doFrame" not in shown, shown)
+
+
+@pytest.mark.parametrize("served", [False, True], ids=["drawn", "served"])
+def test_the_english_page_names_the_anchors_once_in_the_note(served: bool) -> None:
+    """#1642: the note under the verdict names the anchors that changed; the
+    headline and the sentence do not."""
+    cmp = _anchors()
+    data = json.loads(report_mod.to_json(cmp)) if served else cmp
+    with i18n.use("en"):
+        shown = " ".join(_shown(compare_page.render(data)).split())
+    check("once", shown.count("Choreographer#doFrame*") == 1, shown)
+    check("in the note", "the config changed the measurement's end anchor Choreographer#doFrame* → traversal"
+          in shown, shown)
+    check("and the sentence keeps the rest", "The measurement is not the same on the two sides, so the two reports "
+          "measure different stretches" in shown and "with the new anchor on both sides" in shown, shown)

@@ -72,6 +72,7 @@ for a terminal: `echolot compare --plain`.
 
 from __future__ import annotations
 
+import re
 import shutil
 import textwrap
 from statistics import median
@@ -1033,6 +1034,10 @@ def said_verdict(reading: dict[str, Any]) -> tuple[Any, Any]:
         return None, None
     head, text, headline, parts, _moved = said
     head = _window_head(reading, head, headline)
+    if text and _by_anchors(reading):
+        # The note under it names the anchors that changed: the sentence
+        # does not name them again (#1642).
+        text = _ANCHOR_PAIRS.sub(r"\1\2", str(text), count=1)
     return (Said("cmp.verdict.headline", head, said=headline) if head else None,
             Said("cmp.verdict.text", text, said=joined(parts)) if text else None)
 
@@ -1052,6 +1057,12 @@ def said_line(reading: dict[str, Any], seconds: bool = False) -> Any:
     if said is None:
         return None
     head, text, headline, parts, moved = said
+    if _by_anchors(reading):
+        # The changed measurement said once, and what follows from it: the
+        # sentence and the advice are the comparison's page's (#1642).
+        line = [Said("cmp.verdict.anchors_line", "The measurement changed, so no move here is called a change."),
+                *(p for p in parts if p.key in ("cmp.verdict.measured", "cmp.verdict.few"))]
+        return Said("cmp.verdict.line", " ".join(map(str, line)), said=joined(line))
     head = _window_head(reading, head, headline)
     if seconds:
         head, text = (_in_seconds(part, reading) for part in (head, text))
@@ -1092,11 +1103,21 @@ def _in_seconds(text: Any, reading: dict[str, Any]) -> Any:
     return text
 
 
+# The anchors the reading's sentence names after "not the same on the two
+# sides", which the note under the verdict names too (#1642).
+_ANCHOR_PAIRS = re.compile(r"(The window is not the same on the two sides): .+?(, so the two reports)")
+
+
+def _by_anchors(reading: dict[str, Any]) -> bool:
+    """Whether the anchors that changed decided the verdict (`_window_changed`)."""
+    return (reading.get("verdict") or {}).get("reason") == "window"
+
+
 def _window_head(reading: dict[str, Any], head: Any, headline: Said) -> Any:
     """The headline a page says of a verdict its changed anchors decided:
     "The window changed", whose anchors the sentence and the note name, and
     not the reading's "The window changed: end anchor … → …" (#1635)."""
-    return str(headline) if head and (reading.get("verdict") or {}).get("reason") == "window" else head
+    return str(headline) if head and _by_anchors(reading) else head
 
 
 def _said_facts(reading: dict[str, Any], seconds: bool = False) -> tuple[Any, Any, Said, list[Any], bool] | None:
@@ -1117,7 +1138,7 @@ def _said_facts(reading: dict[str, Any], seconds: bool = False) -> tuple[Any, An
     took = _took(b, a, budget, seconds) if b and a else None
     first = _took(fb, fa, None, seconds) if fb and fa else None
     runs = [(window.get(k) or {}).get("runs") for k in ("before", "after")]
-    measured = (Said("cmp.verdict.measured", f"Measured on {runs[0]} before and {runs[1]} after.",
+    measured = (Said("cmp.verdict.measured", f"Runs: {runs[0]} before and {runs[1]} after.",
                      n=runs[0], k=runs[1]) if all(isinstance(r, int) for r in runs) else None)
     few = measured is not None and min(runs) < LEAST_RUNS
     parts: list[Any] = []
