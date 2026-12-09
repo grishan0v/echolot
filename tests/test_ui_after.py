@@ -427,6 +427,65 @@ def card(site, lang="en"):
     return found[0] if found else None
 
 
+def unsettled(folder, more_runs, runs=8):
+    """The comparison in `folder` as one whose launches scatter too much to
+    hold a move past the fifth: `runs` a side, the report it was of too, no
+    change called, the move anywhere from −167 to +370 ms, sixteen launches
+    a side to settle it, and how many more on each side that is
+    (`more_runs`, None where more would not settle it)."""
+    patched(folder, runs=runs)
+    report = folder / "report.json"
+    traces = [f"/p/.echolot/traces/coldStart_iter{i:03d}.perfetto-trace" for i in range(runs)]
+    report.write_text(json.dumps(json.loads(report.read_text(encoding="utf-8")) | {"runs": runs, "traces": traces}),
+                      encoding="utf-8")
+    path = folder / "comparison.json"
+    cmp = json.loads(path.read_text(encoding="utf-8"))
+    cmp["plain"]["verdict"]["movement"] = "no_change"
+    cmp["window"] |= {"change": "grew", "holds": False,
+                      "shift": {"low_ms": -167.0, "high_ms": 370.0, "runs_needed": 16, "more_runs": more_runs}}
+    path.write_text(json.dumps(cmp), encoding="utf-8")
+
+
+FOUR_A_SIDE = {"en": "it takes four launches a side", "ru": "нужно по четыре запуска с каждой стороны"}
+
+
+@pytest.mark.parametrize("lang, settle, unclear", [
+    ("en", "16 launches a side to be sure", "no clear change"),
+    ("ru", "16 запусков с каждой стороны для уверенности", "явного сдвига нет")])
+def test_a_move_more_launches_would_settle_is_not_said_as_no_clear_change(project, lang, settle, unclear):
+    """#1704: +41% with launches that scatter too much to hold it read
+    "+0.3 s (+41%) · no clear change", as if nothing had moved, where the
+    comparison's page says more launches a side would settle it. The card
+    says how many a side would; "no clear change" stays for a move more
+    launches would not settle. The Check card's count agrees with it: eight
+    a side is past the four it asks of a check, so it asks nothing."""
+    folder = compared(project.ready(), worse=True)
+    unsettled(folder, {"before": 8, "after": 8})
+    site = site_of(project)
+    page = read(get(site, "", **{"Accept-Language": lang}).body)
+    said = page.one("section", id="before-after").one("span", id="ba-sure").text.replace("\u00a0", " ")
+    check("how many a side would settle it, not no clear change", said == settle, said)
+    hint = page.one("p", id="check-hint").text.replace("\u00a0", " ")
+    check("and the Check card asks for no fewer", FOUR_A_SIDE[lang] not in hint, hint)
+    unsettled(folder, None)
+    said = card(site, lang).one("span", id="ba-sure").text
+    check("where more launches would not settle it, no clear change", said == unclear, said)
+
+
+@pytest.mark.parametrize("lang, few", [("en", "too few launches to tell"), ("ru", "мало запусков, чтобы судить")])
+def test_the_card_and_the_check_card_count_launches_alike(project, lang, few):
+    """#1735: the card's caveat and the Check card's count are held
+    together. Two a side are too few for either: the card says so, and the
+    Check card asks for four a side."""
+    folder = compared(project.ready(), worse=True)
+    unsettled(folder, {"before": 14, "after": 14}, runs=2)
+    page = read(get(site_of(project), "", **{"Accept-Language": lang}).body)
+    said = page.one("section", id="before-after").one("span", id="ba-sure").text
+    check("too few on the card", said == few, said)
+    hint = page.one("p", id="check-hint").text.replace("\u00a0", " ")
+    check("and four a side on the Check card", FOUR_A_SIDE[lang] in hint, hint)
+
+
 def test_a_regression_has_its_before_and_after_card(project):
     compared(project.ready(), worse=True)
     site = site_of(project)

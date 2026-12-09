@@ -141,6 +141,8 @@
   "dash.after.few_to_tell.run": "too few runs to tell",
   "dash.after.few_to_hold.launch": "too few launches to be sure",
   "dash.after.few_to_hold.run": "too few runs to be sure",
+  "dash.after.settle.launch": {"one": "{n} launch a side to be sure", "other": "{n} launches a side to be sure"},
+  "dash.after.settle.run": {"one": "{n} run a side to be sure", "other": "{n} runs a side to be sure"},
   "dash.after.unclear": "no clear change",
   "dash.after.unlike": {"one": "{n} thing differed", "other": "{n} things differed"},
   "dash.after.unlike.config": "The config changed",

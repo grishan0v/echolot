@@ -19333,7 +19333,8 @@ def _kpi_pill_line_check(_report):
 
 @logic("ui: the start page's Before and after card draws the comparison's two medians to the limit, says the move and "
        "how sure it is in words, or why it cannot be, and what differed in a pill, in every language (#1462); of the "
-       "same recordings, that there is nothing to compare (#1598)")
+       "same recordings, that there is nothing to compare (#1598); of a move more launches would settle, that they "
+       "are too few to be sure, and how many a side would settle it (#1704)")
 def _before_after_card_check(_report):
     import copy
     import re as re_
@@ -19365,6 +19366,18 @@ def _before_after_card_check(_report):
     assert sure(card) == ("+0.2 s (+17%)", "95% sure") and ">The phone ran hot in one recording<" in card, sure(card)
     assert ">Median, 5 + 5 launches<" in card and 'id="ba-go" href="/after"' in card, card
     assert sure(drawn("no_change"))[1] == "no clear change", sure(drawn("no_change"))
+    # A move past the fifth the launches scatter too much to hold, which more
+    # launches would settle, is not one that is not there (#1704).
+    unsettled = copy.deepcopy(base)
+    unsettled["plain"]["verdict"]["movement"] = "no_change"
+    unsettled["window"] = {"change": "grew", "holds": False,
+                           "shift": {"low_ms": -167.0, "high_ms": 370.0, "more_runs": {"before": 8, "after": 8}}}
+    assert sure(start_page._before_after(unsettled, "/after", ()))[1] == "too few launches to be sure"
+    # With how many a side would settle it, that number (#1735).
+    unsettled["window"]["shift"]["runs_needed"] = 16
+    assert sure(start_page._before_after(unsettled, "/after", ()))[1] == "16 launches a side to be sure"
+    unsettled["window"]["shift"]["more_runs"] = None
+    assert sure(start_page._before_after(unsettled, "/after", ()))[1] == "no clear change"
     assert sure(drawn("not_compared"))[1] == "not compared"
     for code, said in (("en", "The same recordings on both sides: nothing to compare"),
                        ("ru", "С обеих сторон те же записи — сравнивать нечего")):
