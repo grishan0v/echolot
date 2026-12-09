@@ -1948,10 +1948,40 @@ def _subtitle(lay: dash.Layout, view: dict[str, Any], check: dict[str, Any] | No
     elif n.get("judged") is False:
         # In its figure's words: the time is there, and not checked (#1540).
         out.append(t("dash.sub.not_checked"))
+    faster = _faster_than_before(compared) if took is None else None
+    if faster:
+        # The step the reader just took, where they look first: a check
+        # that got faster than the one before, not only in the last card of
+        # the column (#1705).
+        out.append(t("dash.sub.faster", pct=faster))
     rep = dash.report_of((check or {}).get("offer") or {}, view.get("latest") or ())
     if rep is not None and rep.get("at"):
         out.append(str(rep["at"]))
     return out
+
+
+def _faster_than_before(compared: dict[str, Any] | None) -> str | None:
+    """By how many percent the check got faster than the one before, where
+    its comparison holds the move for the better (`moves.BETTER`, or
+    `moves.FASTER` under a fifth) and has the launches a side to be sure of
+    it (`_sure`): whole, as the Before and after card says it. None where it
+    holds none, where the card says the launches are too few, or where the
+    two times round to one."""
+    reading = (compared or {}).get("plain")
+    verdict = reading.get("verdict") if isinstance(reading, dict) else None
+    window = reading.get("window") if isinstance(reading, dict) else None
+    if (not isinstance(verdict, dict) or verdict.get("movement") not in (moves.BETTER, moves.FASTER)
+            or not isinstance(window, dict)):
+        return None
+    runs = [int((window.get(k) or {}).get("runs") or 1) for k in ("before", "after")]
+    if min(runs) < moves.LEAST_RUNS or stats.cut(*runs) is None:
+        # Not "33% faster" over a card that says too few to be sure of it.
+        return None
+    before, after = _ms(verdict.get("before_ms")), _ms(verdict.get("after_ms"))
+    if before is None or after is None or after >= before:
+        return None
+    pct = round((before - after) / before * 100)
+    return str(pct) if pct >= 1 else None
 
 
 def _against(ratio: float) -> str:

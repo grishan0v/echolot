@@ -79,6 +79,7 @@
   "dash.sub.answer": {"one": "After {n} round", "other": "After {n} rounds"},
   "dash.sub.share": "{n}% of the limit",
   "dash.sub.times": "{n} times as long as the limit",
+  "dash.sub.faster": "{pct}% faster than the report before",
   "dash.sub.not_checked": "Not checked against the limit",
   "dash.sub.to_record": {"one": "{n} launch to record", "other": "{n} launches to record"},
   "dash.sub.to_read": {"one": "{n} recording to read", "other": "{n} recordings to read"},
