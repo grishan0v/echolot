@@ -36,6 +36,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -888,6 +889,57 @@ def test_every_form_of_the_line_is_said_in_russian(n, unread, said):
     from echolot import check as check_mod
     got = str(i18n.said(check_mod.read_again(n, unread), "ru")).replace("\u00a0", " ")
     check("said", got == said, got)
+
+
+@pytest.mark.parametrize("code, shown", [("en", "1.5"), ("ru", "1,5")])
+def test_the_field_writes_the_limit_as_the_pages_language_writes_a_number(project, code, shown):
+    """#1655: «1,5» on a Russian page, as every other number on it; «1.5» in English."""
+    written(project, "1.5")
+    project.traces().report(data=known())
+    page = read(get(served(project)[0], "report", Cookie=f"echolot-lang={code}").body)
+    value = the_form(page).one("input", name="limit").attrs["value"]
+    check("the field's value", value == shown, value)
+
+
+@pytest.mark.parametrize("typed", ["1,5", "1.5"])
+def test_a_comma_or_a_point_sets_the_same_limit(project, typed):
+    path = written(project, "0.5")
+    project.traces().report(data=known())
+    site, _ = served(project)
+    reply = set_limit(site, typed, read(get(site, "report", Cookie="echolot-lang=ru").body))
+    check("taken", reply.status == 303 and Config.load(path).scenario_budget_ms == 1500, reply.status)
+
+
+@pytest.mark.skipif(browser.find() is None, reason="no Chrome here to open the page in")
+def test_in_chrome_a_russian_page_takes_the_limit_typed_with_a_comma_or_a_point(project, adb):
+    """#1655: the field says «1,5» on a Russian page; typed with either sign
+    and sent from the browser, the limit is 1.5 s both times."""
+    adb.listing = ""
+    path = written(project, "0.5")
+    project.traces().report(data=known())
+    chrome = browser.Chrome(browser.find())
+    try:
+        with running(project) as server:
+            site = server.site
+            tab = chrome.page(1280, 900, reduce=True)
+            tab.send("Network.setCookie", {"name": "echolot-lang", "value": "ru", "url": site.origin})
+            for typed in ("1,5", "1.5"):
+                tab.goto(f"{site.origin}/{site.token}/report")
+                field = f"document.getElementById('{limit_page.ID}-in')"
+                check("the field says 0,5", tab.eval(f"{field}.value") == "0,5", tab.eval(f"{field}.value"))
+                tab.eval(f"{field}.value = {typed!r}; {field}.form.requestSubmit()")
+                end = time.monotonic() + 10
+                while time.monotonic() < end and Config.load(path).scenario_budget_ms != 1500:
+                    time.sleep(0.05)
+                check(f"typed {typed}: the limit is 1.5 s", Config.load(path).scenario_budget_ms == 1500)
+                tab.goto(f"{site.origin}/{site.token}/report")
+                check("and the page it comes back to says it with a comma",
+                      tab.eval(f"{field}.value") == "1,5", tab.eval(f"{field}.value"))
+                path.write_text(path.read_text(encoding="utf-8").replace("budget_ms: 1500", "budget_ms: 500"),
+                                encoding="utf-8")
+                check("put back", Config.load(path).scenario_budget_ms == 500)
+    finally:
+        chrome.close()
 
 
 def test_reading_again_where_nothing_is_here_is_refused(project):

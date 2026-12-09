@@ -40,7 +40,9 @@ def _field(found: dict[str, Any], action: str, back: str) -> str:
     """The sentence with the field, as on the page that sets a project up, the
     limit in force in it, and the button: one form."""
     low, high = found["range"]
-    value = f' value="{e(found["seconds"])}"' if found.get("seconds") else ""
+    # The limit in force as the page's language writes a number, "1,5" in
+    # Russian; either sign reads back (`project_setup.limit_ms`, #1655).
+    value = f' value="{e(i18n.decimal(found["seconds"]))}"' if found.get("seconds") else ""
     scenario = (f'<input type="hidden" name="scenario" value="{e(found["scenario"])}">'
                 if found.get("scenario") else "")
     # The bounds as the page's language writes a number: "0,1" in Russian.

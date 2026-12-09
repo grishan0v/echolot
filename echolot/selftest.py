@@ -19094,6 +19094,19 @@ def _read_again_line_check(_report):
     assert i18n.said(check_mod.read_again(2, True), "ru").startswith("2 записи ждут чтения")
     assert i18n.said(check_mod.CHECK_RUNNING, "ru").startswith("Не сейчас: идёт проверка")
 
+
+@logic("ui: the limit's field writes its value as the page's language writes a number, 1,5 in Russian, and takes "
+       "a comma or a point (#1655)")
+def _limit_field_decimal_check(_report):
+    from . import project_setup
+    from .pages import i18n, limit_page
+    found = {"range": (0.1, 60.0), "seconds": "1.5", "seen": "0" * 64, "rest": "0" * 64, "line": 3, "off": False}
+    for code, shown in (("en", 'value="1.5"'), ("ru", 'value="1,5"')):
+        with i18n.use(code):
+            field = limit_page._field(found, "/t/limit", "report")
+        assert shown in field, (code, field)
+    assert project_setup.limit_ms("1,5") == project_setup.limit_ms("1.5") == 1500
+
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
     """[(check name, None if it passed else why)] — the judging half.
 
