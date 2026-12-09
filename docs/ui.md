@@ -49,7 +49,7 @@ says what each says.
 | ended a check short | "The recording stopped short" · "At launch 3, after 2 launches recorded", or "The reading did not finish" | **Check again** |
 | has a report within its limit, or no limit | "coldStart — 0.4 s" · "84% of the limit"; with no limit, "coldStart — 423 ms" · "No time limit" | **Check again** |
 | has a report over its limit | "coldStart — 0.7 s" · "1.4 times as long as the limit"; after a check that got faster than the one before, where the comparison has the launches to be sure of it, also "29% faster than the report before" | **Dig deeper** |
-| has an investigation open | "Looking for the cause" · "Round 2" | **Stop** while the page's agent works, else **Dig deeper** |
+| has an investigation open, from the page or a terminal, even over the check before it | "Looking for the cause" · "Round 2" | **Stop** while the page's agent works; **Open the investigation** for one opened from a terminal, whose own agent works in it, and the card's foot does not say it again; else **Dig deeper** |
 | has the agent's answer | "The agent has an answer" · "After 3 rounds" | **Check again** |
 
 The headline of a report is its scenario and the time the verdict judges,

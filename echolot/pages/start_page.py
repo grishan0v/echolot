@@ -1623,7 +1623,7 @@ def _inv_span(seconds: float) -> str:
     return t(_SPAN_SAID[unit], n=n)
 
 
-def _inv_card(dug: dict[str, Any] | None, link: Link) -> str:
+def _inv_card(dug: dict[str, Any] | None, link: Link, foot: bool = True) -> str:
     """The Investigation card: the open investigation, or the one the agent
     answered (`dug`, `ui._dug`): its question, three figures (the rounds it
     filed, the launches they recorded, the causes of its answer, a dash
@@ -1675,8 +1675,10 @@ def _inv_card(dug: dict[str, Any] | None, link: Link) -> str:
     listed = f'<ol class="inv-steps" data-rove="in">{"".join(steps)}</ol>' if steps else ""
     # The earlier rounds are on the investigation's page, where its foot leads.
     href = link("answer-of", n=n) if isinstance(n, int) else None
+    # Where the head's press opens the investigation, the card's foot does
+    # not say it again (#1698).
     go = (f'<div class="bd-foot"><a class="bd-go" href="{e(href)}">{e(t("dash.inv.go"))}'
-          f'{kit.drawn("chev")}</a></div>' if href else "")
+          f'{kit.drawn("chev")}</a></div>' if href and foot else "")
     return (f'<section class="stack gap-3 inv-card" id="investigation" aria-labelledby="inv-h"><div class="bd-head">'
             f'<div class="sc-head"><h2 class="t-title" id="inv-h">{e(t("dash.inv.title"))}</h2>'
             f'<p class="sc-sub">{e(sub)}</p></div>{pill}</div>{asked}<div class="inv-fs">{figures}</div>'
@@ -2073,7 +2075,8 @@ def _dig_href(view: dict[str, Any], check: dict[str, Any] | None, link: Link) ->
 
 
 def _primary(lay: dash.Layout, link: Link, href: str | None, forms: set[str],
-             choice: dict[str, Any] | None = None, why: str | None = None) -> tuple[str, str | None]:
+             choice: dict[str, Any] | None = None, why: str | None = None,
+             hunt: str | None = None) -> tuple[str, str | None]:
     """The page's one primary button, its icon before its label, and its id:
     a form's own where its card has the form (`forms`), a form of its own
     where the press sends nothing else, and a link where the press is made
@@ -2086,7 +2089,8 @@ def _primary(lay: dash.Layout, link: Link, href: str | None, forms: set[str],
     A check whose card the state does not draw is a form of its own too: it
     sends the choice the page is about (`choice`), and where that choice
     takes a number of launches, the one it starts at. Off, it says why on
-    hover (`why`), since no card under it says that."""
+    hover (`why`), since no card under it says that. `hunt` is the page of
+    the investigation open, which a press that opens it goes to."""
     p = lay.primary
     label = (kit.drawn(_ICONS[p.key]) if p.key in _ICONS else "") + e(t(p.key))
     off = "" if p.enabled else " disabled"
@@ -2103,6 +2107,9 @@ def _primary(lay: dash.Layout, link: Link, href: str | None, forms: set[str],
                 f'id="{_GO}">{label}</button></form>', _GO)
     if p.target == "dig-ask" and href and p.enabled:
         return f'<a class="btn primary" id="{_GO}" href="{e(href)}">{label}</a>', _GO
+    if p.target == "hunt-open" and hunt:
+        # An investigation from a terminal: its own page (#1698).
+        return f'<a class="btn primary" id="{_GO}" href="{e(hunt)}">{label}</a>', _GO
     anew = link("anew") or link("start") if p.target == "refresh" else None
     if anew:
         return (f'<a class="btn primary" id="{_GO}" href="{e(anew)}" title="{e(t("start.refresh_hint"))}">'
@@ -2314,7 +2321,8 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     # The investigation the state is about, as a card of its own (#1462): the
     # list under it has the others, and no line on an agent at work stands
     # beside the round it works on.
-    parts["inv"] = _inv_card(dug, link) if layout.state in (dash.HUNTING, dash.ANSWER) else ""
+    parts["inv"] = (_inv_card(dug, link, foot=layout.primary.target != "hunt-open")
+                    if layout.state in (dash.HUNTING, dash.ANSWER) else "")
     parts["causes"] = _causes_card(dug, link) if layout.state == dash.ANSWER else ""
     shown = (((dug or {}).get("found") or {}).get("hunt") or {}).get("n") if parts["inv"] else None
     parts["investigations"] = _investigations(view, link, but=shown)
@@ -2348,7 +2356,9 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     choices = ((check or {}).get("offer") or {}).get("choices") or ()
     chosen = next((c for c in choices if c.get("chosen")), choices[0] if choices else None)
     why = _why((check or {}).get("offer") or {}, chosen)
-    button, go_id = _primary(layout, link, _dig_href(view, check, link), forms, chosen, why)
+    opened = next((i for i in view.get("investigations") or () if i.get("current") and i.get("status") == "open"), {})
+    hunt_page = link("answer-of", n=opened["n"]) if isinstance(opened.get("n"), int) else link("answer")
+    button, go_id = _primary(layout, link, _dig_href(view, check, link), forms, chosen, why, hunt=hunt_page)
     sub = _subtitle(layout, view, check, compared)
     head = (f'<div class="dash-head"><div class="dash-tt"><h1 class="h1">'
             f'{kit.heading(_headline(layout, titles, compared))}</h1>'
