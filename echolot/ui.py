@@ -253,12 +253,19 @@ class Visit:
         draws its bar."""
         return ready.chip(self.site.project, self.site.config, self.site.src, self.st)
 
-    def steps(self, here: str | None) -> list[kit.Step]:
+    def steps(self, here: str | None, scenario: str | None = None) -> list[kit.Step]:
         """The rail of the pages (`kit.rail`): every page that is a step,
         from the first visit on. One that has something to show leads to its
         page; one that has nothing yet keeps its place, off and with no
-        address, so the way ahead can be seen before it is taken."""
-        return [(r.name, t(r.step), (self.site.url(r.name) or "") if r.there(self) else None, r.name == here)
+        address, so the way ahead can be seen before it is taken.
+
+        Where the config names several scenarios and the page is on one of
+        them (`scenario`), Report and Comparison are that one's
+        (`_scenario_steps`)."""
+        own = _scenario_steps(self, scenario)
+        return [(r.name, t(r.step),
+                 own[r.name] if r.name in own else (self.site.url(r.name) or "") if r.there(self) else None,
+                 r.name == here)
                 for r in ROUTES if r.step and r.method == "GET"]
 
 
@@ -317,7 +324,10 @@ def _start(visit: Visit, params: dict[str, str]) -> Page:
     # The state the page is in and its cards, from the same readings.
     compared = _comparison(visit, dash.report_of((found or {}).get("offer") or {}, view["latest"]))
     layout = dash.layout(view, found, set_up, agent, view["latest"], compared)
-    return Page(start_page.render(view, site.url, visit.steps("start"), check=found, setup=setup, limit=limit,
+    # The rail leads to the report and comparison of the scenario picked
+    # under Check, where the config names several.
+    picked = (check.chosen(found.get("offer") or {}) or {}).get("name") if found else None
+    return Page(start_page.render(view, site.url, visit.steps("start", picked), check=found, setup=setup, limit=limit,
                                   dig_html=digging, far_html=far,
                                   far_card=elsewhere_page.card(elsewhere.latest(site.project), site.url),
                                   doctor=doctor_page.pc_failed(visit.st, view["next"], site.url),
@@ -450,7 +460,8 @@ def _report(visit: Visit, params: dict[str, str]) -> Page:
     # against the report before it.
     compared = dig.worse(visit.site.project, data, where, _temp_prefix(visit))
     ref = dig.reference(visit.site.project, data, where)
-    return Page(report_page.render(data, where=where, last=True, steps=visit.steps("report" if mine else None),
+    here = "report" if mine or name is not None else None
+    return Page(report_page.render(data, where=where, last=True, steps=visit.steps(here, name),
                                    policy=kit.SERVED, limit=limit, dig=_dig_parts(visit, data, params),
                                    timeline=timeline, worse=_worse(visit, Path(rep["path"]), name),
                                    compared=compared, since=dig.since(ref) if ref is not None else None,
@@ -553,6 +564,24 @@ def _has_after(visit: Visit) -> bool:
     return _comparison(visit) is not None
 
 
+def _scenario_steps(visit: Visit, name: str | None) -> dict[str, str | None]:
+    """The rail's Report and Comparison of one of several scenarios: each
+    leads to that scenario's page (`report-of`, `after-of`) where it has
+    something to show, its last report as `_latest` finds it and the
+    comparison beside that report, and is off where it has not. Nothing
+    for a config of one scenario or a name it does not have: the rail's
+    steps are then the scenario the config is about, at `/report` and
+    `/after`."""
+    found = next((sc for sc in visit.st.get("scenarios") or [] if sc["name"] == name), None)
+    if found is None:
+        return {}
+    rep = state.report_of(visit.st, found)
+    readable = bool(rep) and not rep.get("error")
+    site = visit.site
+    return {"report": site.url("report-of", scenario=name) if readable else None,
+            "after": site.url("after-of", scenario=name) if readable and _comparison(visit, rep) else None}
+
+
 def _after(visit: Visit, params: dict[str, str]) -> Page:
     """What changed between a scenario's last report and the one before it:
     the page `compare --html` writes, drawn from comparison.json now and not
@@ -577,7 +606,8 @@ def _after(visit: Visit, params: dict[str, str]) -> Page:
               "hunt": state.filed_by(visit.site.project, visit.last_hunt, both.again), "limit": both.new_limit}
              if both and both.again is not None else None)
     named = unquote(params["scenario"]) if "scenario" in params else None
-    return Page(compare_page.render(found, steps=visit.steps("after" if mine else None), policy=kit.SERVED,
+    here = "after" if mine or named is not None else None
+    return Page(compare_page.render(found, steps=visit.steps(here, named), policy=kit.SERVED,
                                     again=again, ahead=_ahead(visit, found, rep, named)))
 
 

@@ -787,9 +787,10 @@ def test_every_link_of_every_page_leads_to_a_page(project):
     # An investigation is open: the start page is its, with no Scenarios, and its Readiness, with Refresh, in All
     # settings (#1504).
     # The head's press opens the investigation, and no page leads to the
-    # scenario's report to dig into (#1698).
+    # scenario's report to dig into (#1698). The start page's rail leads to
+    # the report of the investigation's scenario, by its name.
     check("the start, the report, and every investigation's page and reports",
-          opened == {"", "anew", "report", "answer", "hunt/1/answer",
+          opened == {"", "anew", "report", "report/coldStart", "answer", "hunt/1/answer",
                      "hunt/2/answer", "hunt/1/report/1", "hunt/1/report/2", "hunt/2/report/1"}, sorted(opened))
 
 
