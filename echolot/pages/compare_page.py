@@ -183,7 +183,7 @@ _MEASUREMENT = (("The window changed", "cmp.measurement.changed"),
                 ("the config changed the window's", "cmp.measurement.anchors"))
 
 
-def _measurement(text: Any) -> Any:
+def measurement(text: Any) -> Any:
     """`text` as the page in English says it: the report's "window" in it as
     the measurement. A page in another language says its sentences through
     its catalog, and a text it could not say stays the report's, whole."""
@@ -202,7 +202,7 @@ def _notes(reading: dict[str, Any], names: Any = None) -> str:
     items = []
     for n in moves.said_notes(reading):
         tone, title, text = kit.tone(n.get("attention")), str(i18n.said(n["title"])), str(i18n.said(n["text"]))
-        text = _measurement(str(i18n.engine(text)) if not isinstance(n["text"], Said) else text)
+        text = measurement(str(i18n.engine(text)) if not isinstance(n["text"], Said) else text)
         short = _one_side(names, noun) if n.get("id") == "names" else None
         listed = text.removesuffix(moves.NAMES_TAIL)
         items.append((tone, title, short, kit.fold(t("cmp.names"),
@@ -221,7 +221,7 @@ def _verdict(reading: dict[str, Any], again: str = "", go: str = "", names: Any 
     "After" read again, and what a colour means on this page; beside them
     the whole window before and after."""
     v = reading["verdict"]
-    headline, text = (_measurement(i18n.said(part)) for part in moves.said_verdict(reading))
+    headline, text = (measurement(i18n.said(part)) for part in moves.said_verdict(reading))
     scenario = f'<span class="small sub">{e(reading["scenario"])}</span>' if reading.get("scenario") else ""
     noted = _notes(reading, names)
     told = f'{go_said}{again}<p class="small sub">{e(_colours(bool(noted)))}</p>'

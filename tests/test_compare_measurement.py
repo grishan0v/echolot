@@ -19,9 +19,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from echolot import plain  # noqa: E402
+from echolot import moves, plain  # noqa: E402
 from echolot import report as report_mod  # noqa: E402
-from echolot.pages import compare_page, i18n  # noqa: E402
+from echolot.pages import compare_page, i18n, start_page  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_compare_page import comparison  # noqa: E402
 from tests.test_moves import entry  # noqa: E402
@@ -92,11 +92,11 @@ def test_the_russian_page_says_the_old_english_in_russian(served: bool) -> None:
 
 def test_a_text_the_page_does_not_know_stays_the_reports() -> None:
     with i18n.use("en"):
-        check("English, word for word", compare_page._measurement("The window of time.") == "The window of time.")
-        check("said", compare_page._measurement("The window changed: x") == "The measurement changed: x")
-        check("not a text", compare_page._measurement(None) is None)
+        check("English, word for word", compare_page.measurement("The window of time.") == "The window of time.")
+        check("said", compare_page.measurement("The window changed: x") == "The measurement changed: x")
+        check("not a text", compare_page.measurement(None) is None)
     with i18n.use("ru"):
-        check("another language says it through its catalog", compare_page._measurement(
+        check("another language says it through its catalog", compare_page.measurement(
             "The window changed: x") == "The window changed: x")
 
 
@@ -128,3 +128,18 @@ def test_a_verdict_to_its_anchor_says_no_such_thing() -> None:
     with i18n.use("ru"):
         text = read(compare_page.render(_anchors())).one("article", "cmp-h").all("p")[0].text
     check("nothing of the recording's length", "до конца записи" not in text, text)
+
+
+@pytest.mark.parametrize("code, said", [
+    ("en", "The measurement changed: end anchor Choreographer#doFrame* → traversal. The launch took"),
+    ("ru", "Отрезок изменился. Было 0,2 с, стало 0,4 с")])
+def test_the_check_card_says_the_measurement_as_the_comparisons_page_does(code: str, said: str) -> None:
+    """The start page's Check card says the comparison in one line
+    (`moves.said_line`), the same report's English (#1635)."""
+    line = moves.said_line(_anchors()["plain"])
+    with i18n.use(code):
+        run = {"compare": i18n.localised(line), "compared": "reading", "compared_of": None, "against": None}
+        shown = " ".join(html.unescape(re.sub(r"<[^>]+>", "", start_page._compared(run, lambda *a, **k: "/t/after")))
+                         .replace(" ", " ").split())
+    check("it says the measurement", said in shown, shown)
+    check("and no window", "window" not in shown.lower() and "окн" not in shown, shown)

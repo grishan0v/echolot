@@ -745,8 +745,9 @@ def _compared(run: dict[str, Any], link: Link) -> str:
     more = (f' <a class="lnk" href="{e(after)}">{e(t("start.run.see_changes"))}</a>' if after else
             " " + markup("start.run.whole_comparison"))
     # The comparison's own plain reading, where it carries one: a sentence
-    # for a person. Without one, the two lines `compare` printed.
-    said = (kit.prose(run["compare"]) if run.get("compared") == "reading" else
+    # for a person, its "window" the measurement in English as on the
+    # comparison's page (#1635). Without one, the two lines `compare` printed.
+    said = (kit.prose(compare_page.measurement(run["compare"])) if run.get("compared") == "reading" else
             markup("start.run.compare_says", said=run["compare"]))
     against = run.get("against") or t("start.run.report_before")
     return (f'<p class="small sub measure" id="run-compare">'

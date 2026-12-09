@@ -19027,7 +19027,7 @@ def _comparison_held_check(_report):
     from . import plain
     from .pages import compare_page
     with i18n.use("en"):
-        assert compare_page._measurement("The window changed: end anchor a → b") == \
+        assert compare_page.measurement("The window changed: end anchor a → b") == \
             "The measurement changed: end anchor a → b"
         assert compare_page._drew_none_said("frame_jank", {}, plain.NONE_DRAWN) == \
             "The app drew no frames during the measurement, so there was nothing to judge."
