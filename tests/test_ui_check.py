@@ -2834,3 +2834,24 @@ def test_while_the_agent_works_the_last_runs_card_does_not_say_the_comparison_ag
     check("the run's card ends at Done., and says no comparison and no counts",
           end == {"en": "Done.", "ru": "Готово."}[code] and not card.all("p", id="run-compare")
           and not card.all("ul", "counts"), card.text)
+
+
+@pytest.mark.parametrize("code, head", [("en", "Looking for the cause"), ("ru", "Ищем причину")])
+def test_an_investigation_opened_from_a_terminal_heads_the_page_over_the_check_before_it(project, code, head):
+    """#1698: a check from the page over its limit, then an investigation
+    opened from a terminal (`echolot hunt`, as an agent opens one): the page
+    kept the check's regression, its head offering to dig deeper with a
+    second agent, and said the hunt only at the foot of the Check card. The
+    hunt heads the page, with its card, as one the page started does."""
+    site, _ = serving(project.ready(), budget=500.0)
+    press(site, fields={"what": "record:coldStart"})
+    check("the check ended over its limit", page_of(site).one("main").one("div", "dash").attrs["data-state"]
+          == "regress")
+    project.hunt(1, "why is the launch slow", "open", current=True)
+    page = read(get(site, **{"Cookie": f"echolot-lang={code}"}).body)
+    check("the hunt heads the page", page.one("h1").text == head
+          and page.one("main").one("div", "dash").attrs["data-state"] == "hunting", page.one("h1").text)
+    sub = page.one("p", "dash-sub").text
+    check("its round under it, the reports it filed", sub == {"en": "Round 1", "ru": "Раунд 1"}[code], sub)
+    check("with the investigation's card, and no regression's board", page.all("section", id="investigation")
+          and not page.all("section", id="board"), [s.attrs.get("id") for s in page.all("section")])

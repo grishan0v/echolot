@@ -337,6 +337,38 @@ def test_hunting(many):
 
 
 @AMOUNTS
+def test_an_investigation_from_a_terminal_lays_out_the_hunt_over_the_check_before_it(many):
+    """#1698: an investigation opened from a terminal (`echolot hunt`) on a
+    project whose last check, from the page, is over its limit kept the
+    regression's head, Dig deeper and no investigation card: the check's
+    report came first. A check cannot start while an investigation is open,
+    so that report is from before it: the hunt lays out."""
+    open_ = [{"n": 3, "current": True, "status": "open", "reports": [1, 2]}]
+    run = {"status": "done", "do": "record", "report": "report.json"}
+    out = dash.layout(view(many, investigations=open_), check(many, run=run), None, None,
+                      reports(many, level="needs_attention"))
+    assert (out.state, out.headline.key) == (dash.HUNTING, "dash.head.hunting"), out
+    # Its rounds are the reports it filed: no agent of the page's counts them.
+    assert out.headline.numbers == {"round": 2}, out.headline
+    assert out.cards == cards(("investigation",), ("for_agent", "compare")) and out.kpis == ()
+    # A run that broke before it is no news over it either.
+    for cut in ("failed", "stopped"):
+        out = dash.layout(view(many, investigations=open_), check(many, run={"status": cut, "do": "record"}),
+                          None, None, reports(many, level="needs_attention"))
+        assert out.state == dash.HUNTING, (cut, out)
+    # Closed, the check's report is the page's again; and the agent's
+    # answer is no open hunt.
+    shut = [{"n": 3, "current": True, "status": "concluded"}]
+    out = dash.layout(view(many, investigations=shut), check(many, run=run), None, None,
+                      reports(many, level="needs_attention"))
+    assert out.state == dash.REGRESS, out
+    dig = {"status": "done", "hunt": 3, "rounds": 2, "verdict": True}
+    out = dash.layout(view(many, investigations=open_), check(many), None, dig,
+                      reports(many, level="needs_attention"))
+    assert out.state == dash.ANSWER, out
+
+
+@AMOUNTS
 def test_answer(many):
     dig = {"status": "done", "hunt": 3, "rounds": 3 if many else 1, "verdict": True}
     out = dash.layout(view(many), check(many), None, dig, reports(many, level="needs_attention"))

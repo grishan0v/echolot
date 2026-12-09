@@ -18013,7 +18013,8 @@ def _detector_words_check(_report):
 @logic("ui: the start page draws only the cards its layout names, keeps Check again in every state with a report, "
        "opens All settings from the gear with Readiness in it where no card has it, says the note before a first "
        "check and each line of the setup card in one line, and draws the self-check as the card's rows; says "
-       "under the headline a check that got faster than the one before (#1705)")
+       "under the headline a check that got faster than the one before (#1705); heads with an investigation open "
+       "from a terminal over the check before it (#1698)")
 def _dash_only_its_cards_check(_report):
     """#1504: a part no card of `dash.layout` named followed the grid, as
     wide as both columns, and All settings followed that: `setup` was 2457
@@ -18065,6 +18066,13 @@ def _dash_only_its_cards_check(_report):
             "verdict": {"level": "needs_attention", "budget_ms": 500, "ratio": 3.8}}
     regress = dash.layout(view, {"offer": offer, "run": None}, None, None, [over])
     assert regress.state == dash.REGRESS and regress.primary.target == "dig-ask" and "check" in regress.cards.wide
+    # An investigation open from a terminal heads the page over the check
+    # from before it, which ended into a report (#1698).
+    hunted = {**view, "investigations": [{"n": 1, "current": True, "status": "open", "reports": [1, 2]}]}
+    ended = {"status": "done", "do": "record", "report": "report.json"}
+    hunt = dash.layout(hunted, {"offer": offer, "run": ended}, None, None, [over])
+    # Its rounds the reports it filed, which no agent of the page's counts.
+    assert (hunt.state, hunt.headline.numbers) == (dash.HUNTING, {"round": 2}), hunt
     # With no limit, as a project has right after it is set up, a comparison
     # that holds a change for the worse lays out the regression, headed by
     # the change; one short of a change, or for the better, does not (#1690).
