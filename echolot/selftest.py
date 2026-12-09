@@ -17509,6 +17509,24 @@ def _(report):
     assert '<span class="rd-go">More' in rows[0] and "is not ready: adb sees no devices at all." in rows[0]
 
 
+@logic("ui: the Readiness card is never All ready while echolot.yml does not load: it says the config is in the "
+       "way, over the same ticks")
+def _(report):
+    """Computer, phone and app are read without a config that does not
+    load, and may all pass while no recording can start for it."""
+    from .pages import start_page
+    from .words import Said
+
+    ok = [{"tone": "green", "lead": lead, "text": Said(key, "is ready."), "state": "ready"}
+          for lead, key in (("This computer", "ready.computer.ok"), ("The phone", "ready.phone.connected"),
+                            ("The app", "ready.app.ok"))]
+    for broken, title in ((True, "The config is in the way"), (False, "All ready")):
+        view = {"ready": ok, "config_broken": broken}
+        html = start_page._readiness(view, start_page.said_of(view), "/anew")
+        assert f'<h2 class="t-title" id="ready-h">{title}</h2>' in html, html
+        assert html.count('class="rd rd-tick"') == 3, html
+
+
 @logic("an emulator: one line of local.yml changes and no other, a gradle round passes EMULATOR to the "
        "benchmark, and compare refuses its report against a phone's")
 def _(report):

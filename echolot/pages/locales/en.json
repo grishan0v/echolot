@@ -102,6 +102,7 @@
   "dash.unit.ms": "{n} ms",
   "dash.ready.title": "Readiness",
   "dash.ready.all": "All ready",
+  "dash.ready.config": "The config is in the way",
   "dash.ready.computer": "Computer",
   "dash.ready.phone": "Phone",
   "dash.ready.app": "App",

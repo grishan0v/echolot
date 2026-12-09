@@ -1226,6 +1226,9 @@ def read(project: Path, config: str, src: Sources, tp_binary: str | None = None,
         "project": project, "name": app_name(cfg, facts),
         "scenario": (known or {}).get("scenario") if known and not known.get("error") else None,
         "ready": ready, "next": step,
+        # An `echolot.yml` that is there and does not load: the three lines
+        # read without it, and are not all that stands before a recording.
+        "config_broken": bool(known and known.get("error")),
         "settings": settings(st, head, says, cfg, facts, said),
         "behind": behind(ready, step, says, project, bool(past)),
         "latest": latest(st), "investigations": past,
