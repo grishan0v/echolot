@@ -1598,7 +1598,8 @@ def view(project: Path, st: dict[str, Any] | None = None, run: dict[str, Any] | 
 # How a run that ended with no answer goes on to say what became of its
 # investigation (`_then`): closed by the agent before it ended, closed after
 # it from this page or some other way, or still open. Each a sentence of its
-# own in the catalogs, `{who}` the client (#1657).
+# own in the catalogs, `{who}` the client (#1657). One still open says
+# nothing of it here: the card's last paragraph says so once (#1660).
 def _then(answered: bool, later: str | None) -> str:
     return "answered" if answered else "closed_page" if later == "page" else "closed" if later else "open"
 
@@ -1609,15 +1610,14 @@ _CAPPED = {
     "answered": ("dig.ended.cap.answered", _CAP + "It closed the investigation before that."),
     "closed_page": ("dig.ended.cap.closed_page", _CAP + "The investigation was closed from this page after that."),
     "closed": ("dig.ended.cap.closed", _CAP + "The investigation was closed after that."),
-    "open": ("dig.ended.cap.open", _CAP + "The investigation is still open, with the rounds it has."),
+    "open": ("dig.ended.cap.open", _CAP.rstrip()),
 }
 _UNANSWERED = {
     "closed_page": ("dig.ended.none.closed_page", "It left the investigation open, and it was closed from this page "
                     "after that. Its last words are below."),
     "closed": ("dig.ended.none.closed", "It left the investigation open, and it was closed after that. Its last words "
                "are below."),
-    "open": ("dig.ended.none.open", "The investigation is still open, with the rounds it has. Its last words are "
-             "below."),
+    "open": ("dig.ended.none.open", "Its last words are below."),
 }
 _BELOW = "What it said is below: a sign-in that ran out, or a limit of your plan, is put right in {who} itself."
 _FAILED = {
