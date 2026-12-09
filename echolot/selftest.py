@@ -20091,3 +20091,31 @@ def _board_line_says_attention_check(_report):
         with i18n.use(code):
             line = i18n.t("dash.board.sub", n=2)
         assert said in line and never not in line, line
+
+
+@logic("report page: a scenario whose window is the whole recording heads with what the checks found, draws no "
+       "fastest, median and slowest of the recording's length, and its Time limit card names the recording (#1695)")
+def _whole_recording_head_check(report):
+    import copy
+
+    from . import plain
+    from .pages import i18n, report_page
+
+    rep = copy.deepcopy(report)
+    window = rep.setdefault("window", {})
+    window.update({"defined_by": "whole", "duration_ms": 20000.0, "duration_ms_min": 19960.0,
+                   "duration_ms_max": 19970.0})
+    window.pop("startup", None)
+    rep["budget_ms"] = 25000.0
+    rep.pop("verdict", None)
+    said = {}
+    for code in ("en", "ru"):
+        with i18n.use(code):
+            page = report_page.render(plain.annotate(rep))
+            said[code] = (page, i18n.t("report.limit.sub.recording"), i18n.t("plain.verdict.takes.recording",
+                                                                              took="").split("{")[0].strip(" ."))
+    for code, (page, sub, takes) in said.items():
+        head = page.split('id="report-h"', 1)[1].split("</h1>", 1)[0]
+        assert takes not in head, (code, head)
+        assert 'class="cal"' not in page, code
+        assert sub in page, (code, sub)

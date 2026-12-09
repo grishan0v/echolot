@@ -1071,7 +1071,11 @@ hidden.
   one click instead of finding the file, the process, the thread and the
   moment. A moment whose recording is not on disk any more has no link. An
   investigation's reports and the report of recordings from elsewhere have
-  the same links.
+  the same links. A scenario whose window is the whole recording runs as
+  long as it was set to, so its length says nothing of the app: its report
+  heads with what the checks found ("2 checks worth a look"), draws no
+  fastest, median and slowest of that length, and its Time limit card names
+  the recording, not a launch.
 - **Agent's answer** is the newest investigation as
   [a page](agent-layer.md#the-answer-as-a-page), the one
   `echolot hunt --show --html` writes, drawn at that moment from the
