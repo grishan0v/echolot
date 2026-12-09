@@ -1027,6 +1027,7 @@ def said_verdict(reading: dict[str, Any]) -> tuple[Any, Any]:
     if said is None:
         return None, None
     head, text, headline, parts, _moved = said
+    head = _window_head(reading, head, headline)
     return (Said("cmp.verdict.headline", head, said=headline) if head else None,
             Said("cmp.verdict.text", text, said=joined(parts)) if text else None)
 
@@ -1041,6 +1042,7 @@ def said_line(reading: dict[str, Any]) -> Any:
     if said is None:
         return None
     head, text, headline, parts, moved = said
+    head = _window_head(reading, head, headline)
     english = ". ".join(str(part).rstrip(".") for part in (head, text) if part) + "."
     if moved and parts and parts[0].key in _THEN:
         took = parts[0]
@@ -1049,6 +1051,13 @@ def said_line(reading: dict[str, Any]) -> Any:
         return Said("cmp.verdict.line", english, said=joined([first, *parts[1:]]))
     stop = Said("cmp.verdict.head_stop", f"{headline}.", head=headline)
     return Said("cmp.verdict.line", english, said=joined([stop, *parts]))
+
+
+def _window_head(reading: dict[str, Any], head: Any, headline: Said) -> Any:
+    """The headline a page says of a verdict its changed anchors decided:
+    "The window changed", whose anchors the sentence and the note name, and
+    not the reading's "The window changed: end anchor … → …" (#1635)."""
+    return str(headline) if head and (reading.get("verdict") or {}).get("reason") == "window" else head
 
 
 def _said_facts(reading: dict[str, Any]) -> tuple[Any, Any, Said, list[Any], bool] | None:

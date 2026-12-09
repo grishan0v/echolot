@@ -73,7 +73,9 @@ def test_the_english_page_names_no_window(served: bool) -> None:
     shown = _pages("en", served)
     check("no window on the English page", "window" not in shown.lower(),
           [line for line in shown.split("\n") if "window" in line.lower()])
-    for said in ("The measurement changed: end anchor Choreographer#doFrame* → traversal",
+    check("the headline names no anchor: the sentence and the note do", "The measurement changed The launch" in
+          " ".join(shown.split()), shown)
+    for said in ("The measurement changed",
                  "The measurement is not the same on the two sides",
                  "the config changed the measurement's end anchor",
                  "After, the app drew no frames during the measurement, so there was nothing to judge."):
@@ -83,9 +85,10 @@ def test_the_english_page_names_no_window(served: bool) -> None:
 @pytest.mark.parametrize("served", [False, True], ids=["drawn", "served"])
 def test_the_russian_page_says_the_old_english_in_russian(served: bool) -> None:
     shown = " ".join(_pages("ru", served).split())
-    check("no window, in either language", "window" not in shown.lower() and "окн" not in shown, shown)
-    for said in ("Отрезок изменился",
-                 "в конфиге изменились границы отрезка (конец Choreographer#doFrame* → traversal",
+    check("no window, in either language, and one word for it", "window" not in shown.lower()
+          and "окн" not in shown and "трез" not in shown, shown)
+    for said in ("Измерение изменилось", "Измерение на двух сторонах не одно и то же",
+                 "в конфиге изменилась метка конца измерения ( Choreographer#doFrame* → traversal )",
                  "После приложение не нарисовало ни одного кадра, так что судить было не о чем."):
         check(f"it says {said!r}", said in shown, shown)
 
@@ -131,8 +134,8 @@ def test_a_verdict_to_its_anchor_says_no_such_thing() -> None:
 
 
 @pytest.mark.parametrize("code, said", [
-    ("en", "The measurement changed: end anchor Choreographer#doFrame* → traversal. The launch took"),
-    ("ru", "Отрезок изменился. Было 0,2 с, стало 0,4 с")])
+    ("en", "It was compared with the report before it. The measurement changed. The launch took"),
+    ("ru", "Этот отчёт сравнили с предыдущим. Измерение изменилось. Было 0,2 с, стало 0,4 с")])
 def test_the_check_card_says_the_measurement_as_the_comparisons_page_does(code: str, said: str) -> None:
     """The start page's Check card says the comparison in one line
     (`moves.said_line`), the same report's English (#1635)."""

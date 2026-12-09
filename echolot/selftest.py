@@ -18193,14 +18193,16 @@ def _verdict_from_facts_check(_report):
         v = {**case, "reason": reason, "before_ms": 1420.0, "after_ms": 2120.0,
              "headline": "The reading's headline", "text": "The reading's sentence, 1920.0 ms."}
         head, text = moves.said_verdict({"verdict": v, "window": window})
-        assert str(head) == v["headline"] and str(text) == v["text"], (head, text)
+        # A verdict its changed anchors decided heads with no anchor (#1635).
+        headline = "The window changed" if reason == "window" else v["headline"]
+        assert str(head) == headline and str(text) == v["text"], (head, text)
         with i18n.use("en"):
-            assert i18n.said(head) == v["headline"] and i18n.said(text) == v["text"]
+            assert i18n.said(head) == headline and i18n.said(text) == v["text"]
         with i18n.use("ru"):
             said = f"{i18n.said(head)} {i18n.said(text)}"
         assert not _re.search(r"[A-Za-z]{3,}|\bms\b|\d\.\d", said), (case, said)
         line = moves.said_line({"verdict": v, "window": window})
-        assert str(line) == f"{v['headline']}. {v['text']}", line
+        assert str(line) == f"{headline}. {v['text']}", line
         with i18n.use("ru"):
             said = i18n.said(line)
         assert not _re.search(r"[A-Za-z]{3,}|\bms\b|\d\.\d", said), (case, said)
@@ -19025,7 +19027,7 @@ def _comparison_held_check(_report):
     assert "прогонов" in i18n.said(moves._uncertain("run", 3, 3), "ru")
     # The report's "window" is the page's measurement, in English and in Russian (#1635).
     from . import plain
-    from .pages import compare_page
+    from .pages import compare_page, kit
     with i18n.use("en"):
         assert compare_page.measurement("The window changed: end anchor a → b") == \
             "The measurement changed: end anchor a → b"
@@ -19033,8 +19035,13 @@ def _comparison_held_check(_report):
             "The app drew no frames during the measurement, so there was nothing to judge."
     piece = "the config changed the window's end anchor `a` → `b` and start anchor `c` dropped"
     assert i18n.engine(f"Besides the app, one thing differed between the two: {piece}.", "ru") == (
-        "Кроме приложения, между ними отличалось одно: в конфиге изменились границы отрезка (конец `a` → `b` "
-        "и начало `c` убрано).")
+        "Кроме приложения, между ними отличалось одно: в конфиге изменилась метка конца измерения (`a` → `b`) "
+        "и из конфига убрана метка начала измерения (`c`).")
+    assert kit.prose("метка (`a` → `b`) и (`c`)") == ('метка (<code class="in-l">a</code> → <code class="in-r">b</code>)'
+                                                     ' и (<code class="in-p">c</code>)'), kit.prose("метка (`a` → `b`)")
+    head = moves.said_verdict({"verdict": {"movement": "not_compared", "reason": "window", "headline":
+                                           "The window changed: end anchor a → b", "text": "x."}})[0]
+    assert str(head) == "The window changed" and i18n.said(head, "ru") == "Измерение изменилось", head
     # The Russian verdict says the length is the recording's where the English does (#1635).
     said = moves.said_verdict({"verdict": {"movement": "no_change", "by": "window", "headline": "No clear change",
                                            "text": "It took 9 s, but the measurement runs to the end of the "
