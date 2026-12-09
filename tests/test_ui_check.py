@@ -2797,3 +2797,25 @@ def test_a_run_file_that_is_none_is_no_run(project, change):
     check("the page is drawn, with its button", button(page).text == "Check the app", get(site).status)
     check("nothing reads as a run that goes on for ever", not [b for b in page.all("button") if b.text == "Stop"])
     check("and a press starts a check over it", press(site, fields={"what": "record:coldStart"}).status == 303 and echolot.ran)
+
+
+@pytest.mark.parametrize("code", ["en", "ru"])
+def test_while_the_agent_works_the_last_runs_card_does_not_say_the_comparison_again(project, code):
+    """#1719: with an investigation at work after a check that found the
+    launch slower, the start page kept the run's card under Before and after,
+    and it said the comparison again, in other figures, and the board's counts
+    with no board on the page. The Before and after card says the comparison;
+    the run's card ends at "Done."."""
+    from tests import test_ui_dig as ui_dig
+    project.ready().traces().report(data=known(budget=None, duration=423.0))
+    site, _ = serving(project, window=712.0, no_limit=True)
+    press(site, fields={"what": "record:coldStart"})
+    ui_dig.a_dig(project, end=None)
+    page = read(get(site, Cookie=f"echolot-lang={code}").body)
+    check("the agent is at work", page.one("div", "dash").attrs["data-state"] == "hunting")
+    check("the Before and after card says the comparison", page.all("section", id="before-after"))
+    card = page.one("section", id="run-card")
+    end = card.one("p", id="run-end").text
+    check("the run's card ends at Done., and says no comparison and no counts",
+          end == {"en": "Done.", "ru": "Готово."}[code] and not card.all("p", id="run-compare")
+          and not card.all("ul", "counts"), card.text)

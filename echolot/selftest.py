@@ -19200,6 +19200,23 @@ def _far_report_head_check(_report):
     lay = dash.layout({}, {"run": {**run, "do": "record"}, "offer": {"choices": choices}, "far": far}, None, None, [])
     assert not lay.headline.numbers.get("far"), lay
 
+
+@logic("ui: while an investigation works, the last run's card ends at Done. and leaves the comparison to the Before "
+       "and after card, and the counts to the board (#1719)")
+def _hunting_run_card_check(_report):
+    from .pages import dash, i18n, start_page
+    run = {"status": "done", "title": "Done. The short version:", "counts": {"red": 1}, "compare": "Slower by 0.29 s."}
+    found = {"run": run}
+    hunting = dash.Layout(dash.HUNTING, dash.Headline("dash.head.hunting", {}), None, (),
+                          dash.Cards((), ("compare",), ()), frozenset())
+    with i18n.use("ru"):
+        shown = start_page._beside(found, hunting, compared=True)["run"]
+    assert shown["title"] == "Готово." and not shown["counts"] and not shown["compare"], shown
+    regress = dash.Layout(dash.REGRESS, dash.Headline("dash.head.worse", {}), None, (), dash.Cards((), (), ()),
+                          frozenset())
+    assert start_page._beside(found, regress, compared=False) is found
+    assert start_page._beside({"run": {**run, "status": "running"}}, hunting, compared=True)["run"]["compare"]
+
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
     """[(check name, None if it passed else why)] — the judging half.
 
