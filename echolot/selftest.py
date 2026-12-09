@@ -18914,6 +18914,57 @@ def _old_report_served_check(_report):
         assert (out / "report.json").is_file(), "the report from before was moved"
 
 
+@logic("ui: with several scenarios, the rail's Report and Comparison lead to the report and comparison of the "
+       "scenario the page is on, and each is off where that scenario has none")
+def _rail_of_scenario_check(_report):
+    """The rail of a page about one of several scenarios (the one picked
+    under Check on the start page, the one its address names on a report
+    or a comparison) leads to that scenario's pages, `/report/<scenario>`
+    and `/after/<scenario>`, as the rail of a config of one scenario leads
+    to `/report` and `/after`. The phone is a double here: adb is not
+    asked."""
+    import json as json_mod
+    import os
+
+    from . import compare as compare_mod
+    from . import files, moves, plain, ready, render, ui
+    from . import scan as scan_mod
+
+    def made(ms):
+        return plain.annotate({"schema": files.REPORT_SCHEMA, "scenario": "coldStart", "runs": 3,
+                               "window": {"process": "com.example.app", "duration_ms": ms}, "detectors": []})
+
+    def rail(path):
+        reply = ui.answer(site, "GET", f"/selftest/{path}", {"Host": site.host})
+        assert reply.status == 200, (path, reply.status)
+        icons = re.findall(r'<a class="rl"([^>]*)>.*?<span class="lb" data-short="[^"]*">([^<]*)</span></a>',
+                           reply.body)
+        found = {said: re.search(r'href="/selftest/([^"]*)"', at) for at, said in icons}
+        return {said: found[said].group(1) if found[said] else None for said in ("Report", "Comparison")}
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "echolot.yml").write_text("project:\n  package: com.example.app\n\nscenarios:\n  coldStart:\n"
+                                          "    window: launch\n  feedScroll:\n    window: launch\n", encoding="utf-8")
+        cold, feed = root / ".echolot" / "out" / "coldStart", root / ".echolot" / "out" / "feedScroll"
+        for folder, ms in ((cold, 1900.0), (feed, 800.0)):
+            folder.mkdir(parents=True)
+            (folder / "report.json").write_text(json_mod.dumps(made(ms)), encoding="utf-8")
+        before, after = made(1200.0), made(1900.0)
+        cmp = moves.annotate(compare_mod.build(before, after, before_path="b.json", after_path="a.json"), before, after)
+        (cold / "comparison.json").write_text(render.to_json(cmp), encoding="utf-8")
+        later = (cold / "report.json").stat().st_mtime + 1
+        os.utime(cold / "comparison.json", (later, later))
+        site = ui.Site(project=root, config="echolot.yml", token="selftest", port=1,
+                       src=ready.Sources(scan=lambda here: scan_mod.Facts(root=str(here), devices=[]),
+                                         pick_device=lambda serial: ""))
+        mine = {"Report": "report/coldStart", "Comparison": "after/coldStart"}
+        for path in ("", "report/coldStart", "after/coldStart"):
+            assert rail(path) == mine, (path, rail(path))
+        assert rail("report/feedScroll") == {"Report": "report/feedScroll", "Comparison": None}
+        assert rail("report") == {"Report": "report", "Comparison": "after"}, "the address that names none"
+
+
 @logic("ui: a run the reader started and watched says how it ended: a recording that ends in a report is ready, one "
        "that broke or lost its phone failed, an agent left with its investigation open waits; a page opened straight "
        "into its report, and a run the reader stopped, say nothing")

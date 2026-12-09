@@ -951,6 +951,11 @@ The page you are on has the light surface and a ring, and going from one page
 to the next, that mark slides along the rail. On a narrow screen the rail is
 a bar at the bottom, each icon with its name under it.
 
+With several scenarios in the config, **Report** and **Comparison** are
+those of the scenario the page is on: the one picked on the card **Check** of
+the start page, and on a report or a comparison, the scenario it is of. Each
+stays grey while that scenario has no report, or no comparison beside it.
+
 The top bar says what the page is about: the app, then the scenario. Beside
 them, on the start page, a chip names the phone a check records on by its
 model, with its Android version under it. The version is asked of the phone

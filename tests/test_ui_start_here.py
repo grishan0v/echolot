@@ -818,6 +818,64 @@ def test_a_scenario_s_own_report_is_read_before_the_one_from_before(project):
     check("and every link of the start page to it opens", links and all(status == 200 for _, status in links), links)
 
 
+# --- the rail's Report and Comparison with several scenarios ------------------------------------
+
+def _rail(site: ui.Site, path: str = "") -> dict[str, tuple[str | None, bool]]:
+    """Report and Comparison on the rail of a page: where each leads, under
+    the token, and whether it is the page on show. None for one that is off,
+    which says so and has no address."""
+    reply = get(site, path)
+    check(f"/{path} is drawn", reply.status == 200, reply.body[:300])
+    mine = f"/{site.token}/"
+    found = {}
+    for a in read(reply.body).one("nav", "rail").all("a", "rl"):
+        name = a.one("span", "lb").text
+        href = a.attrs.get("href")
+        check(f"{name} is a link or off, never both", (href is None) == (a.attrs.get("aria-disabled") == "true"),
+              a.attrs)
+        found[name] = (href[len(mine):] if href is not None else None, "aria-current" in a.attrs)
+    return {name: found[name] for name in ("Report", "Comparison")}
+
+
+def test_with_several_scenarios_the_rail_leads_to_the_report_and_comparison_of_the_page_s_scenario(project):
+    """coldStart has a report and its comparison, feedScroll a report alone.
+    The rail of every page about coldStart leads to its report and its
+    comparison, and that of feedScroll's report to that report, with
+    Comparison off."""
+    compared(project.ready().traces(), where=".echolot/out/coldStart")
+    project.report(".echolot/out/feedScroll")
+    project.config(SEVERAL)
+    site = site_of(project)
+    cold = {"Report": ("report/coldStart", False), "Comparison": ("after/coldStart", False)}
+    check("the start page's rail is coldStart's", _rail(site) == cold, _rail(site))
+    check("so is the rail of its report, on show", _rail(site, "report/coldStart")
+          == {**cold, "Report": ("report/coldStart", True)}, _rail(site, "report/coldStart"))
+    check("and of its comparison, on show", _rail(site, "after/coldStart")
+          == {**cold, "Comparison": ("after/coldStart", True)}, _rail(site, "after/coldStart"))
+    check("feedScroll's report has no comparison beside it", _rail(site, "report/feedScroll")
+          == {"Report": ("report/feedScroll", True), "Comparison": (None, False)}, _rail(site, "report/feedScroll"))
+    check("and every link of the rail opens", all(get(site, href).status == 200 for href, _ in cold.values()))
+
+
+def test_the_rail_of_the_start_page_is_the_scenario_s_picked_under_check(project):
+    """The cold launch is picked under Check, last of three: its report and
+    comparison are on the rail, though the first scenario has none."""
+    compared(project.ready().traces(), where=".echolot/out/startupCold")
+    project.config(STARTS)
+    site = site_of(project)
+    check("the cold launch is the one picked", [c[1] for c in _cards(read(get(site).body)) if c[3]] == ["startupCold"])
+    check("the rail leads to its report and comparison", _rail(site) == {
+        "Report": ("report/startupCold", False), "Comparison": ("after/startupCold", False)}, _rail(site))
+
+
+def test_with_one_scenario_the_rail_leads_to_report_and_after(project):
+    compared(project.ready().traces())
+    site = site_of(project)
+    for path in ("", "report", "after"):
+        check(f"/{path}: the rail as it always was", _rail(site, path) == {
+            "Report": ("report", path == "report"), "Comparison": ("after", path == "after")}, _rail(site, path))
+
+
 @pytest.mark.parametrize("lang", ["en", "ru"])
 @pytest.mark.parametrize("loads", [False, True])
 def test_readiness_is_not_all_ready_while_the_config_does_not_load(project, lang, loads):
