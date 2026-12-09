@@ -18830,6 +18830,52 @@ def _dash_scenarios_check(_report):
     assert 'class="reps"' in start_page._reports(one, link)
 
 
+@logic("ui: with several scenarios, a report the config left at .echolot/out/ while it named one is that scenario's "
+       "on every address the start page links to, until the scenario has a report of its own")
+def _old_report_served_check(_report):
+    """The start page lists the report as its scenario's (`state.report_of`),
+    and its links name the scenario: the report page reads it from the same
+    place, and reads the scenario's own once there is one. Nothing is moved.
+    The phone is a double here: adb is not asked."""
+    import json as json_mod
+
+    from . import files, plain, ready, ui
+    from . import scan as scan_mod
+
+    def made(ms):
+        return plain.annotate({"schema": files.REPORT_SCHEMA, "scenario": "coldStart", "runs": 3,
+                               "window": {"process": "com.example.app", "duration_ms": ms}, "detectors": []})
+
+    def head(path):
+        reply = ui.answer(site, "GET", f"/selftest/{path}", {"Host": site.host})
+        found = re.search(r"<h1[^>]*>(.*?)</h1>", reply.body, re.S)
+        return reply.status, found.group(1) if found else ""
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "echolot.yml").write_text("project:\n  package: com.example.app\n\nscenarios:\n  coldStart:\n"
+                                          "    window: launch\n  feedScroll:\n    window: launch\n", encoding="utf-8")
+        out = root / ".echolot" / "out"
+        out.mkdir(parents=True)
+        (out / "report.json").write_text(json_mod.dumps(made(1200.0)), encoding="utf-8")
+        site = ui.Site(project=root, config="echolot.yml", token="selftest", port=1,
+                       src=ready.Sources(scan=lambda here: scan_mod.Facts(root=str(here), devices=[]),
+                                         pick_device=lambda serial: ""))
+        start = ui.answer(site, "GET", "/selftest/", {"Host": site.host}).body
+        links = set(re.findall(r'href="/selftest/(report[^"#]*)', start))
+        assert "report/coldStart" in links, links
+        for path in links | {"report", "report/coldStart"}:
+            status, said = head(path)
+            assert status == 200 and "1.2&nbsp;s" in said, (path, status, said)
+        assert head("report/feedScroll")[0] == 404, "another scenario has no report"
+        (out / "coldStart").mkdir()
+        (out / "coldStart" / "report.json").write_text(json_mod.dumps(made(1900.0)), encoding="utf-8")
+        for path in ("report", "report/coldStart"):
+            status, said = head(path)
+            assert status == 200 and "1.9&nbsp;s" in said, (path, status, said)
+        assert (out / "report.json").is_file(), "the report from before was moved"
+
+
 @logic("ui: a run the reader started and watched says how it ended: a recording that ends in a report is ready, one "
        "that broke or lost its phone failed, an agent left with its investigation open waits; a page opened straight "
        "into its report, and a run the reader stopped, say nothing")
