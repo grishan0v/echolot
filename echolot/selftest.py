@@ -19837,3 +19837,19 @@ def _agent_start_button_check(_report):
     assert found is not None, tile
     classes = found.group(1).split()
     assert "btn" in classes and "quiet" not in classes, classes
+
+
+@logic("answer: a temporary marker of the agent's is never the name the answer's head and bar give its piece: the first "
+       "cause's place in the code is, its file and lines, or its title where it names no place (#1721)")
+def _answer_marker_named_by_cause_check(_report):
+    from .pages import answer_page
+
+    causes = [{"title": "warmUpFormats busy-loops on the main thread",
+               "where": ["app/src/main/java/com/example/app/App.kt:187"]}]
+    report = {"markers": {"prefix": "AGENTTMP_"}}
+    assert answer_page._named("AGENTTMP_app_oncreate", {"causes": causes}, report) == "App.kt:187"
+    assert answer_page._named("AGENTTMP_app_oncreate", {"causes": [{**causes[0], "where": []}]}, report) \
+        == causes[0]["title"]
+    assert answer_page._named("AGENTTMP_app_oncreate", {"causes": []}, report) is None
+    assert answer_page._named("collection_load", {"causes": causes}, report) == "collection_load"
+    assert answer_page._named("TMPMARK_x", {"causes": causes}, {"markers": {"prefix": "TMPMARK_"}}) == "App.kt:187"

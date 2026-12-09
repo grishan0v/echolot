@@ -43,6 +43,7 @@ from datetime import datetime, timezone
 from typing import Any, Sequence
 
 from .. import plain
+from ..config import DEFAULT_PREFIX
 from .. import merge as merge_mod
 from .. import render as render_mod
 from .. import verdict as verdict_mod
@@ -484,7 +485,23 @@ def _inside(verdict: dict[str, Any], cited: _Cited) -> tuple[str, float, float, 
     # threads can pass it, and is no part of it to draw.
     if not _ms(value) or not _ms(window) or not 0 < value < window:
         return None
-    return location, value, window, n, report
+    named = _named(location, verdict, report)
+    return (named, value, window, n, report) if named else None
+
+
+def _named(location: str, verdict: dict[str, Any], report: dict[str, Any]) -> str | None:
+    """What the head and the bar call the piece. Its name in the report,
+    unless that is one of the agent's temporary markers: the agent put it
+    into the code for a round and took it out before it closed, so it is
+    nowhere in the app the reader wrote (#1721). Then the first cause's
+    place in the code, its file and lines, and where that cause names no
+    place, its title. None where there is neither."""
+    prefix = _dict(report.get("markers")).get("prefix")
+    if not location.startswith(prefix if isinstance(prefix, str) and prefix else DEFAULT_PREFIX):
+        return location
+    first = next((c for c in _list(verdict.get("causes")) if isinstance(c, dict)), {})
+    place = next((str(w).strip() for w in _list(first.get("where")) if _str(w)), "")
+    return place.rpartition("/")[2] or _str(first.get("title")) or None
 
 
 def _cause_headline(found: tuple[str, float, float, int, dict[str, Any]]) -> str:

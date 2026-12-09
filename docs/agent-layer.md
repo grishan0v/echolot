@@ -1374,7 +1374,10 @@ card's **Details**, closed, and opens without script too. From the top:
   the card's Details. With no cause, "No reference" stands alone.
 - **A split bar** in the same card, when the verdict names a piece with
   `inside` and that row is still in its report: the piece against the rest of
-  the window.
+  the window. The headline then names the piece and its time. A piece that is
+  one of the agent's temporary markers is named by the first cause's place in
+  the code, its file and lines, or by that cause's title where it names no
+  place: the marker was taken out of the code before the investigation closed.
 - **A card per cause**, two to a row where there is the room, in the order
   the agent gave them: what it costs as measured, where in the code, what to
   do, and what the change is expected to win back. A change that belongs to no

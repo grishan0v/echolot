@@ -39,7 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import echolot  # noqa: E402
 from echolot import verdict as verdict_mod  # noqa: E402
-from echolot.pages import answer_page, kit, report_page  # noqa: E402
+from echolot.pages import answer_page, i18n, kit, report_page  # noqa: E402
 from tests import answer_fixture as fx  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_report_page import NASTY, SCHEME, _blocks, outside, own_face, read  # noqa: E402
@@ -317,6 +317,52 @@ def test_the_split_bar_is_the_piece_inside_against_the_rest_of_the_window(states
     hero = page.one("article", "ans-h")
     check("it is drawn in the answer's own tile, under its words",
           any(b is bar for b in hero.all("div", "split")) and hero.one("div", "piece") is not None)
+
+
+def marked(state, prefix="AGENTTMP_"):
+    """The state with its piece a temporary marker of the agent's: the row
+    the verdict's `inside` names carries the prefix, in the reports too."""
+    hunt, reports = copy.deepcopy(state)
+    hunt["verdict"]["inside"]["location"] = f"{prefix}collection_load"
+    swap = json.dumps("collection_load"), json.dumps(f"{prefix}collection_load")
+    return hunt, {n: json.loads(json.dumps(r).replace(*swap)) if r is not None else None for n, r in reports.items()}
+
+
+@pytest.mark.parametrize("lang, head, rest", [
+    ("en", "Cause: CollectionAdapter.kt:41-58 — 0.9 s of 1.1 s", "the rest of the launch"),
+    ("ru", "Причина: CollectionAdapter.kt:41-58 — 0,9 с из 1,1 с", "остаток запуска"),
+])
+def test_a_temporary_marker_is_never_the_headlines_name(states, lang, head, rest):
+    """#1721: the agent's own marker, put in for a round and taken out of
+    the code before it closed, headed the page. The first cause's place in
+    the code does, and the bar's key says the same."""
+    with i18n.use(lang):
+        page = page_of(marked(states["many"]))
+    check("the head names the first cause's file and lines, not the marker",
+          page.one("h1").text == head, page.one("h1").text)
+    key = page.one("p", "split-k").text
+    check("and so does the bar's key", key.startswith("CollectionAdapter.kt:41-58, 0") and rest in key, key)
+    check("the marker is in neither", "AGENTTMP_" not in page.one("h1").text + key)
+
+
+def test_a_temporary_marker_with_no_place_is_named_by_its_cause_and_with_no_cause_not_at_all(states):
+    hunt, reports = marked(states["many"])
+    hunt["verdict"]["causes"][0]["where"] = []
+    check("a cause with no place: its title", page_of((hunt, reports)).one("h1").text.startswith(
+        f"Cause: {hunt['verdict']['causes'][0]['title']} — "))
+    hunt["verdict"]["causes"] = []
+    page = page_of((hunt, reports))
+    check("no cause: no piece, no bar, and the summary heads the page",
+          "AGENTTMP_" not in page.one("h1").text and not page.all("div", "split"), page.one("h1").text)
+
+
+def test_a_project_s_own_prefix_is_a_temporary_marker_too(states):
+    hunt, reports = marked(states["many"], prefix="TMPMARK_")
+    for r in reports.values():
+        if r is not None:
+            r.setdefault("markers", {})["prefix"] = "TMPMARK_"
+    check("the report's prefix is the one the marker carries",
+          page_of((hunt, reports)).one("h1").text.startswith("Cause: CollectionAdapter.kt:41-58 — "))
 
 
 def test_no_split_bar_without_a_piece_that_is_a_part_of_the_window(states):
