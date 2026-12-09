@@ -134,7 +134,7 @@ def test_a_verdict_to_its_anchor_says_no_such_thing() -> None:
 
 
 CARD = {"en": "It was compared with the report before it. The measurement changed, so no move here is called a "
-                "change. Runs: 5 before and 5 after.",
+                "change. Measured on 5 launches before and 5 after.",
          "ru": "Этот отчёт сравнили с предыдущим. Измерение изменилось, поэтому ни один сдвиг здесь не назван "
                "изменением. Замеры: 5 до и 5 после."}
 

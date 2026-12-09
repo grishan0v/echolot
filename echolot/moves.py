@@ -1061,7 +1061,7 @@ def said_line(reading: dict[str, Any], seconds: bool = False) -> Any:
         # The changed measurement said once, and what follows from it: the
         # sentence and the advice are the comparison's page's (#1642).
         line = [Said("cmp.verdict.anchors_line", "The measurement changed, so no move here is called a change."),
-                *(p for p in parts if p.key in ("cmp.verdict.measured", "cmp.verdict.few"))]
+                *(p for p in parts if p.key in (*_MEASURED.values(), "cmp.verdict.few"))]
         return Said("cmp.verdict.line", " ".join(map(str, line)), said=joined(line))
     head = _window_head(reading, head, headline)
     if seconds:
@@ -1138,7 +1138,9 @@ def _said_facts(reading: dict[str, Any], seconds: bool = False) -> tuple[Any, An
     took = _took(b, a, budget, seconds) if b and a else None
     first = _took(fb, fa, None, seconds) if fb and fa else None
     runs = [(window.get(k) or {}).get("runs") for k in ("before", "after")]
-    measured = (Said("cmp.verdict.measured", f"Runs: {runs[0]} before and {runs[1]} after.",
+    # Said where at least `LEAST_RUNS` were measured a side: "few" else.
+    plural = {"run": "runs", "recording": "recordings"}.get(window.get("noun"), "launches")
+    measured = (Said(_MEASURED[plural], f"Measured on {runs[0]} {plural} before and {runs[1]} after.",
                      n=runs[0], k=runs[1]) if all(isinstance(r, int) for r in runs) else None)
     few = measured is not None and min(runs) < LEAST_RUNS
     parts: list[Any] = []
@@ -1200,6 +1202,11 @@ def _said_facts(reading: dict[str, Any], seconds: bool = False) -> tuple[Any, An
     elif reason not in ("apart", "no_time", "same"):
         parts.append(measured)
     return head, text, headline, [p for p in parts if p], moved
+
+
+# How many were measured a side, by what they were (#1642).
+_MEASURED = {"launches": "cmp.verdict.measured", "runs": "cmp.verdict.measured_runs",
+             "recordings": "cmp.verdict.measured_recordings"}
 
 
 def _sure_said(reading: dict[str, Any]) -> Said | None:
