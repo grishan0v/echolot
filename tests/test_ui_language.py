@@ -1563,3 +1563,24 @@ def test_all_settings_is_said_in_the_pages_language(project, state):
           shown[:600])
     check("and the terminal's lines as it prints them", re.search(r'<code class="out">(config|traces|report): ', drawer)
           is not None, drawer[:400])
+
+
+def test_all_settings_says_scans_verdict_on_each_build_in_the_pages_language(project):
+    """#1671: the drawer's Build to measure put `echolot scan`'s verdict on
+    each build into a Russian sentence in English, "yes — release-like",
+    "no — debuggable: …". The page says each verdict in its own words; scan's
+    English stays only in its quoted lines, in code. The English page says
+    them as scan does."""
+    START_STATES["ready, no report"](project)
+    project.doctor()
+    shown = {}
+    for code in ("ru", "en"):
+        page = get(site_of(project), "", Cookie=f"echolot-lang={code}").body
+        drawer = re.search(r'<div class="drawer" id="settings".*?(?=<div class="drawer"|<script>)', page, re.S).group(0)
+        shown[code] = _visible_outside_code(drawer)
+    left = [said for said in ("yes —", "no —", "release-like", "debuggable", "profileable by") if said in shown["ru"]]
+    check("no verdict of scan's in English past the code", not left, (left, shown["ru"][:600]))
+    check("each said in Russian", "Замерять на ней: да — как релизная, и profileable." in shown["ru"]
+          and "нет — отладочная: среда выполнения работает медленнее и иначе" in shown["ru"], shown["ru"][:600])
+    check("and in English as scan says them", "Measure on it: yes — release-like and profileable." in shown["en"]
+          and "no — debuggable: the runtime runs slower and differently;" in shown["en"], shown["en"][:600])

@@ -959,8 +959,8 @@ made on, as a reload of it does. A page written to disk by `analyze --html`,
 The words a page writes itself are translated. What echolot's analysis says
 and a page only shows stays in English, as the CLI does: the notes on the
 window above the checks, the report's Markdown under the technical tile, the
-lines behind **All settings**,
-a duration such as `1 min 5 s` on the other pages, what the agent wrote. A
+lines behind **All settings** (though its verdict on each build, whether
+to measure on it, is the page's), a duration such as `1 min 5 s` on the other pages, what the agent wrote. A
 report's verdict is the page's: its word and its sentence, "The launch takes
 1.9 s. You allowed 0.5 s, so it takes 3.8 times as long.", are said from the
 report's figures in the page's language, on the start page and in the

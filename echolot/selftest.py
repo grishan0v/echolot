@@ -19509,6 +19509,35 @@ def _agent_card_language_check(_report):
         assert i18n.said(dig.cost({"total_cost_usd": 1234.5})) == "1\u00a0234,50\u00a0$"
 
 
+@logic("settings: scan's verdict on each build, whether to measure on it, is a sentence of the catalogs, its English "
+       "scan's own word for word, said in the page's language (#1671)")
+def _build_verdicts_check(_report):
+    from . import scan
+    from .pages import i18n
+
+    build_types = [
+        ({"name": "debug", "debuggable": True}, "scan.measure.debuggable"),
+        ({"name": "nonMinifiedRelease", "added_by": "androidx.baselineprofile"}, "scan.measure.non_minified"),
+        ({"name": "benchmarkRelease", "added_by": "androidx.baselineprofile"}, "scan.measure.profileable_by"),
+        ({"name": "benchmark"}, "scan.measure.profileable"),
+        ({"name": "staging", "profileable_manifest": "app/src/staging/AndroidManifest.xml"}, "scan.measure.own_manifest"),
+        ({"name": "nightly", "debuggable": False, "profileable_main": "app/src/main/AndroidManifest.xml"},
+         "scan.measure.profileable_by"),
+        ({"name": "release"}, "scan.measure.release"),
+        ({"name": "nightly", "debuggable": False, "made_from": "debug"}, "scan.measure.made_to_measure"),
+        ({"name": "qa"}, "scan.measure.unknown"),
+    ]
+    for bt, key in build_types:
+        said = scan._measures(bt)
+        assert said.key == key, (bt, said.key)
+        assert i18n.english(said) == str(said), (key, i18n.english(said), str(said))
+        assert key in i18n.catalog("ru"), key
+    verdict = scan._measures({"name": "debug", "debuggable": True})
+    assert verdict == "no — debuggable: the runtime runs slower and differently", verdict
+    assert i18n.said(verdict, "ru") == "нет — отладочная: среда выполнения работает медленнее и иначе"
+    nightly = scan._measures({"name": "nightly", "debuggable": False, "profileable_main": "app/src/main/AndroidManifest.xml"})
+    assert i18n.said(nightly, "ru") == "да — как релизная, и profileable благодаря app/src/main/AndroidManifest.xml"
+
 @logic("answer page: every way an agent's run ends with no answer is a sentence of the catalogs, its English the "
        "engine's own word for word, said in the page's language with the client's name and the minutes in it (#1657)")
 def _agent_card_ends_check(_report):
