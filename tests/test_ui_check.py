@@ -1378,6 +1378,10 @@ def test_a_held_slowdown_with_no_limit_lays_out_the_regression(project, code):
     unit = "ms" if code == "en" else "мс"
     check("in the head's unit, whole milliseconds", bars == [f"423 {unit}", f"712 {unit}"]
           and card.one("span", id="ba-moved").text.replace("\u00a0", " ").startswith(f"+289 {unit}"), bars)
+    # How sure the comparison is, the head's line says, and the card not (#1711).
+    few = {"en": "too few launches to be sure", "ru": "мало запусков для уверенности"}[code]
+    check("how sure, in the head's line and not on the card", sub.endswith(" · " + few)
+          and not card.all("span", id="ba-sure") and few not in card.text, (sub, card.text))
 
 
 @pytest.mark.parametrize("code, head, sub", [("en", "coldStart — 423 ms", "No time limit"),
