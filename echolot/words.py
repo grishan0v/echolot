@@ -126,14 +126,18 @@ class Said(str):
 def said_data(value: Any) -> Any:
     """A `Said` as JSON keeps it, so that a page drawn from a file says it in
     its language too: a sentence's `key`, its English `text` and its `args`;
-    a `joined` one's `parts` and `sep`; a `Figure` as `{"figure": …}`.
-    Anything else as it is."""
+    a `joined` one's `parts` and `sep`; a `Figure` as `{"figure": …}`; a
+    `Time` as `{"time": …, "ms": …}`, so that a page drawn from the file
+    writes it as one drawn as it is built does (#1627). Anything else as it
+    is."""
     if isinstance(value, Said):
         if value.key is None:
             return {"parts": [said_data(p) for p in value.parts], "sep": value.sep}
         return {"key": value.key, "text": str(value), "args": {k: said_data(v) for k, v in value.args.items()}}
     if isinstance(value, Figure):
         return {"figure": str(value)}
+    if isinstance(value, Time):
+        return {"time": str(value), "ms": value.ms}
     return value
 
 
@@ -155,6 +159,8 @@ def _said_from(data: Any) -> Any:
         raise TypeError(data)
     if set(data) == {"figure"} and isinstance(data["figure"], str):
         return Figure(data["figure"])
+    if set(data) == {"time", "ms"} and isinstance(data["time"], str) and is_number(data["ms"]):
+        return Time(data["time"], data["ms"])
     if set(data) == {"parts", "sep"} and isinstance(data["parts"], list) and isinstance(data["sep"], str):
         return joined([_said_from(p) for p in data["parts"]], data["sep"])
     if set(data) == {"key", "text", "args"} and isinstance(data["key"], str) and isinstance(data["text"], str) \

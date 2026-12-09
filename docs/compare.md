@@ -1900,7 +1900,8 @@ warnings it says, under `warnings`) and `checks`, one item per detector:
 and stayed, and under `before` and `after` what that report said of the check:
 its `attention`, its findings added up for a typical launch (`ms`, `null` for
 none), and its own sentence (`found`), with its messages under `found_said`
-for a page in another language to say it with; a check judged by its main thread's
+for a page in another language to say it with, each time in it with its
+milliseconds, so a page writes it in its card's unit; a check judged by its main thread's
 rows has them added up under `main`, a check that did not move says why
 under `uncounted` (`few`, `share`, `launch` or `overlap`) and lists
 its findings that did under `findings_moved`, in the shape above. A movement is never under a key called

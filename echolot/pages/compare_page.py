@@ -354,24 +354,25 @@ _DREW = {side: (key, f"{side.capitalize()}, {plain.NONE_DRAWN[0].lower()}{plain.
                                   ("before", "after", "cmp.said.drew_none.before"))}
 
 
-def _said_check(did: str, item: dict[str, Any]) -> str:
+def _said_check(did: str, item: dict[str, Any], times: Callable[[float], str] | None = None) -> str:
     """What the reading says of a check, in the page's language (#1606): its
     sentences read back as the comparison's messages (`i18n.engine`); for a
     check gone or new, or one whose side drew no frames, its opening and
     what its report found, where that is said in the page's language too
     (`i18n.said`, or the detector's own words); for a check fine both
     times, its detector's own words where they are the header's
-    (`i18n.detector`). Anything else keeps the reading's English."""
+    (`i18n.detector`). Anything else keeps the reading's English. `times`
+    writes the times of a report's sentence, as the card's head does."""
     text = str(item.get("text") or "")
-    if i18n.active() == i18n.SOURCE:
-        return text
     quoted = _QUOTED.get(item.get("movement"))
     if quoted:
         key, lead, side = quoted
         found = (item.get(side) or {}).get("found")
-        said = i18n.said(found)
+        said = i18n.said(found, times=times or False)
         if found and text == lead + str(found) and said is not found:
             return t(key, found=str(said))
+    if i18n.active() == i18n.SOURCE:
+        return text
     for key, lead, side in _DREW.values():
         if item.get("movement") == moves.NOT_COMPARED and text.startswith(lead):
             rest, found = text[len(lead):], (item.get(side) or {}).get("found")
@@ -394,12 +395,16 @@ def _checks(reading: dict[str, Any]) -> list[dict[str, Any]]:
         taken.add(key)
         movement = item.get("movement")
         item = {**item, "before": _found_said(item.get("before")), "after": _found_said(item.get("after"))}
-        out.append({"item": item, "id": did, "key": key, "movement": movement,
-                    "group": GROUP.get(movement, "unchecked"), "quiet": movement in _QUIET or movement not in GROUP,
-                    "title": i18n.detector(did, "title", str(item.get("title") or did)),
-                    "text": _said_check(did, item),
-                    "why": i18n.detector(did, "why", str(item.get("why") or "")),
-                    "before": item.get("before") or {}, "after": item.get("after") or {}})
+        c = {"item": item, "id": did, "key": key, "movement": movement,
+             "group": GROUP.get(movement, "unchecked"), "quiet": movement in _QUIET or movement not in GROUP,
+             "title": i18n.detector(did, "title", str(item.get("title") or did)),
+             "why": i18n.detector(did, "why", str(item.get("why") or "")),
+             "before": item.get("before") or {}, "after": item.get("after") or {}}
+        # Every time the card says, in its head's unit and precision (#1627).
+        unit = _unit(c)
+        c["times"] = lambda ms, unit=unit: in_unit(ms, unit)
+        c["text"] = _said_check(did, {**item, "text": _as_head(str(item.get("text") or ""), c)}, c["times"])
+        out.append(c)
     return out
 
 
@@ -436,10 +441,45 @@ def in_one_unit(values: list[float]) -> list[str]:
     from a second up, to the hundredth ("2.12 s", "0.05 s"), milliseconds
     below it ("200 ms", "50 ms"). A comparison that reads "0.2 s → 50 ms"
     makes the reader convert before they can compare."""
-    if not values or max(values) < 1000:
-        return [f"{kit.ms(v)} ms" for v in values]
-    return [f"{v / 1000:.{2 if v >= 10 else 3}f}".rstrip("0").rstrip(".") + " s" if v >= 1 else "< 0.001 s"
-            for v in values]
+    unit = "s" if values and max(values) >= 1000 else "ms"
+    return [in_unit(v, unit) for v in values]
+
+
+def in_unit(v: float, unit: str) -> str:
+    """A time in `unit` as `in_one_unit` says it: "304 ms", or "3.16 s"."""
+    if unit == "ms":
+        return f"{kit.ms(v)} ms"
+    return f"{v / 1000:.{2 if v >= 10 else 3}f}".rstrip("0").rstrip(".") + " s" if v >= 1 else "< 0.001 s"
+
+
+def _unit(c: dict[str, Any]) -> str:
+    """The unit a card's head says its two figures in (`in_one_unit`)."""
+    sides = [v for v in (_figure(c, c["before"]), _figure(c, c["after"])) if isinstance(v, float)]
+    return "s" if sides and max(sides) >= 1000 else "ms"
+
+
+def _as_head(text: str, c: dict[str, Any]) -> str:
+    """The reading's sentence of a check with its two sums as the card's head
+    writes them, "went from 304 ms to 858 ms" under "304 ms → 858 ms", not
+    "from 0.3 s to 0.9 s" (#1627). A sum said in words stays in words, and a
+    sentence that does not say the two sums as the reading writes them
+    stays as it is."""
+    unit = _unit(c)
+
+    def amount(ms: Any) -> str:
+        return "nothing" if ms is None else plain.hum(ms) if ms > 0 else "next to nothing"
+
+    def head(ms: Any) -> str:
+        return in_unit(float(ms), unit) if _is_number(ms) and ms > 0 else amount(ms)
+
+    b, a = c["before"].get("ms"), c["after"].get("ms")
+    if not all(ms is None or _is_number(ms) for ms in (b, a)):
+        return text
+    for lead, mid, end in (("went from ", " to ", "."), ("was ", " before and ", " after.")):
+        old = f"{lead}{amount(b)}{mid}{amount(a)}{end}"
+        if old in text:
+            return text.replace(old, f"{lead}{head(b)}{mid}{head(a)}{end}", 1)
+    return text
 
 
 def _pair(c: dict[str, Any], before: dict[str, Any], after: dict[str, Any]) -> list[tuple[str, bool]]:
@@ -596,18 +636,20 @@ def _measurements(c: dict[str, Any], rows: list[dict[str, Any]], noun: str, plur
     return "".join(out)
 
 
-def _side(side: dict[str, Any]) -> str:
+def _side(side: dict[str, Any], times: Callable[[float], str] | None = None) -> str:
     """What one report said of a check, and its level there in words: a level
-    is the report's, and has no colour on this page."""
+    is the report's, and has no colour on this page. `times` writes the
+    times of the report's sentence, as the card's head does (#1627)."""
     level = side.get("attention")
-    said = i18n.said(side.get("found")) or (i18n.reason(side.get("reason")) if level == plain.NOT_CHECKED else None) or (
+    said = i18n.said(side.get("found"), times=times or False) or (i18n.reason(side.get("reason")) if level == plain.NOT_CHECKED else None) or (
         t("cmp.side.fine") if level == plain.FINE else "")
     words = f'<span class="small sub">{e(t("cmp.side.level", level=kit.word(level).lower()))}</span>' if level else ""
     return f'<div class="side"><span>{kit.prose(said)}</span>{words}</div>'
 
 
 def _sides(c: dict[str, Any]) -> str:
-    return kit.pairs([(t("cmp.before"), _side(c["before"])), (t("cmp.after"), _side(c["after"]))])
+    times = c.get("times")
+    return kit.pairs([(t("cmp.before"), _side(c["before"], times)), (t("cmp.after"), _side(c["after"], times))])
 
 
 def _why(c: dict[str, Any]) -> str:
