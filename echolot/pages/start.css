@@ -440,6 +440,9 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
 .sc-st, .sc-at { white-space: nowrap; }
 .sc-at { color: var(--ink2); font-size: var(--t-xs); }
 .sc .sc-go-c { text-align: right; white-space: nowrap; }
+/* Where a scenario's report is from before the config named several: under its row, with no rule between. */
+.sc tbody tr.sc-old > td { padding-top: 0; border-top: 0; }
+.sc-old p { margin: 0; }
 .sc-go, .bd-go { display: inline-flex; align-items: center; gap: var(--s1); min-height: var(--h-s); color: var(--ink2);
   text-decoration: none; white-space: nowrap; }
 .sc-go:hover, .bd-go:hover { color: var(--ink); }
@@ -451,6 +454,7 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
   .sc tbody :is(th, td) { padding: 0; border: 0; }
   .sc tbody td.sc-to { grid-column: 1 / -1; width: auto; }
   .sc tbody td.sc-to:empty { display: none; }
+  .sc tr.sc-old { display: block; padding-top: 0; border-top: 0; }
 }
 
 /* Launches, beside the checks of a report: the fastest, the median and the slowest in cells, the median larger; then

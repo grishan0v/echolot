@@ -19106,6 +19106,36 @@ def _dash_scenarios_unlimited_check(_report):
     assert ready._recorded_ago({}) is None
 
 
+@logic("ui: with several scenarios, where a report from before the config named several is, is said once: in a "
+       "sentence that names its scenario, under that scenario's row of the Scenarios table, and not on the board")
+def _old_report_said_once_check(_report):
+    from .pages import i18n, start_page
+    from .words import Said
+
+    def link(name, **kw):
+        return f"/{name}/{kw.get('scenario', '')}"
+
+    for lang, opens in (("en", "coldStart's report is still at `.echolot/out/report.json`"),
+                        ("ru", "Отчёт coldStart всё ещё лежит в `.echolot/out/report.json`")):
+        with i18n.use(lang):
+            said = i18n.t("ready.latest.old", path=".echolot/out/report.json", scenario="coldStart")
+        assert said.startswith(opens), (lang, said)
+    old = Said("t.old", "coldStart's report is still at `out/report.json`.")
+    cold = {"key": "coldStart", "scenario": "coldStart", "path": "out/report.json", "took_ms": 300.0, "checks": [],
+            "verdict": {"level": "fine", "budget_ms": 500.0, "ratio": 0.6}, "old": old}
+    view = {"latest": [cold, {"key": "feedScroll", "scenario": "feedScroll", "path": None, "verdict": None}]}
+    html = start_page._scenarios(view, link, {})
+    rows = html.split("<tbody data-rove>", 1)[1].split("</tbody>", 1)[0].split("<tr")[1:]
+    assert [r.split(">", 1)[0] for r in rows] == [' data-scenario="coldStart"', ' class="sc-old"',
+                                                  ' data-scenario="feedScroll"'], rows
+    assert "coldStart&#x27;s report is still at" in rows[1] and html.count("still at") == 1, html
+    assert "<b>" not in html, "no name glued before the sentence"
+    foot = start_page._board(cold, link, False).split('<div class="bd-foot">', 1)[1]
+    assert "still at" in foot, "with no Scenarios card the board says it"
+    foot = start_page._board(cold, link, False, old=False).split('<div class="bd-foot">', 1)[1]
+    assert "still at" not in foot, "beside the Scenarios card the board does not say it again"
+
+
 @logic("ui: with several scenarios, a report the config left at .echolot/out/ while it named one is that scenario's "
        "on every address the start page links to, until the scenario has a report of its own")
 def _old_report_served_check(_report):
