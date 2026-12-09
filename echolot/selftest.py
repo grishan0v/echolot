@@ -391,6 +391,44 @@ def _(report):
         assert sha({"scenarios": {"warmStart": block}}) != one, "another name"
 
 
+@logic("a new time limit keeps the comparison of the same recordings, and nothing else does")
+def _(report):
+    """The time limit decides the verdict, not what is measured: a config
+    that differs in `budget_ms` alone has another `sha` and the same
+    `measure_sha`, and the same recordings read with it stand to the
+    comparison's side as `NEW_LIMIT`. Any other change, or a side or a
+    report that keeps no `measure_sha`, is another config, as it was."""
+    import yaml
+
+    from . import compare as compare_mod
+    top = {"project": {"package": "com.example.app"}, "runner": {"mode": "launch", "iterations": 5}}
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "echolot.yml"
+
+        def shas(budget: int | None, iterations: int = 5) -> tuple[str | None, str | None]:
+            block = {"name": "coldStart", "window": "launch", **({"budget_ms": budget} if budget else {})}
+            path.write_text(yaml.safe_dump({**top, "runner": {"mode": "launch", "iterations": iterations},
+                                            "scenario": block}), encoding="utf-8")
+            cfg = Config.load(path)
+            return cfg.sha, cfg.measure_sha
+        five, two, none, more = shas(500), shas(2000), shas(None), shas(500, iterations=8)
+    assert five[0] != two[0] != none[0] and five[1] == two[1] == none[1], (five, two, none)
+    assert none[0] == none[1], "with no limit, nothing is left out"
+    assert more[1] != five[1], "another runner measures otherwise"
+    began = ["2026-10-15T15:30:01.000Z", "2026-10-15T15:30:21.000Z"]
+
+    def report_with(pair: tuple[str | None, str | None], stamp: str = "2026-10-15T15:47:33+00:00") -> dict:
+        return {"generated_at": stamp, "recorded_at": began,
+                "config": {"sha": pair[0], "measure_sha": pair[1], "defaults": False, "set": None}}
+    side = compare_mod._side(report_with(five, "2026-10-15T15:41:27+00:00"), "report.json")
+    assert compare_mod.side_of(side, report_with(five)) == compare_mod.AGAIN
+    assert compare_mod.side_of(side, report_with(two)) == compare_mod.NEW_LIMIT
+    assert compare_mod.side_of(side, report_with(more)) is None, "another config"
+    assert compare_mod.side_of({**side, "measure_sha": None}, report_with(two)) is None, "a side of before"
+    assert compare_mod.side_of(side, report_with((two[0], None))) is None, "a report of before"
+    assert compare_mod.side_of(side, {**report_with(two), "recorded_at": began[:1]}) is None, "other recordings"
+
+
 @logic("over repeats a bracketed `domains` entry is absent only when no repeat held it")
 def _(report):
     """`report --markers` folds the repeats' tables, and holds the names a

@@ -1329,12 +1329,14 @@ def test_the_agents_answer_writes_nothing_past_the_catalog(monkeypatch, marked, 
     check("every word is a message, or the investigation's", not left, left)
 
 
-def test_the_comparison_writes_nothing_past_the_catalog(monkeypatch, marked):
-    """The comparison of two reports where checks moved every way."""
+@pytest.mark.parametrize("limit", [False, True], ids=["read again", "read again with a new limit"])
+def test_the_comparison_writes_nothing_past_the_catalog(monkeypatch, marked, limit):
+    """The comparison of two reports where checks moved every way, its
+    "After" read again since, with the same config or a new time limit."""
     cmp = comparison(*moves_known())
     given = Given(monkeypatch)
     with i18n.use(marked):
-        drawn = compare_page.render(cmp, again={"at": "2026-03-02T10:00:00+00:00", "hunt": 3},
+        drawn = compare_page.render(cmp, again={"at": "2026-03-02T10:00:00+00:00", "hunt": 3, "limit": limit},
                                     ahead={"report": "/t/report", "check": "",
                                            "dig": {"action": "/t/dig", "fields": "", "titles": ["A check"]}})
     left = past_the_catalog(drawn, list(_strings(cmp)) + given.seen + ["A check"])

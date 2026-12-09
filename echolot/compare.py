@@ -1833,6 +1833,7 @@ def _side(report: dict, path: str) -> dict[str, Any]:
         "runs": _runs(report),
         "generated_at": report.get("generated_at"),
         "config_sha": cfg.get("sha"),
+        "measure_sha": cfg.get("measure_sha"),
         "config_path": cfg.get("path"),
         "defaults": bool(cfg.get("defaults")),
         "recorded_at": began(report.get("recorded_at")),
@@ -1884,7 +1885,7 @@ def began(said: Any) -> list[str] | None:
 
 
 # How a report stands to one side of a comparison (`side_of`).
-SAME, AGAIN = "same", "again"
+SAME, AGAIN, NEW_LIMIT = "same", "again", "new_limit"
 
 
 def side_of(side: Any, report: Any) -> str | None:
@@ -1892,20 +1893,30 @@ def side_of(side: Any, report: Any) -> str | None:
     the report that side was made from, by the stamp it was written at (the
     same stamp, or none on either); `AGAIN` where it is the same recordings
     read again with the same config and the same thresholds, which says
-    what that side said under a new stamp; None for any other report, and
-    where either cannot say. Every `analyze` writes the scenario's latest
-    report anew, an investigation's too: a new stamp says the report was
-    written again, not that what it read changed."""
+    what that side said under a new stamp; `NEW_LIMIT` where it is the same
+    recordings read again with a config that differs in the time limit
+    alone (`Config.measure_sha`), which measured what that side measured and
+    judges it against another limit; None for any other report, and where
+    either cannot say. Every `analyze` writes the scenario's latest report
+    anew, an investigation's too: a new stamp says the report was written
+    again, not that what it read changed."""
     if not isinstance(side, dict) or not isinstance(report, dict):
         return None
     if side.get("generated_at") == report.get("generated_at"):
         return SAME
     cfg = report.get("config") if isinstance(report.get("config"), dict) else {}
-    sha, recorded = side.get("config_sha"), began(side.get("recorded_at"))
-    if (recorded is None or recorded != began(report.get("recorded_at")) or not isinstance(sha, str) or not sha
-            or sha != cfg.get("sha") or bool(side.get("defaults")) != bool(cfg.get("defaults")) or cfg.get("set")):
+    recorded = began(side.get("recorded_at"))
+    if (recorded is None or recorded != began(report.get("recorded_at"))
+            or bool(side.get("defaults")) != bool(cfg.get("defaults")) or cfg.get("set")):
         return None
-    return AGAIN
+    if _alike(side.get("config_sha"), cfg.get("sha")):
+        return AGAIN
+    return NEW_LIMIT if _alike(side.get("measure_sha"), cfg.get("measure_sha")) else None
+
+
+def _alike(one: Any, other: Any) -> bool:
+    """Two hashes that are the same text, and say something."""
+    return isinstance(one, str) and bool(one) and one == other
 
 
 def _window(before: dict, after: dict, floor_ms: float = FLOOR_MS,

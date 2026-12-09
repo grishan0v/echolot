@@ -1733,8 +1733,8 @@ frame of every stack, where the report keeps the 25 largest shares a list.
   "comparable": true,
   "warnings": [ { "id": "thresholds", "text": "…" } ],
   "before": { "path": "…", "runs": 5, "generated_at": "…",
-              "config_sha": "a3f9c21b07de", "config_path": "/…/echolot.yml",
-              "defaults": false,
+              "config_sha": "a3f9c21b07de", "measure_sha": "5be04c1d9a27",
+              "config_path": "/…/echolot.yml", "defaults": false,
               "recorded_at": [ "2026-08-17T05:43:39.000Z", … ] },
   "after":  { "…": "the same shape" },
   "window": { "before_ms": 1184.0, "after_ms": 2960.4,
@@ -1780,12 +1780,16 @@ frame of every stack, where the report keeps the 25 largest shares a list.
 ```
 
 `before` and `after` say which report each side is: its path, when it was
-written (`generated_at`), the config it was made with, and `recorded_at`,
-when each of its recordings began on the phone's clock, in order, or `null`
-where one of them does not say. `echolot ui` shows the comparison as **After
-the fix** while its `after` is the scenario's latest report: the one written
-at that stamp, or the same recordings read again with the same config, which
-an investigation's agent does on its first step
+written (`generated_at`), the config it was made with (`config_sha`, and
+`measure_sha`, the same hash with the scenario's `budget_ms` left out), and
+`recorded_at`, when each of its recordings began on the phone's clock, in
+order, or `null` where one of them does not say. `echolot ui` shows the
+comparison as **After the fix** while its `after` is the scenario's latest
+report: the one written at that stamp, or the same recordings read again with
+the same config, which an investigation's agent does on its first step, or
+with a config that differs in the time limit alone. A limit changes the
+verdict, not what was measured, so the page keeps the comparison and says it
+was made before the limit changed
 ([The page in the browser](ui.md#the-other-pages)).
 
 `on_main` says whether a row is time the main thread spent or lost, or a

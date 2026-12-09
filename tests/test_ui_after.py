@@ -232,7 +232,8 @@ def test_a_row_of_the_wrong_kind_says_it_does_not_read(project, side, value):
 
 
 LAUNCHED = ["2026-10-15T15:30:01.000Z", "2026-10-15T15:30:21.000Z", "2026-10-15T15:30:41.000Z"]
-CONFIG = {"path": "/p/echolot.yml", "sha": "c0ffee000001", "local": None, "defaults": False, "set": None}
+CONFIG = {"path": "/p/echolot.yml", "sha": "c0ffee000001", "measure_sha": "5ca1e0000001", "local": None,
+          "defaults": False, "set": None}
 
 
 def compared_recordings(project):
@@ -318,7 +319,9 @@ def test_a_reading_again_no_investigation_filed_names_none(project):
     ("other recordings", {"recorded_at": [*LAUNCHED[:2], "2026-10-15T15:40:00.000Z"]}),
     ("one recording more", {"recorded_at": [*LAUNCHED, "2026-10-15T15:40:00.000Z"]}),
     ("a recording that does not say when it began", {"recorded_at": [*LAUNCHED[:2], None]}),
-    ("another config", {"config": {**CONFIG, "sha": "c0ffee000002"}}),
+    ("another config", {"config": {**CONFIG, "sha": "c0ffee000002", "measure_sha": "5ca1e0000002"}}),
+    ("another config, read by a report that keeps no hash without the limit",
+     {"config": {**CONFIG, "sha": "c0ffee000002", "measure_sha": None}}),
     ("the built-in thresholds", {"config": {**CONFIG, "defaults": True}}),
     ("thresholds set on the command line", {"config": {**CONFIG, "set": {"io_wait": {"min_ms": 5}}}}),
 ])
@@ -329,6 +332,22 @@ def test_a_report_written_since_from_other_recordings_or_another_config_is_anoth
     reply = get(site, "after")
     check(f"{why}: not what was compared", reply.status == 404 and "No comparison yet" in reply.body, reply.status)
     check("and no step leads there", not leads_after(site))
+
+
+def test_the_same_recordings_read_with_another_time_limit_are_still_what_was_compared(project):
+    """A config that differs in the time limit alone: another `sha`, the
+    same `measure_sha`. The comparison is still drawn, and says it was made
+    before the limit changed, never that it still holds as it is."""
+    folder, after = compared_recordings(project.ready())
+    read_again(folder, after, config={**CONFIG, "sha": "c0ffee000002"})
+    site = site_of(project)
+    reply = get(site, "after")
+    check("the comparison is still drawn", reply.status == 200 and "No comparison yet" not in reply.body, reply.status)
+    said = read(reply.body).one("p", id="cmp-again").text
+    check("it says the reading had a new limit, and the comparison was made before it",
+          'The recordings of "After" were read again with a new time limit, and the latest report comes from that '
+          "reading." in said and "before the limit changed" in said and "still holds" not in said, said)
+    check("the step leads there", leads_after(site))
 
 
 def test_a_comparison_that_keeps_no_recording_times_goes_by_the_file_s_time(project):
@@ -382,6 +401,51 @@ def test_an_investigation_reading_the_compared_recordings_again_leaves_the_compa
     said = read(reply.body).one("p", id="cmp-again").text
     check("and it says the agent of investigation #1 read them again",
           'The agent of investigation #1 read the recordings of "After" again with the same config' in said, said)
+    check("the step leads there", leads_after(site))
+
+
+def test_a_new_time_limit_keeps_the_comparison_of_the_two_checks(project):
+    """Two checks compared, then a time limit set as the page's form sets it
+    and the same recordings read again: the limit changes the verdict, not
+    what was measured, so the comparison is still the page's, and it says it
+    was made before the limit changed."""
+    from echolot import fixture, time_limit
+    from tests.test_compare import FIXTURE_CONFIG
+
+    project.app().config(FIXTURE_CONFIG + "  budget_ms: 500\n").agents().doctor()
+    traces = project.root / ".echolot" / "traces"
+    (traces / "earlier").mkdir(parents=True)
+    start = 1_786_945_409_000_000_000
+    for i in range(3):
+        (traces / "earlier" / f"build1_{i:03d}.perfetto-trace").write_bytes(
+            fixture.build(realtime_ns=start + i * 60_000_000_000))
+        (traces / f"fixture_iter{i:03d}.perfetto-trace").write_bytes(
+            fixture.build(realtime_ns=start + (10 + i) * 60_000_000_000, crowded=True))
+    newer = sorted(str(p) for p in traces.glob("fixture_iter*"))
+
+    def echolot(*argv: str) -> None:
+        code, _, err = run(*argv)
+        check(f"`echolot {argv[0]}` runs", code == 0, err[-600:])
+
+    echolot("analyze", *sorted(str(p) for p in (traces / "earlier").iterdir()), "-c", "echolot.yml", "-o", ".echolot/b")
+    shutil.copyfile(project.root / ".echolot/b/report.json", project.root / ".echolot/out-before.json")
+    echolot("analyze", *newer, "-c", "echolot.yml", "--html")
+    echolot("compare", ".echolot/out-before.json", "-c", "echolot.yml", "--html")
+    site = site_of(project)
+    first = read(get(site, "after").body)
+    found = time_limit.reading(project.root, "echolot.yml")
+    check("the page can set the limit", found is not None and found["can"], found)
+    time_limit.write(project.root, "echolot.yml", {"limit_ms": 2000, "scenario": None, "seen": found["seen"],
+                                                   "rest": found["rest"], "back": "start"})
+    echolot("analyze", *newer, "-c", "echolot.yml", "--html")
+    reply = get(site, "after")
+    check("the comparison of the two checks is still drawn", reply.status == 200
+          and read(reply.body).one("h1").text == first.one("h1").text, (reply.status, reply.body[:400]))
+    check("never the words for an app checked once", "checked a second time" not in reply.body)
+    said = read(reply.body).one("p", id="cmp-again").text
+    check("it says the recordings were read again with a new time limit, after the comparison was made",
+          'The recordings of "After" were read again with a new time limit' in said
+          and "before the limit changed" in said, said)
     check("the step leads there", leads_after(site))
 
 
