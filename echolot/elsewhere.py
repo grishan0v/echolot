@@ -510,8 +510,10 @@ def start(project: Path, config: str, st: dict[str, Any], form: dict[str, str], 
                             "a minute. Read the recordings once it is done.", 409)
     run = job.read(project, check.JOB)
     if run is not None and run["status"] == job.RUNNING:
-        raise check.Refusal("A check is already running", f"{check.running_words(run, state.collect_state(project))} "
-                            "This press started nothing: one runs at a time. The start page shows how far it is.")
+        raise check.Refusal(Said("check.refused.running", "A check is already running"), joined([
+            check.running_words(run, state.collect_state(project)),
+            Said("elsewhere.refused.one_at_a_time", "This press started nothing: one runs at a time. The start page "
+                 "shows how far it is.")]))
     why = check._stops_all(st, run)
     if why:
         raise check.Refusal("The recordings cannot be read now", why)

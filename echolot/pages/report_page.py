@@ -40,7 +40,7 @@ from .. import merge as merge_mod
 from .. import render as render_mod
 from .. import timeline as timeline_mod
 from ..tp import load_detectors
-from . import kit, md, tokens
+from . import kit, md, timeline_page, tokens
 from . import i18n
 from .i18n import markup, message, t
 from .kit import e
@@ -982,13 +982,14 @@ def _timeline_html(found: list[tuple[int, "timeline_mod.Moment"]], href: Any, sh
     links = []
     for i, m in found:
         served = href(i) if href else None
+        said = timeline_page.words(m) if served else ""
         if served and short:
             links.append(f'<a class="pillink" href="{e(served)}" target="_blank" rel="noopener" '
-                         f'title="{e(timeline_mod.label(m).replace("`", ""))}">{e(t("report.open_perfetto"))}'
-                         f'<span class="vh">: {md.inline(timeline_mod.label(m))}</span>{kit.drawn("out")}</a>')
+                         f'title="{e(said.replace("`", ""))}">{e(t("report.open_perfetto"))}'
+                         f'<span class="vh">: {md.inline(said)}</span>{kit.drawn("out")}</a>')
         elif served:
             links.append(f'<a class="pillink" href="{e(served)}" target="_blank" rel="noopener">'
-                         f'{md.inline(timeline_mod.label(m))}{kit.drawn("out")}</a>')
+                         f'{md.inline(said)}{kit.drawn("out")}</a>')
     if not links:
         return ""
     if short:

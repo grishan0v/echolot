@@ -841,6 +841,34 @@ def _(report):
             assert replace(d, longest_sql="").sha == d.sha, d.id
 
 
+@logic("timeline: a page says what a Perfetto link opens in its language, the time as its bars write one, and "
+       "report.md keeps the engine's English (#1681)")
+def _perfetto_link_words_check(_report):
+    from . import timeline
+    from .pages import i18n, timeline_page
+    traces = ["/tmp/t/coldStart_iter000.perfetto-trace", "/tmp/t/coldStart_iter001.perfetto-trace"]
+    report = {"traces": traces, "window": {"ts_start": 1_000, "ts_end": 415_201_000},
+              "detectors": [{"id": "binder_txn", "rows": [
+                  {"location": "binder transaction", "at": {"ts": 5_000, "dur": 11_900_000, "run": 1}},
+                  {"location": "Store`Repository", "at": {"ts": 9_000, "dur": 109_000_000, "run": 1}}]}]}
+    window, longest, ticked = timeline.moments(report)
+    english = [str(timeline.label(m)) for m in (window, longest, ticked)]
+    assert english == ["the scenario window, 415.2 ms, in `coldStart_iter000`",
+                       "the longest of `binder transaction`, 11.9 ms, in `coldStart_iter001`",
+                       "the longest of `Store'Repository`, 109.0 ms, in `coldStart_iter001`"], english
+    assert all(i18n.english(timeline.label(m)) == said for m, said in zip((window, longest, ticked), english, strict=True)), english
+    with i18n.use("en"):
+        assert [timeline_page.words(m) for m in (window, longest, ticked)] == english
+    ranged = timeline.moments({**report, "window": {**report["window"], "defined_by": "range"}})[0]
+    assert str(timeline.label(ranged)).startswith("the range, 415.2 ms, in "), timeline.label(ranged)
+    with i18n.use("ru"):
+        ru = [timeline_page.words(m) for m in (window, longest, ticked, ranged)]
+    assert ru == ["окно сценария, 415 мс, в `coldStart_iter000`",
+                  "самый долгий `binder transaction`, 11,9 мс, в `coldStart_iter001`",
+                  "самый долгий `Store'Repository`, 109 мс, в `coldStart_iter001`",
+                  "заданный диапазон, 415 мс, в `coldStart_iter000`"], ru
+
+
 @check("timeline: a set opens each row on the repeat whose longest occurrence it is, and the row under the bar nowhere")
 def _(report):
     # Three repeats of the fixture, the second's longest binder transaction
@@ -19150,6 +19178,36 @@ def _dash_scenarios_unlimited_check(_report):
     assert ready._recorded_ago({}) is None
 
 
+@logic("ui: with several scenarios, where a report from before the config named several is, is said once: in a "
+       "sentence that names its scenario, under that scenario's row of the Scenarios table, and not on the board")
+def _old_report_said_once_check(_report):
+    from .pages import i18n, start_page
+    from .words import Said
+
+    def link(name, **kw):
+        return f"/{name}/{kw.get('scenario', '')}"
+
+    for lang, opens in (("en", "coldStart's report is still at `.echolot/out/report.json`"),
+                        ("ru", "Отчёт coldStart всё ещё лежит в `.echolot/out/report.json`")):
+        with i18n.use(lang):
+            said = i18n.t("ready.latest.old", path=".echolot/out/report.json", scenario="coldStart")
+        assert said.startswith(opens), (lang, said)
+    old = Said("t.old", "coldStart's report is still at `out/report.json`.")
+    cold = {"key": "coldStart", "scenario": "coldStart", "path": "out/report.json", "took_ms": 300.0, "checks": [],
+            "verdict": {"level": "fine", "budget_ms": 500.0, "ratio": 0.6}, "old": old}
+    view = {"latest": [cold, {"key": "feedScroll", "scenario": "feedScroll", "path": None, "verdict": None}]}
+    html = start_page._scenarios(view, link, {})
+    rows = html.split("<tbody data-rove>", 1)[1].split("</tbody>", 1)[0].split("<tr")[1:]
+    assert [r.split(">", 1)[0] for r in rows] == [' data-scenario="coldStart"', ' class="sc-old"',
+                                                  ' data-scenario="feedScroll"'], rows
+    assert "coldStart&#x27;s report is still at" in rows[1] and html.count("still at") == 1, html
+    assert "<b>" not in html, "no name glued before the sentence"
+    foot = start_page._board(cold, link, False).split('<div class="bd-foot">', 1)[1]
+    assert "still at" in foot, "with no Scenarios card the board says it"
+    foot = start_page._board(cold, link, False, old=False).split('<div class="bd-foot">', 1)[1]
+    assert "still at" not in foot, "beside the Scenarios card the board does not say it again"
+
+
 @logic("ui: with several scenarios, a report the config left at .echolot/out/ while it named one is that scenario's "
        "on every address the start page links to, until the scenario has a report of its own")
 def _old_report_served_check(_report):
@@ -20591,3 +20649,59 @@ def _whole_recording_head_check(report):
         assert takes not in head, (code, head)
         assert 'class="cal"' not in page, code
         assert sub in page, (code, sub)
+
+
+@logic("ui: what is running, for a screen reader and for a second press that is refused, is said in the page's "
+       "language with the scenario as it is and the launch, the round or the step and what it is doing in its "
+       "words, and the CLI keeps its English (#1700)")
+def _running_words_in_the_pages_language_check(_report):
+    from . import check, job
+    from .pages import i18n
+    from .words import Said, joined
+    now = time.time()
+
+    def run(mode: str, at: str = "collect", **what) -> dict:
+        names = ["collect", "analyze"]
+        steps = [{"id": n, "status": "done" if names.index(n) < names.index(at) else "running" if n == at
+                  else "waiting", "started": now - 30} for n in names]
+        return {"status": job.RUNNING, "steps": steps,
+                "what": {"do": "record", "scenario": "coldStart", "mode": mode, "launches": 3, **what}}
+    own = {"scenario": "coldStart", "started": now - 29, "iterations": 3, "done": 1}
+    stages = {"stages": ["stop", "open", "run", "record", "save"], "stage": "open", "stage_at": now - 2}
+    round_ = {**own, "mode": "gradle", "iterations": None, "done": 0, "phase": "phone"}
+    cases = [
+        (run("launch"), {**own, "mode": "launch"}, "launch 2 of 3, recording", "запуск 2 из 3, записываем"),
+        (run("command"), {**own, "mode": "command", **stages}, "run 2 of 3, opening the app",
+         "прогон 2 из 3, открываем приложение"),
+        (run("launch"), {**own, "mode": "launch", "cooling": "cpu"}, "launch 2 of 3, waiting for the phone to cool down",
+         "запуск 2 из 3, ждём, пока телефон остынет"),
+        (run("gradle", expect=5), {**round_, "written": 2}, "the macrobenchmark, on the phone, launch 3 of 5",
+         "макробенчмарк, на телефоне, запуск 3 из 5"),
+        (run("gradle"), {**round_, "written": 2}, "the macrobenchmark, on the phone, 2 launches recorded",
+         "макробенчмарк, на телефоне, записано 2 запуска"),
+        (run("gradle"), {**round_, "written": 0}, "the macrobenchmark, on the phone, getting the app ready",
+         "макробенчмарк, на телефоне, готовим приложение"),
+        (run("gradle"), {**round_, "phase": "build"}, "the macrobenchmark, building the app",
+         "макробенчмарк, собираем приложение"),
+        (run("gradle"), {**round_, "phase": None}, "the macrobenchmark, running", "макробенчмарк, идёт"),
+        (run("launch", "analyze"), None, "reading the recordings, reading", "чтение записей, читаем"),
+    ]
+    for one, collect, en, ru in cases:
+        said = check.running_words(one, collect)
+        assert said == f"A check of `coldStart` is running: {en}.", said
+        assert i18n.english(said) == str(said), (said, i18n.english(said))
+        with i18n.use("ru"):
+            assert i18n.said(said) == f"Идёт проверка сценария `coldStart`: {ru}.", i18n.said(said)
+    far = check.running_words({"status": job.RUNNING, "what": {"do": "elsewhere", "folder": "~/ci"}}, None)
+    assert far == "The recordings from `~/ci` are being read.", far
+    waiting = run("launch")
+    waiting["steps"][0]["status"] = "waiting"
+    idle = check.running_words(waiting, None)
+    assert idle == "A check of `coldStart` is running.", idle
+    refused = joined([idle, Said("check.refused.one_at_a_time", "This press started nothing: one check runs at a "
+                                 "time. The start page shows how far it is.")])
+    with i18n.use("ru"):
+        assert i18n.said(far) == "Читаем записи из `~/ci`.", i18n.said(far)
+        assert i18n.said(refused).startswith("Идёт проверка сценария `coldStart`. Это нажатие ничего не запустило"), \
+            i18n.said(refused)
+        assert not _re_english(i18n.said(refused)), i18n.said(refused)

@@ -48,6 +48,7 @@ from typing import Any
 from urllib.parse import quote
 
 from .merge import AT
+from .words import Said, Time
 
 UI = "https://ui.perfetto.dev"
 
@@ -63,7 +64,7 @@ _ASCII_NAME = re.compile(r"[ -~]+")
 @dataclass(frozen=True)
 class Moment:
     """One place to look at in one trace of a report."""
-    what: str                 # what it is, for a person: "the scenario window"
+    what: str                 # what it is, for a person, a `Said`: "the scenario window"
     detector: str | None      # the detector whose row it is, None for the window
     location: str | None      # the row's location
     run: int                  # which repeat: an index into the report's traces
@@ -105,7 +106,8 @@ def _window(report: dict[str, Any], traces: list[str]) -> Moment | None:
     # The merged window is the first repeat's, as its `pid` is.
     name = w.get("main_thread_name")
     # A range given with `analyze --range` is no scenario's window (#1256).
-    what = "the range" if w.get("defined_by") == "range" else "the scenario window"
+    what = (Said("timeline.moment.range", "the range") if w.get("defined_by") == "range"
+            else Said("timeline.moment.window", "the scenario window"))
     return Moment(what=what, detector=None, location=None, run=0,
                   trace=traces[0], ts=start, dur=end - start, tid=_whole(w.get("pid")),
                   thread=name if isinstance(name, str) and name else None)
@@ -122,7 +124,7 @@ def _row(det_id: str, row: dict[str, Any], traces: list[str]) -> Moment | None:
     location = row.get("location")
     thread = at.get("thread")
     named = str(location).replace("`", "'")
-    return Moment(what=f"the longest of `{named}`", detector=det_id,
+    return Moment(what=Said("timeline.moment.longest", f"the longest of `{named}`", name=named), detector=det_id,
                   location=None if location is None else str(location), run=run,
                   trace=traces[run], ts=ts, dur=dur, tid=_whole(at.get("tid")),
                   thread=thread if isinstance(thread, str) and thread else None)
@@ -194,10 +196,13 @@ def url(m: Moment) -> str:
     return f"{UI}/#!/?{fragment(m)}"
 
 
-def label(m: Moment) -> str:
-    """The link's words in a report: what it opens and in which trace."""
-    took = f"{m.dur / 1e6:.1f} ms"
-    return f"{m.what}, {took}, in `{short_name(m.trace)}`"
+def label(m: Moment) -> Said:
+    """The link's words in a report: what it opens, how long it lasted and
+    in which trace. A page says them in its language (`timeline_page.words`),
+    the time as its bars write one."""
+    ms = m.dur / 1e6
+    took, trace = Time(f"{ms:.1f} ms", ms), short_name(m.trace)
+    return Said("timeline.moment.label", f"{m.what}, {took}, in `{trace}`", what=m.what, took=took, trace=trace)
 
 
 # Said once wherever links are shown on their own, without `echolot ui`.

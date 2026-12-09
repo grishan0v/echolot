@@ -1054,8 +1054,9 @@ def _scenarios(view: dict[str, Any], link: Link, titles: dict[str, str]) -> str:
     and Report, which opens it. A report not made yet,
     or a file that does not read, is said in the pill and opens nothing.
     The rows' links are one Tab stop (`rove.js`). A report from before the
-    config named several scenarios says under the table where it is and
-    where the next one goes (`ready.latest`'s `old`)."""
+    config named several scenarios says, in a row of its own right under
+    its scenario's, where it is and where the next one goes
+    (`ready.latest`'s `old`, a sentence that names the scenario)."""
     rows = []
     for rep in view["latest"]:
         key = rep["key"] or rep.get("scenario") or ""
@@ -1075,18 +1076,19 @@ def _scenarios(view: dict[str, Any], link: Link, titles: dict[str, str]) -> str:
         rows.append(f'<tr data-scenario="{e(key)}"><th scope="row" class="sc-n">{name}</th><td class="sc-st">{pill}</td>'
                     f'<td class="sc-to">{bar}</td><td class="sc-at">{e(rep.get("at") or "")}</td>'
                     f'<td class="sc-go-c">{go}</td></tr>')
+        if rep.get("old"):
+            rows.append(f'<tr class="sc-old"><td colspan="5"><p class="small sub measure">{kit.prose(rep["old"])}</p>'
+                        '</td></tr>')
     head = "".join(f'<th scope="col"{cls}>{e(t(k)) if k else ""}</th>' for k, cls in (
         ("dash.scenarios.name", ""), ("dash.scenarios.status", ""), ("dash.scenarios.to_limit", ""),
         ("dash.scenarios.when", ""), ("", ' class="sc-go-c"')))
-    old = "".join(f'<p class="small sub measure"><b>{e(rep["key"])}</b> {kit.prose(rep["old"])}</p>'
-                  for rep in view["latest"] if rep.get("old"))
     other = kit.drawer("scenario", t("dash.scenarios.other"), f'<p>{markup("dash.scenarios.other_text")}</p>',
                        label=t("dash.scenarios.other"))
     return (f'<section class="stack gap-3" id="scenarios" aria-labelledby="sc-h"><div class="sc-top"><div class="sc-head">'
             f'<h2 class="t-title" id="sc-h">{e(t("dash.scenarios.title"))}</h2>'
             f'<p class="sc-sub">{e(t("dash.scenarios.sub"))}</p></div>{other}</div>'
             f'<table class="sc"><thead><tr>{head}</tr></thead><tbody data-rove>{"".join(rows)}</tbody></table>'
-            f'{old}</section>')
+            '</section>')
 
 
 def _to_limit(rep: dict[str, Any]) -> str:
@@ -1472,7 +1474,8 @@ def _lane_head(kind: str, cs: Sequence[dict[str, Any]]) -> str:
             f'<span class="lh-c">{len(cs)}</span>')
 
 
-def _board(rep: dict[str, Any], link: Link, flags: bool, lost: str | None = None, timed: bool = True) -> str:
+def _board(rep: dict[str, Any], link: Link, flags: bool, lost: str | None = None, timed: bool = True,
+           old: bool = True) -> str:
     """The Checks board of the report the page is about: a lane for each
     level, the ones that need the reader first. Needs attention and Worth a
     look are open, side by side, each with its first tickets (`_SHOWN`) and
@@ -1487,7 +1490,8 @@ def _board(rep: dict[str, Any], link: Link, flags: bool, lost: str | None = None
     (#1516): what the report says of its window, and a `hunt.json` that
     does not load (`lost`, where no card of investigations says it), as a
     row above the lanes; at the foot, where it is when it is from before
-    the config named several scenarios, and the way to it. The foot does
+    the config named several scenarios, unless the page's Scenarios card
+    says that under its row (`old` False), and the way to it. The foot does
     not say again what the head and its figures say, the time against its
     limit and how many launches: only where the head has no time (`timed`
     False, as with no limit) does it say the verdict's sentence, the one
@@ -1522,7 +1526,7 @@ def _board(rep: dict[str, Any], link: Link, flags: bool, lost: str | None = None
     warned = f'<div class="bd-warn">{warned}</div>' if warned else ""
     verdict = "" if timed else localised((rep.get("verdict") or {}).get("text"))
     said = (f'<p class="measure">{e(verdict)}</p>' if verdict else "") + (
-        f'<p class="small sub measure">{kit.prose(rep["old"])}</p>' if rep.get("old") else "")
+        f'<p class="small sub measure">{kit.prose(rep["old"])}</p>' if old and rep.get("old") else "")
     go = (f'<a class="bd-go" href="{e(href)}">{e(t("start.see_report"))}{kit.drawn("chev")}</a>' if href else "")
     foot = ('<div class="bd-foot">' + (f'<div class="bd-made">{said}</div>' if said else "") + f"{go}</div>"
             if said or go else "")
@@ -2390,8 +2394,11 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
         # A head that says a time, or the change between two, leaves the
         # verdict's sentence out of the board's foot: "nothing to compare it
         # with" under "Slower by 289 ms" says what is not so (#1686).
+        # Where the Scenarios card is drawn, it says where a report from
+        # before several scenarios is, and the board does not say it again.
         parts["board"] = _board(focus, link, flags, lost,
-                                timed=layout.headline.key in ("dash.head.took", "dash.head.worse"))
+                                timed=layout.headline.key in ("dash.head.took", "dash.head.worse"),
+                                old=not ("scenarios" in cards and parts["scenarios"]))
         if flags:
             parts["for_agent"] = _for_agent(focus, ask)
             forms.add("dig-ask")

@@ -984,6 +984,46 @@ def test_a_scenario_s_own_report_is_read_before_the_one_from_before(project):
     check("and every link of the start page to it opens", links and all(status == 200 for _, status in links), links)
 
 
+_STILL = {"en": "coldStart's report is still at `.echolot/out/report.json`",
+          "ru": "Отчёт coldStart всё ещё лежит в `.echolot/out/report.json`"}
+
+
+def _old_note(project: Project, lang: str, within: bool):
+    """coldStart's report at `.echolot/out/`, from when the config named it
+    alone, and the config now `scenarios:` with feedScroll too: the start
+    page in `lang`, and the note on that report as its text reads."""
+    project.report(within=within)
+    project.config(SEVERAL)
+    body = get(site_of(project), Cookie=f"echolot-lang={lang}").body
+    with i18n.use(lang):
+        words = i18n.t("ready.latest.old", path=".echolot/out/report.json", scenario="coldStart")
+    check("the note is a sentence that names the scenario", words.startswith(_STILL[lang]), words)
+    said = kit.prose(words)
+    check("the page says it once", body.count(said) == 1, body.count(said))
+    check("with no name in bold glued before it", "<b>coldStart</b>" not in body)
+    return read(body), words.replace("`", "")
+
+
+@pytest.mark.parametrize("lang", ["en", "ru"])
+def test_a_report_from_before_several_scenarios_is_said_once_under_its_row(project, lang):
+    """Within its limit the page has the Scenarios card and the board: the
+    note is in the card, right under coldStart's row, and not again at the
+    foot of the board."""
+    page, said = _old_note(project, lang, within=True)
+    rows = page.one("table", "sc").all("tr")
+    at = [i for i, row in enumerate(rows) if row.attrs.get("data-scenario") == "coldStart"]
+    check("right under coldStart's row", at and rows[at[0] + 1].text == said, [r.text for r in rows])
+    check("and the board's foot does not say it again", said not in page.one("section", "board").text)
+
+
+def test_a_report_from_before_several_scenarios_stays_on_the_board_with_no_scenarios_card(project):
+    """Over its limit the page has the board and no Scenarios card: the
+    board's foot says where the report is."""
+    page, said = _old_note(project, "en", within=False)
+    check("no Scenarios card", not page.all("section", id="scenarios"))
+    check("the board's foot says it", said in page.one("div", "bd-foot").text)
+
+
 # --- the rail's Report and Comparison with several scenarios ------------------------------------
 
 def _rail(site: ui.Site, path: str = "") -> dict[str, tuple[str | None, bool]]:

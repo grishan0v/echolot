@@ -52,11 +52,13 @@ from tests.test_ui_setup import STATES as SETUP_STATES  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 MODULES = {name: ROOT / "echolot" / f"{name}.py"
-           for name in ("ready", "check", "project_setup", "plain", "scan", "elsewhere")}
-KEY = re.compile(r"(?:ready|check|project_setup|plain|scan|elsewhere)\.[a-z_]+(?:\.[a-z_]+)*")
-# The modules that draw the pages, whose own messages may share a prefix with
-# an engine module's sentences: `elsewhere.card` is the page's.
+           for name in ("ready", "check", "project_setup", "plain", "scan", "elsewhere", "timeline")}
+KEY = re.compile(r"(?:ready|check|project_setup|plain|scan|elsewhere|timeline)\.[a-z_]+(?:\.[a-z_]+)*")
+# The modules that draw the pages, and their scripts, whose own messages may
+# share a prefix with an engine module's sentences: `elsewhere.card` is the
+# page's, `timeline.opened` its script's.
 PAGES = [ROOT / "echolot" / "ui.py", *sorted((ROOT / "echolot" / "pages").glob("*.py"))]
+SCRIPTS = sorted((ROOT / "echolot" / "pages").glob("*.js"))
 
 # Keys whose sentence stays English in every language, each with why. None:
 # every sentence of these modules has its message.
@@ -74,9 +76,11 @@ def named() -> dict[str, set[str]]:
 
 
 def pages_named() -> set[str]:
-    """Every key a page names, as a string written out in its source."""
-    return {n.value for path in PAGES for n in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
-            if isinstance(n, ast.Constant) and isinstance(n.value, str) and KEY.fullmatch(n.value)}
+    """Every key a page names, as a string written out in its source, and
+    every key its scripts ask for."""
+    scripts = set(i18n.script_keys(path.read_text(encoding="utf-8") for path in SCRIPTS))
+    return scripts | {n.value for path in PAGES for n in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+                      if isinstance(n, ast.Constant) and isinstance(n.value, str) and KEY.fullmatch(n.value)}
 
 
 def every(found: Any) -> list[Said]:
@@ -139,7 +143,7 @@ def test_a_key_is_written_out_where_it_is_named():
     for name, path in MODULES.items():
         for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(n, ast.JoinedStr) and n.values and isinstance(n.values[0], ast.Constant) \
-                    and re.match(r"(?:ready|check|project_setup|plain|elsewhere)\.", str(n.values[0].value)):
+                    and re.match(r"(?:ready|check|project_setup|plain|elsewhere|timeline)\.",str(n.values[0].value)):
                 built.append(f"{name}.py:{n.lineno}")
     check("no key is built from pieces", not built, built)
 

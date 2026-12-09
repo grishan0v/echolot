@@ -467,6 +467,52 @@ def test_the_russian_details_write_one_value_one_way_and_a_percent_with_its_spac
     check("no figure keeps a trailing zero", not with_zero, with_zero)
 
 
+def _perfetto_links(page: str) -> list[str]:
+    """What a served report page says of each moment it opens in Perfetto
+    UI: a link's text, the run card's link's tooltip and the rest of its
+    name for a screen reader. Not report.md's own links, which the
+    technical tile quotes as the CLI writes them."""
+    def quoted(n: Any) -> bool:
+        while n is not None and "md" not in (n.attrs.get("class") or "").split():
+            n = n.parent
+        return n is not None
+    links = [n for n in read(page).all("a") if n.attrs.get("href", "").startswith("/t/timeline/") and not quoted(n)]
+    return [s for n in links for s in (n.text, html.unescape(n.attrs.get("title", ""))) if s]
+
+
+def test_the_russian_report_says_where_its_perfetto_links_open_in_russian(marker_report):
+    """#1681: every card's "Открыть в Perfetto UI:" link said its moment as
+    the engine does, "the longest of `binder transaction`, 11.9 ms, in
+    coldStart_iter001", and the run card's link was named ": the scenario
+    window, 415.2 ms, in coldStart_iter000"."""
+    report = json.loads(json.dumps(plain.annotate(json.loads(json.dumps(marker_report)))))
+    found = timeline_mod.moments(report)
+    check("the fixture has the window and rows to open", timeline_mod.window_of(found)
+          and any(m.detector for m in found), found)
+    with i18n.use("ru"):
+        page = report_page.render(report, timeline=lambda i: f"/t/timeline/{i}")
+        opened = timeline_page.render(found[-1], "/t/timeline/1/trace")
+    said = _perfetto_links(page)
+    check("every moment has its words", len([s for s in said if "мс" in s]) >= len(found), said)
+    body = re.sub(r"<(script|style)\b.*?</\1>", "", _without_markdown(page), flags=re.S)
+    shown = " ".join([*said, html.unescape(re.sub(r"<[^>]+>", " ", body))])
+    for english in ("the longest of", "the scenario window", ", in ", " ms"):
+        check(f"{english!r} is not said", english not in shown, [s for s in said if english in s][:3])
+    check("the window and the longest occurrence in Russian", any(s.startswith("окно сценария, ") for s in said)
+          and any(s.startswith("самый долгий ") for s in said), said)
+    times = [m.group(0) for s in said for m in re.finditer(r"\d[\d .,]*[  ]мс", s)]
+    check("a time with a decimal comma or in whole ms", times and all(re.fullmatch(r"\d[\d ]*(?:,\d)?[  ]мс", t)
+                                                                      and not t.endswith(",0 мс") for t in times), times)
+    bar = read(opened).one("div", "tl-bar").text
+    check("the timeline page says its moment in Russian", "самый долгий" in bar and "the longest of" not in bar
+          and " в " in bar and not re.search(r"\d\.\d", bar), bar)
+    english = _perfetto_links(report_page.render(report, timeline=lambda i: f"/t/timeline/{i}"))
+    words = [md.inline(timeline_mod.label(m)) for m in found]
+    check("in English, the engine's words as report.md has them",
+          all(any(re.sub(r"<[^>]+>", "", html.unescape(w)) == s for s in english) for w in words), (words, english))
+    check("with a decimal point", any(re.search(r"the scenario window, \d+\.\d ms, in ", s) for s in english), english)
+
+
 def _no_english_title(page: str) -> list[str]:
     """The detectors' English titles a page still names a check by: the
     whole text of an element, a tile's title or a ticket's. A sentence of
@@ -563,6 +609,53 @@ def test_the_start_page_in_russian(project):
     check("the report, at the board's foot (#1516)", page.one("section", id="board").one("div", "bd-foot")
           .one("a", "bd-go").text == "Открыть отчёт", page.one("section", id="board").text)
     check("the part that checks the app", page.one("h2", id="check-h").text == "Проверка")
+
+
+RU = {"Cookie": "echolot-lang=ru"}
+RUNNING_RU = "Идёт проверка сценария coldStart: запуск 2 из 3, записываем."
+RUNNING_EN = "A check of coldStart is running: launch 2 of 3, recording."
+
+
+def test_the_russian_start_page_says_what_is_running_in_russian(project):
+    """The sentence a screen reader hears while a check records, on the page
+    and in the run the page asks for every second, is the catalog's, with
+    the scenario as it is and the launch and the stage in Russian."""
+    START_STATES["a run under way"](project)
+    site = site_of(project)
+    body = get(site, **RU).body
+    for english in ("A check of", "is running:", "recording."):
+        check(f"{english!r} is not on the page", english not in body, english)
+    said = read(body).one("p", id="run-said").text
+    check("the status sentence", said == RUNNING_RU, said)
+    now = read(get(site, "check/state", **RU).body).one("div", id="run-now").attrs["data-said"]
+    check("and the run the page asks for", now == RUNNING_RU, now)
+    check("the English page says it as the engine does",
+          read(get(site).body).one("p", id="run-said").text == RUNNING_EN)
+
+
+def test_a_second_press_is_refused_in_russian(project):
+    """A press while a check runs is refused in the page's language: what is
+    running, and that this press started nothing."""
+    START_STATES["a run under way"](project)
+    site = site_of(project)
+    page = read(press(site, "check", {"what": "record:coldStart"}, **RU).body)
+    lead = page.one("p", "lead").text
+    check("the title", page.one("h1").text == "Проверка уже идёт", page.one("h1").text)
+    check("what is running, and that nothing started", lead.startswith(RUNNING_RU + " Это нажатие ничего не "
+          "запустило") and "running" not in lead and "press" not in lead, lead)
+    folder = project.root.parent / "ci"
+    folder.mkdir()
+    (folder / "coldStart_iter000.perfetto-trace").write_bytes(b"x")
+    form = {"folder": str(folder), "group": "coldStart", "scenario": "coldStart"}
+    page = read(press(site, "elsewhere/read", form, **RU).body)
+    lead = page.one("p", "lead").text
+    check("reading a folder is refused so too", page.one("h1").text == "Проверка уже идёт"
+          and lead.startswith(RUNNING_RU + " Это нажатие ничего не запустило") and "press" not in lead, lead)
+    hint = read(press(site, "elsewhere/look", {"folder": str(folder)}, **RU).body).one("p", "go-hint").text
+    check("and the look says why it waits", hint == f"{RUNNING_RU} Одновременно выполняется что-то одно.", hint)
+    en = read(press(site, "check", {"what": "record:coldStart"}).body)
+    check("the English refusal is the engine's", en.one("h1").text == "A check is already running"
+          and en.one("p", "lead").text.startswith(RUNNING_EN + " This press started nothing"), en.one("p", "lead").text)
 
 
 def test_a_choice_is_kept_in_a_cookie_and_the_reader_goes_back_to_the_page(project):
