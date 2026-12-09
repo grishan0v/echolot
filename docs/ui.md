@@ -26,6 +26,60 @@ command line.
 
 ## The start page
 
+<p>
+  <img alt="The start page after a check over the limit: the launch time and how far over the limit it is, Dig deeper, the figures, the checks by level, the checks flagged for the agent and the launches." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ui-dash.png" width="880">
+</p>
+
+The start page is one screen that says where the project stands and what to
+do next. Its head is a headline, a line under it and one button, the step
+the page offers. Under the head stand the figures of the last report, and
+under them the cards, in two columns: what the head is about on the left,
+what stands beside it on the right. The card **Check**, with the number of
+launches and **Check again**, stands under both once there is a report. The
+cards are those the moment calls for, and no more; the rest of this section
+says what each says.
+
+| the project | headline, and the line under it | the button |
+|---|---|---|
+| has no config, an older one, or one that does not read | "Set the project up", "Upgrade echolot", "Bring echolot's files up to date", "Fix the config" | **Set it up**, or none where the step is a command |
+| failed its last self-check | "This computer did not pass its self-check" | **Check computer** |
+| has no phone in force | "A phone is needed", or "Pick a phone to record on" with several connected | **Check the app**, off |
+| is ready | "Ready to check the app" · "5 launches to record", or "5 recordings to read" for a set copied in | **Check the app**, or **Read the recordings** |
+| is being checked | "Recording the app" · "Launch 3 of 5"; "Checking the app" while no launch is under way | **Stop** |
+| ended a check short | "The recording stopped short" · "At launch 3, after 2 launches recorded", or "The reading did not finish" | **Check again** |
+| has a report within its limit, or no limit | "coldStart — 0.4 s" · "84% of the limit"; with no limit, the report's verdict | **Check again** |
+| has a report over its limit | "coldStart — 0.7 s" · "1.4 times as long as the limit" | **Dig deeper** |
+| has an investigation open | "Looking for the cause" · "Round 2" | **Stop** while the page's agent works, else **Dig deeper** |
+| has the agent's answer | "The agent has an answer" · "After 3 rounds" | **Check again** |
+
+The headline of a report is its scenario and the time the verdict judges,
+the median of the launches, in the limit's unit as the limit was set:
+seconds for a limit of 100 ms and more, to a tenth or to as many digits as
+the limit has, whole milliseconds under that, so a time and its limit never
+read as "620 ms" and "0.5 s". The figures
+under it are that time with where it stands against the limit, the limit,
+how many checks need attention and how many launches the report read; a
+figure the report does not have is left out. They are not said again in the
+cards. While a check records, the figures give way to the card
+**Launches**, which follows it launch by launch.
+
+Over the limit, the left column is the **Checks** board and the right one
+**For the agent**, the checks flagged to dig into, **Launches**, the
+fastest, the median and the slowest launch with how the main thread spent the
+window, and **Before and after** once there is a comparison. Within the limit
+**For the agent** is not there and **Dig deeper** waits on the report page.
+While an investigation is open the left column is its card, and beside the
+agent's answer it is **Causes**.
+
+<p>
+  <img alt="The same start page at a phone's width: one column, and the pages' icons in a bar at the bottom." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ui-dash-phone.png" width="300">
+</p>
+
+At a phone's width the page is one column: the head, the button across the
+screen, the figures two by two, then the cards in the order they stand in
+the columns, left before right. The icons that lead to the other pages are a
+bar at the bottom.
+
 **Readiness**, a card of three lines, **Computer**, **Phone** and **App**. A
 line that passes is a tick beside its name; where all three pass, the card is
 titled **All ready** and holds one line of ticks. Any other line opens as a
@@ -536,6 +590,10 @@ macrobenchmark's round waits once, before its task, where `max_c` is set.
 A press that reaches the server all the same is held against the project as
 it stands at that moment, and refused with the same sentence.
 
+<p>
+  <img alt="A check under way: launch 3 of 5 is opening the app, two launches are recorded, and the stages of the launch with what each took." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ui-dash-check.png" width="880">
+</p>
+
 **A run in progress** changes the head: which launch it is ("Launch 2 of 5")
 under its headline, and **Stop** for its button. The card **Launches** under
 it has a cell for each launch, the stages of the launch under way, each with
@@ -969,6 +1027,14 @@ move aside, and a square of the overview leads to its check with a ring. Where
 the system asks for less motion, nothing travels: what changes fades in its
 place. With script switched off the pages stand still, and nothing on them is
 hidden.
+
+<p>
+  <img alt="The report page: the launch time and its limit, the launches, the checks by level, Dig deeper and the checks that found the most." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ui-dash-report.png" width="880">
+</p>
+
+<p>
+  <img alt="The comparison page: slower by 289 ms, the launch before and after, and the checks that got worse." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ui-dash-compare.png" width="880">
+</p>
 
 - **Report** is the last report of the scenario the start page is about.
   Under its verdict, and in each check's details, a moment of the report

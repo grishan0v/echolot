@@ -124,7 +124,10 @@ code blocks.
 `ui-compare.png` and `ui-dig.png`, in English here and in Russian under `ru/`,
 are the six steps of the README's walk through `echolot ui`. No script draws
 them: they are taken by hand, from a real run, and taken again when the part
-of the page they show changes.
+of the page they show changes. `ui-dash.png`, `ui-dash-phone.png`, `ui-dash-check.png`,
+`ui-dash-report.png` and `ui-dash-compare.png` are
+[the page's own guide](../ui.md)'s, taken the same way; the phone's at 390 px
+wide, the first screen of it, and not scaled.
 
 - **A real app, never a private one.** A published open-source app checked on
   a real phone, or echolot's own demo app. Nothing on a screenshot may name a
