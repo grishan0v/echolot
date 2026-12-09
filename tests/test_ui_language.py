@@ -641,11 +641,14 @@ def _unmarked(pieces: Iterable[str]) -> list[str]:
 def _strings(value: Any) -> Iterable[str]:
     """Every string in what a page was given, and the text of any markup in it.
     A sentence of the engine's that names its message (`words.Said`, #1415)
-    is no data: the page says it from the catalog, so only what fills it is."""
+    is no data: the page says it from the catalog, so only what fills it is.
+    A string may start a sentence of the page's, with a capital (#1632)."""
     if isinstance(value, Said):
         yield from _strings([*value.args.values(), *value.parts])
     elif isinstance(value, str):
         yield value
+        if value[:1].islower():
+            yield value[:1].upper() + value[1:]
         if "<" in value:
             parser = _Text()
             parser.feed(value)
@@ -1116,9 +1119,9 @@ ANSWER_KEYS = frozenset({
     "answer.about.opened", "answer.about.rounds", "answer.about.scenario", "answer.about.since",
     "answer.about.title", "answer.about.touched", "answer.after", "answer.again.command", "answer.again.file",
     "answer.again.lead", "answer.against.none", "answer.against.none_title", "answer.behind",
-    "answer.claim.none_added", "answer.claim.removed", "answer.confidence.high", "answer.confidence.medium",
+    "answer.claim.none_added", "answer.claim.removed", "dash.causes.sure.high", "dash.causes.sure.medium",
     "answer.count.recording", "answer.count.report", "answer.count.round", "answer.count.row", "answer.do.back",
-    "answer.do.estimate", "answer.do.what", "answer.do.where", "answer.doc_title_of", "answer.fact.fired",
+    "answer.do.what", "answer.do.where", "answer.doc_title_of", "answer.fact.fired",
     "answer.fact.markers", "answer.fact.no_markers", "answer.fact.recorded.launch", "answer.fact.takes.launch",
     "answer.folds.rounds", "answer.folds.ruled_out", "answer.found.free_one", "answer.found.legend",
     "answer.found.many", "answer.found.one", "answer.found.title", "answer.free.no_measure", "answer.free.said",
