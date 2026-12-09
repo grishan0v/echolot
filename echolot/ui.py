@@ -546,7 +546,7 @@ def _after(visit: Visit, params: dict[str, str]) -> Page:
     # The investigation whose agent read them again: the last one, where
     # it filed that report.
     again = ({"at": both.again.get("generated_at"),
-              "hunt": state.filed_by(visit.site.project, visit.last_hunt, both.again)}
+              "hunt": state.filed_by(visit.site.project, visit.last_hunt, both.again), "limit": both.new_limit}
              if both and both.again is not None else None)
     named = unquote(params["scenario"]) if "scenario" in params else None
     return Page(compare_page.render(found, steps=visit.steps("after" if mine else None), policy=kit.SERVED,

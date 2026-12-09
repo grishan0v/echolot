@@ -126,8 +126,10 @@ def _colours(noted: bool) -> str:
 def _again(again: dict[str, Any] | None, made: Any) -> str:
     """Where the latest report is this comparison's "After" read again, the
     same recordings with the same config: when, whose agent where an
-    investigation filed it, and that the comparison still holds. Nothing
-    otherwise."""
+    investigation filed it, and that the comparison still holds. Read again
+    with a new time limit (`limit`), that the comparison was made before the
+    limit changed: what it measured holds, what it says of the limit is of
+    the old one. Nothing otherwise."""
     if not again:
         return ""
     at = when_mod.local(again.get("at"), seconds=False)
@@ -136,9 +138,13 @@ def _again(again: dict[str, Any] | None, made: Any) -> str:
     then = when_mod.local(made, seconds=False)
     if at and then[:11] == at[:11]:
         then = then[11:]   # the same day: its date is said once
-    holds = t("cmp.again.holds_made", then=then) if then else t("cmp.again.holds")
-    return (f'<p class="small sub" id="cmp-again"><b>{e(head)}</b> {e(t("cmp.again.read", who=who))} '
-            f"{e(holds)}</p>")
+    if again.get("limit"):
+        read = t("cmp.again.read_limit", who=who)
+        holds = t("cmp.again.limit_made", then=then) if then else t("cmp.again.limit")
+    else:
+        read = t("cmp.again.read", who=who)
+        holds = t("cmp.again.holds_made", then=then) if then else t("cmp.again.holds")
+    return f'<p class="small sub" id="cmp-again"><b>{e(head)}</b> {e(read)} {e(holds)}</p>'
 
 
 def _emulator(cmp: dict[str, Any]) -> str:

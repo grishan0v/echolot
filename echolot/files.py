@@ -407,7 +407,7 @@ REPORT: Spec[Report] = Spec(
         "generated_at": may(TEXT),
         "traces": may(Kind((list,), "a list")),
         "summary": may(Obj({"detectors_run": may(WHOLE), "detectors_fired": may(WHOLE)})),
-        "config": may(Obj({"sha": may(TEXT), "defaults": may(FLAG)})),
+        "config": may(Obj({"sha": may(TEXT), "measure_sha": may(TEXT, drop=True), "defaults": may(FLAG)})),
         "detectors": may(ListOf(Obj({"id": need(TEXT), "rows": need(ListOf(Obj({})))}))),
         "markers": may(Obj({"rows": may(ListOf(Obj({}))), "absent": may(Kind((list,), "a list"))})),
     }))
@@ -487,6 +487,9 @@ _PLAIN = Obj({
 })
 _COMPARED_SIDE = Obj({"path": may(TEXT), "runs": may(WHOLE), "generated_at": may(TEXT),
                       "config_sha": may(TEXT), "config_path": may(TEXT), "defaults": may(FLAG),
+                      # The config's hash without the time limit
+                      # (`Config.measure_sha`); dropped where it is no text.
+                      "measure_sha": may(TEXT, drop=True),
                       # When each recording began: a list that is not all
                       # text says nothing of which recordings they were.
                       "recorded_at": may(ListOf(TEXT), drop=True),
@@ -499,6 +502,8 @@ class ComparedSide(TypedDict, total=False):
     runs: int
     generated_at: str
     config_sha: str
+    # The config's hash with the time limit left out (`Config.measure_sha`).
+    measure_sha: str
     config_path: str
     defaults: bool
     # When each recording of the side began, on the phone's clock, in order

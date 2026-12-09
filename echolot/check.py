@@ -1310,10 +1310,13 @@ def compare_says(report_dir: Path, since: float) -> str | None:
 class Compared(NamedTuple):
     """A comparison beside a scenario's latest report, and `again`, that
     report where it is the comparison's newer side read again since: the
-    same recordings with the same config (`compare.side_of`). None where it
-    is that side itself."""
+    same recordings with the same config, or with one that differs in the
+    time limit alone (`compare.side_of`). None where it is that side itself.
+    `new_limit` says it is the second: the comparison measured what the
+    report did, and was made before the limit changed."""
     comparison: dict[str, Any]
     again: dict[str, Any] | None
+    new_limit: bool = False
 
 
 def compared(report_dir: Path) -> Compared | None:
@@ -1327,7 +1330,9 @@ def compared(report_dir: Path) -> Compared | None:
     written, a stamp each report carries and the comparison keeps, and by
     when each of its recordings began: the latest report read again from
     them with the same config is still the one compared, an investigation's
-    reading included. A comparison older than the report whose side keeps
+    reading included, and so is one read again with a config that differs
+    in the time limit alone, which changes the verdict and not what was
+    measured. A comparison older than the report whose side keeps
     no such times is of the one before, as the file's time tells."""
     path = report_dir / "comparison.json"
     found = files_mod.read_comparison(path)
@@ -1344,8 +1349,8 @@ def compared(report_dir: Path) -> Compared | None:
     if isinstance(beside, files_mod.Refusal):
         return None
     how = compare_mod.side_of(found["after"], beside)
-    if how == compare_mod.AGAIN:
-        return Compared(found, beside)
+    if how in (compare_mod.AGAIN, compare_mod.NEW_LIMIT):
+        return Compared(found, beside, how == compare_mod.NEW_LIMIT)
     return Compared(found, None) if how == compare_mod.SAME and not older else None
 
 

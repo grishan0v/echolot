@@ -1058,6 +1058,9 @@ def cmd_analyze(args) -> int:
     rep["config"] = {
         "path": str(Path(cfg.path).resolve()) if cfg.path else None,
         "sha": cfg.sha,
+        # The same with the time limit left out: a report read again with
+        # another limit measured what this one did (`compare.side_of`).
+        "measure_sha": cfg.measure_sha,
         "local": str(Path(cfg.local_path).resolve()) if cfg.local_path else None,
         "defaults": bool(args.defaults),
         "set": cli_overrides or None,
