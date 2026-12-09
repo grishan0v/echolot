@@ -188,8 +188,9 @@ def test_the_english_change_question_is_the_request_s_own():
 
 
 @pytest.mark.parametrize("lang, before, round_1", [
-    ("en", "Before: the report of 2026-10-15 ", "Round 1"),
-    ("ru", "До: отчёт от 2026-10-15 ", "Раунд 1"),
+    # The reference carries the number it is filed under, so Round 2 reads as the next (#1743).
+    ("en", "Before: report 1 of 2026-10-15 ", "Round 1"),
+    ("ru", "До: отчёт 1 от 2026-10-15 ", "Раунд 1"),
 ])
 def test_the_report_before_it_is_said_apart_and_is_no_round(project, lang, before, round_1):
     """#1718: the report before the regression, filed as the reference,
