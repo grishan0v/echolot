@@ -19018,6 +19018,11 @@ def _comparison_held_check(_report):
     assert keys == ["cmp.verdict.sure_one", "cmp.verdict.sure_n", "cmp.verdict.sure_n_checks"], keys
     assert moves._sure_said({"verdict": {"findings_moved": [{"check": "x"}]}}) is None
     assert i18n.said(moves._share_said("none"), "ru") == "0 %"
+    # A side that drew no frames is a note under the verdict, said from its English (#1628).
+    english = "There are no late frames to judge it by: read the checks below."
+    note = moves.said_notes({"notes": [{"id": "drew_none", "title": "No frames drawn after.", "text": english}]})[0]
+    assert (i18n.said(note["title"], "ru"), str(note["text"])) == ("После не нарисовано ни одного кадра.", english)
+    assert "прогонов" in i18n.said(moves._uncertain("run", 3, 3), "ru")
 
 
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:

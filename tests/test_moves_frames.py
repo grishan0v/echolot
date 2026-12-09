@@ -52,7 +52,7 @@ def test_a_regression_by_the_frames_reads_as_worse_and_its_fix_as_better():
     check("in one sentence with both shares and both counts, then why the window says nothing", v["text"]
           == "The app made 3.2% of its frames late before and 21% after: 21 of 650 frames in the middle run, then "
              "128 of 612. "
-             "The run took 14.9 s before and 14.9 s after: the window runs to the end of the recording, so its "
+             "The run took 14.9 s before and 14.9 s after: the measurement runs to the end of the recording, so its "
              "length is the recording's and not the app's. Measured on 3 runs before and 3 after.", v["text"])
     check("with each side's share kept", v["frames"]["before"]["share"] == 0.0323
           and v["frames"]["after"]["low"] == 0.2083, v["frames"])
@@ -140,7 +140,7 @@ def test_a_window_that_ends_where_the_scenario_does_is_judged_by_its_length():
 def test_without_late_frames_the_window_says_why_it_says_nothing():
     v = verdict(drag(None, None, window={"frames": None}), drag(None, None, window={"frames": None}))
     check("no frame timeline", v["movement"] == moves.NO_CHANGE and v["text"]
-          == "The run took 14.9 s before and 14.9 s after, but the window runs to the end of the recording, so "
+          == "The run took 14.9 s before and 14.9 s after, but the measurement runs to the end of the recording, so "
              "its length may be the recording's and not the app's. There is no frame timeline on either side, so "
              "no late frames to judge it by: read the checks below. Measured on 3 runs before and 3 after.", v)
     old = drag(None, None, window={"frames": {"count": 612, "values": [600, 612, 620], "runs": "3/3"}})
@@ -201,4 +201,4 @@ def test_a_start_missed_in_some_runs_leaves_the_window_closed_on_its_end():
              "end_anchor": {"glob": "reportFullyDrawn*", "matches": 0, "missed": "1/3"}}
     v = verdict(drag((640, 650, 660), (20, 21, 22), window=ended), drag((600, 612, 620), (125, 128, 132), window=ended))
     check("an end missed still runs to the end of the recording, and is judged by frames",
-          v["by"] == "frames" and "the window runs to the end of the recording" in v["text"], v)
+          v["by"] == "frames" and "the measurement runs to the end of the recording" in v["text"], v)

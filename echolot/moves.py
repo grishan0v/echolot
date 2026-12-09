@@ -583,6 +583,15 @@ def _late_side(report: dict[str, Any]) -> dict[str, Any] | None:
             "middle": [{"late": n, "count": of} for n, of in middle]}
 
 
+def _none_drawn_sides(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
+    """The sides whose window holds a count of the app's frames, and it is
+    none (#1271)."""
+    def count(report: dict[str, Any]) -> Any:
+        return ((report.get("window") or {}).get("frames") or {}).get("count")
+    return [side for side, rep in (("before", before), ("after", after))
+            if count(rep) is not None and _number(count(rep)) == 0]
+
+
 def _no_frames(before: dict[str, Any], after: dict[str, Any]) -> str:
     """Why a window that runs to the end of the recording cannot be judged by
     its late frames either: no frame timeline, none of the app's frames in
@@ -594,12 +603,8 @@ def _no_frames(before: dict[str, Any], after: dict[str, Any]) -> str:
     if timeline:
         where = "either side" if len(timeline) == 2 else f"the {timeline[0]} side"
         return f"There is no frame timeline on {where}, so no late frames to judge it by: read the checks below."
-    none = [side for side, rep in sides
-            if has(rep, "count") and _number(rep["window"]["frames"]["count"]) == 0]
-    if none:
-        where = "either side" if len(none) == 2 else f"the {none[0]} side"
-        return (f"The app drew no frames in the window on {where}, so there are no late frames to judge it "
-                "by: read the checks below.")
+    if _none_drawn_sides(before, after):
+        return ""  # a note of its own says it, under the verdict (`_notes`)
     return ("The frames the app made late, which judge such a window, are counted only in reports written by "
             "a newer echolot: analyse the recordings again.")
 
@@ -901,7 +906,7 @@ def _verdict(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any],
         if moved or w["few"]:
             return by_window
         return {**by_window, "text": _said(
-            w["took"][:-1] + ", but the window runs to the end of the recording, so its length may be the "
+            w["took"][:-1] + ", but the measurement runs to the end of the recording, so its length may be the "
             "recording's and not the app's.", _no_frames(before, after), measured)}
     out["frames"] = {"before": fb, "after": fa}
     f, why = _by_frames(fb, fa, ctx)
@@ -919,7 +924,7 @@ def _verdict(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any],
                             f"{'more' if f == WORSE else 'fewer'} frames came late",
                 "text": _said(w["took"], late, "One reads as better and the other as worse, so neither is "
                                                 "called a change.", measured)}
-    length = (w["took"][:-1] + ": the window runs to the end of the recording, so its length is the "
+    length = (w["took"][:-1] + ": the measurement runs to the end of the recording, so its length is the "
               "recording's and not the app's.")
     headline = {BETTER: "Fewer frames came late", WORSE: "More frames came late"}.get(f, "No clear change")
     few = min(fb["runs"], fa["runs"]) < LEAST_RUNS
@@ -1221,6 +1226,14 @@ def _notes(before: dict[str, Any], after: dict[str, Any], cmp: dict[str, Any],
                     "text": f"{said} cannot tell a change from a hiccup, so nothing here is called one. "
                             f"Record {LEAST_RUNS} {ctx.plural} or more a side for that, and four a side, or three "
                             "against five, to be sure which single changes hold."})
+    # A window to the end of the recording, judged by its late frames: a
+    # side that drew none has no share of them, which the verdict's figures
+    # do not say (#1628).
+    none = _none_drawn_sides(before, after) if ctx.opened else []
+    if none:
+        which = "both" if len(none) == 2 else none[0]
+        out.append({"id": "drew_none", "attention": plain.WORTH_A_LOOK, "title": _NOTE_TITLES[_DREW_NONE[which]],
+                    "text": _NOTE_TEXTS["There are no late frames to judge it by: read the checks below."]})
     now, was = after.get("verdict") or {}, before.get("verdict") or {}
     ratio = _number(now.get("ratio"))
     if ratio is not None:
@@ -1272,7 +1285,16 @@ _NOTE_TITLES = {english: Said(key, english) for key, english in (
     ("cmp.note.within", "Within the limit."), ("cmp.note.uncertain", "Not certain check by check yet."),
     ("cmp.note.unlike", "Not recorded alike."), ("cmp.note.one_side", "Work only one side has."),
     ("cmp.note.too_few.launch", "Too few launches to tell."), ("cmp.note.too_few.run", "Too few runs to tell."),
-    ("cmp.note.too_few.recording", "Too few recordings to tell."))}
+    ("cmp.note.too_few.recording", "Too few recordings to tell."),
+    ("cmp.note.drew_none.after", "No frames drawn after."), ("cmp.note.drew_none.before", "No frames drawn before."),
+    ("cmp.note.drew_none.both", "No frames drawn on either side."))}
+# A note's text that says one thing, by its English.
+_NOTE_TEXTS = {english: Said(key, english) for key, english in (
+    ("cmp.note.drew_none_text", "There are no late frames to judge it by: read the checks below."),)}
+# The note of a side that drew no frames: its title, by the side; its title
+# says the fact, and its text what follows from it.
+_DREW_NONE = {"after": "No frames drawn after.", "before": "No frames drawn before.",
+              "both": "No frames drawn on either side."}
 
 
 def _uncertain(noun: str, nb: int, na: int) -> Said:
@@ -1281,7 +1303,11 @@ def _uncertain(noun: str, nb: int, na: int) -> Said:
     side = _a_side(noun, nb, na)
     return Said("cmp.note.uncertain_text", f"{side[0].upper() + side[1:]} are too few to say which single changes "
                 "hold. It takes four a side, or three against five.",
-                side=Said("cmp.note.a_side", side[0].upper() + side[1:], n=nb, k=na))
+                side=Said(_A_SIDE.get(noun, "cmp.note.a_side"), side[0].upper() + side[1:], n=nb, k=na))
+
+
+# The launches a side, in the note above: three or more on each, by the noun.
+_A_SIDE = {"launch": "cmp.note.a_side", "run": "cmp.said.a_side.run", "recording": "cmp.said.a_side.recording"}
 
 
 def said_notes(reading: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1305,6 +1331,8 @@ def said_notes(reading: dict[str, Any]) -> list[dict[str, Any]]:
             fresh = plain.limit_said(noun, after, budget)[2]
         elif title == "Not certain check by check yet." and all(isinstance(r, int) for r in runs):
             fresh = _uncertain(noun, runs[0], runs[1])
+        elif text in _NOTE_TEXTS:
+            fresh = _NOTE_TEXTS[text]
         note["text"] = fresh if fresh is not None and str(fresh) == text else text
         out.append(note)
     return out

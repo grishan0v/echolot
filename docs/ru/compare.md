@@ -1623,8 +1623,8 @@ SLOWER        Slower to the first frame by 498 ms, under 20%. The time to the fi
 ```
 WORSE         More frames came late. The app made 3.2% of its frames late before and 21% after: 21
               of 650 frames in the middle run, then 128 of 612. The run took 14.9 s before and 14.9
-              s after: the window runs to the end of the recording, so its length is the recording's
-              and not the app's. Measured on 3 runs before and 3 after.
+              s after: the measurement runs to the end of the recording, so its length is the
+              recording's and not the app's. Measured on 3 runs before and 3 after.
 ```
 
 Доля стороны в предложении — медиана долей её прогонов, а числа рядом — того
@@ -1663,8 +1663,8 @@ clear change». Двадцатая часть окна — планка, кот�
 NO CHANGE     No clear change in the run, but one finding moved. The app made 24% of its frames late
               before and 22% after: 71 of 293 frames in the middle run, then 63 of 283. A change
               under 20%, or under one frame in a hundred, is not counted. The run took 14.3 s before
-              and 14.3 s after: the window runs to the end of the recording, so its length is the
-              recording's and not the app's. But one finding moved for sure, in a check that did
+              and 14.3 s after: the measurement runs to the end of the recording, so its length is
+              the recording's and not the app's. But one finding moved for sure, in a check that did
               not: `Compose:insertMovableContent` (Heavy work on the main thread) went from 137 ms
               to 509 ms, a move that holds: 95% sure, between +173 ms and +560 ms. Measured on 5
               runs before and 5 after.
@@ -1959,7 +1959,7 @@ rows[?change == 'appeared' || (change == 'grew' && holds)]
 доля, или двух, ровно между которыми она лежит, — когда окно идёт до конца
 записи), `window` (медиана каждой стороны, самый короткий и самый длинный
 запуск и прогоны; в `startup` — то же для первого кадра у запуска, который
-идёт дальше него), `notes` (`id`: `budget`, `few_runs`, `unlike`, `names`;
+идёт дальше него), `notes` (`id`: `budget`, `few_runs`, `unlike`, `names`, `drew_none`;
 `attention`, `title` и `text`; `unlike` ещё и перечисляет id предупреждений,
 которые называет, в `warnings`) и `checks` — по одному элементу на детектор:
 `movement`, `title`, `why`, предложение `text`, сколько находок (`findings`)
