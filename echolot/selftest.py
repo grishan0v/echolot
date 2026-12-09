@@ -19933,3 +19933,8 @@ def _reference_is_no_round_check(_report):
     with i18n.use("en"):
         said = answer_page.before_said((1, before))
     assert said.startswith("Before: the report of 2026-10-15 ") and said.endswith("0.7 s"), said
+    with i18n.use("en"):
+        timeless = answer_page.before_said((1, {"generated_at": before["generated_at"]}))
+        unread = answer_page.before_said((1, None))
+    assert timeless.startswith("Before: the report of 2026-10-15 ") and " s" not in timeless[-3:], timeless
+    assert unread == "Before: the report before the change", unread
