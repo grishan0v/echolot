@@ -19710,3 +19710,17 @@ def _red_app_head_check(_report):
     assert "Make the build profileable first, then build and install it." in said["en"][1], said["en"]
     assert said["ru"][0] == "Приложение не готово к замеру", said["ru"]
     assert "Сначала сделайте сборку profileable, затем соберите и поставьте её." in said["ru"][1], said["ru"]
+
+
+@logic("ui: a red Computer row says what is wrong under its name, under the self-check's head too, in the page's "
+       "language, as a red App or Phone row does (#1673)")
+def _red_computer_line_check(_report):
+    from .pages import dash, i18n, start_page
+
+    line = {"tone": "red", "state": "in the way", "lead": "This computer", "text": "is not ready."}
+    said = {}
+    for code in ("en", "ru"):
+        with i18n.use(code):
+            said[code] = [start_page._short("computer", line, state) for state in (dash.PC_FAILED, dash.READY)]
+    assert said["en"] == ["Self-check did not pass"] * 2, said["en"]
+    assert said["ru"] == ["Самопроверка не прошла"] * 2, said["ru"]

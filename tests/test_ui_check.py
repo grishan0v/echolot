@@ -974,18 +974,20 @@ def test_in_a_browser_the_readiness_card_is_compact_and_its_rows_stand_on_the_12
 
 def test_a_computer_that_did_not_pass_goes_to_its_self_check(project):
     """On a page whose head says the self-check did not pass, the computer's
-    row says nothing the same, and its More goes to the card whose button
-    runs the check: the sentence behind it would send the reader to a
-    terminal."""
+    row says what is wrong, as a red App or Phone row does (#1673), and its
+    More goes to the card whose button runs the check: the sentence behind
+    it would send the reader to a terminal."""
     site, _ = serving(project.app().config().agents().doctor(failed=("the launch window",)))
     page = page_of(site)
     check("the head says it", page.one("h1").text == "This computer did not pass its self-check")
-    check("the row is red, with no words of its own, and goes to the card",
-          readiness(page)[0] == ("computer", "red", "", "link")
+    check("the row is red, says what is wrong, and goes to the card",
+          readiness(page)[0] == ("computer", "red", "Self-check did not pass", "link")
           and page.one("ul", "ready").one("a", "rd-go").attrs["href"] == "#doctor"
           and page.all("article", id="doctor"), readiness(page))
     check("Check computer is the head's button still", page.one("button", id="doctor-go").attrs.get("form") == "doctor-form")
     check("and the Check card is not drawn: the state's layout has none (#1504)", not page.all("section", id="check"))
+    ru = read(get(site, Cookie="echolot-lang=ru").body)
+    check("in Russian too", readiness(ru)[0] == ("computer", "red", "Самопроверка не прошла", "link"), readiness(ru))
 
 
 def test_in_a_browser_a_check_computer_that_passes_brings_the_whole_page_to_the_new_verdict(chrome, project,
