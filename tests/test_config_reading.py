@@ -667,10 +667,13 @@ def test_the_page_reads_a_config_that_does_not_load(tmp_path: Path, monkeypatch,
     check("status's lines, read as the page reads them",
           any(reason in line for line in rows.get("config", [])), rows)
     step = ready.next_step(st, rows, None)
-    check("the step says the reason, the file as named in the project",
-          reason in step["text"] and "line below" not in step["text"]
-          and "Refresh: echolot.yml" in step["text"] and str(tmp_path) not in step["text"],
-          step["text"])
+    # The sentence ends on its own, and echolot's words on the config are
+    # quoted under it (#1676).
+    said = " ".join(line for _, line in step["says"])
+    check("the step quotes the reason under its sentence, the file as named in the project",
+          reason in said and reason not in step["text"] and step["text"].endswith("then press Refresh.")
+          and said.startswith("echolot.yml") and str(tmp_path) not in said + step["text"],
+          (step["text"], step["says"]))
 
 
 def _named_in_the_project(said: str, tmp_path: Path, kind: str) -> bool:
