@@ -24,6 +24,9 @@ from echolot import report as report_mod  # noqa: E402
 from echolot.pages import compare_page, i18n  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_compare_page import comparison  # noqa: E402
+from tests.test_moves import entry  # noqa: E402
+from tests.test_moves_frames import drag  # noqa: E402
+from tests.test_report_page import read  # noqa: E402
 from tests.test_moves_anchor import LONG, SHORT, _side  # noqa: E402
 from tests.test_moves_none_drawn import _drawn_and_none  # noqa: E402
 
@@ -95,3 +98,33 @@ def test_a_text_the_page_does_not_know_stays_the_reports() -> None:
     with i18n.use("ru"):
         check("another language says it through its catalog", compare_page._measurement(
             "The window changed: x") == "The window changed: x")
+
+
+def _late() -> dict:
+    """A journey to the end of the recording judged by its late frames."""
+    jank = entry("frame_jank")
+    sides = [drag((640, 650, 660), late) for late in ((2, 3, 2), (60, 70, 65))]
+    for rep in sides:
+        rep["detectors"] = [jank]
+    return comparison(*(plain.annotate(rep) for rep in sides))
+
+
+@pytest.mark.parametrize("make, said", [
+    (_none, "Измерение идёт до конца записи, поэтому его длина может быть длиной записи, а не приложения."),
+    (_late, "Измерение идёт до конца записи, поэтому его длина — это длина записи, а не приложения.")],
+    ids=["none drawn", "late frames"])
+def test_the_russian_verdict_says_its_length_is_the_recordings_as_the_english_does(make, said: str) -> None:
+    cmp = make()
+    check("the English says it", "runs to the end of the recording" in cmp["plain"]["verdict"]["text"],
+          cmp["plain"]["verdict"])
+    for data in (cmp, json.loads(report_mod.to_json(cmp))):
+        with i18n.use("ru"):
+            text = read(compare_page.render(data)).one("article", "cmp-h").all("p")[0].text
+        check("the Russian says it once, before how many were measured",
+              text.count(said) == 1 and text.index(said) < text.index("Замеры"), text)
+
+
+def test_a_verdict_to_its_anchor_says_no_such_thing() -> None:
+    with i18n.use("ru"):
+        text = read(compare_page.render(_anchors())).one("article", "cmp-h").all("p")[0].text
+    check("nothing of the recording's length", "до конца записи" not in text, text)

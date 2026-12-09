@@ -19024,6 +19024,7 @@ def _comparison_held_check(_report):
     assert (i18n.said(note["title"], "ru"), str(note["text"])) == ("После не нарисовано ни одного кадра.", english)
     assert "прогонов" in i18n.said(moves._uncertain("run", 3, 3), "ru")
     # The report's "window" is the page's measurement, in English and in Russian (#1635).
+    from . import plain
     from .pages import compare_page
     with i18n.use("en"):
         assert compare_page._measurement("The window changed: end anchor a → b") == \
@@ -19034,6 +19035,11 @@ def _comparison_held_check(_report):
     assert i18n.engine(f"Besides the app, one thing differed between the two: {piece}.", "ru") == (
         "Кроме приложения, между ними отличалось одно: в конфиге изменились границы отрезка (конец `a` → `b` "
         "и начало `c` убрано).")
+    # The Russian verdict says the length is the recording's where the English does (#1635).
+    said = moves.said_verdict({"verdict": {"movement": "no_change", "by": "window", "headline": "No clear change",
+                                           "text": "It took 9 s, but the measurement runs to the end of the "
+                                                   "recording, so its length may be the recording's."}})[1]
+    assert "до конца записи" in i18n.said(said, "ru"), i18n.said(said, "ru")
 
 
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:

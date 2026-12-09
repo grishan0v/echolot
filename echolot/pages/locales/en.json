@@ -1187,6 +1187,8 @@
   "cmp.verdict.not_called": "A move that small or that unsure is not called a change.",
   "cmp.verdict.few": "Too few to tell a change from a hiccup: it takes {n} a side.",
   "cmp.verdict.measured": "Measured on {n} before and {k} after.",
+  "cmp.verdict.to_end": "The measurement runs to the end of the recording, so its length is the recording's and not the app's.",
+  "cmp.verdict.to_end_may": "The measurement runs to the end of the recording, so its length may be the recording's and not the app's.",
   "cmp.note.still_over": "Still over the limit.",
   "cmp.note.over": "Over the limit.",
   "cmp.note.within": "Within the limit.",
