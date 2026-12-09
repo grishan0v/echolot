@@ -132,7 +132,8 @@ def test_a_report_a_comparison_found_worse_is_set_against_the_report_before_it(p
     check("the answer is set against the report before it", answer.status == 200
           and "Set against the report before it, report 1" in answer.body and "No reference" not in answer.body,
           answer.body[:300])
-    check("and says after which change", CHANGE in answer.body)
+    check("and says after which change, in the page's words (#1744)",
+          "what changed since the report before it, from " in answer.body, answer.body)
 
 
 @pytest.mark.parametrize("about", [None, dig.CHANGE], ids=["from the report", "from the comparison"])

@@ -123,6 +123,7 @@ from . import own_launch
 from . import time_limit
 from . import local_device
 from . import hunt as hunt_mod
+from . import verdict as verdict_mod
 from . import main as cli
 from .config import Config, ConfigError
 from .config import MAX_ROUNDS
@@ -1140,7 +1141,7 @@ def _dig_ask(visit: Visit, params: dict[str, str]) -> Page:
         rounds, several = 3, False
     scenario = data.get("scenario")
     opening = shlex.join(["echolot", "hunt", dig.hunt_question(data, change, ref),
-                          "--since", dig.since(ref) if ref is not None else "unknown",
+                          "--since", dig.since(ref) if ref is not None else verdict_mod.UNKNOWN,
                           *(["--scenario", str(scenario)] if several and scenario else [])])
     back = site.url("report-of", scenario=named) if named else site.url("report")
     # Start names its client in the address, unless it is Claude Code: a
