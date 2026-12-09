@@ -321,6 +321,41 @@ def test_the_median_after_is_written_one_way_beside_its_limit():
           and f"{1.42 / 0.52:.1f}" == "2.7")
 
 
+def window_axis(page):
+    """The window chart's axis: its unit, its ticks, the mark past its end
+    if any, and the rows that draw the limit's line."""
+    fig = page.one("div", "cmp-fig")
+    ax = fig.one("div", "ax")
+    past = ax.all("span", "ax-past")
+    return (ax.one("span", "ax-u").text, [x.text for x in ax.one("div", "ticks").all("span")],
+            past[0].text if past else None, len(fig.all("i", "thr")), [x.text for x in fig.one("p", "key").all("span")])
+
+
+@pytest.mark.parametrize("code", ["en", "ru"])
+def test_a_limit_far_past_the_launches_is_a_mark_past_the_axis(code):
+    """#1645: with a 5 s limit and launches of 170 and 400 ms the axis ran to
+    5 000 ms and both bars sat in its first eighth. Past twice the largest
+    median, the axis ends at the medians and the limit is a mark past its
+    end, "limit 5 s →"; a limit within reach stays on the axis."""
+    def axis(budget):
+        before = report([], launches=(166.0, 170.0, 174.0), budget=budget)
+        after = report([], launches=(396.0, 400.0, 404.0), budget=budget)
+        with i18n.use(code):
+            return window_axis(page_of(before, after))
+
+    unit, ticks, past, lines, key = axis(5000.0)
+    per = 1000.0 if unit.split(",")[0] in ("s", "с") else 1.0
+    end = float(ticks[-1].replace("\u00a0", "").replace(" ", "").replace(",", ".")) * per
+    check("the axis ends at the medians, under a second", 404 <= end < 1000, (unit, ticks))
+    check("the limit a mark past its end, said as it was set", past == ("limit 5 s →" if code == "en"
+                                                                        else "лимит 5 с →"), past)
+    check("with no line on the axis, and not in the key as one", lines == 0 and not any(
+        "limit" in k or "лимит" in k for k in key), (lines, key))
+    unit, ticks, past, lines, key = axis(500.0)
+    check("a limit within reach stays on the axis, its line on each row it is for", past is None and lines == 2
+          and any("limit" in k or "лимит" in k for k in key), (past, lines, key))
+
+
 def test_what_a_colour_means_is_said_once_where_the_first_pill_is():
     text = compare_page.render(comparison(*every_movement()))
     page = read(text)
