@@ -1778,3 +1778,34 @@ def test_every_bar_on_a_tile_is_named_by_its_short_name(fixture_report):
           [(b.text, b.attrs.get("title")) for b in threads]
           == [("StuckForever", None), ("LockWaiter", None), ("главный поток", None)],
           [(b.text, b.attrs) for b in threads])
+
+
+def whole_recording(budget=None):
+    """A scroll scenario's report whose window is the whole recording,
+    20 s as the scenario set it, with two checks worth a look."""
+    rep = make([entry("binder_txn", [row("Sync", 41.0)]), entry("gc_pressure", [row("gc", 90.0)])],
+               duration=20000.0, budget=budget, runs=5, startup=False)
+    rep["window"]["defined_by"] = "whole"
+    return plain.annotate(rep)
+
+
+@pytest.mark.parametrize("lang", ["en", "ru"])
+def test_a_whole_recording_heads_with_what_the_checks_found(lang):
+    """#1695: a scenario whose window is the whole recording headed "The
+    recording takes 20.0 s", the length the scenario set, which says nothing
+    of the app; it drew the fastest, median and slowest of that length, and
+    its Time limit card asked how long the launch may take. The head says
+    what the checks found, there are no such cells, and the card names the
+    recording, in the page's language."""
+    from echolot.pages import i18n
+
+    with i18n.use(lang):
+        page = page_of(whole_recording(budget=25000.0))
+        found, takes = i18n.t("report.head.found.yellow", n=2), i18n.t("plain.verdict.takes.recording", took="")
+        sub, launch = i18n.t("report.limit.sub.recording"), i18n.t("dash.what.launch")
+    head = page.one("h1").text
+    check("the head says what the checks found", head == found, head)
+    check("and not how long the recording takes", takes.split("{")[0].strip(" .") not in head, head)
+    check("no fastest, median and slowest of the recording's length", not page.all("ul", "cal"))
+    tile = page.one("article", "lim-tile").text
+    check("the Time limit card names the recording, not a launch", sub in tile and launch.lower() not in tile.lower(), tile)

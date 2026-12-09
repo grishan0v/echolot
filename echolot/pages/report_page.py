@@ -602,7 +602,9 @@ def _runs_cells(report: dict[str, Any], ctx: Any) -> str:
     each with its time; under them how many launches there were and the
     limit they are held to."""
     bits = spread(report)
-    if not bits:
+    if not bits or launch_mod.is_whole(report.get("window") or {}):
+        # The whole recording's length is the one the scenario set, and says
+        # nothing of the app: no fastest, median or slowest of it (#1695).
         return ""
     n = _runs(report)
     head, _, limit = _times(report, ctx)
@@ -732,6 +734,11 @@ def _head(report: dict[str, Any], ctx: Any, hot: int, again: str = "") -> str:
         # not judged; no line under it says so a third time (#1540).
         before, _, after = t("dash.head.took", what=t(f"dash.what.{ctx.noun}"), took="\0").partition("\0")
         title = f'{e(before)}<span class="pg-num">{e(took)}</span>{e(after)}'
+    elif launch_mod.is_whole(report.get("window") or {}):
+        # The whole recording runs as long as the scenario set: its length
+        # says nothing of the app, and the head says what the checks found
+        # instead (#1695).
+        title = kit.heading(_found_head(report))
     sub = [kit.verdict_word(v.get("level")) if v.get("level") else "",
            t("report.head.limit", limit=limit) if limit else "",
            _of("report.head.runs", ctx, n=_runs(report)) if _runs(report) else ""]
@@ -744,6 +751,18 @@ def _head(report: dict[str, Any], ctx: Any, hot: int, again: str = "") -> str:
     why = (f'<span id="agent-head-why"><span aria-hidden="true"> · </span>{e(t("report.head.dig_why"))}</span>'
            if hot else "")
     return kit.page_head(title, sub, action, title_id="report-h", sub_html=why)
+
+
+def _found_head(report: dict[str, Any]) -> str:
+    """The head of a report whose window is the whole recording: what the
+    checks found, the ones that need attention first, else the ones worth a
+    look, else that none found anything."""
+    kinds = [c["kind"] for c in _checks(report) if c["hot"]]
+    if "red" in kinds:
+        return t("report.head.found.red", n=kinds.count("red"))
+    if kinds:
+        return t("report.head.found.yellow", n=len(kinds))
+    return t("report.head.found.none")
 
 
 def _limit_label(at: float, text: str) -> str:
@@ -784,12 +803,13 @@ def _limit_tile(report: dict[str, Any], limit: dict[str, Any] | None = None) -> 
         _, took, said = _times(report, plain._Ctx(report))
         took = took or kit.said_ms(plain.hum(window))
         at, upto = budget / top * 100, window / top * 100
-        drawn = t("report.limit.label", took=took, limit=said)
+        noun = plain._Ctx(report)
+        drawn = _of("report.limit.label", noun, took=took, limit=said)
         body = (kit.figure(said, e(t("report.limit.allowed")))
                 + f'<div class="lim-draw" role="img" aria-label="{e(drawn)}">'
                 + _limit_label(at, t("report.limit.k", limit=said))
                 + f'<div class="lim-bar"><i style="width:{upto:.1f}%"></i><b style="left:{at:.1f}%"></b></div>'
-                + _limit_label(upto, t("report.limit.launch_k", took=took)) + "</div>")
+                + _limit_label(upto, _of("report.limit.took", noun, took=took)) + "</div>")
     else:
         body = (f'<p class="lim-none">{e(t("report.limit.none_set"))}</p>'
                 + kit.fold(t("kit.details"), f'<p class="small sub">{e(t("report.limit.with"))}</p>', "foot"))
@@ -798,7 +818,7 @@ def _limit_tile(report: dict[str, Any], limit: dict[str, Any] | None = None) -> 
         limit_html = kit.fold(t("report.limit.change" if set_now else "report.limit.set_one"), limit_html, "lim-f",
                               opened=bool(limit.get("behind")))
     return (f'<article class="tile lim-tile {kit.TINT[kind]}" aria-labelledby="lim-h"{kit.arrive(1)}>'
-            + kit.tile_head("limit", e(t("limit.label")), t("report.limit.sub"), title_id="lim-h")
+            + kit.tile_head("limit", e(t("limit.label")), _of("report.limit.sub", plain._Ctx(report)), title_id="lim-h")
             + body + limit_html + "</article>")
 
 
