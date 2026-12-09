@@ -19252,6 +19252,34 @@ def _short_folder_check(_report):
     html = start_page._whole_on_hover(kit.prose("5 recordings from `…/2026/ci`, read."), run)
     assert 'title="/srv/runs/2026/ci"' in html and ">…/2026/ci</code>" in html, html
 
+
+@logic("ui: the screen before an agent starts says in the page's language what the agent may run, why another "
+       "echolot in its shell keeps it from starting and the ways past it, the question it gets, with one name for "
+       "Stop (#1713)")
+def _dig_ask_language_check(_report):
+    from . import dig
+    from .pages import i18n
+    from .words import Said
+    way = Said("dig.path.way", "add this line at the end of `~/.zshrc`", file="~/.zshrc")
+    up = dig._up(way)
+    assert str(up) == "Add this line at the end of `~/.zshrc`", up
+    with i18n.use("ru"):
+        assert [i18n.said(said) for _, _, said in dig.COMMANDS] == [
+            "любую команду echolot", "любую задачу Gradle в проекте", "любую команду на телефоне"]
+        assert i18n.said(up) == "Добавьте эту строку в конец `~/.zshrc`", i18n.said(up)
+        kept = Said("dig.way.keep", f"Keep it, and {way}", way=way)
+        assert i18n.said(kept) == "Оставьте его и добавьте эту строку в конец `~/.zshrc`", i18n.said(kept)
+        assert i18n.t("dash.primary.stop") == i18n.t("start.run.stop") == "Остановить"
+    # The question on the screen in the page's language, in English as the request has it.
+    from .pages import report_page
+    rep = {"scenario": "s", "budget_ms": 500.0, "window": {"duration_ms": 1920.0}, "verdict": {"budget_ms": 500.0},
+           "detectors": []}
+    q = report_page.question(rep)
+    assert str(q).startswith("`s` takes 1,920 ms against a time limit of 500 ms."), q
+    with i18n.use("ru"):
+        said = i18n.said(q, times=True).replace("\u00a0", " ")
+        assert said.startswith("Сценарий `s` занимает 1 920 мс при лимите 500 мс."), said
+
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
     """[(check name, None if it passed else why)] — the judging half.
 

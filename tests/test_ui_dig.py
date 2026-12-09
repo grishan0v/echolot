@@ -1933,3 +1933,60 @@ def test_a_causes_fix_cut_to_its_row_ends_on_a_word_and_its_ellipsis(project):
                 tab.close()
     finally:
         chrome.close()
+
+
+def test_the_screen_before_the_start_is_russian_on_a_russian_page(project, monkeypatch):
+    """#1713: on a Russian page the screen before an agent starts said in
+    English what the agent may run, and the whole of why it could not start
+    with another echolot in the shell, the block a reader has to act on
+    first; and called the stop button one name while the head's button had
+    another. Now its sentences are the catalog's, and the commands, paths and
+    versions stay as they are; the question is said in the page's language,
+    and the request the agent gets keeps it in English."""
+    ru = {"Cookie": "echolot-lang=ru"}
+    site, _, _ = serving(project, {"do": "verdict"})
+    consent = page(press(site, "dig/ask", ticked("main_thread_waits"), **ru))
+    may = [li.text for li in consent.one("ul", "dig-may").all("li")]
+    check("what it may run, in Russian", may[:3] == ["echolot любую команду echolot",
+                                                    "./gradlew любую задачу Gradle в проекте",
+                                                    "adb любую команду на телефоне"], may)
+    lead = consent.one("p", "lead").text.replace("\u00a0", " ")
+    check("the question in Russian too, its times in the page's units (#1713)", lead.startswith(
+        "Вопрос, который он получит: Сценарий coldStart занимает 1 920 мс (медиана по 3 запускам) при лимите "
+        "500 мс. Найдите, что делает его медленнее лимита") and "Find what" not in lead, lead)
+    check("the stop button has the name the head's button has", "Кнопка «Остановить»" in consent.text
+          and read_ru("dash.primary.stop") == "Остановить")
+    check("and the tab and the way back say the button's words", consent.one("title").text == "echolot: копать глубже"
+          and "Копнуть" not in consent.text and read_ru("kit.dig") == read_ru("dash.primary.dig") == "Копать глубже",
+          consent.one("title").text)
+
+    home = project.root / "home"
+    other = home / ".local" / "pipx" / "venvs" / "echolot" / "bin" / "echolot"
+    other.parent.mkdir(parents=True)
+    other.write_text("#!/bin/sh\n", encoding="utf-8")
+    (home / ".local" / "bin").mkdir()
+    (home / ".local" / "bin" / "echolot").symlink_to(other)
+    monkeypatch.setattr(dig.Path, "home", classmethod(lambda cls: home))
+    monkeypatch.setenv("SHELL", "/bin/zsh")
+
+    def shell(argv, cwd, env):
+        said = "echolot 0.14.1\n" if argv[1:] == ["--version"] else f"{dig._AT}{home}/.local/bin/echolot\n"
+        return subprocess.CompletedProcess(argv, 0, stdout=said, stderr="")
+    monkeypatch.setattr(dig, "_shell", shell)
+    why = page(press(site, "dig/ask", ticked("main_thread_waits"), **ru)).one("div", id="dig-why")
+    text = why.text
+    check("why it cannot start, in Russian, with its paths and versions as they are",
+          text.startswith("Не с этим echolot: Claude Code запускает команды в вашей оболочке входа, а там echolot — "
+                          "это ~/.local/bin/echolot, echolot 0.14.1, установлен через pipx, а эта страница — "
+                          f"echolot {dig.__version__}") and "Потом возвращайтесь сюда." in text, text)
+    ways = [li.all("p")[0].text for li in why.one("ul", "dig-ways").all("li")]
+    check("and the ways past it", ways[-2:] == ["Удалите его:", "Оставьте его и добавьте эту строку в конец "
+                                                "~/.zprofile:"], ways)
+    check("no English sentence is left in it", not any(w in text for w in (
+        "Not with this echolot", "Upgrade it", "Remove it", "Keep it", "Then come back", "shell reads")), text)
+
+
+def read_ru(key: str) -> str:
+    from echolot.pages import i18n
+    with i18n.use("ru"):
+        return i18n.t(key)

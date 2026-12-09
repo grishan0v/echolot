@@ -1282,27 +1282,37 @@ def not_found(report: dict[str, Any], who: str = "it") -> tuple[str, bool] | Non
     if not plain.window_warning(report):
         return None
     window = report.get("window") or {}
-    said, some = [], True
+    said: list[Any] = []
+    some = True
+    # Said in the page's language, the English as it was (#1713).
+    whom = Said("report.miss.it", "it") if who == "it" else who
+
+    def where(part: str, k: int | None = None, n: int | None = None) -> Said:
+        if k is None:
+            return Said(f"report.miss.{part}", f"where {who} {part}", who=whom)
+        return Said(f"report.miss.{part}_some", f"where {who} {part} in {k} of {n} recordings", who=whom, k=k, n=n)
     for key, part in (("start_anchor", "starts"), ("end_anchor", "ends")):
         anchor = window.get(key)
         if not isinstance(anchor, dict):
             continue
         seen = plain._of(anchor.get("missed"))
         if not anchor.get("matches") and anchor.get("before_start"):
-            said.append(f"where {who} ends")
+            said.append(where("ends"))
             some = False
         elif seen and seen[0] < seen[1]:
-            said.append(f"where {who} {part} in {seen[0]} of {seen[1]} recordings")
+            said.append(where(part, seen[0], seen[1]))
         elif seen or not anchor.get("matches"):
-            said.append(f"where {who} {part}")
+            said.append(where(part))
             some = False
         elif anchor.get("unfinished"):
-            said.append(f"where {who} ends")
+            said.append(where("ends"))
             some = False
-    said = list(dict.fromkeys(said))
+    said = list({str(x): x for x in said}.values())
     if not said:
-        return f"where {who} starts or ends", False
-    return " or ".join(said), some
+        return Said("report.miss.either", f"where {who} starts or ends", who=whom), False
+    if len(said) == 1:
+        return said[0], some
+    return Said("report.miss.or", f"{said[0]} or {said[1]}", a=said[0], b=said[1]), some
 
 
 def question(report: dict[str, Any], change: bool = False) -> str:
@@ -1313,6 +1323,9 @@ def question(report: dict[str, Any], change: bool = False) -> str:
     report = _read(report)
     w = report.get("window") or {}
     name = f"`{report['scenario']}`" if report.get("scenario") else "The window"
+    # The page says the question in its language (`i18n.said`, with times),
+    # the request the agent gets in English, word for word (#1713).
+    named = name if report.get("scenario") else Said("report.ask.the_window", name)
     if change:
         return (f"{name} got worse since the report before it, in the checks below, as `echolot compare` found "
                 "them. Find what made them worse, and where that is in the code.")
@@ -1322,31 +1335,40 @@ def question(report: dict[str, Any], change: bool = False) -> str:
         # No time of the scenario's: the report judges none (#861).
         words, some = missed
         if some:
-            return (f"echolot did not find {words}. In those the rows below are about everything the app did in "
-                    "the recording, and they are part of the numbers. Find what is behind the rows, and where "
-                    "that is in the code.")
-        return (f"{name} has no measured window: echolot did not find {not_found(report)[0]}, so the rows below are about "
-                "everything the app did in the recording. Find what is behind them, and where that is in the code.")
+            return Said("report.ask.missed_some", f"echolot did not find {words}. In those the rows below are about "
+                        "everything the app did in the recording, and they are part of the numbers. Find what is "
+                        "behind the rows, and where that is in the code.", words=words)
+        it = not_found(report)[0]
+        return Said("report.ask.missed", f"{name} has no measured window: echolot did not find {it}, so the rows "
+                    "below are about everything the app did in the recording. Find what is behind them, and where "
+                    "that is in the code.", name=named, words=it)
     if not (_is_number(window) and window > 0):
-        return f"{name} has no measured window. Find what is behind the rows below, and where that is in the code."
+        return Said("report.ask.no_window", f"{name} has no measured window. Find what is behind the rows below, and "
+                    "where that is in the code.", name=named)
     ctx = plain._Ctx(report)
     n = _runs(report)
+    took = Time(f"{window:,.0f} ms", window)
     if launch_mod.is_whole(w):
         # No scenario's length, and no limit to hold it against: the
         # recording is as long as somebody let it run (#519).
-        took = f"The whole trace runs {window:,.0f} ms" + (
-            f" (the median of {n} recordings)" if n > 1 else "")
-        return (f"{took}, and no scenario cuts it. Find what is behind the rows below, "
-                "and where that is in the code.")
-    took = f"{name} takes {window:,.0f} ms" + (f", the median of {n} {ctx.plural}," if n > 1 else "")
+        rest = ", and no scenario cuts it. Find what is behind the rows below, and where that is in the code."
+        if n > 1:
+            return Said("report.ask.whole_n", f"The whole trace runs {took} (the median of {n} recordings){rest}",
+                        took=took, n=n)
+        return Said("report.ask.whole", f"The whole trace runs {took}{rest}", took=took)
+    takes = (Said(f"report.ask.takes_n.{ctx.noun}", f"{name} takes {took}, the median of {n} {ctx.plural},",
+                  name=named, took=took, n=n) if n > 1 else
+             Said("report.ask.takes", f"{name} takes {took}", name=named, took=took))
     budget = (report.get("verdict") or {}).get("budget_ms")
-    if _is_number(budget) and budget > 0 and window > budget:
-        return (f"{took} against a time limit of {budget:,.0f} ms. Find what makes it slower than the limit, "
-                "and where that is in the code.")
     if _is_number(budget) and budget > 0:
-        return (f"{took} and stays within its time limit of {budget:,.0f} ms. Find what is behind the rows below, "
-                "and where that is in the code.")
-    return f"{took} and has no time limit set. Find what is behind the rows below, and where that is in the code."
+        limit = Time(f"{budget:,.0f} ms", budget)
+        if window > budget:
+            return Said("report.ask.over", f"{takes} against a time limit of {limit}. Find what makes it slower than "
+                        "the limit, and where that is in the code.", takes=takes, limit=limit)
+        return Said("report.ask.within", f"{takes} and stays within its time limit of {limit}. Find what is behind "
+                    "the rows below, and where that is in the code.", takes=takes, limit=limit)
+    return Said("report.ask.no_limit", f"{takes} and has no time limit set. Find what is behind the rows below, and "
+                "where that is in the code.", takes=takes)
 
 
 def warnings(report: dict[str, Any]) -> list[str]:

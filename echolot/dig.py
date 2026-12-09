@@ -71,7 +71,7 @@ from .config import DEFAULT_PREFIX, PACKAGE, Config, ConfigError
 from .mark import allowed_entry
 from .pages import answer_page, compare_page, report_page
 from .pages.i18n import t
-from .words import Figure, Said, is_ms
+from .words import Figure, Said, is_ms, joined
 
 JOB = "dig"
 STEP = "agent"
@@ -94,9 +94,9 @@ VERDICT = ".echolot/verdict.json"
 # that the page closed it, not the agent.
 CLOSED_HERE = "Closed from echolot ui."
 # What the agent is told it may run, as the rules hold it and as a person reads it.
-COMMANDS = (("echolot", "Bash(echolot *)", "any echolot command"),
-            ("./gradlew", "Bash(./gradlew *)", "any Gradle task of the project"),
-            ("adb", "Bash(adb *)", "any command on the phone"))
+COMMANDS = (("echolot", "Bash(echolot *)", Said("dig.may.echolot", "any echolot command")),
+            ("./gradlew", "Bash(./gradlew *)", Said("dig.may.gradlew", "any Gradle task of the project")),
+            ("adb", "Bash(adb *)", Said("dig.may.adb", "any command on the phone")))
 # Names a nested Claude Code would read as "you are inside another session".
 UNSET = ("CLAUDECODE",)
 # Where Claude Code is told about the layer it needs: the command that hunts,
@@ -321,12 +321,15 @@ def installed(found: Path) -> dict[str, Any] | None:
     for row, how, upgrade, remove in _INSTALLERS:
         if _in_row(real.parts, row):
             pinned = "{v}" in upgrade
-            return {"how": f"installed with {how}", "pinned": pinned, "remove": remove,
+            return {"how": Said("dig.other.with", f"installed with {how}", how=how), "pinned": pinned,
+                    "remove": remove,
                     "upgrade": upgrade.format(v=release) if release or not pinned else None}
     for place in dict.fromkeys((found, real)):
         if place.parent.name == "bin" and (place.parent.parent / "pyvenv.cfg").is_file():
             python = _word(place.parent / "python")
-            return {"how": f"installed in a virtual environment (`{_whole(place.parent.parent)}`)", "pinned": True,
+            env = _whole(place.parent.parent)
+            return {"how": Said("dig.other.venv", f"installed in a virtual environment (`{env}`)", env=env),
+                    "pinned": True,
                     "upgrade": f"{python} -m pip install echolot=={release}" if release else None,
                     "remove": f"{python} -m pip uninstall echolot"}
     return None
@@ -431,25 +434,38 @@ def _first_in_path(name: str, argv: Sequence[str], other: Path | None = None) ->
     clause of a sentence, and as a way, with the line to copy."""
     known = profiles(argv)
     if known is None:
-        said = f"put `{_whole(own_bin())}` first in your shell's PATH"
+        path = _whole(own_bin())
+        said = Said("dig.path.put", f"put `{path}` first in your shell's PATH", path=path)
         return said, Way(said)
     there, target = known
     line = f'export PATH="{_at_home(own_bin())}:$PATH"'
-    end = f"at the end of `{_whole(target)}`"
+    file = _whole(target)
+    way = Said("dig.path.way", f"add this line at the end of `{file}`", file=file)
     if not there:
-        return f"add `{line}` {end}, which {name}'s shell reads", Way(f"add this line {end}", line,
-                                                                         f"{name}'s shell reads that file.")
-    reads = f"{name}'s shell reads {_listed([_whole(p) for p in there])}" + (", in that order" if len(there) > 1
-                                                                             else "")
+        return (Said("dig.path.add_one", f"add `{line}` at the end of `{file}`, which {name}'s shell reads",
+                     line=line, file=file, agent=name),
+                Way(way, line, Said("dig.path.reads_that", f"{name}'s shell reads that file.", agent=name)))
+    files = [_whole(p) for p in there]
+    listed = _listed(files)
+    reads = (Said("dig.path.reads_all", f"{name}'s shell reads {listed}, in that order", agent=name,
+                  files=_listed_said(files)) if len(there) > 1 else
+             Said("dig.path.reads", f"{name}'s shell reads {listed}", agent=name, files=listed))
     hit = _puts_in_path(there, other) if other is not None else None
     if hit and other is not None:
-        reads += (f", and line {hit[1]} of `{_whole(hit[0])}` puts `{_whole(other)}` in PATH, so the new line has "
-                  "to come after it")
-    return f"add `{line}` {end}: {reads}", Way(f"add this line {end}", line, reads + ".")
+        at, put = _whole(hit[0]), _whole(other)
+        reads = joined([reads, Said("dig.path.after", f", and line {hit[1]} of `{at}` puts `{put}` in PATH, so the "
+                                    "new line has to come after it", n=hit[1], file=at, other=put)], sep="")
+    return (Said("dig.path.add", f"add `{line}` at the end of `{file}`: {reads}", line=line, file=file, reads=reads),
+            Way(way, line, joined([reads, "."], sep="")))
 
 
 def _up(said: str) -> str:
-    return said[:1].upper() + said[1:]
+    """A clause as the start of a sentence: with a capital, and where it is a
+    `Said`, said by its message that starts a sentence (`<key>_up`)."""
+    up = said[:1].upper() + said[1:]
+    if isinstance(said, Said) and said.key:
+        return Said(f"{said.key}_up", up, **said.args)
+    return up
 
 
 def runs_own(client: Client, project: Path) -> str | None:
@@ -466,22 +482,25 @@ def runs_own(client: Client, project: Path) -> str | None:
     said = _shell(argv, project, env)
     own = own_bin() / "echolot"
     asked = f"`{Path(argv[0]).name} {agent.login} 'command -v echolot'`"
-    first = f"Put `{_whole(own_bin())}` first in your shell's PATH"
+    path = _whole(own_bin())
+    back = Said("dig.other.back", "Then come back.")
     marked = [line.strip()[len(_AT):].strip() for line in (said.stdout if said else "").splitlines()
               if line.strip().startswith(_AT)]
     if not marked:
-        how = f"did not answer within {SHELL_S} s" if said is None else "said nothing the page could read"
-        return (f"The page could not tell which `echolot` {agent.name} would run: the login shell it runs commands "
-                f"in {how}. Check that {asked} answers in a terminal, by itself, then come back.")
+        how = (Said("dig.other.slow", f"did not answer within {SHELL_S} s", s=SHELL_S) if said is None else
+               Said("dig.other.unread", "said nothing the page could read"))
+        return Said("dig.other.unknown", f"The page could not tell which `echolot` {agent.name} would run: the login "
+                    f"shell it runs commands in {how}. Check that {asked} answers in a terminal, by itself, then "
+                    "come back.", agent=agent.name, how=how, asked=asked)
     found = marked[-1]
     if not found:
         # The same advice as where another echolot is first: which file of
         # your home to add the line to (#1272).
-        lead = (f"Not yet: {agent.name} runs commands in your login shell, and that shell has no `echolot` command "
-                f"({asked} finds none), so the agent could not run it.")
+        lead = Said("dig.other.none", f"Not yet: {agent.name} runs commands in your login shell, and that shell has "
+                    f"no `echolot` command ({asked} finds none), so the agent could not run it.",
+                    agent=agent.name, asked=asked)
         said, way = _first_in_path(agent.name, argv)
-        return Ways(f"{lead} {_up(said)}. Then come back.", lead, [Way(_up(way.say), way.command, way.note)],
-                    "Then come back.")
+        return Ways(f"{lead} {_up(said)}. Then come back.", lead, [Way(_up(way.say), way.command, way.note)], back)
     if found.startswith("/") and _same_file(found, own):
         return None
     ours = _version(__version__)
@@ -491,37 +510,45 @@ def runs_own(client: Client, project: Path) -> str | None:
         theirs = _version(told.stdout if told else "")
         if theirs is not None and theirs == ours:
             return None
-    lead = (f"while this page is echolot {__version__} (`{_whole(own)}`). The investigation would run on another "
+    mine = _whole(own)
+    rest = (f"while this page is echolot {__version__} (`{mine}`). The investigation would run on another "
             "echolot than the page that reads it.")
     if not found.startswith("/"):
-        return (f"Not with this echolot: {agent.name} runs commands in your login shell, and there `echolot` is "
-                f"`{found}`, an alias or a function of your shell, {lead} {first}, or remove the other echolot, "
-                "then come back.")
+        return Said("dig.other.alias", f"Not with this echolot: {agent.name} runs commands in your login shell, and "
+                    f"there `echolot` is `{found}`, an alias or a function of your shell, {rest} Put `{path}` first "
+                    "in your shell's PATH, or remove the other echolot, then come back.",
+                    agent=agent.name, found=found, version=__version__, own=mine, path=path)
+    at = _whole(Path(found))
     if theirs is None:
-        what = f"`{_whole(Path(found))}`, an echolot that does not say its version (`echolot --version`)"
+        what = Said("dig.other.what_unsaid", f"`{at}`, an echolot that does not say its version (`echolot --version`)",
+                    at=at)
     else:
-        what = f"`{_whole(Path(found))}`, echolot {'.'.join(str(part) for part in theirs)}"
+        version = ".".join(str(part) for part in theirs)
+        what = Said("dig.other.what", f"`{at}`, echolot {version}", at=at, version=version)
     # How it was installed, and the step that fixes it in that installer's
     # words, first: upgrading it changes nothing else (#1121). The page runs
     # none of them; the person does, in a terminal.
     how = installed(Path(found))
     keep, way = _first_in_path(agent.name, argv, Path(found).parent)
-    kept = Way(f"Keep it, and {way.say}", way.command, way.note)
+    kept = Way(Said("dig.way.keep", f"Keep it, and {way.say}", way=way.say), way.command, way.note)
     if how is None:
-        fix = f"Remove the other echolot, or keep it and {keep}."
-        ways = [Way("Remove the other echolot"), kept]
+        fix = Said("dig.other.fix_remove_keep", f"Remove the other echolot, or keep it and {keep}.", keep=keep)
+        ways = [Way(Said("dig.way.remove_other", "Remove the other echolot")), kept]
     else:
-        what += ", " + how["how"]
+        what = joined([what, how["how"]], sep=", ")
         older = theirs is not None and ours is not None and theirs < ours
         upgrade = how["upgrade"] if how["pinned"] or older else None
-        verb = ("Upgrade it to this page's version" if how["pinned"] and older else "Upgrade it" if older
-                else "Put this page's version in its place")
-        fix = (f"{verb}: `{upgrade}`. Or remove it: `{how['remove']}`." if upgrade
-               else f"Remove it: `{how['remove']}`.") + f" Or keep it and {keep}."
-        ways = [*([Way(verb, upgrade)] if upgrade else []), Way("Remove it", how["remove"]), kept]
-    lead = (f"Not with this echolot: {agent.name} runs commands in your login shell, and there `echolot` is {what}, "
-            f"{lead}")
-    return Ways(f"{lead} {fix} Then come back.", lead, ways, "Then come back.")
+        verb = (Said("dig.way.upgrade_to", "Upgrade it to this page's version") if how["pinned"] and older else
+                Said("dig.way.upgrade", "Upgrade it") if older else
+                Said("dig.way.replace", "Put this page's version in its place"))
+        remove = how["remove"]
+        fix = (Said("dig.other.fix_upgrade", f"{verb}: `{upgrade}`. Or remove it: `{remove}`. Or keep it and {keep}.",
+                    verb=verb, upgrade=upgrade, remove=remove, keep=keep) if upgrade else
+               Said("dig.other.fix_remove", f"Remove it: `{remove}`. Or keep it and {keep}.", remove=remove, keep=keep))
+        ways = [*([Way(verb, upgrade)] if upgrade else []), Way(Said("dig.way.remove", "Remove it"), remove), kept]
+    lead = Said("dig.other.lead", f"Not with this echolot: {agent.name} runs commands in your login shell, and there "
+                f"`echolot` is {what}, {rest}", agent=agent.name, what=what, version=__version__, own=mine)
+    return Ways(f"{lead} {fix} Then come back.", lead, ways, back)
 
 
 # ---------------------------------------------------------------------------
@@ -781,6 +808,14 @@ def asking(report: dict[str, Any], change: bool = False,
 def _listed(items: Sequence[str]) -> str:
     items = [f"`{i}`" for i in items]
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _listed_said(items: Sequence[str]) -> Said:
+    """Several names, as `_listed` says them, the last after "and" in the
+    page's language."""
+    items = [f"`{i}`" for i in items]
+    first = ", ".join(items[:-1])
+    return Said("dig.and", f"{first} and {items[-1]}", first=first, last=items[-1])
 
 
 @dataclass(frozen=True)
