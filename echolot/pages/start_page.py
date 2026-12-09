@@ -1601,7 +1601,11 @@ def _inv_card(dug: dict[str, Any] | None, link: Link) -> str:
     if not isinstance(hunt, dict):
         return ""
     reports = found.get("reports") or {}
-    rounds = [(k, reports[k]) for k in sorted(reports)]
+    # The report it is set against is said apart, and is none of its rounds (#1718).
+    rounds = answer_page.rounds_of(hunt, reports)
+    ref = answer_page.reference_of(hunt, reports)
+    before = (f'<p class="inv-before" id="inv-before">{e(answer_page.before_said(ref))}</p>'
+              if ref is not None else "")
     agent = dug.get("agent") or {}
     running = agent.get("status") == "running" and agent.get("hunt") == hunt.get("n")
     is_open = (hunt.get("status") or "open") == "open"
@@ -1640,7 +1644,7 @@ def _inv_card(dug: dict[str, Any] | None, link: Link) -> str:
     return (f'<section class="stack gap-3 inv-card" id="investigation" aria-labelledby="inv-h"><div class="bd-head">'
             f'<div class="sc-head"><h2 class="t-title" id="inv-h">{e(t("dash.inv.title"))}</h2>'
             f'<p class="sc-sub">{e(sub)}</p></div>{pill}</div>{asked}<div class="inv-fs">{figures}</div>'
-            f'{listed}{go}</section>')
+            f'{before}{listed}{go}</section>')
 
 
 def _inv_step(n: Any, rounds: list[tuple[int, Any]], i: int, link: Link, doing: str = "") -> str:

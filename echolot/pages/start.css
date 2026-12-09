@@ -581,6 +581,8 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
 /* Investigation: the question, three figures from the left, and the rounds as steps, each on its cell;
    the round an agent works on now has a pulse, which stands still where the reader asked for less motion. */
 .inv-q { font-weight: 500; }
+/* The report the investigation is set against: said apart, above its rounds. */
+.inv-before { color: var(--ink2); font-size: var(--t-sm); }
 .inv-fs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2); }
 .inv-f { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s1); min-width: 0; }
 .inv-f b { font-size: var(--t-xl); font-weight: 400; line-height: 1.15; }

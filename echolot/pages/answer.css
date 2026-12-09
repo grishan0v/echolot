@@ -47,6 +47,8 @@
 
 /* the rounds of an investigation, the oldest first */
 .timeline { display: grid; gap: var(--s4); max-width: var(--col); }
+/* The report the investigation is set against: said apart, above its rounds. */
+.ans-before { color: var(--ink2); font-size: var(--t-sm); margin-bottom: var(--s3); }
 .timeline > li { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: var(--s1) var(--s4); }
 .timeline .when { color: var(--ink2); font-size: var(--t-sm); padding-top: var(--s1); }
 .repcard { margin-top: var(--s2); padding: var(--s3) var(--s4); border-radius: var(--r-m); background: var(--cell); display: grid; gap: var(--s2); font-size: var(--t-sm); }

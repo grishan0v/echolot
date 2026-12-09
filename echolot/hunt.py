@@ -503,13 +503,15 @@ def _next_report(filed: list[Path]) -> int:
 
 
 @_one_writer()
-def file_report(project: Path, report: Path, n: int | None = None) -> Path | None:
+def file_report(project: Path, report: Path, n: int | None = None, reference: bool = False) -> Path | None:
     """File a report written before the investigation opened, as it is, into
     the open one, the one numbered `n` when it is given, under the next
     number, as `record_report` files one: a set of another build, which a
     verdict names in `against`. The file alone is copied, and nothing marks
-    it a round or a look: `rounds` tells it from the report. None where
-    nothing is open or the copy cannot be made."""
+    it a round or a look: `rounds` tells it from the report. With
+    `reference`, the record keeps its number as the report the
+    investigation is set against, which the pages say apart from its rounds
+    (#1718). None where nothing is open or the copy cannot be made."""
     hunt = load(project)
     if not _still(hunt, n):
         return None
@@ -524,6 +526,8 @@ def file_report(project: Path, report: Path, n: int | None = None) -> Path | Non
     except OSError:
         return None
     hunt["reports"] = int(hunt.get("reports") or 0) + 1
+    if reference:
+        hunt["reference"] = int(filed.stem)
     with contextlib.suppress(OSError):
         save(project, hunt)
     return filed

@@ -175,10 +175,32 @@ def _ctx(report: dict[str, Any]) -> Any:
     return plain._Ctx({"window": {**window, "duration_ms": window["duration_ms"] if _ms(window.get("duration_ms")) else 0}})
 
 
-def _rounds(reports: verdict_mod.Reports) -> list[tuple[int, dict[str, Any] | None]]:
-    """The reports an investigation filed, the oldest first. One round is one
-    report: the app recorded, and the recordings analysed."""
-    return [(n, reports[n]) for n in sorted(reports)]
+def rounds_of(hunt: dict[str, Any] | None, reports: verdict_mod.Reports) -> list[tuple[int, dict[str, Any] | None]]:
+    """The reports an investigation filed, the oldest first, but for its
+    reference (`reference_of`). One round is one report: the app recorded,
+    and the recordings analysed."""
+    ref = reference_of(hunt, reports)
+    return [(n, reports[n]) for n in sorted(reports) if ref is None or n != ref[0]]
+
+
+def reference_of(hunt: dict[str, Any] | None, reports: verdict_mod.Reports) -> tuple[int, dict[str, Any] | None] | None:
+    """The report the page filed as what the investigation is set against,
+    the report before a regression, by its number and as it reads: no round
+    of the investigation's, since nobody recorded it in it, and the state
+    before the change it asks about (#1718). None where it filed none."""
+    n = (hunt or {}).get("reference")
+    return (n, reports[n]) if isinstance(n, int) and not isinstance(n, bool) and n in reports else None
+
+
+def before_said(found: tuple[int, dict[str, Any] | None]) -> str:
+    """The reference in a line: "Before: the report of <when>, <its time>",
+    as much of that as its report says."""
+    report = found[1] or {}
+    at = when_mod.local(report.get("generated_at"), seconds=False) if report.get("generated_at") else ""
+    took = round_ms(report) if report else None
+    if at and took is not None:
+        return t("answer.before.at_took", at=at, took=plain.hum(took))
+    return t("answer.before.at", at=at) if at else t("answer.before.plain")
 
 
 def _none_recorded(hunt: dict[str, Any], rounds: int) -> bool:
@@ -768,13 +790,15 @@ def _round(n: int, report: dict[str, Any] | None, opened: Any, cited: _Cited | N
 
 
 def _timeline(rounds: list[tuple[int, dict[str, Any] | None]], hunt: dict[str, Any], cited: _Cited | None,
-              card: bool = False) -> str:
+              card: bool = False, before: str = "") -> str:
     """The rounds, the oldest first, under a line on what a round is. On a
     `card` of their own that line is the card's Details, at its foot, unless
     it says the rounds recorded nothing, which the line beside the state
-    says too and the card says on its face."""
+    says too and the card says on its face. `before`, the report it is set
+    against in a line (`before_said`), stands above them, apart (#1718)."""
+    ahead = f'<p class="ans-before" id="ans-before">{e(before)}</p>' if before else ""
     if not rounds:
-        return f'<p class="small sub measure">{e(t("answer.loop.empty"))}</p>'
+        return ahead + f'<p class="small sub measure">{e(t("answer.loop.empty"))}</p>'
     loop, shown = t("answer.loop.one"), not card
     if _none_recorded(hunt, len(rounds)):
         loop = t("answer.loop.none_one") if len(rounds) == 1 else t("answer.loop.none_many", n=len(rounds))
@@ -782,7 +806,7 @@ def _timeline(rounds: list[tuple[int, dict[str, Any] | None]], hunt: dict[str, A
     said = f'<p class="small sub measure">{e(loop)} {e(t("answer.loop.fills"))}</p>'
     timeline = ('<ol class="timeline">'
                 + "".join(_round(n, report, hunt.get("opened_at"), cited) for n, report in rounds) + "</ol>")
-    return said + timeline if shown else timeline + kit.fold(t("kit.details"), said, "foot")
+    return ahead + (said + timeline if shown else timeline + kit.fold(t("kit.details"), said, "foot"))
 
 
 # Each question's times: the word its sentence names one by, and the fact.
@@ -824,7 +848,10 @@ def asked(hunt: dict[str, Any]) -> str:
 
 
 def _about(hunt: dict[str, Any], rounds: list[tuple[int, dict[str, Any] | None]], is_open: bool,
-           local: bool = False) -> str:
+           local: bool = False, on_disk: int | None = None) -> str:
+    """What the investigation was: its question, when it ran, its rounds and
+    what they recorded. `on_disk`, how many of the reports it filed are
+    still there, its reference too (`reference_of`), else its rounds."""
     rows = []
     if _str(hunt.get("question")):
         rows.append((t("answer.about.asked"), e(asked(hunt))))
@@ -846,8 +873,9 @@ def _about(hunt: dict[str, Any], rounds: list[tuple[int, dict[str, Any] | None]]
     if _none_recorded(hunt, len(rounds)):
         work += t("answer.about.none_recorded") if recordings else t("answer.about.nothing_recorded")
     filed = hunt.get("reports")
-    if isinstance(filed, int) and not isinstance(filed, bool) and filed > len(rounds):
-        gone = filed - len(rounds)
+    kept = len(rounds) if on_disk is None else on_disk
+    if isinstance(filed, int) and not isinstance(filed, bool) and filed > kept:
+        gone = filed - kept
         work += t("answer.about.gone", n=gone, filed=_count(filed, "report"))
     rows.append((t("answer.about.rounds"), e(work)))
     n = hunt.get("n")
@@ -895,7 +923,9 @@ def render(hunt: dict[str, Any], reports: verdict_mod.Reports, again: str | None
     agent works in it.
     """
     hunt = _dict(hunt)
-    rounds = _rounds(reports)
+    rounds = rounds_of(hunt, reports)
+    ref = reference_of(hunt, reports)
+    before = before_said(ref) if ref is not None else ""
     status = hunt.get("status") or "open"
     is_open = status == "open"
     verdict = hunt.get("verdict") if isinstance(hunt.get("verdict"), dict) else None
@@ -937,14 +967,14 @@ def render(hunt: dict[str, Any], reports: verdict_mod.Reports, again: str | None
         else:
             parts.append(_nothing(verdict))
         folds.append(_trust(causes, _dict(hunt.get("verdict_check")), cited, kind))
-        folds.append(kit.closed_tile("checks", t("answer.folds.rounds"), _timeline(rounds, hunt, cited)))
+        folds.append(kit.closed_tile("checks", t("answer.folds.rounds"), _timeline(rounds, hunt, cited, before=before)))
         if rows and _lists(verdict):
             folds.append(kit.closed_tile("doc", t("answer.folds.ruled_out"), _lists(verdict)))
     elif is_open:
         head = _head(t("answer.state.open"), beside, question or t("answer.head.open"))
         parts.append(_first((agent or {}).get("lead") or e(t("answer.head.open_lead"))))
         parts.append(f'<section class="tile"><h2 class="t-title">{e(t("answer.rounds_so_far"))}</h2>'
-                     + _timeline(rounds, hunt, None, card=True) + "</section>")
+                     + _timeline(rounds, hunt, None, card=True, before=before) + "</section>")
     elif status == "concluded":
         headline, rest = _headline(conclusion, t("answer.head.came_to"))
         paragraphs = [p for p in re.split(r"\n\s*\n", rest) if p.strip()]
@@ -954,14 +984,14 @@ def render(hunt: dict[str, Any], reports: verdict_mod.Reports, again: str | None
         head = _head(t("answer.state.finished"), beside, headline, action_html)
         parts.append(_first(lead, text, note))
         parts.append(_again(again, action_note))
-        folds.append(kit.closed_tile("checks", t("answer.folds.rounds"), _timeline(rounds, hunt, None)))
+        folds.append(kit.closed_tile("checks", t("answer.folds.rounds"), _timeline(rounds, hunt, None, before=before)))
     else:
         left = t("answer.left.abandoned") if status == "abandoned" else t("answer.left.none")
         head = _head(t("answer.state.left"), beside, question or t("answer.head.left"))
         parts.append(_first(e(left)))
         parts.append(f'<section class="tile"><h2 class="t-title">{e(t("answer.rounds_went"))}</h2>'
-                     + _timeline(rounds, hunt, None, card=True) + "</section>")
-    folds.append(_about(hunt, rounds, is_open, local_time))
+                     + _timeline(rounds, hunt, None, card=True, before=before) + "</section>")
+    folds.append(_about(hunt, rounds, is_open, local_time, on_disk=len(reports)))
     if agent and agent.get("html"):
         parts.insert(0, agent["html"])
 

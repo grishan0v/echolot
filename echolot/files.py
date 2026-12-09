@@ -604,6 +604,7 @@ class Hunt(TypedDict, total=False):
     collects: int
     analyzes: int
     reports: int
+    reference: int
     traces: list[str]
     filed: list[dict[str, Any]]
     conclusion: str | None
@@ -624,6 +625,9 @@ HUNT: Spec[Hunt] = Spec(
     name="hunt.json", schema=HUNT_SCHEMA, unnumbered=1,
     shape=Obj({
         "n": may(Whole(1), drop=True),
+        # The report the page filed as what the investigation is set
+        # against, the report before a regression: no round of its (#1718).
+        "reference": may(Whole(1), drop=True),
         **{k: may(WHOLE, drop=True) for k in ("collects", "analyzes", "reports")},
         **{k: may(TEXT, drop=True) for k in ("question", "since", "scenario", "config_sha", "status",
                                              "conclusion", "opened_at", "touched_at", "closed_at")},

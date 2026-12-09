@@ -187,6 +187,38 @@ def test_the_english_change_question_is_the_request_s_own():
           said == report_page.question({"scenario": "coldStart"}, change=True), said)
 
 
+@pytest.mark.parametrize("lang, before, round_1", [
+    ("en", "Before: the report of 2026-10-15 ", "Round 1"),
+    ("ru", "До: отчёт от 2026-10-15 ", "Раунд 1"),
+])
+def test_the_report_before_it_is_said_apart_and_is_no_round(project, lang, before, round_1):
+    """#1718: the report before the regression, filed as the reference,
+    was drawn as the investigation's Round 1 and counted with its rounds and
+    its recordings. It is said as what it is, apart, and only the rounds
+    after it count."""
+    checked_again(project)
+    site, _, _ = serving(project, {"do": "verdict", "rounds": 1, "handed": 1, "against": 1})
+    check("started", press(site, "dig/start", ticked("main_thread_block")).status == 303)
+    record = hunt_mod.find(project.root, "1")
+    check("the record keeps which report is the reference", record.get("reference") == 1, record)
+    cookie = {"Cookie": f"echolot-lang={lang}"}
+    card = page(get(site, **cookie)).one("section", id="investigation")
+    said = card.one("p", id="inv-before").text
+    check("the start page's card says the report before it, its time and when", said.startswith(before)
+          and said.endswith((", 1.4 s", ", 1,4 с")), said)
+    steps = [li.text for li in card.all("li")]
+    check("and none of its rounds is that report", steps and not any(round_1 in s for s in steps), steps)
+    figures = [f.one("b").text for f in card.all("div", "inv-f")]
+    check("the rounds it counts are its own, and the recordings theirs", figures[:2] == ["1", "3"], figures)
+    answer = page(get(site, "hunt/1/answer", **cookie))
+    said = answer.one("p", id="ans-before").text
+    check("the investigation's page says it apart too, above the rounds", said.startswith(before), said)
+    rounds = [b.text for li in answer.all("li") for b in li.all("b")]
+    check("and draws no Round 1", round_1 not in rounds and any(r.endswith(" 2") for r in rounds), rounds)
+    check("nor says the reference is gone from disk", "no longer on disk" not in answer.text
+          and "уже нет на диске" not in answer.text)
+
+
 def test_a_comparison_that_found_checks_worse_and_the_launch_no_slower_asks_what_got_worse(project):
     checked_again(project, "faster")
     site, claude, echolot = serving(project)
