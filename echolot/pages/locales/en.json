@@ -996,7 +996,7 @@
   "answer.doc_title": "echolot answer",
   "answer.doc_title_of": "echolot answer: {question}",
   "answer.no_title": "(no title)",
-  "answer.range": "{low} to {high} {unit}",
+  "answer.range": "{low} to {high}",
   "answer.about": "about {figure}",
   "answer.free.title": "A change not tied to one cause",
   "answer.free.title_of": "A change not tied to one cause ({i} of {n})",

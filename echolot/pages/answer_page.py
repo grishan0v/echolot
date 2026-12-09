@@ -55,7 +55,6 @@ from ..words import Figure
 from ..words import as_dict as _dict
 from ..words import as_list as _list
 from ..words import is_ms as _ms
-from ..words import lasted as _lasted
 
 CSS = ("base.css", "tiles.css", "answer.css")
 JS = ("base.js", "answer.js", "rove.js")
@@ -112,7 +111,8 @@ def _hum(span: tuple[float, float]) -> str:
     "1.15 s", "120 to 160 ms". Seconds from one second up, and one unit for
     both ends of a range. (`plain.hum` rounds to a tenth of a second, which
     is right for a sentence about a launch and would turn 120 to 160 ms into
-    "0.1 to 0.2 s".)"""
+    "0.1 to 0.2 s".) In the page's language, its unit and its decimal sign
+    from the catalogs: «от 62 до 66 мс», «1,15 с»."""
     low, high = span
     if high >= 1000:
         said = [f"{v / 1000:.2f}".rstrip("0").rstrip(".") for v in (low, high)]
@@ -122,7 +122,8 @@ def _hum(span: tuple[float, float]) -> str:
         unit = "ms"
     if said[0] == said[1]:
         return str(i18n.figure(f"{said[0]} {unit}"))
-    return t("answer.range", low=Figure(said[0]), high=Figure(said[1]), unit=unit)
+    # The range's end carries its unit, which `i18n.figure` says in the page's language.
+    return t("answer.range", low=Figure(said[0]), high=f"{said[1]} {unit}")
 
 
 def _expected(span: tuple[float, float] | None) -> str:
@@ -428,7 +429,7 @@ def _how_long(hunt: dict[str, Any], rounds: int, is_open: bool) -> str:
     else:
         said = t("answer.rounds.so_far", n=rounds) if is_open else _count(rounds, "round")
     took = _between(hunt.get("opened_at"), hunt.get("closed_at")) if not is_open else None
-    return said + (f" · {_lasted(took)}" if took else "")
+    return said + (f" · {kit.lasted(took)}" if took else "")
 
 
 def _headline(text: str, own: str) -> tuple[str, str]:
@@ -717,7 +718,7 @@ def _round(n: int, report: dict[str, Any] | None, opened: Any, cited: _Cited | N
         return (f'<li><span class="when"></span><div><b>{e(t("answer.round", n=n))}</b>'
                 f'<p class="small sub">{e(t("answer.round_unread"))}</p></div></li>')
     since = _between(opened, report.get("generated_at"))
-    when = t("answer.after", took=_lasted(since)) if since is not None else ""
+    when = t("answer.after", took=kit.lasted(since)) if since is not None else ""
     facts = round_facts(report)
     summary = _dict(report.get("summary"))
     ran, fired = summary.get("detectors_run"), summary.get("detectors_fired")
@@ -818,7 +819,7 @@ def _about(hunt: dict[str, Any], rounds: list[tuple[int, dict[str, Any] | None]]
     if not is_open and hunt.get("closed_at"):
         took = _between(hunt.get("opened_at"), hunt["closed_at"])
         rows.append((t("answer.about.closed"), e(_stamp(hunt["closed_at"], local))
-                     + (e(t("answer.about.closed_after", took=_lasted(took))) if took else "")))
+                     + (e(t("answer.about.closed_after", took=kit.lasted(took))) if took else "")))
     recordings = sum(_runs(report) for _, report in rounds if report is not None)
     work = _count(len(rounds), "round") + (t("answer.about.in_all", recordings=_count(recordings, "recording"))
                                            if recordings else "")
