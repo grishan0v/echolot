@@ -73,7 +73,7 @@ Codex и Cursor — это просто текст: четыре скилла, �
   `runner.compose_names`: библиотека трассировки;
 - `~/.cursor/plugins/local/echolot` — только при явном запуске `echolot plugin
   cursor`;
-- когда **Копнуть глубже** (Dig deeper) запускает Codex, сам Codex отмечает проект как
+- когда **Копать глубже** (Dig deeper) запускает Codex, сам Codex отмечает проект как
   доверенный в ваших `~/.codex/config.toml` и хранит запись сессии в
   `~/.codex/sessions/`, как для любой вашей сессии; экран перед запуском
   говорит об этом.
