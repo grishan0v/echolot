@@ -19502,6 +19502,34 @@ def _agent_card_ends_check(_report):
     assert [dig._then(*a) for a in ((True, None), (False, "page"), (False, "later"), (False, None))] == [
         "answered", "closed_page", "closed", "open"]
 
+
+@logic("agent run: nothing under a step is called idle before the step has run its idle time, so the card of a run "
+       "ended for standing still says it ran at least as long as it stood, in every language (#1662)")
+def _idle_run_time_check(_report):
+    import html
+    import tempfile
+    from pathlib import Path as Path_
+
+    from . import job
+    from .pages import dig_page, i18n
+
+    clock = [1000.0]
+    with tempfile.TemporaryDirectory() as root:
+        idle = job._Idle(Path_(root), {"started": 1000.0, "idle": {"seconds": 600}}, lambda: clock[0])
+        others = lambda: [{"pid": 7, "ppid": 1, "args": "other", "age": 5.0}]  # noqa: E731
+        clock[0] = 1599.0
+        assert not idle.passed(42, others), "idle before the step ran its idle time"
+        clock[0] = 1600.0
+        assert idle.passed(42, others), "not idle once it has"
+    seen = {"status": "stopped", "idle": True, "ran": clock[0] - 1000.0 + 1, "client": "codex", "cost": None,
+            "title": "Stopped.", "text": "", "said": None, "denied": [], "outside": None, "left": None,
+            "can_close": False, "verdict": False}
+    for code, ran in (("en", "It ran for 10 minutes"), ("ru", "Он работал 10 минут")):
+        with i18n.use(code):
+            card = html.unescape(dig_page.panel(seen, lambda *_a, **_k: None))
+        assert ran in card, card
+
+
 @logic("answer page: why a citation cannot be shown is echolot's own sentence, said in the page's language through "
        "the catalogs, its English the same everywhere else (#1639)")
 def _citation_reason_check(_report):

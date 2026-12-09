@@ -962,8 +962,10 @@ def test_a_run_cut_short_is_said_in_the_pages_language(project):
 
 def test_a_run_stopped_for_standing_still_is_said_in_the_pages_language(project):
     """#1657: the card of a run the page ended because nothing had moved for
-    as long as its client allows, in English and in Russian."""
-    a_dig(project, end="stopped")
+    as long as its client allows, in English and in Russian. Its files are
+    written as long apart as it stood still and a minute more, as the job
+    leaves them: it said it ran for a minute (#1662)."""
+    a_dig(project, end="stopped", ago=dig.QUIET_S + 61)
     path = project.root / ".echolot" / "log" / "dig.json"
     path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "why": job.IDLE}), encoding="utf-8")
     site, _, _ = serving(project)
@@ -973,6 +975,10 @@ def test_a_run_stopped_for_standing_still_is_said_in_the_pages_language(project)
                                                          "run nothing"), said["en"])
     check("in Russian, the minutes too", said["ru"].startswith("Остановлен: ничего не менялось 10 минут. Claude Code "
                                                                "ничего не запускал"), said["ru"])
+    ran = {code: page(get(site, "hunt/1/answer", Cookie=f"echolot-lang={code}")).one("section", id="dig").text
+           for code in ("en", "ru")}
+    check("and a run time no shorter than the time it stood still (#1662)", "It ran for 11 minutes" in ran["en"]
+          and "Он работал 11 минут" in ran["ru"], ran)
 
 def test_a_refused_heredoc_is_one_line_and_said_not_to_matter(project):
     """The fold held the whole verdict an agent tried to write with `cat`, a
