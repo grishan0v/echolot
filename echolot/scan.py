@@ -28,6 +28,7 @@ from typing import Any, Callable
 from . import benchmodes, mark
 from .config import DEFAULT_PREFIX
 from .runner import KEEP_INSTALLED, SIGNING, signing_args
+from .words import Said
 from .sets import CLASS_ARG
 from .domains import SKIP_DIRS, constants, declared_constants, gradle_module, source_files, submodules
 
@@ -2330,34 +2331,38 @@ def _minify_evidence(variant: dict, script: str) -> str:
     return f"minifyEnabled in buildTypes.{by} of {where}, which {bt} starts from with initWith"
 
 
-def _measures(bt: dict) -> str:
-    """Whether this build type is one to measure on, and why."""
+def _measures(bt: dict) -> Said:
+    """Whether this build type is one to measure on, and why: a `Said`, so
+    that a page says it in its language (#1671)."""
     if bt.get("debuggable"):
-        return "no — debuggable: the runtime runs slower and differently"
+        return Said("scan.measure.debuggable", "no — debuggable: the runtime runs slower and differently")
     if bt.get("added_by") and bt["name"].startswith(NON_MINIFIED_PREFIX):
         twin = BENCHMARK_PREFIX + bt["name"][len(NON_MINIFIED_PREFIX):]
-        return (f"no — built without R8 to generate profiles, so its code is not what users "
-                f"run: measure on {twin}")
+        return Said("scan.measure.non_minified", "no — built without R8 to generate profiles, so its code is not what "
+                    f"users run: measure on {twin}", twin=twin)
     if bt.get("added_by"):
-        return f"yes — release-like, and profileable by {bt['added_by']}"
+        return Said("scan.measure.profileable_by", f"yes — release-like, and profileable by {bt['added_by']}",
+                    by=bt["added_by"])
     if bt.get("name") == "benchmark" or bt.get("profileable"):
-        return "yes — release-like and profileable"
+        return Said("scan.measure.profileable", "yes — release-like and profileable")
     if bt.get("profileable_manifest"):
-        return f"yes — release-like, and profileable by its own manifest, {bt['profileable_manifest']}"
+        return Said("scan.measure.own_manifest", "yes — release-like, and profileable by its own manifest, "
+                    f"{bt['profileable_manifest']}", path=bt["profileable_manifest"])
     if bt.get("profileable_main") and bt.get("debuggable") is False:
         # The tag in `src/main`, merged into every variant (#1034).
-        return f"yes — release-like, and profileable by {bt['profileable_main']}"
+        return Said("scan.measure.profileable_by", f"yes — release-like, and profileable by {bt['profileable_main']}",
+                    by=bt["profileable_main"])
     if bt.get("debuggable") is False or bt.get("name") == "release":
         # AGP builds any build type that is not debuggable as it builds
         # release: said "unknown", a `nightly` made to be measured on was
         # neither named nor preferred (#1285).
-        words = "release — profileable only if the manifest says so"
         made = bt.get("made_from")
         if made:
-            words += (f"; it turns off the debuggable of {made}, which it starts from with initWith, so it was "
-                      "made to be measured on")
-        return words
-    return "unknown"
+            return Said("scan.measure.made_to_measure", "release — profileable only if the manifest says so; it turns "
+                        f"off the debuggable of {made}, which it starts from with initWith, so it was made to be "
+                        "measured on", made=made)
+        return Said("scan.measure.release", "release — profileable only if the manifest says so")
+    return Said("scan.measure.unknown", "unknown")
 
 
 def made_to_measure(bt: dict, build_types: list[dict]) -> str | None:

@@ -653,16 +653,17 @@ def settings(st: dict, head: str, says: dict[str, list[str]], cfg: Config | None
         # speaks of (#812); scan's pick when the config names none of them.
         chosen = measured(cfg, facts) or scan_mod.preferred(facts.variants)
         if chosen:
-            # `measure` is scan's answer to "measure on it?", in its words:
-            # "yes — release-like and profileable", "no — debuggable: …".
-            # The page quotes them as `echolot scan` prints them.
-            measure = _sentence(chosen["measure"])
-            text = Said("ready.set.build.chosen", f"`{chosen['name']}`. Measure on it: {measure}",
+            # `measure` is scan's answer to "measure on it?": "yes —
+            # release-like and profileable", "no — debuggable: …", which a
+            # page says in its language (#1671).
+            measure = chosen["measure"]
+            text = Said("ready.set.build.chosen", f"`{chosen['name']}`. Measure on it: {measure}.",
                         name=chosen["name"], measure=measure)
             if chosen.get("application_id"):
                 text = joined([text, Said("ready.set.build.installs", f"It installs as `{chosen['application_id']}`.",
                                           id=chosen["application_id"])])
-            others = "; ".join(f"`{v['name']}`: {v['measure']}" for v in facts.variants if v["name"] != chosen["name"])
+            others = joined([Said("ready.set.build.other", f"`{v['name']}`: {v['measure']}", name=v["name"],
+                                  measure=v["measure"]) for v in facts.variants if v["name"] != chosen["name"]], "; ")
             row("build", text, start,
                 more=[Said("ready.set.build.others", f"The other builds, and whether to measure on each. {others}.",
                            others=others)] if others else [])

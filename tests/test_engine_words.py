@@ -50,11 +50,11 @@ from tests.test_ui_language import START_STATES  # noqa: E402
 from tests.test_ui_setup import STATES as SETUP_STATES  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-MODULES = {name: ROOT / "echolot" / f"{name}.py" for name in ("ready", "check", "project_setup", "plain")}
-KEY = re.compile(r"(?:ready|check|project_setup|plain)\.[a-z_]+(?:\.[a-z_]+)*")
+MODULES = {name: ROOT / "echolot" / f"{name}.py" for name in ("ready", "check", "project_setup", "plain", "scan")}
+KEY = re.compile(r"(?:ready|check|project_setup|plain|scan)\.[a-z_]+(?:\.[a-z_]+)*")
 
 # Keys whose sentence stays English in every language, each with why. None:
-# every sentence of the three modules has its message.
+# every sentence of these modules has its message.
 ENGLISH_ON_PURPOSE: dict[str, str] = {}
 
 
