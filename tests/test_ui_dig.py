@@ -829,8 +829,7 @@ def test_a_run_that_reached_the_spending_cap_says_so(project, code):
     seen = panel(site)
     check(f"exit {code}: the cap is the reason, said plainly", seen.text.startswith(
         "It reached the spending cap of $10. Claude Code stopped by itself when its own estimate of what it had spent "
-        "reached the cap the page sets, before it had an answer. The investigation is still open, with the rounds it "
-        "has."), seen.text)
+        "reached the cap the page sets, before it had an answer."), seen.text)
     check("what it spent, which its estimate can put past the cap", "reports $10.42 of usage, by its own estimate"
           in seen.text)
     check("its own words, which an error lists in place of a last message",
@@ -856,8 +855,8 @@ def test_ended_without_a_verdict(project):
     site, _, _ = serving(project, {"do": "rounds", "rounds": 2})
     press(site, "dig/start", ticked("main_thread_waits"))
     seen = panel(site)
-    check("it says so", "Claude Code finished, and wrote down no answer. The investigation is still open, with the "
-          "rounds it has." in seen.text, seen.text)
+    check("it says so", "Claude Code finished, and wrote down no answer. Its last words are below." in seen.text,
+          seen.text)
     check("with its last words", seen.one("pre", "dig-said").text
           == "I looked at the report and the code, and have nothing to add.")
     check("the rounds are the investigation's page", "Round 2" in get(site, "hunt/1/answer").body)
@@ -913,8 +912,8 @@ ENDS = {
                "Claude Code остановился с ошибкой. Он завершился, не дойдя до ответа."),
     "capped": ({"do": "budget", "rounds": 2}, "It reached the spending cap of $10. Claude Code stopped by itself",
                "Достигнут предел расходов в 10 $. Claude Code остановился сам"),
-    "no answer": ({"do": "rounds", "rounds": 2}, "Claude Code finished, and wrote down no answer. The investigation "
-                  "is still open", "Claude Code закончил работу и не записал ответа. Его последние слова — ниже."),
+    "no answer": ({"do": "rounds", "rounds": 2}, "Claude Code finished, and wrote down no answer. Its last words are "
+                  "below.", "Claude Code закончил работу и не записал ответа. Его последние слова — ниже."),
     "a few words": ({"do": "text"}, "Claude Code finished. It closed the investigation with a few words",
                     "Claude Code закончил работу. Он закрыл расследование несколькими словами"),
     "stopped": ({"do": "hang", "rounds": 1}, "Stopped. Claude Code and everything it had started were ended.",
@@ -936,6 +935,21 @@ def test_each_end_of_an_agents_run_is_said_in_the_pages_language(project, end):
     check(f"in English as it was ({end})", said["en"].startswith(english), said["en"])
     check(f"in Russian, from the catalog ({end})", said["ru"].startswith(russian), said["ru"])
 
+
+@pytest.mark.parametrize("end", ["capped", "no answer"])
+def test_an_open_investigation_is_said_open_once_on_the_card(project, end):
+    """#1660: the card of a run that reached its cap or ended with no answer
+    said at its start that the investigation was still open, and its last
+    paragraph says so again. Only the last paragraph says it, in English as
+    in Russian."""
+    plan = ENDS[end][0]
+    site, _, _ = serving(project, plan)
+    press(site, "dig/start", ticked("main_thread_waits"))
+    for code, said in (("en", "stays open"), ("ru", "остаётся открытым")):
+        card = page(get(site, "hunt/1/answer", Cookie=f"echolot-lang={code}")).one("section", id="dig")
+        start = card.all("p", "measure")[0].text
+        check(f"the start says nothing of it ({code})", "open" not in start and "открыт" not in start, start)
+        check(f"the last paragraph says it once ({code})", " ".join(card.text.split()).count(said) == 1, card.text)
 
 def test_a_run_cut_short_is_said_in_the_pages_language(project):
     """#1657: the card of a run whose process is gone, in Russian."""
