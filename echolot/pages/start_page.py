@@ -716,7 +716,7 @@ def _run(run: dict[str, Any], link: Link, stop_above: bool = False, head: str = 
         # was kept (#1603).
         parts.append(f'<p class="measure" id="run-end">{kit.prose(run["text"])}</p>')
     elif (run["title"] or run["text"]) and not said_above:
-        text = f" {kit.prose(run['text'])}" if run["text"] else ""
+        text = f" {_whole_on_hover(kit.prose(run['text']), run)}" if run["text"] else ""
         parts.append(f'<p class="measure" id="run-end"><b>{e(run["title"])}</b>{text}</p>')
     if run["counts"]:
         parts.append(_counts(run["counts"]))
@@ -727,6 +727,21 @@ def _run(run: dict[str, Any], link: Link, stop_above: bool = False, head: str = 
         parts.append(f'<p class="small sub measure">{kit.prose(run["todo"])}</p>')
     parts.append(_left_behind(run, link))
     return f'<div class="stack gap-3" id="run" data-state="{e(run["status"])}">{"".join(parts)}</div>'
+
+
+def _whole_on_hover(html: str, run: dict[str, Any]) -> str:
+    """A sentence that names a folder of recordings from elsewhere by its
+    short path (`check.short_folder`), with the whole one in the name's
+    `title` (#1730)."""
+    whole, short = run.get("folder"), run.get("folder_short")
+    if not whole or not short or whole == short:
+        return html
+    name = f">{e(short)}</code>"
+    at = html.find(name)
+    if at < 0:
+        return html
+    opened = html.rfind("<code", 0, at)
+    return html[:opened + 5] + f' title="{e(whole)}"' + html[opened + 5:]
 
 
 def _after(run: dict[str, Any], link: Link, compared: bool = True) -> str:

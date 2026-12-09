@@ -1490,12 +1490,13 @@ def reading(project: Path, st: dict[str, Any], run: dict[str, Any] | None,
 
     if what.get("do") == ELSEWHERE:
         view["folder"] = what.get("folder")
+        view["folder_short"] = short_folder(what.get("folder"))
     if status == job.DONE:
         view["title"] = (Said("check.end.done_short", "Done. The short version:") if view["report"]
                          else Said("check.end.done", "Done."))
         if what.get("do") == ELSEWHERE and view["report"]:
             n = _whole(what.get("count"))
-            folder = what.get("folder")
+            folder = view["folder_short"]
             many = _counted(n, "recording", "recordings") if n else "The recordings"
             text = (f"{many[0].upper() + many[1:]} from `{folder}`, read as a report of their own: your scenarios' "
                     "reports stay as they were.")
@@ -1570,6 +1571,21 @@ def reading(project: Path, st: dict[str, Any], run: dict[str, Any] | None,
 _COLLECTION_ERROR = "collection error:"
 _NOT_INSTALLED = re.compile(r"(?P<package>[\w.]+) is not installed on (?P<device>[^\s.]+)\.")
 _SENTENCE = re.compile(r".+?[.!?](?=\s|$)|.+$")
+
+
+def short_folder(folder: Any) -> Any:
+    """A folder of recordings from elsewhere as a card says it in a
+    sentence (#1730): one in your home as `~/…/<name>`, or as it is where it
+    is no deeper than two folders there; any other by its last two folders,
+    after `…/`. The whole path is the page's to give beside it (`title`)."""
+    if not isinstance(folder, str) or not folder:
+        return folder
+    path = Path(folder)
+    with contextlib.suppress(ValueError, RuntimeError):
+        inside = path.relative_to(Path.home())
+        return "~/" + str(inside) if len(inside.parts) <= 2 else f"~/…/{path.name}"
+    parts = [p for p in path.parts if p != path.anchor]
+    return folder if len(parts) <= 2 else "…/" + "/".join(parts[-2:])
 
 
 def first_cause(lines: list[str]) -> Any:
