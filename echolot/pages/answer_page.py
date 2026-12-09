@@ -530,8 +530,13 @@ def _against(verdict: dict[str, Any], kind: str | None, causes: bool = True) -> 
     entry = verdict.get("against")
     if kind == "regression" and isinstance(entry, dict):
         what = _str(entry.get("what"))
+        # echolot's own words for the reference, which the agent copies from
+        # its brief, in the page's language; the agent's own, as it wrote them
+        # (#1722).
+        ours = verdict_mod.reference_said(what) if what else None
+        said = e(i18n.said(ours)) if ours is not None else _said(what) if what else ""
         return (f'<p class="measure"><b>{e(t("answer.against.title", n=entry.get("report")))}</b>'
-                + (f", {_said(what)}" if what else "") + f'{e(t("answer.against.since"))}</p>'), ""
+                + (f", {said}" if said else "") + f'{e(t("answer.against.since"))}</p>'), ""
     if kind == "hotspots":
         short = f' {e(t("answer.against.none_short"))}' if causes else ""
         return (f'<p class="measure"><b>{e(t("answer.against.none_title"))}</b>{short}</p>',

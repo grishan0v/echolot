@@ -855,6 +855,21 @@ def test_the_page_says_what_the_build_was_set_against(states):
     sure = [li.one("p").text for li in fold(page, "How sure the agent is").one("ul", "sure").all("li")]
     check("and the agent's confidence is about the change, as it gave it",
           sure[0] == "Confident. Five launches in each of two rounds, within 10% of each other.", sure)
+    # The reference in echolot's own words, which an investigation opened from
+    # a page hands the agent to copy (`verdict.reference_what`): the page says
+    # them in its language (#1722).
+    from echolot.pages import i18n
+    hunt, reports = changed(states["many"], against={"report": 1, "what": verdict_mod.reference_what(
+        "2026-12-09 08:31 CET")})
+    hunt["verdict_check"]["against"] = 1
+    check("echolot's words, as they are in English", against(page_of((hunt, reports))) == [
+        "Set against report 1, the report before it, written 2026-12-09 08:31 CET: the causes are what changed "
+        "since it."], against(page_of((hunt, reports))))
+    with i18n.use("ru"):
+        said = [p.text for p in read(answer_page.render(hunt, reports)).all("p") if p.text.startswith("Сравнение")]
+    check("and in Russian on a Russian page", said == [
+        "Сравнение с отчётом 1, предыдущим, записанным 2026-12-09 08:31 CET: причины — то, что изменилось с тех "
+        "пор."], said)
     hunt, reports = copy.deepcopy(states["many"])
     hunt["verdict_check"].pop("against")
     page = page_of((hunt, reports))
