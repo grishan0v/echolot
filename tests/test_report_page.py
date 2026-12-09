@@ -1709,6 +1709,33 @@ def test_the_reports_times_are_in_one_unit_and_to_one_decimal(code):
           == ("1.0 s" if code == "en" else "1,0 с"), page.one("h1").text)
 
 
+@pytest.mark.parametrize("code", ["en", "ru"])
+def test_a_launch_under_a_second_with_no_limit_is_said_in_whole_milliseconds(code):
+    """With no limit, a launch under a second is said as the compare page and
+    the notes say one: in whole milliseconds, its head, its launches and its
+    main thread alike, not "0.4 s" over a median of "0.42 s"."""
+    rep = make([entry("gc_pressure", [])], duration=423.0, budget=None)
+    rep["window"] |= {"duration_ms_min": 413.0, "duration_ms_max": 438.0, "main_thread": {
+        "on_cpu": 297.0, "sleeping": 92.0, "waiting_for_cpu": 0.0, "in_kernel": 3.0, "window_ms": 423.0}}
+    rep = plain.annotate(rep)
+    with i18n.use(code):
+        page = read(report_page.render(rep))
+    ms = "ms" if code == "en" else "мс"
+    clean = lambda node: node.text.replace("\xa0", " ")  # noqa: E731
+    check("the head says 423 ms", clean(page.one("h1").one("span", "pg-num")) == f"423 {ms}", page.one("h1").text)
+    check("the launches, 413, 423 and 438 ms",
+          [clean(b) for b in page.one("ul", "cal").all("b")] == [f"{x} {ms}" for x in (413, 423, 438)],
+          [b.text for b in page.one("ul", "cal").all("b")])
+    well = page.one("div", "mt")
+    check("the main thread's well says the 423 ms", clean(well.one("p", "mt-t")).endswith(f"423 {ms}"), well.text)
+    check("its parts, 297, 92 and 3 ms",
+          [clean(b) for b in well.one("ul", "seg-k").all("b")] == [f"{x} {ms}" for x in (297, 92, 3)],
+          [b.text for b in well.one("ul", "seg-k").all("b")])
+    parts = [page.one("h1"), page.one("p", "pg-sub"), page.one("div", "runs"), well]
+    said = [m for part in parts for m in _TIMES.findall(clean(part))]
+    check("and no time under a second in seconds", said and all(u in ("ms", "мс") for _, u in said), said)
+
+
 
 def test_a_long_name_is_said_in_full_once_on_its_tile(fixture_report):
     """#1549: the composables tile said its first row's whole name three
