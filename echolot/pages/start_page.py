@@ -707,7 +707,7 @@ def _run(run: dict[str, Any], link: Link, stop_above: bool = False, head: str = 
                 + (f' data-poll="{e(poll)}"' if poll else "") + f'>{button}{rows}{note}'
                 f'<p class="vh" role="status" id="run-said">{e(_plain(run["words"]))}</p></div>')
     parts = [rows]
-    said_above = head == "dash.head.rec_failed_at" and run["status"] == "failed"
+    said_above = head in ("dash.head.rec_failed_at", "dash.head.not_started") and run["status"] == "failed"
     if head == "dash.head.read_failed" and run["status"] == "failed" and run["text"]:
         # The head says the reading did not finish: the card says only what
         # was kept (#1603).
@@ -1833,6 +1833,8 @@ def _subtitle(lay: dash.Layout, view: dict[str, Any], check: dict[str, Any] | No
         return [_recording_sub(n)]
     if key == "dash.head.rec_failed_at":
         return [t("dash.sub.rec_failed_at", launch=n["launch"], n=n["recorded"])]
+    if key == "dash.head.not_started":
+        return [str(i18n.said(n["cause"]))] if n.get("cause") else []
     if key == "dash.head.hunting" and n.get("round"):
         return [t("dash.sub.hunting", round=n["round"])]
     if key == "dash.head.answer" and n.get("rounds"):

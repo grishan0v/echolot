@@ -186,6 +186,11 @@ def test_rec_failed(many):
     assert out.headline == dash.Headline("dash.head.rec_failed_at", {"launch": 3, "recorded": 2})
     out = dash.layout(view(many), check(many, run={"status": "stopped", "rows": []}), None, None, [])
     assert out.state == dash.REC_FAILED and out.headline.key == "dash.head.rec_failed"
+    # It failed before its first launch began: the check did not start, and why (#1670).
+    rows = [{"launch": 1, "state": "wait", "unstarted": True}, *launches(["wait"] * 4)[1:]]
+    out = dash.layout(view(many), check(many, run={"status": "failed", "rows": rows, "cause": "No phone."}),
+                      None, None, reports(many))
+    assert out.state == dash.REC_FAILED and out.headline == dash.Headline("dash.head.not_started", {"cause": "No phone."})
     # Every launch recorded and the reading ended short: the reading did not finish (#1603).
     rows = launches(["done"] * 5)
     rows[-1]["state"] = "failed"

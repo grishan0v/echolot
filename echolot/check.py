@@ -1217,6 +1217,11 @@ def rows(run: dict[str, Any], collect: dict[str, Any] | None, now: float | None 
                     if cooled:
                         row["cooled"] = cooled
                     out.append(row)
+                elif i == done + 1 and how == "failed" and not done and not own.get("stage"):
+                    # The recording failed before its first launch began, as
+                    # for an app that is not installed: no launch ended short,
+                    # and its cell waits like the others (#1670).
+                    out.append({"state": "wait", "name": name, "note": "", "launch": i, "unstarted": True})
                 elif i == done + 1 and how != "wait":
                     where = stages_of(own, now) if how == "now" else None
                     ended = ended_in(own, how, _end_of(own, step)) if how in _ENDED else None
@@ -1545,6 +1550,10 @@ def reading(project: Path, st: dict[str, Any], run: dict[str, Any] | None,
         view["said"] = {"who": ended.get("shown") or where or "",
                         "lines": job.said(project, JOB, str(where), lines=SAID_LINES),
                         "log": ended.get("log") or "", "gradle": _gradle_log(project, run, ended)}
+        if where == "collect" and any(r.get("unstarted") for r in view["rows"]):
+            # What stopped it before the first launch, in a sentence for the
+            # line under the head (#1670).
+            view["cause"] = first_cause(view["said"]["lines"])
         if not any(line.strip() for line in view["said"]["lines"]):
             # A command that printed nothing left no reason above to put
             # right (#1603).
@@ -1556,6 +1565,29 @@ def reading(project: Path, st: dict[str, Any], run: dict[str, Any] | None,
             view["todo"] = Said("check.todo.arrow", "What the command says above is the reason, and its line that "
                                 "starts with → says what to do about it. Then press the button again.")
     return view
+
+
+_COLLECTION_ERROR = "collection error:"
+_NOT_INSTALLED = re.compile(r"(?P<package>[\w.]+) is not installed on (?P<device>[^\s.]+)\.")
+_SENTENCE = re.compile(r".+?[.!?](?=\s|$)|.+$")
+
+
+def first_cause(lines: list[str]) -> Any:
+    """The first sentence of what stopped a recording before its first launch,
+    from the lines its command printed: the one that says `collection error:`,
+    else the last; without that prefix. In the page's language where echolot
+    knows it, as an app that is not installed on the phone; else the
+    command's own words. None where it printed nothing."""
+    said = [line.strip() for line in lines if line.strip()]
+    line = next((x for x in said if x.startswith(_COLLECTION_ERROR)), said[-1] if said else "")
+    line = line.removeprefix(_COLLECTION_ERROR).strip()
+    if not line:
+        return None
+    missing = _NOT_INSTALLED.match(line)
+    if missing:
+        return Said("check.cause.not_installed", f"{missing['package']} is not installed on {missing['device']}.",
+                    package=missing["package"], device=missing["device"])
+    return _SENTENCE.match(line).group(0)
 
 
 # What a run that ended says, where more than one ending says it.
