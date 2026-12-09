@@ -37,6 +37,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from echolot import check as check_mod  # noqa: E402
 from echolot import elsewhere, job, ui  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_report_page import known, read  # noqa: E402
@@ -387,8 +388,9 @@ def test_read_them_makes_a_report_of_their_own_and_the_scenarios_stays(project):
           (project.root / ".echolot" / "out" / "report.json").read_bytes() == mine)
     page = page_of(site)
     end = page.one("p", id="run-end").text
-    check("the start page says what came of it", end == (
-        f"Done. The short version: 4 recordings from {folder}, read as a report of their own: your scenarios' "
+    short = f"…/{folder.parent.name}/{folder.name}"
+    check("the start page says what came of it, the folder by its short path (#1730)", end == (
+        f"Done. The short version: 4 recordings from {short}, read as a report of their own: your scenarios' "
         "reports stay as they were."), end)
     see = page.one("section", id="board").one("a", "bd-go")
     check("See the report opens the report they made, the one the page shows (#1677)",
@@ -420,7 +422,7 @@ def test_a_finished_reading_shows_its_report_on_the_start_page(project, scenario
     check("its checks, whose See the report opens the folder's", see.attrs["href"] == f"/{site.token}/elsewhere",
           see.attrs)
     check("the run's card says where the recordings came from", page.one("p", id="run-end").text.startswith(
-        f"Done. The short version: 5 recordings from {folder}"))
+        f"Done. The short version: 5 recordings from …/{folder.parent.name}/{folder.name}"))
     check("a check of the app stays the press", button_of(page) == "Check the app", button_of(page))
     check("nothing is said twice: the run's card has no counts the board has, and the Check card no See the report",
           not page.one("section", id="run-card").all("ul", "counts") and not [
@@ -501,7 +503,7 @@ def test_a_read_that_fails_says_what_analyze_said(project):
 def test_running_words_name_the_folder(project):
     project.ready()
     run = {"status": job.RUNNING, "what": {"do": "elsewhere", "folder": "~/ci"}, "steps": [{"id": "analyze"}]}
-    from echolot import check as check_mod
+
     check("what is running, in a sentence", check_mod.running_words(run, None)
           == "The recordings from `~/ci` are being read.")
 
@@ -527,3 +529,40 @@ def test_no_report_of_its_own_yet(project):
     reply = get(site_of(project.ready()), "elsewhere")
     check("a page that says how one comes", reply.status == 404 and "Trace files from elsewhere" in reply.body, reply.status)
     check("the server is the one routes table", ui.find("GET", "elsewhere")[0].name == "elsewhere-report")
+
+
+
+@pytest.mark.parametrize("code", ["en", "ru"])
+def test_the_steps_card_names_the_folder_by_a_short_path_with_the_whole_on_hover(project, code):
+    """#1730: the Steps card said the whole absolute path of the folder it
+    read, long, and with the local user's name in it. It says the last two
+    folders now, the whole path in the name's `title`."""
+    project.ready()
+    site, _ = serving(project)
+    folder = recordings(project.root.parent / "builds" / "ci", "coldStart_iter000.perfetto-trace")
+    press(site, "elsewhere/read", {"folder": str(folder), "group": "coldStart", "scenario": "coldStart"})
+    end = read(get(site, Cookie=f"echolot-lang={code}").body).one("p", id="run-end")
+    name = next(c for c in end.all("code") if c.text.endswith("/ci"))
+    check("the short path in the sentence", name.text == "…/builds/ci"
+          and str(folder) not in end.text and (code == "en") == ("recording from" in end.text), end.text)
+    check("the whole one on hover", name.attrs.get("title") == str(folder), name.attrs)
+
+
+def test_a_short_folder_is_its_last_two_or_under_home(monkeypatch, tmp_path):
+    """`check.short_folder`: in your home `~/…/<name>`, or as it is two
+    folders deep; elsewhere the last two after `…/`; a short one as it is."""
+    monkeypatch.setattr(check_mod.Path, "home", classmethod(lambda cls: tmp_path))
+    check("deep in your home", check_mod.short_folder(str(tmp_path / "a" / "b" / "ci")) == "~/…/ci")
+    check("near the top of it", check_mod.short_folder(str(tmp_path / "builds" / "ci")) == "~/builds/ci")
+    check("elsewhere, the last two", check_mod.short_folder("/srv/runs/2026/ci") == "…/2026/ci")
+    check("a short one as it is", check_mod.short_folder("/srv/ci") == "/srv/ci")
+    check("nothing is nothing", check_mod.short_folder(None) is None and check_mod.short_folder("") == "")
+
+
+def test_a_report_from_elsewhere_that_does_not_read_is_no_entry(project):
+    """`elsewhere.entry`: a report.json that is there and does not read
+    shows no report on the start page."""
+    out = project.ready().root / ".echolot" / "out" / "elsewhere"
+    out.mkdir(parents=True)
+    (out / "report.json").write_text("{not json", encoding="utf-8")
+    check("no entry", elsewhere.entry(project.root, {}) is None)

@@ -19223,6 +19223,21 @@ def _hunting_run_card_check(_report):
     assert start_page._beside(found, regress, compared=False) is found
     assert start_page._beside({"run": {**run, "status": "running"}}, hunting, compared=True)["run"]["compare"]
 
+
+@logic("ui: the Steps card names a folder of recordings from elsewhere by a short path, the whole one on hover "
+       "(#1730)")
+def _short_folder_check(_report):
+    from pathlib import Path
+
+    from . import check as check_mod
+    from .pages import kit, start_page
+    assert check_mod.short_folder("/srv/runs/2026/ci") == "…/2026/ci"
+    assert check_mod.short_folder("/srv/ci") == "/srv/ci"
+    assert check_mod.short_folder(str(Path.home() / "a" / "b" / "ci")) == "~/…/ci"
+    run = {"folder": "/srv/runs/2026/ci", "folder_short": "…/2026/ci"}
+    html = start_page._whole_on_hover(kit.prose("5 recordings from `…/2026/ci`, read."), run)
+    assert 'title="/srv/runs/2026/ci"' in html and ">…/2026/ci</code>" in html, html
+
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
     """[(check name, None if it passed else why)] — the judging half.
 
