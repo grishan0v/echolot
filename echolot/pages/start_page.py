@@ -1567,14 +1567,35 @@ def _warned(rep: dict[str, Any], notes_id: str) -> str:
     return warned
 
 
+def brief(level: Any, name: str, took: Any, line: Any, href: str, see: str) -> str:
+    """One report in the list where the page says its verdict elsewhere: its
+    pill, its name and its time, the line of when it was made and from what,
+    and a button whose words name the report it opens. Not the verdict's
+    paragraph: the board says it, or the head and its line."""
+    time = f" · {kit.said_ms(plain.hum(took))}" if isinstance(took, (int, float)) and took > 0 else ""
+    return (f'<li class="rep"><div class="rowf">{kit.verdict_pill(level)}'
+            f'<span class="small sub">{e(name)}{e(time)}</span></div>'
+            f'<p class="small sub measure">{kit.prose(line)}</p>'
+            f'<div class="rowf"><a class="btn line" href="{e(href)}">{e(see)}</a></div></li>')
+
+
 def _reports(view: dict[str, Any], link: Link, far_card: str = "", own: bool = True) -> str:
     """The last report of each scenario, then the report of recordings from
     elsewhere (`far_card`). A report opens; what does not read is said, not
     linked. Not `own` where the Scenarios card has the scenarios' reports
     (`_scenarios`), or the board says what the card would (`_board`): then
-    the rest alone, and nothing where there is none."""
+    the rest alone, and nothing where there is none. Where the board is the
+    one scenario's report and the folder's is listed, the scenario's comes
+    first, in brief (`brief`), so the list holds both and the verdict is
+    said once."""
     several = len(view["latest"]) > 1
     cards = []
+    shown = view["latest"][0] if far_card and not own and not several and view["latest"] else None
+    if shown and shown.get("path") is not None and shown.get("verdict") is not None:
+        href = link("report-of", scenario=shown["key"]) if shown["key"] else link("report")
+        if href:
+            cards.append(brief(shown["verdict"].get("level"), shown.get("scenario") or "", shown.get("took_ms"),
+                               shown.get("plain_beside") or shown["plain"], href, t("start.see_report")))
     for rep in view["latest"] if own else ():
         href = link("report-of", scenario=rep["key"]) if rep["key"] else link("report")
         verdict = rep.get("verdict")
