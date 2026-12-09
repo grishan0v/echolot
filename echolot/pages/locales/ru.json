@@ -1019,7 +1019,7 @@
   "verdict.why.no_detector": "в отчёте {report} нет проверки `{detector}` (в нём есть {detectors})",
   "verdict.why.no_detector_none": "в отчёте {report} нет проверки `{detector}`, как и других проверок",
   "verdict.why.no_row": "в отчёте {report} у проверки `{detector}` нет строки `{location}`{hint}{cut}",
-  "verdict.why.nowhere": "в отчёте {report} нет строки `{location}` ни в одной проверке, ни среди его меток{cut}",
+  "verdict.why.nowhere": "в отчёте {report} нет строки `{location}` ни в одной проверке, ни среди меток{cut}",
   "verdict.why.hint.elsewhere": " — это место есть в строках {detectors}",
   "verdict.why.hint.rows": " — её строки: {rows}",
   "verdict.why.hint.rows_more": " — её строки: {rows} и ещё {more}",

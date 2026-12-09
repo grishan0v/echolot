@@ -19377,7 +19377,7 @@ def _citation_reason_check(_report):
              ({"report": 2, "location": "inflate"}, "report 2 is not one of this investigation's reports (it has 1)",
               "отчёт 2 — не из отчётов этого расследования (у него есть 1)"),
              ({"report": 1, "location": "x"}, 'report 1 has no row at "x", in any detector or among its markers',
-              "в отчёте 1 нет строки `x` ни в одной проверке, ни среди его меток"),
+              "в отчёте 1 нет строки `x` ни в одной проверке, ни среди меток"),
              ("x", "it does not read as a citation", "это не читается как ссылка на измерение")]
     for entry, english, russian in cases:
         _, why = verdict_mod.rows_at(reports, entry)

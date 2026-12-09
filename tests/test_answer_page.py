@@ -568,7 +568,7 @@ def test_a_russian_page_says_why_a_citation_cannot_be_shown_in_russian(states):
         "DiskReader "
         "— в том отчёте она ничего не нашла.",
         "Приведено из раунда 1, no such row, и показать это больше нельзя: в отчёте 1 нет строки no such row ни в "
-        "одной проверке, ни среди его меток."], said)
+        "одной проверке, ни среди меток."], said)
     left = [re.sub(rf"{silent}|DiskReader|no such row", "", s) for s in said]
     check("no English left in those rows", not any(re.search(r"[A-Za-z]", s) for s in left), left)
     _, why = verdict_mod.rows_at(reports, hunt["verdict"]["causes"][2]["evidence"][0])
