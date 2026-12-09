@@ -795,8 +795,10 @@ def start(project: Path, config: str, found: dict[str, Any], run: dict[str, Any]
     moment, not as the page that sent it saw it.
     """
     if run is not None and run["status"] == job.RUNNING:
-        raise Refusal("A check is already running", f"{running_words(run, state.collect_state(project))} This press "
-                      "started nothing: one check runs at a time. The start page shows how far it is.")
+        raise Refusal(Said("check.refused.running", "A check is already running"), joined([
+            running_words(run, state.collect_state(project)),
+            Said("check.refused.one_at_a_time", "This press started nothing: one check runs at a time. The start "
+                 "page shows how far it is.")]))
     if found.get("why"):
         raise Refusal("The check cannot start", found["why"])
     choice = chosen(found, press["scenario"])
@@ -1281,20 +1283,90 @@ def rows(run: dict[str, Any], collect: dict[str, Any] | None, now: float | None 
     return out
 
 
-def running_words(run: dict[str, Any], collect: dict[str, Any] | None) -> str:
+# What a launch, or a round, is doing, as `running_words` says it after its
+# name, by the stage it is at (`STAGE_WORDS`' words).
+_DOING = {runner.STOP: "check.doing.stop", runner.COOL: "check.doing.cool", runner.TRACE: "check.doing.trace",
+          runner.OPEN: "check.doing.open", runner.RUN: "check.doing.run", runner.RECORD: "check.doing.record",
+          runner.SAVE: "check.doing.save", runner.BUILDING: "check.doing.build", runner.ON_PHONE: "check.doing.phone",
+          runner.LAUNCHES: "check.doing.launches", runner.COLLECTING: "check.doing.collect"}
+
+
+def running_words(run: dict[str, Any], collect: dict[str, Any] | None) -> Said:
     """What is running, in a sentence: for a second press that is refused,
-    and for a screen reader while the list moves."""
+    and for a screen reader while the list moves. A page says it in its
+    language: the scenario as it is, the step under way and what it is
+    doing in the page's words (`_step_said`, `_doing_said`)."""
     what = run.get("what") or {}
     if what.get("do") == ELSEWHERE:
         # Recordings from a folder (`echolot/elsewhere.py`): no check of a
         # scenario, and nothing but the reading.
-        return f"The recordings from `{what.get('folder') or 'a folder'}` are being read."
+        folder = what.get("folder") or "a folder"
+        return Said("check.running.folder", f"The recordings from `{folder}` are being read.", folder=folder)
     scenario = what.get("scenario")
     about_what = f" of `{scenario}`" if scenario else ""
-    now = next((r for r in rows(run, collect) if r["state"] == "now"), None)
+    listed = rows(run, collect)
+    now = next((r for r in listed if r["state"] == "now"), None)
     if now is None:
-        return f"A check{about_what} is running."
-    return f"A check{about_what} is running: {now['name'][0].lower() + now['name'][1:]}, {now['note'].rstrip('…')}."
+        text = f"A check{about_what} is running."
+        return Said("check.running.of", text, scenario=scenario) if scenario else Said("check.running.any", text)
+    step = _step_said(run, now, sum(1 for r in listed if r.get("launch")))
+    doing = _doing_said(run, collect, now)
+    text = f"A check{about_what} is running: {step}, {doing}."
+    if scenario:
+        return Said("check.running.of_at", text, scenario=scenario, step=step, doing=doing)
+    return Said("check.running.at", text, step=step, doing=doing)
+
+
+def _step_said(run: dict[str, Any], row: dict[str, Any], launches: int) -> Said | str:
+    """The name of the row under way, as a sentence goes on after "A check
+    is running:": its name with a small first letter. A row of no step
+    this knows keeps its name as it is."""
+    name = row["name"][:1].lower() + row["name"][1:]
+    if row.get("launch"):
+        if _noun(str((run.get("what") or {}).get("mode") or "launch"))[0] == "launch":
+            return Said("check.step.launch", name, i=row["launch"], n=launches)
+        return Said("check.step.run", name, i=row["launch"], n=launches)
+    if row.get("round"):
+        return Said("check.step.round", name)
+    step = row.get("step")
+    if step == "compare":
+        of = against_of(run)
+        return (Said("check.step.compare_round", name, round=of["round"], hunt=of["hunt"]) if of
+                else Said("check.step.compare", name))
+    keys = {"collect": "check.step.collect", "analyze": "check.step.analyze"}
+    return Said(keys[step], name) if step in keys else name
+
+
+def _doing_said(run: dict[str, Any], collect: dict[str, Any] | None, row: dict[str, Any]) -> Said | str:
+    """What the row under way is doing, its note without the ellipsis: a
+    launch by its stage, a round by where its `collect` says it is
+    (`_round_said`), a step by its own word."""
+    text = row["note"].rstrip("…")
+    if row.get("launch"):
+        stage = row.get("stage") or (runner.COOL if row.get("doing") == "cool" else runner.RECORD)
+        return Said(_DOING[stage], text) if stage in _DOING else text
+    if row.get("round"):
+        return _round_said(_own(run, collect), _whole((run.get("what") or {}).get("expect")), text)
+    keys = {"collect": "check.doing.running", "analyze": "check.doing.reading", "compare": "check.doing.comparing"}
+    return Said(keys[row["step"]], text) if row.get("step") in keys else text
+
+
+def _round_said(own: dict[str, Any], expect: int | None, text: str) -> Said:
+    """Where a macrobenchmark's round is, `text` as `_macrobenchmark` says it
+    (`runner.round_words`), with the message a page says it with."""
+    phase = own.get("phase")
+    if own.get("cooling"):
+        return Said(_DOING[runner.COOL], text)
+    if phase in (runner.BUILDING, runner.COLLECTING):
+        return Said(_DOING[phase], text)
+    if phase != runner.ON_PHONE:
+        return Said("check.doing.running", text)
+    written = _whole(own.get("written")) or 0
+    if not written:
+        return Said("check.doing.phone_ready", text)
+    if expect and written < expect:
+        return Said("check.doing.phone_launch", text, i=written + 1, n=expect)
+    return Said("check.doing.phone_recorded", text, n=written)
 
 
 def _kept(done: int) -> str:
