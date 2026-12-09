@@ -1574,9 +1574,9 @@ def test_a_recording_that_fails_shows_what_collect_said(project):
     site, echolot = serving(project.ready(), fail="collect", says=said)
     press(site, fields={"what": "record:coldStart"})
     page = page_of(site)
-    check("the head says where it stopped short, and the run's card does not say it again",
-          page.one("h1").text == "The recording stopped short"
-          and page.one("p", "dash-sub").text == "At launch 1, after 0 launches recorded"
+    check("it failed before its first launch: the head says the check did not start, its line why, and the run's "
+          "card does not say it again (#1670)", page.one("h1").text == "The check did not start"
+          and page.one("p", "dash-sub").text == "com.example.app is not installed on EXAMPLE0001."
           and not page.all("p", id="run-end"), page.one("section", id="run-card").text)
     check("then the command, as a person would type it", page.one("div", id="run").all("code")[0].text
           == "echolot collect -c echolot.yml -n 5")
@@ -1585,9 +1585,64 @@ def test_a_recording_that_fails_shows_what_collect_said(project):
     check("with where everything it printed is", ".echolot/log/check.collect.log" in page.one("div", id="run").text
           and (project.root / ".echolot" / "log" / "check.collect.log").is_file())
     check("and what to do", "Put that right, then press the button again." in page.one("div", id="run").text)
-    check("the first launch is the one that did not finish", rows(page)[0] == ("failed", "Launch 1 of 5", "did not finish")
-          and rows(page)[-1] == ("wait", "Reading the recordings", ""))
+    check("no launch is marked as one that did not finish: none began", rows(page)[0] == ("wait", "Launch 1 of 5", "")
+          and "failed" not in [r[0] for r in rows(page)] and rows(page)[-1] == ("wait", "Reading the recordings", ""))
     check("the button is there to press again", button(page).text == "Check again" and "disabled" not in button(page).attrs)
+
+
+def test_a_check_that_did_not_start_says_why_in_the_pages_language(project):
+    """#1670: the head of a check that failed before its first launch, and the
+    line under it, on a Russian page; a cause echolot has no words for is the
+    first sentence of the command's own."""
+    said = "com.example.app is not installed on EXAMPLE0001. Install the build you mean to measure, and collect again."
+    site, _ = serving(project.ready(), fail="collect", says=said)
+    press(site, fields={"what": "record:coldStart"})
+    page = read(get(site, Cookie="echolot-lang=ru").body)
+    check("the head, and the cause in Russian", page.one("h1").text == "Проверка не началась"
+          and page.one("p", "dash-sub").text == "Приложения com.example.app нет на телефоне EXAMPLE0001.",
+          (page.one("h1").text, page.one("p", "dash-sub").text))
+    site, _ = serving(project, fail="collect", says="the phone went to sleep. Wake it and press again.")
+    press(site, fields={"what": "record:coldStart"})
+    check("an unknown cause: its first sentence, as the command said it",
+          page_of(site).one("p", "dash-sub").text == "the phone went to sleep.")
+
+
+def test_a_launch_that_failed_once_begun_is_still_the_one_that_did_not_finish(project):
+    a_run(project.ready(), "collect", done=0, end="failed")
+    said = project.root / ".echolot" / "log" / "collect.json"
+    stood = json.loads(said.read_text())
+    said.write_text(json.dumps({**stood, "stages": ["stop", "trace", "open", "record", "save"], "stage": "open",
+                                "stage_at": stood["started"] + 3, "finished": stood["started"] + 5, "exit": 2}),
+                    encoding="utf-8")
+    page = page_of(site_of(project))
+    check("launch 1 began and ended short: the head says where", page.one("h1").text == "The recording stopped short"
+          and page.one("p", "dash-sub").text == "At launch 1, after 0 launches recorded" and rows(page)[0][0] == "failed")
+
+
+@pytest.mark.parametrize("code", ["en", "ru"])
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+def test_in_a_browser_at_390_the_cause_of_a_check_that_did_not_start_is_whole(chrome, project, adb, code, dark):
+    a_run(project.ready(), "collect", done=0, launches=5, end="failed")
+    (project.root / ".echolot" / "log" / "check.collect.log").write_text(
+        "device EXAMPLE0001\ncollection error: com.example.longer.application is not installed on EXAMPLE0001. "
+        "Install the build you mean to measure, and collect again.\n", encoding="utf-8")
+    with running(project) as server:
+        tab = chrome.page(390, 900, reduce=True, dark=dark)
+        try:
+            tab.send("Network.setCookie", {"name": "echolot-lang", "value": code,
+                                           "url": f"http://{ui.HOST}:{server.site.port}/"})
+            tab.goto(f"http://{ui.HOST}:{server.site.port}/{server.site.token}/")
+            box = tab.eval("(() => { const p = document.querySelector('.dash-sub'), s = p.firstElementChild,"
+                           " r = s.getBoundingClientRect(), c = getComputedStyle(s);"
+                           " return {text: s.textContent, right: r.right, width: innerWidth,"
+                           " clipped: s.scrollWidth > s.clientWidth || s.scrollHeight > s.clientHeight + 1"
+                           " || c.textOverflow === 'ellipsis' || getComputedStyle(p).webkitLineClamp !== 'none'}; })()")
+            whole = {"en": "com.example.longer.application is not installed on EXAMPLE0001.",
+                     "ru": "Приложения com.example.longer.application нет на телефоне EXAMPLE0001."}[code]
+            check("the first sentence of the cause, whole and inside the screen",
+                  box["text"] == whole and box["right"] <= box["width"] and not box["clipped"], box)
+        finally:
+            tab.close()
 
 
 def test_a_run_that_ended_is_drawn_as_it_was_while_it_went(project):

@@ -269,13 +269,19 @@ def _recording(run: dict[str, Any], many: frozenset[str]) -> Layout:
 def _failed(run: dict[str, Any], offer: dict[str, Any], many: frozenset[str]) -> Layout:
     """A check that ended short: the launch it ended at, and how many were
     recorded before that; or, where no launch did and the reading of the
-    recordings ended short, that the reading did not finish (#1603)."""
+    recordings ended short, that the reading did not finish (#1603); or,
+    where the recording failed before its first launch began, that the check
+    did not start, and why (#1670)."""
     launches, _ = _launches(run)
     ended = next((r for r in launches if r.get("state") in _ENDED_SHORT), None)
     numbers = ({"launch": ended["launch"], "recorded": sum(1 for r in launches if r.get("state") == "done")}
                if ended else {})
     read = any(r.get("step") == "analyze" and r.get("state") in _ENDED_SHORT for r in run.get("rows") or ())
     key = "dash.head.rec_failed_at" if ended else "dash.head.read_failed" if read else "dash.head.rec_failed"
+    if not ended and any(r.get("unstarted") for r in launches):
+        # It failed before its first launch began: the head says the check
+        # did not start, and the line under it why (#1670).
+        key, numbers = "dash.head.not_started", {"cause": run.get("cause")}
     return Layout(REC_FAILED, Headline(key, numbers),
                   _check_press(offer, "check_again"), (),
                   Cards(("run",), ("ready",) if DEVICES in many else ()), many)

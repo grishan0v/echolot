@@ -19120,6 +19120,29 @@ def _metka_check(_report):
         assert i18n.t("dig.left.none") == "Меток, которые ставил агент, в коде не осталось."
         assert i18n.t("answer.fact.markers", n=1) == "1 метка агента в приложении"
 
+
+@logic("ui: a check whose recording failed before its first launch began says it did not start, why in the page's "
+       "language, and marks no launch as one that did not finish (#1670)")
+def _not_started_check(_report):
+    from . import check as check_mod
+    from .pages import dash, i18n
+    run = {"what": {"mode": "launch", "launches": 3},
+           "steps": [{"id": "collect", "status": "failed", "started": 1.0, "finished": 9.0}]}
+    for own, first in (({"started": 1.5, "iterations": 3, "done": 0}, "wait"),
+                       ({"started": 1.5, "iterations": 3, "done": 0, "stage": "open", "stage_at": 2.0}, "failed")):
+        rows = check_mod.rows(run, own, now=2.0)
+        assert rows[0]["state"] == first, (own, rows[0])
+        key = dash._failed({"rows": rows, "cause": "x."}, {}, frozenset()).headline.key
+        assert key == ("dash.head.not_started" if first == "wait" else "dash.head.rec_failed_at"), key
+    cause = check_mod.first_cause(["device EXAMPLE0001", "collection error: com.example.app is not installed on "
+                                   "EXAMPLE0001. Install the build you mean to measure."])
+    assert str(cause) == "com.example.app is not installed on EXAMPLE0001.", cause
+    with i18n.use("ru"):
+        assert i18n.said(cause) == "Приложения com.example.app нет на телефоне EXAMPLE0001.", i18n.said(cause)
+        assert i18n.t("dash.head.not_started") == "Проверка не началась"
+    assert check_mod.first_cause(["collection error: no phone. Plug one in."]) == "no phone."
+    assert check_mod.first_cause([""]) is None
+
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
     """[(check name, None if it passed else why)] — the judging half.
 
