@@ -19360,6 +19360,34 @@ def _confidence_words_check(_report):
         assert said == [w[:1].upper() + w[1:] for w in words], (code, said)
 
 
+@logic("answer page: why a citation cannot be shown is echolot's own sentence, said in the page's language through "
+       "the catalogs, its English the same everywhere else (#1639)")
+def _citation_reason_check(_report):
+    from . import verdict as verdict_mod
+    from .pages import i18n
+
+    reports = {1: {"detectors": [{"id": "monitor_contention", "rows": []},
+                                 {"id": "main_thread_block", "rows": [{"location": "inflate"}]}], "markers": {"rows": []}}}
+    cases = [({"report": 1, "detector": "monitor_contention", "location": "DiskReader"},
+              'report 1: monitor_contention has no row at "DiskReader" — it is silent in that report',
+              "в отчёте 1 у проверки `monitor_contention` нет строки `DiskReader` — в том отчёте она ничего не нашла"),
+             ({"report": 1, "detector": "monitor_contention", "location": "inflate"},
+              'report 1: monitor_contention has no row at "inflate" — that location is a row of main_thread_block',
+              "в отчёте 1 у проверки `monitor_contention` нет строки `inflate` — это место есть в строках main_thread_block"),
+             ({"report": 2, "location": "inflate"}, "report 2 is not one of this investigation's reports (it has 1)",
+              "отчёт 2 — не из отчётов этого расследования (у него есть 1)"),
+             ({"report": 1, "location": "x"}, 'report 1 has no row at "x", in any detector or among its markers',
+              "в отчёте 1 нет строки `x` ни в одной проверке, ни среди его меток"),
+             ("x", "it does not read as a citation", "это не читается как ссылка на измерение")]
+    for entry, english, russian in cases:
+        _, why = verdict_mod.rows_at(reports, entry)
+        assert why == english and i18n.said(why, "en") == english, why
+        assert i18n.said(why, "ru") == russian, i18n.said(why, "ru")
+    _, why = verdict_mod.rows_at({1: {"detectors": []}}, {"report": 1, "detector": "anr", "location": "x"})
+    assert why == "report 1 has no detector anr (it has none)", why
+    assert i18n.said(why, "ru") == "в отчёте 1 нет проверки `anr`, как и других проверок", i18n.said(why, "ru")
+
+
 @logic("plain: a verdict on a window whose end was not found says which end and that the time was not judged, with "
        "no window and no ratio to the limit (#1540)")
 def _unjudged_verdict_check(_report):

@@ -304,6 +304,8 @@ def _evidence(c: dict[str, Any], cited: _Cited, rove: bool = False) -> str:
     elif not gone:
         out.append(f'<p class="small sub">{e(t("answer.cites_none"))}</p>')
     for entry, why in gone:
+        # echolot's own reason, in the page's language (#1639), its names as code.
+        why = Html(kit.prose(i18n.said(why)))
         if isinstance(entry, dict) and _str(entry.get("location")):
             what = markup("answer.gone_at", n=entry.get("report"), location=entry["location"], why=why)
         else:

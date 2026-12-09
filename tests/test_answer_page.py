@@ -551,6 +551,42 @@ def test_a_report_that_does_not_read_and_a_citation_that_does_not(states):
           "The answer cites no measurement for this cause." in panel_of(read(answer_page.render(hunt, reports)), "cause-3").text)
 
 
+def test_a_russian_page_says_why_a_citation_cannot_be_shown_in_russian(states):
+    """#1639: on a Russian answer page the row «Приведено из раунда 1, …»
+    gave its reason in echolot's English, "report 1: monitor_contention has
+    no row at "main" — it is silent in that report". The page says it
+    through the catalogs; the English it stands for stays as it is."""
+    from echolot.pages import i18n
+    hunt, reports = copy.deepcopy(states["many"])
+    silent = next(d for d in reports[1]["detectors"] if not d.get("rows"))["id"]
+    hunt["verdict"]["causes"][2]["evidence"] = [{"report": 1, "detector": silent, "location": "DiskReader"},
+                                                {"report": 1, "location": "no such row"}]
+    with i18n.use("ru"):
+        said = [p.text for p in panel_of(read(answer_page.render(hunt, reports)), "cause-3").all("p", "gone")]
+    check("each reason in Russian, names as they are", said == [
+        f"Приведено из раунда 1, DiskReader, и показать это больше нельзя: в отчёте 1 у проверки {silent} нет строки "
+        "DiskReader "
+        "— в том отчёте она ничего не нашла.",
+        "Приведено из раунда 1, no such row, и показать это больше нельзя: в отчёте 1 нет строки no such row ни в "
+        "одной проверке, ни среди его меток."], said)
+    left = [re.sub(rf"{silent}|DiskReader|no such row", "", s) for s in said]
+    check("no English left in those rows", not any(re.search(r"[A-Za-z]", s) for s in left), left)
+    _, why = verdict_mod.rows_at(reports, hunt["verdict"]["causes"][2]["evidence"][0])
+    check("the reason itself is the English it was", why == f'report 1: {silent} has no row at "DiskReader" — it is '
+          "silent in that report", why)
+
+
+def test_a_citation_of_a_report_with_no_checks_says_so_in_either_language():
+    """#1639: a report that lists no check at all, and a citation that names
+    one: its reason says the report has none, in English and in Russian."""
+    from echolot.pages import i18n
+    _, why = verdict_mod.rows_at({1: {"detectors": []}}, {"report": 1, "detector": "anr", "location": "DiskReader"})
+    check("in English, as the hunt's check writes it", why == "report 1 has no detector anr (it has none)"
+          and i18n.said(why, "en") == why, why)
+    check("in Russian, on a Russian page", i18n.said(why, "ru") == "в отчёте 1 нет проверки `anr`, как и других проверок",
+          i18n.said(why, "ru"))
+
+
 # --- the states -----------------------------------------------------------------------------
 
 def test_one_cause(states):
