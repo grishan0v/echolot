@@ -1528,6 +1528,7 @@
   "dig.question.the_window": "the window",
   "dig.question.slower": "What made {name} {by} slower than the report before it?",
   "dig.question.worse": "What got worse in {name} since the report before it?",
+  "dig.question.change": "{name} got worse since the report before it, in the checks below, as `echolot compare` found them. Find what made them worse, and where that is in the code.",
   "dig.question.found": "What is behind what the report found in {name}?",
   "dig.question.over": "What makes {name} take {took} against a time limit of {limit}?",
   "dig.question.within": "What is behind the {took} {name} takes, within its time limit of {limit}?",

@@ -160,6 +160,33 @@ def test_the_screen_the_request_and_the_investigation_ask_one_question(project, 
           record["question"] == SLOWER == echolot.ran[0][1], record["question"])
 
 
+@pytest.mark.parametrize("lang, said", [
+    ("en", "coldStart got worse since the report before it, in the checks below, as echolot compare found them."),
+    ("ru", "В coldStart стало хуже с предыдущего отчёта — в проверках ниже, как их нашёл echolot compare."),
+])
+def test_the_screen_says_the_change_in_the_page_s_language_and_the_agent_gets_it_in_english(project, lang, said):
+    """#1717: the question about the change showed in English on a Russian
+    screen. The screen says it from the catalog; the request the agent gets
+    keeps the English, the same words as the English screen."""
+    checked_again(project)
+    site, _, _ = serving(project)
+    consent = page(press(site, "dig/ask", ticked("main_thread_block"), Cookie=f"echolot-lang={lang}"))
+    asked = " ".join(consent.one("p", "lead").text.split())
+    check("the screen says the change in its language", said in asked, asked)
+    copied = consent.one("pre", id="dig-request").text
+    check("and the request it hands to copy keeps the English question",
+          "`coldStart` got worse since the report before it, in the checks below, as `echolot compare` found "
+          "them. Find what made them worse, and where that is in the code." in copied, copied[:400])
+
+
+def test_the_english_change_question_is_the_request_s_own():
+    from echolot.pages import i18n, report_page
+    with i18n.use("en"):
+        said = dig.change_said({"scenario": "coldStart"})
+    check("the screen's English is the request's question, word for word",
+          said == report_page.question({"scenario": "coldStart"}, change=True), said)
+
+
 def test_a_comparison_that_found_checks_worse_and_the_launch_no_slower_asks_what_got_worse(project):
     checked_again(project, "faster")
     site, claude, echolot = serving(project)

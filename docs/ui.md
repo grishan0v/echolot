@@ -1210,7 +1210,8 @@ change: "What made coldStart 0.5 s slower than the report before it?" where
 the comparison calls the window slower, "What got worse in coldStart since
 the report before it?" where it does not. The screen before the start and
 the request the agent gets ask the same change, in the longer words above,
-not the time limit. `--since` says "what changed since
+not the time limit: the screen in the page's language, the request in
+English. `--since` says "what changed since
 the report before it, written <when>", and so does the request's last line.
 The agent is told that report 1 is the reference, the build before the
 change, that the recordings behind the report are round 2, and how its

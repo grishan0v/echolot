@@ -1528,6 +1528,7 @@
   "dig.question.the_window": "окно",
   "dig.question.slower": "Почему {name} на {by} медленнее, чем в предыдущем отчёте?",
   "dig.question.worse": "Почему {name} хуже, чем в предыдущем отчёте?",
+  "dig.question.change": "В {name} стало хуже с предыдущего отчёта — в проверках ниже, как их нашёл `echolot compare`. Найдите, что их ухудшило и где это в коде.",
   "dig.question.found": "Что стоит за тем, что отчёт нашёл про {name}?",
   "dig.question.over": "Почему {name} занимает {took} при лимите {limit}?",
   "dig.question.within": "Из чего складываются {took} {name} при лимите {limit}?",

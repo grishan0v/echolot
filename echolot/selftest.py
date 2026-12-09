@@ -19900,3 +19900,7 @@ def _request_asks_the_change_check(report):
     alone, _ = report_page._request(over, None, True)
     assert "got worse since the report before it" in against and "slower than the limit" not in against, against
     assert "got worse since" not in alone, alone
+    from . import dig
+    from .pages import i18n
+    with i18n.use("en"):
+        assert dig.change_said({"scenario": "x"}) == report_page.question({"scenario": "x"}, change=True)

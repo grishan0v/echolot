@@ -70,6 +70,7 @@ from .check import Refusal, _stops_recording
 from .config import DEFAULT_PREFIX, PACKAGE, Config, ConfigError
 from .mark import allowed_entry
 from .pages import compare_page, report_page
+from .pages.i18n import t
 from .words import Figure, Said, is_ms
 
 JOB = "dig"
@@ -727,6 +728,17 @@ def hunt_question(report: dict[str, Any], change: bool = False, ref: Reference |
     the comparison calls it slower, else what got worse since that report
     (`changed`)."""
     return asking(report, change, ref)[0]
+
+
+def change_said(report: dict[str, Any]) -> str:
+    """The question about the change since the report before it, as the
+    screen before the start says it, in the page's language
+    (`dig.question.change`). In English it is the request's own
+    (`report_page.question` with `change`), which the agent gets."""
+    data = report_page._read(report)
+    name = f"`{data['scenario']}`" if data.get("scenario") else ""
+    said = t("dig.question.change", name=name or t("dig.question.the_window"))
+    return said[:1].upper() + said[1:]
 
 
 def asking(report: dict[str, Any], change: bool = False,
