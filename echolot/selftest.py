@@ -16662,6 +16662,49 @@ def _(report):
         assert text.startswith("It left the investigation open, and it was closed after that"), text
 
 
+@logic("ui: a check that ended done keeps the start page on its own scenario, and its card names it")
+def _(report):
+    """With several scenarios, the start page lays itself out on the chosen
+    one's report. A check of another scenario that ended done is the news:
+    its scenario is the chosen one while its run is on show, so the top bar,
+    the head, the board and the Launches card are that scenario's, and the
+    field beside the button starts at its number. A run that ended
+    otherwise, a reading of a folder, a scenario the config no longer names
+    and an open investigation of a scenario of the config leave the choice
+    as it was. The run's card names the scenario it ran.
+    """
+    from . import check as check_mod
+    from .pages import start_page
+
+    def choice(name, chosen, n):
+        return {"name": name, "chosen": chosen, "launches": n}
+
+    offer = {"why": None, "launches": 5, "choices": [choice("coldStart", True, 5), choice("feedScroll", False, 9)]}
+
+    def found(**run):
+        return {"offer": offer, "run": {"status": "done", "do": "read", "scenario": "feedScroll", **run}, "job": None}
+
+    def picked(view):
+        return [c["name"] for c in view["offer"]["choices"] if c["chosen"]], view["offer"]["launches"]
+
+    moved = check_mod.on_run(found(), {})
+    assert picked(moved) == (["feedScroll"], 9), picked(moved)
+    assert picked(found()) == (["coldStart"], 5), "the view it was given is left as it was"
+    assert start_page._ran(moved, moved["offer"]["choices"][1]) == "feedScroll"
+    hunt = {"hunt": {"status": "open", "scenario": "coldStart"}}
+    for kept, st in ((found(status="stopped"), {}), (found(do="elsewhere"), {}), (found(scenario="gone"), {}),
+                     ({"offer": offer, "run": None, "job": None}, {}), (found(), hunt)):
+        assert check_mod.on_run(kept, st) is kept, (kept["run"], st)
+        assert start_page._ran(kept, offer["choices"][0]) is None, kept["run"]
+    rows = [{"step": "analyze", "state": "done", "name": "Reading the recordings", "note": ""}]
+    shown = {**found(), "run": {**found()["run"], "rows": rows, "title": "", "text": "", "counts": None,
+                                "said": None, "todo": "", "compare": None, "left": None, "kept": None}}
+    html = start_page._run_card(shown, lambda *a, **k: None)
+    assert '<h2 class="t-title" id="run-h">Steps of <code>feedScroll</code></h2>' in html, html
+    one = {**shown, "offer": {**offer, "choices": offer["choices"][:1]}}
+    assert '<h2 class="t-title" id="run-h">Steps</h2>' in start_page._run_card(one, lambda *a, **k: None)
+
+
 @logic("ui: Check again from an investigation's page names the round it compared with, "
        "not the report before it")
 def _(report):

@@ -27,10 +27,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from echolot import plain, ui  # noqa: E402
 from echolot.pages import dash, i18n, kit  # noqa: E402
 from tests.support import check  # noqa: E402
-from tests.test_ui import HEAD, SEVERAL, Adb, Project, get, site_of  # noqa: E402
+from tests.test_ui import HEAD, SEVERAL, WITHIN, Adb, Project, get, site_of  # noqa: E402
 from tests.test_agent_layer_routes import _layer  # noqa: E402
 from tests.test_ui_check import a_run  # noqa: E402
-from tests.test_report_page import entry, make, read  # noqa: E402
+from tests.test_report_page import entry, known, make, read  # noqa: E402
 from tests import browser  # noqa: E402
 
 
@@ -121,6 +121,68 @@ def test_an_open_investigation_keeps_the_page_on_its_scenario(project):
     sub = page.all("p", "dash-sub")
     check("and it is about its scenario", page.one("span", "crumb").all("span", "mono")[-1].text == "noCompilation"
           and not any("noCompilation" in p.text for p in sub), [p.text for p in sub])
+
+
+def _two_reported(project: Project, ran: str | None, end: str = "done", hunt: bool = False, **headers: str):
+    """Two scenarios with a report each, coldStart's of 1.2 s and
+    feedScroll's of 0.9 s, and a check of `ran` that ended as `end` and
+    read the recordings into that scenario's report."""
+    project.app().config(SEVERAL).agents().doctor()
+    project.report(".echolot/out/coldStart", data=known(budget=WITHIN, duration=1200.0))
+    project.report(".echolot/out/feedScroll",
+                   data={**known(budget=WITHIN, duration=900.0, runs=4), "scenario": "feedScroll"})
+    if hunt:
+        project.hunt(1, "why is the launch slow", "open", current=True)
+    if ran is not None:
+        run = a_run(project, "analyze", do="read", scenario=ran, end=end)
+        run["what"]["report"] = str(project.root / ".echolot" / "out" / ran / "report.json")
+        (project.root / ".echolot" / "log" / "check.json").write_text(json.dumps(run), encoding="utf-8")
+    reply = get(site_of(project), **headers)
+    check("the start page is drawn", reply.status == 200, reply.body[:300])
+    return read(reply.body)
+
+
+def _about(page) -> tuple[str, str, list[str], set[str], str]:
+    """What the page is about: the top bar's scenario, the head, the chosen
+    card, where the board leads and the Launches card's span."""
+    chosen = [i.attrs["value"] for i in page.one("div", "opts").all("input") if "checked" in i.attrs]
+    return (page.one("span", "crumb").all("span", "mono")[-1].text, page.one("h1").text, chosen,
+            {a.attrs["href"].split("/")[-1].split("#")[0] for a in page.one("section", id="board").all("a")
+             if "/report/" in (a.attrs.get("href") or "")},
+            page.one("section", id="spread").text)
+
+
+@pytest.mark.parametrize("ran", [None, "coldStart", "feedScroll"])
+def test_a_check_that_ended_done_keeps_the_page_on_its_scenario(project, ran):
+    """Right after a check of a scenario ends, the page is about that
+    scenario: the top bar, the head, the chosen card, the board and the
+    Launches card are its own, and its report's board says the run's
+    counts. With no such check on show, the page is about the first."""
+    page = _two_reported(project, ran)
+    crumb, head, chosen, board, spread = _about(page)
+    shown = ran or "coldStart"
+    check("the top bar and the head name the scenario", crumb == shown and head.startswith(shown), (crumb, head))
+    check("its card is the chosen one", chosen == [f"record:{shown}"], chosen)
+    check("the board is its report's", board == {shown}, board)
+    median = {"coldStart": "median1.20 s", "feedScroll": "median0.90 s"}[shown]
+    check("and so is the Launches card", median in spread, spread)
+    check("no run has a card of its own: the board says what it found", not page.all("section", id="run-card"))
+
+
+def test_an_open_investigation_keeps_the_page_off_a_finished_check_of_another_scenario(project):
+    page = _two_reported(project, "feedScroll", hunt=True)
+    check("the investigation's scenario", page.one("span", "crumb").all("span", "mono")[-1].text == "coldStart")
+
+
+@pytest.mark.parametrize("lang", ["en", "ru"])
+def test_the_card_of_a_run_names_its_scenario_among_several(project, lang):
+    """A run that did not end done leaves the page where it was, and its
+    card says which scenario it ran."""
+    page = _two_reported(project, "feedScroll", end="stopped", Cookie=f"echolot-lang={lang}")
+    title = page.one("section", id="run-card").one("h2")
+    check("the page stays on the first", page.one("span", "crumb").all("span", "mono")[-1].text == "coldStart")
+    check("the run's card names its scenario", title.one("code").text == "feedScroll"
+          and title.text == {"en": "Steps of feedScroll", "ru": "Шаги сценария feedScroll"}[lang], title.text)
 
 
 def test_tests_that_start_the_app_differently(project):

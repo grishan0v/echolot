@@ -987,6 +987,8 @@ def _run_card(found: dict[str, Any], link: Link, above: str = "", head: str = ""
     once it ended what the command that failed printed, what it left and the
     other way to measure (`_switch`). It has no button of its own: Stop and
     Check again are the head's (`above`). `head` is the headline's message.
+    Where the config names several scenarios, its title names the one the
+    run is of, unless it read a folder from elsewhere.
     None where no run is on show."""
     run = found["run"]
     if not run:
@@ -996,9 +998,11 @@ def _run_card(found: dict[str, Any], link: Link, above: str = "", head: str = ""
     swap = link("switch") if run.get("switch") else None
     if swap:
         parts.append(_switch(swap))
-    title = t("dash.run.launches" if counted else "dash.run.steps")
+    key = "dash.run.launches" if counted else "dash.run.steps"
+    of = run.get("scenario") if len(found["offer"]["choices"]) > 1 and run.get("do") != "elsewhere" else None
+    title = markup(key + "_of", scenario=of) if of else e(t(key))
     return (f'<section class="stack gap-4" id="run-card" aria-labelledby="run-h">'
-            f'<h2 class="t-title" id="run-h">{e(title)}</h2>{"".join(parts)}</section>')
+            f'<h2 class="t-title" id="run-h">{title}</h2>{"".join(parts)}</section>')
 
 
 def _beside(found: dict[str, Any], layout: dash.Layout, compared: bool) -> dict[str, Any]:
@@ -2379,7 +2383,8 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
             f'{_settings(view, launches, limit, "" if "ready" in on_page else parts["ready"])}</div></main>')
     # The first stop of Tab leads to the button, where there is one to press.
     skip = f'<a class="skip" href="#{go_id}">{e(t("dash.skip"))}</a>' if go_id else ""
-    page = f'<div class="page no-dock">{skip}{kit.topbar([name, view.get("scenario")], steps, view.get("chip"), mark)}{main}</div>'
+    crumbs = [name, _ran(check, chosen) or view.get("scenario")]
+    page = f'<div class="page no-dock">{skip}{kit.topbar(crumbs, steps, view.get("chip"), mark)}{main}</div>'
     return kit.document("echolot" + (f": {name}" if name else ""), page, css=css, js=js, policy=kit.SERVED,
                         head_html=_REFRESH if going else "")
 
@@ -2390,6 +2395,15 @@ def _focus(layout: dash.Layout, check: dict[str, Any] | None, view: dict[str, An
     if layout.headline.numbers.get("far"):
         return (check or {}).get("far")
     return dash.report_of((check or {}).get("offer") or {}, view["latest"])
+
+
+def _ran(check: dict[str, Any] | None, chosen: dict[str, Any] | None) -> str | None:
+    """The scenario of the check on show where it ended done and the page is
+    about it (`check.on_run`): the top bar names it. None otherwise."""
+    run = (check or {}).get("run") or {}
+    if run.get("status") != "done" or run.get("do") == "elsewhere" or not chosen:
+        return None
+    return run.get("scenario") if run.get("scenario") == chosen["name"] else None
 
 
 # What keeps a check from starting, said on the overview as the step under

@@ -899,6 +899,13 @@ makes of the numbers. The page reads this from each scenario's
 here** and is the one chosen when the page opens, unless an open
 investigation is about another.
 
+Right after a check ends done, the page is about the scenario it checked,
+whichever card was chosen before: its card is the chosen one, and the top
+bar, the head, the checks and the card **Launches** are its report's, for as
+long as the run is on show. An open investigation keeps the page on its own
+scenario. With several scenarios, the card of a run, **Launches** or
+**Steps**, names the scenario the run is of.
+
 **The number of launches** for one press is the field **Launches** in the
 card **Check**, with **−** and **+** on either side when script is on, a
 whole number from 1 to 20; the two stop at its ends. The browser holds back a press with

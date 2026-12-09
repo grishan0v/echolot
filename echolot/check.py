@@ -667,11 +667,36 @@ def _tell_apart(choices: list[dict[str, Any]], tests: dict[str, benchmodes.Mode]
             c["title"] = benchmodes.title(test, starts, kinds)
             c["text"] = joined([p for p in (benchmodes.said(test, starts, kinds), c["stands"]) if p])
         c["start"] = c["name"] == first
-    hunt = st.get("hunt") or {}
-    theirs = hunt.get("scenario") if hunt.get("status", "open") == "open" else None
-    if not any(c["name"] == theirs for c in choices):
+    if _hunted(st, choices) is None:
         for c in choices:
             c["chosen"] = c["start"]
+
+
+def _hunted(st: dict[str, Any], choices: list[dict[str, Any]]) -> str | None:
+    """The scenario an open investigation is about, where it is one of the
+    choices: the page is about that one. None otherwise."""
+    hunt = st.get("hunt") or {}
+    theirs = hunt.get("scenario") if hunt.get("status", "open") == "open" else None
+    return theirs if any(c["name"] == theirs for c in choices) else None
+
+
+def on_run(found: dict[str, Any], st: dict[str, Any]) -> dict[str, Any]:
+    """The start page's button and last run (`view`), about the scenario of
+    the check on show where it ended done: that scenario's choice is the
+    chosen one, and the field beside the button starts at its number, so
+    the page lays itself out on its report. As `view` gives it where no
+    check that ended done is on show, where it read a folder from
+    elsewhere, where the config no longer names its scenario, and where an
+    open investigation is about a scenario of the config, which the page is
+    about then."""
+    run, offered = found.get("run") or {}, found["offer"]
+    name, choices = run.get("scenario"), offered["choices"]
+    if (run.get("status") != job.DONE or run.get("do") == ELSEWHERE or not any(c["name"] == name for c in choices)
+            or _hunted(st, choices) is not None):
+        return found
+    choices = [{**c, "chosen": c["name"] == name} for c in choices]
+    picked = next(c for c in choices if c["chosen"])
+    return {**found, "offer": {**offered, "choices": choices, "launches": picked["launches"]}}
 
 
 def chosen(found: dict[str, Any], name: str | None = None) -> dict[str, Any] | None:

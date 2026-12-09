@@ -119,6 +119,8 @@
   "dash.check.more": "Больше запусков",
   "dash.run.launches": "Запуски",
   "dash.run.steps": "Шаги",
+  "dash.run.launches_of": "Запуски сценария `{scenario}`",
+  "dash.run.steps_of": "Шаги сценария `{scenario}`",
   "dash.run.output": "Вывод",
   "dash.run.printed_by": "Это напечатала команда `{who}`",
   "dash.run.silent": "Команда ничего не вывела:",
