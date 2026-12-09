@@ -19023,6 +19023,17 @@ def _comparison_held_check(_report):
     note = moves.said_notes({"notes": [{"id": "drew_none", "title": "No frames drawn after.", "text": english}]})[0]
     assert (i18n.said(note["title"], "ru"), str(note["text"])) == ("После не нарисовано ни одного кадра.", english)
     assert "прогонов" in i18n.said(moves._uncertain("run", 3, 3), "ru")
+    # The report's "window" is the page's measurement, in English and in Russian (#1635).
+    from .pages import compare_page
+    with i18n.use("en"):
+        assert compare_page._measurement("The window changed: end anchor a → b") == \
+            "The measurement changed: end anchor a → b"
+        assert compare_page._drew_none_said("frame_jank", {}, plain.NONE_DRAWN) == \
+            "The app drew no frames during the measurement, so there was nothing to judge."
+    piece = "the config changed the window's end anchor `a` → `b` and start anchor `c` dropped"
+    assert i18n.engine(f"Besides the app, one thing differed between the two: {piece}.", "ru") == (
+        "Кроме приложения, между ними отличалось одно: в конфиге изменились границы отрезка (конец `a` → `b` "
+        "и начало `c` убрано).")
 
 
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:

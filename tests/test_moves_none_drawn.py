@@ -144,7 +144,7 @@ def test_the_page_says_it_under_not_compared(tmp_path: Path) -> None:
     moves.annotate(cmp, sides["smooth"], sides["none"])
     page = compare_page.render(cmp)
     check("the sentence is on the page",
-          "After, the app drew no frames in the window, so there was nothing to judge." in page)
+          "After, the app drew no frames during the measurement, so there was nothing to judge." in page)
     check("and the shared sentence is not", NONE_DRAWN not in page)
 
 
