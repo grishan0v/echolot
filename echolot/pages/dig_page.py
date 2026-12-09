@@ -54,10 +54,10 @@ def _why(why: str | Sequence[str] | None) -> str:
     if not why:
         return ""
     if isinstance(why, str):
-        return kit.prose(why)
+        return kit.prose(i18n.said(why))
     if len(why) == 1:
-        return kit.prose(why[0])
-    return "".join(f'<span class="dig-why1">{kit.prose(w)}</span> <br>' for w in why)
+        return kit.prose(i18n.said(why[0]))
+    return "".join(f'<span class="dig-why1">{kit.prose(i18n.said(w))}</span> <br>' for w in why)
 
 
 def _laid_out(why: Any) -> bool:
@@ -73,12 +73,12 @@ def _ways(why: Any, n: int) -> str:
     items = []
     for i, way in enumerate(why.ways):
         cid = f"dig-way-{n}-{i}"
-        items.append("<li>" + f'<p>{kit.prose(way.say)}{":" if way.command else "."}</p>'
+        items.append("<li>" + f'<p>{kit.prose(i18n.said(way.say))}{":" if way.command else "."}</p>'
                      + (kit.command(cid, way.command, cid + "-said") if way.command else "")
-                     + (f'<p class="small sub">{kit.prose(way.note)}</p>' if way.note else "") + "</li>")
+                     + (f'<p class="small sub">{kit.prose(i18n.said(way.note))}</p>' if way.note else "") + "</li>")
     one = " one" if len(items) == 1 else ""
-    return (f'<p>{kit.prose(why.lead)}</p><ul class="dig-ways{one}">{"".join(items)}</ul>'
-            f'<p>{kit.prose(why.tail)}</p>')
+    return (f'<p>{kit.prose(i18n.said(why.lead))}</p><ul class="dig-ways{one}">{"".join(items)}</ul>'
+            f'<p>{kit.prose(i18n.said(why.tail))}</p>')
 
 
 def _why_callout(why: str | Sequence[str]) -> str:
@@ -202,8 +202,11 @@ def consent(c: dict[str, Any], link: Link, steps: kit.Steps = ()) -> str:
     client = c["client"]
     picks = c["picks"]
     name = "Codex" if client.key == "codex" else "Claude Code"
+    # The question in the page's language; the request the agent gets says
+    # it in English (#1713).
+    asked = Html(kit.prose(i18n.said(c["question"], times=True)))
     head = (f'<div class="stack gap-3"><h1 class="h1">{e(t("dig.consent.title"))}</h1>'
-            f'<p class="lead">{markup("dig.consent.question", question=Html(kit.prose(c["question"])))}</p></div>')
+            f'<p class="lead">{markup("dig.consent.question", question=asked)}</p></div>')
     ticked = t("dig.consent.worse") if c.get("about") else t("dig.consent.ticked")
     parts = [head, f'<div class="stack gap-2"><p class="small sub">{e(ticked)}</p>'
                    f'{_picked(picks)}</div>']
@@ -310,7 +313,7 @@ def _claude_terms(c: dict[str, Any], where: str, folders: str = "") -> list[str]
         _block(t("dig.block.does"), _does(c, where), _install(c)),
         _block(t("dig.block.may"),
                '<ul class="dig-may">'
-               + "".join(f"<li><code>{e(name)}</code> {e(said)}</li>" for name, _, said in c["commands"])
+               + "".join(f"<li><code>{e(name)}</code> {e(i18n.said(said))}</li>" for name, _, said in c["commands"])
                + f'<li>{markup("dig.claude.edit", where=Html(where), verdict=c["verdict"])}</li>'
                f'<li>{markup("dig.claude.read")}</li></ul>',
                folders, e(t("dig.claude.refused")), allow_more),
@@ -342,7 +345,7 @@ def _codex_terms(c: dict[str, Any], where: str, folders: str = "", allowed: str 
         _block(t("dig.block.does"), _does(c, where), _install(c)),
         _block(t("dig.block.may"),
                '<ul class="dig-may">'
-               + "".join(f"<li><code>{e(name)}</code> {e(said)}</li>" for name, _, said in c["commands"])
+               + "".join(f"<li><code>{e(name)}</code> {e(i18n.said(said))}</li>" for name, _, said in c["commands"])
                + f'<li>{markup("dig.codex.change", allowed=allowed)}</li>'
                f'<li>{e(t("dig.codex.sandbox"))}</li></ul>',
                folders, markup("dig.codex.rules", rules=rules), more),
