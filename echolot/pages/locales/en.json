@@ -1016,7 +1016,6 @@
   "answer.do.where": "Where",
   "answer.do.what": "What to do",
   "answer.do.back": "Expected back",
-  "answer.do.estimate": "The agent's estimate, not a measurement.",
   "answer.do.estimate_k": "estimate",
   "answer.how_sure": "How sure",
   "answer.found.one": "One cause.",

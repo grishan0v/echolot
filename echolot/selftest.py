@@ -16023,7 +16023,7 @@ def _(report):
        "and what it shows reads right without them")
 def _(report):
     """The answer on the dashboard's cards (#1467): how a cause happens, how
-    sure the agent is, what an estimate is, how the causes are ordered, what
+    sure the agent is, how the causes are ordered, what
     "No reference" means at length and what checking again does fold under
     Details, `<details>` that open without script. What stays on a card's
     face reads right alone: an estimate is called one beside its chip, and
@@ -16038,10 +16038,10 @@ def _(report):
     page = answer_page.render(hunt, {}, again="echolot collect")
     face = re.sub(r"<details.*?</details>", "", page, flags=re.S)
     folded = " ".join(re.findall(r"<details.*?</details>", page, re.S))
-    for words in ("runs on the main thread", "How sure", "The agent&#x27;s estimate, not a measurement.",
-                  "One cause.", "Nothing was recorded before the change", "Check the app again: this records it"):
+    for words in ("runs on the main thread", "How sure", "One cause.", "Nothing was recorded before the change", "Check the app again: this records it"):
         assert words in folded and words not in face, words
     assert '<span class="st plain est">120 to 160&nbsp;ms</span><span class="small sub">estimate</span>' in face, "estimate"
+    assert "estimate, not a measurement" not in folded, "an estimate is called one beside its chip alone (#1632)"
     assert "<b>No reference.</b> The causes are where it spends its time; none is shown" in face, "no reference"
     assert '<div class="chart" data-rove' not in page and "[data-tip]" in page, "rove"
     bare = answer_page.render({**hunt, "verdict": {**hunt["verdict"], "causes": []}}, {})
@@ -19333,7 +19333,8 @@ def _causes_arrow_check(_report):
 
 
 @logic("ui: the answer page says how sure the agent is of a cause in the word the start page's Causes card says it "
-       "in, at each level, in every language, its sentence starting with it (#1632)")
+       "in, at each level, in every language, its sentence starting with it, and the reason after it with a capital "
+       "(#1632)")
 def _confidence_words_check(_report):
     import html
     import re as re_
@@ -19353,6 +19354,8 @@ def _confidence_words_check(_report):
                      for c in answer_page.causes(verdict)]
             levels = [i18n.t(f"dash.causes.sure.{level}") for level in ("high", "medium", "low")]
         said = [re_.search(r"<p><b>([^<]*)\.</b>", tile).group(1) for tile in tiles]
+        # The reason after the word's full stop starts a sentence of its own.
+        assert all("</b> Two rounds agree.</p>" in tile for tile in tiles[:3]), (code, tiles[0])
         assert words == [*levels, "fairly"], (code, words)
         assert said == [w[:1].upper() + w[1:] for w in words], (code, said)
 

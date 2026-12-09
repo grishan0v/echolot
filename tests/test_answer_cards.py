@@ -117,8 +117,8 @@ def test_what_a_card_shows_reads_right_with_its_details_closed(chrome, states, t
         check("how a cause happens is out of sight", visible(tab, ".cause .c-said") == [])
         tab.eval("document.querySelector('#cause-1 details.more > summary').click()")
         said = visible(tab, "#cause-1 .more-txt")
-        check("opened, its Details say how it happens, how sure the agent is and what an estimate is",
-              len(said) == 1 and "How sure" in said[0] and "The agent's estimate, not a measurement." in said[0], said)
+        check("opened, its Details say how it happens and how sure the agent is, and not again that a figure is "
+              "an estimate (#1632)", len(said) == 1 and "How sure" in said[0] and "Expected back" not in said[0], said)
         check("and the opened card takes the row",
               tab.eval("Math.round(document.querySelector('#cause-1').getBoundingClientRect().width)")
               == tab.eval("Math.round(document.querySelector('.causes').getBoundingClientRect().width)"))

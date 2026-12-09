@@ -1174,6 +1174,12 @@ def test_a_causes_confidence_is_one_word_on_the_card_and_the_answer_page(project
         check(f"the card's words ({code})", card == words, card)
         check(f"the same words on the answer's page, each a sentence's start ({code})",
               said == [w[:1].upper() + w[1:] + "." for w in words], said)
+        why = answer.one("article", id="cause-1").one("details").all("b")[0].parent.text
+        check(f"and the reason after it a sentence of its own, from a capital to a full stop ({code})",
+              why == f"{said[0]} Five launches in each of two rounds, within 10% of each other.", why)
+        details = answer.one("article", id="cause-1").one("details").text
+        check(f"an estimate is said once, in its row, not again under Details ({code})",
+              "Expected back" not in details and "Выигрыш" not in details, details)
 
 
 def test_a_second_press_starts_nothing(project):

@@ -1381,7 +1381,7 @@ card's **Details**, closed, and opens without script too. From the top:
   one cause (`suggestions`) is a card after them. How many there are, and in
   what order, is the Details under the section's heading.
 - **Details**, on a cause's card, opens it across the row: how it happens,
-  how sure the agent is of it, what an estimate is, and the rows the cause
+  how sure the agent is of it, and the rows the cause
   cites, as bars, each from the round it was
   measured in. They are looked up in the filed
   reports when the page is written, by the rule the check above uses, and

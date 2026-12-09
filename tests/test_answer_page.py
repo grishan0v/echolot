@@ -408,8 +408,8 @@ def test_what_was_measured_and_what_was_estimated_never_look_the_same(states):
           back.one("span", "est").text == "120 to 160 ms"
           and back.text == "120 to 160 msestimate"
           and not back.all("span", "n-big") and not back.all("b"), back.text)
-    check("and what an estimate is, in a sentence under the card's Details",
-          "Expected backThe agent's estimate, not a measurement." in panel_of(page, "cause-1").one("div", "more-txt").text)
+    check("and that it is an estimate is said there alone, not again under the card's Details (#1632)",
+          "Expected back" not in panel_of(page, "cause-1").one("div", "more-txt").text)
     check("one number of the agent's reads as an estimate",
           cell(rows["cause-2"], "Expected back").one("span", "est").text == "about 60 ms")
     bare = rows["cause-3"]
@@ -444,7 +444,7 @@ def test_the_suggestions_are_the_tiles_after_the_causes(states):
     check("and, under its Details, that it stands on no measurement of its own, with no chart",
           panel_of(page, "more-1").one("div", "more-txt").text
           == "It belongs to no single cause above. One change like this can answer several of them at once."
-             "It cites no measurement of its own.Expected backThe agent's estimate, not a measurement."
+             "It cites no measurement of its own."
           and not row.all("div", "chart") and not row.one("div", "cause-h").all("p"))
     two = page_of(changed(states["many"], suggestions=[{"fix": "One."}, {"fix": "Another.", "expected_ms": 5},
                                                        {"expected_ms": 5}, "x"]))
@@ -464,10 +464,9 @@ def test_details_shows_the_rows_a_cause_cites_from_the_round_they_were_measured_
     check("Details is the tile's own fold, under the title that names the tile",
           rows_of(page)["cause-1"].attrs["aria-labelledby"] == "t-cause-1"
           and rows_of(page)["cause-1"].one("h3").text == hunt["verdict"]["causes"][0]["title"])
-    check("how it happens, how sure the agent is, in its words, and what an estimate is",
+    check("how it happens, and how sure the agent is, its words a sentence of their own",
           panel.one("div", "more-txt").text
-          == panel.one("p", "c-said").text + "How sureConfident. five launches in each of two rounds, within 10% of each other"
-             "Expected backThe agent's estimate, not a measurement.")
+          == panel.one("p", "c-said").text + "How sureConfident. Five launches in each of two rounds, within 10% of each other.")
     check("how it happens is the card's Details, not its face",
           not rows_of(page)["cause-1"].one("div", "cause-h").all("p", "c-said"))
     rows = chart_rows(panel)
@@ -770,10 +769,10 @@ def test_how_sure_is_the_agents_words_and_what_echolot_looked_at_itself(states):
     changed = " That it is what changed: not measured, with nothing recorded to set it against."
     check("per cause, the agent's own word and why",
           said == [("Every item card is inflated on the main thread, one after another",
-                    "That it costs this: Confident. five launches in each of two rounds, within 10% of each other."
+                    "That it costs this: Confident. Five launches in each of two rounds, within 10% of each other."
                     + changed),
                    ("The main thread waits for a lock the store holds",
-                    "That it costs this: Likely. the wait is measured; that the snapshot removes all of it is "
+                    "That it costs this: Likely. The wait is measured; that the snapshot removes all of it is "
                     "not." + changed),
                    ("Text is laid out again for every card", "That it costs this: The agent did not say."
                     + changed)], said)
@@ -819,13 +818,13 @@ def test_the_page_says_what_the_build_was_set_against(states):
         "Set against report 1, the release before, 4.1: the causes are what changed since it."], against(page))
     sure = [li.one("p").text for li in fold(page, "How sure the agent is").one("ul", "sure").all("li")]
     check("and the agent's confidence is about the change, as it gave it",
-          sure[0] == "Confident. five launches in each of two rounds, within 10% of each other", sure)
+          sure[0] == "Confident. Five launches in each of two rounds, within 10% of each other.", sure)
     hunt, reports = copy.deepcopy(states["many"])
     hunt["verdict_check"].pop("against")
     page = page_of((hunt, reports))
     check("a record from before the field says neither", against(page) == [], against(page))
     sure = [li.one("p").text for li in fold(page, "How sure the agent is").one("ul", "sure").all("li")]
-    check("and its confidence reads as it did", sure[0].startswith("Confident. five launches"), sure)
+    check("and its confidence reads as it did", sure[0].startswith("Confident. Five launches"), sure)
 
 
 @pytest.mark.parametrize("claimed, left, title, said", [

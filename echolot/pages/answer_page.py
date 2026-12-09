@@ -206,7 +206,8 @@ def _causes(verdict: dict[str, Any]) -> list[dict[str, Any]]:
             "cost_of": _str(c.get("cost_of")),
             "expected": _span(c.get("expected_ms")),
             "confidence": t(_CONFIDENCE[confidence]) if confidence in _CONFIDENCE else confidence.strip(),
-            "why": _str(c.get("confidence_why")),
+            # The reason follows the confidence word's full stop: a sentence of its own.
+            "why": _sentence(_str(c.get("confidence_why"))),
             "evidence": _list(c.get("evidence")),
         })
     return out
@@ -342,31 +343,34 @@ def _do_block(where: str, fix: str, expected: str) -> str:
     return kit.pairs(rows, "do") if rows else ""
 
 
-def _estimated(expected: str) -> str:
-    """What "Expected back" is, in a sentence, for a card's Details: the chip
-    beside the figure says only that it is an estimate."""
-    if not expected:
-        return ""
-    return f'<div><h4 class="more-k">{e(t("answer.do.back"))}</h4><p>{e(t("answer.do.estimate"))}</p></div>'
+def _capital(text: str) -> str:
+    """Text to start a sentence with: its first letter a capital."""
+    return text[:1].upper() + text[1:]
+
+
+def _sentence(text: str) -> str:
+    """The agent's words as a sentence of their own: from a capital, to a
+    full stop where they end with none. Nothing stays nothing."""
+    text = _capital(text.rstrip())
+    return text + "." if text and not text.endswith((".", "!", "?", "…")) else text
 
 
 def _sure(c: dict[str, Any]) -> str:
     """How sure the agent is of a cause, to start a sentence with: "Likely"."""
-    return c["confidence"][:1].upper() + c["confidence"][1:]
+    return _capital(c["confidence"])
 
 
 def _cause_tile(c: dict[str, Any], cited: _Cited) -> str:
     """A cause as a card: its title and what it costs as measured; where it
-    is, what to do and what that wins back; under Details how it happens, how
-    sure the agent is, what an estimate is, and the measurements the cause
-    stands on."""
+    is, what to do and what that wins back, an estimate called one; under
+    Details how it happens, how sure the agent is, and the measurements the
+    cause stands on."""
     key = c["key"]
     said = f'<p class="c-said">{_said(c["mechanism"])}</p>' if c["mechanism"] else ""
     if c["confidence"]:
         said += (f'<div><h4 class="more-k">{e(t("answer.how_sure"))}</h4><p><b>{e(_sure(c))}.</b>'
                  + (f" {_said(c['why'])}" if c["why"] else "") + "</p></div>")
     expected = _expected(c["expected"])
-    said += _estimated(expected)
     do = _do_block(_places(c), _said(c["fix"]), expected)
     return (f'<article class="tile cause" id="{e(key)}" aria-labelledby="t-{e(key)}">'
             f'<div class="cause-h"><h3 class="t-title" id="t-{e(key)}">{e(c["title"])}</h3>{_measured(c)}</div>{do}'
@@ -377,12 +381,12 @@ def _cause_tile(c: dict[str, Any], cited: _Cited) -> str:
 
 def _more_tile(s: dict[str, Any]) -> str:
     """A change tied to no one cause, as a card: what to do and what it wins
-    back; under Details that it belongs to no one cause, that it cites no
-    measurement of its own, and what an estimate is."""
+    back, an estimate called one; under Details that it belongs to no one
+    cause, and that it cites no measurement of its own."""
     key = s["key"]
     expected = _expected(s["expected"])
     said = (f'<p class="c-said">{e(t("answer.free.said"))}</p>'
-            f'<p class="small sub">{e(t("answer.free.no_measure"))}</p>' + _estimated(expected))
+            f'<p class="small sub">{e(t("answer.free.no_measure"))}</p>')
     return (f'<article class="tile cause free" id="{e(key)}" aria-labelledby="t-{e(key)}">'
             f'<div class="cause-h"><h3 class="t-title" id="t-{e(key)}">{e(s["title"])}</h3></div>'
             f'{_do_block("", _said(s["fix"]), expected)}'
@@ -592,9 +596,7 @@ def _trust(causes: list[dict[str, Any]], check: dict[str, Any], cited: _Cited,
             said = (f"<b>{e(_sure(c))}.</b>" + (f" {_said(c['why'])}" if c["why"] else "")) \
                 if c["confidence"] else e(t("answer.trust.unsaid"))
             if kind == "hotspots":
-                end = "." if c["confidence"] and c["why"] and not c["why"].rstrip().endswith((".", "!", "?")) \
-                    else ""
-                said = (f'{e(t("answer.trust.costs"))} {said}{end} {e(t("answer.trust.changed"))} '
+                said = (f'{e(t("answer.trust.costs"))} {said} {e(t("answer.trust.changed"))} '
                         f'<b>{e(t("answer.trust.not_measured"))}</b>{e(t("answer.trust.nothing_against"))}')
             items.append(f"<li><b>{e(c['title'])}</b><p>{said}</p></li>")
         out.append(f'<ul class="sure">{"".join(items)}</ul>')
