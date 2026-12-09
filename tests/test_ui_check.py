@@ -1260,6 +1260,34 @@ def test_a_russian_check_card_says_the_comparison_in_russian(project, window, he
           and "Measured on" in english or window is None, english)
 
 
+@pytest.mark.parametrize("code, card, said", [
+    ("en", "Slower by 0.23 s. The launch went from 0.17 s to 0.40 s, 135% more.",
+     "went from 170 ms to 400 ms, 135% more."),
+    ("ru", "Медленнее на 0,23 с: было 0,17 с, стало 0,40 с (+135 %).", "было 170 мс, стало 400 мс (+135 %).")])
+def test_a_comparison_under_a_second_says_its_times_in_whole_ms(project, code, card, said):
+    """#1643: a move from 170 to 400 ms read «Было 0,2 с, стало 0,4 с
+    (+136 %)», a share the two figures do not give. The comparison's head
+    and its chart say whole milliseconds; the Check card says seconds to
+    the hundredth, as the start page says its other times."""
+    project.ready().traces().report(data=known(budget=5000.0, duration=170.0))
+    site, _ = serving(project, window=400.0, budget=5000.0)
+    press(site, fields={"what": "record:coldStart"})
+    lang = {"Cookie": f"echolot-lang={code}"}
+    line = read(get(site, **lang).body).one("p", id="run-compare").text.replace("\u00a0", " ")
+    check("the Check card says both in seconds to the hundredth", card in line, line)
+    after = read(get(site, "after", **lang).body)
+    lead = after.one("p", "lead").text.replace("\u00a0", " ")
+    head = after.one("h1").text.replace("\u00a0", " ")
+    check("the comparison's head says them in whole milliseconds", said.lower() in lead.lower()
+          and head.endswith("230 " + ("ms" if code == "en" else "мс")), (head, lead))
+    figure = after.one("div", "cmp-fig")
+    bars = [r.one("div", "cr-v").one("b").text.replace("\u00a0", " ") for r in figure.all("div", "cr")[1:]]
+    unit = "ms" if code == "en" else "мс"
+    check("and its bars", bars == [f"170 {unit}", f"400 {unit}"], bars)
+    axis = figure.text.replace("\u00a0", " ")
+    check("on an axis in milliseconds", unit in axis and not re.search(r"\d[.,]\d+ (s|с)\b", axis), axis)
+
+
 def test_the_link_to_the_comparison_appears_with_its_page(project, monkeypatch):
     project.ready().traces().report()
     site, _ = serving(project, window=1500.0)

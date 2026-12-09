@@ -1355,7 +1355,8 @@ def compare_reads(report_dir: Path, since: float) -> tuple[str, str] | None:
         # Its headline and sentence as one line, said by a page in its
         # language from the verdict's facts (#1574, #1590).
         from . import moves
-        line = moves.said_line(found["plain"])
+        # In seconds, as the start page says its other times (#1643).
+        line = moves.said_line(found["plain"], seconds=True)
         if line is not None:
             return line, "reading"
     said = compare_says(report_dir, since)
