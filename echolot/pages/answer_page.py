@@ -193,14 +193,15 @@ def reference_of(hunt: dict[str, Any] | None, reports: verdict_mod.Reports) -> t
 
 
 def before_said(found: tuple[int, dict[str, Any] | None]) -> str:
-    """The reference in a line: "Before: the report of <when>, <its time>",
-    as much of that as its report says."""
-    report = found[1] or {}
+    """The reference in a line: "Before: report <n> of <when>, <its time>",
+    as much of that as its report says. Its number is the one it is filed
+    under, as a round's is, so the round after it reads as the next (#1743)."""
+    n, report = found[0], found[1] or {}
     at = when_mod.local(report.get("generated_at"), seconds=False) if report.get("generated_at") else ""
     took = round_ms(report) if report else None
     if at and took is not None:
-        return t("answer.before.at_took", at=at, took=plain.hum(took))
-    return t("answer.before.at", at=at) if at else t("answer.before.plain")
+        return t("answer.before.at_took", n=n, at=at, took=plain.hum(took))
+    return t("answer.before.at", n=n, at=at) if at else t("answer.before.plain", n=n)
 
 
 def _none_recorded(hunt: dict[str, Any], rounds: int) -> bool:
