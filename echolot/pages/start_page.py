@@ -1215,8 +1215,8 @@ def _before_after(cmp: dict[str, Any] | None, href: str | None, kpis: Sequence[d
     leads to the comparison's page. Nothing where the comparison has no two
     times to set apart. Under a head that says the change (`changed`,
     "Slower by 289 ms", #1690), two times under a second are in its whole
-    milliseconds, and how sure the comparison is stands in the head's line,
-    not here (#1711)."""
+    milliseconds, and the move and how sure the comparison is of it stand in
+    the head's line, not at the card's foot (#1711, #1729)."""
     reading = (cmp or {}).get("plain")
     window = reading.get("window") if isinstance(reading, dict) else None
     if not isinstance(window, dict):
@@ -1265,12 +1265,13 @@ def _before_after(cmp: dict[str, Any] | None, href: str | None, kpis: Sequence[d
     caveat = _caveat(reading)
     # The same recordings on both sides: why there is no move to say (#1598).
     same = movement == moves.NOT_COMPARED and (reading.get("verdict") or {}).get("reason") == "same"
-    # Under a head that says the change, how sure it is stands in the head's
-    # line (`_subtitle`, #1711): the card says the move alone.
-    sure = "" if changed else f' · <span id="ba-sure">{e(_sure(cmp or {}, movement, runs, noun))}</span>'
-    said = (f'<span id="ba-same">{e(t("dash.after.same_recordings"))}</span>' if same
-            else f'<span id="ba-moved">{e(moved)}</span>{sure}')
-    notes = f'<p class="ba-d">{said}</p>' + (f'<div class="ba-notes">{caveat}</div>' if caveat else "")
+    # Under a head that says the change, its line says the move and how sure
+    # it is (`_subtitle`, #1711): the card's foot says neither again (#1729).
+    said = (f'<span id="ba-same">{e(t("dash.after.same_recordings"))}</span>' if same else "" if changed
+            else f'<span id="ba-moved">{e(moved)}</span> · '
+                 f'<span id="ba-sure">{e(_sure(cmp or {}, movement, runs, noun))}</span>')
+    notes = (f'<p class="ba-d">{said}</p>' if said else "") + (
+        f'<div class="ba-notes">{caveat}</div>' if caveat else "")
     filed = compare_page.filed_round(cmp or {})
     sub = t(f"dash.after.sub.{noun}", before=runs[0], after=runs[1], n=runs[1]) + (
         " · " + t("dash.after.sub.round", round=filed[1], n=filed[0]) if filed else "")

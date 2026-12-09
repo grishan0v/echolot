@@ -290,8 +290,9 @@ after **Set it up**, it decides the page: the head says the change as the
 comparison's page heads ("Slower by 289 ms"), the line under it the two times
 and how sure the comparison is of the move ("It went from 423 ms to 712 ms,
 68% more · too few launches to be sure"), **Dig deeper** is the head's press,
-and the Before and after card stands beside the board, saying the move
-without how sure, which the head's line has said. A report over
+and the Before and after card stands beside the board with no line of the
+move under its bars: the head's line has said the move and how sure. A report
+over
 its limit keeps its time in the head. A move short of a change, or one for
 the better, leaves the page on the report.
 

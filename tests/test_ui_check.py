@@ -1376,12 +1376,27 @@ def test_a_held_slowdown_with_no_limit_lays_out_the_regression(project, code):
     card = page.one("section", id="before-after")
     bars = [b.text.replace("\u00a0", " ") for b in card.all("b")]
     unit = "ms" if code == "en" else "мс"
-    check("in the head's unit, whole milliseconds", bars == [f"423 {unit}", f"712 {unit}"]
-          and card.one("span", id="ba-moved").text.replace("\u00a0", " ").startswith(f"+289 {unit}"), bars)
-    # How sure the comparison is, the head's line says, and the card not (#1711).
+    check("in the head's unit, whole milliseconds", bars == [f"423 {unit}", f"712 {unit}"], bars)
+    # The move and how sure the comparison is, the head's line says, and the
+    # card's foot not (#1711, #1729).
     few = {"en": "too few launches to be sure", "ru": "мало запусков для уверенности"}[code]
-    check("how sure, in the head's line and not on the card", sub.endswith(" · " + few)
-          and not card.all("span", id="ba-sure") and few not in card.text, (sub, card.text))
+    check("how sure, in the head's line", sub.endswith(" · " + few), sub)
+    check("and the card's foot says neither the move nor how sure", not card.all("p", "ba-d")
+          and f"+289 {unit}" not in card.text.replace("\u00a0", " ") and few not in card.text, card.text)
+
+
+@pytest.mark.parametrize("code, moved", [("en", "+0.3 s (+68%)"), ("ru", "+0,3 с (+68 %)")])
+def test_a_slowdown_over_the_limit_keeps_the_move_at_the_card_s_foot(project, code, moved):
+    """#1729: a report over its limit heads with its time, not the change,
+    so the Before and after card's foot says the move and how sure, as
+    before."""
+    project.ready().traces().report(data=known(budget=500.0, duration=423.0))
+    site, _ = serving(project, window=712.0, budget=500.0)
+    press(site, fields={"what": "record:coldStart"})
+    card = read(get(site, **{"Cookie": f"echolot-lang={code}"}).body).one("section", id="before-after")
+    foot = card.one("p", "ba-d")
+    check("the move and how sure at the card's foot", foot.one("span", id="ba-moved").text.replace("\u00a0", " ")
+          == moved and foot.all("span", id="ba-sure"), foot.text)
 
 
 @pytest.mark.parametrize("code, head, sub", [("en", "coldStart — 423 ms", "No time limit"),

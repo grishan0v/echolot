@@ -18022,7 +18022,8 @@ def _dash_only_its_cards_check(_report):
     has Dig deeper at its head and Check again beside it, and so has one
     under no limit that the comparison holds worse (#1690); one under no
     limit heads with its time (#1686), and how sure a comparison is stands
-    in the head's line, not on the Before and after card (#1711). All
+    in the head's line, not on the Before and after card, nor does the
+    move (#1711, #1729). All
     settings is a
     drawer the gear opens, the Readiness card first in it where the state
     draws none, and the note before a first check keeps one line, the rest
@@ -18077,8 +18078,13 @@ def _dash_only_its_cards_check(_report):
     told = {"plain": {**cmp["plain"], "window": sides}}
     assert start_page._subtitle(worse, view, None, told)[-1] == "too few launches to be sure", told
     card = start_page._before_after(told, "/after", (), changed=True)
-    assert 'id="ba-moved"' in card and 'id="ba-sure"' not in card, card
-    assert 'id="ba-sure"' in start_page._before_after(told, "/after", ())
+    # Nor the move: the head's line says it (#1729). Under any other head
+    # the card's foot keeps both.
+    assert 'class="ba-d"' not in card and 'id="ba-moved"' not in card and 'id="ba-sure"' not in card, card
+    kept = start_page._before_after(told, "/after", ())
+    assert 'id="ba-moved"' in kept and 'id="ba-sure"' in kept, kept
+    # A comparison whose reading has no window says nothing of how sure.
+    assert start_page._sure_of(None) is None and start_page._sure_of({"plain": {"verdict": {}}}) is None
     for movement in (moves.SLOWER, moves.BETTER, moves.NO_CHANGE):
         cmp["plain"]["verdict"]["movement"] = movement
         assert dash.layout(view, {"offer": offer, "run": None}, None, None, [bare], cmp).state == dash.REPORT_OK
