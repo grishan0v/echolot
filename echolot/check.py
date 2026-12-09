@@ -1576,8 +1576,9 @@ def first_cause(lines: list[str]) -> Any:
     """The first sentence of what stopped a recording before its first launch,
     from the lines its command printed: the one that says `collection error:`,
     else the last; without that prefix. In the page's language where echolot
-    knows it, as an app that is not installed on the phone; else the
-    command's own words. None where it printed nothing."""
+    knows it, as an app that is not installed on the phone, with the step
+    that puts it right (#1707); else the command's own words, and no step.
+    None where it printed nothing."""
     said = [line.strip() for line in lines if line.strip()]
     line = next((x for x in said if x.startswith(_COLLECTION_ERROR)), said[-1] if said else "")
     line = line.removeprefix(_COLLECTION_ERROR).strip()
@@ -1585,8 +1586,10 @@ def first_cause(lines: list[str]) -> Any:
         return None
     missing = _NOT_INSTALLED.match(line)
     if missing:
-        return Said("check.cause.not_installed", f"{missing['package']} is not installed on {missing['device']}.",
-                    package=missing["package"], device=missing["device"])
+        return joined([Said("check.cause.not_installed",
+                            f"{missing['package']} is not installed on {missing['device']}.",
+                            package=missing["package"], device=missing["device"]),
+                       Said("check.cause.not_installed_step", "Install the build you want to measure and check again.")])
     return _SENTENCE.match(line).group(0)
 
 

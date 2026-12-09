@@ -1645,7 +1645,8 @@ def test_a_recording_that_fails_shows_what_collect_said(project):
     page = page_of(site)
     check("it failed before its first launch: the head says the check did not start, its line why, and the run's "
           "card does not say it again (#1670)", page.one("h1").text == "The check did not start"
-          and page.one("p", "dash-sub").text == "com.example.app is not installed on EXAMPLE0001."
+          and page.one("p", "dash-sub").text == "com.example.app is not installed on EXAMPLE0001. Install the build you "
+          "want to measure and check again."
           and not page.all("p", id="run-end"), page.one("section", id="run-card").text)
     check("then the command, as a person would type it", page.one("div", id="run").all("code")[0].text
           == "echolot collect -c echolot.yml -n 5")
@@ -1668,7 +1669,8 @@ def test_a_check_that_did_not_start_says_why_in_the_pages_language(project):
     press(site, fields={"what": "record:coldStart"})
     page = read(get(site, Cookie="echolot-lang=ru").body)
     check("the head, and the cause in Russian", page.one("h1").text == "Проверка не началась"
-          and page.one("p", "dash-sub").text == "Приложения com.example.app нет на телефоне EXAMPLE0001.",
+          and page.one("p", "dash-sub").text == "Приложения com.example.app нет на телефоне EXAMPLE0001. Поставьте "
+          "сборку, которую нужно измерить, и проверьте снова.",
           (page.one("h1").text, page.one("p", "dash-sub").text))
     site, _ = serving(project, fail="collect", says="the phone went to sleep. Wake it and press again.")
     press(site, fields={"what": "record:coldStart"})
@@ -1706,9 +1708,11 @@ def test_in_a_browser_at_390_the_cause_of_a_check_that_did_not_start_is_whole(ch
                            " return {text: s.textContent, right: r.right, width: innerWidth,"
                            " clipped: s.scrollWidth > s.clientWidth || s.scrollHeight > s.clientHeight + 1"
                            " || c.textOverflow === 'ellipsis' || getComputedStyle(p).webkitLineClamp !== 'none'}; })()")
-            whole = {"en": "com.example.longer.application is not installed on EXAMPLE0001.",
-                     "ru": "Приложения com.example.longer.application нет на телефоне EXAMPLE0001."}[code]
-            check("the first sentence of the cause, whole and inside the screen",
+            whole = {"en": "com.example.longer.application is not installed on EXAMPLE0001. Install the build you "
+                           "want to measure and check again.",
+                     "ru": "Приложения com.example.longer.application нет на телефоне EXAMPLE0001. Поставьте сборку, "
+                           "которую нужно измерить, и проверьте снова."}[code]
+            check("the first sentence of the cause and the step after it (#1707), whole and inside the screen",
                   box["text"] == whole and box["right"] <= box["width"] and not box["clipped"], box)
         finally:
             tab.close()
