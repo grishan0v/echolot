@@ -1464,7 +1464,10 @@ def board(report: dict[str, Any]) -> list[dict[str, Any]]:
     `key`, `id`, `title`, `level`, `kind` and `hot`, as the table has them; `where`
     its first own row (`lead`) is and its `figure`, as its tile says them, and in how many
     recordings that row was `seen` (`[k, n]`, or None), which the window's
-    `noun` counts; its first sentence (`said`), the rest (`rest`) and `why`;
+    `noun` counts; whether that place is a word of the page's rather than a
+    name from the trace (`word`, `plain.is_word`), read here, since a page
+    that says `where` in its language no longer has the `Said` it is read
+    off; its first sentence (`said`), the rest (`rest`) and `why`;
     and `start`, whether the report suggests starting there
     (`where_to_start`). Plain values only: the page says them in its words."""
     ctx = plain._Ctx(report)
@@ -1475,9 +1478,9 @@ def board(report: dict[str, Any]) -> list[dict[str, Any]]:
         row = c["lead"][0] if c["lead"] else None
         first, rest = _first(c["said"])
         seen = _seen(row) if row is not None else None
+        where = plain.where_said(c["id"], row, ctx) if row is not None else ""
         out.append({"key": c["key"], "id": c["id"], "title": c["title"], "kind": c["kind"], "level": c["level"],
-                    "hot": c["hot"],
-                    "where": plain.where_said(c["id"], row, ctx) if row is not None else "",
+                    "hot": c["hot"], "where": where, "word": plain.is_word(where),
                     "figure": _figure(c) if row is not None else "",
                     "seen": list(seen) if seen else None, "noun": ctx.noun,
                     "said": first, "rest": rest, "why": c["why"], "start": c["key"] in start})
