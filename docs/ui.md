@@ -915,8 +915,9 @@ card in seconds to the hundredth, as the start page says its other times,
 «было 0,17 с, стало 0,40 с (+135 %)»: in tenths of a second the same move
 read «0,2 с … 0,4 с (+136 %)», a share its figures do not give. The note of
 the limit under that head says the time in its unit too, and the limit as
-it was set: «Запуск длится 400 мс. Вы задали 5 с, так что это в пределах
-лимита.». The report's page keeps its seconds.
+it was set, and under its bold «В пределах лимита.» only the facts:
+«Запуск длится 400 мс, вы задали 5 с.». The report's page keeps its seconds,
+and under its «В пределах лимита» says «Вы задали 5,0 с.».
 `comparison.json`,
 `comparison.md` and the terminal keep the reading's English. So is what each check found, on its tile and on the start
 page's board, said from its rows, and "the main thread" where a bar or a row

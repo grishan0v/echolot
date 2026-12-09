@@ -1549,7 +1549,7 @@ def verdict(report: dict[str, Any], ctx: _Ctx | None = None) -> dict[str, Any]:
 
 
 def limit_said(noun: str, window_ms: float, budget: float, handed: list[Any] | None = None,
-               in_ms: bool = False) -> tuple[str, float, Said]:
+               in_ms: bool = False, note: bool = False) -> tuple[str, float, Said]:
     """A window held against its limit: the level, the ratio, and the
     sentence, "The launch takes 1.9 s. You allowed 0.5 s, so it takes 3.8
     times as long.", with what `handed` says between the two. The
@@ -1557,7 +1557,11 @@ def limit_said(noun: str, window_ms: float, budget: float, handed: list[Any] | N
     a page says it anew from the times (`moves.said_notes`). With `in_ms`,
     the comparison's page's form of a window under a second, whose head says
     it in whole milliseconds (#1647): "The launch takes 400 ms. You allowed
-    5 s", the limit as it was set, without a tenth that says nothing."""
+    5 s", the limit as it was set, without a tenth that says nothing. With
+    `note`, a page's sentence of a note whose bold start already says it is
+    within the limit (`moves.said_notes`): the facts alone, in one sentence,
+    "The launch takes 400 ms; you allowed 5 s." (#1647). The CLI and the
+    files keep the sentence above."""
     # The key, and what is said from it: the sentence's ratio is `verdict.ratio`
     # rounded to one decimal, never the rounded window over the rounded budget
     # ("1.9 s" over "0.5 s" is 3.8 where 1919 ms over 520 ms is 3.7).
@@ -1579,7 +1583,28 @@ def limit_said(noun: str, window_ms: float, budget: float, handed: list[Any] | N
                 Said("plain.verdict.over", f"You allowed {limit}, so it runs {over}% over.", limit=limit, over=over)
                 if over >= 1 else
                 Said("plain.verdict.just_over", f"You allowed {limit}, so it is just over the limit.", limit=limit))
-    return level, ratio, joined([_takes(noun, took), *(handed or []), rest])
+    said = joined([_takes(noun, took), *(handed or []), rest])
+    if note and level == FINE and not handed:
+        said = Said(_TAKES_WITHIN.get(noun, _TAKES_WITHIN["recording"]),
+                    f"The {noun if noun in _TAKES_WITHIN else 'recording'} takes {took}; you allowed {limit}.",
+                    took=took, limit=limit)
+    return level, ratio, said
+
+
+def for_page(part: Any) -> Any:
+    """A part of the verdict's sentence as a page says it under the bold
+    "Within the limit" beside it: "You allowed 5.0 s.", not "…, so it is
+    within the limit." a second time (#1647). The CLI says the whole
+    sentence, with no word beside it."""
+    if isinstance(part, Said) and part.key == "plain.verdict.within":
+        limit = part.args.get("limit")
+        return Said("plain.verdict.within_page", f"You allowed {limit}.", limit=limit)
+    return part
+
+
+# The note of a window within its limit, by what the window is (`limit_said`).
+_TAKES_WITHIN = {"launch": "plain.verdict.takes_within.launch", "run": "plain.verdict.takes_within.run",
+                 "recording": "plain.verdict.takes_within.recording"}
 
 
 def said_verdict(report: dict[str, Any], ctx: _Ctx | None = None) -> dict[str, Any]:

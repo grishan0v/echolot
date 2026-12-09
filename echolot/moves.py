@@ -1391,9 +1391,11 @@ def said_notes(reading: dict[str, Any]) -> list[dict[str, Any]]:
         fresh: Any = None
         if note.get("id") == "budget" and after and budget:
             fresh = plain.limit_said(noun, after, budget)[2]
-            if str(fresh) == text and before and max(before, after) < 1000:
-                # Under a head in whole milliseconds, the note says the time in them too (#1647).
-                fresh = plain.limit_said(noun, after, budget, in_ms=True)[2]
+            if str(fresh) == text:
+                # Under a head in whole milliseconds, the note says the time in them too; and under its
+                # bold "Within the limit." the facts alone (#1647).
+                ms = bool(before) and max(before, after) < 1000
+                fresh = plain.limit_said(noun, after, budget, in_ms=ms, note=True)[2]
                 text = str(fresh)
         elif title == "Not certain check by check yet." and all(isinstance(r, int) for r in runs):
             fresh = _uncertain(noun, runs[0], runs[1])
