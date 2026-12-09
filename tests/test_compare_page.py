@@ -336,7 +336,7 @@ def test_a_limit_far_past_the_launches_is_a_mark_past_the_axis(code):
     """#1645: with a 5 s limit and launches of 170 and 400 ms the axis ran to
     5 000 ms and both bars sat in its first eighth. Past twice the largest
     median, the axis ends at the medians and the limit is a mark past its
-    end, "limit 5,000 ms →"; a limit within reach stays on the axis."""
+    end, "limit 5 s →"; a limit within reach stays on the axis."""
     def axis(budget):
         before = report([], launches=(166.0, 170.0, 174.0), budget=budget)
         after = report([], launches=(396.0, 400.0, 404.0), budget=budget)
@@ -347,8 +347,8 @@ def test_a_limit_far_past_the_launches_is_a_mark_past_the_axis(code):
     per = 1000.0 if unit.split(",")[0] in ("s", "с") else 1.0
     end = float(ticks[-1].replace("\u00a0", "").replace(" ", "").replace(",", ".")) * per
     check("the axis ends at the medians, under a second", 404 <= end < 1000, (unit, ticks))
-    check("the limit a mark past its end, in the chart's unit", past == ("limit 5,000 ms →" if code == "en"
-                                                                         else "лимит 5 000 мс →"), past)
+    check("the limit a mark past its end, said as it was set", past == ("limit 5 s →" if code == "en"
+                                                                        else "лимит 5 с →"), past)
     check("with no line on the axis, and not in the key as one", lines == 0 and not any(
         "limit" in k or "лимит" in k for k in key), (lines, key))
     unit, ticks, past, lines, key = axis(500.0)

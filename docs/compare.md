@@ -1667,7 +1667,7 @@ Top to bottom:
 
 - the verdict and its notes, in a tile beside the whole window before and
   after as a chart, with the time limit as a line, or, for a limit more than
-  twice the longer of the two, as a mark past the axis's end, "limit 5,000 ms →",
+  twice the longer of the two, as a mark past the axis's end, "limit 5 s →",
   so the axis ends at the two; under the tile's
   **Details**, what a colour means here and, on a page `echolot ui` serves,
   that the latest report read the recordings of "After" again; for a launch that runs past its first frame, that first

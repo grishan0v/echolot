@@ -19430,8 +19430,8 @@ def _citation_reason_check(_report):
 
 
 @logic("compare page: a limit more than twice the largest median is a mark past the window chart's axis, which ends "
-       "at the medians, \"limit 5,000 ms →\" in the chart's unit, in every language; a limit within reach stays on "
-       "the axis (#1645)")
+       "at the medians, \"limit 5 s →\" as it was set, in every language; a limit within reach stays on the axis "
+       "(#1645)")
 def _limit_past_axis_check(_report):
     import html
     import re as re_
@@ -19453,10 +19453,11 @@ def _limit_past_axis_check(_report):
             page = compare_page.render(cmp)
         return html.unescape(re_.search(r'<div class="cmp-fig">.*?</div><p class="key">.*?</p>', page, re_.S).group(0))
 
-    for code, mark in (("en", "limit 5,000\u00a0ms →"), ("ru", "лимит 5\u00a0000 мс →")):
+    for code, mark in (("en", "limit 5\u00a0s →"), ("ru", "лимит 5\u00a0с →")):
         far = chart(5000.0, code)
         assert f'<span class="ax-past">{mark}</span>' in far and 'class="cr ax past"' in far, far[:600]
         assert 'class="thr"' not in far and "k-thr" not in far, far
+    assert [compare_page._as_set(ms) for ms in (5000.0, 2500.0, 80.0)] == ["5 s", "2.5 s", "80 ms"]
     near = chart(500.0, "en")
     assert "ax-past" not in near and near.count('class="thr"') == 2 and "k-thr" in near, near
 

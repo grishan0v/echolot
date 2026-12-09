@@ -313,6 +313,13 @@ def _measured(*sides: dict[str, Any]) -> bool:
 LIMIT_REACH = 2.0
 
 
+def _as_set(budget: float) -> str:
+    """A limit past the axis's end, said the way a person set it, "5 s":
+    a label and no tick, so the chart's unit does not bind it."""
+    said = plain.hum_limit(budget)
+    return said.replace(".0 s", " s") if said.endswith(".0 s") else said
+
+
 def _window(reading: dict[str, Any]) -> str:
     """The whole window before and after, on one axis, with the time limit;
     and its first frame, when the reading has a launch that runs past it
@@ -364,7 +371,7 @@ def _window(reading: dict[str, Any]) -> str:
     title = _n("cmp.win.title_first", noun) if two else _n("cmp.win.title", noun)
     return ('<div class="cmp-fig">'
             + kit.chart(rows, top, mark=budget, title=title, per=1000.0 if seconds else 1.0,
-                        past=t("cmp.limit_past", limit=set_at) if past else "",
+                        past=t("cmp.limit_past", limit=_as_set(budget)) if past else "",
                         unit=(t("cmp.unit.s_median") if several else t("cmp.unit.s")) if seconds else report_page.chart_unit(several))
             + key + "</div>")
 

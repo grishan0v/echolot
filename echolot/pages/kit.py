@@ -988,7 +988,7 @@ def chart(rows: Sequence[dict[str, Any]], top: float, *, mark: float | None = No
     Every value is in milliseconds; the axis's ticks are divided by `per`,
     1000 for an axis said in seconds, whose `unit` says so.
 
-    `past` says a mark beyond the axis's end, "limit 5,000 ms →", at its right
+    `past` says a mark beyond the axis's end, "limit 5 s →", at its right
     above the last tick; a page that draws one styles it (`compare.css`).
     """
     out = [f'<p class="chart-h">{e(title)}</p>' if title else "",
