@@ -918,12 +918,15 @@ def _f_outlier(rows, ctx):
     mostly = _MOSTLY.search(str(top.get("detail") or ""))
     deep, deep_ms = (_name(mostly.group(1)), _hum(float(mostly.group(2)))) if mostly else ("", "")
     n = _more(rows)
+    # `first[0]` gives the time the share is of; a sentence after it in
+    # `first` is one occurrence's, so the share comes before it.
     return _said(
-        *first,
+        first[0],
+        _share(_value(top), ctx, together=count > 1),
+        *first[1:],
         usual and Said("plain.found.outlier.usual", f"It usually takes {takes}.", ms=takes),
         mostly and Said("plain.found.outlier.mostly", f"Most of the longest was {deep}, {deep_ms}.",
                         name=deep, ms=deep_ms),
-        _share(_value(top), ctx, together=count > 1),
         n > 0 and Said("plain.found.outlier.also",
                        f"{_count(n, 'more step did', 'more steps did')} the same.", n=n))
 
@@ -1317,9 +1320,9 @@ def _f_risk(rows, ctx):
                      f"to {most} at a time, {what}{runs}.", n=count, ms=most, what=what, runs=runs)
     return _said(
         first,
+        _share(_value(top), ctx, together=count > 1),
         apart and (count > 1 or longest > _value(top)) and Said(
-            "plain.found.risk.longest", f"The longest{apart}, {most}.", apart=apart, ms=most),
-        _share(_value(top), ctx, together=count > 1))
+            "plain.found.risk.longest", f"The longest{apart}, {most}.", apart=apart, ms=most))
 
 
 def _f_composables(rows, ctx):
