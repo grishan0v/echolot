@@ -1369,6 +1369,8 @@
   "cmp.fig.at_times": "иногда",
   "cmp.fig.gone": "{value} мс → нет",
   "cmp.fig.came": "нет → {value} мс",
+  "cmp.fig.gone_s": "{value} с → нет",
+  "cmp.fig.came_s": "нет → {value} с",
   "cmp.vh.before": "До:",
   "cmp.vh.after": ", после:",
   "cmp.side.before": "до",

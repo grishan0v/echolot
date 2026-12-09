@@ -547,18 +547,25 @@ def _said(face: Any, lane: dict[str, Any] | None, when: str, noun: str, plural: 
     return text
 
 
-def _mark(row: dict[str, Any], noun: str, plural: str, subs: list[Any]) -> tuple[dict[str, Any], list[float]]:
+def _mark(row: dict[str, Any], noun: str, plural: str, subs: list[Any],
+          seconds: bool = False) -> tuple[dict[str, Any], list[float]]:
     """One row of the comparison as a row of a two-lane chart, named as the
-    report page names it (`plain.where_said`)."""
+    report page names it (`plain.where_said`). `seconds`: its figures in
+    seconds, as the card's head says them (#1634)."""
     metric = str(row.get("metric") or "total_ms")
     before, after = _side_face(row.get("before"), metric), _side_face(row.get("after"), metric)
     name = plain.where_said(str(row.get("detector") or ""), row, main=bool(row.get("on_main")))
+
+    def number(v: float) -> str:
+        return str(i18n.figure(in_unit(v, "s"))).rsplit(maxsplit=1)[0] if seconds else kit.ms(v)
+
+    unit, gone, came = (" s", "cmp.fig.gone_s", "cmp.fig.came_s") if seconds else (" ms", "cmp.fig.gone", "cmp.fig.came")
     if before and after:
-        figure = f"{kit.ms(before['value'])} → {i18n.figure(kit.ms(after['value']) + ' ms')}"
+        figure = f"{number(before['value'])} → {i18n.figure(number(after['value']) + unit)}"
     elif before:
-        figure = t("cmp.fig.gone", value=kit.ms(before["value"]))
+        figure = t(gone, value=number(before["value"]))
     elif after:
-        figure = t("cmp.fig.came", value=kit.ms(after["value"]))
+        figure = t(came, value=number(after["value"]))
     else:
         figure = "–"
     notes = [t(_BECAME[row.get("change")]) if row.get("change") in _BECAME else ""]
@@ -609,16 +616,19 @@ def _evidence(row: dict[str, Any]) -> str | None:
 
 
 def _bars(rows: list[dict[str, Any]], noun: str, plural: str, several: bool, by_check: bool = False,
-          title: str = "") -> str:
+          title: str = "", seconds: bool = False) -> str:
+    """Rows before and after as a two-lane chart; `seconds`, its axis and
+    figures in seconds, for a card whose head is (#1634)."""
     marks, values = [], []
     for row in rows:
         subs = [str(row.get("detector") or "")] if by_check else [_evidence(row)]
-        mark, seen = _mark(row, noun, plural, subs)
+        mark, seen = _mark(row, noun, plural, subs, seconds)
         marks.append(mark)
         values += seen
     if not marks or not values:
         return ""
-    return (kit.chart2(marks, kit.nice_top(max(values)), unit=report_page.chart_unit(several), title=title)
+    unit = (t("cmp.unit.s_median") if several else t("cmp.unit.s")) if seconds else report_page.chart_unit(several)
+    return (kit.chart2(marks, kit.nice_top(max(values)), unit=unit, title=title, per=1000.0 if seconds else 1.0)
             + kit.chart2_key(_n("report.key.each", noun) if several else None))
 
 
@@ -626,7 +636,7 @@ def _measurements(c: dict[str, Any], rows: list[dict[str, Any]], noun: str, plur
     """The technical layer of one check: its name in echolot, and its rows
     before and after as bars. For a check with no rows, that it has none."""
     out = [f'<p class="small sub">{markup("cmp.name", id=c["id"])}</p>']
-    bars = _bars(rows, noun, plural, several)
+    bars = _bars(rows, noun, plural, several, seconds=_unit(c) == "s")
     if bars:
         out.append(bars)
     elif c["movement"] == moves.NOT_CHECKED:
