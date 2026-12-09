@@ -945,6 +945,37 @@ def test_the_page_says_what_the_build_was_set_against(states):
     check("and its confidence reads as it did", sure[0].startswith("Confident. Five launches"), sure)
 
 
+def test_after_which_change_is_said_in_the_pages_language(states):
+    """#1744: the About row "After which change" held echolot's own words
+    for `--since` in English on a Russian page, "what changed since the
+    report before it, written 2026-12-09 08:31 CET", and "unknown" where
+    there was no reference. The page says them in its language, with the day
+    its reference was written as the answer's line says it; anyone else's
+    words as they were written."""
+    from echolot.pages import i18n
+
+    def row(hunt, reports, code):
+        with i18n.use(code):
+            page = read(answer_page.render(hunt, reports))
+        about = [dd.text for dt, dd in zip(page.all("dt"), page.all("dd"), strict=True)
+                 if dt.text in ("After which change", "После какой правки")]
+        return about[0] if about else None
+
+    hunt, reports = copy.deepcopy(states["many"])
+    hunt["since"], hunt["reference"] = verdict_mod.SINCE + verdict_mod.reference_what("2026-12-09 08:31 CET"), 1
+    reports[1]["generated_at"] = "2026-12-09T07:31:00+00:00"
+    check("in Russian", row(hunt, reports, "ru") in (
+        "что изменилось после предыдущего отчёта, от 9 декабря, 07:31 UTC",
+        "что изменилось после предыдущего отчёта, от 9 декабря 2026, 07:31 UTC"), row(hunt, reports, "ru"))
+    check("and in English", row(hunt, reports, "en").startswith(
+        "what changed since the report before it, from 9 December"), row(hunt, reports, "en"))
+    hunt["since"] = verdict_mod.UNKNOWN
+    check("no reference: unknown, in the page's words", row(hunt, reports, "ru") == "неизвестно",
+          row(hunt, reports, "ru"))
+    hunt["since"] = "the 2.4 release"
+    check("anyone else's words as they were written", row(hunt, reports, "ru") == "the 2.4 release",
+          row(hunt, reports, "ru"))
+
 @pytest.mark.parametrize("claimed, left, title, said", [
     ("removed", {"markers": 3, "removable": 2, "lines": 2, "files": ["a.kt", "b.kt"], "prefix": "AGENTTMP_"},
      "Temporary markers are still in the code",

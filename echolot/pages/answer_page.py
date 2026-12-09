@@ -901,8 +901,30 @@ def asked(hunt: dict[str, Any]) -> str:
     return t(facts["key"], name=_str(facts.get("scenario")) or t("dig.question.the_window"), **said)
 
 
+def _since(hunt: dict[str, Any], reports: verdict_mod.Reports | None, local: bool) -> str:
+    """After which change the investigation is, as markup: echolot's own
+    words for it (`dig.since`) in the page's language, with the day its
+    reference was written as the answer's line says it; anyone else's as
+    they were written (#1744)."""
+    text = _str(hunt.get("since"))
+    if text == verdict_mod.UNKNOWN:
+        return e(t("answer.about.since_unknown"))
+    ours = verdict_mod.reference_said(text[len(verdict_mod.SINCE):]) if text.startswith(verdict_mod.SINCE) else None
+    if ours is None:
+        return e(text)
+    ref = reference_of(hunt, reports or {})
+    stamp = _dict(ref[1] if ref is not None else None).get("generated_at")
+    day, today = _day(stamp, local) if stamp else ("", False)
+    written = ours.args.get("written")
+    at = day or (e(str(written)) if written else "")
+    if not at:
+        return e(t("answer.about.since_before_plain"))
+    said = t("answer.about.since_before_today" if today else "answer.about.since_before", at=_SLOT)
+    return e(said).replace(_SLOT, at)
+
+
 def _about(hunt: dict[str, Any], rounds: list[tuple[int, dict[str, Any] | None]], is_open: bool,
-           local: bool = False, on_disk: int | None = None) -> str:
+           local: bool = False, on_disk: int | None = None, reports: verdict_mod.Reports | None = None) -> str:
     """What the investigation was: its question, when it ran, its rounds and
     what they recorded. `on_disk`, how many of the reports it filed are
     still there, its reference too (`reference_of`), else its rounds."""
@@ -910,7 +932,7 @@ def _about(hunt: dict[str, Any], rounds: list[tuple[int, dict[str, Any] | None]]
     if _str(hunt.get("question")):
         rows.append((t("answer.about.asked"), e(asked(hunt))))
     if _str(hunt.get("since")):
-        rows.append((t("answer.about.since"), e(_str(hunt["since"]))))
+        rows.append((t("answer.about.since"), _since(hunt, reports, local)))
     if _str(hunt.get("scenario")):
         rows.append((t("answer.about.scenario"), f"<code>{e(_str(hunt['scenario']))}</code>"))
     if hunt.get("opened_at"):
@@ -1045,7 +1067,7 @@ def render(hunt: dict[str, Any], reports: verdict_mod.Reports, again: str | None
         parts.append(_first(e(left)))
         parts.append(f'<section class="tile"><h2 class="t-title">{e(t("answer.rounds_went"))}</h2>'
                      + _timeline(rounds, hunt, None, card=True, before=before) + "</section>")
-    folds.append(_about(hunt, rounds, is_open, local_time, on_disk=len(reports)))
+    folds.append(_about(hunt, rounds, is_open, local_time, on_disk=len(reports), reports=reports))
     if agent and agent.get("html"):
         parts.insert(0, agent["html"])
 

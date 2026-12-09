@@ -19778,6 +19778,25 @@ def _reference_day_check(_report):
     assert ">9 December, 07:31 UTC</time>" in day, day
     assert answer_page._day("not a moment", True, now) == ("", False)
 
+@logic("answer page: after which change an investigation is, in echolot's own words for `--since`, is said in the "
+       "page's language, and anyone else's words as they were written (#1744)")
+def _since_words_check(_report):
+    from . import verdict as verdict_mod
+    from .pages import answer_page, i18n
+
+    hunt = {"since": verdict_mod.SINCE + verdict_mod.reference_what("2026-12-09 08:31 CET"), "reference": 1}
+    reports = {1: {"generated_at": "2026-10-15T12:23:00+00:00"}}
+    with i18n.use("ru"):
+        said = answer_page._since(hunt, reports, False)
+        assert said.startswith("что изменилось после предыдущего отчёта, от <time") and ">15 октября" in said, said
+        assert answer_page._since({**hunt, "reference": None}, {}, False).endswith(
+            "от 2026-12-09 08:31 CET"), "the brief's time where no report says when"
+        assert answer_page._since({"since": verdict_mod.UNKNOWN}, {}, False) == "неизвестно"
+        assert answer_page._since({"since": "the 2.4 release"}, {}, False) == "the 2.4 release"
+    with i18n.use("en"):
+        said = answer_page._since(hunt, reports, False)
+    assert said.startswith("what changed since the report before it, from <time"), said
+
 @logic("answer page: every way an agent's run ends with no answer is a sentence of the catalogs, its English the "
        "engine's own word for word, said in the page's language with the client's name and the minutes in it (#1657)")
 def _agent_card_ends_check(_report):

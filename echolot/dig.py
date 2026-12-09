@@ -671,7 +671,7 @@ def reference(project: Path, report: dict[str, Any], where: str) -> Reference | 
 def since(ref: Reference) -> str:
     """After which change an investigation set against `ref` is, as
     `--since` records it."""
-    return f"what changed since {verdict_mod.reference_what(ref.written)}"
+    return verdict_mod.SINCE + verdict_mod.reference_what(ref.written)
 
 
 # ---------------------------------------------------------------------------
@@ -1282,7 +1282,7 @@ def start(project: Path, st: dict[str, Any], lines: list[dict[str, Any]], report
     ref = reference(project, report, where)
     question, facts = asking(report, change, ref)
     echolot = [sys.executable, "-m", "echolot"]
-    opening = [*echolot, "hunt", question, "--since", since(ref) if ref is not None else "unknown",
+    opening = [*echolot, "hunt", question, "--since", since(ref) if ref is not None else verdict_mod.UNKNOWN,
                "-c", str(known["path"]), *(["--scenario", name] if several else [])]
     began = time.time()
     try:

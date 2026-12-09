@@ -83,6 +83,13 @@ BEFORE = "the report before it"
 _BEFORE = re.compile(re.escape(BEFORE) + r"(?:, written (?P<written>.+?))?\.?")
 
 
+# After which change an investigation is, in the words echolot gives
+# `--since` (`dig.since`): what changed since its reference, or `UNKNOWN`
+# where it has none. A page reads them back in its language (#1744).
+SINCE = "what changed since "
+UNKNOWN = "unknown"
+
+
 def reference_what(written: str) -> str:
     """The report a reference is, for the verdict's `against.what`: the one
     before it, and when it was written where that is known."""
