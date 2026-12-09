@@ -16566,6 +16566,13 @@ def _verdict_under_a_second_in_ms_check(_report):
         == "The launch takes 400 ms. You allowed 5 s, so it is within the limit."
     assert str(plain.limit_said("launch", 400.0, 5000.0)[2]) \
         == "The launch takes 0.4 s. You allowed 5.0 s, so it is within the limit."
+    # A page's note under a bold "Within the limit." gives the facts alone, in one sentence.
+    from .pages import i18n
+    for code, note in (("en", "The launch takes 400 ms; you allowed 5 s."),
+                       ("ru", "Запуск длится 400 мс, вы задали 5 с.")):
+        with i18n.use(code):
+            said = str(i18n.said(plain.limit_said("launch", 400.0, 5000.0, in_ms=True, note=True)[2]))
+        assert said == note, said
 
 
 @logic("ui: an investigation's question is said in the page's language, its times in one unit with the "

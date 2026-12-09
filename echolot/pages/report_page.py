@@ -553,6 +553,7 @@ def _told(report: dict[str, Any], ctx: Any) -> tuple[str, str, str, str]:
     end."""
     text = plain.said_verdict(report, ctx).get("text") or ""
     parts = text.parts if isinstance(text, Said) and text.key is None else (text,) if isinstance(text, Said) else ()
+    parts = tuple(plain.for_page(part) for part in parts)
     if parts:
         first = parts[0]
         headline = str(i18n.said(first)).strip().rstrip(".")

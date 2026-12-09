@@ -1289,15 +1289,14 @@ def test_a_comparison_under_a_second_says_its_times_in_whole_ms(project, code, c
 
 
 @pytest.mark.parametrize("code, said, kept", [
-    ("en", "The launch takes 400 ms. You allowed 5 s, so it is within the limit.",
-     "You allowed 5.0 s, so it is within the limit."),
-    ("ru", "Запуск длится 400 мс. Вы задали 5 с, так что это в пределах лимита.",
-     "Вы задали 5,0 с, так что это в пределах лимита.")])
+    ("en", "Within the limit. The launch takes 400 ms; you allowed 5 s.", "You allowed 5.0 s."),
+    ("ru", "В пределах лимита. Запуск длится 400 мс, вы задали 5 с.", "Вы задали 5,0 с.")])
 def test_the_limit_s_note_under_a_head_in_ms_says_ms(project, code, said, kept):
     """#1647: under «Медленнее на 230 мс», the note of the limit said
     «Запуск длится 0,4 с. Вы задали 5,0 с». On the comparison's page it
     takes the head's unit, and the limit as it was set; the report's page
-    keeps its seconds."""
+    keeps its seconds. Under a bold «В пределах лимита.» neither page says
+    so again."""
     project.ready().traces().report(data=known(budget=5000.0, duration=170.0))
     site, _ = serving(project, window=400.0, budget=5000.0)
     press(site, fields={"what": "record:coldStart"})
@@ -1306,6 +1305,8 @@ def test_the_limit_s_note_under_a_head_in_ms_says_ms(project, code, said, kept):
     check("the comparison's note says it in whole milliseconds", said in notes, notes)
     report = read(get(site, "report", **lang).body).text.replace("\u00a0", " ")
     check("the report's page keeps its seconds", kept in report and said not in report)
+    check("and neither says it is within the limit twice", "so it is within" not in notes + report
+          and "так что это в пределах" not in notes + report)
 
 
 def test_the_link_to_the_comparison_appears_with_its_page(project, monkeypatch):
