@@ -68,7 +68,6 @@ from yaml.nodes import MappingNode, ScalarNode
 from . import check, files, job, plain, project_setup
 from .config import Config, ConfigError
 from .files import text_sha256 as _digest
-from .words import counted as _counted
 
 CONFIG = project_setup.CONFIG
 LOCAL = "local.yml"
@@ -360,14 +359,9 @@ def _again(project: Path, st: dict[str, Any], scenario: str | None) -> dict[str,
     n = choice.get("unread") or choice.get("there") or 0
     why = found.get("why")
     if run is not None and run["status"] == job.RUNNING:
-        why = "Not now: a check is running. The start page shows how far it is."
-    if choice.get("unread"):
-        said = (f"{_counted(n, 'recording waits', 'recordings wait')} to be read, newer than the report. "
-                f"Reading {'it' if n == 1 else 'them'} takes {check.about(n * check.READ_S)}.")
-    else:
-        said = (f"The {_counted(n, 'recording', 'recordings')} that {'is' if n == 1 else 'are'} here "
-                f"{'is' if n == 1 else 'are'} read again: {check.about(n * check.READ_S)}.")
-    return {"n": n, "what": f"{check.READ}:{choice['name']}", "why": why, "hint": f"{said} The phone is not needed."}
+        why = check.CHECK_RUNNING
+    hint = check.read_again(n, bool(choice.get("unread")))
+    return {"n": n, "what": f"{check.READ}:{choice['name']}", "why": why, "hint": hint}
 
 
 def view(project: Path, config: str, st: dict[str, Any], report: dict[str, Any] | None = None,

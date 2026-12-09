@@ -843,6 +843,53 @@ def test_while_a_check_runs_the_recordings_are_not_read_again(project):
           and "a check is running" in page.one("div", id=f"{limit_page.ID}-was").one("p", "lim-hint").text)
 
 
+# A Russian page says the card in Russian: no word of three Latin letters
+# outside a name in code, and none of the English the engine writes (#1651).
+LATIN = re.compile(r"[A-Za-z]{3,}")
+
+
+def _russian(site: ui.Site):
+    return read(get(site, "report", Cookie="echolot-lang=ru").body).one("div", id=f"{limit_page.ID}-was")
+
+
+def test_a_russian_page_says_what_reading_again_does_in_russian(project, adb):
+    """#1651: the line under «Прочитать записи заново» was the engine's
+    English; it is said from the catalogs, as the start page says the same
+    button's cost."""
+    adb.listing = ""
+    written(project)
+    project.traces(n=5).report(data=no_limit_report())
+    site, _ = served(project)
+    check("set", set_limit(site, "1.5", page_of(site, "report")).status == 303)
+    was = _russian(site)
+    check("the button", was.one("button").text == "Прочитать записи заново", was.one("button").text)
+    hint = was.one("p", "lim-hint").text.replace("\u00a0", " ")
+    check("the line under it, in Russian", hint == "5 записей уже здесь. Чтение займёт около 10 секунд. Телефон не нужен.",
+          hint)
+    check("and no English left in the card", not LATIN.search(was.text.replace("echolot", "")), was.text)
+    check("the English page says it as before", page_of(site, "report").one("div", id=f"{limit_page.ID}-was").one(
+        "p", "lim-hint").text == "The 5 recordings that are here are read again: about 10 seconds. The phone is not "
+                                "needed.")
+
+
+def test_a_russian_page_says_why_it_cannot_read_again_now(project):
+    written(project, "2")
+    project.traces().report(data=no_limit_report())
+    a_run(project)
+    hint = _russian(served(project)[0]).one("p", "lim-hint").text
+    check("in Russian", hint == "Не сейчас: идёт проверка. На стартовой странице видно, как далеко она продвинулась.", hint)
+
+
+@pytest.mark.parametrize("n, unread, said", [
+    (1, True, "1 запись ждёт чтения, она новее отчёта. Чтение займёт около 5 секунд. Телефон не нужен."),
+    (3, True, "3 записи ждут чтения, они новее отчёта. Чтение займёт около 10 секунд. Телефон не нужен."),
+    (1, False, "1 запись уже здесь. Чтение займёт около 5 секунд. Телефон не нужен.")])
+def test_every_form_of_the_line_is_said_in_russian(n, unread, said):
+    from echolot import check as check_mod
+    got = str(i18n.said(check_mod.read_again(n, unread), "ru")).replace("\u00a0", " ")
+    check("said", got == said, got)
+
+
 def test_reading_again_where_nothing_is_here_is_refused(project):
     written(project, "2")
     project.report(data=no_limit_report())

@@ -136,6 +136,24 @@ def about(seconds: float, bare: bool = False) -> str:
     return Said(_AT_MOST[how], text, n=n) if bare else Said(_ABOUT[how], f"about {text}", n=n)
 
 
+# Why a press that reads the recordings again waits: a check is at work.
+CHECK_RUNNING = Said("check.why.check_running", "Not now: a check is running. The start page shows how far it is.")
+
+
+def read_again(n: int, unread: bool) -> Said:
+    """What a press that reads the `n` recordings here does, beside it on the
+    time limit's card: those newer than the report, `unread`, or all of them
+    read again, how long that takes, and that the phone is not needed. A
+    message, so that a page says it in its language (#1651)."""
+    took = about(n * READ_S)
+    if unread:
+        return Said("check.hint.unread", f"{_counted(n, 'recording waits', 'recordings wait')} to be read, newer "
+                    f"than the report. Reading {'it' if n == 1 else 'them'} takes {took}. The phone is not needed.",
+                    n=n, about=took)
+    return Said("check.hint.reread", f"The {_counted(n, 'recording', 'recordings')} that {'is' if n == 1 else 'are'} "
+                f"here {'is' if n == 1 else 'are'} read again: {took}. The phone is not needed.", n=n, about=took)
+
+
 def _whole(value: Any) -> int | None:
     """A number of launches: a whole number, one or more. None for anything
     else. `runner.iterations: five` is a config that loads, and `collect`
