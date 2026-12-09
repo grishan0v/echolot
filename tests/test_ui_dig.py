@@ -1100,7 +1100,13 @@ def test_the_causes_card_lists_each_cause_with_its_figures_and_places(project):
     places = [[c.text for c in r.all("code", "cz-at")] for r in rows]
     check("and where, in mono", places == [["CollectionAdapter.kt:41-58"], ["StoreRepository.kt:30", "StoreRepository.kt:61"],
                                          ["ItemCard.kt:22"]], places)
+    said = [[[x.text for x in r.all("span", "cz-fix")], [x.text for x in r.all("span", "cz-sure")]] for r in rows]
+    check("under the title, the fix on one line and how sure the agent is; a cause with neither, its places alone", said == [
+        [[fx.VERDICT["causes"][0]["fix"]], ["confident"]], [["Read the items from a snapshot, so that find takes no lock."],
+                                                             ["likely"]], [[], []]] and not rows[2].all("div", "cz-do"), said)
     russian = page(get(site, "", Cookie="echolot-lang=ru")).one("section", id="causes-card")
+    check("in Russian, how sure in its words", [x.text for x in russian.all("span", "cz-sure")] == ["уверенно", "вероятно"],
+          [x.text for x in russian.all("span", "cz-sure")])
     first = russian.all("li")[0].one("span", "cz-fig")
     said = [x.text for x in first.all("b") + first.all("span")]
     check("in Russian, with its decimal comma and units", russian.one("h2").text == "Причины"
@@ -1731,6 +1737,56 @@ def test_on_a_phone_a_causes_arrow_ends_its_titles_last_line(project):
                 rows = tab.eval(ARROWS)
                 check("a title that takes two lines at this width", any(lines > 1 for _, lines, _ in rows), rows)
                 check("every arrow on its title's last word's line, after it", rows and all(ok for *_, ok in rows), rows)
+                tab.close()
+    finally:
+        chrome.close()
+
+
+# For each Causes row's fix, once the page has settled at its width: its text, and whether it fits its row.
+# The page cuts its fixes in the frame after the one in which their rows changed size: three frames on, it has.
+FIXES = """new Promise(done => { const later = n => requestAnimationFrame(() => n ? later(n - 1) : done(
+  [...document.querySelectorAll('#causes-card .cz-fix')].map(f => [f.textContent, f.scrollWidth <= f.clientWidth])));
+  later(3); })"""
+
+
+@pytest.mark.skipif(CHROME is None, reason="no Chrome here to run the page")
+def test_a_causes_fix_cut_to_its_row_ends_on_a_word_and_its_ellipsis(project):
+    """#1626: a fix longer than its row is cut after the last whole word
+    that fits, and the comma or space before the cut goes too: "…from a
+    snapshot…", not "…from a snapshot, …". Cut again from the whole fix as
+    the row changes its width; a fix that fits is whole."""
+    from echolot.pages import i18n
+    from tests import answer_fixture as fx
+    an_answer(project)
+    wholes = [c["fix"].replace("`", "") for c in fx.VERDICT["causes"] if c.get("fix")]
+    chrome = browser.Chrome(CHROME)
+    try:
+        with running(project) as server:
+            for code, widths in (("en", range(340, 641, 10)), ("ru", (390,))):
+                tab = chrome.page(390, 844, reduce=True)
+                url = f"http://{ui.HOST}:{server.site.port}/{server.site.token}/"
+                tab.send("Network.setCookie", {"name": i18n.COOKIE, "value": code, "url": url})
+                tab.goto(url)
+                ends = set()
+                for width in (*widths, 1280):
+                    tab.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": 844, "deviceScaleFactor": 1,
+                                                                    "mobile": width < 700})
+                    fixes = tab.eval(FIXES)
+                    check(f"every fix fits its row ({code}, {width})", len(fixes) == len(wholes)
+                          and all(fits for _, fits in fixes), fixes)
+                    for (said, _), whole in zip(fixes, wholes, strict=True):
+                        kept = said.removesuffix("\u2026")
+                        check(f"a fix whole, or cut after a word of it, then the ellipsis ({code}, {width})",
+                              said == whole or (said.endswith("\u2026") and whole.startswith(kept)
+                                                and kept[-1:].isalnum() and not whole[len(kept)].isalnum()),
+                              (said, whole))
+                        ends.add(said)
+                    if width == 390:
+                        check(f"at 390 the long fixes are cut ({code})", [s for s, _ in fixes] != wholes, fixes)
+                check(f"at 1280 every fix is whole ({code})", [s for s, _ in fixes] == wholes, fixes)
+                if code == "en":
+                    check("where the cut falls after a comma, the comma goes too",
+                          "Read the items from a snapshot\u2026" in ends, sorted(ends))
                 tab.close()
     finally:
         chrome.close()
