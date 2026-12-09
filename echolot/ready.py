@@ -1176,7 +1176,8 @@ def read(project: Path, config: str, src: Sources, tp_binary: str | None = None,
     local, shown = local_file(project, config)
     on = phone(cfg, facts, said, src, local, shown, android=not recording(st))
     build = None if recording(st) else on_phone(cfg, on, src, facts)
-    ready = [computer(st, says), on, app(cfg, facts, said, build)]
+    # The app is named by its kind, as the phone is: the start page heads by it.
+    ready = [computer(st, says), on, {**app(cfg, facts, said, build), "kind": "app"}]
     step = next_step(st, says, cfg)
     if step["kind"] in ("init", "setup") and not (facts is not None and (facts.app or facts.looked)) \
             and not app_name(cfg, facts):

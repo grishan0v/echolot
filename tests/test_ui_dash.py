@@ -280,7 +280,7 @@ def test_answer(many):
 
 
 def test_every_state_is_named_once():
-    assert len(set(dash.STATES)) == len(dash.STATES) == 10
+    assert len(set(dash.STATES)) == len(dash.STATES) == 11
 
 
 def test_a_new_report_comes_before_an_old_answer():
@@ -293,6 +293,26 @@ def test_a_new_report_comes_before_an_old_answer():
 def test_the_same_input_lays_out_the_same():
     args = (view(MANY), check(MANY), None, None, reports(MANY))
     assert dash.layout(*args) == dash.layout(*args)
+
+
+@AMOUNTS
+def test_a_red_app_turns_the_head_away_from_ready(many):
+    """#1668: a red App row under a green phone left the head at Ready to
+    check the app while the button was off. Its head is its own now, and the
+    press stays off, as a red phone's does."""
+    seen = view(many)
+    seen["ready"][2] = {"kind": "app", "tone": "red"}
+    out = dash.layout(seen, check(many, why="the app cannot be measured yet"), None, None, [])
+    assert out.state == dash.NO_APP
+    assert out.headline == dash.Headline("dash.head.no_app", {})
+    assert (out.primary.key, out.primary.target, out.primary.enabled) == ("dash.primary.check", "check", False)
+    assert out.cards == cards(("check",), ("ready",))
+    # A red phone comes first: without one, nothing is installed or recorded.
+    seen["ready"][1] = {"kind": "phone", "tone": "red"}
+    assert dash.layout(seen, check(many), None, None, []).state == dash.NO_PHONE
+    # Recordings that wait to be read need no app on the phone either.
+    seen["ready"][1] = {"kind": "phone", "tone": "green"}
+    assert dash.layout(seen, check(many, do="read"), None, None, []).state == dash.READY
 
 
 def test_recordings_to_read_need_no_phone():

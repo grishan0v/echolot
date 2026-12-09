@@ -100,7 +100,10 @@ at the card's head, reads everything anew. While the phone's or the app's row is
 line beside **Check the app** points at that row instead of saying its
 sentence again, and while the self-check card is on the page, at that card;
 a press that reaches the server all the same is refused with the sentence
-whole.
+whole. A red app row, under a phone that is ready, heads the page with "The
+app is not ready to measure", and the Check card's note before the first
+check names the row's step ahead of the install: make the build profileable,
+or build and install it again.
 
 **Whether the app can be traced is the installed build's.** `collect`
 records the build on the phone, so where the phone is connected and has the

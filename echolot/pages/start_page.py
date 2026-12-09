@@ -1826,8 +1826,8 @@ def _subtitle(lay: dash.Layout, view: dict[str, Any], check: dict[str, Any] | No
     records or reads); before the project is set up, what that asks of the
     reader. Never the app and scenario: the
     top bar says them. Never a figure the row under it says: the limit and
-    the launches are the figures'. Why the computer or the phone is not
-    ready is its cards'."""
+    the launches are the figures'. Why the computer, the phone or the app
+    is not ready is its cards'."""
     n, key = lay.headline.numbers, lay.headline.key
     if key == "dash.head.recording":
         return [_recording_sub(n)]

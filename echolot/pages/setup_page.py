@@ -189,7 +189,10 @@ def _ended(found: dict[str, Any]) -> str:
 # message of the whole note (`project_setup`): More opens the rest.
 _FIRST_LINE = {"project_setup.first.on_phone": "setup.first.line.on_phone",
                "project_setup.first.install": "setup.first.line.install",
-               "project_setup.first.unsigned": "setup.first.line.unsigned"}
+               "project_setup.first.unsigned": "setup.first.line.unsigned",
+               "project_setup.first.profileable": "setup.first.line.profileable",
+               "project_setup.first.reinstall": "setup.first.line.reinstall",
+               "project_setup.first.app": "setup.first.line.app"}
 
 
 def _first(text: str, key: str | None = None) -> str:
