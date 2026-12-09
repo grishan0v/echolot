@@ -2011,6 +2011,7 @@
   "check.note.stopping": "Stopping: the launch in progress is being ended.",
   "check.note.watch": "You can watch the phone: the app opens and closes by itself.",
   "check.cause.not_installed": "{package} is not installed on {device}.",
+  "check.cause.not_installed_step": "Install the build you want to measure and check again.",
   "check.end.done_short": "Done. The short version:",
   "check.end.done": "Done.",
   "check.end.elsewhere_n": {"one": "{n} recording from `{folder}`, read as a report of their own: your scenarios' reports stay as they were.", "other": "{n} recordings from `{folder}`, read as a report of their own: your scenarios' reports stay as they were."},

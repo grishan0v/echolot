@@ -19148,7 +19148,7 @@ def _metka_check(_report):
 
 
 @logic("ui: a check whose recording failed before its first launch began says it did not start, why in the page's "
-       "language, and marks no launch as one that did not finish (#1670)")
+       "language and, after a known cause, what to do; and marks no launch as one that did not finish (#1670, #1707)")
 def _not_started_check(_report):
     from . import check as check_mod
     from .pages import dash, i18n
@@ -19162,9 +19162,12 @@ def _not_started_check(_report):
         assert key == ("dash.head.not_started" if first == "wait" else "dash.head.rec_failed_at"), key
     cause = check_mod.first_cause(["device EXAMPLE0001", "collection error: com.example.app is not installed on "
                                    "EXAMPLE0001. Install the build you mean to measure."])
-    assert str(cause) == "com.example.app is not installed on EXAMPLE0001.", cause
+    # A known cause, then the step that puts it right (#1707).
+    assert str(cause) == ("com.example.app is not installed on EXAMPLE0001. Install the build you want to measure "
+                          "and check again."), cause
     with i18n.use("ru"):
-        assert i18n.said(cause) == "Приложения com.example.app нет на телефоне EXAMPLE0001.", i18n.said(cause)
+        assert i18n.said(cause) == ("Приложения com.example.app нет на телефоне EXAMPLE0001. Поставьте сборку, "
+                                    "которую нужно измерить, и проверьте снова."), i18n.said(cause)
         assert i18n.t("dash.head.not_started") == "Проверка не началась"
     assert check_mod.first_cause(["collection error: no phone. Plug one in."]) == "no phone."
     assert check_mod.first_cause([""]) is None
