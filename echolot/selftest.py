@@ -20146,6 +20146,30 @@ def _unjudged_verdict_check(_report):
     assert str(plain.verdict(rep)["text"]).startswith("echolot could not find where the scenario starts"), rep["window"]
 
 
+@logic("plain: a card's share of the launch follows the sentence of its total, not the one of its longest call or "
+       "wait, in English and in Russian (#1682)")
+def _share_after_total_check(_report):
+    from . import plain
+    from .pages import i18n
+
+    def found(did):
+        row = {"location": "com.example.app", "runs": "3/3", "count": 40, "total_ms": 72.0, "max_ms": 12.0,
+               "detail": "main thread"}
+        rep = {"schema": 1, "scenario": "coldStart", "budget_ms": None, "runs": 3, "summary": {"absent_ids": []},
+               "window": {"process": "com.example.app", "pid": 4100, "duration_ms": 423.0,
+                          "startup": {"type": "cold", "dur_ms": 423.0}},
+               "detectors": [{"id": did, "title": did, "rows": [row], "error": None, "checked": True}]}
+        return plain.found(rep["detectors"][0], rep)
+
+    binder = found("binder_txn")
+    assert str(binder).endswith("in all 3 launches. That is 17% of the launch. The longest took 12 ms."), binder
+    russian = i18n.said(binder, "ru")
+    assert russian.endswith("Это 17 % запуска. Самый долгий вызов занял 12 мс."), russian
+    for did in ("monitor_contention", "runnable_starvation", "io_wait"):
+        text = str(found(did))
+        assert text.endswith("That is 17% of the launch. The longest wait was 12 ms."), (did, text)
+
+
 @logic("ui: a red App row under a green phone heads the start page with the app not ready, its press off, and the "
        "Check card's line names the App row's step, before the install, in the page's language (#1668)")
 def _red_app_head_check(_report):
