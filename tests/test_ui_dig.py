@@ -31,6 +31,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import io
+import html
 import json
 import os
 import re
@@ -1181,6 +1182,29 @@ def test_a_causes_confidence_is_one_word_on_the_card_and_the_answer_page(project
         check(f"an estimate is said once, in its row, not again under Details ({code})",
               "Expected back" not in details and "Выигрыш" not in details, details)
 
+
+def test_the_answer_page_says_its_times_in_the_pages_units(project):
+    """#1638: the Russian answer page wrote «от 62 до 66 ms» and «2 h». Its
+    times take their unit and decimal sign from the catalogs: «от 62 до 66
+    мс» in Russian, "62 to 66 ms" in English, and no English unit is left on
+    the Russian page but in the agent's own words."""
+    from tests import answer_fixture as fx
+    site = an_answer(project)
+    path = project.root / ".echolot" / "hunt.json"
+    path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "opened_at": "2026-11-11T09:00:00+00:00",
+                                "closed_at": "2026-11-11T11:05:00+00:00"}), encoding="utf-8")
+    pages = {code: html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"<(script|style).*?</\1>", "", get(
+        site, "hunt/1/answer", Cookie=f"echolot-lang={code}").body, flags=re.S))).replace("\u00a0", " ")
+             for code in ("en", "ru")}
+    check("in English, as the agent gave them", all(f in pages["en"] for f in (
+        "62 to 66 ms", "223 ms", "120 to 160 ms", "about 60 ms")), pages["en"][:400])
+    check("in Russian, in its units", all(f in pages["ru"] for f in (
+        "от 62 до 66 мс", "223 мс", "от 120 до 160 мс", "около 60 мс")), pages["ru"][:400])
+    check("and how long the investigation ran, in each language", "· 2 h 5 min" in pages["en"]
+          and "· 2 ч 5 мин" in pages["ru"], re.findall(r"· \d[^·]{0,12}", pages["ru"]))
+    theirs = json.dumps(fx.VERDICT, ensure_ascii=False)
+    left = [m for m in re.findall(r"[^\s]*\s?\d\s(?:ms|s|min|h|days?)\b", pages["ru"]) if m not in theirs]
+    check("no English unit on the Russian page but the agent's own", not left, left)
 
 def test_a_second_press_starts_nothing(project):
     a_dig(project)

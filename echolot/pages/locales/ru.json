@@ -1000,7 +1000,7 @@
   "answer.doc_title": "Ответ echolot",
   "answer.doc_title_of": "Ответ echolot: {question}",
   "answer.no_title": "(без названия)",
-  "answer.range": "от {low} до {high} {unit}",
+  "answer.range": "от {low} до {high}",
   "answer.about": "около {figure}",
   "answer.free.title": "Правка, не привязанная к одной причине",
   "answer.free.title_of": "Правка, не привязанная к одной причине ({i} из {n})",

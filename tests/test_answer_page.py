@@ -939,7 +939,8 @@ def test_about_this_investigation(states):
 @pytest.mark.parametrize("seconds, said", [(0, "0 s"), (45, "45 s"), (60, "1 min"), (1115, "18 min 35 s"),
                                            (3600, "1 h"), (7500, "2 h 5 min"), (172800, "2 days"), (300000, "3 days")])
 def test_how_long_something_took(seconds, said):
-    check(f"{seconds} s reads {said}", answer_page._lasted(seconds) == said, answer_page._lasted(seconds))
+    """The answer page says how long a thing took as every page does, from the catalogs (#1638)."""
+    check(f"{seconds} s reads {said}", answer_page.kit.lasted(seconds) == said, answer_page.kit.lasted(seconds))
 
 
 def test_a_moment_reads_the_same_in_every_time_zone():

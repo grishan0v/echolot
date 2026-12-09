@@ -19474,6 +19474,25 @@ def _limit_past_axis_check(_report):
     assert "ax-past" not in near and near.count('class="thr"') == 2 and "k-thr" in near, near
 
 
+@logic("ui: the answer page says the agent's times in the page's language, their unit and decimal sign from the "
+       "catalogs, a range's ends in one unit: «от 62 до 66 мс», «1,15 с», and how long it ran: «2 ч 5 мин» (#1638)")
+def _answer_units_check(_report):
+    from .pages import answer_page, i18n
+
+    spans = ((62, 66), (223, 223), (1150, 1150), (1150, 1920))
+    said = {}
+    for code in ("en", "ru"):
+        with i18n.use(code):
+            said[code] = [answer_page._hum(s).replace("\u00a0", " ") for s in spans] + [
+                answer_page._expected((60, 60)).replace("\u00a0", " ")]
+    assert said["en"] == ["62 to 66 ms", "223 ms", "1.15 s", "1.15 to 1.92 s", "about 60 ms"], said["en"]
+    assert said["ru"] == ["от 62 до 66 мс", "223 мс", "1,15 с", "от 1,15 до 1,92 с", "около 60 мс"], said["ru"]
+    # How long an investigation ran, beside its rounds.
+    hunt = {"opened_at": "2026-11-11T09:00:00+00:00", "closed_at": "2026-11-11T11:05:00+00:00"}
+    with i18n.use("ru"):
+        ran = answer_page._how_long(hunt, 2, False).replace("\u00a0", " ")
+    assert ran.endswith("· 2 ч 5 мин"), ran
+
 @logic("plain: a verdict on a window whose end was not found says which end and that the time was not judged, with "
        "no window and no ratio to the limit (#1540)")
 def _unjudged_verdict_check(_report):
