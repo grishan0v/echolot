@@ -114,13 +114,14 @@ class Echolot:
     is still running when the job looks, and `pressed` is called then.
     The report `analyze` writes holds a launch of 1.9 s against 0.5 s, of
     `window` with no verdict; or, with a `budget`, a launch of 1.9 s or of
-    `window` against it.
+    `window` against it; or, with `no_limit`, a launch of `window` under no
+    limit, as a project has right after it is set up.
     """
 
     def __init__(self, root: Path, *, fail: str | None = None, says: str = "", fail_at: int = 0,
                  stop_at: int | None = None, pressed=None, window: float | None = None, mode: str = "launch",
-                 budget: float | None = None):
-        self.root, self.fail, self.says, self.fail_at = root, fail, says, fail_at
+                 budget: float | None = None, no_limit: bool = False):
+        self.root, self.fail, self.says, self.fail_at, self.no_limit = root, fail, says, fail_at, no_limit
         self.stop_at, self.pressed, self.window, self.mode, self.budget = stop_at, pressed, window, mode, budget
         self.ran: list[list[str]] = []
 
@@ -174,10 +175,11 @@ class Echolot:
         scenario = self._named(args, "--scenario")
         folder = self.root / ".echolot" / "out" / (scenario or "")
         folder.mkdir(parents=True, exist_ok=True)
-        data = known() if self.budget is None else known(budget=self.budget, duration=self.window or 1920.0)
+        data = (known(budget=None, duration=self.window or 1920.0) if self.no_limit else
+                known() if self.budget is None else known(budget=self.budget, duration=self.window or 1920.0))
         if scenario:
             data["scenario"] = scenario
-        if self.window and self.budget is None:
+        if self.window and self.budget is None and not self.no_limit:
             data["window"]["duration_ms"] = self.window
             del data["verdict"]
         (folder / "report.json").write_text(json.dumps(data), encoding="utf-8")
@@ -1295,21 +1297,23 @@ def test_a_russian_check_card_says_the_comparison_in_russian(project, window, he
           and "Measured on" in english or window is None, english)
 
 
-@pytest.mark.parametrize("code, card, said", [
-    ("en", "Slower by 0.23 s. The launch went from 0.17 s to 0.40 s, 135% more.",
-     "went from 170 ms to 400 ms, 135% more."),
-    ("ru", "Медленнее на 0,23 с: было 0,17 с, стало 0,40 с (+135 %).", "было 170 мс, стало 400 мс (+135 %).")])
-def test_a_comparison_under_a_second_says_its_times_in_whole_ms(project, code, card, said):
+@pytest.mark.parametrize("code, sub, said", [
+    ("en", "It went from 170 ms to 400 ms, 135% more", "went from 170 ms to 400 ms, 135% more."),
+    ("ru", "Было 170 мс, стало 400 мс (+135 %)", "было 170 мс, стало 400 мс (+135 %).")])
+def test_a_comparison_under_a_second_says_its_times_in_whole_ms(project, code, sub, said):
     """#1643: a move from 170 to 400 ms read «Было 0,2 с, стало 0,4 с
     (+136 %)», a share the two figures do not give. The comparison's head
-    and its chart say whole milliseconds; the Check card says seconds to
-    the hundredth, as the start page says its other times."""
+    and its chart say whole milliseconds; so does the start page, whose
+    head the held slowdown is within the limit too (#1690)."""
     project.ready().traces().report(data=known(budget=5000.0, duration=170.0))
     site, _ = serving(project, window=400.0, budget=5000.0)
     press(site, fields={"what": "record:coldStart"})
     lang = {"Cookie": f"echolot-lang={code}"}
-    line = read(get(site, **lang).body).one("p", id="run-compare").text.replace("\u00a0", " ")
-    check("the Check card says both in seconds to the hundredth", card in line, line)
+    start = read(get(site, **lang).body)
+    line = start.one("p", "dash-sub").text.replace("\u00a0", " ")
+    check("the start page's head says both in whole milliseconds", sub in line
+          and start.one("h1").text.replace("\u00a0", " ").endswith("230 " + ("ms" if code == "en" else "мс"))
+          and not start.all("p", id="run-compare"), line)
     after = read(get(site, "after", **lang).body)
     lead = after.one("p", "lead").text.replace("\u00a0", " ")
     head = after.one("h1").text.replace("\u00a0", " ")
@@ -1342,6 +1346,36 @@ def test_the_limit_s_note_under_a_head_in_ms_says_ms(project, code, said, kept):
     check("the report's page keeps its seconds", kept in report and said not in report)
     check("and neither says it is within the limit twice", "so it is within" not in notes + report
           and "так что это в пределах" not in notes + report)
+
+
+@pytest.mark.parametrize("code", ["en", "ru"])
+def test_a_held_slowdown_with_no_limit_lays_out_the_regression(project, code):
+    """#1690: with no time limit, as every project has right after it is
+    set up, a press that records a launch 68% slower than the report before
+    left the page on "No time limit" with Check again, the change said only
+    in grey under the Check card. The page heads with the change, as the
+    comparison's page does, the two times under it, Dig deeper the one
+    press, and the Before and after card beside the board."""
+    project.ready().traces().report(data=known(budget=None, duration=423.0))
+    site, _ = serving(project, window=712.0, no_limit=True)
+    press(site, fields={"what": "record:coldStart"})
+    lang = {"Cookie": f"echolot-lang={code}"}
+    page = read(get(site, **lang).body)
+    head, sub = (page.one(*tag).text.replace("\u00a0", " ") for tag in (("h1",), ("p", "dash-sub")))
+    after = read(get(site, "after", **lang).body).one("h1").text.replace("\u00a0", " ")
+    check("the head is the change, as the comparison's page heads",
+          head == after == {"en": "Slower by 289 ms", "ru": "Медленнее на 289 мс"}[code], (head, after))
+    check("its line the two times", ("423 ms" if code == "en" else "423 мс") in sub
+          and ("712 ms" if code == "en" else "712 мс") in sub, sub)
+    check("Dig deeper is the head's press", page.one("div", "dash-act").one("button").text.strip()
+          == {"en": "Dig deeper", "ru": "Копать глубже"}[code], page.one("div", "dash-act").text)
+    check("the Before and after card, and no grey line about it under the Check card",
+          page.all("section", id="before-after") and not page.all("p", id="run-compare"))
+    card = page.one("section", id="before-after")
+    bars = [b.text.replace("\u00a0", " ") for b in card.all("b")]
+    unit = "ms" if code == "en" else "мс"
+    check("in the head's unit, whole milliseconds", bars == [f"423 {unit}", f"712 {unit}"]
+          and card.one("span", id="ba-moved").text.replace("\u00a0", " ").startswith(f"+289 {unit}"), bars)
 
 
 def test_the_link_to_the_comparison_appears_with_its_page(project, monkeypatch):

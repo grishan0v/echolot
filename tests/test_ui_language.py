@@ -781,6 +781,7 @@ START_STATES = {
     "a run that is done": lambda p: a_run(p.ready().traces().report(), "analyze", done=3, end="done") and p,
     "a report with no checks to lay out": lambda p: p.ready().traces().report(data=_no_checks()),
     "a regression compared with the check before (#1462)": lambda p: _compared(p),
+    "a slowdown compared with the check before, with no limit (#1690)": lambda p: _slower_no_limit(p),
     "an investigation under way, with one before it (#1462)": lambda p: p.ready().traces().report()
     .hunt(1, "why is it slow", reports=1, conclusion="the lock is held over a read")
     .hunt(2, "the list stutters", "open", reports=5, current=True),
@@ -792,6 +793,20 @@ def _compared(project):
     the Before and after card: how sure, and what differed."""
     from tests.test_ui_after import compared, patched
     patched(compared(project.ready(), worse=True), runs=5, unlike=["environment-thermal"])
+    return project
+
+
+def _slower_no_limit(project):
+    """A report under no limit, a launch of 712 ms, compared with one of
+    423 ms before it: the regression, headed by the change."""
+    import json as json_
+    from tests.test_ui_after import run
+    before, after = (report_known(budget=None, duration=ms) for ms in (423.0, 712.0))
+    project.ready().report(data=after)
+    folder = project.root / ".echolot" / "out"
+    (folder / "before.json").write_text(json_.dumps(before), encoding="utf-8")
+    code, _, err = run("compare", str(folder / "before.json"), str(folder / "report.json"), "-o", str(folder), "--html")
+    check("the comparison was made", code == 0, err)
     return project
 
 

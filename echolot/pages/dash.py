@@ -39,6 +39,9 @@ _SET_UP_HERE = ("offer", "running", "ended")
 _CUT = ("failed", "stopped", "interrupted")
 # The level of a report's verdict that holds a launch over its limit (`plain`).
 _OVER = "needs_attention"
+# The movement of a comparison's verdict that holds a change for the worse
+# (`moves.WORSE`).
+_WORSE = "worse"
 # The verdict's levels the catalogs have a word for (`plain.verdict.word.*`).
 _LEVELS = ("needs_attention", "worth_a_look", "fine", "no_limit", "not_checked")
 # What a report's window is, as the plain reading names it: the figure the
@@ -99,14 +102,17 @@ class Layout:
 
 
 def layout(view: dict[str, Any], check: dict[str, Any] | None, setup: dict[str, Any] | None,
-           dig: dict[str, Any] | None, reports: Sequence[dict[str, Any]]) -> Layout:
+           dig: dict[str, Any] | None, reports: Sequence[dict[str, Any]],
+           compared: dict[str, Any] | None = None) -> Layout:
     """The dashboard for one reading of the project.
 
     `view` is `ready.read`'s reading (the ready lines, the next step, the
     investigations), `check` is `check.view`'s button and last run, `setup`
     is `project_setup.view`'s, `dig` is `dig.view`'s last agent, and
     `reports` the last report of each scenario (`ready.latest`). Each of the
-    last four is None, or empty, where the server has none.
+    last four is None, or empty, where the server has none. `compared` is
+    the comparison beside the report the page is about (`check.comparison`),
+    None where there is none.
 
     Work under way comes first, the page's own presses before the rest: a
     recording, an agent, setting up. Then what keeps a check from being
@@ -135,13 +141,13 @@ def layout(view: dict[str, Any], check: dict[str, Any] | None, setup: dict[str, 
     if status in _CUT:
         return _failed(run, offer, many)
     if status == "done" and run.get("report") and focus is not None:
-        return _report(focus, run, offer, many)
+        return _report(focus, run, offer, many, compared)
     if (dig or {}).get("verdict"):
         return _answer(dig, offer, many)
     if any(inv.get("current") and inv.get("status") == "open" for inv in view.get("investigations") or ()):
         return _hunting(dig or {}, many, going=False)
     if focus is not None:
-        return _report(focus, run, offer, many)
+        return _report(focus, run, offer, many, compared)
     # Recordings that wait to be read need no phone: the press reads them.
     # Devices connected and none of them in force ask for a pick, not a phone.
     phone = next((line for line in view.get("ready") or () if line.get("kind") == "phone"), {})
@@ -293,8 +299,11 @@ def _failed(run: dict[str, Any], offer: dict[str, Any], many: frozenset[str]) ->
                   Cards(("run",), ("ready",) if DEVICES in many else ()), many)
 
 
-def _report(rep: dict[str, Any], run: dict[str, Any], offer: dict[str, Any], many: frozenset[str]) -> Layout:
-    """A report on disk: within its limit, or over it. The headline is the
+def _report(rep: dict[str, Any], run: dict[str, Any], offer: dict[str, Any], many: frozenset[str],
+            compared: dict[str, Any] | None = None) -> Layout:
+    """A report on disk: within its limit, or over it, or worse than the
+    report before it, where the comparison beside it holds a change for the
+    worse (`compared`, #1690). The headline is the
     time the verdict judges, the median over the repeats; the line under it
     says how it stands to the limit (`ratio`, the verdict's), and the
     figures say the numbers, named by what it measured: the launch (or the
@@ -333,7 +342,14 @@ def _report(rep: dict[str, Any], run: dict[str, Any], offer: dict[str, Any], man
     # and the report's card say ("Over the limit").
     level = verdict.get("level") if verdict.get("level") in _LEVELS else "not_checked"
     head = "dash.head.took" if timed else f"plain.verdict.word.{level}"
-    if over:
+    worse = worse_than_before(compared)
+    if worse is not None and not over:
+        # A slowdown the comparison holds is the page's news with no limit
+        # crossed, as every project has none right after it is set up: the
+        # head says the change, and its line the two times (`start_page`).
+        head = "dash.head.worse"
+        numbers.update(worse)
+    if over or worse is not None:
         # Dig deeper is the head's one press; Check again is the Check card's,
         # under the columns, as the prototype has it.
         return Layout(REGRESS, Headline(head, numbers), Primary("dash.primary.dig", "dig-ask"),
@@ -345,6 +361,19 @@ def _report(rep: dict[str, Any], run: dict[str, Any], offer: dict[str, Any], man
     return Layout(REPORT_OK, Headline(head, numbers), _check_press(offer, "check_again"),
                   tuple(kpis), Cards(("scenarios",) if several else ("board",), right,
                                      ("board", "check") if several else ("check",)), many)
+
+
+def worse_than_before(compared: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The two times of a comparison whose verdict holds a change for the
+    worse (`moves.WORSE`), `before` and `after` in ms where it names them;
+    None where it holds none: no change, one short of a change, one for the
+    better, or no comparison."""
+    reading = (compared or {}).get("plain")
+    verdict = reading.get("verdict") if isinstance(reading, dict) else None
+    if not isinstance(verdict, dict) or verdict.get("movement") != _WORSE:
+        return None
+    times = {side: verdict.get(f"{side}_ms") for side in ("before", "after")}
+    return {k: v for k, v in times.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
 
 
 def _hunting(dig: dict[str, Any], many: frozenset[str], going: bool) -> Layout:

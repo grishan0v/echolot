@@ -18019,12 +18019,14 @@ def _dash_only_its_cards_check(_report):
     px tall at 1440. Now a part no card names is not drawn. The answer has
     no Check card, so the head's Check again is a form of its own that sends
     the choice the page is about; off, it says why. A report over its limit
-    has Dig deeper at its head and Check again beside it. All settings is a
+    has Dig deeper at its head and Check again beside it, and so has one
+    under no limit that the comparison holds worse (#1690). All settings is a
     drawer the gear opens, the Readiness card first in it where the state
     draws none, and the note before a first check keeps one line, the rest
     behind More. So does the setup card: the question, the app, the limit
     and the line of the button, each a line. The self-check is the rows of
     its card, no tile with an icon inside it."""
+    from . import moves
     from .pages import dash, doctor_page, kit, setup_page, start_page
 
     def link(name, **_):
@@ -18058,6 +18060,17 @@ def _dash_only_its_cards_check(_report):
             "verdict": {"level": "needs_attention", "budget_ms": 500, "ratio": 3.8}}
     regress = dash.layout(view, {"offer": offer, "run": None}, None, None, [over])
     assert regress.state == dash.REGRESS and regress.primary.target == "dig-ask" and "check" in regress.cards.wide
+    # With no limit, as a project has right after it is set up, a comparison
+    # that holds a change for the worse lays out the regression, headed by
+    # the change; one short of a change, or for the better, does not (#1690).
+    bare = {**over, "took_ms": 712.0, "verdict": {"level": "no_limit"}}
+    cmp = {"plain": {"verdict": {"movement": moves.WORSE, "before_ms": 423.0, "after_ms": 712.0}, "window": {}}}
+    worse = dash.layout(view, {"offer": offer, "run": None}, None, None, [bare], cmp)
+    assert (worse.state, worse.headline.key, worse.primary.target) == (dash.REGRESS, "dash.head.worse", "dig-ask"), worse
+    assert str(moves.said_took(cmp["plain"])) == "It went from 423 ms to 712 ms, 68% more."
+    for movement in (moves.SLOWER, moves.BETTER, moves.NO_CHANGE):
+        cmp["plain"]["verdict"]["movement"] = movement
+        assert dash.layout(view, {"offer": offer, "run": None}, None, None, [bare], cmp).state == dash.REPORT_OK
     settings = start_page._settings({"settings": [], "behind": [], "project": "/work/app"})
     assert settings.startswith('<!--drawer--><div class="drawer" id="settings"') and "<details" not in settings, settings
     settings = start_page._settings({"settings": [], "behind": [], "project": "/work/app"}, ready="<i>ready</i>")
