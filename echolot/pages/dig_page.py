@@ -576,7 +576,7 @@ def panel(seen: dict[str, Any], link: Link) -> str:
                 f'<p class="small sub"><b>{e(i18n.said(seen["title"]))}</b> {kit.prose(i18n.said(seen["text"]))}</p>'
                 f'{_spent(seen)}'
                 f'{_refused(seen)}{_outside(seen)}</section>')
-    parts = [f'<p class="measure"><b>{e(seen["title"])}</b> {kit.prose(seen["text"])}</p>',
+    parts = [f'<p class="measure"><b>{e(i18n.said(seen["title"]))}</b> {kit.prose(i18n.said(seen["text"]))}</p>',
              _spent(seen), _said(seen.get("said")), _refused(seen), _outside(seen), _left(seen, link),
              _close(seen, link)]
     # An agent that ended with no answer leaves its investigation open, for
@@ -643,5 +643,5 @@ def on_start(seen: dict[str, Any] | None, link: Link) -> str:
     if seen.get("can_close"):
         go = f' <a class="lnk" href="{e(href)}">{e(t("dig.on.left_link"))}</a>' if href else ""
         return (f'<div class="callout" id="dig-on">{kit.icon("yellow")}<p><b>{e(t("dig.on.ended"))}</b> '
-                f'{e(seen["title"])}{go}</p></div>')
+                f'{e(i18n.said(seen["title"]))}{go}</p></div>')
     return ""

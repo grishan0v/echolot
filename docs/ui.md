@@ -1294,6 +1294,8 @@ keeps the markers until it is built and installed again.
 - cut short, when `echolot ui` stopped or the computer slept: said so;
 - finished with no answer written down: said so, with its last words.
 
+Each of these lines is in the page's language.
+
 Unless the agent closed it, the investigation stays open, and **Check the
 app** waits while it is open: **Close the investigation** closes it with what
 came of it (`echolot hunt --done "Stopped from echolot ui, after 2 rounds, with

@@ -906,6 +906,60 @@ def test_the_finished_agent_card_is_said_in_the_pages_language(project):
           and "finished" not in said["ru"], said["ru"])
 
 
+# Each way an agent's run ends with no answer, the plan the fake client follows to it, and how the card starts in
+# English and in Russian (#1657).
+ENDS = {
+    "failed": ({"do": "fail"}, "Claude Code stopped with an error. It ended before it had an answer.",
+               "Claude Code остановился с ошибкой. Он завершился, не дойдя до ответа."),
+    "capped": ({"do": "budget", "rounds": 2}, "It reached the spending cap of $10. Claude Code stopped by itself",
+               "Достигнут предел расходов в 10 $. Claude Code остановился сам"),
+    "no answer": ({"do": "rounds", "rounds": 2}, "Claude Code finished, and wrote down no answer. The investigation "
+                  "is still open", "Claude Code закончил работу и не записал ответа. Расследование ещё открыто"),
+    "a few words": ({"do": "text"}, "Claude Code finished. It closed the investigation with a few words",
+                    "Claude Code закончил работу. Он закрыл расследование несколькими словами"),
+    "stopped": ({"do": "hang", "rounds": 1}, "Stopped. Claude Code and everything it had started were ended.",
+                "Остановлено. Claude Code и всё, что он запустил, остановлены."),
+}
+
+
+@pytest.mark.parametrize("end", list(ENDS))
+def test_each_end_of_an_agents_run_is_said_in_the_pages_language(project, end):
+    """#1657: the card of a run that failed, reached its cap, ended with no
+    answer or a few words, or was stopped spoke English on a Russian page.
+    Each end's sentence is the catalog's; the English page reads as it did."""
+    plan, english, russian = ENDS[end]
+    stop = (lambda p: dig.stop(project.root)) if end == "stopped" else None
+    site, _, _ = serving(project, plan, **({"on_wait": stop} if stop else {}))
+    press(site, "dig/start", ticked("main_thread_waits"))
+    said = {code: " ".join(page(get(site, "hunt/1/answer", Cookie=f"echolot-lang={code}")).one("section", id="dig")
+                           .all("p", "measure")[0].text.split()) for code in ("en", "ru")}
+    check(f"in English as it was ({end})", said["en"].startswith(english), said["en"])
+    check(f"in Russian, from the catalog ({end})", said["ru"].startswith(russian), said["ru"])
+
+
+def test_a_run_cut_short_is_said_in_the_pages_language(project):
+    """#1657: the card of a run whose process is gone, in Russian."""
+    a_dig(project, pid=2 ** 22 + 1)
+    site, _, _ = serving(project)
+    said = " ".join(page(get(site, "hunt/1/answer", Cookie="echolot-lang=ru")).one("section", id="dig")
+                    .all("p", "measure")[0].text.split())
+    check("in Russian, from the catalog", said == "Этот запуск прервался. Процесса, в котором работал Claude Code, "
+          "больше нет: echolot ui остановили, терминал закрыли или компьютер ушёл в сон.", said)
+
+def test_a_run_stopped_for_standing_still_is_said_in_the_pages_language(project):
+    """#1657: the card of a run the page ended because nothing had moved for
+    as long as its client allows, in English and in Russian."""
+    a_dig(project, end="stopped")
+    path = project.root / ".echolot" / "log" / "dig.json"
+    path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "why": job.IDLE}), encoding="utf-8")
+    site, _, _ = serving(project)
+    said = {code: " ".join(page(get(site, "hunt/1/answer", Cookie=f"echolot-lang={code}")).one("section", id="dig")
+                           .all("p", "measure")[0].text.split()) for code in ("en", "ru")}
+    check("in English as it was", said["en"].startswith("Stopped: nothing had moved for 10 minutes. Claude Code had "
+                                                         "run nothing"), said["en"])
+    check("in Russian, the minutes too", said["ru"].startswith("Остановлен: ничего не менялось 10 минут. Claude Code "
+                                                               "ничего не запускал"), said["ru"])
+
 def test_a_refused_heredoc_is_one_line_and_said_not_to_matter(project):
     """The fold held the whole verdict an agent tried to write with `cat`, a
     large refused block that did not matter (#821)."""

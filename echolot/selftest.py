@@ -19467,6 +19467,28 @@ def _agent_card_language_check(_report):
         assert i18n.said(dig.cost({"total_cost_usd": 1234.5})) == "1\u00a0234,50\u00a0$"
 
 
+@logic("answer page: every way an agent's run ends with no answer is a sentence of the catalogs, its English the "
+       "engine's own word for word, said in the page's language with the client's name and the minutes in it (#1657)")
+def _agent_card_ends_check(_report):
+    from . import dig
+    from .pages import i18n
+
+    tables = [dig._CAPPED, dig._UNANSWERED, dig._FAILED]
+    for table in tables:
+        for key, english in table.values():
+            assert i18n.catalog("en")[key] == english, key
+            assert key in i18n.catalog("ru"), key
+    said = dig.Said("dig.ended.failed.open", dig._FAILED["open"][1].format(who="Codex"), who="Codex")
+    assert said.startswith("It ended before it had an answer.") and said.endswith("put right in Codex itself."), said
+    assert i18n.said(said, "ru").endswith("исправляют в самом Codex."), i18n.said(said, "ru")
+    idle = dig.Said("dig.ended.idle.title", f"Stopped: nothing had moved for {dig._minutes(1260)}.",
+                    minutes=dig._minutes(1260))
+    assert idle == "Stopped: nothing had moved for 21 minutes.", idle
+    assert i18n.said(idle, "ru") == "Остановлен: ничего не менялось 21 минуту.", i18n.said(idle, "ru")
+    assert i18n.said(dig._minutes(60), "ru") == "минуту" and dig._minutes(60) == "a minute"
+    assert [dig._then(*a) for a in ((True, None), (False, "page"), (False, "later"), (False, None))] == [
+        "answered", "closed_page", "closed", "open"]
+
 @logic("answer page: why a citation cannot be shown is echolot's own sentence, said in the page's language through "
        "the catalogs, its English the same everywhere else (#1639)")
 def _citation_reason_check(_report):
