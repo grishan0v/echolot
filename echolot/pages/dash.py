@@ -142,6 +142,11 @@ def layout(view: dict[str, Any], check: dict[str, Any] | None, setup: dict[str, 
                       Cards(("doctor",), ("ready",)), many)
     if status in _CUT:
         return _failed(run, offer, many)
+    far = (check or {}).get("far")
+    if status == "done" and run.get("do") == "elsewhere" and run.get("report") and far is not None:
+        # A reading of a folder that ended: its report, the way a check's
+        # is shown, marked as the folder's (#1677).
+        return _far(far, run, offer, many)
     if status == "done" and run.get("report") and focus is not None:
         return _report(focus, run, offer, many, compared)
     if (dig or {}).get("verdict"):
@@ -382,6 +387,17 @@ def worse_than_before(compared: dict[str, Any] | None) -> dict[str, Any] | None:
         return None
     times = {side: verdict.get(f"{side}_ms") for side in ("before", "after")}
     return {k: v for k, v in times.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
+
+
+def _far(rep: dict[str, Any], run: dict[str, Any], offer: dict[str, Any], many: frozenset[str]) -> Layout:
+    """The report of recordings from elsewhere, once their reading ended: the
+    head and the figures of a report, whose `far` marks it as the folder's,
+    its checks, the run's card, which says where they came from, and the
+    Check card. A check of the app stays the press: the folder's report has
+    no limit of the scenario's to dig into."""
+    lay = _report(rep, run, offer, many)
+    return Layout(REPORT_OK, Headline(lay.headline.key, {**lay.headline.numbers, "far": True}),
+                  _check_press(offer, "check"), lay.kpis, Cards(("board",), ("run", "launches"), ("check",)), many)
 
 
 def _hunting(dig: dict[str, Any], many: frozenset[str], going: bool) -> Layout:

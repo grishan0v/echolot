@@ -552,6 +552,21 @@ def report_path(project: Path) -> Path:
     return project / OUT / "report.json"
 
 
+def entry(project: Path, st: dict[str, Any]) -> dict[str, Any] | None:
+    """The report of recordings from elsewhere as `ready.latest` gives a
+    scenario's, for the start page to show it once a reading of a folder
+    ended (#1677): `far` marks it. None where there is none that reads."""
+    path = report_path(project)
+    if not path.is_file():
+        return None
+    known = st.get("config")
+    rep = state._report(path)
+    if rep is None or rep.get("error"):
+        return None
+    found = ready.entry_of(project, known if known and not known.get("error") else None, None, rep)
+    return {**found, "far": True} if found.get("path") is not None else None
+
+
 def latest(project: Path) -> dict[str, Any] | None:
     """The report of recordings from elsewhere, for the start page's list:
     its verdict, where the recordings came from, and when it was made. None

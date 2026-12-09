@@ -915,7 +915,7 @@ def _count(offer: dict[str, Any], choice: dict[str, Any] | None) -> str:
 
 def _check(found: dict[str, Any], step: dict[str, Any], link: Link, far_html: str = "", above: str = "",
            table: bool = False, note: str = "", reported: bool = False, compared: bool = True,
-           noted: bool = False) -> str:
+           noted: bool = False, far: bool = False) -> str:
     """The Check card: what comes before the first check (`note`, setup's
     `before` where the state has no card of setup's), the choice of a
     scenario when there are several, the number of launches and how long a
@@ -933,7 +933,7 @@ def _check(found: dict[str, Any], step: dict[str, Any], link: Link, far_html: st
     Its line on the comparison is not said where the Before and after card
     says it (`compared` false, #1462).
     A report of recordings from elsewhere is not the board's, and keeps its
-    button here."""
+    button here, but where the board is the folder's (`far`, #1677)."""
     offer, run = found["offer"], found["run"]
     if run and run["status"] == "running":
         return ""
@@ -945,7 +945,10 @@ def _check(found: dict[str, Any], step: dict[str, Any], link: Link, far_html: st
         parts.append(f'<div class="callout">{kit.icon("yellow")}<p class="small">{kit.prose(step["note"])}</p></div>')
     scenario = (run or {}).get("scenario")
     report = (link("report-of", scenario=scenario) if several and scenario else link("report")) if run else None
-    if run and run.get("do") == "elsewhere":
+    if far:
+        # The board beside it opens the folder's report (#1677).
+        report = None
+    elif run and run.get("do") == "elsewhere":
         # Recordings from a folder made a report of their own (#479).
         report = link("elsewhere-report")
     elif reported:
@@ -1375,7 +1378,8 @@ def _board(rep: dict[str, Any], link: Link, flags: bool, lost: str | None = None
     False, as with no limit) does it say the verdict's sentence, the one
     place the time is said."""
     checks = rep.get("checks") or []
-    href = (link("report-of", scenario=rep["key"]) if rep.get("key") else link("report"))
+    href = (link("elsewhere-report") if rep.get("far") else link("report-of", scenario=rep["key"]) if rep.get("key")
+            else link("report"))
     by = {kind: [c for c in checks if c["kind"] == kind] for kind in _OPEN + _FOLDED}
     open_ = [kind for kind in _OPEN if by[kind]]
     shown = _SHOWN_ALONE if len(open_) == 1 else _SHOWN
@@ -1829,8 +1833,9 @@ def _headline(lay: dash.Layout, titles: dict[str, str], compared: dict[str, Any]
         return str(i18n.said(said)) if said is not None else t("dash.head.worse")
     if key != "dash.head.took":
         return t(key)
-    scenario = n.get("scenario") if n.get("judged", True) else None
-    what = titles.get(scenario) or scenario or t(f"dash.what.{n['noun']}")
+    scenario = n.get("scenario") if n.get("judged", True) and not n.get("far") else None
+    what = (t("elsewhere.card") if n.get("far") else None) or titles.get(scenario) or scenario \
+        or t(f"dash.what.{n['noun']}")
     if n.get("unlimited") and n["took"] < 1000:
         # A time under a second with no limit beside it, in whole
         # milliseconds, as the comparison says one (#1686).
@@ -2105,7 +2110,7 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     forms: set[str] = set()
     launches: list[tuple[str, str]] = []
     going = False
-    focus = dash.report_of((check or {}).get("offer") or {}, view["latest"])
+    focus = _focus(layout, check, view)
     after = (link("after-of", scenario=focus["key"]) if focus and focus.get("key") else link("after"))
     parts["compare"] = (_before_after(compared, after, layout.kpis, layout.headline.key == "dash.head.worse")
                         if compared else "")
@@ -2117,14 +2122,18 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
         # Recordings from elsewhere make a report the board does not show, and
         # with several scenarios the board may show another scenario's.
         run = check["run"] or {}
+        far = bool(layout.headline.numbers.get("far")) and "board" in named
         shown = layout.headline.numbers.get("scenario")
         reported = (run.get("status") == "done" and bool(run.get("report")) and run.get("do") != "elsewhere"
                     and "board" in named and (len(view["latest"]) <= 1 or run.get("scenario") == shown))
         parts["check"] = _check(check, step, link, far_html, above=target or "", table=len(view["latest"]) > 1,
                                 note=first, reported=reported,
                                 compared=not (parts["compare"] and "compare" in named),
-                                noted=layout.state == dash.NO_APP and bool((setup or {}).get("app_step")))
-        parts["run"] = "" if reported else _run_card(check, link, above=target or "", head=layout.headline.key)
+                                noted=layout.state == dash.NO_APP and bool((setup or {}).get("app_step")), far=far)
+        # Where the board is the folder's report, the run's card says where
+        # the recordings came from and not the board's counts (#1677).
+        shown_run = {**check, "run": {**run, "counts": None}} if far else check
+        parts["run"] = "" if reported else _run_card(shown_run, link, above=target or "", head=layout.headline.key)
         if not going:
             forms.add("check")
         # The button takes the step a person would take by hand, so that
@@ -2193,8 +2202,10 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
             parts["for_agent"] = _for_agent(focus, ask)
             forms.add("dig-ask")
     # The board says what the report's card would, in its place (#1516).
-    parts["reports"] = _reports(view, link, far_card, own=not several and not parts.get("board"))
-    parts["launches"] = _spread_card(dash.report_of((check or {}).get("offer") or {}, view["latest"]), layout.kpis)
+    # Where the board is the folder's report, the list does not say it again (#1677).
+    parts["reports"] = _reports(view, link, "" if layout.headline.numbers.get("far") else far_card,
+                                own=not several and not parts.get("board"))
+    parts["launches"] = _spread_card(focus, layout.kpis)
     on_page = {name for column in drawn_parts(layout.cards, parts) for _, name in column}
     if lost and "board" not in on_page and "reports" in on_page:
         parts["reports"] += f'<p class="small measure">{kit.prose(view["hunt_unreadable"])}.</p>'
@@ -2223,6 +2234,14 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     page = f'<div class="page no-dock">{skip}{kit.topbar([name, view.get("scenario")], steps, view.get("chip"), mark)}{main}</div>'
     return kit.document("echolot" + (f": {name}" if name else ""), page, css=css, js=js, policy=kit.SERVED,
                         head_html=_REFRESH if going else "")
+
+
+def _focus(layout: dash.Layout, check: dict[str, Any] | None, view: dict[str, Any]) -> dict[str, Any] | None:
+    """The report the page is about: the folder's where its reading just
+    ended and the head shows it (#1677), else the chosen scenario's."""
+    if layout.headline.numbers.get("far"):
+        return (check or {}).get("far")
+    return dash.report_of((check or {}).get("offer") or {}, view["latest"])
 
 
 # What keeps a check from starting, said on the overview as the step under

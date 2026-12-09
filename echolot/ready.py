@@ -972,44 +972,53 @@ def latest(st: dict) -> list[dict[str, Any]]:
             else [(None, st.get("report"), (usable or {}).get("sha"))])
     out = []
     for name, rep, sha in each:
-        # Each report against what of the config applies to its scenario (#928).
-        mine = {**usable, "sha": sha} if usable else None
-        entry: dict[str, Any] = {"key": name, "scenario": name or (usable or {}).get("scenario"),
-                                 "path": None, "verdict": None,
-                                 "plain": Said("ready.latest.none", "No report yet. It appears here once its "
-                                               "recordings are read."),
-                                 "said": cli._report_text(rep, mine, project, "no report yet")}
-        if rep:
-            report = None if rep.get("error") else _report(rep["path"])
-            if report is None:
-                # A file that is there and is no report has no page to open.
-                entry["plain"] = Said("ready.latest.unread", "A report file is there and does not read. Run "
-                                      "`echolot analyze` again to write it anew.")
-                entry["unread"] = True
-            else:
-                # What the verdict measured and how long it took, for the
-                # start page's figures, said as the verdict says them.
-                ctx = plain._Ctx(report)
-                notes, anchor_notes, anchor_more = report_page.split_notes(report)
-                entry.update(verdict=plain.said_verdict(report, ctx), path=rep["path"],
-                             plain=report_words(rep, report, entry["said"]),
-                             plain_beside=report_words(rep, report, entry["said"], counts=False),
-                             notes=notes, anchor_notes=anchor_notes, anchor_more=anchor_more, noun=ctx.noun, took_ms=ctx.window_ms,
-                             runs=_runs(report), spread=report_page.spread(report),
-                             main_thread=(report.get("window") or {}).get("main_thread") or None,
-                             checks=report_page.board(report),
-                             attention=sum(1 for c in report_page._checks(report) if c["kind"] == "red"),
-                             at=_ago(when.iso_epoch(report.get("recorded_at") or report.get("generated_at"))))
-                if name and rep is st.get("old_report"):
-                    # Made while the config named this scenario alone (#1311).
-                    at = cli._rel_to(rep["path"], project)
-                    entry["old"] = Said(
-                        "ready.latest.old", f"It is at `{at}`, from before the config named several scenarios; the "
-                        f"next check of {name} compares with it and writes its report to `.echolot/out/{name}/`.",
-                        path=at, scenario=name)
-                    entry["plain"] = joined([entry["plain"], entry["old"]])
+        entry = entry_of(project, usable, name, rep, sha)
+        if rep and entry.get("path") is not None and name and rep is st.get("old_report"):
+            # Made while the config named this scenario alone (#1311).
+            at = cli._rel_to(rep["path"], project)
+            entry["old"] = Said(
+                "ready.latest.old", f"It is at `{at}`, from before the config named several scenarios; the "
+                f"next check of {name} compares with it and writes its report to `.echolot/out/{name}/`.",
+                path=at, scenario=name)
+            entry["plain"] = joined([entry["plain"], entry["old"]])
         out.append(entry)
     return out
+
+
+def entry_of(project: Path, usable: dict | None, name: str | None, rep: dict | None,
+             sha: Any = None) -> dict[str, Any]:
+    """One report as `latest` lists it, `rep` as `state` finds it (its
+    `path`), or None where there is none. `name` is its scenario where the
+    config names several."""
+    # Each report against what of the config applies to its scenario (#928).
+    mine = {**usable, "sha": sha} if usable else None
+    entry: dict[str, Any] = {"key": name, "scenario": name or (usable or {}).get("scenario"),
+                             "path": None, "verdict": None,
+                             "plain": Said("ready.latest.none", "No report yet. It appears here once its "
+                                           "recordings are read."),
+                             "said": cli._report_text(rep, mine, project, "no report yet")}
+    if rep:
+        report = None if rep.get("error") else _report(rep["path"])
+        if report is None:
+            # A file that is there and is no report has no page to open.
+            entry["plain"] = Said("ready.latest.unread", "A report file is there and does not read. Run "
+                                  "`echolot analyze` again to write it anew.")
+            entry["unread"] = True
+        else:
+            # What the verdict measured and how long it took, for the
+            # start page's figures, said as the verdict says them.
+            ctx = plain._Ctx(report)
+            notes, anchor_notes, anchor_more = report_page.split_notes(report)
+            entry.update(verdict=plain.said_verdict(report, ctx), path=rep["path"],
+                         plain=report_words(rep, report, entry["said"]),
+                         plain_beside=report_words(rep, report, entry["said"], counts=False),
+                         notes=notes, anchor_notes=anchor_notes, anchor_more=anchor_more, noun=ctx.noun, took_ms=ctx.window_ms,
+                         runs=_runs(report), spread=report_page.spread(report),
+                         main_thread=(report.get("window") or {}).get("main_thread") or None,
+                         checks=report_page.board(report),
+                         attention=sum(1 for c in report_page._checks(report) if c["kind"] == "red"),
+                         at=_ago(when.iso_epoch(report.get("recorded_at") or report.get("generated_at"))))
+    return entry
 
 
 def _at(ts: Any) -> str:

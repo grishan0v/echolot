@@ -306,6 +306,10 @@ def _start(visit: Visit, params: dict[str, str]) -> Page:
     kept = ((found or {}).get("run") or {}).get("kept") or {}
     far = (elsewhere_page.on_start(look, folder=kept.get("folder") or "")
            if look and found is not None and found["offer"]["choices"] else "")
+    ran = (found or {}).get("run") or {}
+    if ran.get("do") == check.ELSEWHERE and ran.get("status") == "done":
+        # A reading of a folder that ended: the page shows its report (#1677).
+        found = {**found, "far": elsewhere.entry(site.project, visit.st)}
     # The state the page is in and its cards, from the same readings.
     compared = _comparison(visit, dash.report_of((found or {}).get("offer") or {}, view["latest"]))
     layout = dash.layout(view, found, set_up, agent, view["latest"], compared)
