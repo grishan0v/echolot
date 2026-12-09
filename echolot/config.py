@@ -713,6 +713,19 @@ class Config:
         Both are hashed as the single `scenario:` they amount to, the form
         most configs are written in, so its hash stays what it was.
         """
+        return self._digest(limit=True)
+
+    @property
+    def measure_sha(self) -> str | None:
+        """`sha` with the scenario's time limit (`budget_ms`) left out: what
+        decides what is measured and found, without what decides the verdict
+        on it. Two reports alike here and not in `sha` differ in their time
+        limit alone, and the same recordings read with either measured the
+        same."""
+        return self._digest(limit=False)
+
+    def _digest(self, limit: bool) -> str | None:
+        """`sha`, or with `limit` False `measure_sha`."""
         if self.path is None or not Path(self.path).exists():
             return None
         try:
@@ -732,6 +745,9 @@ class Config:
             # A scenario with no name is called `run`, and one named `run`
             # under `scenarios:` is that scenario.
             raw = {**raw, "scenario": {k: v for k, v in one.items() if k != "name"}}
+        one = raw.get("scenario")
+        if not limit and isinstance(one, dict):
+            raw = {**raw, "scenario": {k: v for k, v in one.items() if k != "budget_ms"}}
         applied = json.dumps(_measured(raw), sort_keys=True, default=str, ensure_ascii=False)
         return hashlib.sha256(applied.encode("utf-8")).hexdigest()[:12]
 

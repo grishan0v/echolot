@@ -391,6 +391,44 @@ def _(report):
         assert sha({"scenarios": {"warmStart": block}}) != one, "another name"
 
 
+@logic("a new time limit keeps the comparison of the same recordings, and nothing else does")
+def _(report):
+    """The time limit decides the verdict, not what is measured: a config
+    that differs in `budget_ms` alone has another `sha` and the same
+    `measure_sha`, and the same recordings read with it stand to the
+    comparison's side as `NEW_LIMIT`. Any other change, or a side or a
+    report that keeps no `measure_sha`, is another config, as it was."""
+    import yaml
+
+    from . import compare as compare_mod
+    top = {"project": {"package": "com.example.app"}, "runner": {"mode": "launch", "iterations": 5}}
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "echolot.yml"
+
+        def shas(budget: int | None, iterations: int = 5) -> tuple[str | None, str | None]:
+            block = {"name": "coldStart", "window": "launch", **({"budget_ms": budget} if budget else {})}
+            path.write_text(yaml.safe_dump({**top, "runner": {"mode": "launch", "iterations": iterations},
+                                            "scenario": block}), encoding="utf-8")
+            cfg = Config.load(path)
+            return cfg.sha, cfg.measure_sha
+        five, two, none, more = shas(500), shas(2000), shas(None), shas(500, iterations=8)
+    assert five[0] != two[0] != none[0] and five[1] == two[1] == none[1], (five, two, none)
+    assert none[0] == none[1], "with no limit, nothing is left out"
+    assert more[1] != five[1], "another runner measures otherwise"
+    began = ["2026-10-15T15:30:01.000Z", "2026-10-15T15:30:21.000Z"]
+
+    def report_with(pair: tuple[str | None, str | None], stamp: str = "2026-10-15T15:47:33+00:00") -> dict:
+        return {"generated_at": stamp, "recorded_at": began,
+                "config": {"sha": pair[0], "measure_sha": pair[1], "defaults": False, "set": None}}
+    side = compare_mod._side(report_with(five, "2026-10-15T15:41:27+00:00"), "report.json")
+    assert compare_mod.side_of(side, report_with(five)) == compare_mod.AGAIN
+    assert compare_mod.side_of(side, report_with(two)) == compare_mod.NEW_LIMIT
+    assert compare_mod.side_of(side, report_with(more)) is None, "another config"
+    assert compare_mod.side_of({**side, "measure_sha": None}, report_with(two)) is None, "a side of before"
+    assert compare_mod.side_of(side, report_with((two[0], None))) is None, "a report of before"
+    assert compare_mod.side_of(side, {**report_with(two), "recorded_at": began[:1]}) is None, "other recordings"
+
+
 @logic("over repeats a bracketed `domains` entry is absent only when no repeat held it")
 def _(report):
     """`report --markers` folds the repeats' tables, and holds the names a
@@ -18871,6 +18909,52 @@ def _dash_scenarios_check(_report):
     one = {"latest": [dict(rep("coldStart", 1920.0, 500.0, "needs_attention"), key=None, plain="", notes=[])],
            "investigations": []}
     assert 'class="reps"' in start_page._reports(one, link)
+
+
+@logic("ui: with several scenarios, a report the config left at .echolot/out/ while it named one is that scenario's "
+       "on every address the start page links to, until the scenario has a report of its own")
+def _old_report_served_check(_report):
+    """The start page lists the report as its scenario's (`state.report_of`),
+    and its links name the scenario: the report page reads it from the same
+    place, and reads the scenario's own once there is one. Nothing is moved.
+    The phone is a double here: adb is not asked."""
+    import json as json_mod
+
+    from . import files, plain, ready, ui
+    from . import scan as scan_mod
+
+    def made(ms):
+        return plain.annotate({"schema": files.REPORT_SCHEMA, "scenario": "coldStart", "runs": 3,
+                               "window": {"process": "com.example.app", "duration_ms": ms}, "detectors": []})
+
+    def head(path):
+        reply = ui.answer(site, "GET", f"/selftest/{path}", {"Host": site.host})
+        found = re.search(r"<h1[^>]*>(.*?)</h1>", reply.body, re.S)
+        return reply.status, found.group(1) if found else ""
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "echolot.yml").write_text("project:\n  package: com.example.app\n\nscenarios:\n  coldStart:\n"
+                                          "    window: launch\n  feedScroll:\n    window: launch\n", encoding="utf-8")
+        out = root / ".echolot" / "out"
+        out.mkdir(parents=True)
+        (out / "report.json").write_text(json_mod.dumps(made(1200.0)), encoding="utf-8")
+        site = ui.Site(project=root, config="echolot.yml", token="selftest", port=1,
+                       src=ready.Sources(scan=lambda here: scan_mod.Facts(root=str(here), devices=[]),
+                                         pick_device=lambda serial: ""))
+        start = ui.answer(site, "GET", "/selftest/", {"Host": site.host}).body
+        links = set(re.findall(r'href="/selftest/(report[^"#]*)', start))
+        assert "report/coldStart" in links, links
+        for path in links | {"report", "report/coldStart"}:
+            status, said = head(path)
+            assert status == 200 and "1.2&nbsp;s" in said, (path, status, said)
+        assert head("report/feedScroll")[0] == 404, "another scenario has no report"
+        (out / "coldStart").mkdir()
+        (out / "coldStart" / "report.json").write_text(json_mod.dumps(made(1900.0)), encoding="utf-8")
+        for path in ("report", "report/coldStart"):
+            status, said = head(path)
+            assert status == 200 and "1.9&nbsp;s" in said, (path, status, said)
+        assert (out / "report.json").is_file(), "the report from before was moved"
 
 
 @logic("ui: a run the reader started and watched says how it ended: a recording that ends in a report is ready, one "

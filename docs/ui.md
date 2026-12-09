@@ -268,7 +268,9 @@ foot does not say again what the head and its figures say: how long it took
 against the limit, and from how many launches. Only where the head shows no
 time, as in a report that does not say how long it took, does the foot say the
 verdict's sentence. A report
-from before the config named several scenarios says there where it is. How
+from before the config named several scenarios says there where it is, and
+every link to it opens it, its comparison too: until the scenario has a
+report of its own, the report page reads the one shown here. How
 many checks found something is the lanes' to say. A report with no checks to
 lay out keeps its card.
 
@@ -1102,7 +1104,10 @@ hidden.
   been compared and the comparison is of the report the **Report** step shows:
   after a report written since from other recordings, or with another config,
   it is of the one before, and is not shown. The same recordings read again
-  with the same config are the same report. An investigation's agent reads
+  with the same config are the same report. So are they read again after a
+  new time limit (`budget_ms`), which changes the verdict and not what was
+  measured: the comparison stays, and says it was made before the limit
+  changed. An investigation's agent reads
   them again on its first step, and writes the last report anew as every
   `analyze` does; the comparison stays, and says under its verdict when they
   were read again and by which investigation. A comparison whose sides do not
@@ -1193,7 +1198,7 @@ attention it flags the three that found the largest thing.
 
 Where `echolot compare` left a comparison of this very report beside it
 (`comparison.json`, whose newer side is this report, or the same recordings
-read with the same config), the request the report's
+read with the same config, or with a new time limit), the request the report's
 dialog and the screen before the start give to copy, and the one the agent
 is handed, carry what it found worse: the rows new in every run of this report, and the rows that
 grew and hold ([Holds](compare.md#the-holds-column)), in the comparison's
