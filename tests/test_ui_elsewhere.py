@@ -435,6 +435,75 @@ def button_of(page) -> str:
     return " ".join(b.text for b in page.one("div", "dash-head").all("button"))
 
 
+def beside_a_folders_report(project: Project) -> Project:
+    """A report of the scenario and, read earlier, one of recordings from a
+    folder elsewhere, both of the same launch with no time limit."""
+    project.ready().report(data=known(budget=None))
+    out = project.root / ".echolot" / "out" / "elsewhere"
+    out.mkdir(parents=True)
+    data = known(budget=None)
+    data["traces"] = [str(project.root.parent / "ci" / f"coldStart_iter00{i}.perfetto-trace") for i in range(2)]
+    (out / "report.json").write_text(json.dumps(data), encoding="utf-8")
+    return project
+
+
+@pytest.mark.parametrize("ran", [False, True], ids=["as-it-is", "after-a-check"])
+def test_the_reports_card_lists_the_scenarios_report_and_the_folders(project, ran):
+    """With the scenario's report on the board and a folder's report from
+    before, the Reports card lists both, the scenario's first; each entry
+    says its own line, not the verdict's paragraph, and no two links of the
+    same words lead to two reports."""
+    beside_a_folders_report(project)
+    if ran:
+        a_run(project, "analyze", end="done")
+    site = site_of(project)
+    page = read(get(site).body)
+    entries = [li for ul in page.all("ul", "reps") for li in ul.all("li")]
+    check("both, the scenario's first, the folder's under its own name", [
+        li.one("span", "sub").text.split(" · ")[0] for li in entries] == ["coldStart", "Recordings from elsewhere"],
+        [li.text for li in entries])
+    check("each with its time", all(li.one("span", "sub").text.endswith(" · 1.9 s") for li in entries),
+          [li.text for li in entries])
+    check("and its own line: when, and from what", entries[0].one("p").text.startswith("Made ")
+          and entries[1].one("p").text.startswith("Made just now from 2 recordings"), [li.text for li in entries])
+    verdict = "The launch takes 1.9 s. No time limit is set, so there is nothing to compare it with."
+    said = [p for p in page.all("p") if p.text == verdict]
+    check("the verdict's paragraph is not said again by an entry", len(said) <= 1
+          and not [p for li in entries for p in li.all("p") if p.text == verdict], len(said))
+    where: dict[str, set[str]] = {}
+    for a in page.all("a"):
+        if a.text and a.attrs.get("href", "").startswith("/"):
+            where.setdefault(a.text, set()).add(a.attrs["href"].split("#")[0])
+    check("no two links of the same words lead to two pages", all(len(h) == 1 for h in where.values()), where)
+    check("the folder's button says whose report it opens", entries[1].one("a").text == "See the folder's report"
+          and entries[1].one("a").attrs["href"] == f"/{site.token}/elsewhere", entries[1].one("a").attrs)
+    check("the scenario's opens the board's report", entries[0].one("a").attrs["href"]
+          == page.one("section", id="board").one("a", "bd-go").attrs["href"] == f"/{site.token}/report")
+    ru = read(get(site, Cookie="echolot-lang=ru").body)
+    check("in Russian", [a.text for li in ru.all("li", "rep") for a in li.all("a")]
+          == ["Открыть отчёт", "Открыть отчёт по папке"], [a.text for a in ru.all("a", "btn")])
+
+
+def test_one_report_alone_keeps_the_page_it_had(project):
+    """Only a report of the scenario: the board stands for it, with its See
+    the report, and no list of reports. Only the folder's, with no report of
+    the scenario's: the page is ready to check, and offers no report."""
+    project.ready().report(data=known(budget=None))
+    site = site_of(project)
+    page = read(get(site).body)
+    see = [a.attrs["href"] for a in page.all("a") if a.text == "See the report"]
+    check("the scenario's alone: the board's See the report, and no list of reports",
+          see == [f"/{site.token}/report"] and not page.all("ul", "reps"), see)
+    (project.root / ".echolot" / "out" / "report.json").unlink()
+    out = project.root / ".echolot" / "out" / "elsewhere"
+    out.mkdir(parents=True)
+    (out / "report.json").write_text(json.dumps(known(budget=None)), encoding="utf-8")
+    page = read(get(site_of(project)).body)
+    check("the folder's alone: ready to check, as before", page.one("h1").text == "Ready to check the app"
+          and not page.all("ul", "reps") and not [a for a in page.all("a") if a.text.startswith("See the")],
+          page.one("h1").text)
+
+
 def test_several_scenarios_name_the_window_they_are_read_with(project):
     project.app().config(SEVERAL).agents().doctor()
     site, echolot = serving(project)

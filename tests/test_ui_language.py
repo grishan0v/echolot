@@ -781,6 +781,7 @@ START_STATES = {
     "a run that failed": lambda p: a_run(p.ready(), "analyze", done=3, end="failed") and p,
     "a run that is done": lambda p: a_run(p.ready().traces().report(), "analyze", done=3, end="done") and p,
     "a report with no checks to lay out": lambda p: p.ready().traces().report(data=_no_checks()),
+    "a report beside one of recordings from elsewhere": lambda p: _beside_far(p),
     "a regression compared with the check before (#1462)": lambda p: _compared(p),
     "a slowdown compared with the check before, with no limit (#1690)": lambda p: _slower_no_limit(p),
     "an investigation under way, with one before it (#1462)": lambda p: p.ready().traces().report()
@@ -808,6 +809,17 @@ def _slower_no_limit(project):
     (folder / "before.json").write_text(json_.dumps(before), encoding="utf-8")
     code, _, err = run("compare", str(folder / "before.json"), str(folder / "report.json"), "-o", str(folder), "--html")
     check("the comparison was made", code == 0, err)
+    return project
+
+
+def _beside_far(project):
+    """The scenario's report on the board, and one of recordings from a
+    folder elsewhere: the list of reports holds both, in brief."""
+    import json as json_
+    project.ready().traces().report()
+    folder = project.root / ".echolot" / "out" / "elsewhere"
+    folder.mkdir(parents=True)
+    (folder / "report.json").write_text(json_.dumps(report_known()), encoding="utf-8")
     return project
 
 
@@ -961,7 +973,8 @@ LOOKS = {
 def test_recordings_in_a_folder_write_nothing_past_the_catalog(marked, name):
     with i18n.use(marked):
         drawn = [elsewhere_page.look(LOOKS[name], _link), elsewhere_page.on_start("/t/look", folder="/tmp/r"),
-                 elsewhere_page.card({"plain": "Made from 3 launches.", "verdict": {"level": "fine", "text": "Fast."}},
+                 elsewhere_page.card({"plain": "Made from 3 launches.", "verdict": {"level": "fine", "text": "Fast."},
+                                      "took_ms": 1920.0},
                                      _link),
                  elsewhere_page.card({"plain": "It does not read."}, _link)]
     for html_ in drawn:
