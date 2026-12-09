@@ -56,7 +56,10 @@ The headline of a report is its scenario and the time the verdict judges,
 the median of the launches, in the limit's unit as the limit was set:
 seconds for a limit of 100 ms and more, to a tenth or to as many digits as
 the limit has, whole milliseconds under that, so a time and its limit never
-read as "620 ms" and "0.5 s". The figures
+read as "620 ms" and "0.5 s". With no limit, a time under a second is said
+in whole milliseconds, "423 ms", and from a second in seconds to a tenth;
+the report's page says its launches and its main thread in the same unit.
+The figures
 under it are that time with where it stands against the limit, the limit,
 how many checks need attention and how many launches the report read; a
 figure the report does not have is left out. They are not said again in the

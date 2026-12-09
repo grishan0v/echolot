@@ -632,8 +632,12 @@ def limits_unit(took: float, limit: float | None) -> tuple[str, int]:
     it; so the time and its limit are never "620 ms" and "0.5 s", nor
     "1.21 s" and "2.0 s". One digit more, up to whole milliseconds, only
     where the time would read as its limit and is not it. Without a limit,
-    the unit `plain.hum` says the time in, to a tenth of a second."""
+    whole milliseconds under a second, as `plain.hum_pair` says two times
+    there ("423 ms", not "0.4 s" beside a median of "0.42 s"), and from a
+    second the unit `plain.hum` says the time in, to a tenth of a second."""
     if not limit or limit <= 0:
+        if 1 <= took < 1000:
+            return "ms", 0
         number, unit = plain.hum(took).split(" ")
         return unit, len(number.split(".")[1]) if "." in number else 0
     number, unit = plain.hum_limit(limit).split(" ")
