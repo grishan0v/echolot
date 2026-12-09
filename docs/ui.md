@@ -277,7 +277,9 @@ where a time is over it, and the median at the end of each row. Under the
 bars, in words, stand the move and how sure the comparison is of it
 ("+0.70 s (+49%) · 95% sure", or why it cannot be: too few launches; where
 the launches scatter too much to hold a move past a fifth and more of them
-would settle it, how many a side would ("16 launches a side to be sure"); no
+would settle it, how many a side would ("16 launches a side to be sure",
+and, where the Check card's field of launches is under that number and can
+be set to it, ": set 16 in Launches"); no
 clear change, where they would not or no such move was there; "The same
 recordings on both sides: nothing to compare" where
 both sides read one set of recordings) and, where the two were not recorded alike, what differed

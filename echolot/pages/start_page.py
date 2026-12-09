@@ -1183,14 +1183,18 @@ def _ms(value: Any) -> float | None:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else None
 
 
-def _sure(cmp: dict[str, Any], movement: Any, runs: tuple[int, int], noun: str) -> str:
+def _sure(cmp: dict[str, Any], movement: Any, runs: tuple[int, int], noun: str,
+          stepper: tuple[int, int] | None = None) -> str:
     """How sure the comparison is of its verdict, in words after the move:
     the comparison's confidence where a move holds at it ("95% sure"); else
     why it cannot say: two reports that are not of one thing, too few
     launches to call a move (`moves.LEAST_RUNS`) or to hold one at that
     confidence (`stats.cut`), a move past the fifth that the launches
     scatter too much to hold, with how many a side would settle it
-    (`_unsettled`), or no move that holds."""
+    (`_unsettled`), or no move that holds. `stepper` is the Check card's
+    field of launches where the page draws it, at its number and its most
+    (`_stepper_at`): a number a side it can be set to and is under, the
+    words name it to set."""
     nb, na = runs
     if movement == moves.NOT_COMPARED:
         return t("dash.after.not_compared")
@@ -1207,6 +1211,10 @@ def _sure(cmp: dict[str, Any], movement: Any, runs: tuple[int, int], noun: str) 
         # launches would settle it, as the comparison's page says (#1704).
         # How many a side, a number the Check card's can be held against:
         # "too few" beside "8 + 8" read as a count under the four it asks.
+        if settle and stepper is not None and stepper[0] < settle <= stepper[1]:
+            # The Check card's field is where a reader sets it: the card
+            # names it, so the 5 there is not left beside the 16 (#1738).
+            return t(f"dash.after.settle_set.{noun}", n=settle)
         return (t(f"dash.after.settle.{noun}", n=settle) if settle
                 else t(f"dash.after.few_to_hold.{noun}"))
     return t("dash.after.unclear")
@@ -1240,6 +1248,19 @@ def _sure_of(cmp: dict[str, Any] | None) -> str | None:
     return _sure(cmp or {}, (reading.get("verdict") or {}).get("movement"), runs, noun)
 
 
+def _stepper_at(check: dict[str, Any] | None) -> tuple[int, int] | None:
+    """The Check card's field of launches, where it draws one (`_count`):
+    the number it starts at and the most it takes. None where the chosen
+    scenario takes no number, or there is no Check card."""
+    offer = (check or {}).get("offer") or {}
+    choices = offer.get("choices") or ()
+    choice = next((c for c in choices if c.get("chosen")), choices[0] if choices else None)
+    if not choice or not choice.get("asks") or not isinstance(choice.get("launches"), int):
+        return None
+    most = offer.get("most")
+    return (choice["launches"], most) if isinstance(most, int) else None
+
+
 def _caveat(reading: dict[str, Any]) -> str:
     """What differed between the two besides the app, as a pill: the one
     thing in a few words, or how many there were (the reading's `unlike`
@@ -1254,7 +1275,7 @@ def _caveat(reading: dict[str, Any]) -> str:
 
 
 def _before_after(cmp: dict[str, Any] | None, href: str | None, kpis: Sequence[dash.Kpi],
-                  changed: bool = False) -> str:
+                  changed: bool = False, stepper: tuple[int, int] | None = None) -> str:
     """Before and after: the comparison beside the report the page is about,
     in a card. Its two medians as bars on one axis that ends at the limit,
     or past it where a time is over, with the limit's line across both, and
@@ -1323,7 +1344,7 @@ def _before_after(cmp: dict[str, Any] | None, href: str | None, kpis: Sequence[d
     # it is (`_subtitle`, #1711): the card's foot says neither again (#1729).
     said = (f'<span id="ba-same">{e(t("dash.after.same_recordings"))}</span>' if same else "" if changed
             else f'<span id="ba-moved">{e(moved)}</span> · '
-                 f'<span id="ba-sure">{e(_sure(cmp or {}, movement, runs, noun))}</span>')
+                 f'<span id="ba-sure">{e(_sure(cmp or {}, movement, runs, noun, stepper))}</span>')
     notes = (f'<p class="ba-d">{said}</p>' if said else "") + (
         f'<div class="ba-notes">{caveat}</div>' if caveat else "")
     filed = compare_page.filed_round(cmp or {})
@@ -2224,7 +2245,8 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     going = False
     focus = _focus(layout, check, view)
     after = (link("after-of", scenario=focus["key"]) if focus and focus.get("key") else link("after"))
-    parts["compare"] = (_before_after(compared, after, layout.kpis, layout.headline.key == "dash.head.worse")
+    parts["compare"] = (_before_after(compared, after, layout.kpis, layout.headline.key == "dash.head.worse",
+                                      _stepper_at(check if "check" in named else None))
                         if compared else "")
     if check is not None and link("check"):
         going = bool(check["run"]) and check["run"]["status"] == "running"

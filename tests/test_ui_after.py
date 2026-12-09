@@ -16,6 +16,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -26,7 +27,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from echolot import recorder  # noqa: E402
+from echolot import plain, recorder  # noqa: E402
 from echolot.main import main  # noqa: E402
 from echolot.pages import kit  # noqa: E402
 from tests.support import check  # noqa: E402
@@ -427,6 +428,25 @@ def card(site, lang="en"):
     return found[0] if found else None
 
 
+def launched(value, runs):
+    """`value`, a report or a piece of one, with every row found in all its
+    launches found in all of `runs`: "3/3" is "8/8", so the board counts the
+    launches the figures do (#1738). A row found in fewer keeps its share."""
+    if isinstance(value, dict):
+        out = {k: launched(v, runs) for k, v in value.items()}
+        seen = plain.found_in(value) if isinstance(value.get("runs"), str) else None
+        if seen is not None:
+            k, n = seen
+            out["runs"] = f"{round(k * runs / n)}/{runs}"
+        return out
+    if isinstance(value, list):
+        return [launched(v, runs) for v in value]
+    if isinstance(value, str):
+        # The sentence a check found its finding in, as the report keeps it.
+        return re.sub(r"\bin all \d+ launches\b", f"in all {runs} launches", value)
+    return value
+
+
 def unsettled(folder, more_runs, runs=8):
     """The comparison in `folder` as one whose launches scatter too much to
     hold a move past the fifth: `runs` a side, the report it was of too, no
@@ -436,8 +456,8 @@ def unsettled(folder, more_runs, runs=8):
     patched(folder, runs=runs)
     report = folder / "report.json"
     traces = [f"/p/.echolot/traces/coldStart_iter{i:03d}.perfetto-trace" for i in range(runs)]
-    report.write_text(json.dumps(json.loads(report.read_text(encoding="utf-8")) | {"runs": runs, "traces": traces}),
-                      encoding="utf-8")
+    data = json.loads(report.read_text(encoding="utf-8")) | {"runs": runs, "traces": traces}
+    report.write_text(json.dumps(launched(data, runs)), encoding="utf-8")
     path = folder / "comparison.json"
     cmp = json.loads(path.read_text(encoding="utf-8"))
     cmp["plain"]["verdict"]["movement"] = "no_change"
@@ -447,6 +467,29 @@ def unsettled(folder, more_runs, runs=8):
 
 
 FOUR_A_SIDE = {"en": "it takes four launches a side", "ru": "нужно по четыре запуска с каждой стороны"}
+KPI_LAUNCHES = {"en": "launches", "ru": "запусков"}
+
+
+@pytest.mark.parametrize("lang, said, field", [
+    ("en", "16 launches a side to be sure: set 16 in Launches", "Launches"),
+    ("ru", "16 запусков с каждой стороны для уверенности: задайте 16 в «Запусках»", "Запуски")])
+def test_a_move_that_needs_more_launches_names_the_field_to_set(project, lang, said, field):
+    """#1738: "16 launches a side to be sure" sat above the Check card's
+    Launches field at 5, with nothing tying the two. The card's line names
+    the field and the number to set in it; and the page's counts agree: the
+    figure of launches is the number the board finds its checks in."""
+    folder = compared(project.ready(), worse=True)
+    unsettled(folder, {"before": 8, "after": 8})
+    page = read(get(site_of(project), "", **{"Accept-Language": lang}).body)
+    line = page.one("section", id="before-after").one("span", id="ba-sure").text.replace("\u00a0", " ")
+    check("the card names the field and the number", line == said, line)
+    stepper = page.one("input", id="launches")
+    check("the field it names, under it, below the number", page.one("label", **{"for": "launches"}).text == field
+          and int(stepper.attrs["value"]) < 16 <= int(stepper.attrs["max"]), stepper.attrs)
+    counts = {int(n) for n in re.findall(r"(?:all|всех) (\d+) (?:launches|запусках)", page.text)}
+    figures = {k.one("dt").text: k.one("dd").text for k in page.one("dl", "dash-kpis").all("div", "dash-kpi")}
+    check("the figure of launches says the report's eight", figures.get(KPI_LAUNCHES[lang]) == "8", figures)
+    check("and the board finds its checks in as many", counts == {8}, counts)
 
 
 @pytest.mark.parametrize("lang, settle, unclear", [
@@ -464,7 +507,8 @@ def test_a_move_more_launches_would_settle_is_not_said_as_no_clear_change(projec
     site = site_of(project)
     page = read(get(site, "", **{"Accept-Language": lang}).body)
     said = page.one("section", id="before-after").one("span", id="ba-sure").text.replace("\u00a0", " ")
-    check("how many a side would settle it, not no clear change", said == settle, said)
+    # Then the field to set it in, which the page draws (#1738).
+    check("how many a side would settle it, not no clear change", said.startswith(settle + ":"), said)
     hint = page.one("p", id="check-hint").text.replace("\u00a0", " ")
     check("and the Check card asks for no fewer", FOUR_A_SIDE[lang] not in hint, hint)
     unsettled(folder, None)

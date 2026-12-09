@@ -19363,7 +19363,8 @@ def _kpi_pill_line_check(_report):
 @logic("ui: the start page's Before and after card draws the comparison's two medians to the limit, says the move and "
        "how sure it is in words, or why it cannot be, and what differed in a pill, in every language (#1462); of the "
        "same recordings, that there is nothing to compare (#1598); of a move more launches would settle, that they "
-       "are too few to be sure, and how many a side would settle it (#1704)")
+       "are too few to be sure, and how many a side would settle it (#1704), naming the Check card's field to set it "
+       "in (#1738)")
 def _before_after_card_check(_report):
     import copy
     import re as re_
@@ -19405,6 +19406,17 @@ def _before_after_card_check(_report):
     # With how many a side would settle it, that number (#1735).
     unsettled["window"]["shift"]["runs_needed"] = 16
     assert sure(start_page._before_after(unsettled, "/after", ()))[1] == "16 launches a side to be sure"
+    # Over the Check card's field at 5 of 20, the line names it (#1738); at
+    # 16 already, or with a number past what it takes, it does not.
+    told = start_page._before_after(unsettled, "/after", (), stepper=(5, 20))
+    assert sure(told)[1] == "16 launches a side to be sure: set 16 in Launches", sure(told)
+    for stepper in ((16, 20), (5, 12), None):
+        told = start_page._before_after(unsettled, "/after", (), stepper=stepper)
+        assert sure(told)[1] == "16 launches a side to be sure", (stepper, sure(told))
+    offer = {"most": 20, "choices": [{"chosen": True, "asks": True, "launches": 5}]}
+    assert start_page._stepper_at({"offer": offer}) == (5, 20) and start_page._stepper_at(None) is None
+    offer["choices"][0]["asks"] = False
+    assert start_page._stepper_at({"offer": offer}) is None
     unsettled["window"]["shift"]["more_runs"] = None
     assert sure(start_page._before_after(unsettled, "/after", ()))[1] == "no clear change"
     assert sure(drawn("not_compared"))[1] == "not compared"
