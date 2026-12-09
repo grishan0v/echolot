@@ -7,7 +7,8 @@ that failed and not why. A press brings back what each one said, behind a
 fold under its name. The card holds the form and the start page's head its
 button (`start_page._primary`): with script switched off a press
 runs the checks and comes back to the start page, which reads the new
-verdict off the log; with script on, `doctor.js` redraws the rows in place.
+verdict off the log; with script on, `doctor.js` redraws the rows in place,
+and where every check passed brings the whole page to the new verdict.
 """
 
 from __future__ import annotations
@@ -47,14 +48,15 @@ def pc_failed(st: dict[str, Any], step: dict[str, Any], link: Link) -> dict[str,
 def rows(results: Sequence[tuple[str, str | None]], again: str) -> str:
     """What a press answers: the rows of the checks that failed, each with
     what it said behind a fold, out of `doctor`'s results. Where none
-    failed, that all passed, and Refresh (`again`): the rest of the page
-    still reads the last verdict."""
+    failed, that all passed, and Refresh (`again`): the head and Readiness
+    still read the last verdict, so `doctor.js` sends the page to `again`
+    at once (`data-again`), and the link is there for a page that cannot."""
     from .. import selftest
     failed = [(name, why) for name, why in results if why and not selftest.skipped(why)]
     if failed:
         return _rows(failed, len(results))
     ran = sum(1 for _, why in results if not why)
-    return (f'<p class="small">{kit.icon("green")} {e(t("doctor.passed", n=ran))} '
+    return (f'<p class="small" data-again="{e(again)}">{kit.icon("green")} {e(t("doctor.passed", n=ran))} '
             f'<a class="lnk" href="{e(again)}">{e(t("start.refresh"))}</a></p>')
 
 

@@ -147,8 +147,9 @@ names the checks that failed, as the run log keeps them, and **Check computer**
 runs `doctor`'s checks from the page: the same checks over the same
 trace_processor as `echolot doctor -q` run here, with the same line in the run
 log. The rows are drawn again with the checks that failed this time, each
-with what it found under **More**; where all passed, **Refresh** reads the rest
-of the page anew. With script switched off the press comes back to the start
+with what it found under **More**; where all passed, the whole page is read
+anew, as **Refresh** reads it, so the head and **Readiness** follow at once.
+With script switched off the press comes back to the start
 page, which reads the new verdict. The checks take about a minute, and the
 server draws no other page meanwhile.
 

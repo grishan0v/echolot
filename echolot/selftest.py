@@ -18084,6 +18084,12 @@ def _dash_only_its_cards_check(_report):
             and 'id="setup-other"' in drawer), drawer
     doctor = doctor_page.pc_failed({"last_doctor": {"facts": {"failed": ["frame_jank"]}}}, {"kind": "doctor"}, link)
     assert doctor and 'class="ic"' not in doctor["html"] and '<div class="rd-head"><h2 class="t-title">' in doctor["html"]
+    # A press that all passed says where the page reads the new verdict, and
+    # doctor.js goes there: the head and Readiness follow, not the card alone.
+    passed = doctor_page.rows([("frames are counted", None)], "/t/anew")
+    assert 'data-again="/t/anew"' in passed and '<li>' not in passed, passed
+    assert "data-again" not in doctor_page.rows([("frame_jank", "expected 3, got 4")], "/t/anew")
+    assert "data-again" in (Path(__file__).parent / "pages" / "doctor.js").read_text(encoding="utf-8")
 
 
 @logic("ui: while a check records, the line under the head counts the launch under way, or a round's launches "
