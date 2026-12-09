@@ -41,7 +41,6 @@
 #agent-why { line-height: 22px; }
 .agent-slot:has(> .agent-list:empty) { min-height: 0; }
 .agent:has(.agent-list:empty) > .rowf { margin-bottom: calc(82px - 22px); }
-.agent .rowf > #agent-start { margin-left: calc(-1 * var(--s3)); }
 .agent-list { display: grid; gap: var(--s2); }
 .agent-list li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; font-size: var(--t-sm); line-height: 22px;
   font-weight: 500; }

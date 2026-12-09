@@ -19778,3 +19778,17 @@ def _app_step_said_once_check(_report):
     said = start_page._form(offer, None, lambda *_a, **_k: "/check", None, go_above=True)
     assert 'id="check-hint" role="status"></p>' in hushed and "&quot;noted&quot;: true" in hushed, hushed
     assert why in said, said
+
+
+@logic("ui: the Dig deeper tile's button that flags where to start is drawn as a button, not as a quiet line of "
+       "the tile's text (#1680)")
+def _agent_start_button_check(_report):
+    import re
+
+    from .pages import kit
+
+    tile = kit.agent(3, "Flag the two largest", "the two largest")
+    found = re.search(r'<button type="button" class="([^"]*)" id="agent-start"', tile)
+    assert found is not None, tile
+    classes = found.group(1).split()
+    assert "btn" in classes and "quiet" not in classes, classes
