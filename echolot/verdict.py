@@ -59,6 +59,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from .words import Said
 from .words import as_dict as _dict
 from .words import as_list as _list
 from .words import figure as _num
@@ -262,16 +263,19 @@ def _numbers(reports: Reports) -> str:
 
 
 def _no_report(reports: Reports, report: int) -> str | None:
-    """Why `report` is not a report of this investigation to read, or None."""
+    """Why `report` is not a report of this investigation to read, or None.
+    Each reason here and in `unresolved` is a `Said`, English everywhere but
+    on a page, which says it in its language (#1639)."""
     if report not in reports:
         if not reports:
-            return (f"report {report} does not exist: this investigation has no "
-                    f"archived reports (`echolot analyze` files one for each run "
-                    f"it makes while the investigation is open)")
-        return (f"report {report} is not one of this investigation's reports "
-                f"(it has {_numbers(reports)})")
+            return Said("verdict.why.no_reports",
+                        f"report {report} does not exist: this investigation has no "
+                        f"archived reports (`echolot analyze` files one for each run "
+                        f"it makes while the investigation is open)", report=report)
+        return Said("verdict.why.not_one", f"report {report} is not one of this investigation's reports "
+                    f"(it has {_numbers(reports)})", report=report, numbers=_numbers(reports))
     if reports[report] is None:
-        return f"report {report} is filed but does not read as a report"
+        return Said("verdict.why.unreadable", f"report {report} is filed but does not read as a report", report=report)
     return None
 
 
@@ -282,29 +286,37 @@ def unresolved(index: _Index, report: int, location: str,
     if missing:
         return missing
     by, markers = index.rows(report)
-    cut = " — it ends in …: the text view of `echolot report` cuts locations; " \
-          "`--wide` or `--json` give them whole" if location.endswith("…") else ""
+    cut: str = Said("verdict.why.cut", " — it ends in …: the text view of `echolot report` cuts locations; "
+                    "`--wide` or `--json` give them whole") if location.endswith("…") else ""
     if detector is not None:
         if detector not in by:
-            return (f"report {report} has no detector {detector} "
-                    f"(it has {', '.join(sorted(by)) or 'none'})")
+            if not by:
+                return Said("verdict.why.no_detector_none", f"report {report} has no detector {detector} (it has none)",
+                            report=report, detector=detector)
+            return Said("verdict.why.no_detector", f"report {report} has no detector {detector} "
+                        f"(it has {', '.join(sorted(by))})", report=report, detector=detector,
+                        detectors=", ".join(sorted(by)))
         if location in by[detector]:
             return None
         elsewhere = [d for d in sorted(by) if d != detector and location in by[d]]
+        hint: str
         if elsewhere:
-            hint = f" — that location is a row of {', '.join(elsewhere)}"
+            hint = Said("verdict.why.hint.elsewhere", f" — that location is a row of {', '.join(elsewhere)}",
+                        detectors=", ".join(elsewhere))
         elif by[detector]:
             shown = by[detector][:5]
             more = len(by[detector]) - len(shown)
-            hint = " — its rows are " + ", ".join(f'"{s}"' for s in shown) \
-                + (f" and {more} more" if more else "")
+            rows = ", ".join(f'"{s}"' for s in shown)
+            hint = (Said("verdict.why.hint.rows_more", f" — its rows are {rows} and {more} more", rows=rows, more=more)
+                    if more else Said("verdict.why.hint.rows", f" — its rows are {rows}", rows=rows))
         else:
-            hint = " — it is silent in that report"
-        return f'report {report}: {detector} has no row at "{location}"{hint}{cut}'
+            hint = Said("verdict.why.hint.silent", " — it is silent in that report")
+        return Said("verdict.why.no_row", f'report {report}: {detector} has no row at "{location}"{hint}{cut}',
+                    report=report, detector=detector, location=location, hint=hint, cut=cut)
     if location in markers or any(location in rows for rows in by.values()):
         return None
-    return (f'report {report} has no row at "{location}", in any detector or '
-            f"among its markers{cut}")
+    return Said("verdict.why.nowhere", f'report {report} has no row at "{location}", in any detector or '
+                f"among its markers{cut}", report=report, location=location, cut=cut)
 
 
 def _citation(entry: Any, where: str, index: _Index, out: list[str]) -> None:
@@ -349,12 +361,13 @@ def rows_at(reports: Reports, entry: Any) -> tuple[list[tuple[str | None, dict[s
     of whatever reports are still on disk, and nothing is stored.
     """
     if not isinstance(entry, dict):
-        return [], "it does not read as a citation"
+        return [], Said("verdict.why.not_citation", "it does not read as a citation")
     report, location, detector = (entry.get("report"), entry.get("location"),
                                   entry.get("detector"))
     if (not _int(report) or report < 1 or not _text(location)
             or (detector is not None and not _text(detector))):
-        return [], "it does not read as a citation: a report's number and a row's location"
+        return [], Said("verdict.why.not_citation_parts",
+                        "it does not read as a citation: a report's number and a row's location")
     why = unresolved(_Index(reports), report, location, detector)
     if why:
         return [], why

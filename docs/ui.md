@@ -919,7 +919,9 @@ bar's tooltip hold the whole name, and Details writes every row whole. A check's
 line, why a check could not run and a stretch no section names are the
 page's too, and so are the captions under the bars in its Details and their
 unit, a phrase at a time: "blocked in `readSession`" reads
-"заблокирован в `readSession`". A figure a page
+"заблокирован в `readSession`". So is why the answer's page cannot show a
+measurement the answer cites, which echolot says in English everywhere
+else. A figure a page
 writes is written as its language writes one: "1.9 s" in English, "1,9 с"
 in Russian, and so is a size: "1.5 GB" and "1,5 ГБ", in the row of what
 failed attempts left, in its list, and in what a folder of recordings from
