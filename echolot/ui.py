@@ -138,6 +138,7 @@ from .pages import elsewhere_page
 from .pages import timeline_page
 from .pages import i18n
 from .pages.i18n import t
+from .words import joined
 
 HOST = "127.0.0.1"
 READS = ("GET", "HEAD")
@@ -348,7 +349,10 @@ def _anew(visit: Visit, params: dict[str, str]) -> Page:
 
 
 def _nothing(visit: Visit, title: str, text: str, status: int = 404) -> Page:
-    return Page(start_page.notice(title, text, visit.site.url("start"), visit.steps(None)), status)
+    """A page that has one thing to say, in the page's language where the
+    engine named its message (`words.Said`), as a refusal of a press may."""
+    return Page(start_page.notice(i18n.said(title), i18n.said(text), visit.site.url("start"), visit.steps(None)),
+                status)
 
 
 # The policy of the icon itself: an SVG may hold its bitmap as a `data:`
@@ -878,7 +882,7 @@ def _look(visit: Visit, params: dict[str, str]) -> Page:
     group = elsewhere.chosen_group(found, scenarios)
     scenario = elsewhere.chosen_scenario(scenarios, focus, group)
     run = job.read(site.project, check.JOB)
-    why = (check.running_words(run, visit.st.get("collect")) + " " + t("ui.look.one_at_a_time")
+    why = (joined([check.running_words(run, visit.st.get("collect")), t("ui.look.one_at_a_time")])
            if run is not None and run["status"] == job.RUNNING else check._stops_all(visit.st, run))
     if not scenarios:
         why = why or t("ui.look.unknown")
