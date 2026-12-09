@@ -19946,3 +19946,24 @@ def _request_asks_the_change_check(report):
     from .pages import i18n
     with i18n.use("en"):
         assert dig.change_said({"scenario": "x"}) == report_page.question({"scenario": "x"}, change=True)
+
+
+@logic("investigation: the report the page filed as its reference is no round of it: it is said apart as the report "
+       "before, and the rounds and their count leave it out (#1718)")
+def _reference_is_no_round_check(_report):
+    from .pages import answer_page, i18n
+
+    before = {"generated_at": "2026-10-15T12:23:02+00:00", "window": {"duration_ms": 689.0}}
+    reports = {1: before, 2: {"window": {"duration_ms": 978.0}}}
+    assert [n for n, _ in answer_page.rounds_of({"reference": 1}, reports)] == [2]
+    assert answer_page.reference_of({"reference": 1}, reports) == (1, before)
+    assert [n for n, _ in answer_page.rounds_of({}, reports)] == [1, 2]
+    assert answer_page.reference_of({"reference": 3}, reports) is None
+    with i18n.use("en"):
+        said = answer_page.before_said((1, before))
+    assert said.startswith("Before: the report of 2026-10-15 ") and said.endswith("0.7 s"), said
+    with i18n.use("en"):
+        timeless = answer_page.before_said((1, {"generated_at": before["generated_at"]}))
+        unread = answer_page.before_said((1, None))
+    assert timeless.startswith("Before: the report of 2026-10-15 ") and " s" not in timeless[-3:], timeless
+    assert unread == "Before: the report before the change", unread

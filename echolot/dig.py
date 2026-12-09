@@ -69,7 +69,7 @@ from . import when as when_mod
 from .check import Refusal, _stops_recording
 from .config import DEFAULT_PREFIX, PACKAGE, Config, ConfigError
 from .mark import allowed_entry
-from .pages import compare_page, report_page
+from .pages import answer_page, compare_page, report_page
 from .pages.i18n import t
 from .words import Figure, Said, is_ms
 
@@ -1273,7 +1273,7 @@ def start(project: Path, st: dict[str, Any], lines: list[dict[str, Any]], report
                 errors="replace")
 
     if ref is not None:
-        filed = hunt_mod.file_report(project, ref.path, n)
+        filed = hunt_mod.file_report(project, ref.path, n, reference=True)
         if filed is None:
             close(f"echolot ui could not file the report before it, {ref.shown}, as its reference.")
             raise Refusal("The investigation could not be opened", f"The report before it, `{ref.shown}`, could "
@@ -1528,7 +1528,7 @@ def view(project: Path, st: dict[str, Any] | None = None, run: dict[str, Any] | 
     out: dict[str, Any] = {
         "status": status, "hunt": n, "question": what.get("question"), "scenario": what.get("scenario"),
         "hunt_status": (hunt or {}).get("status") or ("open" if hunt else None),
-        "verdict": isinstance((hunt or {}).get("verdict"), dict), "rounds": len(found["reports"]) if found else 0,
+        "verdict": isinstance((hunt or {}).get("verdict"), dict), "rounds": len(answer_page.rounds_of(hunt, found["reports"])) if found else 0,
         # How long it ran: to its end, or to now while it runs. One cut short
         # has no end on record, and is not said to have run until now.
         "ran": (max(0.0, (run.get("finished") or now) - (run.get("started") or now))

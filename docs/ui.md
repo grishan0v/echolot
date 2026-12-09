@@ -1208,7 +1208,10 @@ report and finds something worse in it, the investigation Dig deeper opens,
 from the report's page as from the comparison's, has a reference: the
 comparison's older side, the report before it on disk (`before.json` beside
 the report, after **Check again**), filed in the investigation as its
-report 1 before the agent starts. The investigation's question names the
+report 1 before the agent starts. It is no round of the investigation's:
+the start page's **Investigation** card and the investigation's page say it
+apart, above the rounds, as "Before: the report of <when>, <its time>", and
+neither counts it with the rounds or their recordings. The investigation's question names the
 change: "What made coldStart 0.5 s slower than the report before it?" where
 the comparison calls the window slower, "What got worse in coldStart since
 the report before it?" where it does not. The screen before the start and
