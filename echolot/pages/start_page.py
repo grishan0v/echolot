@@ -121,15 +121,16 @@ def _short(name: str, line: dict[str, Any], state: str, head: str = "") -> str:
     """What an open row says under its name, as markup, by the line's tone:
     the few words of its sentence that matter at a glance. A green line
     opens only where its sentence says more than a tick (`_PLAIN`), which
-    leaves the app among the three. A red computer says nothing on a page
-    whose head says its self-check did not pass, and a phone with devices
-    to pick from, under a head that asks for the pick (`head`), how many
-    there are."""
+    leaves the app among the three. A red computer says its self-check did
+    not pass, under the head that says so too: it is the one row the
+    reader scans for what is wrong (#1673). A phone with devices to pick
+    from, under a head that asks for the pick (`head`), says how many there
+    are."""
     tone = line["tone"]
     if tone == "grey":
         return e(t("dash.ready.not_checked"))
     if name == "computer":
-        return "" if state == dash.PC_FAILED else e(t("dash.ready.computer_failed"))
+        return e(t("dash.ready.computer_failed"))
     if name == "phone":
         choice = line.get("choice") or {}
         if head == "dash.head.pick_phone":

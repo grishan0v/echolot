@@ -86,7 +86,8 @@ titled **All ready** and holds one line of ticks. Any other line opens as a
 row above the ticks: its icon, its name and a few words under it, and
 **More**, which unfolds the sentence that says what is in the way and what to
 do; on a page that offers **Check computer**, the computer's **More** goes to
-that card instead:
+that card instead. Every red row has its few words, the computer's too under
+the head that says its self-check did not pass: "Self-check did not pass":
 
 | row | green | red | grey |
 |---|---|---|---|
