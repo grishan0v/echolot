@@ -19334,7 +19334,7 @@ def _kpi_pill_line_check(_report):
 @logic("ui: the start page's Before and after card draws the comparison's two medians to the limit, says the move and "
        "how sure it is in words, or why it cannot be, and what differed in a pill, in every language (#1462); of the "
        "same recordings, that there is nothing to compare (#1598); of a move more launches would settle, that they "
-       "are too few to be sure (#1704)")
+       "are too few to be sure, and how many a side would settle it (#1704)")
 def _before_after_card_check(_report):
     import copy
     import re as re_
@@ -19373,6 +19373,9 @@ def _before_after_card_check(_report):
     unsettled["window"] = {"change": "grew", "holds": False,
                            "shift": {"low_ms": -167.0, "high_ms": 370.0, "more_runs": {"before": 8, "after": 8}}}
     assert sure(start_page._before_after(unsettled, "/after", ()))[1] == "too few launches to be sure"
+    # With how many a side would settle it, that number (#1735).
+    unsettled["window"]["shift"]["runs_needed"] = 16
+    assert sure(start_page._before_after(unsettled, "/after", ()))[1] == "16 launches a side to be sure"
     unsettled["window"]["shift"]["more_runs"] = None
     assert sure(start_page._before_after(unsettled, "/after", ()))[1] == "no clear change"
     assert sure(drawn("not_compared"))[1] == "not compared"

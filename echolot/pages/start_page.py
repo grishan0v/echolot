@@ -1174,8 +1174,8 @@ def _sure(cmp: dict[str, Any], movement: Any, runs: tuple[int, int], noun: str) 
     why it cannot say: two reports that are not of one thing, too few
     launches to call a move (`moves.LEAST_RUNS`) or to hold one at that
     confidence (`stats.cut`), a move past the fifth that the launches
-    scatter too much to hold and more of them would settle (`_unsettled`),
-    or no move that holds."""
+    scatter too much to hold, with how many a side would settle it
+    (`_unsettled`), or no move that holds."""
     nb, na = runs
     if movement == moves.NOT_COMPARED:
         return t("dash.after.not_compared")
@@ -1186,22 +1186,30 @@ def _sure(cmp: dict[str, Any], movement: Any, runs: tuple[int, int], noun: str) 
     if movement in _MOVED:
         confidence = cmp.get("confidence") if isinstance(cmp.get("confidence"), (int, float)) else 0.95
         return t("dash.after.sure", n=f"{confidence * 100:.0f}")
-    if _unsettled(cmp):
+    settle = _unsettled(cmp)
+    if settle is not None:
         # Not "no clear change" beside +41%: the move is there, and more
         # launches would settle it, as the comparison's page says (#1704).
-        return t(f"dash.after.few_to_hold.{noun}")
+        # How many a side, a number the Check card's can be held against:
+        # "too few" beside "8 + 8" read as a count under the four it asks.
+        return (t(f"dash.after.settle.{noun}", n=settle) if settle
+                else t(f"dash.after.few_to_hold.{noun}"))
     return t("dash.after.unclear")
 
 
-def _unsettled(cmp: dict[str, Any]) -> bool:
-    """Whether the comparison's window moved past the fifth (`change`) and
-    the move does not hold, where more launches a side would settle it
-    (`shift.more_runs`, `compare._startup`): a move not settled yet, not
-    one that is not there."""
+def _unsettled(cmp: dict[str, Any]) -> int | None:
+    """Where the comparison's window moved past the fifth (`change`) and
+    the move does not hold, and more launches a side would settle it
+    (`shift.more_runs`, `compare._startup`): about how many a side would
+    (`shift.runs_needed`), or 0 where it does not say. None for a move
+    that is settled, or that more launches would not settle."""
     window = cmp.get("window") if isinstance(cmp.get("window"), dict) else {}
     shift = window.get("shift") if isinstance(window.get("shift"), dict) else {}
-    return (window.get("change") in ("grew", "shrank") and window.get("holds") is False
-            and isinstance(shift.get("more_runs"), dict))
+    if (window.get("change") not in ("grew", "shrank") or window.get("holds") is not False
+            or not isinstance(shift.get("more_runs"), dict)):
+        return None
+    needed = shift.get("runs_needed")
+    return needed if isinstance(needed, int) and not isinstance(needed, bool) and needed > 0 else 0
 
 
 def _sure_of(cmp: dict[str, Any] | None) -> str | None:
