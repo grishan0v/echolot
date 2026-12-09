@@ -914,7 +914,7 @@ ENDS = {
     "capped": ({"do": "budget", "rounds": 2}, "It reached the spending cap of $10. Claude Code stopped by itself",
                "Достигнут предел расходов в 10 $. Claude Code остановился сам"),
     "no answer": ({"do": "rounds", "rounds": 2}, "Claude Code finished, and wrote down no answer. The investigation "
-                  "is still open", "Claude Code закончил работу и не записал ответа. Расследование ещё открыто"),
+                  "is still open", "Claude Code закончил работу и не записал ответа. Его последние слова — ниже."),
     "a few words": ({"do": "text"}, "Claude Code finished. It closed the investigation with a few words",
                     "Claude Code закончил работу. Он закрыл расследование несколькими словами"),
     "stopped": ({"do": "hang", "rounds": 1}, "Stopped. Claude Code and everything it had started were ended.",
