@@ -19107,6 +19107,19 @@ def _limit_field_decimal_check(_report):
         assert shown in field, (code, field)
     assert project_setup.limit_ms("1,5") == project_setup.limit_ms("1.5") == 1500
 
+
+@logic("ui: the Russian pages call the agent's markers in code «метки агента», never «маркер» or «временная метка», "
+       "which reads as a timestamp (#1661)")
+def _metka_check(_report):
+    import json as _json
+    import re as _re
+    from .pages import i18n
+    held = _json.dumps(i18n.catalog("ru"), ensure_ascii=False)
+    assert not _re.search(r"(?i)маркер|временн\w*\s+метк", held)
+    with i18n.use("ru"):
+        assert i18n.t("dig.left.none") == "Меток, которые ставил агент, в коде не осталось."
+        assert i18n.t("answer.fact.markers", n=1) == "1 метка агента в приложении"
+
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
     """[(check name, None if it passed else why)] — the judging half.
 
