@@ -1025,7 +1025,11 @@ names it; a name from the trace stays as the trace writes it. A tile names
 a row without its package and its file and line, beside its figure, on its
 bars and in the sentence under them: `FeedScreen` for
 `com.example.app.ui.FeedScreen (FeedScreen.kt:24)`. The headline's and a
-bar's tooltip hold the whole name, and Details writes every row whole. A check's technical
+bar's tooltip hold the whole name, and Details writes every row whole. Where
+**Calls to the system or to other apps** found calls on the main thread, the
+tile **Heavy work on the main thread** leaves its `binder transaction` to
+it: its figure, its bars and its sentence are of the heaviest of its other
+pieces, and only its Details lists the calls. A check's technical
 line, why a check could not run and a stretch no section names are the
 page's too, and so are the captions under the bars in its Details and their
 unit, a phrase at a time: "blocked in `readSession`" reads
