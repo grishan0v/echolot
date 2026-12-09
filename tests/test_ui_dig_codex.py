@@ -30,6 +30,7 @@ needs a phone or the network, or waits on a timer.
 from __future__ import annotations
 
 import json
+import re
 import shlex
 import sys
 import time
@@ -449,6 +450,25 @@ def test_the_page_says_it_is_stopping_a_run_that_has_not_moved(project):
     check("why it is being ended, and no second Stop", seen.one("b", id="dig-phase").text == "Stopping: nothing had "
           "moved for 30 minutes, so Codex and what it started are being ended." and "disabled" in seen.one(
               "button").attrs, seen.text)
+
+
+@pytest.mark.parametrize("code", ["en", "ru"])
+def test_a_run_ended_for_standing_still_ran_at_least_as_long_as_it_stood(project, code):
+    """#1662: a card said a run was stopped after nothing had moved for 10
+    minutes, and then that it ran for a minute. The job calls a run idle only
+    once it has run its idle time, and the card counts the whole run, idle
+    included: ended by the real job, it says it ran at least that long."""
+    offset = [0.0]
+
+    def half_an_hour_on(process):
+        offset[0] = dig_codex.IDLE_S + 60
+    site, _, _ = serving(project, {"do": "ask", "rounds": 1}, on_wait=half_an_hour_on,
+                         clock=lambda: time.time() + offset[0], table=under())
+    press(site, "dig/with/codex/start", ticked("main_thread_waits"))
+    text = page(get(site, "hunt/1/answer", Cookie=f"echolot-lang={code}")).one("section", id="dig").text
+    ran = re.search(r"(?:It ran for|Он работал) (\d+) (?:minutes|минут)", text)
+    check("the run time on the card is no shorter than the time it stood still",
+          ran and int(ran.group(1)) >= dig_codex.IDLE_S / 60, text)
 
 
 # --- after it ---------------------------------------------------------------------------------------
