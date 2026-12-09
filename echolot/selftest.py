@@ -19182,6 +19182,24 @@ def _not_started_check(_report):
     assert check_mod.first_cause(["collection error: no phone. Plug one in."]) == "no phone."
     assert check_mod.first_cause([""]) is None
 
+
+@logic("ui: once a reading of recordings from elsewhere ends, the start page shows its report the way it shows a "
+       "check's, marked as theirs, and keeps the check of the app as its press (#1677)")
+def _far_report_head_check(_report):
+    from .pages import dash, i18n, start_page
+    far = {"far": True, "key": None, "path": "x", "noun": "launch", "took_ms": 1900, "runs": 5, "scenario": "s",
+           "verdict": {"level": "over", "budget_ms": 500, "ratio": 3.8}}
+    choices = [{"name": "s", "chosen": True, "do": "record"}]
+    run = {"status": "done", "do": "elsewhere", "report": True}
+    lay = dash.layout({}, {"run": run, "offer": {"choices": choices}, "far": far}, None, None, [])
+    assert lay.state == dash.REPORT_OK and lay.headline.numbers.get("far"), lay
+    assert lay.primary.key == "dash.primary.check" and "run" in lay.cards.right, lay
+    for code, said in (("en", "Recordings from elsewhere — 1.9 s"), ("ru", "Записи из другой папки — 1,9\u00a0с")):
+        with i18n.use(code):
+            assert start_page._headline(lay, {"s": "Cold start"}) == said, (code, start_page._headline(lay, {}))
+    lay = dash.layout({}, {"run": {**run, "do": "record"}, "offer": {"choices": choices}, "far": far}, None, None, [])
+    assert not lay.headline.numbers.get("far"), lay
+
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
     """[(check name, None if it passed else why)] — the judging half.
 

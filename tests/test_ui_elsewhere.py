@@ -390,15 +390,47 @@ def test_read_them_makes_a_report_of_their_own_and_the_scenarios_stays(project):
     check("the start page says what came of it", end == (
         f"Done. The short version: 4 recordings from {folder}, read as a report of their own: your scenarios' "
         "reports stay as they were."), end)
-    see = [a for a in page.one("form", id="check-form").all("a", "btn") if a.text == "See the report"]
-    check("See the report opens the report they made", see and see[0].attrs["href"] == f"/{site.token}/elsewhere",
-          [a.attrs for a in see])
-    cards = [li for li in page.one("ul", "reps").all("li") if "Recordings from elsewhere" in li.text]
-    check("and the list of reports has it, apart from the scenario's", len(cards) == 1
-          and f"from 4 recordings in {folder}" in cards[0].text, [li.text for li in cards])
+    see = page.one("section", id="board").one("a", "bd-go")
+    check("See the report opens the report they made, the one the page shows (#1677)",
+          see.attrs["href"] == f"/{site.token}/elsewhere", see.attrs)
+    check("and the list of reports does not say it again", not [
+        li for ul in page.all("ul", "reps") for li in ul.all("li") if "Recordings from elsewhere" in li.text])
     report = get(site, "elsewhere")
     check("its page is drawn", report.status == 200 and "recordings from elsewhere" in read(report.body).one(
         "span", "crumb").text, report.status)
+
+
+@pytest.mark.parametrize("scenarios_own", [False, True], ids=["alone", "beside-the-scenarios"])
+def test_a_finished_reading_shows_its_report_on_the_start_page(project, scenarios_own):
+    """#1677: once a reading of a folder ends, the start page shows the report
+    it made the way it shows a check's, with its time in the head, marked as
+    recordings from elsewhere; not Ready to check, nor the scenario's report."""
+    project.ready()
+    if scenarios_own:
+        project.report(within=True)
+    site, _ = serving(project)
+    folder = recordings(project.root.parent / "ci", *[f"coldStart_iter{i:03d}.perfetto-trace" for i in range(5)])
+    press(site, "elsewhere/read", {"folder": str(folder), "group": "coldStart", "scenario": "coldStart"})
+    page = page_of(site)
+    head = page.one("h1").text
+    check("the head is the folder's report, its time named", head == "Recordings from elsewhere — 1.9 s", head)
+    check("the line under it says how it stands to the limit, not what a press records",
+          page.one("p", "dash-sub").text == "3.8 times as long as the limit", page.one("p", "dash-sub").text)
+    see = page.one("section", id="board").one("a", "bd-go")
+    check("its checks, whose See the report opens the folder's", see.attrs["href"] == f"/{site.token}/elsewhere",
+          see.attrs)
+    check("the run's card says where the recordings came from", page.one("p", id="run-end").text.startswith(
+        f"Done. The short version: 5 recordings from {folder}"))
+    check("a check of the app stays the press", button_of(page) == "Check the app", button_of(page))
+    check("nothing is said twice: the run's card has no counts the board has, and the Check card no See the report",
+          not page.one("section", id="run-card").all("ul", "counts") and not [
+              a for a in page.one("section", id="check").all("a") if a.text == "See the report"])
+    ru = read(get(site, Cookie="echolot-lang=ru").body)
+    check("in Russian", ru.one("h1").text == "Записи из другой папки — 1,9 с", ru.one("h1").text)
+
+
+def button_of(page) -> str:
+    return " ".join(b.text for b in page.one("div", "dash-head").all("button"))
 
 
 def test_several_scenarios_name_the_window_they_are_read_with(project):
