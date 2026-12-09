@@ -1380,6 +1380,29 @@ def test_a_held_slowdown_with_no_limit_lays_out_the_regression(project, code):
           and card.one("span", id="ba-moved").text.replace("\u00a0", " ").startswith(f"+289 {unit}"), bars)
 
 
+@pytest.mark.parametrize("code, head, sub", [("en", "coldStart — 423 ms", "No time limit"),
+                                              ("ru", "coldStart — 423 мс", "Без лимита времени")])
+def test_a_report_with_no_limit_heads_with_its_time_on_the_start_page(project, code, head, sub):
+    """#1686: the first report after Set it up headed with "No time limit"
+    alone, its time only in a card; and under a head that compares, the
+    board's foot said there was nothing to compare it with. The head is the
+    time, in whole milliseconds under a second, "No time limit" its line;
+    the foot says neither again, nor under the head of a slowdown."""
+    project.ready().traces().report(data=known(budget=None, duration=423.0))
+    lang = {"Cookie": f"echolot-lang={code}"}
+    site, _ = serving(project, window=712.0, no_limit=True)
+    page = read(get(site, **lang).body)
+    check("the head is the time, and its line that no limit is set",
+          (page.one("h1").text.replace("\u00a0", " "), page.one("p", "dash-sub").text) == (head, sub),
+          (page.one("h1").text, page.one("p", "dash-sub").text))
+    nothing = {"en": "nothing to compare it with", "ru": "сравнивать не с чем"}[code]
+    check("the board's foot does not say it again", nothing not in page.text)
+    press(site, fields={"what": "record:coldStart"})
+    page = read(get(site, **lang).body)
+    check("nor under the head of a slowdown", page.one("h1").text.replace("\u00a0", " ").endswith(
+        "289 " + ("ms" if code == "en" else "мс")) and nothing not in page.text, page.one("h1").text)
+
+
 def test_the_link_to_the_comparison_appears_with_its_page(project, monkeypatch):
     project.ready().traces().report()
     site, _ = serving(project, window=1500.0)

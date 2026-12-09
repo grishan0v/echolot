@@ -42,6 +42,8 @@ _OVER = "needs_attention"
 # The movement of a comparison's verdict that holds a change for the worse
 # (`moves.WORSE`).
 _WORSE = "worse"
+# The level of a report's verdict with no limit to hold its time against.
+_NO_LIMIT = "no_limit"
 # The verdict's levels the catalogs have a word for (`plain.verdict.word.*`).
 _LEVELS = ("needs_attention", "worth_a_look", "fine", "no_limit", "not_checked")
 # What a report's window is, as the plain reading names it: the figure the
@@ -342,6 +344,12 @@ def _report(rep: dict[str, Any], run: dict[str, Any], offer: dict[str, Any], man
     # and the report's card say ("Over the limit").
     level = verdict.get("level") if verdict.get("level") in _LEVELS else "not_checked"
     head = "dash.head.took" if timed else f"plain.verdict.word.{level}"
+    if not timed and level == _NO_LIMIT and isinstance(took, (int, float)) and took > 0:
+        # No limit, as every report has right after Set it up: the head is
+        # the time the reader came for, as the report page heads it, and
+        # that no limit is set its line (#1686). No figure says it again.
+        head = "dash.head.took"
+        numbers.update(took=took, limit=None, ratio=None, unlimited=True)
     worse = worse_than_before(compared)
     if worse is not None and not over:
         # A slowdown the comparison holds is the page's news with no limit

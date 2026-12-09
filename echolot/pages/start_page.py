@@ -1819,7 +1819,8 @@ def _headline(lay: dash.Layout, titles: dict[str, str], compared: dict[str, Any]
     scenario by its title where the card has one, else by its name, else
     the launch, run or recording. A time the verdict did not judge is the
     launch's, run's or recording's alone, as its figure names it: it is not
-    the scenario's (#1540). A report worse than the one before it, with no
+    the scenario's (#1540). With no limit, a time under a second is in
+    whole milliseconds (#1686). A report worse than the one before it, with no
     limit crossed, heads with the change, as the comparison's page heads
     ("Slower by 289 ms", #1690)."""
     n, key = lay.headline.numbers, lay.headline.key
@@ -1830,6 +1831,10 @@ def _headline(lay: dash.Layout, titles: dict[str, str], compared: dict[str, Any]
         return t(key)
     scenario = n.get("scenario") if n.get("judged", True) else None
     what = titles.get(scenario) or scenario or t(f"dash.what.{n['noun']}")
+    if n.get("unlimited") and n["took"] < 1000:
+        # A time under a second with no limit beside it, in whole
+        # milliseconds, as the comparison says one (#1686).
+        return t(key, what=str(what), took=kit.said_ms(f"{n['took']:.0f} ms"))
     return t(key, what=str(what), took=kit.took_said(n["took"], n["limit"])[0])
 
 
@@ -1870,6 +1875,8 @@ def _subtitle(lay: dash.Layout, view: dict[str, Any], check: dict[str, Any] | No
         out.append(str(i18n.said(took)).rstrip("."))
     elif n.get("ratio") is not None:
         out.append(_against(n["ratio"]))
+    elif n.get("unlimited"):
+        out.append(t("plain.verdict.word.no_limit"))
     elif n.get("judged") is False:
         # In its figure's words: the time is there, and not checked (#1540).
         out.append(t("dash.sub.not_checked"))
@@ -2177,7 +2184,11 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     if "board" in cards and focus is not None and focus.get("checks"):
         ask = (link("dig-ask-of", scenario=focus["key"]) if focus.get("key") else link("dig-ask"))
         flags = bool(ask) and "for_agent" in cards and any(c["hot"] for c in focus["checks"])
-        parts["board"] = _board(focus, link, flags, lost, timed=layout.headline.key == "dash.head.took")
+        # A head that says a time, or the change between two, leaves the
+        # verdict's sentence out of the board's foot: "nothing to compare it
+        # with" under "Slower by 289 ms" says what is not so (#1686).
+        parts["board"] = _board(focus, link, flags, lost,
+                                timed=layout.headline.key in ("dash.head.took", "dash.head.worse"))
         if flags:
             parts["for_agent"] = _for_agent(focus, ask)
             forms.add("dig-ask")
