@@ -988,6 +988,39 @@ def test_a_computer_that_did_not_pass_goes_to_its_self_check(project):
     check("and the Check card is not drawn: the state's layout has none (#1504)", not page.all("section", id="check"))
 
 
+def test_in_a_browser_a_check_computer_that_passes_brings_the_whole_page_to_the_new_verdict(chrome, project,
+                                                                                           monkeypatch):
+    """With script on, a press whose checks all pass does not stop at the
+    card: the head and Readiness said the computer failed, and the page
+    goes to Refresh, which reads the new verdict, so none of it says so any
+    more (#1672)."""
+    project.app().config().agents().doctor(failed=("the launch window",))
+    monkeypatch.setattr(selftest, "run", lambda tp_binary=None: [("frames are counted", None)])
+    monkeypatch.delenv("ECHOLOT_NO_RECORD")
+    with running(project) as server:
+        tab = chrome.page(1280, 900, reduce=True)
+        try:
+            tab.goto(f"http://{ui.HOST}:{server.site.port}/{server.site.token}/")
+            check("the head says it failed", tab.eval("document.querySelector('h1').textContent")
+                  == "This computer did not pass its self-check")
+            tab.eval("document.getElementById('doctor-go').click()")
+            got = None
+            for _ in range(200):
+                try:
+                    got = tab.eval("document.readyState === 'complete' && [document.querySelector('h1').textContent,"
+                                   " !!document.getElementById('doctor'),"
+                                   " !!document.querySelector('.ready li[data-row=computer][data-tone=red]')]")
+                except RuntimeError:
+                    got = None  # the page is being replaced
+                if got and got[1:] == [False, False]:
+                    break
+                time.sleep(0.05)
+        finally:
+            tab.close()
+    check("the whole page reads the new verdict: no failed head, no card, no red Computer row",
+          got and got[0] != "This computer did not pass its self-check" and got[1:] == [False, False], got)
+
+
 def test_a_row_that_is_not_checked_or_says_more_than_it_shows_keeps_its_sentence_behind_more(project):
     site, _ = serving(project.app().config().agents())
     page = page_of(site)
