@@ -384,22 +384,50 @@ def _language(visit: Visit, params: dict[str, str]) -> Page:
     return Page("", 303, back, headers=(("Set-Cookie", cookie),))
 
 
+def _latest(visit: Visit, params: Mapping[str, str]) -> tuple[dict[str, Any] | None, bool] | None:
+    """The last report an address is about, as `state` finds it (None where
+    there is none), and whether its scenario is the one the config is about:
+    of the scenario the address names, else of that one. None where it names
+    a scenario the config does not.
+
+    Where the config names several scenarios, each one's is the report the
+    start page lists on its row (`state.report_of`): its own, or the one the
+    config left at `.echolot/out/` while it named that scenario alone. Every
+    page that reads a scenario's last report, its comparison beside it
+    included, finds it here, so a link of the start page opens the report it
+    is shown beside."""
+    st = visit.st
+    several = st.get("scenarios") or []
+    if "scenario" in params:
+        name = unquote(params["scenario"])
+        found = next((sc for sc in several if sc["name"] == name), None)
+        return None if found is None else (state.report_of(st, found), bool(found.get("focus")))
+    return _focus_report(visit), True
+
+
+def _focus_report(visit: Visit) -> dict[str, Any] | None:
+    """The last report of the scenario the config is about, as `_latest`
+    finds it."""
+    st = visit.st
+    focus = next((sc for sc in st.get("scenarios") or [] if sc.get("focus")), None)
+    return state.report_of(st, focus) if focus else st.get("report")
+
+
 def _has_report(visit: Visit) -> bool:
-    rep = visit.st.get("report")
+    rep = _focus_report(visit)
     return bool(rep) and not rep.get("error")
 
 
 def _report(visit: Visit, params: dict[str, str]) -> Page:
     """The last report: of the scenario this page is about, or of the one
-    named, drawn from its report.json now and not read from a page on disk."""
-    st, rep, mine = visit.st, visit.st.get("report"), True
-    name = None
-    if "scenario" in params:
-        name = unquote(params["scenario"])
-        found = next((sc for sc in st.get("scenarios") or [] if sc["name"] == name), None)
-        if found is None:
-            return _nothing(visit, t("ui.no_scenario.title"), t("ui.no_scenario.text"))
-        rep, mine = found["report"], bool(found.get("focus"))
+    named (`_latest`), drawn from its report.json now and not read from a
+    page on disk."""
+    st = visit.st
+    name = unquote(params["scenario"]) if "scenario" in params else None
+    latest = _latest(visit, params)
+    if latest is None:
+        return _nothing(visit, t("ui.no_scenario.title"), t("ui.no_scenario.text"))
+    rep, mine = latest
     if not rep:
         return _nothing(visit, t("ui.no_report.title"), t("ui.no_report.text"))
     try:
@@ -514,7 +542,7 @@ def _comparison(visit: Visit, rep: dict | None = None) -> dict[str, Any] | None:
     about, unless another's is handed in), when it is of that report and
     carries its plain reading: what `compare --html` wrote, as a check that
     had a report before it does."""
-    rep = rep or visit.st.get("report")
+    rep = rep or _focus_report(visit)
     return check.comparison(Path(rep["path"]).parent) if rep and not rep.get("error") else None
 
 
@@ -526,16 +554,13 @@ def _after(visit: Visit, params: dict[str, str]) -> Page:
     """What changed between a scenario's last report and the one before it:
     the page `compare --html` writes, drawn from comparison.json now and not
     read from a `comparison.html` on disk. Of the scenario this page is
-    about, or of the one named. Where the last report is the comparison's
-    newer side read again, by an investigation's agent or anyone, the page
-    says so (`check.Compared`)."""
-    rep, mine = visit.st.get("report"), True
-    if "scenario" in params:
-        name = unquote(params["scenario"])
-        found = next((sc for sc in visit.st.get("scenarios") or [] if sc["name"] == name), None)
-        if found is None:
-            return _nothing(visit, t("ui.no_scenario.title"), t("ui.no_scenario.text"))
-        rep, mine = found["report"], bool(found.get("focus"))
+    about, or of the one named, beside that report (`_latest`). Where the
+    last report is the comparison's newer side read again, by an
+    investigation's agent or anyone, the page says so (`check.Compared`)."""
+    latest = _latest(visit, params)
+    if latest is None:
+        return _nothing(visit, t("ui.no_scenario.title"), t("ui.no_scenario.text"))
+    rep, mine = latest
     both = check.compared(Path(rep["path"]).parent) if rep and not rep.get("error") else None
     found = both.comparison if both else None
     fault = check.comparison_fault(Path(rep["path"]).parent) if found is None and rep and not rep.get("error") else None
@@ -904,7 +929,7 @@ def _report_at(visit: Visit, params: dict[str, str], far: bool = False) -> tuple
     """The report a timeline's address is about, and its file: an
     investigation's, the one of recordings from elsewhere, a scenario's
     named, or the last one. None when there is no such report to read."""
-    site, st = visit.site, visit.st
+    site = visit.site
     if far:
         path = elsewhere.report_path(site.project)
         if not path.is_file():
@@ -912,11 +937,7 @@ def _report_at(visit: Visit, params: dict[str, str], far: bool = False) -> tuple
     elif "n" in params:
         return ready.archived(site.project, int(params["n"]), int(params["k"]))
     else:
-        rep = st.get("report")
-        if "scenario" in params:
-            name = unquote(params["scenario"])
-            found = next((sc for sc in st.get("scenarios") or [] if sc["name"] == name), None)
-            rep = found["report"] if found else None
+        rep = (_latest(visit, params) or (None, False))[0]
         if not rep or rep.get("error"):
             return None
         path = Path(rep["path"])
@@ -1037,15 +1058,12 @@ def _dig_report(visit: Visit, params: dict[str, str]) -> tuple[dict[str, Any], s
     """The report a press of Dig deeper is about: the last one of the
     scenario the page is about, or of the one its address names, as it is
     on disk now. Its name as the request gives it, and the scenario's name
-    when the address named one."""
-    st, rep = visit.st, visit.st.get("report")
-    named = None
-    if "scenario" in params:
-        named = unquote(params["scenario"])
-        found = next((sc for sc in st.get("scenarios") or [] if sc["name"] == named), None)
-        if found is None:
-            raise check.Refusal(t("ui.no_scenario.title"), t("ui.no_scenario.text"), 404)
-        rep = found["report"]
+    when the address named one (`_latest`)."""
+    named = unquote(params["scenario"]) if "scenario" in params else None
+    latest = _latest(visit, params)
+    if latest is None:
+        raise check.Refusal(t("ui.no_scenario.title"), t("ui.no_scenario.text"), 404)
+    rep = latest[0]
     if not rep or rep.get("error"):
         raise check.Refusal(t("ui.no_dig_report.title"), t("ui.no_dig_report.text"), 409)
     try:

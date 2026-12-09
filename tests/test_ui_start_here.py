@@ -29,6 +29,7 @@ from echolot.pages import dash, i18n, kit  # noqa: E402
 from tests.support import check  # noqa: E402
 from tests.test_ui import HEAD, SEVERAL, Adb, Project, get, site_of  # noqa: E402
 from tests.test_agent_layer_routes import _layer  # noqa: E402
+from tests.test_ui_after import compared  # noqa: E402
 from tests.test_ui_check import a_run  # noqa: E402
 from tests.test_report_page import entry, make, read  # noqa: E402
 from tests import browser  # noqa: E402
@@ -763,3 +764,55 @@ def test_the_checks_card_says_needs_attention_as_the_figure_above_it_does(projec
     page = read(get(_site(project, adb, dash.REPORT_OK), Cookie=f"{i18n.COOKIE}={lang}").body)
     line = page.one("section", id="board").one("p", "sc-sub").text
     check("the card's line says needs attention, in the page's language", line == said and never not in line, line)
+
+
+# --- a report from before the config named several scenarios ---------------------------------
+
+def _served(site: ui.Site, page) -> list[tuple[str, int]]:
+    """Each link of a page to a report or a comparison of the server, and
+    what the server answers it."""
+    mine = f"/{site.token}/"
+    hrefs = {a.attrs["href"].split("#")[0] for a in page.all("a") if a.attrs.get("href", "").startswith(mine)}
+    return [(h, get(site, h[len(mine):]).status) for h in sorted(hrefs)
+            if h[len(mine):].split("/")[0] in ("report", "after")]
+
+
+def test_a_report_from_before_several_scenarios_opens_from_every_link_to_it(project):
+    """The config named coldStart alone, and its report and comparison are
+    at `.echolot/out/`; a second scenario made it `scenarios:`. The start
+    page shows that report as coldStart's, and every address that names it
+    opens it: the scenario's report and comparison, and those of the
+    scenario the page is about."""
+    folder = compared(project.ready().traces())
+    project.config(SEVERAL)
+    site = site_of(project)
+    links = _served(site, read(get(site).body))
+    check("the start page links to the report and to its comparison",
+          {h.split("/", 2)[2] for h, _ in links} >= {"report/coldStart", "after/coldStart"}, links)
+    check("and every one of those links opens", all(status == 200 for _, status in links), links)
+    for path in ("report/coldStart", "report"):
+        reply = get(site, path)
+        check(f"/{path} is that report", reply.status == 200
+              and read(reply.body).one("h1").text == "The launch takes 1.42 s", reply.body[:300])
+    for path in ("after/coldStart", "after"):
+        reply = get(site, path)
+        check(f"/{path} is its comparison", reply.status == 200
+              and read(reply.body).one("h1").text == "Faster by 0.7 s", reply.body[:300])
+    check("the other scenario still has none", get(site, "report/feedScroll").status == 404)
+    check("and nothing was moved", (folder / "report.json").is_file() and not (folder / "coldStart").exists())
+
+
+def test_a_scenario_s_own_report_is_read_before_the_one_from_before(project):
+    project.ready().traces().report(data=plain.annotate(make([entry("gc_pressure", [])], duration=1200.0,
+                                                             budget=2000.0)))
+    project.config(SEVERAL)
+    check("the one from before is the scenario's while it has none",
+          read(get(site_of(project), "report/coldStart").body).one("h1").text == "The launch takes 1.2 s")
+    project.report(".echolot/out/coldStart")
+    site = site_of(project)
+    for path in ("report/coldStart", "report"):
+        reply = get(site, path)
+        check(f"/{path} is the scenario's own report", reply.status == 200
+              and read(reply.body).one("h1").text == "The launch takes 1.9 s", reply.body[:300])
+    links = _served(site, read(get(site).body))
+    check("and every link of the start page to it opens", links and all(status == 200 for _, status in links), links)

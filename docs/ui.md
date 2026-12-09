@@ -266,7 +266,9 @@ foot does not say again what the head and its figures say: how long it took
 against the limit, and from how many launches. Only where the head shows no
 time, as in a report that does not say how long it took, does the foot say the
 verdict's sentence. A report
-from before the config named several scenarios says there where it is. How
+from before the config named several scenarios says there where it is, and
+every link to it opens it, its comparison too: until the scenario has a
+report of its own, the report page reads the one shown here. How
 many checks found something is the lanes' to say. A report with no checks to
 lay out keeps its card.
 
