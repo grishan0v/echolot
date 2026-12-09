@@ -19413,6 +19413,31 @@ def _confidence_words_check(_report):
         assert said == [w[:1].upper() + w[1:] for w in words], (code, said)
 
 
+@logic("answer page: the card of an agent that finished with an answer says its sentence in the page's language, "
+       "and what it spent in the page's number form, \"1,23 $\" (#1653)")
+def _agent_card_language_check(_report):
+    import html
+
+    from . import dig
+    from .pages import dig_page, i18n
+
+    spent = dig.cost({"total_cost_usd": 1.23})
+    assert spent == "$1.23" and dig.cost({"total_cost_usd": 1234.5}) == "$1,234.50", spent
+    seen = {"status": "done", "verdict": {"summary": "x"}, "ran": 61.0, "cost": spent, "cached": None,
+            "client": "claude", "denied": [], "outside": None,
+            "title": dig.Said("dig.ended.answer.title", "Claude Code finished.", who="Claude Code"),
+            "text": dig.Said("dig.ended.answer.text", "Its answer is on this page.")}
+    card = {}
+    for code in ("en", "ru"):
+        with i18n.use(code):
+            card[code] = html.unescape(dig_page.panel(seen, lambda *_a, **_k: None))
+    assert "Claude Code finished.</b> Its answer is on this page." in card["en"] and "$1.23 of usage" in card["en"], card
+    assert "Claude Code закончил работу.</b> Его ответ — на этой странице." in card["ru"], card["ru"]
+    assert "1,23\u00a0$" in card["ru"] and "$1.23" not in card["ru"], card["ru"]
+    with i18n.use("ru"):
+        assert i18n.said(dig.cost({"total_cost_usd": 1234.5})) == "1\u00a0234,50\u00a0$"
+
+
 @logic("answer page: why a citation cannot be shown is echolot's own sentence, said in the page's language through "
        "the catalogs, its English the same everywhere else (#1639)")
 def _citation_reason_check(_report):

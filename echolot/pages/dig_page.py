@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Sequence
 
-from . import dash, kit
+from . import dash, i18n, kit
 from .i18n import Html, markup, t
 from .kit import e
 
@@ -491,7 +491,7 @@ def _spent(seen: dict[str, Any]) -> str:
         bits.append(t("dig.spent.ran", minutes=_minutes(seen["ran"])))
     if seen.get("cost"):
         by = t("dig.spent.by_count") if seen.get("client") == "codex" else t("dig.spent.by_estimate")
-        bits.append(t("dig.spent.and_cost" if bits else "dig.spent.cost", cost=seen["cost"], by=by)
+        bits.append(t("dig.spent.and_cost" if bits else "dig.spent.cost", cost=i18n.said(seen["cost"]), by=by)
                     + (t("dig.spent.cached", cached=seen["cached"]) if seen.get("cached") else ""))
     return f'<p class="small sub">{e(" ".join(bits) + ".")}</p>' if bits else ""
 
@@ -573,7 +573,8 @@ def panel(seen: dict[str, Any], link: Link) -> str:
                 f'{button}<p class="vh" role="status" id="dig-said">{e(now)}</p></section>')
     if seen["status"] == "done" and seen.get("verdict"):
         return (f'<section class="dig stack gap-2" id="dig" data-state="done"{_chime(dash.ANSWER)}>'
-                f'<p class="small sub"><b>{e(seen["title"])}</b> {kit.prose(seen["text"])}</p>{_spent(seen)}'
+                f'<p class="small sub"><b>{e(i18n.said(seen["title"]))}</b> {kit.prose(i18n.said(seen["text"]))}</p>'
+                f'{_spent(seen)}'
                 f'{_refused(seen)}{_outside(seen)}</section>')
     parts = [f'<p class="measure"><b>{e(seen["title"])}</b> {kit.prose(seen["text"])}</p>',
              _spent(seen), _said(seen.get("said")), _refused(seen), _outside(seen), _left(seen, link),

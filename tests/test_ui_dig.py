@@ -888,6 +888,24 @@ def test_ended_with_a_verdict_lands_on_the_answer(project):
     check("and the start page has nothing to say of it", not page(get(site, "")).all("div", id="dig-on"))
 
 
+def test_the_finished_agent_card_is_said_in_the_pages_language(project):
+    """#1653: on a Russian answer page the card of the agent's run said
+    "Claude Code finished. Its answer is on this page." in English, and its
+    cost "$1.23" with a decimal point. Both are said from the catalogs, the
+    cost in the page's number form."""
+    site, _, _ = serving(project, {"do": "verdict"})
+    reply = press(site, "dig/start", ticked("main_thread_waits"))
+    where = dict(reply.headers)["Location"][len(f"/{site.token}/"):]
+    said = {code: page(get(site, where, Cookie=f"echolot-lang={code}")).one("section", id="dig").text
+            for code in ("en", "ru")}
+    check("in English as it was", said["en"].startswith("Claude Code finished. Its answer is on this page.")
+          and "reports $1.23 of usage" in said["en"], said["en"])
+    check("in Russian, the sentence from the catalog", said["ru"].startswith(
+        "Claude Code закончил работу. Его ответ — на этой странице."), said["ru"])
+    check("and the cost in the Russian form", "1,23 $" in said["ru"] and "$1.23" not in said["ru"]
+          and "finished" not in said["ru"], said["ru"])
+
+
 def test_a_refused_heredoc_is_one_line_and_said_not_to_matter(project):
     """The fold held the whole verdict an agent tried to write with `cat`, a
     large refused block that did not matter (#821)."""
