@@ -1544,47 +1544,41 @@ def view(project: Path, st: dict[str, Any] | None = None, run: dict[str, Any] | 
     later = _closed_after(hunt, run)
     answered = out["hunt_status"] == "concluded" and later is None
     out["answered"] = bool(out["verdict"]) or answered
-    by = " from this page" if later == "page" else ""
     words = agent.last_words(found)
     if status == job.DONE and out["verdict"]:
         out["title"] = Said("dig.ended.answer.title", f"{who} finished.", who=who)
         out["text"] = Said("dig.ended.answer.text", "Its answer is on this page.")
     elif out["capped"] and status in (job.DONE, job.FAILED):
         # Whatever its exit code: the cap is the reason, and the page says so.
-        out["title"] = f"It reached the spending cap of ${out['budget']:g}."
-        out["text"] = (f"{who} stopped by itself when its own estimate of what it had spent reached the cap the "
-                       "page sets, before it had an answer"
-                       + (". It closed the investigation before that." if answered else
-                          f". The investigation was closed{by} after that." if later else
-                          ". The investigation is still open, with the rounds it has."))
+        out["title"] = Said("dig.ended.cap.title", f"It reached the spending cap of ${out['budget']:g}.",
+                            usd=Figure(f"{out['budget']:g}"))
+        key, text = _CAPPED[_then(answered, later)]
+        out["text"] = Said(key, text.format(who=who), who=who)
     elif status == job.DONE and answered:
-        out["title"] = f"{who} finished."
-        out["text"] = ("It closed the investigation with a few words and no table of causes: they are this page's "
-                       "headline.")
+        out["title"] = Said("dig.ended.answer.title", f"{who} finished.", who=who)
+        out["text"] = Said("dig.ended.words.text", "It closed the investigation with a few words and no table of "
+                           "causes: they are this page's headline.")
     elif status == job.DONE:
-        out["title"] = f"{who} finished, and wrote down no answer."
-        out["text"] = (f"It left the investigation open, and it was closed{by} after that. Its last words are below."
-                       if later else
-                       "The investigation is still open, with the rounds it has. Its last words are below.")
+        out["title"] = Said("dig.ended.none.title", f"{who} finished, and wrote down no answer.", who=who)
+        key, text = _UNANSWERED[_then(False, later)]
+        out["text"] = Said(key, text)
     elif status == job.FAILED:
-        out["title"] = f"{who} stopped with an error."
-        out["text"] = ("It ended with an error after the investigation was closed. What it said is below."
-                       if answered else
-                       "It ended before it had an answer"
-                       + (f", and the investigation was closed{by} after that" if later else "") + ". What it said "
-                       f"is below: a sign-in that ran out, or a limit of your plan, is put right in {who} itself.")
+        out["title"] = Said("dig.ended.failed.title", f"{who} stopped with an error.", who=who)
+        key, text = _FAILED[_then(answered, later)]
+        out["text"] = Said(key, text.format(who=who), who=who)
     elif status == job.STOPPED and idle:
-        out["title"] = f"Stopped: nothing had moved for {_minutes(agent.idle_s or QUIET_S)}."
-        out["text"] = (f"{who} had run nothing, written nothing and recorded nothing for that long. That is how it "
-                       "waits for an answer to a question, and nobody is here to give one, so the page ended it and "
-                       "everything it had started.")
+        minutes = _minutes(agent.idle_s or QUIET_S)
+        out["title"] = Said("dig.ended.idle.title", f"Stopped: nothing had moved for {minutes}.", minutes=minutes)
+        out["text"] = Said("dig.ended.idle.text", f"{who} had run nothing, written nothing and recorded nothing for "
+                           "that long. That is how it waits for an answer to a question, and nobody is here to give "
+                           "one, so the page ended it and everything it had started.", who=who)
     elif status == job.STOPPED:
-        out["title"] = "Stopped."
-        out["text"] = f"{who} and everything it had started were ended."
+        out["title"] = Said("dig.ended.stopped.title", "Stopped.")
+        out["text"] = Said("dig.ended.stopped.text", f"{who} and everything it had started were ended.", who=who)
     else:
-        out["title"] = "This run was cut short."
-        out["text"] = (f"The process that ran {who} is gone: `echolot ui` was stopped, the terminal was closed, "
-                       "or the computer went to sleep.")
+        out["title"] = Said("dig.ended.cut.title", "This run was cut short.")
+        out["text"] = Said("dig.ended.cut.text", f"The process that ran {who} is gone: `echolot ui` was stopped, the "
+                           "terminal was closed, or the computer went to sleep.", who=who)
     if not (status == job.DONE and out["verdict"]):
         lines = [line for line in words.splitlines() if line.strip()][-12:] if words else agent.tail(project)
         # Ended from outside, it printed nothing: nothing to show of it.
@@ -1601,9 +1595,46 @@ def view(project: Path, st: dict[str, Any] | None = None, run: dict[str, Any] | 
     return out
 
 
+# How a run that ended with no answer goes on to say what became of its
+# investigation (`_then`): closed by the agent before it ended, closed after
+# it from this page or some other way, or still open. Each a sentence of its
+# own in the catalogs, `{who}` the client (#1657).
+def _then(answered: bool, later: str | None) -> str:
+    return "answered" if answered else "closed_page" if later == "page" else "closed" if later else "open"
+
+
+_CAP = ("{who} stopped by itself when its own estimate of what it had spent reached the cap the page sets, before it "
+        "had an answer. ")
+_CAPPED = {
+    "answered": ("dig.ended.cap.answered", _CAP + "It closed the investigation before that."),
+    "closed_page": ("dig.ended.cap.closed_page", _CAP + "The investigation was closed from this page after that."),
+    "closed": ("dig.ended.cap.closed", _CAP + "The investigation was closed after that."),
+    "open": ("dig.ended.cap.open", _CAP + "The investigation is still open, with the rounds it has."),
+}
+_UNANSWERED = {
+    "closed_page": ("dig.ended.none.closed_page", "It left the investigation open, and it was closed from this page "
+                    "after that. Its last words are below."),
+    "closed": ("dig.ended.none.closed", "It left the investigation open, and it was closed after that. Its last words "
+               "are below."),
+    "open": ("dig.ended.none.open", "The investigation is still open, with the rounds it has. Its last words are "
+             "below."),
+}
+_BELOW = "What it said is below: a sign-in that ran out, or a limit of your plan, is put right in {who} itself."
+_FAILED = {
+    "answered": ("dig.ended.failed.answered", "It ended with an error after the investigation was closed. What it "
+                 "said is below."),
+    "closed_page": ("dig.ended.failed.closed_page", "It ended before it had an answer, and the investigation was "
+                    "closed from this page after that. " + _BELOW),
+    "closed": ("dig.ended.failed.closed", "It ended before it had an answer, and the investigation was closed after "
+               "that. " + _BELOW),
+    "open": ("dig.ended.failed.open", "It ended before it had an answer. " + _BELOW),
+}
+
+
 def _minutes(seconds: float) -> str:
+    """Whole minutes, "20 minutes", which a page says in its language (#1657)."""
     whole = int(seconds // 60)
-    return "a minute" if whole == 1 else f"{whole} minutes"
+    return Said("dig.minutes.one", "a minute") if whole == 1 else Said("dig.minutes.n", f"{whole} minutes", n=whole)
 
 
 def closing_words(seen: dict[str, Any]) -> str:
