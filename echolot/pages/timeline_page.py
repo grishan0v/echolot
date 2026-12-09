@@ -22,7 +22,7 @@ be Perfetto UI, and only that (`POLICY`).
 from __future__ import annotations
 
 from .. import timeline as timeline_mod
-from . import kit
+from . import i18n, kit
 from .i18n import t
 from .kit import e
 
@@ -34,13 +34,21 @@ JS = ("timeline.js",)
 POLICY = f"{kit.SERVED}; frame-src {timeline_mod.UI}"
 
 
+def words(m: "timeline_mod.Moment") -> str:
+    """What a moment is, how long and in which trace (`timeline.label`), in
+    the page's language: its time as the bars write one, "415 мс", "11,9 мс".
+    In English, report.md's words as they are."""
+    said = timeline_mod.label(m)
+    return said if i18n.active() == i18n.SOURCE else i18n.said(said, times=True)
+
+
 def render(m: "timeline_mod.Moment", trace_href: str) -> str:
     """The page for one moment. `trace_href` is where this server gives the
     moment's trace."""
-    words = timeline_mod.label(m)
-    title = f"{m.detector + ': ' if m.detector else ''}{words.replace('`', '')} · Perfetto UI"
+    said = words(m)
+    title = f"{m.detector + ': ' if m.detector else ''}{said.replace('`', '')} · Perfetto UI"
     file = timeline_mod.short_name(m.trace) + ".perfetto-trace"
-    body = (f'<div class="tl-bar"><b>{kit.prose(words)}</b>'
+    body = (f'<div class="tl-bar"><b>{kit.prose(said)}</b>'
             f'<span class="tl-said" id="tl-said" role="status">{e(t("timeline.reading"))}</span>'
             f'<noscript><span class="tl-said">{e(t("timeline.noscript"))}</span></noscript></div>'
             f'<iframe class="tl-frame" id="tl-frame" title="Perfetto UI" '

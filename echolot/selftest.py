@@ -841,6 +841,34 @@ def _(report):
             assert replace(d, longest_sql="").sha == d.sha, d.id
 
 
+@logic("timeline: a page says what a Perfetto link opens in its language, the time as its bars write one, and "
+       "report.md keeps the engine's English (#1681)")
+def _perfetto_link_words_check(_report):
+    from . import timeline
+    from .pages import i18n, timeline_page
+    traces = ["/tmp/t/coldStart_iter000.perfetto-trace", "/tmp/t/coldStart_iter001.perfetto-trace"]
+    report = {"traces": traces, "window": {"ts_start": 1_000, "ts_end": 415_201_000},
+              "detectors": [{"id": "binder_txn", "rows": [
+                  {"location": "binder transaction", "at": {"ts": 5_000, "dur": 11_900_000, "run": 1}},
+                  {"location": "Store`Repository", "at": {"ts": 9_000, "dur": 109_000_000, "run": 1}}]}]}
+    window, longest, ticked = timeline.moments(report)
+    english = [str(timeline.label(m)) for m in (window, longest, ticked)]
+    assert english == ["the scenario window, 415.2 ms, in `coldStart_iter000`",
+                       "the longest of `binder transaction`, 11.9 ms, in `coldStart_iter001`",
+                       "the longest of `Store'Repository`, 109.0 ms, in `coldStart_iter001`"], english
+    assert all(i18n.english(timeline.label(m)) == said for m, said in zip((window, longest, ticked), english, strict=True)), english
+    with i18n.use("en"):
+        assert [timeline_page.words(m) for m in (window, longest, ticked)] == english
+    ranged = timeline.moments({**report, "window": {**report["window"], "defined_by": "range"}})[0]
+    assert str(timeline.label(ranged)).startswith("the range, 415.2 ms, in "), timeline.label(ranged)
+    with i18n.use("ru"):
+        ru = [timeline_page.words(m) for m in (window, longest, ticked, ranged)]
+    assert ru == ["окно сценария, 415 мс, в `coldStart_iter000`",
+                  "самый долгий `binder transaction`, 11,9 мс, в `coldStart_iter001`",
+                  "самый долгий `Store'Repository`, 109 мс, в `coldStart_iter001`",
+                  "заданный диапазон, 415 мс, в `coldStart_iter000`"], ru
+
+
 @check("timeline: a set opens each row on the repeat whose longest occurrence it is, and the row under the bar nowhere")
 def _(report):
     # Three repeats of the fixture, the second's longest binder transaction
