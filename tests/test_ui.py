@@ -1807,8 +1807,8 @@ def test_several_scenarios_are_a_table_of_their_last_reports(project):
           rows[1].one("span", "sc-bar").attrs["class"] == "sc-bar over" and "width:100.0%" in rows[1].one("i").attrs["style"]
           and rows[0].one("span", "sc-bar").attrs["class"] == "sc-bar" and "width:60.0%" in rows[0].one("i").attrs["style"],
           [r.raw() for r in rows[:2]])
-    check("the times as the head and the verdict say them; with no limit, no bar",
-          [r.one("span", "sc-v").text for r in rows] == ["0.3 s", "1.9 s · 3.8×", "0.5 s"] and not rows[2].all("span", "sc-bar"),
+    check("the times as the head and the verdict say them; with no limit, a dash and no bar",
+          [r.one("span", "sc-v").text for r in rows] == ["0.3 s", "1.9 s · 3.8×", "—"] and not rows[2].all("span", "sc-bar"),
           [r.text for r in rows])
     check("how many times the limit is red, as the bar is", rows[1].one("span", "sc-x").text == "· 3.8×"
           and ".sc-x { color: var(--red); }" in page.one("style").text and not rows[0].all("span", "sc-x"))

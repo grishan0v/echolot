@@ -1049,8 +1049,9 @@ def _scenarios(view: dict[str, Any], link: Link, titles: dict[str, str]) -> str:
     last report of each. Its name, the words of a benchmark's test where
     there are some (`titles`) with the scenario's id under them; how the
     report stands against the limit, the verdict's pill; a bar of the time
-    to the limit with the time as the head says it (`_to_limit`); how long
-    ago it was recorded; and Report, which opens it. A report not made yet,
+    to the limit with the time as the head says it, a dash with no limit
+    (`_to_limit`); how long ago it was recorded (`ready.latest`'s `at`);
+    and Report, which opens it. A report not made yet,
     or a file that does not read, is said in the pill and opens nothing.
     The rows' links are one Tab stop (`rove.js`). A report from before the
     config named several scenarios says under the table where it is and
@@ -1093,16 +1094,18 @@ def _to_limit(rep: dict[str, Any]) -> str:
     and the time as the head says it (`_kpi_values`). Over the limit the bar
     is full, and how many times the limit the time is stands beside it, the
     verdict's ratio to one decimal, as its sentence says it ("3.8 times as
-    long"). With no limit, the time alone; with no time, nothing."""
+    long"). With no limit, a dash: a time with no limit to go to is no
+    distance to one, and of a whole recording it is the recording's length;
+    the pill says there is no limit. With a limit and no time, nothing."""
     verdict = rep["verdict"]
     budget, ratio, took = verdict.get("budget_ms"), verdict.get("ratio"), rep.get("took_ms")
     has = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool)  # noqa: E731
-    if not has(took) and has(budget) and has(ratio):
+    if not has(budget) or budget <= 0:
+        return '<span class="sc-p"><span class="sc-v">—</span></span>'
+    if not has(took) and has(ratio):
         took = budget * ratio
     if not has(took):
         return ""
-    if not has(budget) or budget <= 0:
-        return f'<span class="sc-p"><span class="sc-v">{e(kit.said_ms(plain.hum(took)))}</span></span>'
     ratio = ratio if has(ratio) else round(took / budget, 3)
     said = e(kit.took_said(took, budget)[0])
     if took > budget:

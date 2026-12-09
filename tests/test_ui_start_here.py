@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -826,6 +827,61 @@ def test_the_checks_card_says_needs_attention_as_the_figure_above_it_does(projec
     page = read(get(_site(project, adb, dash.REPORT_OK), Cookie=f"{i18n.COOKIE}={lang}").body)
     line = page.one("section", id="board").one("p", "sc-sub").text
     check("the card's line says needs attention, in the page's language", line == said and never not in line, line)
+
+
+# --- the Scenarios table ----------------------------------------------------------------------
+
+UNLIMITED = HEAD + """scenarios:
+  coldStart:
+    window: launch
+  feedScroll:
+    window: whole
+"""
+
+
+def _made(name: str, duration: float, budget: float | None, minutes: int, whole: bool = False) -> dict:
+    """A report of three launches of `name` as `analyze` writes it: when it
+    was written and when each recording began, one a minute before the next."""
+    data = make([entry("gc_pressure", [])], duration=duration, budget=budget, startup=not whole)
+    if whole:
+        data["window"]["defined_by"] = "whole"
+    now = datetime.now(timezone.utc)
+    began = [(now - timedelta(minutes=minutes + 3 - i)).strftime("%Y-%m-%dT%H:%M:%S.000Z") for i in range(3)]
+    return {**plain.annotate(data), "scenario": name,
+            "generated_at": (now - timedelta(minutes=minutes)).isoformat(timespec="seconds"), "recorded_at": began}
+
+
+def test_with_no_limit_the_scenarios_table_says_no_time_to_a_limit(project):
+    """Two scenarios with a report each and no `budget_ms`, the second
+    `window: whole`: no time stands under To the limit, the whole
+    recording's length least of all, and each row says when it was
+    recorded, as the reports' own words do."""
+    project.app().config(UNLIMITED).agents().doctor()
+    project.report(".echolot/out/coldStart", _made("coldStart", 700.0, None, 3))
+    project.report(".echolot/out/feedScroll", _made("feedScroll", 20000.0, None, 5, whole=True))
+    card = read(get(site_of(project)).body).one("section", id="scenarios")
+    rows = card.one("table", "sc").one("tbody").all("tr")
+    check("both rows, with no time limit", [r.one("span", "st").text for r in rows] == ["No time limit"] * 2,
+          [r.text for r in rows])
+    heads = [th.text for th in card.one("thead").all("th")]
+    cells = [r.one("td", "sc-to").text for r in rows]
+    check("no time stands under To the limit", cells == ["—", "—"] and "To the limit" in heads, (heads, cells))
+    check("the whole recording's length is not said", "20.0 s" not in card.text and "20 s" not in card.text, card.text)
+    check("each row says when it was recorded",
+          [r.one("td", "sc-at").text for r in rows] == ["4 minutes ago", "6 minutes ago"], [r.text for r in rows])
+
+
+def test_with_a_limit_the_scenarios_table_still_says_the_time_to_it(project):
+    """The column keeps its bar and the time where a limit is set, beside a
+    row with none, which says no time."""
+    project.app().config(SEVERAL).agents().doctor()
+    project.report(".echolot/out/coldStart", _made("coldStart", 300.0, 500.0, 3))
+    project.report(".echolot/out/feedScroll", _made("feedScroll", 900.0, None, 5))
+    rows = read(get(site_of(project)).body).one("section", id="scenarios").one("table", "sc").one("tbody").all("tr")
+    check("the bar and the time to the limit", "width:60.0%" in rows[0].one("i").attrs["style"]
+          and rows[0].one("span", "sc-v").text == "0.3 s", rows[0].raw())
+    check("and a dash where there is no limit", rows[1].one("td", "sc-to").text == "—"
+          and not rows[1].all("span", "sc-bar"), rows[1].raw())
 
 
 # --- a report from before the config named several scenarios ---------------------------------

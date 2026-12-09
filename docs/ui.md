@@ -231,7 +231,9 @@ has the scenario's name, its id in mono, the report's level as a pill, a bar
 from zero to the time limit with the time in the head's units, how long ago
 it was recorded, and **Report ›**, which opens it. Over the limit the bar is
 full, and beside the time stands how many times the limit it takes, as the
-verdict says it, in red as the bar is: "1.9 s · 3.8×". On a wide screen the
+verdict says it, in red as the bar is: "1.9 s · 3.8×". With no limit the
+cell is a dash: a time with no limit to go to is no distance to one, and of a
+`window: whole` scenario it is only the recording's length. On a wide screen the
 bar is at most 200 px. A scenario with no report
 yet, or with a file that does not read, says so in its pill and has no link.
 **Other scenario ›** beside the card's title opens a panel that says where a

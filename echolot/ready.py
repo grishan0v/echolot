@@ -1018,8 +1018,20 @@ def entry_of(project: Path, usable: dict | None, name: str | None, rep: dict | N
                          main_thread=(report.get("window") or {}).get("main_thread") or None,
                          checks=report_page.board(report),
                          attention=sum(1 for c in report_page._checks(report) if c["kind"] == "red"),
-                         at=_ago(when.iso_epoch(report.get("recorded_at") or report.get("generated_at"))))
+                         at=_recorded_ago(report))
     return entry
+
+
+def _recorded_ago(report: dict[str, Any]) -> str | None:
+    """How long ago a report's recordings were made, in words (`_ago`): the
+    newest of them where each says when it began (`recorded_at`, one stamp,
+    or one for each recording of a set), else when the report was written,
+    and None where neither is known."""
+    began = report.get("recorded_at")
+    stamps = [began] if isinstance(began, str) else began if isinstance(began, list) else []
+    epochs = [at for at in map(when.iso_epoch, stamps) if at is not None]
+    newest = max(epochs) if epochs and len(epochs) == len(stamps) else None
+    return _ago(newest if newest is not None else when.iso_epoch(report.get("generated_at")))
 
 
 def _at(ts: Any) -> str:
