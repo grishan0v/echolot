@@ -179,6 +179,8 @@ def _site(project: Project, adb, state: str) -> ui.Site:
     if state == dash.NO_PHONE:
         adb.listing = ""
         return site_of(project.ready())
+    if state == dash.NO_APP:
+        return site_of(project.app(profileable=False).config().agents().doctor())
     if state == dash.READY:
         return site_of(project.ready())
     if state == dash.RECORDING:
@@ -212,6 +214,7 @@ HEADS = {
     dash.SETUP: ("dash.head.setup", "dash.primary.setup"),
     dash.PC_FAILED: ("dash.head.pc_failed", "dash.primary.doctor"),
     dash.NO_PHONE: ("dash.head.no_phone", "dash.primary.check"),
+    dash.NO_APP: ("dash.head.no_app", "dash.primary.check"),
     dash.READY: ("dash.head.ready", "dash.primary.check"),
     dash.RECORDING: ("dash.head.recording", "dash.primary.stop"),
     dash.REC_FAILED: ("dash.head.rec_failed_at", "dash.primary.check_again"),

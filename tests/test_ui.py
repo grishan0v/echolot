@@ -1319,6 +1319,23 @@ def test_an_app_that_cannot_be_measured(project):
     check("and scan's verdict behind it", "profileable: no" in setting(page, APP).text, setting(page, APP).text)
 
 
+@pytest.mark.parametrize("lang", ["en", "ru"])
+def test_an_app_that_cannot_be_measured_heads_the_page_with_it(project, lang):
+    """#1668: under a red App row the head said Ready to check the app, and
+    the Check card said to install the build first, a build that still could
+    not be measured. The head says the app is not ready, and the Check card
+    names the App row's step, before the install, in the page's language."""
+    site = site_of(project.app(profileable=False).config().agents().doctor())
+    page = read(get(site, Cookie=f"{i18n.COOKIE}={lang}").body)
+    with i18n.use(lang):
+        head, step, install = (i18n.t("dash.head.no_app"), i18n.t("setup.first.line.profileable"),
+                               i18n.t("setup.first.line.install"))
+    check("the page is in its state", page.one("div", "dash").attrs["data-state"] == dash.NO_APP)
+    check("its head says the app is not ready", page.one("h1").text == head, page.one("h1").text)
+    first = page.one("aside", id="setup-first").text
+    check("the Check card names the App row's step", first.startswith(step) and install not in first, first)
+
+
 def test_an_app_with_debug_builds_only(project):
     tone, text = lines(start(project.app(gradle=DEBUG_ONLY).config().agents().doctor()))["The app"]
     check("red: a debug build is not what a user gets", tone == "red" and "only debuggable builds" in text, text)

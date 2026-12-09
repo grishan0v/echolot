@@ -20,11 +20,11 @@ from dataclasses import dataclass
 from typing import Any, Sequence
 
 # The states, in no order of precedence: `layout` holds that.
-SETUP, PC_FAILED, NO_PHONE, READY = "setup", "pc_failed", "no_phone", "ready"
+SETUP, PC_FAILED, NO_PHONE, NO_APP, READY = "setup", "pc_failed", "no_phone", "no_app", "ready"
 RECORDING, REC_FAILED = "recording", "rec_failed"
 REPORT_OK, REGRESS = "report_ok", "regress"
 HUNTING, ANSWER = "hunting", "answer"
-STATES = (SETUP, PC_FAILED, NO_PHONE, READY, RECORDING, REC_FAILED, REPORT_OK, REGRESS, HUNTING, ANSWER)
+STATES = (SETUP, PC_FAILED, NO_PHONE, NO_APP, READY, RECORDING, REC_FAILED, REPORT_OK, REGRESS, HUNTING, ANSWER)
 
 # The steps of `state.next_kind` that set the project up: no config to read
 # yet, or one that does not load, or echolot's own files to install.
@@ -111,8 +111,8 @@ def layout(view: dict[str, Any], check: dict[str, Any] | None, setup: dict[str, 
     Work under way comes first, the page's own presses before the rest: a
     recording, an agent, setting up. Then what keeps a check from being
     trusted or made, then how the last run ended, the agent's answer, an
-    open investigation, the report, and last a phone to connect. A project
-    with none of these is ready to check."""
+    open investigation, the report, and last a phone to connect and an app
+    a recording can show. A project with none of these is ready to check."""
     run = (check or {}).get("run") or {}
     offer = (check or {}).get("offer") or {}
     step_kind = (view.get("next") or {}).get("kind")
@@ -148,6 +148,12 @@ def layout(view: dict[str, Any], check: dict[str, Any] | None, setup: dict[str, 
     if phone.get("tone") == "red" and _chosen(offer).get("do") != "read":
         head = "dash.head.pick_phone" if (phone.get("choice") or {}).get("devices") else "dash.head.no_phone"
         return Layout(NO_PHONE, Headline(head, {}), _check_press(offer, "check", force_off=True),
+                      (), Cards(("check",), ("ready",)), many)
+    # A red app is one no check can measure yet: its build, its manifest or
+    # the config is in the way, and the App row says which (#1668).
+    app = next((line for line in view.get("ready") or () if line.get("kind") == "app"), {})
+    if app.get("tone") == "red" and _chosen(offer).get("do") != "read":
+        return Layout(NO_APP, Headline("dash.head.no_app", {}), _check_press(offer, "check", force_off=True),
                       (), Cards(("check",), ("ready",)), many)
     left = ("check", "scenarios") if SCENARIOS in many else ("check",)
     return Layout(READY, Headline("dash.head.ready", _to_press(offer)), _check_press(offer, "check"), (),

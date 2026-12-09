@@ -19631,3 +19631,24 @@ def _unjudged_verdict_check(_report):
     assert "window" not in text, text
     window["start_anchor"] = {"glob": "bindApplication", "matches": 0, "missed": "3/3"}
     assert str(plain.verdict(rep)["text"]).startswith("echolot could not find where the scenario starts"), rep["window"]
+
+
+@logic("ui: a red App row under a green phone heads the start page with the app not ready, its press off, and the "
+       "Check card's line names the App row's step, before the install, in the page's language (#1668)")
+def _red_app_head_check(_report):
+    from .pages import dash, i18n, setup_page
+
+    ready_lines = [{"tone": "green"}, {"kind": "phone", "tone": "green"}, {"kind": "app", "tone": "red"}]
+    offer = {"why": "the app cannot be measured yet", "choices": [{"name": "coldStart", "chosen": True,
+                                                                    "do": "record", "why": None}]}
+    out = dash.layout({"ready": ready_lines, "next": {"kind": "collect"}, "investigations": []},
+                      {"offer": offer, "run": None}, None, None, [])
+    assert (out.state, out.headline.key, out.primary.enabled) == (dash.NO_APP, "dash.head.no_app", False), out
+    said = {}
+    for code in ("en", "ru"):
+        with i18n.use(code):
+            said[code] = (i18n.t(out.headline.key), setup_page._first("the note", "project_setup.first.profileable"))
+    assert said["en"][0] == "The app is not ready to measure", said["en"]
+    assert "Make the build profileable first, then build and install it." in said["en"][1], said["en"]
+    assert said["ru"][0] == "Приложение не готово к замеру", said["ru"]
+    assert "Сначала сделайте сборку profileable, затем соберите и поставьте её." in said["ru"][1], said["ru"]

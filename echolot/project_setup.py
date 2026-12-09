@@ -578,6 +578,9 @@ def first_check(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
     package = str(cfg.value(PACKAGE) or "")
     what = f"`{package}`" if package else Said("project_setup.first.the_app", "the app")
     device = runner.named_device(cfg)
+    blocked = _app_first(project, cfg, package, facts, lines, what, device)
+    if blocked is not None:
+        return blocked
     if check._on_phone(lines, package or None):
         serial = next(str(line["serial"]) for line in lines if line.get("serial"))
         how = _install_words(project, cfg, package, facts, once=False, serial=serial, device=device)
@@ -590,6 +593,32 @@ def first_check(project: Path, st: dict[str, Any], lines: list[dict[str, Any]],
     return Said("project_setup.first.install", f"Before the first check, {what} has to be on the phone as the build "
                 f"you want measured: echolot opens what is installed there, and installs nothing. {how}",
                 app=what, how=how)
+
+
+def _app_first(project: Path, cfg: Config, package: str, facts: scan_mod.Facts | None,
+               lines: list[dict[str, Any]], what: Any, device: str | None) -> Said | None:
+    """What comes first where the App row is red (#1668): no build put on
+    the phone can be measured until its step is made, so the note says that
+    step, then the install. None where the App row is not red."""
+    line = next((line for line in lines if line.get("kind") == "app"), {})
+    if line.get("tone") != ready.RED:
+        return None
+    key = getattr(line.get("text"), "key", None)
+    manifest = (getattr(line.get("text"), "args", None) or {}).get("manifest")
+    how = _install_words(project, cfg, package, facts, device=device)
+    if key in ("ready.app.not_profileable", "ready.app.not_traced") and manifest:
+        return Said("project_setup.first.profileable", f"Before the first check, {what} has to be a build a "
+                    "recording shows: add `<profileable android:shell=\"true\" />` inside `<application>` in "
+                    f"`{manifest}`. Then build it and put it on the phone: echolot opens what is installed there, "
+                    f"and installs nothing. {how}", app=what, manifest=manifest, how=how)
+    if key == "ready.app.reinstall" and manifest:
+        return Said("project_setup.first.reinstall", f"Before the first check, {what} on the phone has to be a "
+                    f"build made after `{manifest}` became profileable: build it and install it again. echolot "
+                    f"opens what is installed there, and installs nothing. {how}", app=what, manifest=manifest,
+                    how=how)
+    return Said("project_setup.first.app", f"Before the first check, the App row under Readiness has to be "
+                f"ready: it says what is in the way. Then {what} has to be on the phone as the build you want "
+                f"measured: echolot opens what is installed there, and installs nothing. {how}", app=what, how=how)
 
 
 def _install_task(project: Path, cfg: Config, package: str, facts: scan_mod.Facts | None,
