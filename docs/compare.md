@@ -1689,7 +1689,8 @@ Top to bottom:
 - **Details** on a check's tile opens it in place: what changed in a
   sentence, why the check matters, what
   each report said of it with its level in that report in words, and its rows
-  as bars, before above after, with a dot per launch;
+  as bars, before above after, with a dot per launch, in the unit of its two
+  figures: seconds under a tile that says its figures in seconds;
 - the checks fine both times, and the ones not checked, as a tile each with a
   row per check, its name, that opens the same way;
 - two closed tiles: every row of the comparison on one axis, and

@@ -1273,17 +1273,20 @@ def notes(items: Iterable[tuple[str, ...]]) -> str:
     return f'<ul class="notes">{rows}</ul>' if rows else ""
 
 
-def chart2(rows: Sequence[dict[str, Any]], top: float, *, unit: str = "ms, median", title: str = "") -> str:
+def chart2(rows: Sequence[dict[str, Any]], top: float, *, unit: str = "ms, median", title: str = "",
+           per: float = 1.0) -> str:
     """Before and after in one row: two lanes on one axis, before above in the
     soft blue of time, after below in its full blue.
 
     A row is a dict as for `chart`, with a side in place of `value` and `dots`:
     `before` and `after`, each `{"value": …, "dots": […]}` or None for a side
     that has nothing. The side with nothing has no bar: its lane stays empty.
+    Every value is in milliseconds; the axis's ticks are divided by `per`,
+    1000 for an axis in seconds, as in `chart`.
     """
     out = [f'<p class="chart-h">{e(title)}</p>' if title else "",
            '<div class="cr ax" aria-hidden="true"><span></span><div class="ticks">'
-           + "".join(f'<span style="left:{i * 25}%">{_tick(top * i / 4)}</span>' for i in range(5))
+           + "".join(f'<span style="left:{i * 25}%">{_tick(top * i / 4 / per)}</span>' for i in range(5))
            + f'</div><span class="ax-u">{e(unit)}</span></div>']
     for r in rows:
         name = f'<span class="mono">{e(r["name"])}</span>' if r.get("mono", True) else f'<span>{e(r["name"])}</span>'

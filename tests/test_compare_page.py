@@ -821,6 +821,44 @@ def test_a_card_says_each_value_as_its_head_does(code):
           [rows_of(built)[f"mv-{d}"].one("span", "ba-b").text for d in ("main_thread_block", "uninstrumented_cpu")])
 
 
+@pytest.mark.parametrize("code", ["en", "ru"])
+def test_a_card_in_seconds_draws_its_bars_in_seconds(code):
+    """#1634: under a head of "3,16 с → 3,53 с" the bars' axis read "мс,
+    медиана" with ticks 0…4 000, and the row "3 160 → 3 530 мс". They take
+    the head's unit; a card in milliseconds keeps its bars as they were."""
+    before = report([entry("main_thread_block", [steady("inflate", 300)]),
+                     entry("uninstrumented_cpu", [steady("worker_pool_0", 3156)])], launches=(1968.0, 2118.0, 2166.0))
+    after = report([entry("main_thread_block", [steady("inflate", 854)]),
+                    entry("uninstrumented_cpu", [steady("worker_pool_0", 3526)])], launches=(1968.0, 2118.0, 2166.0))
+    with i18n.use(code):
+        page = read(compare_page.render(comparison(before, after)))
+
+    def bars(did):
+        chart = panel_of(page, did).one("div", "more-m").one("div", "chart")
+        return (chart.one("span", "ax-u").text, [x.text for x in chart.one("div", "ticks").all("span")],
+                [b.text for b in chart.all("b")])
+
+    seconds = ("s, median", ["0", "1", "2", "3", "4"], ["3.16 → 3.53 s"]) if code == "en" else \
+        ("с, медиана", ["0", "1", "2", "3", "4"], ["3,16 → 3,53 с"])
+    check("a card in seconds: its axis, its ticks and its row in seconds", bars("uninstrumented_cpu") == seconds,
+          bars("uninstrumented_cpu"))
+    millis = ("ms, median", ["0", "250", "500", "750", "1,000"], ["304 → 858 ms"]) if code == "en" else \
+        ("мс, медиана", ["0", "250", "500", "750", "1 000"], ["304 → 858 мс"])
+    check("a card in milliseconds as it was", bars("main_thread_block") == millis, bars("main_thread_block"))
+
+
+def test_a_row_gone_or_come_on_a_card_in_seconds_says_its_side_in_seconds():
+    """#1634: the row of a finding only one side has says that side's
+    figure in the card's seconds too."""
+    before = report([entry("uninstrumented_cpu", [steady("SyncWorker", 3156)])], launches=(1968.0, 2118.0, 2166.0))
+    after = report([entry("uninstrumented_cpu", [steady("DiskReader", 3526)])], launches=(1968.0, 2118.0, 2166.0))
+    for code, said in (("en", ["3.16 s → none", "none → 3.53 s"]), ("ru", ["3,16 с → нет", "нет → 3,53 с"])):
+        with i18n.use(code):
+            page = read(compare_page.render(comparison(before, after)))
+        rows = sorted(b.text for b in panel_of(page, "uninstrumented_cpu").one("div", "more-m").all("b"))
+        check(f"each side's row in seconds ({code})", rows == sorted(said), rows)
+
+
 # --- what a check's Details opens ---------------------------------------------------------
 
 

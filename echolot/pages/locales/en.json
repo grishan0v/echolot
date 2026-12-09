@@ -1366,6 +1366,8 @@
   "cmp.fig.at_times": "at times",
   "cmp.fig.gone": "{value} ms → none",
   "cmp.fig.came": "none → {value} ms",
+  "cmp.fig.gone_s": "{value} s → none",
+  "cmp.fig.came_s": "none → {value} s",
   "cmp.vh.before": "Before:",
   "cmp.vh.after": ", after:",
   "cmp.side.before": "before",

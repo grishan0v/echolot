@@ -18838,6 +18838,7 @@ def _compare_head_units_check(_report):
         "Added up, what this check found was 3.16 s before and 3.53 s after."), compare_page._as_head(was, card(3160.0, 3530.0))
     gone = "Added up, what this check found went from 0.3 s to nothing."
     assert compare_page._as_head(gone, card(304.0, None)) == gone.replace("0.3 s", "304 ms")
+    assert compare_page._as_head(went, card("0.3", 858.0)) == went, "a sum that is not a number leaves it as it is"
     assert i18n.engine("Added up, what this check found went from 304 ms to 858 ms.", "ru") \
         == "В сумме найденное этой проверкой: было 304 мс, стало 858 мс."
     found = joined(["inflate: ", Time("0.3 s", 304.0), "."], "")
@@ -18846,6 +18847,28 @@ def _compare_head_units_check(_report):
         assert i18n.said(found, code, times=lambda ms, u=unit: compare_page.in_unit(ms, u)) == said, (code, unit)
     back = said_from(json.loads(json.dumps(said_data(found))), str(found))
     assert back is not None and isinstance(back.parts[1], Time) and back.parts[1].ms == 304.0, back
+
+
+@logic("compare page: a check card whose head is in seconds draws its bars in seconds, its axis \"s, median\" with "
+       "ticks 0 to 4 and its row \"3.16 → 3.53 s\"; a card in milliseconds keeps them in ms (#1634)")
+def _compare_bars_seconds_check(_report):
+    from .pages import compare_page, i18n
+
+    def row(b, a):
+        side = {"total_ms": b, "runs": "3/3"} if b else None
+        return {"detector": "uninstrumented_cpu", "location": "worker_pool_0", "before": side,
+                "after": {"total_ms": a, "runs": "3/3"} if a else None}
+
+    for code, unit, figure in (("en", "s, median", "3.16 → 3.53 s"), ("ru", "с, медиана", "3,16 → 3,53\u00a0с")):
+        with i18n.use(code):
+            drawn = compare_page._bars([row(3160.0, 3530.0)], "launch", "launches", True, seconds=True)
+            millis = compare_page._bars([row(304.0, 858.0)], "launch", "launches", True)
+        assert f'class="ax-u">{unit}<' in drawn and 'left:100%">4</span>' in drawn, drawn
+        assert f"<b>{figure}</b>" in drawn, drawn
+        assert f'class="ax-u">{"ms, median" if code == "en" else "мс, медиана"}<' in millis, millis
+    with i18n.use("en"):
+        alone = compare_page._bars([row(3160.0, None), row(None, 3530.0)], "launch", "launches", True, seconds=True)
+    assert "<b>3.16 s → none</b>" in alone and "<b>none → 3.53 s</b>" in alone, alone
 
 @logic("pages: a short name in backticks that a line could break inside, `echolot probe`, keeps to one line in its "
        "pill; a longer one may wrap (#1571)")
