@@ -301,8 +301,9 @@ def t(key: str, **params: Any) -> str:
 SHORT_CODE = 30
 _BREAKS = re.compile(r"[\s/-]")
 # The marks that sit against the word before them, which a pill's right
-# padding would part from it (`code_open`).
-_MARKS = (":", ".", ",", ";")
+# padding would part from it (`code_open`): a closing bracket among them,
+# where the pill shares its brackets with more, "(`a` → `b`)" (#1635).
+_MARKS = (":", ".", ",", ";", ")")
 
 
 def code_open(parts: list[str], i: int, said: str | None = None) -> str:
@@ -312,16 +313,19 @@ def code_open(parts: list[str], i: int, said: str | None = None) -> str:
     alone in brackets, "(app_marker)", or takes an "'s", "SplashActivity's
     frame", where the pill's padding would read as a space; `in-r` where a
     colon, a full stop, a comma or a semicolon follows it, "`inflate`: 180
-    ms", where its right padding would (#1617); and `nw` where
+    ms", where its right padding would (#1617); `in-l` where it opens
+    brackets it shares with more, "(`a` → `b`)", where its left padding
+    would (#1635); and `nw` where
     it is short enough to keep to one line and holds a place a line could
     break (`SHORT_CODE`, `base.css`). Every page writes a name in backticks
     with it."""
     after = parts[i + 1] if i + 1 < len(parts) else ""
     alone = (parts[i - 1].endswith("(") and after.startswith(")")) or after.startswith(("'s", "\u2019s"))
     marked = not alone and after.startswith(_MARKS)
+    opens = not alone and i > 0 and parts[i - 1].endswith("(")
     name = parts[i] if said is None else said
     short = len(name) <= SHORT_CODE and bool(_BREAKS.search(name))
-    classes = " ".join(c for c, on in (("in-p", alone), ("in-r", marked), ("nw", short)) if on)
+    classes = " ".join(c for c, on in (("in-p", alone), ("in-l", opens), ("in-r", marked), ("nw", short)) if on)
     return f'<code class="{classes}">' if classes else "<code>"
 
 
@@ -544,10 +548,15 @@ _ENGINE = ("cmp.said.", "cmp.note.", "plain.verdict.", *_REASONS)
 _SAID_WORD = "cmp.said.word."
 # The pieces of a sentence, each read back only where it stands in one
 # (`_engine_value`): a threshold that changed, `{params}`, and a finding
-# that moved for sure, `{clauses}`. A check's sentence for a side that drew
-# no frames is said whole, by the page (`compare_page`).
-_PIECES = {"params": "cmp.said.param.", "clauses": "cmp.said.clause."}
-_NOT_SENTENCES = (_SAID_WORD, *_PIECES.values(), "cmp.said.drew_none.")
+# that moved for sure, `{clauses}`, and an anchor that changed, `{anchors}`,
+# each with how its items are joined. A check's sentence for a side that
+# drew no frames is said whole, by the page (`compare_page`).
+_PIECES = {"params": ("cmp.said.param.", "; ", None), "clauses": ("cmp.said.clause.", "; ", None),
+           "anchors": ("cmp.said.anchor.", " and ", "cmp.said.join.and")}
+# An item of the list of what differed that is a phrase, not one word.
+_UNLIKE_PIECE = "cmp.said.unlike_piece."
+_NOT_SENTENCES = (_SAID_WORD, *(prefix for prefix, _, _ in _PIECES.values()), _UNLIKE_PIECE,
+                  "cmp.said.drew_none.", "cmp.said.join.")
 
 
 @functools.lru_cache(maxsize=None)
@@ -630,12 +639,13 @@ def _engine_value(name: str, value: str, code: str) -> str | None:
         word = _engine_word(value, code)
         return value if word is None else word
     if name == "list":
-        said = [_engine_word(item, code) for item in value.split("; ")]
+        said = [_engine_word(item, code) or _read_back(item, code, _UNLIKE_PIECE) for item in value.split("; ")]
         return None if None in said else "; ".join(str(s) for s in said)
     if name in _PIECES:
         # A piece of its kind, or how many more there are ("and 2 more").
-        said = [_read_back(item, code, _PIECES[name]) or _read_back(item, code) for item in value.split("; ")]
-        return None if None in said else "; ".join(str(s) for s in said)
+        prefix, sep, joiner = _PIECES[name]
+        said = [_read_back(item, code, prefix) or _read_back(item, code) for item in value.split(sep)]
+        return None if None in said else (str(message(joiner, code)[0]) if joiner else sep).join(map(str, said))
     if name == "names":
         bits = _items(value)
         said = [_read_back(bit, code) if i % 2 == 0 else bit for i, bit in enumerate(bits)]

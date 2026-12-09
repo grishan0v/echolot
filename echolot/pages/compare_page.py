@@ -175,6 +175,25 @@ def _one_side(names: Any, noun: str) -> str | None:
     return t("cmp.side.ran", kinds=kinds, where=where, each=each) + t("cmp.side.tail")
 
 
+# The report's words for the stretch it measured, which it keeps as they are
+# for the files it wrote before, and the page's word for it (#1635): the page
+# in English says "measurement" where the report's English says "window".
+_MEASUREMENT = (("The window changed", "cmp.measurement.changed"),
+                ("The window is not the same on the two sides", "cmp.measurement.not_same"),
+                ("the config changed the window's", "cmp.measurement.anchors"))
+
+
+def measurement(text: Any) -> Any:
+    """`text` as the page in English says it: the report's "window" in it as
+    the measurement. A page in another language says its sentences through
+    its catalog, and a text it could not say stays the report's, whole."""
+    if i18n.active() != i18n.SOURCE or not isinstance(text, str):
+        return text
+    for english, key in _MEASUREMENT:
+        text = text.replace(english, t(key))
+    return text
+
+
 def _notes(reading: dict[str, Any], names: Any = None) -> str:
     """The reading's notes under the verdict. The one on work only one side
     has is said in one line, with what the reading says of it, names and
@@ -183,7 +202,7 @@ def _notes(reading: dict[str, Any], names: Any = None) -> str:
     items = []
     for n in moves.said_notes(reading):
         tone, title, text = kit.tone(n.get("attention")), str(i18n.said(n["title"])), str(i18n.said(n["text"]))
-        text = str(i18n.engine(text)) if not isinstance(n["text"], Said) else text
+        text = measurement(str(i18n.engine(text)) if not isinstance(n["text"], Said) else text)
         short = _one_side(names, noun) if n.get("id") == "names" else None
         listed = text.removesuffix(moves.NAMES_TAIL)
         items.append((tone, title, short, kit.fold(t("cmp.names"),
@@ -202,7 +221,7 @@ def _verdict(reading: dict[str, Any], again: str = "", go: str = "", names: Any 
     "After" read again, and what a colour means on this page; beside them
     the whole window before and after."""
     v = reading["verdict"]
-    headline, text = (i18n.said(part) for part in moves.said_verdict(reading))
+    headline, text = (measurement(i18n.said(part)) for part in moves.said_verdict(reading))
     scenario = f'<span class="small sub">{e(reading["scenario"])}</span>' if reading.get("scenario") else ""
     noted = _notes(reading, names)
     told = f'{go_said}{again}<p class="small sub">{e(_colours(bool(noted)))}</p>'
@@ -364,6 +383,9 @@ def _said_check(did: str, item: dict[str, Any], times: Callable[[float], str] | 
     (`i18n.detector`). Anything else keeps the reading's English. `times`
     writes the times of a report's sentence, as the card's head does."""
     text = str(item.get("text") or "")
+    drew = _drew_none_said(did, item, text)
+    if drew is not None:
+        return drew
     quoted = _QUOTED.get(item.get("movement"))
     if quoted:
         key, lead, side = quoted
@@ -373,14 +395,29 @@ def _said_check(did: str, item: dict[str, Any], times: Callable[[float], str] | 
             return t(key, found=str(said))
     if i18n.active() == i18n.SOURCE:
         return text
+    said = i18n.engine(text)
+    return said if said != text else i18n.detector(did, "clean", text)
+
+
+def _drew_none_said(did: str, item: dict[str, Any], text: str) -> str | None:
+    """A check's sentence that says a side drew no frames, as the page says
+    it in every language (#1635): through the catalogs, which say "during the
+    measurement" where the report's own sentence (`plain.NONE_DRAWN`) says
+    "in the window", as a report keeps it for its older files. What the
+    other side's report said goes in its words, said in the page's language
+    where it can be; where it cannot, the reading's text as it is. None for
+    any other sentence."""
+    if text == plain.NONE_DRAWN:
+        return t("cmp.said.none_drawn")
     for key, lead, side in _DREW.values():
         if item.get("movement") == moves.NOT_COMPARED and text.startswith(lead):
             rest, found = text[len(lead):], (item.get(side) or {}).get("found")
-            said = i18n.said(found) if found and rest == str(found) else i18n.detector(did, "clean", rest)
-            if said is not found and said != rest:
+            said = (t("cmp.said.none_drawn") if rest == plain.NONE_DRAWN
+                    else i18n.said(found) if found and rest == str(found) else i18n.detector(did, "clean", rest))
+            if i18n.active() == i18n.SOURCE or (said is not found and said != rest):
                 return t(key, found=str(said))
-    said = i18n.engine(text)
-    return said if said != text else i18n.detector(did, "clean", text)
+            return None
+    return None
 
 
 def _checks(reading: dict[str, Any]) -> list[dict[str, Any]]:
