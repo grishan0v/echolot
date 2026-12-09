@@ -94,7 +94,7 @@
   "dash.kpi.took.run": "прогон",
   "dash.kpi.took.recording": "запись",
   "dash.kpi.limit": "лимит",
-  "dash.kpi.attention": {"one": "проверка ждёт вас", "few": "проверки ждут вас", "many": "проверок ждут вас"},
+  "dash.kpi.attention": {"one": "требует внимания", "few": "требуют внимания", "many": "требуют внимания"},
   "dash.kpi.runs.launch": {"one": "запуск", "few": "запуска", "many": "запусков"},
   "dash.kpi.runs.run": {"one": "прогон", "few": "прогона", "many": "прогонов"},
   "dash.kpi.runs.recording": {"one": "запись", "few": "записи", "many": "записей"},

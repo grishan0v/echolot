@@ -19979,3 +19979,16 @@ def _reference_is_no_round_check(_report):
         unread = answer_page.before_said((1, None))
     assert timeless.startswith("Before: report 1 of 2026-10-15 ") and " s" not in timeless[-3:], timeless
     assert unread == "Before: report 1, from before the change", unread
+
+
+@logic("ui: the start page's figure of checks says it counts the ones that need attention, as the Checks card "
+       "names that row, so none of them is not said as nothing to do (#1687)")
+def _kpi_attention_words_check(_report):
+    from .pages import i18n
+
+    said = {}
+    for code in ("en", "ru"):
+        with i18n.use(code):
+            said[code] = [i18n.t("dash.kpi.attention", n=n) for n in (0, 1, 2)]
+    assert said["en"] == ["checks need attention", "check needs attention", "checks need attention"], said["en"]
+    assert said["ru"] == ["требуют внимания", "требует внимания", "требуют внимания"], said["ru"]

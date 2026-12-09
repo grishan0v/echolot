@@ -213,9 +213,26 @@ def test_report_ok(many):
     assert out.headline == dash.Headline("dash.head.took", {"scenario": "coldStart", "noun": "launch",
                                                             "took": 1209.6, "limit": 2000, "ratio": 0.605})
     # Four figures: the time and where it stands, the limit, the checks that
-    # wait for the reader (none: the run counted no red) and the launches.
+    # need attention (none: the run counted no red) and the launches.
     assert out.kpis == (Kpi("dash.kpi.took.launch", 1209.6, "took", "fine"), Kpi("dash.kpi.limit", 2000, "limit"),
                         Kpi("dash.kpi.attention", 0), Kpi("dash.kpi.runs.launch", 5))
+
+
+@pytest.mark.parametrize("lang, said", [("en", "checks need attention"), ("ru", "требуют внимания")])
+def test_no_check_that_needs_attention_is_not_said_as_nothing_to_do(lang, said):
+    """#1687: two checks worth a look and none that need attention, and the
+    figure said "0 checks wait for you" over a Checks card that led with the
+    two. It counts the checks that need attention, and now says so, as the
+    Checks card names its row, in the page's language."""
+    from echolot.pages import i18n
+
+    run = {"status": "done", "report": True, "rows": [], "counts": [("red", 0, ""), ("yellow", 2, "")]}
+    out = dash.layout(view(), check(run=run), None, None, reports(level="worth_a_look"))
+    figure = next(k for k in out.kpis if k.key == "dash.kpi.attention")
+    assert figure.value == 0
+    with i18n.use(lang):
+        words = i18n.t(figure.key, n=figure.value)
+    assert words == said and "wait" not in words and "ждут" not in words, words
 
 
 def test_a_report_that_names_no_window_is_a_run_of_its_verdict():
