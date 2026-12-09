@@ -18463,6 +18463,21 @@ def _report_one_unit_check(_report):
     assert "<b>0.8 s</b>" in bar and "<b>0.1 s</b>" in bar and " ms<" not in bar, bar
 
 
+@logic("report: with no limit, a launch under a second is said in whole milliseconds, its launches and its main "
+       "thread too; from a second, in seconds to a tenth")
+def _report_whole_ms_check(_report):
+    from .pages import kit
+
+    assert kit.limits_unit(423.0, None) == ("ms", 0), kit.limits_unit(423.0, None)
+    assert kit.limits_unit(1423.0, None) == ("s", 1), kit.limits_unit(1423.0, None)
+    assert kit.limits_unit(0.4, None) == ("ms", 1), kit.limits_unit(0.4, None)
+    assert kit.limits_unit(423.0, 500.0) == ("s", 1), kit.limits_unit(423.0, 500.0)
+    head = kit.in_unit(423.0, *kit.limits_unit(423.0, None))
+    assert head == "423 ms", head
+    assert kit.beside([413.0, 423.0, 438.0], head) == ["413 ms", "423 ms", "438 ms"]
+    assert kit.one_unit([297.0, 92.0, 3.0], head) == ["297 ms", "92 ms", "3 ms"]
+
+
 @logic("ui: a comparison's verdict is said on a page in its language from the verdict's facts, its times in the "
        "page's unit and its direction once, and in English as the reading says it (#1574, #1590)")
 def _verdict_from_facts_check(_report):
@@ -18817,6 +18832,21 @@ def _reason_said_check(_report):
     where = plain.where_said("app_init", {"location": "(no section)"})
     assert plain.is_word(where) and i18n.said(where, "ru") == "(без секции)", where
     assert not plain.is_word(plain.where_said("app_init", {"location": "Firebase"}))
+
+
+@logic("ui: the line under a ticket on the start page's board sets the main thread as text in every language, "
+       "after the page has said it in its own, and a name from the trace in mono")
+def _ticket_place_check(_report):
+    from . import plain
+    from .pages import i18n, start_page
+
+    main = plain.where_said("binder_txn", {"location": "main"}, main=True)
+    named = plain.where_said("binder_txn", {"location": "StoreWorker"}, main=False)
+    tickets = [{"key": "k", "kind": "red", "where": w, "word": plain.is_word(w)} for w in (main, named)]
+    for code, said in (("en", "the main thread"), ("ru", "главный поток")):
+        with i18n.use(code):
+            lines = [start_page._ticket_said(c) for c in i18n.localised(tickets)]
+        assert lines == [f'<p class="tk-d">{said}</p>', '<p class="tk-d"><code>StoreWorker</code></p>'], lines
 
 
 @logic("ui: a row's caption under its bar is said in the page's language, phrase by phrase, its numbers with the "

@@ -494,6 +494,26 @@ def test_the_russian_report_and_board_name_the_checks_in_russian(marker_report, 
           "Freezes the system recorded" in english and "Зависания" not in english)
 
 
+def test_the_board_says_the_main_thread_as_text_and_a_trace_name_in_mono(marker_report, project):
+    """The line under a ticket on the start page's board names where its
+    first row is: the main thread, a word of the page's, as text in every
+    language; a name from the trace in mono."""
+    report = plain.annotate(json.loads(json.dumps(marker_report)))
+    by = {c["id"]: c for c in report_page.board(report)}
+    check("the binder check's first row is the main thread", plain.is_word(by["binder_txn"]["where"]), by["binder_txn"])
+    named = next(c for c in by.values() if c["where"] and not plain.is_word(c["where"]))
+    site = site_of(project.ready().traces().report(data=report))
+    for cookie, main in (("echolot-lang=ru", "главный поток"), ("echolot-lang=en", "the main thread")):
+        page = read(get(site, Cookie=cookie).body)
+        lines = {t.attrs.get("id"): t.one("p", "tk-d") for t in page.one("section", id="board").all("li", "tk")
+                 if t.all("p", "tk-d")}
+        said = lines[f'tk-{by["binder_txn"]["key"]}']
+        check(f"{cookie}: the main thread as text", said.text == main and not said.all("code"), str(said))
+        name = lines[f'tk-{named["key"]}']
+        check(f"{cookie}: a name from the trace in mono", name.one("code").text == str(named["where"]), str(name))
+        check(f"{cookie}: no word of the page's in mono", f"<code>{main}</code>" not in get(site, Cookie=cookie).body)
+
+
 def test_a_report_made_this_minute_is_said_to_be_just_now(project):
     """#1534: right after a run the line under the start page's head said
     "0 seconds ago", "0 секунд назад"."""

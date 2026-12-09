@@ -1390,12 +1390,16 @@ class _Noun:
 
 
 def _ticket_said(c: dict[str, Any]) -> str:
-    """The line under a ticket's title: where its first row is, a name from
-    the code in mono, or why the check did not look where it found nothing."""
+    """The line under a ticket's title: where its first row is, a word of the
+    page's as text in every language and a name from the code in mono, or
+    why the check did not look where it found nothing. Which of the two the
+    place is, the board read off it before the page said it in its language
+    (`report_page.board`'s `word`): by here `where` may already be a plain
+    string in the page's language (`i18n.localised`)."""
     where = c.get("where")
     if where:
         said = e(i18n.said(where))
-        return f'<p class="tk-d">{said if plain.is_word(where) else f"<code>{said}</code>"}</p>'
+        return f'<p class="tk-d">{said if c.get("word") else f"<code>{said}</code>"}</p>'
     return f'<p class="tk-d">{kit.prose(c["said"])}</p>' if c["kind"] == "grey" and c.get("said") else ""
 
 
