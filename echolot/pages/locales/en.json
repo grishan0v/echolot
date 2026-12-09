@@ -94,7 +94,7 @@
   "dash.kpi.took.run": "run",
   "dash.kpi.took.recording": "recording",
   "dash.kpi.limit": "limit",
-  "dash.kpi.attention": {"one": "check waits for you", "other": "checks wait for you"},
+  "dash.kpi.attention": {"one": "check needs attention", "other": "checks need attention"},
   "dash.kpi.runs.launch": {"one": "launch", "other": "launches"},
   "dash.kpi.runs.run": {"one": "run", "other": "runs"},
   "dash.kpi.runs.recording": {"one": "recording", "other": "recordings"},
