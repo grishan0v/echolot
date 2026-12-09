@@ -65,6 +65,9 @@
 .two .bar.b { top: 7px; background: var(--track); } .two .bar.a { top: 21px; }
 .two .dot { margin-top: 0; --lift: 10px; } .two .dot.b { top: 6px; box-shadow: inset 0 0 0 2.5px var(--ink2); } .two .dot.a { top: 20px; }
 .k-bar.b { background: var(--track); }
+/* a limit past the axis's end: a mark at its right, above the last tick */
+.cr.ax.past .ax-u { grid-column: 1; }
+.ax-past { grid-column: 2; grid-row: 1; color: var(--ink); font-size: var(--t-xs); font-weight: 500; white-space: nowrap; }
 
 /* what to do next: its buttons in a row, what each does under Details */
 .next-do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }

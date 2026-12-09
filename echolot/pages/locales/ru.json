@@ -1393,6 +1393,7 @@
   "cmp.win.first_before": "Первый кадр, до",
   "cmp.win.first_after": "Первый кадр, после",
   "cmp.key.limit": "ваш лимит, {limit}",
+  "cmp.limit_past": "лимит {limit} →",
   "cmp.fig.nothing": "ничего",
   "cmp.fig.at_times": "иногда",
   "cmp.fig.gone": "{value} мс → нет",

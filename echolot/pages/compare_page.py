@@ -308,6 +308,11 @@ def _measured(*sides: dict[str, Any]) -> bool:
     return all(_is_number(s.get(k)) and s[k] > 0 for s in sides for k in ("ms", "low_ms", "high_ms"))
 
 
+# How far past the largest median the window's chart reaches to draw the
+# limit on its axis; a limit further off is a mark past the axis's end.
+LIMIT_REACH = 2.0
+
+
 def _window(reading: dict[str, Any]) -> str:
     """The whole window before and after, on one axis, with the time limit;
     and its first frame, when the reading has a launch that runs past it
@@ -344,17 +349,22 @@ def _window(reading: dict[str, Any]) -> str:
             row, values = _window_row(name, side, noun, plural, quiet=quiet, say=say)
             rows.append({**row, "unmarked": True})
             seen += values
-    top = kit.nice_top(max(seen + ([budget] if budget else [])))
+    # A limit far past the medians would squeeze their bars into the axis's
+    # first eighth: past twice the largest of them, the axis ends at them and
+    # the limit is a mark past its end (#1645).
+    past = bool(budget) and budget > LIMIT_REACH * max(seen)
+    top = kit.nice_top(max(seen + ([budget] if budget and not past else [])))
     exact = b.get("runs") == 3 and a.get("runs") == 3
     several = (b.get("runs") or 1) > 1 or (a.get("runs") or 1) > 1
     dot = (_n("report.key.each", noun) if exact else _n("cmp.key.ends", noun)) if several else None
     set_at = (plain.hum_limit(budget) if seconds else f"{kit.ms(budget)} ms") if budget else ""
     limit = ((_n("cmp.key.limit_whole", noun, limit=set_at) if two else
-              t("cmp.key.limit", limit=set_at)) if budget else None)
+              t("cmp.key.limit", limit=set_at)) if budget and not past else None)
     key = kit.chart_key(t("report.key.median") if several else _n("cmp.key.the", noun), dot, limit)
     title = _n("cmp.win.title_first", noun) if two else _n("cmp.win.title", noun)
     return ('<div class="cmp-fig">'
             + kit.chart(rows, top, mark=budget, title=title, per=1000.0 if seconds else 1.0,
+                        past=t("cmp.limit_past", limit=set_at) if past else "",
                         unit=(t("cmp.unit.s_median") if several else t("cmp.unit.s")) if seconds else report_page.chart_unit(several))
             + key + "</div>")
 

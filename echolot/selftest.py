@@ -19429,6 +19429,38 @@ def _citation_reason_check(_report):
     assert i18n.said(why, "ru") == "в отчёте 1 нет проверки `anr`, как и других проверок", i18n.said(why, "ru")
 
 
+@logic("compare page: a limit more than twice the largest median is a mark past the window chart's axis, which ends "
+       "at the medians, \"limit 5,000 ms →\" in the chart's unit, in every language; a limit within reach stays on "
+       "the axis (#1645)")
+def _limit_past_axis_check(_report):
+    import html
+    import re as re_
+
+    from . import compare as compare_mod
+    from . import moves
+    from .pages import compare_page, i18n
+
+    def rep(ms: float, budget: float) -> dict:
+        return {"schema": 2, "scenario": "coldStart", "budget_ms": budget, "runs": 3,
+                "window": {"process": "com.example.app", "duration_ms": ms, "duration_ms_min": ms - 4,
+                           "duration_ms_max": ms + 4, "startup": {"type": "cold", "dur_ms": ms}},
+                "detectors": [{"id": "gc_pressure", "title": "GC", "params": {}, "rows": [], "checked": True}]}
+
+    def chart(budget: float, code: str) -> str:
+        before, after = rep(170.0, budget), rep(400.0, budget)
+        cmp = moves.annotate(compare_mod.build(before, after, before_path="b.json", after_path="a.json"), before, after)
+        with i18n.use(code):
+            page = compare_page.render(cmp)
+        return html.unescape(re_.search(r'<div class="cmp-fig">.*?</div><p class="key">.*?</p>', page, re_.S).group(0))
+
+    for code, mark in (("en", "limit 5,000\u00a0ms →"), ("ru", "лимит 5\u00a0000 мс →")):
+        far = chart(5000.0, code)
+        assert f'<span class="ax-past">{mark}</span>' in far and 'class="cr ax past"' in far, far[:600]
+        assert 'class="thr"' not in far and "k-thr" not in far, far
+    near = chart(500.0, "en")
+    assert "ax-past" not in near and near.count('class="thr"') == 2 and "k-thr" in near, near
+
+
 @logic("plain: a verdict on a window whose end was not found says which end and that the time was not judged, with "
        "no window and no ratio to the limit (#1540)")
 def _unjudged_verdict_check(_report):

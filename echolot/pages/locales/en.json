@@ -1393,6 +1393,7 @@
   "cmp.win.first_before": "First frame, before",
   "cmp.win.first_after": "First frame, after",
   "cmp.key.limit": "your limit, {limit}",
+  "cmp.limit_past": "limit {limit} →",
   "cmp.fig.nothing": "nothing",
   "cmp.fig.at_times": "at times",
   "cmp.fig.gone": "{value} ms → none",

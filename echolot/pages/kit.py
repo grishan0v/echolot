@@ -964,7 +964,7 @@ def _tick(v: float) -> str:
 
 
 def chart(rows: Sequence[dict[str, Any]], top: float, *, mark: float | None = None,
-          unit: str = "ms, median", title: str = "", rove: bool = False, per: float = 1.0) -> str:
+          unit: str = "ms, median", title: str = "", rove: bool = False, per: float = 1.0, past: str = "") -> str:
     """One form for every chart: a row per thing measured, its name and its
     figures on one line, under them a bar on a track from a common baseline
     and a dot per run.
@@ -987,11 +987,15 @@ def chart(rows: Sequence[dict[str, Any]], top: float, *, mark: float | None = No
 
     Every value is in milliseconds; the axis's ticks are divided by `per`,
     1000 for an axis said in seconds, whose `unit` says so.
+
+    `past` says a mark beyond the axis's end, "limit 5,000 ms →", at its right
+    above the last tick; a page that draws one styles it (`compare.css`).
     """
     out = [f'<p class="chart-h">{e(title)}</p>' if title else "",
-           '<div class="cr ax" aria-hidden="true"><span></span><div class="ticks">'
+           f'<div class="cr ax{" past" if past else ""}" aria-hidden="true"><span></span><div class="ticks">'
            + "".join(f'<span style="left:{i * 25}%">{_tick(top * i / 4 / per)}</span>' for i in range(5))
-           + f'</div><span class="ax-u">{e(unit)}</span></div>']
+           + f'</div><span class="ax-u">{e(unit)}</span>'
+           + (f'<span class="ax-past">{e(past)}</span>' if past else "") + '</div>']
     line = f'<i class="thr" style="left:{_pct(mark, top)}"></i>' if mark and mark <= top else ""
     for r in rows:
         name = f'<span class="mono">{e(r["name"])}</span>' if r.get("mono", True) else f'<span>{e(r["name"])}</span>'
