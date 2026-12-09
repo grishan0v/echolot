@@ -1290,6 +1290,20 @@ def test_a_build_verdict_sets_its_path_in_code_and_reads_whole_in_russian(projec
             check("one colon in the debug verdict", "нет — отладочная, в ней среда выполнения работает медленнее и "
                   "иначе" in html.unescape(re.sub(r"<[^>]+>", "", row)), row)
 
+def test_the_russian_page_names_dig_deeper_one_way(project):
+    """#1728: the Russian page named one action two ways, «Копать глубже»
+    on the head's button and «Копнуть глубже» on the agent's tile and its
+    quote. Every message that names it says «Копать глубже»."""
+    named = {k: v for k, v in i18n.catalog("ru").items() if isinstance(v, str) and "Копнуть" in v}
+    check("no message names it «Копнуть глубже»", not named, named)
+    START_STATES["a report"](project)
+    start = html.unescape(get(site_of(project), "", Cookie="echolot-lang=ru").body)
+    report = html.unescape(get(site_of(project), "report", Cookie="echolot-lang=ru").body)
+    check("the start page's button says «Копать глубже»", "Копнуть" not in start and "Копать глубже" in start)
+    check("and the report's button and the agent's tile", "Копнуть" not in report
+          and "Копать глубже с агентом" in report and report.count("Копать глубже") >= 2,
+          report.count("Копать глубже"))
+
 def test_a_moment_in_perfetto_ui_writes_nothing_past_the_catalog(monkeypatch, marked):
     given = Given(monkeypatch)
     moment = timeline_mod.Moment("the longest occurrence", "main_thread_waits", "worker_pool_#", 0,
