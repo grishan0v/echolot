@@ -20244,15 +20244,15 @@ def _unjudged_verdict_check(_report):
     assert str(plain.verdict(rep)["text"]).startswith("echolot could not find where the scenario starts"), rep["window"]
 
 
-@logic("plain: a card's share of the launch follows the sentence of its total, not the one of its longest call or "
-       "wait, in English and in Russian (#1682)")
+@logic("plain: a card's share of the launch follows the sentence of its total, not the one of its longest call, "
+       "wait, freeze or step, in English and in Russian (#1682, #1769)")
 def _share_after_total_check(_report):
     from . import plain
     from .pages import i18n
 
-    def found(did):
+    def found(did, **over):
         row = {"location": "com.example.app", "runs": "3/3", "count": 40, "total_ms": 72.0, "max_ms": 12.0,
-               "detail": "main thread"}
+               "detail": "main thread", **over}
         rep = {"schema": 1, "scenario": "coldStart", "budget_ms": None, "runs": 3, "summary": {"absent_ids": []},
                "window": {"process": "com.example.app", "pid": 4100, "duration_ms": 423.0,
                           "startup": {"type": "cold", "dur_ms": 423.0}},
@@ -20266,6 +20266,19 @@ def _share_after_total_check(_report):
     for did in ("monitor_contention", "runnable_starvation", "io_wait"):
         text = str(found(did))
         assert text.endswith("That is 17% of the launch. The longest wait was 12 ms."), (did, text)
+    one_each = {"values": [60.0, 72.0, 80.0]}
+    risk = found("anr_risk", location="Parser.run", count=1, max_ms=200.0,
+                 spread={"total_ms": one_each, "max_ms": {"values": [60.0, 72.0, 200.0]}})
+    assert str(risk).endswith("in all 3 launches. That is 17% of the launch. The longest in one launch, 0.2 s."), risk
+    russian = i18n.said(risk, "ru")
+    assert russian.endswith("Это 17 % запуска. Самый долгий раз в одном запуске — 0,2 с."), russian
+    outlier = found("main_thread_outlier", location="bindView", count=2,
+                    detail="median 2.0 ms of 40 · worst 6.0× · mostly in bindView › inflate (9.0 ms)")
+    assert str(outlier).endswith("12 ms at worst. Together that is 17% of the launch. It usually takes 2 ms. Most of "
+                                 "the longest was `inflate`, 9 ms."), outlier
+    russian = i18n.said(outlier, "ru")
+    assert russian.endswith("Вместе это 17 % запуска. Обычно он занимает 2 мс. Самый долгий раз ушёл в "
+                            "основном на `inflate`: 9 мс."), russian
 
 
 @logic("ui: a red App row under a green phone heads the start page with the app not ready, its press off, and the "

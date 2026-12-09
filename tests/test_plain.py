@@ -102,7 +102,7 @@ SAMPLES = {
         [row("bindView", 280.0, count=2, max_ms=170.0, detail="median 0.3 ms of 80 · worst 566.7×")],
         "worth_a_look",
         "`bindView` took far longer than usual 2 times, in all 3 launches: 0.3 s together, 0.2 s "
-        "at worst. It usually takes 0.3 ms. Together that is 14% of the launch."),
+        "at worst. Together that is 14% of the launch. It usually takes 0.3 ms."),
     "main_thread_block": (
         [row("Screen.render", 420.0, count=3, self_ms=380.0, max_ms=200.0, detail=MAIN),
          row("Adapter.bind", 90.0, count=3, self_ms=60.0, max_ms=40.0, detail=MAIN)],
@@ -1077,8 +1077,8 @@ def test_one_occurrence_a_launch_reads_its_median_then_the_longest():
                  spread=_spread([30.0, 50.0, 65.86, 70.0, 99.59],
                                 [30.0, 50.0, 65.86, 70.0, 99.59]))
     said = says("main_thread_outlier", [merged])
-    check("the one occurrence at its median, the longest apart",
-          "took 66 ms, in all 5 launches. In one launch it took 100 ms." in said, said)
+    check("the one occurrence at its median, its share, the longest apart",
+          "took 66 ms, in all 5 launches. That is 3% of the launch. In one launch it took 100 ms." in said, said)
     late = says("frame_jank", [row("App Deadline Missed", 300.0, runs="2/2", count=2,
                                    max_ms=400.0, detail="Self Jank · 2 of 12 frames",
                                    spread=_spread([200.0, 400.0], [150.0, 400.0]))])
@@ -1142,3 +1142,44 @@ def test_cards_without_a_longest_keep_their_share_where_it_was():
     check("the heaviest piece, then its share",
           said == "The heaviest piece is `Screen.render`: 72 ms, in all 3 launches. That is 17% of the launch.",
           said)
+
+
+def test_the_risk_card_says_its_share_before_the_longest():
+    """The share is of the time the first sentence gives; the longest is one
+    launch's, so the share follows the first sentence, not the longest."""
+    from echolot.pages import i18n
+    rep = make([entry("anr_risk", [row("Parser.run", 80.0, runs="5/5", max_ms=200.0,
+                                       spread=_spread([60.0, 70.0, 80.0, 90.0, 100.0],
+                                                      [60.0, 70.0, 80.0, 90.0, 200.0]))])],
+               duration=400.0)
+    said = plain.found(rep["detectors"][0], rep)
+    check("English: the share follows the first sentence",
+          str(said) == "The main thread went 80 ms without answering, while `Parser.run` was open, in all 5 "
+                       "launches. That is 20% of the launch. The longest in one launch, 0.2 s.", str(said))
+    russian = i18n.said(said, "ru")
+    check("Russian: the share follows the first sentence",
+          russian.endswith("во всех 5 запусках. Это 20 % запуска. Самый долгий раз в одном запуске — 0,2 с."),
+          russian)
+
+
+@pytest.mark.parametrize("count,total,first", [
+    (2, 120.0, "`bindView` took far longer than usual 2 times, in all 3 launches: 0.1 s together, 90 ms at "
+               "worst. Together that is 30% of the launch."),
+    (1, 90.0, "One `bindView` took 90 ms, in all 3 launches. That is 22% of the launch."),
+])
+def test_the_outlier_card_says_its_share_before_the_longest(count, total, first):
+    """The share is of the step's own time, which the first sentence gives;
+    where most of the longest went is one occurrence's, so the share is not
+    said after it."""
+    from echolot.pages import i18n
+    rep = make([entry("main_thread_outlier", [row(
+        "bindView", total, count=count, max_ms=90.0,
+        detail="median 2.0 ms of 40 · worst 45.0× · mostly in bindView › inflate (40.0 ms)")])],
+        duration=400.0)
+    said = plain.found(rep["detectors"][0], rep)
+    check("English: the share follows the first sentence",
+          str(said) == f"{first} It usually takes 2 ms. Most of the longest was `inflate`, 40 ms.", str(said))
+    russian = i18n.said(said, "ru")
+    check("Russian: the share follows the first sentence, not where most of the longest went",
+          " % запуска. Обычно он занимает 2 мс." in russian
+          and russian.endswith("Самый долгий раз ушёл в основном на `inflate`: 40 мс."), russian)
