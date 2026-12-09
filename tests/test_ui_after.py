@@ -486,6 +486,36 @@ def test_the_card_and_the_check_card_count_launches_alike(project, lang, few):
     check("and four a side on the Check card", FOUR_A_SIDE[lang] in hint, hint)
 
 
+@pytest.mark.parametrize("lang, faster", [("en", "33% faster than the report before"),
+                                           ("ru", "на 33 % быстрее, чем в прошлом отчёте")])
+def test_a_check_that_got_faster_says_so_under_the_headline(project, lang, faster):
+    """#1705: a check 33% faster than the one before, still over the limit,
+    kept the head it had before the regression was recorded, word for word;
+    the win was said only in the last card of the column. The line under
+    the headline says it, after how the time stands to the limit."""
+    patched(compared(project.ready()), runs=8)
+    page = read(get(site_of(project), "", **{"Accept-Language": lang}).body)
+    pieces = [s.text.replace("\u00a0", " ") for s in page.one("p", "dash-sub").all("span")] or [
+        page.one("p", "dash-sub").text.replace("\u00a0", " ")]
+    line = " · ".join(pieces)
+    check("the win, after the limit's piece", faster in line
+          and line.index(faster) > line.index("2,7" if lang == "ru" else "2.7"), line)
+
+
+def test_a_check_that_did_not_get_faster_says_nothing_of_it(project):
+    """A regression does not say a win; nor does a win the Before and after
+    card says the launches are too few to be sure of."""
+    folder = compared(project.ready(), worse=True)
+    patched(folder, runs=8)
+    line = read(get(site_of(project), "").body).one("p", "dash-sub").text
+    check("no win in a regression's line", "faster than" not in line, line)
+    compared(project.ready())
+    page = read(get(site_of(project), "").body)
+    line = page.one("p", "dash-sub").text
+    check("nor where three a side are too few to be sure of it", "faster than" not in line
+          and page.one("span", id="ba-sure").text == "too few launches to be sure", line)
+
+
 def test_a_regression_has_its_before_and_after_card(project):
     compared(project.ready(), worse=True)
     site = site_of(project)

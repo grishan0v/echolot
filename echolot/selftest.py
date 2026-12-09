@@ -18012,7 +18012,8 @@ def _detector_words_check(_report):
 
 @logic("ui: the start page draws only the cards its layout names, keeps Check again in every state with a report, "
        "opens All settings from the gear with Readiness in it where no card has it, says the note before a first "
-       "check and each line of the setup card in one line, and draws the self-check as the card's rows")
+       "check and each line of the setup card in one line, and draws the self-check as the card's rows; says "
+       "under the headline a check that got faster than the one before (#1705)")
 def _dash_only_its_cards_check(_report):
     """#1504: a part no card of `dash.layout` named followed the grid, as
     wide as both columns, and All settings followed that: `setup` was 2457
@@ -18088,6 +18089,19 @@ def _dash_only_its_cards_check(_report):
     for movement in (moves.SLOWER, moves.BETTER, moves.NO_CHANGE):
         cmp["plain"]["verdict"]["movement"] = movement
         assert dash.layout(view, {"offer": offer, "run": None}, None, None, [bare], cmp).state == dash.REPORT_OK
+    # A check that got faster than the one before says so in the line under
+    # its headline, after how it stands to the limit; not one that did not
+    # (#1705).
+    won = {"plain": {"verdict": {"movement": moves.BETTER, "before_ms": 975.0, "after_ms": 689.0},
+                     "window": {"before": {"runs": 8}, "after": {"runs": 8}}}}
+    assert start_page._subtitle(regress, view, None, won) == ["3.8 times as long as the limit",
+                                                             "29% faster than the report before"]
+    # Not over a Before and after card that says too few to be sure of it.
+    few = {"plain": {**won["plain"], "window": {"before": {"runs": 3}, "after": {"runs": 3}}}}
+    assert start_page._subtitle(regress, view, None, few) == ["3.8 times as long as the limit"], few
+    for movement in (moves.NO_CHANGE, moves.SLOWER):
+        won["plain"]["verdict"]["movement"] = movement
+        assert start_page._subtitle(regress, view, None, won) == ["3.8 times as long as the limit"], movement
     # With no limit and no comparison, the head is the time and its line
     # that no limit is set, not the word alone (#1686).
     alone = dash.layout(view, {"offer": offer, "run": None}, None, None, [bare])
