@@ -16561,6 +16561,11 @@ def _verdict_under_a_second_in_ms_check(_report):
     assert str(card) == "It went from 0.17 s to 0.40 s, 135% more.", str(card)
     assert moves._in_seconds("Slower by 230 ms", {"verdict": {"before_ms": 170.0, "after_ms": 400.0}}) \
         == "Slower by 0.23 s"
+    # The comparison's note of the limit under that head, in its unit (#1647); the report's keeps seconds.
+    assert str(plain.limit_said("launch", 400.0, 5000.0, in_ms=True)[2]) \
+        == "The launch takes 400 ms. You allowed 5 s, so it is within the limit."
+    assert str(plain.limit_said("launch", 400.0, 5000.0)[2]) \
+        == "The launch takes 0.4 s. You allowed 5.0 s, so it is within the limit."
 
 
 @logic("ui: an investigation's question is said in the page's language, its times in one unit with the "

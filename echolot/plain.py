@@ -1548,17 +1548,23 @@ def verdict(report: dict[str, Any], ctx: _Ctx | None = None) -> dict[str, Any]:
     return {"level": level, "budget_ms": budget, "ratio": ratio, "warning": None, "text": text}
 
 
-def limit_said(noun: str, window_ms: float, budget: float, handed: list[Any] | None = None) -> tuple[str, float, Said]:
+def limit_said(noun: str, window_ms: float, budget: float, handed: list[Any] | None = None,
+               in_ms: bool = False) -> tuple[str, float, Said]:
     """A window held against its limit: the level, the ratio, and the
     sentence, "The launch takes 1.9 s. You allowed 0.5 s, so it takes 3.8
     times as long.", with what `handed` says between the two. The
     comparison's note of the limit is this sentence of the report after, and
-    a page says it anew from the times (`moves.said_notes`)."""
+    a page says it anew from the times (`moves.said_notes`). With `in_ms`,
+    the comparison's page's form of a window under a second, whose head says
+    it in whole milliseconds (#1647): "The launch takes 400 ms. You allowed
+    5 s", the limit as it was set, without a tenth that says nothing."""
     # The key, and what is said from it: the sentence's ratio is `verdict.ratio`
     # rounded to one decimal, never the rounded window over the rounded budget
     # ("1.9 s" over "0.5 s" is 3.8 where 1919 ms over 520 ms is 3.7).
     ratio = round(window_ms / budget, 3)
-    took, limit = (_time(x) for x in hum_against(window_ms, budget, ratio))
+    said = ((f"{window_ms:.0f} ms", hum_limit(budget).replace(".0 s", " s")) if in_ms and window_ms < 1000
+            else hum_against(window_ms, budget, ratio))
+    took, limit = (_time(x) for x in said)
     # Judged by the exact times: a window a tenth of a millisecond over the
     # limit has a ratio that rounds to 1.0 and is still not within it.
     if window_ms <= budget:
