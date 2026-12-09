@@ -1993,6 +1993,7 @@
   "ready.set.config.broken": "`echolot.yml` does not load:",
   "ready.set.config.one": "`echolot.yml`, scenario `{scenario}`.",
   "ready.set.config.several": {"one": "`echolot.yml` names {n} scenarios. This page is about `{scenario}`: the open investigation's, else the first. The others: {others}.", "other": "`echolot.yml` names {n} scenarios. This page is about `{scenario}`: the open investigation's, else the first. The others: {others}."},
+  "ready.set.config.several_ran": {"one": "`echolot.yml` names {n} scenarios. This page is about `{scenario}`: the check that just ended. The others: {others}.", "other": "`echolot.yml` names {n} scenarios. This page is about `{scenario}`: the check that just ended. The others: {others}."},
   "ready.set.config.local": "`local.yml` beside it is applied on top.",
   "ready.set.build.chosen": "`{name}`. Measure on it: {measure}.",
   "ready.set.build.installs": "It installs as `{id}`.",

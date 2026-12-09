@@ -16775,6 +16775,36 @@ def _(report):
     assert '<h2 class="t-title" id="run-h">Steps</h2>' in start_page._run_card(one, lambda *a, **k: None)
 
 
+@logic("ui: All settings names the scenario a check that ended done put the start page on")
+def _(report):
+    """The config's sentence under All settings names the scenario the page
+    lays itself out on, and why: the one a check that ended done put it on
+    (`start_page._ran`), the check being the reason, else the config's own,
+    the open investigation's or the first. A scenario the config does not
+    name leaves the sentence as it was, and so does a config of one."""
+    import re as re_mod
+    from . import ready
+    from .pages import start_page
+
+    def about(scenarios, ran):
+        st = {"config": {"path": "echolot.yml", "scenario": scenarios[0], "scenarios": scenarios, "local": True}}
+        view = {"settings": ready.settings(st, "", {}, None, None, {}), "behind": [], "project": "/work/app"}
+        html = start_page._settings(view, ran=ran)
+        row = re_mod.search(r"<p>((?:(?!</p>).)*local\.yml(?:(?!</p>).)*)</p>", html)
+        return re_mod.sub(r"<[^>]+>", "", row.group(1))
+
+    two = ["coldStart", "feedScroll"]
+    said = about(two, "feedScroll")
+    assert said == ("echolot.yml names 2 scenarios. This page is about feedScroll: the check that just ended. "
+                    "The others: coldStart. local.yml beside it is applied on top."), said
+    first = ("echolot.yml names 2 scenarios. This page is about coldStart: the open investigation&#x27;s, else the "
+             "first. The others: feedScroll. local.yml beside it is applied on top.")
+    for ran in (None, "gone"):
+        assert about(two, ran) == first, (ran, about(two, ran))
+    one = about(["coldStart"], "coldStart")
+    assert one == "echolot.yml, scenario coldStart. local.yml beside it is applied on top.", one
+
+
 @logic("ui: Check again from an investigation's page names the round it compared with, "
        "not the report before it")
 def _(report):

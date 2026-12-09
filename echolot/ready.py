@@ -633,7 +633,11 @@ def settings(st: dict, head: str, says: dict[str, list[str]], cfg: Config | None
              facts: scan_mod.Facts | None, said: dict[str, list[str]]) -> list[dict[str, Any]]:
     """The rows of "All settings", read-only: a name, a sentence, and what
     `echolot` and `echolot scan` say behind it. `kind` names a row the page
-    draws its own way: the time limit, which it may let the reader set."""
+    draws its own way: the time limit, which it may let the reader set. The
+    config's row, where the config names several scenarios, also holds by
+    scenario (`ran`) the sentence that the page is about that one because a
+    check of it just ended done; its `text` gives the reason the page has
+    otherwise."""
     rows: list[dict[str, Any]] = []
 
     def row(kind: str, text: str, behind: list[tuple[str, str]] | None = None,
@@ -651,15 +655,28 @@ def settings(st: dict, head: str, says: dict[str, list[str]], cfg: Config | None
     else:
         names = known.get("scenarios") or []
         scenario = known["scenario"]
+        local = Said("ready.set.config.local", "`local.yml` beside it is applied on top.") if known.get("local") else None
+
+        def and_local(text: Said) -> Said:
+            return joined([text, local]) if local else text
+
+        def others(name: str) -> str:
+            return ", ".join(f"`{n}`" for n in names if n != name)
+
         text: Said = Said("ready.set.config.one", f"`echolot.yml`, scenario `{scenario}`.", scenario=scenario)
+        ran: dict[str, Said] = {}
         if len(names) > 1:
-            others = ", ".join(f"`{n}`" for n in names if n != scenario)
             text = Said("ready.set.config.several", f"`echolot.yml` names {len(names)} scenarios. This page is about "
-                        f"`{scenario}`: the open investigation's, else the first. The others: {others}.",
-                        n=len(names), scenario=scenario, others=others)
-        if known.get("local"):
-            text = joined([text, Said("ready.set.config.local", "`local.yml` beside it is applied on top.")])
-        row("config", text, status_config)
+                        f"`{scenario}`: the open investigation's, else the first. The others: {others(scenario)}.",
+                        n=len(names), scenario=scenario, others=others(scenario))
+            # The sentence for each scenario a check that ended done may put
+            # the page on (`check.on_run`): the page picks the one it is about.
+            ran = {name: and_local(Said("ready.set.config.several_ran", f"`echolot.yml` names {len(names)} scenarios. "
+                                   f"This page is about `{name}`: the check that just ended. The others: "
+                                   f"{others(name)}.", n=len(names), scenario=name, others=others(name)))
+                   for name in names}
+        row("config", and_local(text), status_config)
+        rows[-1]["ran"] = ran
 
     # The build to measure, from the repository.
     found = facts.app if facts is not None else None
