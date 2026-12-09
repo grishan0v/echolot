@@ -52,16 +52,16 @@ Codex и Cursor — это просто текст: четыре скилла, �
 - несколько строк в `.gitignore` или, при запуске `init --private`, в
   `.git/info/exclude` самого репозитория;
 - файлы для выбранных вами агентов при `echolot init`: слой `.claude/`, блок
-  между маркерами `<!-- echolot -->` в `AGENTS.md`, `GEMINI.md` или
+  между строками `<!-- echolot -->` в `AGENTS.md`, `GEMINI.md` или
   `.github/copilot-instructions.md`, `.cursor/rules/echolot.mdc`, а для Codex
   — `.codex/rules/echolot.rules`, выпускающий из песочницы `echolot`,
   `./gradlew` и `adb`;
-- на время расследования — временные маркеры трассировки в исходниках,
+- на время расследования — метки агента в исходниках,
   разрешённых в `instrumentation.allowed`. Команда `echolot mark --remove`
   удаляет их.
 
 [`echolot uninit`](agent-layer.md#удаление-echolot-uninit) удаляет то, что
-записал `init`, и маркеры, а с `--data` — ещё конфиг и `.echolot/`; сначала
+записал `init`, и метки, а с `--data` — ещё конфиг и `.echolot/`; сначала
 показывает, что именно удалит.
 
 Вне проекта:
