@@ -229,8 +229,10 @@ def _next(step: dict[str, Any], red: bool = True) -> str:
     if step.get("command"):
         command = kit.command("next-cmd", step["command"], "next-said")
     how = f'<p class="small sub measure">{kit.prose(step["how"])}</p>' if step.get("how") and command else ""
+    # What echolot itself says of the step, quoted under the page's sentence (#1676).
+    says = _behind(step.get("says") or [])
     return (f'<section class="stack gap-3" aria-labelledby="next-h"><h2 class="h2" id="next-h">{e(t("start.next"))}</h2>'
-            f'{note}<p class="measure">{kit.prose(step["text"])}</p>{command}{how}</section>')
+            f'{note}<p class="measure">{kit.prose(step["text"])}</p>{says}{command}{how}</section>')
 
 
 # ---------------------------------------------------------------------------

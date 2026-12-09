@@ -1808,7 +1808,7 @@
   "ready.next.init_older": "echolot's files in this project are from an older version. This brings them up to date.",
   "ready.next.doctor": "This computer's last self-check did not pass, so no report made here can be trusted. Run it again and fix what it names.",
   "ready.next.setup": "echolot does not know this app yet: the project has no `echolot.yml`. An agent writes it from the repository and one trial recording.",
-  "ready.next.fix_config": "`echolot.yml` is there and does not load, so nothing can be read from it. Fix what this names, then press Refresh: {said}",
+  "ready.next.fix_config": "`echolot.yml` is there and does not load, so nothing can be read from it. Fix what echolot says below, then press Refresh.",
   "ready.next.earlier_question": "the earlier question",
   "ready.next.resume": "An investigation is open: \"{question}\". An agent asks whether to carry on with it or to start a new one.",
   "ready.next.init_force": "One thing only you can settle first: some files under `.claude/` differ from the ones this echolot installs and may carry edits made here. `echolot init` lists them, and `echolot init --all` overwrites them: keep the edits with git before that.",

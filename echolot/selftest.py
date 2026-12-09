@@ -19605,6 +19605,23 @@ def _verdict_path_check(_report):
     debug = scan._measures({"name": "debug", "debuggable": True})
     assert ready._verdict(debug) is debug and i18n.said(debug, "ru").count(":") == 0, i18n.said(debug, "ru")
 
+
+@logic("start page: the step of a config that does not load is a sentence of the page's that ends on its own, and "
+       "echolot's words on the config are quoted under it, as the terminal prints them (#1676)")
+def _fix_config_quote_check(_report):
+    from . import ready
+    from .pages import i18n, start_page
+
+    error = "echolot.yml: does not parse (line 21, column 14): expected ',' or ']', but got ':'"
+    text = ready.Said("ready.next.fix_config", "`echolot.yml` is there and does not load, so nothing can be read from "
+                      "it. Fix what echolot says below, then press Refresh.")
+    assert i18n.english(text) == str(text), i18n.english(text)
+    assert i18n.said(text, "ru").endswith("затем нажмите «Обновить».") and "parse" not in i18n.said(text, "ru")
+    with i18n.use("ru"):
+        drawn = start_page._next({"text": text, "says": [("echolot", error)]})
+    assert '<code class="out">echolot.yml: does not parse (line 21, column 14): expected &#x27;,&#x27; or ' in drawn, drawn
+    assert drawn.index('<p class="measure">') < drawn.index('<p class="says">'), drawn
+
 @logic("answer page: every way an agent's run ends with no answer is a sentence of the catalogs, its English the "
        "engine's own word for word, said in the page's language with the client's name and the minutes in it (#1657)")
 def _agent_card_ends_check(_report):

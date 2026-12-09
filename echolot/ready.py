@@ -524,13 +524,14 @@ def next_step(st: dict, says: dict[str, list[str]], cfg: Config | None) -> dict[
                     command=ask if ask != "echolot guide" else "echolot guide setup", how=how_agent)
     elif kind == "fix-config":
         # The reason in the step itself: under All settings alone it is
-        # folded away. Its own backticks are taken off, so none of them
-        # pairs with the sentence's; `project_state` already names the file
-        # as it is in the project.
-        said = str(st["config"]["error"]).replace("`", "'")
+        # folded away. It is echolot's own line, in English in every
+        # language, so the page quotes it under the sentence as the
+        # terminal prints it (`says`) and does not run it on inside a
+        # sentence of its own (#1676). `project_state` already names the
+        # file as it is in the project.
         step.update(text=Said("ready.next.fix_config", "`echolot.yml` is there and does not load, so nothing can "
-                              f"be read from it. Fix what this names, then press Refresh: {said}", said=said),
-                    how=None)
+                              "be read from it. Fix what echolot says below, then press Refresh."),
+                    says=[("echolot", str(st["config"]["error"]))], how=None)
     elif kind == "resume-or-new":
         question = (st.get("hunt") or {}).get("question") or Said("ready.next.earlier_question",
                                                                    "the earlier question")

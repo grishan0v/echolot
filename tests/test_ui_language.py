@@ -1579,6 +1579,24 @@ def _visible_outside_code(markup: str) -> str:
     return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", markup)).split())
 
 
+def test_fix_the_config_quotes_the_parsers_words_apart_from_the_pages_sentence(project):
+    """#1676: the step of a config that does not parse ran the parser's
+    English on at the end of the page's sentence, "… затем нажмите
+    «Обновить»: echolot.yml: does not parse (line 2, …)". The sentence ends
+    on its own, in the page's language; echolot's line is quoted under it,
+    in code, as the terminal prints it."""
+    project.app().config("project: [\n").agents().doctor()
+    for code, ends in (("ru", "затем нажмите «Обновить»."), ("en", "then press Refresh.")):
+        page = get(site_of(project), "", Cookie=f"echolot-lang={code}").body
+        step = re.search(r'<section[^>]*aria-labelledby="next-h".*?</section>', page, re.S).group(0)
+        sentence = _visible_outside_code(re.search(r'<p class="measure">.*?</p>', step, re.S).group(0))
+        check(f"the sentence ends on its own ({code})", sentence.endswith(ends) and "parse" not in sentence, sentence)
+        quoted = re.search(r'<p class="says"><span class="who">echolot</span> <code class="out">(.*?)</code></p>', step, re.S)
+        check(f"and the parser's words are quoted in code under it ({code})",
+              quoted is not None and "echolot.yml: does not parse (line 2, column 1)" in html.unescape(quoted.group(1)),
+              step[:600])
+        check(f"nothing of the parser's past the code ({code})", "does not parse" not in _visible_outside_code(step), step)
+
 @pytest.mark.parametrize("state", ["ready, no report", "a report"])
 def test_all_settings_is_said_in_the_pages_language(project, state):
     """The drawer of a page in Russian says its rows, its sentences and the

@@ -199,7 +199,9 @@ line beside the button, unless something is running.
 it brings an older install up to date, and the agent's command where the step
 is an agent's (writing an `echolot.yml` the page cannot draft, resuming an
 investigation). It is the step `echolot` names, said in a plain sentence, with
-the command to copy.
+the command to copy. Where `echolot.yml` does not load, the sentence says to
+fix it, and what echolot says is wrong with the file is quoted under it, as
+the terminal prints it.
 
 **Self-check** stands in its place after a self-check that did not pass. It
 names the checks that failed, as the run log keeps them, and **Check computer**
