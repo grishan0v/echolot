@@ -148,7 +148,12 @@ def layout(view: dict[str, Any], check: dict[str, Any] | None, setup: dict[str, 
         # the page's last one ended is from before it, and the hunt is the
         # news (#1698). The agent's answer still comes first. Its rounds are
         # the reports it filed where no agent of the page's counts them.
-        return _hunting(dig or {"rounds": _rounds_open(view)}, many, going=False)
+        inv = _open_one(view)
+        if not dig or dig.get("hunt") != inv.get("n"):
+            # Opened from a terminal: an agent of its own works in it, and the
+            # head's press opens it, not a second agent on its question.
+            return _hunting({"rounds": len(inv.get("reports") or ())}, many, going=False, terminal=True)
+        return _hunting(dig, many, going=False)
     if status in _CUT:
         return _failed(run, offer, many)
     far = (check or {}).get("far")
@@ -182,14 +187,14 @@ def layout(view: dict[str, Any], check: dict[str, Any] | None, setup: dict[str, 
 
 def _open(view: dict[str, Any]) -> bool:
     """Whether the project's current investigation is open."""
-    return any(inv.get("current") and inv.get("status") == "open" for inv in view.get("investigations") or ())
+    return bool(_open_one(view))
 
 
-def _rounds_open(view: dict[str, Any]) -> int:
-    """The rounds of the project's open investigation: the reports it filed
-    that read (`ready.investigations`)."""
-    inv = next((i for i in view.get("investigations") or () if i.get("current") and i.get("status") == "open"), {})
-    return len(inv.get("reports") or ())
+def _open_one(view: dict[str, Any]) -> dict[str, Any]:
+    """The project's current investigation where it is open, as
+    `ready.investigations` reads it (its number, the reports it filed that
+    read); else empty."""
+    return next((i for i in view.get("investigations") or () if i.get("current") and i.get("status") == "open"), {})
 
 
 def _setup_head(step: dict[str, Any], setting_up: str | None) -> str:
@@ -419,11 +424,14 @@ def _far(rep: dict[str, Any], run: dict[str, Any], offer: dict[str, Any], many: 
                   _check_press(offer, "check"), lay.kpis, Cards(("board",), ("run", "launches"), ("check",)), many)
 
 
-def _hunting(dig: dict[str, Any], many: frozenset[str], going: bool) -> Layout:
-    """An investigation open: an agent the page started at work, with Stop,
-    or one left open, which an agent carries on."""
+def _hunting(dig: dict[str, Any], many: frozenset[str], going: bool, terminal: bool = False) -> Layout:
+    """An investigation open: an agent the page started at work, with Stop;
+    one the page started left open, which an agent carries on; or one opened
+    from a terminal, whose own agent works in it, which the press opens
+    (#1698)."""
     rounds = int(dig.get("rounds") or 0)
     primary = (Primary("dash.primary.stop", "dig-stop", enabled=not dig.get("stopping")) if going
+               else Primary("dash.primary.open_hunt", "hunt-open") if terminal
                else Primary("dash.primary.dig", "dig-ask"))
     return Layout(HUNTING, Headline("dash.head.hunting", {"round": rounds}), primary, (),
                   Cards(("investigation",), ("for_agent", "compare")), many)

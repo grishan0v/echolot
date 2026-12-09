@@ -2853,5 +2853,11 @@ def test_an_investigation_opened_from_a_terminal_heads_the_page_over_the_check_b
           and page.one("main").one("div", "dash").attrs["data-state"] == "hunting", page.one("h1").text)
     sub = page.one("p", "dash-sub").text
     check("its round under it, the reports it filed", sub == {"en": "Round 1", "ru": "Раунд 1"}[code], sub)
+    go = page.one("div", "dash-act").one("a", id="dash-go")
+    check("the head's press opens the investigation, not a second agent",
+          go.text.strip() == {"en": "Open the investigation", "ru": "Открыть расследование"}[code]
+          and go.attrs["href"].endswith("/hunt/1/answer"), (go.text, go.attrs))
+    card = page.one("section", id="investigation")
+    check("and the card's foot does not say it again", not card.all("a", "bd-go"), card.text)
     check("with the investigation's card, and no regression's board", page.all("section", id="investigation")
           and not page.all("section", id="board"), [s.attrs.get("id") for s in page.all("section")])

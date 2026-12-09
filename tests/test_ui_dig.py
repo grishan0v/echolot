@@ -1134,8 +1134,10 @@ def test_the_investigation_card_says_the_question_three_figures_and_the_last_rou
     check("and how much it recorded", all("recorded" in li.text for li in steps.all("li")), steps.text)
     check("each round's number once, in its name", steps.all("li")[0].text.startswith("Round 3")
           and not steps.all("span", "inv-k"), steps.text)
-    check("and its page, with the earlier rounds, is at the foot", card.one("a", "bd-go").text == "Open the investigation"
-          and card.one("a", "bd-go").attrs["href"] == f"/{site.token}/hunt/1/answer")
+    # Opened from a terminal, the head's press is its page (#1698).
+    go = start.one("a", id="dash-go")
+    check("and its page, with the earlier rounds, is the head's press", not card.all("a", "bd-go")
+          and go.text.strip() == "Open the investigation" and go.attrs["href"] == f"/{site.token}/hunt/1/answer")
     check("the list of investigations does not say it again", not start.all("ul", "invs"))
 
 

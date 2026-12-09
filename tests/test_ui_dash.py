@@ -329,11 +329,17 @@ def test_hunting(many):
     assert (out.primary.key, out.primary.target, out.primary.enabled) == ("dash.primary.stop", "dig-stop", True)
     assert out.cards == cards(("investigation",), ("for_agent", "compare"))
     assert out.kpis == ()
-    # An investigation left open, no agent of the page's at work: an agent
-    # carries it on.
+    # An investigation the page started, left open with its agent gone: an
+    # agent carries it on.
     open_ = [{"n": 3, "current": True, "status": "open"}]
-    out = dash.layout(view(many, investigations=open_), check(many), None, None, reports(many))
+    left = {**dig, "status": "done", "verdict": False}
+    out = dash.layout(view(many, investigations=open_), check(many), None, left, reports(many))
     assert out.state == dash.HUNTING and out.primary.target == "dig-ask" and out.kpis == ()
+    # One opened from a terminal, with an agent of its own: the press opens
+    # it, not a second agent on its question (#1698).
+    out = dash.layout(view(many, investigations=open_), check(many), None, None, reports(many))
+    assert out.state == dash.HUNTING and (out.primary.key, out.primary.target) == (
+        "dash.primary.open_hunt", "hunt-open") and out.kpis == ()
 
 
 @AMOUNTS
@@ -350,6 +356,13 @@ def test_an_investigation_from_a_terminal_lays_out_the_hunt_over_the_check_befor
     assert (out.state, out.headline.key) == (dash.HUNTING, "dash.head.hunting"), out
     # Its rounds are the reports it filed: no agent of the page's counts them.
     assert out.headline.numbers == {"round": 2}, out.headline
+    # And its press opens it: an agent of its own works in it.
+    assert (out.primary.key, out.primary.target) == ("dash.primary.open_hunt", "hunt-open"), out.primary
+    # An agent the page ran in an earlier investigation is not this one's.
+    earlier = {"status": "done", "hunt": 2, "rounds": 4, "verdict": False}
+    out = dash.layout(view(many, investigations=open_), check(many, run=run), None, earlier,
+                      reports(many, level="needs_attention"))
+    assert (out.primary.target, out.headline.numbers) == ("hunt-open", {"round": 2}), out
     assert out.cards == cards(("investigation",), ("for_agent", "compare")) and out.kpis == ()
     # A run that broke before it is no news over it either.
     for cut in ("failed", "stopped"):
