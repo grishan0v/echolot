@@ -19534,9 +19534,25 @@ def _build_verdicts_check(_report):
         assert key in i18n.catalog("ru"), key
     verdict = scan._measures({"name": "debug", "debuggable": True})
     assert verdict == "no — debuggable: the runtime runs slower and differently", verdict
-    assert i18n.said(verdict, "ru") == "нет — отладочная: среда выполнения работает медленнее и иначе"
+    assert i18n.said(verdict, "ru") == "нет — отладочная, в ней среда выполнения работает медленнее и иначе"
     nightly = scan._measures({"name": "nightly", "debuggable": False, "profileable_main": "app/src/main/AndroidManifest.xml"})
     assert i18n.said(nightly, "ru") == "да — как релизная, и profileable благодаря app/src/main/AndroidManifest.xml"
+
+@logic("settings: the file a build's verdict names is in code on the page, in every language, and scan's own text "
+       "keeps it bare (#1708)")
+def _verdict_path_check(_report):
+    from . import ready, scan
+    from .pages import i18n
+
+    verdict = scan._measures({"name": "nightly", "debuggable": False,
+                              "profileable_main": "app/src/main/AndroidManifest.xml"})
+    assert verdict == "yes — release-like, and profileable by app/src/main/AndroidManifest.xml", verdict
+    shown = ready._verdict(verdict)
+    assert shown == "yes — release-like, and profileable by `app/src/main/AndroidManifest.xml`", shown
+    assert i18n.english(shown) == str(shown), i18n.english(shown)
+    assert i18n.said(shown, "ru") == "да — как релизная, и profileable благодаря `app/src/main/AndroidManifest.xml`"
+    debug = scan._measures({"name": "debug", "debuggable": True})
+    assert ready._verdict(debug) is debug and i18n.said(debug, "ru").count(":") == 0, i18n.said(debug, "ru")
 
 @logic("answer page: every way an agent's run ends with no answer is a sentence of the catalogs, its English the "
        "engine's own word for word, said in the page's language with the client's name and the minutes in it (#1657)")

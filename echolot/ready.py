@@ -185,6 +185,21 @@ def scan_says(facts: scan_mod.Facts | None) -> dict[str, list[str]]:
     return said
 
 
+# scan's verdicts that name a file or a plugin, and the placeholder it is in.
+_VERDICT_PATHS = {"scan.measure.profileable_by": "by", "scan.measure.own_manifest": "path"}
+
+
+def _verdict(said: Any) -> Any:
+    """scan's verdict on a build as the page says it: the file or plugin it
+    names in code, as every other name on the page is. scan's own text, which
+    the CLI prints, keeps it bare (#1708)."""
+    arg = _VERDICT_PATHS.get(getattr(said, "key", None) or "")
+    if arg is None or not said.args.get(arg):
+        return said
+    name = str(said.args[arg])
+    return Said(said.key, str(said).replace(name, f"`{name}`"), **{**said.args, arg: f"`{name}`"})
+
+
 def _sentence(text: str) -> str:
     """A line of the CLI's as the end of a sentence of the page's."""
     text = " ".join(str(text).split())
@@ -656,14 +671,15 @@ def settings(st: dict, head: str, says: dict[str, list[str]], cfg: Config | None
             # `measure` is scan's answer to "measure on it?": "yes —
             # release-like and profileable", "no — debuggable: …", which a
             # page says in its language (#1671).
-            measure = chosen["measure"]
+            measure = _verdict(chosen["measure"])
             text = Said("ready.set.build.chosen", f"`{chosen['name']}`. Measure on it: {measure}.",
                         name=chosen["name"], measure=measure)
             if chosen.get("application_id"):
                 text = joined([text, Said("ready.set.build.installs", f"It installs as `{chosen['application_id']}`.",
                                           id=chosen["application_id"])])
-            others = joined([Said("ready.set.build.other", f"`{v['name']}`: {v['measure']}", name=v["name"],
-                                  measure=v["measure"]) for v in facts.variants if v["name"] != chosen["name"]], "; ")
+            others = joined([Said("ready.set.build.other", f"`{v['name']}`: {_verdict(v['measure'])}", name=v["name"],
+                                  measure=_verdict(v["measure"])) for v in facts.variants
+                             if v["name"] != chosen["name"]], "; ")
             row("build", text, start,
                 more=[Said("ready.set.build.others", f"The other builds, and whether to measure on each. {others}.",
                            others=others)] if others else [])

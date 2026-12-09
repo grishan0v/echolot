@@ -1258,6 +1258,23 @@ def test_every_message_the_start_page_held_is_still_on_it(tmp_path, monkeypatch,
     check("every message the start page held is on it", START_KEYS <= shown, sorted(START_KEYS - shown))
 
 
+def test_a_build_verdict_sets_its_path_in_code_and_reads_whole_in_russian(project):
+    """#1708: in All settings › Build to measure, the file a verdict names,
+    `app/src/main/AndroidManifest.xml`, is in code as every name on the page
+    is, in English and in Russian; and the Russian debug verdict has one
+    colon, not two in a row."""
+    START_STATES["ready, no report"](project)
+    project.doctor()
+    for code in ("ru", "en"):
+        page = get(site_of(project), "", Cookie=f"echolot-lang={code}").body
+        drawer = re.search(r'<div class="drawer" id="settings".*?(?=<div class="drawer"|<script>)', page, re.S).group(0)
+        row = re.search(r"<dt>(?:Сборка для замеров|Build to measure)</dt><dd>(.*?)</dd>", drawer, re.S).group(1)
+        check(f"the manifest's path in code ({code})", re.search(r"<code[^>]*>app/src/main/AndroidManifest.xml</code>", row)
+              is not None, row)
+        if code == "ru":
+            check("one colon in the debug verdict", "нет — отладочная, в ней среда выполнения работает медленнее и "
+                  "иначе" in html.unescape(re.sub(r"<[^>]+>", "", row)), row)
+
 def test_a_moment_in_perfetto_ui_writes_nothing_past_the_catalog(monkeypatch, marked):
     given = Given(monkeypatch)
     moment = timeline_mod.Moment("the longest occurrence", "main_thread_waits", "worker_pool_#", 0,
@@ -1581,6 +1598,6 @@ def test_all_settings_says_scans_verdict_on_each_build_in_the_pages_language(pro
     left = [said for said in ("yes —", "no —", "release-like", "debuggable", "profileable by") if said in shown["ru"]]
     check("no verdict of scan's in English past the code", not left, (left, shown["ru"][:600]))
     check("each said in Russian", "Замерять на ней: да — как релизная, и profileable." in shown["ru"]
-          and "нет — отладочная: среда выполнения работает медленнее и иначе" in shown["ru"], shown["ru"][:600])
+          and "нет — отладочная, в ней среда выполнения работает медленнее и иначе" in shown["ru"], shown["ru"][:600])
     check("and in English as scan says them", "Measure on it: yes — release-like and profileable." in shown["en"]
           and "no — debuggable: the runtime runs slower and differently;" in shown["en"], shown["en"][:600])

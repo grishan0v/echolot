@@ -1886,7 +1886,7 @@
   "ready.set.config.local": "Поверх него применяется `local.yml`, лежащий рядом.",
   "ready.set.build.chosen": "`{name}`. Замерять на ней: {measure}.",
   "ready.set.build.installs": "Ставится как `{id}`.",
-  "scan.measure.debuggable": "нет — отладочная: среда выполнения работает медленнее и иначе",
+  "scan.measure.debuggable": "нет — отладочная, в ней среда выполнения работает медленнее и иначе",
   "scan.measure.non_minified": "нет — собрана без R8, чтобы генерировать профили, поэтому её код не тот, что запускают пользователи: замеряйте на {twin}",
   "scan.measure.profileable_by": "да — как релизная, и profileable благодаря {by}",
   "scan.measure.profileable": "да — как релизная, и profileable",
