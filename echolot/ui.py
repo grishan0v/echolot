@@ -288,6 +288,9 @@ def _start(visit: Visit, params: dict[str, str]) -> Page:
     site = visit.site
     view = ready.read(site.project, site.config, site.src, site.tp_binary, st=visit.st)
     found = check.view(site.project, visit.st, view["ready"]) if site.url("check") else None
+    # A check that ended done is news about its own scenario: the page, its
+    # report and the chosen card are that scenario's while it is on show.
+    found = check.on_run(found, visit.st) if found else None
     if found and found["run"] and found["run"].get("switch"):
         # The way that builds nothing, after a macrobenchmark's round that
         # wrote no trace, where the file lets the page make the change.
