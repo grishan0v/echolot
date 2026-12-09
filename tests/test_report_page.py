@@ -1783,7 +1783,7 @@ def test_every_bar_on_a_tile_is_named_by_its_short_name(fixture_report):
 def whole_recording(budget=None):
     """A scroll scenario's report whose window is the whole recording,
     20 s as the scenario set it, with two checks worth a look."""
-    rep = make([entry("binder_txn", [row("Sync", 41.0)]), entry("gc_pressure", [row("gc", 90.0)])],
+    rep = make([entry("binder_txn", [row("Sync", 41.0, runs="5/5")]), entry("gc_pressure", [row("gc", 90.0, runs="5/5")])],
                duration=20000.0, budget=budget, runs=5, startup=False)
     rep["window"]["defined_by"] = "whole"
     return plain.annotate(rep)
@@ -1809,3 +1809,7 @@ def test_a_whole_recording_heads_with_what_the_checks_found(lang):
     check("no fastest, median and slowest of the recording's length", not page.all("ul", "cal"))
     tile = page.one("article", "lim-tile").text
     check("the Time limit card names the recording, not a launch", sub in tile and launch.lower() not in tile.lower(), tile)
+    # The head and its line count five recordings, and so does every check's row.
+    with i18n.use(lang):
+        five, three = i18n.t("report.in_all.recording", n=5), i18n.t("report.in_all.recording", n=3)
+    check("the rows count the recordings the line does", five in page.text and three not in page.text, page.text[:400])

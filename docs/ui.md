@@ -1073,7 +1073,7 @@ hidden.
   investigation's reports and the report of recordings from elsewhere have
   the same links. A scenario whose window is the whole recording runs as
   long as it was set to, so its length says nothing of the app: its report
-  heads with what the checks found ("2 checks are worth a look"), draws no
+  heads with what the checks found ("2 checks worth a look"), draws no
   fastest, median and slowest of that length, and its Time limit card names
   the recording, not a launch.
 - **Agent's answer** is the newest investigation as

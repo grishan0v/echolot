@@ -855,7 +855,7 @@
   "report.head.runs.run": {"one": "{n} run", "other": "{n} runs"},
   "report.head.runs.recording": {"one": "{n} recording", "other": "{n} recordings"},
   "report.head.found.red": {"one": "{n} check needs attention", "other": "{n} checks need attention"},
-  "report.head.found.yellow": {"one": "{n} check is worth a look", "other": "{n} checks are worth a look"},
+  "report.head.found.yellow": {"one": "{n} check worth a look", "other": "{n} checks worth a look"},
   "report.head.found.none": "No check found anything to look at",
   "again.why.init": "Not yet: echolot is not set up in this project. The step that comes first is on the {overview} page.",
   "again.why.init_older": "Not yet: echolot's files in this project are from an older version. The step that comes first is on the {overview} page.",
