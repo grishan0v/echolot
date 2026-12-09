@@ -262,8 +262,69 @@ def test_regress(many):
     assert out.cards == cards(("board",), ("for_agent", "launches", "compare"), ("check",))
     assert out.headline.key == "dash.head.took" and out.headline.numbers["took"] == 1209.6
     # The run counted two checks that need attention: that, over the report's own count.
-    assert out.kpis == (Kpi("dash.kpi.took.launch", 1209.6, "took", "needs_attention"), Kpi("dash.kpi.limit", 2000, "limit"),
-                        Kpi("dash.kpi.attention", 2), Kpi("dash.kpi.runs.launch", 5))
+    assert out.kpis == (Kpi("dash.kpi.limit", 2000, "limit"), Kpi("dash.kpi.attention", 2),
+                        Kpi("dash.kpi.runs.launch", 5))
+
+
+def timed(level: str = "needs_attention") -> dict[str, Any]:
+    """`ready.latest`'s entry of a cold start of 712 ms against a 0.5 s
+    limit, its launches close enough that the head's tenths read two of
+    them alike."""
+    return {**reports(level=level)[0], "took_ms": 712.0, "attention": 2, "plain": "Over its limit.",
+            "verdict": {"level": level, "budget_ms": 500, "ratio": 1.424},
+            "spread": [("fastest", 688.0), ("median", 712.0), ("slowest", 741.0)]}
+
+
+def drawn(rep: dict[str, Any], lang: str, compared: dict[str, Any] | None = None) -> tuple[dash.Layout, str]:
+    """The layout of `rep` and the start page drawn from it, in `lang`."""
+    from echolot.pages import i18n, start_page
+
+    page_view = view()
+    page_view["ready"] = [{**line, "text": "Ready.", "state": "Ready", "lead": "Ready"} for line in page_view["ready"]]
+    page_view.update(latest=[rep], settings=[], behind=[], project="/work/app", scenario="coldStart")
+    ran = check(run={"status": "done", "report": True, "rows": [], "counts": [("red", 2, "")]})
+    lay = dash.layout(page_view, ran, None, None, [rep], compared)
+    with i18n.use(lang):
+        return lay, start_page.render(page_view, lambda name, **kw: None, check=ran, layout=lay, compared=compared)
+
+
+@pytest.mark.parametrize("lang", ["en", "ru"])
+def test_the_head_of_a_timed_report_says_its_time_once(lang):
+    """Over its limit, the head says the time and how it stands to the
+    limit, and the figures under it said both again, "0.7 s launch · Over
+    the limit · 0.5 s limit", beside a Launches card whose median read
+    "0.71 s". The figures leave the time to the head and keep what it does
+    not say, the limit among them; the median reads as the head does."""
+    import re
+
+    lay, page = drawn(timed(), lang)
+    assert lay.state == dash.REGRESS and lay.headline.key == "dash.head.took"
+    assert not any(k.key.startswith("dash.kpi.took.") for k in lay.kpis), lay.kpis
+    assert lay.kpis == (Kpi("dash.kpi.limit", 500, "limit"), Kpi("dash.kpi.attention", 2),
+                        Kpi("dash.kpi.runs.launch", 5))
+    head = re.search(r'<h1 class="h1">[^<]* — ([^<]*)</h1>', page)
+    median = re.search(r'<li class="ln-c ln-md"><span>[^<]*</span><b>([^<]*)</b></li>', page)
+    assert head and median and head.group(1) == median.group(1), (head, median)
+    # The launches stay apart, one precision through the page: the limit in
+    # the head's digits too.
+    cells = re.findall(r'<li class="ln-c[^"]*"><span>[^<]*</span><b>([^<]*)</b></li>', page)
+    assert len(set(cells)) == 3, cells
+    figures = re.search(r'<dl class="dash-kpis".*?</dl>', page).group(0)
+    assert head.group(1) not in figures and ("0.50" if lang == "en" else "0,50") in figures, figures
+    assert figures.count('class="dash-kpi"') == 3, figures
+
+
+def test_a_head_that_does_not_say_the_time_leaves_it_to_the_figures():
+    """Under a head on the change between two reports, which says no time of
+    its own, the figures keep the time and where it stands to its limit."""
+    out = dash.layout(view(), check(), None, None, reports(level="fine"), comparison("worse"))
+    assert out.state == dash.REGRESS and out.headline.key == "dash.head.worse"
+    assert out.kpis[0] == Kpi("dash.kpi.took.launch", 1209.6, "took", "fine"), out.kpis
+    # With no time to say, the head is the verdict's word: no figure to leave out.
+    rep = {**reports()[0], "verdict": {"level": "fine", "budget_ms": 2000}}
+    del rep["took_ms"]
+    out = dash.layout(view(), check(), None, None, [rep])
+    assert out.headline.key == "plain.verdict.word.fine" and out.kpis[0].key == "dash.kpi.attention", out.kpis
 
 
 def comparison(movement: str, before: float = 423.0, after: float = 712.0) -> dict[str, Any]:

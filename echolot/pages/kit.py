@@ -625,7 +625,7 @@ def figure(value: str, of_html: str = "", chip_html: str = "") -> str:
 # a page's times: one unit and one precision (#1506, #1530)
 
 
-def limits_unit(took: float, limit: float | None) -> tuple[str, int]:
+def limits_unit(took: float, limit: float | None, beside_it: Sequence[float] = ()) -> tuple[str, int]:
     """The unit and the digits a page says a report's times in: the limit's,
     as it was set (`plain.hum_limit`): seconds from a 100 ms limit, to a
     tenth or to as many digits as the limit has, whole milliseconds under
@@ -634,12 +634,16 @@ def limits_unit(took: float, limit: float | None) -> tuple[str, int]:
     where the time would read as its limit and is not it. Without a limit,
     whole milliseconds under a second, as `plain.hum_pair` says two times
     there ("423 ms", not "0.4 s" beside a median of "0.42 s"), and from a
-    second the unit `plain.hum` says the time in, to a tenth of a second."""
+    second the unit `plain.hum` says the time in, to a tenth of a second.
+    The launches said beside the time (`beside_it`, its fastest, median and
+    slowest) take the digits that keep them apart (`digits_apart`), and the time
+    and its limit take them too: the median of the launches reads as the
+    time does, "0.71 s" under a head of "0.71 s", never of "0.7 s"."""
     if not limit or limit <= 0:
         if 1 <= took < 1000:
-            return "ms", 0
+            return "ms", digits_apart(beside_it, "ms", 0)
         number, unit = plain.hum(took).split(" ")
-        return unit, len(number.split(".")[1]) if "." in number else 0
+        return unit, digits_apart(beside_it, unit, len(number.split(".")[1]) if "." in number else 0)
     number, unit = plain.hum_limit(limit).split(" ")
     digits = len(number.split(".")[1]) if "." in number else 0
     if unit == "s":
@@ -647,17 +651,33 @@ def limits_unit(took: float, limit: float | None) -> tuple[str, int]:
     most = 3 if unit == "s" else max(digits, 1)
     while digits < most and in_unit(took, unit, digits) == in_unit(limit, unit, digits) and took != limit:
         digits += 1
-    return unit, digits
+    return unit, digits_apart(beside_it, unit, digits)
+
+
+def digits_apart(times: Sequence[float], unit: str, digits: int) -> int:
+    """The digits `times` are said in side by side, from `digits` on: one
+    more while two of them would read alike and are not, up to whole
+    milliseconds in seconds, a tenth of one in milliseconds. "1.21 · 1.24 ·
+    1.31 s", not "1.2 · 1.2 · 1.3 s", whose spread is gone; two times that
+    are the same read alike."""
+    most = max(digits, 3 if unit == "s" else 1)
+    while digits < most:
+        said = {in_unit(ms, unit, digits) for ms in times}
+        if len(set(times)) <= len(said):
+            break
+        digits += 1
+    return digits
 
 
 def in_unit(ms: float, unit: str, digits: int) -> str:
     return f"{ms / 1000 if unit == 's' else ms:.{digits}f} {unit}"
 
 
-def took_said(took: float, limit: float | None) -> tuple[str, str]:
+def took_said(took: float, limit: float | None, beside_it: Sequence[float] = ()) -> tuple[str, str]:
     """A report's time and its limit as the page says them, in the limit's
-    unit and digits (`limits_unit`), in the page's language."""
-    unit, digits = limits_unit(took, limit)
+    unit and digits and those its launches need (`limits_unit`), in the
+    page's language."""
+    unit, digits = limits_unit(took, limit, beside_it)
     return said_ms(in_unit(took, unit, digits)), said_ms(in_unit(limit, unit, digits)) if limit else ""
 
 
@@ -670,16 +690,13 @@ def said_ms(said: str) -> str:
 def beside(times: Sequence[float], head: str) -> list[str]:
     """Times in the unit, and with the digits, the head says its time in
     (`head`, as `plain` says it: "1.2 s", "480 ms"), so one precision runs
-    through the page (#1482 wrote one median in two precisions on the
-    comparison). Where two of them would read alike and are not, all take
-    one digit more (#1522): "1.21 · 1.24 · 1.31 s", not "1.2 · 1.2 · 1.3 s",
-    whose spread is gone."""
+    through the page. Where two of them would read alike and are not, all
+    take the digits that keep them apart (`digits_apart`): "1.21 · 1.24 · 1.31 s",
+    not "1.2 · 1.2 · 1.3 s", whose spread is gone. A head said with them
+    (`limits_unit`'s `beside_it`) already has those digits."""
     number, unit = head.split(" ")
-    digits = len(number.split(".")[1]) if "." in number else 0
-    said = [in_unit(ms, unit, digits) for ms in times]
-    if len(set(said)) < len(said) and len(set(times)) > len(set(said)):
-        said = [in_unit(ms, unit, digits + 1) for ms in times]
-    return [said_ms(x) for x in said]
+    digits = digits_apart(times, unit, len(number.split(".")[1]) if "." in number else 0)
+    return [said_ms(in_unit(ms, unit, digits)) for ms in times]
 
 
 def one_unit(times: Sequence[float], head: str | None = None) -> list[str]:

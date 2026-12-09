@@ -59,11 +59,15 @@ the limit has, whole milliseconds under that, so a time and its limit never
 read as "620 ms" and "0.5 s". With no limit, a time under a second is said
 in whole milliseconds, "423 ms", and from a second in seconds to a tenth;
 the report's page says its launches and its main thread in the same unit.
-The figures
-under it are that time with where it stands against the limit, the limit,
-how many checks need attention and how many launches the report read; a
-figure the report does not have is left out. They are not said again in the
-cards. While a check records, the figures give way to the card
+Where two launches of the card **Launches** would read alike at those
+digits, the time, its limit and the launches take one more, so the card's
+median reads as the head says the time: "0.71 s" over a limit of "0.50 s".
+The figures under it are that time with where it stands against the
+limit, the limit, how many checks need attention and how many launches the
+report read; a figure the report does not have is left out. Over the
+limit, where the head says the time and how many times the limit it is,
+the figures leave the time to it and keep the rest. They are not said
+again in the cards. While a check records, the figures give way to the card
 **Launches**, which follows it launch by launch.
 
 Over the limit, the left column is the **Checks** board and the right one

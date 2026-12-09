@@ -425,7 +425,7 @@ def test_rendering_leaves_the_report_as_it_was(fixture_report):
 def test_the_verdict_is_the_reports_first_sentence_and_the_rest():
     page = page_of(known())
     main_ = page.one("main")
-    check("the headline is the first sentence", main_.one("h1").text == "The launch takes 1.9 s", main_.one("h1").text)
+    check("the headline is the first sentence", main_.one("h1").text == "The launch takes 1.92 s", main_.one("h1").text)
     check("the rest, then how it was measured",
           told(main_) == "You allowed 0.5 s, so it takes 3.8 times as long. "
                                          "Measured on 3 launches, from 1.9 to 2.0 s.", told(main_))
@@ -477,7 +477,7 @@ def test_a_report_with_no_budget_is_grey_and_says_why():
     main_ = page_of(rep).one("main")
     check("no time limit, never fine", main_.one("p", "pg-sub").all("span")[0].text == "No time limit"
           and not main_.one("article", "launch").all("span", "st"))
-    check("the launch is still said", main_.one("h1").text == "The launch takes 1.1 s")
+    check("the launch is still said", main_.one("h1").text == "The launch takes 1.14 s")
     check("and that there is nothing to hold it against",
           told(main_).startswith("No time limit is set, so there is nothing to compare it with. "
                                                  "Measured on 5 launches"), told(main_))
@@ -622,7 +622,7 @@ def test_a_card_says_what_it_shows_and_folds_what_explains_it():
           and len(page.all("h1")) == 1)
     launch = page.one("article", "launch")
     check("the main thread's well is its heading and its bar, what the main thread is under Details",
-          launch.one("div", "mt").one("p", "mt-t").text == "How the main thread spent the 1.9 s"
+          launch.one("div", "mt").one("p", "mt-t").text == "How the main thread spent the 1.92 s"
           and launch.one("details", "foot").all("p")[-1].text.startswith("The main thread draws the screen"))
     row = rows_of(page)["gc_pressure"]
     check("a fine check's row is its name; what it said opens under it",
@@ -1522,7 +1522,7 @@ def test_a_missed_anchor_heads_the_page():
     check("under the page's head, above the first card and the first check",
           raw.index("<h1") < raw.index('id="window-warning"') < raw.index('class="tile launch') < raw.index('class="tile chk'))
     check("the headline judges nothing: the start page's head, what was measured and its time (#1540)",
-          page.one("h1").text == "The recording — 1.9 s", page.one("h1").text)
+          page.one("h1").text == "The recording — 1.92 s", page.one("h1").text)
     head = page.one("header", "pg-head").text
     check("and the callouts under it say why: no line under the head says it a third time",
           "could not find" not in head and "did not find" not in head, head)
@@ -1610,11 +1610,11 @@ def test_the_report_opens_with_a_head_of_its_verdict_its_numbers_and_one_action(
     check("the head comes first in the page, before any card",
           page.one("main").kids[0] is head)
     check("its h1 is the verdict's first sentence, the time in it",
-          head.one("h1").text == "The launch takes 1.9 s" and head.one("h1").one("span", "pg-num").text == "1.9 s",
+          head.one("h1").text == "The launch takes 1.92 s" and head.one("h1").one("span", "pg-num").text == "1.92 s",
           head.one("h1").text)
     said = [s.text for s in head.one("p", "pg-sub").all("span")]
     check("the line under it is the verdict, the limit and the launches",
-          said[:3] == ["Over the limit", "limit 0.5 s", "3 launches"], said)
+          said[:3] == ["Over the limit", "limit 0.50 s", "3 launches"], said)
     why = head.one("span", id="agent-head-why")
     check("and why Dig deeper is off, which a tick hides (`picks.js`)",
           why.text == "· flag a check to dig deeper" and why.one("span").attrs.get("aria-hidden") == "true", why.text)
@@ -1637,7 +1637,7 @@ def test_the_report_opens_with_a_head_of_its_verdict_its_numbers_and_one_action(
           and [c.attrs["class"] for c in cells] == ["cl", "cl md", "cl"],
           [(c.one("span").text, c.one("b").text, c.attrs["class"]) for c in cells])
     check("under them how many launches and the limit",
-          launch.one("p", "runs-k").text == "3 launches · limit 0.5 s", launch.one("p", "runs-k").text)
+          launch.one("p", "runs-k").text == "3 launches · limit 0.50 s", launch.one("p", "runs-k").text)
 
 
 def test_two_launches_are_two_cells_and_one_is_none():
@@ -1679,13 +1679,14 @@ _TIMES = re.compile(r"(\d+(?:[.,]\d+)?)\s?(s|ms|с|мс)\b")
 
 
 @pytest.mark.parametrize("code", ["en", "ru"])
-def test_the_reports_times_are_in_one_unit_and_to_one_decimal(code):
+def test_the_reports_times_are_in_one_unit_and_to_one_precision(code):
     """The head, the limit, the launches and the main thread's key say the
     launch's times as the start page does (#1530): in the limit's unit, to a
-    tenth of a second (the launches to a hundredth where two would read
-    alike, #1522), where the verdict's sentence says "1.005 s" to keep
-    its ratio its own, and the key's small parts "under 0.1 s", not "88 ms"
-    beside "0.8 s"."""
+    tenth of a second, and all of them to a hundredth where two launches
+    would read alike at a tenth (#1522), so the median reads as the head
+    does; where the verdict's sentence says "1.005 s" to keep its
+    ratio its own, and the key's small parts "0.09 s", not "88 ms" beside
+    "0.80 s"."""
     rep = make([entry("gc_pressure", [])], duration=1005.0, budget=300.0)
     rep["window"] |= {"duration_ms_min": 990.0, "duration_ms_max": 1210.0, "main_thread": {
         "on_cpu": 800.0, "sleeping": 88.0, "waiting_for_cpu": 0.0, "in_kernel": 82.0, "window_ms": 1005.0}}
@@ -1699,14 +1700,15 @@ def test_the_reports_times_are_in_one_unit_and_to_one_decimal(code):
     said = [m for part in parts for m in _TIMES.findall(part.text.replace("\xa0", " "))]
     check("there are the head's, the limit's and the key's", len(said) == 8, said)
     check("in one unit", {u in ("s", "с") for _, u in said} == {True}, said)
-    check("to one decimal", all(len(n.replace(",", ".").partition(".")[2]) == 1 for n, _ in said), said)
+    check("to a hundredth: at a tenth two launches would read 1.0 s",
+          all(len(n.replace(",", ".").partition(".")[2]) == 2 for n, _ in said), said)
     cells = [_TIMES.fullmatch(b.text.replace("\xa0", " ")).groups() for b in page.one("ul", "cal").all("b")]
     point = "." if code == "en" else ","
-    check("the launches, 990, 1005 and 1210 ms, in that unit too, to one digit more: at one, two would read 1.0 s "
-          "(#1522)", [n for n, _ in cells] == [x.replace(".", point) for x in ("0.99", "1.00", "1.21")]
+    check("the launches, 990, 1005 and 1210 ms, in that unit and to that digit too",
+          [n for n, _ in cells] == [x.replace(".", point) for x in ("0.99", "1.00", "1.21")]
           and {u in ("s", "с") for _, u in cells} == {True}, cells)
-    check("the head says the launch as its cells do", page.one("h1").one("span", "pg-num").text.replace("\xa0", " ")
-          == ("1.0 s" if code == "en" else "1,0 с"), page.one("h1").text)
+    check("the head says the launch as its median cell does", page.one("h1").one("span", "pg-num").text.replace("\xa0", " ")
+          == ("1.00 s" if code == "en" else "1,00 с") == " ".join(cells[1]).replace(",", point), page.one("h1").text)
 
 
 @pytest.mark.parametrize("code", ["en", "ru"])

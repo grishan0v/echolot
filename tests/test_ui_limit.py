@@ -767,7 +767,7 @@ def test_a_report_made_with_the_limit_in_force_says_nothing_more(project):
           and not page.all("div", id=f"{limit_page.ID}-was"))
     card = page.one("article", "lim-tile")
     check("the card has the limit, allowed, with the launch drawn against it",
-          figure_of(card) == ("0.5 s", "allowed") and card.all("div", "lim-draw"), figure_of(card))
+          figure_of(card) == ("0.50 s", "allowed") and card.all("div", "lim-draw"), figure_of(card))
 
 
 def test_what_sets_the_limit_is_a_fold_of_the_card_closed_unless_the_report_is_behind(project, adb):

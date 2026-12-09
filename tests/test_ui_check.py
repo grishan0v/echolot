@@ -1263,7 +1263,7 @@ def test_check_again_compares_with_the_report_before_it(project):
     check("one sentence says a comparison was made, in the words of its plain reading", said
           == f"It was compared with the report before it. {verdict['headline']}. {verdict['text']} See what changed"
           and verdict["headline"] == "Faster by 0.4 s", said)
-    check("the new report is the one on show, in the head (#1516)", "1.5 s" in page.one("h1").text, page.one("h1").text)
+    check("the new report is the one on show, in the head (#1516)", "1.50 s" in page.one("h1").text, page.one("h1").text)
     link = page.one("p", id="run-compare").one("a")
     check("and a link leads to the page of the comparison", link.attrs["href"] == f"/{site.token}/after")
     after = read(get(site, "after").body)
@@ -1385,7 +1385,7 @@ def test_a_held_slowdown_with_no_limit_lays_out_the_regression(project, code):
           and f"+289 {unit}" not in card.text.replace("\u00a0", " ") and few not in card.text, card.text)
 
 
-@pytest.mark.parametrize("code, moved", [("en", "+0.3 s (+68%)"), ("ru", "+0,3 с (+68 %)")])
+@pytest.mark.parametrize("code, moved", [("en", "+0.29 s (+68%)"), ("ru", "+0,29 с (+68 %)")])
 def test_a_slowdown_over_the_limit_keeps_the_move_at_the_card_s_foot(project, code, moved):
     """#1729: a report over its limit heads with its time, not the change,
     so the Before and after card's foot says the move and how sure, as
@@ -1452,7 +1452,7 @@ def test_a_run_that_ended_is_history_once_something_newer_happened(project):
     os.utime(report, (later, later))        # `analyze` by hand, a minute on
     page = page_of(site)
     check("a report written since: the run is not the state of things", not news() and not page.all("ol", "run")
-          and page.one("button", id="board-go").text == "Dig deeper" and page.one("h1").text == "coldStart — 1.9 s")
+          and page.one("button", id="board-go").text == "Dig deeper" and page.one("h1").text == "coldStart — 1.92 s")
     os.utime(report, (later - 3600, later - 3600))
     kept = (project.root / ".echolot" / "log" / "collect.json").read_bytes()
     (project.root / ".echolot" / "log" / "collect.json").write_text(json.dumps({
