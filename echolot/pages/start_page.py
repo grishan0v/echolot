@@ -983,6 +983,20 @@ def _run_card(found: dict[str, Any], link: Link, above: str = "", head: str = ""
             f'<h2 class="t-title" id="run-h">{e(title)}</h2>{"".join(parts)}</section>')
 
 
+def _beside(found: dict[str, Any], layout: dash.Layout, compared: bool) -> dict[str, Any]:
+    """The run on show as its card says it beside the rest of the page: with
+    the Before and after card drawn, the comparison is that card's, and while
+    an investigation works, a run that ended has said what it found and ends
+    at "Done." (#1719)."""
+    run = found.get("run")
+    if not run or run.get("status") != "done" or not (compared or layout.state == dash.HUNTING):
+        return found
+    run = {**run, "compare": None}
+    if layout.state == dash.HUNTING:
+        run = {**run, "counts": None, "title": t("check.end.done")}
+    return {**found, "run": run}
+
+
 def _launches(offer: dict[str, Any]) -> tuple[str, str] | None:
     """Where the number beside the button starts, and what a comparison
     needs of it. The field is the form's own, beside the button (#1331)."""
@@ -2157,6 +2171,7 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
         # Where the board is the folder's report, the run's card says where
         # the recordings came from and not the board's counts (#1677).
         shown_run = {**check, "run": {**run, "counts": None}} if far else check
+        shown_run = _beside(shown_run, layout, bool(parts["compare"]) and "compare" in named)
         parts["run"] = "" if reported else _run_card(shown_run, link, above=target or "", head=layout.headline.key)
         if not going:
             forms.add("check")
