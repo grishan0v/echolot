@@ -1288,6 +1288,26 @@ def test_a_comparison_under_a_second_says_its_times_in_whole_ms(project, code, c
     check("on an axis in milliseconds", unit in axis and not re.search(r"\d[.,]\d+ (s|с)\b", axis), axis)
 
 
+@pytest.mark.parametrize("code, said, kept", [
+    ("en", "The launch takes 400 ms. You allowed 5 s, so it is within the limit.",
+     "You allowed 5.0 s, so it is within the limit."),
+    ("ru", "Запуск длится 400 мс. Вы задали 5 с, так что это в пределах лимита.",
+     "Вы задали 5,0 с, так что это в пределах лимита.")])
+def test_the_limit_s_note_under_a_head_in_ms_says_ms(project, code, said, kept):
+    """#1647: under «Медленнее на 230 мс», the note of the limit said
+    «Запуск длится 0,4 с. Вы задали 5,0 с». On the comparison's page it
+    takes the head's unit, and the limit as it was set; the report's page
+    keeps its seconds."""
+    project.ready().traces().report(data=known(budget=5000.0, duration=170.0))
+    site, _ = serving(project, window=400.0, budget=5000.0)
+    press(site, fields={"what": "record:coldStart"})
+    lang = {"Cookie": f"echolot-lang={code}"}
+    notes = read(get(site, "after", **lang).body).one("ul", "notes").text.replace("\u00a0", " ")
+    check("the comparison's note says it in whole milliseconds", said in notes, notes)
+    report = read(get(site, "report", **lang).body).text.replace("\u00a0", " ")
+    check("the report's page keeps its seconds", kept in report and said not in report)
+
+
 def test_the_link_to_the_comparison_appears_with_its_page(project, monkeypatch):
     project.ready().traces().report()
     site, _ = serving(project, window=1500.0)

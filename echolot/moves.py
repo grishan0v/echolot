@@ -1375,10 +1375,13 @@ def said_notes(reading: dict[str, Any]) -> list[dict[str, Any]]:
     which single changes hold, as a `words.Said` read anew from the
     reading's facts, where those say the English the reading keeps, to the
     letter. `comparison.json` keeps the English alone; a note whose facts say
-    otherwise, or that the facts cannot say, keeps its English."""
+    otherwise, or that the facts cannot say, keeps its English. Under a
+    second on both sides, the note of the limit says the time in whole
+    milliseconds, as the verdict above it does (#1647)."""
     w = reading.get("window") or {}
     noun = str(w.get("noun") or "launch")
     after, budget = _number((w.get("after") or {}).get("ms")), _number(w.get("budget_ms"))
+    before = _number((w.get("before") or {}).get("ms"))
     runs = [(w.get(k) or {}).get("runs") for k in ("before", "after")]
     out = []
     for note in reading.get("notes") or []:
@@ -1388,6 +1391,10 @@ def said_notes(reading: dict[str, Any]) -> list[dict[str, Any]]:
         fresh: Any = None
         if note.get("id") == "budget" and after and budget:
             fresh = plain.limit_said(noun, after, budget)[2]
+            if str(fresh) == text and before and max(before, after) < 1000:
+                # Under a head in whole milliseconds, the note says the time in them too (#1647).
+                fresh = plain.limit_said(noun, after, budget, in_ms=True)[2]
+                text = str(fresh)
         elif title == "Not certain check by check yet." and all(isinstance(r, int) for r in runs):
             fresh = _uncertain(noun, runs[0], runs[1])
         elif text in _NOTE_TEXTS:
