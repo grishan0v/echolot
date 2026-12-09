@@ -19743,6 +19743,26 @@ def _reference_words_check(_report):
     assert bare == "the report before it" and i18n.said(bare, "ru") == "предыдущим", bare
     assert verdict.reference_said("the release before, 4.1") is None
 
+@logic("answer page: the day a reference was written is said as people say it, today or the day and month, the "
+       "year only where it is another, with the moment itself on hover (#1736)")
+def _reference_day_check(_report):
+    from datetime import datetime, timezone
+
+    from .pages import answer_page, i18n
+
+    now = datetime(2026, 12, 9, 12, 0, tzinfo=timezone.utc)
+    with i18n.use("ru"):
+        day, today = answer_page._day("2026-12-09T07:31:00+00:00", False, now)
+        assert not today and '>9 декабря, 07:31 UTC</time>' in day, day
+        assert 'title="2026-12-09T07:31:00+00:00"' in day, day
+        day, _ = answer_page._day("2025-03-01T07:31:00+00:00", False, now)
+        assert ">1 марта 2025, 07:31 UTC</time>" in day, day
+        day, today = answer_page._day(now.isoformat(), True, now)
+        assert today and f">сегодня, {now.astimezone():%H:%M}</time>" in day, day
+    day, _ = answer_page._day("2026-12-09T07:31:00+00:00", False, now)
+    assert ">9 December, 07:31 UTC</time>" in day, day
+    assert answer_page._day("not a moment", True, now) == ("", False)
+
 @logic("answer page: every way an agent's run ends with no answer is a sentence of the catalogs, its English the "
        "engine's own word for word, said in the page's language with the client's name and the minutes in it (#1657)")
 def _agent_card_ends_check(_report):
@@ -20001,11 +20021,17 @@ def _reference_is_no_round_check(_report):
     assert answer_page.reference_of({"reference": 3}, reports) is None
     with i18n.use("en"):
         said = answer_page.before_said((1, before))
-    assert said.startswith("Before: report 1 of 2026-10-15 ") and said.endswith("0.7 s"), said
+    # The day as the answer's line on the reference says it, the moment on
+    # hover (#1736).
+    import re as _re
+    text = _re.sub(r"<[^>]+>", "", said)
+    assert text.startswith("Before: report 1 of 15 October") and text.endswith("0.7 s"), said
+    assert 'title="2026-10-15T12:23:02+00:00"' in said, said
     with i18n.use("en"):
         timeless = answer_page.before_said((1, {"generated_at": before["generated_at"]}))
         unread = answer_page.before_said((1, None))
-    assert timeless.startswith("Before: report 1 of 2026-10-15 ") and " s" not in timeless[-3:], timeless
+    timeless = _re.sub(r"<[^>]+>", "", timeless)
+    assert timeless.startswith("Before: report 1 of 15 October") and " s" not in timeless[-3:], timeless
     assert unread == "Before: report 1, from before the change", unread
 
 

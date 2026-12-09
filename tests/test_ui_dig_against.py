@@ -130,7 +130,8 @@ def test_a_report_a_comparison_found_worse_is_set_against_the_report_before_it(p
 
     answer = get(site, "hunt/1/answer")
     check("the answer is set against the report before it", answer.status == 200
-          and "Set against report 1" in answer.body and "No reference" not in answer.body, answer.body[:300])
+          and "Set against the report before it, report 1" in answer.body and "No reference" not in answer.body,
+          answer.body[:300])
     check("and says after which change", CHANGE in answer.body)
 
 
@@ -189,8 +190,8 @@ def test_the_english_change_question_is_the_request_s_own():
 
 @pytest.mark.parametrize("lang, before, round_1", [
     # The reference carries the number it is filed under, so Round 2 reads as the next (#1743).
-    ("en", "Before: report 1 of 2026-10-15 ", "Round 1"),
-    ("ru", "До: отчёт 1 от 2026-10-15 ", "Раунд 1"),
+    ("en", "Before: report 1 of 15 October", "Round 1"),
+    ("ru", "До: отчёт 1 от 15 октября", "Раунд 1"),
 ])
 def test_the_report_before_it_is_said_apart_and_is_no_round(project, lang, before, round_1):
     """#1718: the report before the regression, filed as the reference,
@@ -207,6 +208,9 @@ def test_the_report_before_it_is_said_apart_and_is_no_round(project, lang, befor
     said = card.one("p", id="inv-before").text
     check("the start page's card says the report before it, its time and when", said.startswith(before)
           and said.endswith((", 1.4 s", ", 1,4 с")), said)
+    stamp = card.one("p", id="inv-before").one("time").attrs
+    check("its day as the answer's line says it, the moment itself on hover (#1736)",
+          stamp.get("title", "").startswith("2026-10-15T") and stamp.get("datetime") == stamp.get("title"), stamp)
     steps = [li.text for li in card.all("li")]
     check("and none of its rounds is that report", steps and not any(round_1 in s for s in steps), steps)
     figures = [f.one("b").text for f in card.all("div", "inv-f")]

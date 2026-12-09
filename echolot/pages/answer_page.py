@@ -192,16 +192,23 @@ def reference_of(hunt: dict[str, Any] | None, reports: verdict_mod.Reports) -> t
     return (n, reports[n]) if isinstance(n, int) and not isinstance(n, bool) and n in reports else None
 
 
-def before_said(found: tuple[int, dict[str, Any] | None]) -> str:
-    """The reference in a line: "Before: report <n> of <when>, <its time>",
-    as much of that as its report says. Its number is the one it is filed
-    under, as a round's is, so the round after it reads as the next (#1743)."""
+def before_said(found: tuple[int, dict[str, Any] | None], local: bool = True) -> str:
+    """The reference in a line, as markup: "Before: report <n> of <when>,
+    <its time>", as much of that as its report says. Its number is the one it
+    is filed under, as a round's is, so the round after it reads as the next
+    (#1743). Its day is said as the answer's line on it says it (`_day`), so
+    both date the same report the same way (#1736)."""
     n, report = found[0], found[1] or {}
-    at = when_mod.local(report.get("generated_at"), seconds=False) if report.get("generated_at") else ""
+    at, today = _day(report.get("generated_at"), local) if report.get("generated_at") else ("", False)
     took = round_ms(report) if report else None
     if at and took is not None:
-        return t("answer.before.at_took", n=n, at=at, took=plain.hum(took))
-    return t("answer.before.at", n=n, at=at) if at else t("answer.before.plain", n=n)
+        said = t("answer.before.today_took" if today else "answer.before.at_took", n=n, at=_SLOT,
+                 took=plain.hum(took))
+    elif at:
+        said = t("answer.before.today" if today else "answer.before.at", n=n, at=_SLOT)
+    else:
+        said = t("answer.before.plain", n=n)
+    return e(said).replace(_SLOT, at)
 
 
 def _none_recorded(hunt: dict[str, Any], rounds: int) -> bool:
@@ -553,7 +560,41 @@ def _piece(found: tuple[str | None, float, float, int, dict[str, Any]] | None) -
     return f'<div class="piece">{kit.split(parts, t("answer.piece.note", n=n, measured=measured))}</div>'
 
 
-def _against(verdict: dict[str, Any], kind: str | None, causes: bool = True) -> tuple[str, str]:
+# Where a piece of markup goes in a message of the catalogs, which is escaped.
+_SLOT = "\x00when\x00"
+# The months as a date names them, by number (`_day`).
+_MONTHS = ("answer.month.1", "answer.month.2", "answer.month.3", "answer.month.4", "answer.month.5", "answer.month.6",
+           "answer.month.7", "answer.month.8", "answer.month.9", "answer.month.10", "answer.month.11",
+           "answer.month.12")
+
+
+def _day(stamp: Any, local: bool, now: datetime | None = None) -> tuple[str, bool]:
+    """A moment as people say it, as a `<time>` with the moment itself on
+    hover: "today, 08:31" or "9 December, 08:31", the year only where it is
+    not this one (#1736). On a page `echolot ui` serves, in this machine's
+    local time and with no zone; in a file, in UTC and named so, and never
+    "today", which the file would go on saying. With it, whether the day
+    is today, which a sentence may say otherwise than a date."""
+    at = _at(stamp)
+    if at is None:
+        return "", False
+    when = at.astimezone() if local else at.astimezone(timezone.utc)
+    now = (now or datetime.now(timezone.utc))
+    now = now.astimezone() if local else now.astimezone(timezone.utc)
+    clock = when.strftime("%H:%M") + ("" if local else " UTC")
+    if local and when.date() == now.date():
+        words = t("answer.when.today", time=clock)
+    else:
+        month = t(_MONTHS[when.month - 1])
+        words = (t("answer.when.day", day=when.day, month=month, time=clock) if when.year == now.year
+                 else t("answer.when.day_year", day=when.day, month=month, year=when.year, time=clock))
+    iso = at.isoformat()
+    today = local and when.date() == now.date()
+    return f'<time datetime="{e(iso)}" title="{e(iso)}">{e(words)}</time>', today
+
+
+def _against(verdict: dict[str, Any], kind: str | None, causes: bool = True,
+             reports: dict[int, Any] | None = None, local: bool = False) -> tuple[str, str]:
     """What the build measured was set against, under the headline, and what
     that means at length, for the card's Details.
 
@@ -571,8 +612,20 @@ def _against(verdict: dict[str, Any], kind: str | None, causes: bool = True) -> 
         # its brief, in the page's language; the agent's own, as it wrote them
         # (#1722).
         ours = verdict_mod.reference_said(what) if what else None
-        said = e(i18n.said(ours)) if ours is not None else _said(what) if what else ""
-        return (f'<p class="measure"><b>{e(t("answer.against.title", n=entry.get("report")))}</b>'
+        n = entry.get("report")
+        if ours is not None:
+            # The report before it, named so, and when it was written, as
+            # the report itself says, or as the brief did (#1736).
+            report = (reports or {}).get(n) if isinstance(n, int) else None
+            day, today = _day(_dict(report).get("generated_at"), local)
+            written = ours.args.get("written")
+            when = day or (e(str(written)) if written else "")
+            said = t("answer.against.from_today" if today else "answer.against.from", when=_SLOT)
+            return (f'<p class="measure"><b>{e(t("answer.against.before_title", n=n))}</b>'
+                    + (f", {e(said).replace(_SLOT, when)}" if when else "")
+                    + f'{e(t("answer.against.since"))}</p>'), ""
+        said = _said(what) if what else ""
+        return (f'<p class="measure"><b>{e(t("answer.against.title", n=n))}</b>'
                 + (f", {said}" if said else "") + f'{e(t("answer.against.since"))}</p>'), ""
     if kind == "hotspots":
         short = f' {e(t("answer.against.none_short"))}' if causes else ""
@@ -797,7 +850,7 @@ def _timeline(rounds: list[tuple[int, dict[str, Any] | None]], hunt: dict[str, A
     it says the rounds recorded nothing, which the line beside the state
     says too and the card says on its face. `before`, the report it is set
     against in a line (`before_said`), stands above them, apart (#1718)."""
-    ahead = f'<p class="ans-before" id="ans-before">{e(before)}</p>' if before else ""
+    ahead = f'<p class="ans-before" id="ans-before">{before}</p>' if before else ""
     if not rounds:
         return ahead + f'<p class="small sub measure">{e(t("answer.loop.empty"))}</p>'
     loop, shown = t("answer.loop.one"), not card
@@ -926,7 +979,7 @@ def render(hunt: dict[str, Any], reports: verdict_mod.Reports, again: str | None
     hunt = _dict(hunt)
     rounds = rounds_of(hunt, reports)
     ref = reference_of(hunt, reports)
-    before = before_said(ref) if ref is not None else ""
+    before = before_said(ref, local_time) if ref is not None else ""
     status = hunt.get("status") or "open"
     is_open = status == "open"
     verdict = hunt.get("verdict") if isinstance(hunt.get("verdict"), dict) else None
@@ -956,7 +1009,7 @@ def render(hunt: dict[str, Any], reports: verdict_mod.Reports, again: str | None
         words = f'<p class="measure">{_said(conclusion)}</p>' \
             if conclusion and conclusion != _str(verdict.get("summary")) else ""
         kind = verdict_mod.reads_as(verdict, hunt.get("verdict_check"))
-        against, told = _against(verdict, kind, rows)
+        against, told = _against(verdict, kind, rows, reports, local_time)
         words += against
         # The causes before the rest, for the same reason as the piece.
         piece = _piece(inside)

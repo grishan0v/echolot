@@ -1225,7 +1225,9 @@ the report before it, written <when>", and so does the request's last line.
 The agent is told that report 1 is the reference, the build before the
 change, that the recordings behind the report are round 2, and how its
 verdict names report 1 in `against`; so the answer's page says "Set against
-report 1" and its causes are what changed
+the report before it, report 1", with the day it was written as the report
+says it ("today, 08:31", the moment itself on hover), and its causes are what
+changed since then
 ([A hunt with no reference](agent-layer.md#a-hunt-with-no-reference) says
 what one build alone answers). A report with no comparison beside it, or one
 whose comparison found nothing worse, opens with `--since unknown` and
