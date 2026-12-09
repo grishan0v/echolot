@@ -1173,7 +1173,9 @@ def _sure(cmp: dict[str, Any], movement: Any, runs: tuple[int, int], noun: str) 
     the comparison's confidence where a move holds at it ("95% sure"); else
     why it cannot say: two reports that are not of one thing, too few
     launches to call a move (`moves.LEAST_RUNS`) or to hold one at that
-    confidence (`stats.cut`), or no move that holds."""
+    confidence (`stats.cut`), a move past the fifth that the launches
+    scatter too much to hold and more of them would settle (`_unsettled`),
+    or no move that holds."""
     nb, na = runs
     if movement == moves.NOT_COMPARED:
         return t("dash.after.not_compared")
@@ -1184,7 +1186,22 @@ def _sure(cmp: dict[str, Any], movement: Any, runs: tuple[int, int], noun: str) 
     if movement in _MOVED:
         confidence = cmp.get("confidence") if isinstance(cmp.get("confidence"), (int, float)) else 0.95
         return t("dash.after.sure", n=f"{confidence * 100:.0f}")
+    if _unsettled(cmp):
+        # Not "no clear change" beside +41%: the move is there, and more
+        # launches would settle it, as the comparison's page says (#1704).
+        return t(f"dash.after.few_to_hold.{noun}")
     return t("dash.after.unclear")
+
+
+def _unsettled(cmp: dict[str, Any]) -> bool:
+    """Whether the comparison's window moved past the fifth (`change`) and
+    the move does not hold, where more launches a side would settle it
+    (`shift.more_runs`, `compare._startup`): a move not settled yet, not
+    one that is not there."""
+    window = cmp.get("window") if isinstance(cmp.get("window"), dict) else {}
+    shift = window.get("shift") if isinstance(window.get("shift"), dict) else {}
+    return (window.get("change") in ("grew", "shrank") and window.get("holds") is False
+            and isinstance(shift.get("more_runs"), dict))
 
 
 def _sure_of(cmp: dict[str, Any] | None) -> str | None:
