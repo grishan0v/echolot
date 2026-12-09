@@ -607,6 +607,53 @@ def test_the_start_page_in_russian(project):
     check("the part that checks the app", page.one("h2", id="check-h").text == "Проверка")
 
 
+RU = {"Cookie": "echolot-lang=ru"}
+RUNNING_RU = "Идёт проверка сценария coldStart: запуск 2 из 3, записываем."
+RUNNING_EN = "A check of coldStart is running: launch 2 of 3, recording."
+
+
+def test_the_russian_start_page_says_what_is_running_in_russian(project):
+    """The sentence a screen reader hears while a check records, on the page
+    and in the run the page asks for every second, is the catalog's, with
+    the scenario as it is and the launch and the stage in Russian."""
+    START_STATES["a run under way"](project)
+    site = site_of(project)
+    body = get(site, **RU).body
+    for english in ("A check of", "is running:", "recording."):
+        check(f"{english!r} is not on the page", english not in body, english)
+    said = read(body).one("p", id="run-said").text
+    check("the status sentence", said == RUNNING_RU, said)
+    now = read(get(site, "check/state", **RU).body).one("div", id="run-now").attrs["data-said"]
+    check("and the run the page asks for", now == RUNNING_RU, now)
+    check("the English page says it as the engine does",
+          read(get(site).body).one("p", id="run-said").text == RUNNING_EN)
+
+
+def test_a_second_press_is_refused_in_russian(project):
+    """A press while a check runs is refused in the page's language: what is
+    running, and that this press started nothing."""
+    START_STATES["a run under way"](project)
+    site = site_of(project)
+    page = read(press(site, "check", {"what": "record:coldStart"}, **RU).body)
+    lead = page.one("p", "lead").text
+    check("the title", page.one("h1").text == "Проверка уже идёт", page.one("h1").text)
+    check("what is running, and that nothing started", lead.startswith(RUNNING_RU + " Это нажатие ничего не "
+          "запустило") and "running" not in lead and "press" not in lead, lead)
+    folder = project.root.parent / "ci"
+    folder.mkdir()
+    (folder / "coldStart_iter000.perfetto-trace").write_bytes(b"x")
+    form = {"folder": str(folder), "group": "coldStart", "scenario": "coldStart"}
+    page = read(press(site, "elsewhere/read", form, **RU).body)
+    lead = page.one("p", "lead").text
+    check("reading a folder is refused so too", page.one("h1").text == "Проверка уже идёт"
+          and lead.startswith(RUNNING_RU + " Это нажатие ничего не запустило") and "press" not in lead, lead)
+    hint = read(press(site, "elsewhere/look", {"folder": str(folder)}, **RU).body).one("p", "go-hint").text
+    check("and the look says why it waits", hint == f"{RUNNING_RU} Одновременно выполняется что-то одно.", hint)
+    en = read(press(site, "check", {"what": "record:coldStart"}).body)
+    check("the English refusal is the engine's", en.one("h1").text == "A check is already running"
+          and en.one("p", "lead").text.startswith(RUNNING_EN + " This press started nothing"), en.one("p", "lead").text)
+
+
 def test_a_choice_is_kept_in_a_cookie_and_the_reader_goes_back_to_the_page(project):
     site = site_of(project.ready().traces().report())
     reply = press(site, "lang", {"lang": "ru"}, Referer=f"{site.origin}/{site.token}/report?x=1")
