@@ -119,6 +119,8 @@
   "dash.check.more": "More launches",
   "dash.run.launches": "Launches",
   "dash.run.steps": "Steps",
+  "dash.run.launches_of": "Launches of `{scenario}`",
+  "dash.run.steps_of": "Steps of `{scenario}`",
   "dash.run.output": "Output",
   "dash.run.printed_by": "Printed by `{who}`",
   "dash.run.silent": "The command printed nothing:",

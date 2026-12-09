@@ -2288,10 +2288,10 @@ def test_the_scenario_chosen_goes_to_the_commands_as_an_argument(project):
         "-c", config, "--scenario", "feedScroll", "--html"]], echolot.ran)
     check("its report is its own", (project.root / ".echolot" / "out" / "feedScroll" / "report.json").is_file())
     page = page_of(site)
-    check("the report on offer after the run is that scenario's: the board shows the chosen one's, so the run keeps "
-          "its card and the button to its own (#1565)",
-          page.one("form", id="check-form").one("a", "btn").attrs["href"] == f"/{site.token}/report/feedScroll"
-          and page.one("a", "bd-go").attrs["href"] == f"/{site.token}/report/coldStart" and page.all("div", id="run"))
+    check("the report on offer after the run is that scenario's: the page is about it, so the board is its report's "
+          "and says what the run found, and the run has no card (#1565)",
+          page.one("a", "bd-go").attrs["href"] == f"/{site.token}/report/feedScroll"
+          and not page.one("form", id="check-form").all("a", "btn") and not page.all("div", id="run"))
     echolot.ran.clear()
     check("the first one, checked again", press(site, fields={"what": "record:coldStart", "launches": "4"}).status == 303)
     check("named in every command, and compared with its own report before", echolot.ran[0] == [
