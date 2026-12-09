@@ -750,3 +750,16 @@ def test_a_missed_end_anchor_s_head_sets_no_time_against_the_limit(project, lang
             if p.text.startswith(sentence[:40])]
     check("where a page says the sentence, it is the verdict's, with no window",
           all(text.startswith(sentence) and not any(w in text.lower() for w in ("window", "окн")) for text in said), said)
+
+
+@pytest.mark.parametrize("lang, said, never", [
+    ("en", "1 check · what needs attention first", "needs you"),
+    ("ru", "1 проверка · сначала то, что требует внимания", "ждёт вас"),
+])
+def test_the_checks_card_says_needs_attention_as_the_figure_above_it_does(project, adb, lang, said, never):
+    """#1752: the Checks card's line said "what needs you first" / «сначала
+    то, что ждёт вас», under a figure that counts the checks that «требуют
+    внимания» (#1687). It says the same words."""
+    page = read(get(_site(project, adb, dash.REPORT_OK), Cookie=f"{i18n.COOKIE}={lang}").body)
+    line = page.one("section", id="board").one("p", "sc-sub").text
+    check("the card's line says needs attention, in the page's language", line == said and never not in line, line)

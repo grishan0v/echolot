@@ -1557,7 +1557,7 @@ def lane(board, kind: str):
 def test_the_board_has_a_lane_for_each_level_with_the_ones_that_need_you_first(boarded):
     _, board = board_of(site_of(boarded))
     check("its title, and how many checks", board.one("h2").text == "Checks"
-          and board.one("p", "sc-sub").text == "16 checks · what needs you first", board.one("p", "sc-sub").text)
+          and board.one("p", "sc-sub").text == "16 checks · what needs attention first", board.one("p", "sc-sub").text)
     lanes = [n.attrs["data-lane"] for n in board.walk() if "data-lane" in n.attrs]
     check("a lane for each level, red first", lanes == ["red", "yellow", "green", "grey"], lanes)
     heads = [(lane(board, k).one(None, "lh-w").text, lane(board, k).one(None, "lh-c").text) for k in lanes]

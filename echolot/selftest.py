@@ -20046,3 +20046,14 @@ def _kpi_attention_words_check(_report):
             said[code] = [i18n.t("dash.kpi.attention", n=n) for n in (0, 1, 2)]
     assert said["en"] == ["checks need attention", "check needs attention", "checks need attention"], said["en"]
     assert said["ru"] == ["требуют внимания", "требует внимания", "требуют внимания"], said["ru"]
+
+
+@logic("start: the Checks card's line says what needs attention comes first, in the words of the figure above it, "
+       "never that something waits for the reader (#1752)")
+def _board_line_says_attention_check(_report):
+    from .pages import i18n
+
+    for code, said, never in (("en", "needs attention", "needs you"), ("ru", "требует внимания", "ждёт вас")):
+        with i18n.use(code):
+            line = i18n.t("dash.board.sub", n=2)
+        assert said in line and never not in line, line
