@@ -103,9 +103,9 @@ def test_a_side_that_drew_none_is_said_in_russian_and_so_is_the_other(tmp_path: 
     from echolot.pages import i18n
     from tests.test_compare_page import comparison
     sides = _sides(tmp_path)
-    for b, a, lead in (("smooth", "none", "После приложение не нарисовало в окне ни одного кадра, так что судить "
+    for b, a, lead in (("smooth", "none", "После приложение не нарисовало ни одного кадра, так что судить "
                                           "было не о чем. До: Опоздавших кадров почти не было."),
-                       ("none", "drew", "До приложение не нарисовало в окне ни одного кадра, так что судить было "
+                       ("none", "drew", "До приложение не нарисовало ни одного кадра, так что судить было "
                                         "не о чем. После: 5 из 24 кадров пришли с опозданием")):
         cmp = comparison(sides[b], sides[a])
         for how, data in (("drawn", cmp), ("served", json.loads(report_mod.to_json(cmp)))):
@@ -168,8 +168,8 @@ def test_a_window_to_the_end_of_the_recording_says_which_side_drew_none() -> Non
     got = reading(drew, none)
     note = next(n for n in got["notes"] if n["id"] == "drew_none")
     check("no share to judge it by, and which side drew none", (note["title"], note["text"], note["attention"])
-          == ("No frames drawn after.", "The app drew no frames in the window after, so there are no late frames "
-              "to judge it by: read the checks below.", plain.WORTH_A_LOOK), note)
+          == ("No frames drawn after.", "There are no late frames to judge it by: read the checks below.",
+              plain.WORTH_A_LOOK), note)
     check("in a note, not in the verdict's sentence", "drew no frames" not in got["verdict"]["text"]
           and "newer echolot" not in got["verdict"]["text"], got["verdict"]["text"])
     notes = reading(none, none)["notes"]
@@ -183,8 +183,8 @@ def test_a_window_to_the_end_of_the_recording_says_which_side_drew_none() -> Non
 
 
 @pytest.mark.parametrize("code, title, text", [
-    ("en", "No frames drawn after.", "The app drew no frames in the window after"),
-    ("ru", "После не нарисовано ни одного кадра.", "Приложение не нарисовало в окне ни одного кадра после")])
+    ("en", "No frames drawn after.", "There are no late frames to judge it by: read the checks below."),
+    ("ru", "После не нарисовано ни одного кадра.", "Судить по опоздавшим кадрам нельзя: смотрите проверки ниже.")])
 def test_the_page_says_under_the_verdict_which_side_drew_none(code, title, text) -> None:
     """#1628: a Russian page said nothing of it, and «3,5 % → 3,5 %» read as
     a measurement; drawn as it is built and served from the file."""
@@ -199,7 +199,13 @@ def test_the_page_says_under_the_verdict_which_side_drew_none(code, title, text)
         with i18n.use(code):
             notes = read(compare_page.render(data)).one("ul", "notes").all("li")
         first = notes[0].text
-        check(f"the first note says it, {code}", first.startswith(title) and text in first, first)
+        check(f"the first note says it, {code}, once and with no window", first.startswith(title)
+              and text in first and not any(w in first for w in ("window", "окн", "Приложение не нарисовало")),
+              first)
+        with i18n.use(code):
+            verdict = read(compare_page.render(data)).one("article", "cmp-h").all("p")[0].text
+        check(f"and the verdict's sentence names no window, {code}", "window" not in verdict
+              and "окн" not in verdict, verdict)
         if code == "ru":
             said = " ".join(n.text for n in notes)
             check("and the note on runs too few says runs", "3 прогонов до и 3 после" in said, said)
