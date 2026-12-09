@@ -1116,7 +1116,7 @@ ANSWER_KEYS = frozenset({
     "answer.about.opened", "answer.about.rounds", "answer.about.scenario", "answer.about.since",
     "answer.about.title", "answer.about.touched", "answer.after", "answer.again.command", "answer.again.file",
     "answer.again.lead", "answer.against.none", "answer.against.none_title", "answer.behind",
-    "answer.claim.none_added", "answer.claim.removed", "answer.confidence.high", "answer.confidence.medium",
+    "answer.claim.none_added", "answer.claim.removed", "dash.causes.sure.high", "dash.causes.sure.medium",
     "answer.count.recording", "answer.count.report", "answer.count.round", "answer.count.row", "answer.do.back",
     "answer.do.estimate", "answer.do.what", "answer.do.where", "answer.doc_title_of", "answer.fact.fired",
     "answer.fact.markers", "answer.fact.no_markers", "answer.fact.recorded.launch", "answer.fact.takes.launch",

@@ -247,7 +247,8 @@ which opens that cause on the answer's page, and its figures: what it costs
 as measured, "223 ms", and what its fix should win back, "est. 120–160 ms
 back", the agent's estimate. Under it stand what to do, the first line of
 the fix, cut where the row ends, and how sure the agent is: "confident",
-"likely" or "a guess". Then the places in the code, in mono,
+"likely" or "a guess", the words the answer's page says it in under a
+cause's Details. Then the places in the code, in mono,
 by file and line, with how many more the cause names past two. The figures
 are as exact as the answer's page gives them, in one unit for the card:
 milliseconds, or seconds once one of them is a second or more. The rows are

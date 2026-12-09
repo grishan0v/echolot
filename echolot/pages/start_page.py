@@ -1613,17 +1613,13 @@ def _inv_step(n: Any, rounds: list[tuple[int, Any]], i: int, link: Link, doing: 
 _CAUSES_SHOWN = 5
 
 
-# How sure the agent is, as the Causes card says it: a word beside the fix.
-_SURE = {"high": "dash.causes.sure.high", "medium": "dash.causes.sure.medium", "low": "dash.causes.sure.low"}
-
-
 def _cause_do(c: dict[str, Any]) -> str:
     """A cause's second line on the Causes card: its fix, the first line of
     it, cut to the row's width where it is longer, and how sure the agent
     is. The whole fix is on the answer's page. Only what the cause has, and
     nothing where it has neither."""
     fix = c["fix"].splitlines()[0].strip() if c["fix"] else ""
-    sure = t(_SURE[c["level"]]) if c["level"] in _SURE else c["confidence"]
+    sure = c["confidence"]
     if not (fix or sure):
         return ""
     return ('<div class="cz-do">' + (f'<span class="cz-fix">{kit.prose(fix)}</span>' if fix else "")

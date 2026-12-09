@@ -1155,6 +1155,27 @@ def test_a_causes_arrow_keeps_to_its_titles_last_word(project):
               arrows.before == [c["title"] + "\u00a0" for c in fx.VERDICT["causes"]], arrows.before)
 
 
+def test_a_causes_confidence_is_one_word_on_the_card_and_the_answer_page(project):
+    """#1632: the Causes card and the answer's page say how sure the agent
+    is of a cause in the same word, at each level, in English and Russian;
+    the page starts its sentence with it."""
+    from tests import answer_fixture as fx
+    site, _, _ = serving(project, {"do": "verdict"})
+    press(site, "dig/start", ticked("main_thread_waits"))
+    verdict = {**fx.VERDICT, "causes": [{**fx.VERDICT["causes"][0], "title": f"A cause sure as {level}",
+                                         "confidence": level} for level in ("high", "medium", "low")]}
+    path = project.root / ".echolot" / "hunt.json"
+    path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "verdict": verdict}), encoding="utf-8")
+    for code, words in (("en", ["confident", "likely", "a guess"]), ("ru", ["уверенно", "вероятно", "предположительно"])):
+        cookie = f"echolot-lang={code}"
+        card = [x.text for x in page(get(site, "", Cookie=cookie)).one("section", id="causes-card").all("span", "cz-sure")]
+        answer = page(get(site, "hunt/1/answer", Cookie=cookie))
+        said = [answer.one("article", id=f"cause-{k}").one("details").all("b")[0].text for k in (1, 2, 3)]
+        check(f"the card's words ({code})", card == words, card)
+        check(f"the same words on the answer's page, each a sentence's start ({code})",
+              said == [w[:1].upper() + w[1:] + "." for w in words], said)
+
+
 def test_a_second_press_starts_nothing(project):
     a_dig(project)
     site, claude, echolot = serving(project)

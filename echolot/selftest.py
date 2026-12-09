@@ -19312,6 +19312,7 @@ def _causes_card_check(_report):
     assert "Причины" in russian and figures(russian)[:2] == [("62–66 мс", ""), ("", "вернёт ≈ 60 мс")], figures(russian)
     assert '<span class="cz-sure">вероятно</span>' in russian and "и ещё 1 место" in russian and not re_.search(r">[^<]*\b(Causes|est\.|more place)\b", russian), russian
 
+
 @logic("ui: on the start page's Causes card a cause's arrow keeps to its title's last word, joined by a no-break "
        "space on one line, so it never stands on a line of its own (#1625)")
 def _causes_arrow_check(_report):
@@ -19329,6 +19330,31 @@ def _causes_arrow_check(_report):
     assert ends == [("The main thread waits for a lock the store ", "holds\u00a0"), ("", "Inflation\u00a0")], ends
     assert ".cz-end { white-space: nowrap; }" in (Path(start_page.__file__).parent / "start.css").read_text(
         encoding="utf-8")
+
+
+@logic("ui: the answer page says how sure the agent is of a cause in the word the start page's Causes card says it "
+       "in, at each level, in every language, its sentence starting with it (#1632)")
+def _confidence_words_check(_report):
+    import html
+    import re as re_
+
+    from .pages import answer_page, i18n, start_page
+
+    def link(name, **params):
+        return "/" + "/".join([name, *(str(v) for v in params.values())])
+
+    verdict = {"causes": [{"title": f"Sure as {level}", "confidence": level, "confidence_why": "two rounds agree"}
+                          for level in ("high", "medium", "low")] + [{"title": "Sure in words", "confidence": "fairly"}]}
+    for code in ("en", "ru"):
+        with i18n.use(code):
+            card = html.unescape(start_page._causes_card({"found": {"hunt": {"n": 2, "verdict": verdict}}}, link))
+            words = re_.findall(r'<span class="cz-sure">([^<]*)<', card)
+            tiles = [html.unescape(answer_page._cause_tile(c, answer_page._Cited(None)))
+                     for c in answer_page.causes(verdict)]
+            levels = [i18n.t(f"dash.causes.sure.{level}") for level in ("high", "medium", "low")]
+        said = [re_.search(r"<p><b>([^<]*)\.</b>", tile).group(1) for tile in tiles]
+        assert words == [*levels, "fairly"], (code, words)
+        assert said == [w[:1].upper() + w[1:] for w in words], (code, said)
 
 
 @logic("plain: a verdict on a window whose end was not found says which end and that the time was not judged, with "

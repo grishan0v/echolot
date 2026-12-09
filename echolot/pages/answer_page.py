@@ -69,7 +69,9 @@ PANEL_DETAIL = 160
 ROUND_NAMES = 6
 
 _FIRST_SENTENCE = re.compile(r"(.+?[.!?])\s+(.+)", re.S)
-_CONFIDENCE = {"high": "answer.confidence.high", "medium": "answer.confidence.medium", "low": "answer.confidence.low"}
+# How sure the agent is, in the words the start page's Causes card says it in (#1632): the reader who
+# follows a cause's "›" from the card finds the same word here.
+_CONFIDENCE = {"high": "dash.causes.sure.high", "medium": "dash.causes.sure.medium", "low": "dash.causes.sure.low"}
 
 
 def _count(n: int, what: str) -> str:
@@ -204,7 +206,6 @@ def _causes(verdict: dict[str, Any]) -> list[dict[str, Any]]:
             "cost_of": _str(c.get("cost_of")),
             "expected": _span(c.get("expected_ms")),
             "confidence": t(_CONFIDENCE[confidence]) if confidence in _CONFIDENCE else confidence.strip(),
-            "level": confidence if confidence in _CONFIDENCE else "",
             "why": _str(c.get("confidence_why")),
             "evidence": _list(c.get("evidence")),
         })
@@ -349,6 +350,11 @@ def _estimated(expected: str) -> str:
     return f'<div><h4 class="more-k">{e(t("answer.do.back"))}</h4><p>{e(t("answer.do.estimate"))}</p></div>'
 
 
+def _sure(c: dict[str, Any]) -> str:
+    """How sure the agent is of a cause, to start a sentence with: "Likely"."""
+    return c["confidence"][:1].upper() + c["confidence"][1:]
+
+
 def _cause_tile(c: dict[str, Any], cited: _Cited) -> str:
     """A cause as a card: its title and what it costs as measured; where it
     is, what to do and what that wins back; under Details how it happens, how
@@ -357,7 +363,7 @@ def _cause_tile(c: dict[str, Any], cited: _Cited) -> str:
     key = c["key"]
     said = f'<p class="c-said">{_said(c["mechanism"])}</p>' if c["mechanism"] else ""
     if c["confidence"]:
-        said += (f'<div><h4 class="more-k">{e(t("answer.how_sure"))}</h4><p><b>{e(c["confidence"])}.</b>'
+        said += (f'<div><h4 class="more-k">{e(t("answer.how_sure"))}</h4><p><b>{e(_sure(c))}.</b>'
                  + (f" {_said(c['why'])}" if c["why"] else "") + "</p></div>")
     expected = _expected(c["expected"])
     said += _estimated(expected)
@@ -583,7 +589,7 @@ def _trust(causes: list[dict[str, Any]], check: dict[str, Any], cited: _Cited,
     if any(c["confidence"] for c in causes):
         items = []
         for c in causes:
-            said = (f"<b>{e(c['confidence'])}.</b>" + (f" {_said(c['why'])}" if c["why"] else "")) \
+            said = (f"<b>{e(_sure(c))}.</b>" + (f" {_said(c['why'])}" if c["why"] else "")) \
                 if c["confidence"] else e(t("answer.trust.unsaid"))
             if kind == "hotspots":
                 end = "." if c["confidence"] and c["why"] and not c["why"].rstrip().endswith((".", "!", "?")) \
@@ -689,9 +695,8 @@ def runs_of(report: dict[str, Any]) -> int:
 def causes(verdict: Any) -> list[dict[str, Any]]:
     """The causes of an answer as its page reads them: each one's `key` (its
     tile's id there), title, places, fix, measured cost and estimate, as
-    spans in ms, and how sure the agent is: in the page's words, and as the
-    `level` the verdict names, when it names one. The start page's Causes
-    card says them alike (#1462)."""
+    spans in ms, and how sure the agent is, in the words of both pages. The
+    start page's Causes card says them alike (#1462)."""
     return _causes(verdict) if isinstance(verdict, dict) else []
 
 
