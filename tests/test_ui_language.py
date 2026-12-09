@@ -467,6 +467,52 @@ def test_the_russian_details_write_one_value_one_way_and_a_percent_with_its_spac
     check("no figure keeps a trailing zero", not with_zero, with_zero)
 
 
+def _perfetto_links(page: str) -> list[str]:
+    """What a served report page says of each moment it opens in Perfetto
+    UI: a link's text, the run card's link's tooltip and the rest of its
+    name for a screen reader. Not report.md's own links, which the
+    technical tile quotes as the CLI writes them."""
+    def quoted(n: Any) -> bool:
+        while n is not None and "md" not in (n.attrs.get("class") or "").split():
+            n = n.parent
+        return n is not None
+    links = [n for n in read(page).all("a") if n.attrs.get("href", "").startswith("/t/timeline/") and not quoted(n)]
+    return [s for n in links for s in (n.text, html.unescape(n.attrs.get("title", ""))) if s]
+
+
+def test_the_russian_report_says_where_its_perfetto_links_open_in_russian(marker_report):
+    """#1681: every card's "Открыть в Perfetto UI:" link said its moment as
+    the engine does, "the longest of `binder transaction`, 11.9 ms, in
+    coldStart_iter001", and the run card's link was named ": the scenario
+    window, 415.2 ms, in coldStart_iter000"."""
+    report = json.loads(json.dumps(plain.annotate(json.loads(json.dumps(marker_report)))))
+    found = timeline_mod.moments(report)
+    check("the fixture has the window and rows to open", timeline_mod.window_of(found)
+          and any(m.detector for m in found), found)
+    with i18n.use("ru"):
+        page = report_page.render(report, timeline=lambda i: f"/t/timeline/{i}")
+        opened = timeline_page.render(found[-1], "/t/timeline/1/trace")
+    said = _perfetto_links(page)
+    check("every moment has its words", len([s for s in said if "мс" in s]) >= len(found), said)
+    body = re.sub(r"<(script|style)\b.*?</\1>", "", _without_markdown(page), flags=re.S)
+    shown = " ".join([*said, html.unescape(re.sub(r"<[^>]+>", " ", body))])
+    for english in ("the longest of", "the scenario window", ", in ", " ms"):
+        check(f"{english!r} is not said", english not in shown, [s for s in said if english in s][:3])
+    check("the window and the longest occurrence in Russian", any(s.startswith("окно сценария, ") for s in said)
+          and any(s.startswith("самый долгий ") for s in said), said)
+    times = [m.group(0) for s in said for m in re.finditer(r"\d[\d .,]*[  ]мс", s)]
+    check("a time with a decimal comma or in whole ms", times and all(re.fullmatch(r"\d[\d ]*(?:,\d)?[  ]мс", t)
+                                                                      and not t.endswith(",0 мс") for t in times), times)
+    bar = read(opened).one("div", "tl-bar").text
+    check("the timeline page says its moment in Russian", "самый долгий" in bar and "the longest of" not in bar
+          and " в " in bar and not re.search(r"\d\.\d", bar), bar)
+    english = _perfetto_links(report_page.render(report, timeline=lambda i: f"/t/timeline/{i}"))
+    words = [md.inline(timeline_mod.label(m)) for m in found]
+    check("in English, the engine's words as report.md has them",
+          all(any(re.sub(r"<[^>]+>", "", html.unescape(w)) == s for s in english) for w in words), (words, english))
+    check("with a decimal point", any(re.search(r"the scenario window, \d+\.\d ms, in ", s) for s in english), english)
+
+
 def _no_english_title(page: str) -> list[str]:
     """The detectors' English titles a page still names a check by: the
     whole text of an element, a tile's title or a ticket's. A sentence of
