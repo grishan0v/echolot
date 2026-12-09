@@ -630,6 +630,12 @@ def test_a_checks_two_sides_share_one_unit_and_a_side_with_nothing_is_a_word():
           words == ["nothing", "nothing"] and all(not w[0].isdigit() for w in words), words)
 
 
+def untimed(text: str) -> str:
+    """A sentence with each time in it as one mark: a card writes the times
+    of its sentences in its head's unit (#1627), which its own test holds."""
+    return re.sub(r"\d[\d.,]* m?s\b", "T", text)
+
+
 def test_a_check_per_item_in_the_readings_order_and_words():
     cmp = comparison(*every_movement())
     page = read(compare_page.render(cmp))
@@ -637,8 +643,8 @@ def test_a_check_per_item_in_the_readings_order_and_words():
     items = cmp["plain"]["checks"]
     check("one per item, in its order", list(rows) == [f"mv-{c['id']}" for c in items], list(rows))
     for r, c in zip(rows.values(), items, strict=True):
-        check(f"{c['id']}: the title and the sentence are the reading's",
-              title_of(r) == c["title"] and said_of(r).text == c["text"].replace("`", ""), said_of(r).text)
+        check(f"{c['id']}: the title and the sentence are the reading's, its times aside",
+              title_of(r) == c["title"] and untimed(said_of(r).text) == untimed(c["text"].replace("`", "")), said_of(r).text)
     check("a name in a sentence is code",
           [c.text for c in said_of(rows["mv-main_thread_waits"]).all("code")] == ["worker_pool_#", "loadConfig"])
     check("a check that found something is a tile of its own, named by its title; the others rows of a tile",
@@ -780,6 +786,41 @@ def test_two_apps_have_a_verdict_and_no_checks():
     check("and the technical comparison still says why", "Different processes" in text)
 
 
+# The times a text says, as a page writes them in either language.
+TIMES = re.compile(r"\d[\d\u00a0.,]* (?:m?s|м?с)\b")
+
+
+@pytest.mark.parametrize("code", ["en", "ru"])
+def test_a_card_says_each_value_as_its_head_does(code):
+    """#1627: a card's head read "304 мс → 858 мс" and its sentence "было
+    0,3 с, стало 0,9 с"; or "3,16 с → 3,53 с" over "3,2 с до и 3,5 с
+    после". The sentence and what each report said of it take the head's
+    unit and precision, on a page drawn as it is built and from the file."""
+    before = report([entry("main_thread_block", [steady("inflate", 300)]),
+                     entry("uninstrumented_cpu", [steady("worker_pool_0", 3156)])], launches=(1968.0, 2118.0, 2166.0))
+    after = report([entry("main_thread_block", [steady("inflate", 854)]),
+                    entry("uninstrumented_cpu", [steady("worker_pool_0", 3526)])], launches=(1968.0, 2118.0, 2166.0))
+    cmp = comparison(before, after)
+    with i18n.use(code):
+        built, filed = (read(compare_page.render(c)) for c in (cmp, json.loads(json.dumps(cmp))))
+    for name, page in (("as built", built), ("from the file", filed)):
+        for did, unit in (("main_thread_block", {"ms", "мс"}), ("uninstrumented_cpu", {"s", "с"})):
+            tile = rows_of(page)[f"mv-{did}"]
+            head = [tile.one("span", "ba-b").text, tile.one("span", "ba-a").text]
+            check(f"{name}, {did}: the head in its unit", all(h.rsplit(" ", 1)[-1] in unit for h in head), head)
+            said = said_of(tile).text
+            check(f"{name}, {did}: the sentence says the head's two figures, as the head writes them",
+                  TIMES.findall(said)[:2] == head, (head, said))
+            sides = [s.all("span")[0].text for s in panel_of(page, did).one("dl", "props").all("div", "side")]
+            times = [x for side in sides for x in TIMES.findall(side)]
+            check(f"{name}, {did}: what each report said, its times in the head's unit",
+                  times and all(x.rsplit(" ", 1)[-1] in unit for x in times), (head, sides))
+    check("the heads say what was asked of them", [rows_of(built)[f"mv-{d}"].one("span", "ba-b").text
+                                                   for d in ("main_thread_block", "uninstrumented_cpu")]
+          == (["304 ms", "3.16 s"] if code == "en" else ["304 мс", "3,16 с"]),
+          [rows_of(built)[f"mv-{d}"].one("span", "ba-b").text for d in ("main_thread_block", "uninstrumented_cpu")])
+
+
 # --- what a check's Details opens ---------------------------------------------------------
 
 
@@ -791,10 +832,10 @@ def test_details_says_why_then_each_side_then_the_rows():
     panel = panel_of(page, "uninstrumented_cpu")
     check("the tile: the movement, the title, the sentence; under Details how it touches the app",
           pill_of(tile).text == "Better" and tile.one("h3").text == item["title"]
-          and said_of(tile).text == item["text"] and panel.one("p", "c-why").text == item["why"])
+          and untimed(said_of(tile).text) == untimed(item["text"]) and panel.one("p", "c-why").text == item["why"])
     sides = panel.one("dl", "props").all("div", "side")
     check("what each report said of it, in that report's own sentence",
-          [s.all("span")[0].text for s in sides] == [item["before"]["found"].replace("`", ""), item["after"]["found"].replace("`", "")]
+          [untimed(s.all("span")[0].text) for s in sides] == [untimed(item[k]["found"].replace("`", "")) for k in ("before", "after")]
           and [d.text for d in panel.one("dl", "props").all("dt")] == ["Before", "After"])
     check("and its level there in words, with no pill of a level on this page",
           [s.one("span", "sub").text for s in sides] == ["Its level in that report: worth a look."] * 2

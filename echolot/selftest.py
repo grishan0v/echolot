@@ -18817,6 +18817,36 @@ def _marked_code_check(_report):
     assert "code.in-r { padding-right: 0; }" in kit.asset("base.css")
 
 
+
+@logic("compare page: a check card's sentence and what each report said of it give its times in the head's unit "
+       "and precision, \"went from 304 ms to 858 ms\" under \"304 ms → 858 ms\", in every language and from the file "
+       "(#1627)")
+def _compare_head_units_check(_report):
+    import json
+
+    from . import moves
+    from .pages import compare_page, i18n
+    from .words import Time, joined, said_data, said_from
+
+    def card(b, a):
+        return {"movement": moves.WORSE, "before": {"ms": b}, "after": {"ms": a}}
+
+    went = "Added up, what this check found went from 0.3 s to 0.9 s."
+    assert compare_page._as_head(went, card(304.0, 858.0)) == "Added up, what this check found went from 304 ms to 858 ms."
+    was = "Added up, what this check found was 3.2 s before and 3.5 s after. A change under 20% is not counted."
+    assert compare_page._as_head(was, card(3160.0, 3530.0)).startswith(
+        "Added up, what this check found was 3.16 s before and 3.53 s after."), compare_page._as_head(was, card(3160.0, 3530.0))
+    gone = "Added up, what this check found went from 0.3 s to nothing."
+    assert compare_page._as_head(gone, card(304.0, None)) == gone.replace("0.3 s", "304 ms")
+    assert i18n.engine("Added up, what this check found went from 304 ms to 858 ms.", "ru") \
+        == "В сумме найденное этой проверкой: было 304 мс, стало 858 мс."
+    found = joined(["inflate: ", Time("0.3 s", 304.0), "."], "")
+    for code, unit, said in (("en", "ms", "inflate: 304 ms."), ("ru", "ms", "inflate: 304 мс."),
+                             ("ru", "s", "inflate: 0,3\u00a0с.")):
+        assert i18n.said(found, code, times=lambda ms, u=unit: compare_page.in_unit(ms, u)) == said, (code, unit)
+    back = said_from(json.loads(json.dumps(said_data(found))), str(found))
+    assert back is not None and isinstance(back.parts[1], Time) and back.parts[1].ms == 304.0, back
+
 @logic("pages: a short name in backticks that a line could break inside, `echolot probe`, keeps to one line in its "
        "pill; a longer one may wrap (#1571)")
 def _short_code_check(_report):

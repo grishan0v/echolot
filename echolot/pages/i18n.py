@@ -38,7 +38,7 @@ import os
 import re
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Any, Iterable, Iterator, Mapping
+from typing import Any, Callable, Iterable, Iterator, Mapping
 
 from ..words import Figure, Said, Time, ms_figure
 
@@ -347,7 +347,7 @@ def markup(key: str, **params: Any) -> str:
 # the engine's sentences (#1415)
 
 
-def said(text: Any, code: str | None = None, times: bool = False) -> Any:
+def said(text: Any, code: str | None = None, times: bool | Callable[[float], str] = False) -> Any:
     """A sentence of the engine's (`words.Said`) in the page's language: its
     message from that language's catalog, its placeholders filled, each one
     that is a `Said` said in the same language. In English, and for a key the
@@ -355,12 +355,14 @@ def said(text: Any, code: str | None = None, times: bool = False) -> Any:
     page in English reads exactly what it read before the engine named its
     messages. Anything that is not a `Said` comes back as it is. With
     `times`, a `words.Time` in it is written as a page's bars write a row's
-    time, "180 ms", in English too (#1612); else as the engine says it."""
+    time, "180 ms", in English too (#1612); else as the engine says it. A
+    `times` that is a function writes each from its milliseconds, in English,
+    as a compare card's head writes its figures (#1627)."""
     if not isinstance(text, Said):
         return text
     code = code or active()
     if code == SOURCE:
-        return _said(text, code, True) if times and _timed(text) else text
+        return _said(text, code, times) if times and _timed(text) else text
     return _said(text, code, times)
 
 
@@ -372,9 +374,14 @@ def _timed(text: Any) -> bool:
     return isinstance(text, Said) and (any(_timed(p) for p in text.parts) or any(_timed(v) for v in text.args.values()))
 
 
-def _said(text: Said, code: str, times: bool) -> str:
+def _time(value: Time, code: str, times: bool | Callable[[float], str]) -> Any:
+    """A `words.Time` as `said` writes it with `times`."""
+    return figure(times(value.ms), code) if callable(times) else figure(value, code)
+
+
+def _said(text: Said, code: str, times: bool | Callable[[float], str]) -> str:
     if text.key is None:
-        return text.sep.join(str(_said(p, code, times) if isinstance(p, Said) else figure(p, code) if times
+        return text.sep.join(str(_said(p, code, times) if isinstance(p, Said) else _time(p, code, times) if times
                                  and isinstance(p, Time) else str(p)) for p in text.parts)
     held = catalog(code).get(text.key) if code == SOURCE or known(code) else None
     if held is None:
@@ -382,8 +389,8 @@ def _said(text: Said, code: str, times: bool) -> str:
     if isinstance(held, dict):
         cat = category(code, text.args.get("n"))
         held = held.get(cat) or next(iter(held.values()))
-    params = {k: _said(v, code, times) if isinstance(v, Said) else figure(str(v), code) if isinstance(v, Time)
-              and not times else figure(v, code) for k, v in text.args.items()}
+    params = {k: _said(v, code, times) if isinstance(v, Said) else (_time(v, code, times) if times else figure(str(v), code))
+              if isinstance(v, Time) else figure(v, code) for k, v in text.args.items()}
     return _PLACE.sub(lambda m: str(params[m.group(1)]), str(held))
 
 
