@@ -16687,7 +16687,7 @@ def _question_in_the_page_s_words_check(_report):
     over = hunt("dig.question.over", "What makes coldStart take 1,920 ms against a time limit of 500 ms?",
                 took_ms=1920, budget_ms=500)
     said = {"en": "What makes coldStart take 1.9 s against a time limit of 0.5 s?",
-            "ru": "Почему coldStart занимает 1,9\u00a0с при лимите 0,5\u00a0с?"}
+            "ru": "Почему coldStart длится 1,9\u00a0с при лимите 0,5\u00a0с?"}
     for code in ("en", "ru"):
         with i18n.use(code):
             assert answer_page.asked(over) == said[code], answer_page.asked(over)
@@ -16702,7 +16702,7 @@ def _question_in_the_page_s_words_check(_report):
             odd = answer_page.asked(hunt("dig.question.over", "What makes coldStart take 1,920 ms against a time "
                                          "limit of 520 ms?", took_ms=1920, budget_ms=520))
             assert odd == {"en": "What makes coldStart take 1.92 s against a time limit of 0.52 s?",
-                           "ru": "Почему coldStart занимает 1,92\u00a0с при лимите 0,52\u00a0с?"}[code], odd
+                           "ru": "Почему coldStart длится 1,92\u00a0с при лимите 0,52\u00a0с?"}[code], odd
             assert ("the measurement" if code == "en" else "измерение") in window, window
     typed = {**over, "question": "Why is coldStart slow?"}
     with i18n.use("ru"):
@@ -19807,7 +19807,7 @@ def _dig_ask_language_check(_report):
     assert str(q).startswith("`s` takes 1,920 ms against a time limit of 500 ms."), q
     with i18n.use("ru"):
         said = i18n.said(q, times=True).replace("\u00a0", " ")
-        assert said.startswith("Сценарий `s` занимает 1,9 с при лимите 0,5 с."), said
+        assert said.startswith("Сценарий `s` длится 1,9 с при лимите 0,5 с."), said
 
 
 @logic("ui: the question on the screen before an agent starts is in one unit, as the answer's page says it, and "
@@ -19824,7 +19824,7 @@ def _dig_ask_units_check(_report):
     with i18n.use("ru"):
         round_limit = {**rep, "budget_ms": 500.0, "verdict": {"budget_ms": 500.0}}
         said = dig_page._question(report_page.question(round_limit)).replace("\u00a0", " ")
-        assert said.startswith("Сценарий <code>s</code> занимает 1,9 с при лимите 0,5 с."), said
+        assert said.startswith("Сценарий <code>s</code> длится 1,9 с при лимите 0,5 с."), said
         assert i18n.markup("dig.consent.question", question=i18n.Html("Сценарий")) == (
             "Вопрос, который он получит: «Сценарий»")
         assert i18n.t("dig.cost.usd", usd=Figure("10")) == "10\u00a0$"
@@ -19845,6 +19845,17 @@ def _measurement_word_check(_report):
         assert i18n.said(made).endswith("с измерением `coldStart`."), i18n.said(made)
         assert i18n.t("timeline.moment.window") == "измерение сценария"
         assert "окн" not in i18n.t("dig.question.the_window")
+
+
+@logic("ui: how long a scenario takes is said in Russian with one verb, «длится», on the answer page, in the "
+       "question an agent is asked and in the report (#1791)")
+def _lasts_check(_report):
+    from .pages import i18n
+    with i18n.use("ru"):
+        for key in ("answer.fact.takes.launch", "plain.verdict.takes.launch", "report.ask.takes"):
+            said = i18n.t(key, took="1,9 с", name="`s`")
+            assert "длится" in said and "занима" not in said, (key, said)
+        assert "длится" in i18n.t("dig.question.over", name="s", took="1,9 с", limit="0,5 с")
 
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
     """[(check name, None if it passed else why)] — the judging half.
