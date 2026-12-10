@@ -1,6 +1,7 @@
 /* echolot's pages: what every one of them is made of.
 
-   A page is cards of warm glass in the app's frame, which stands lit on the darker stage. Nothing below the token blocks names a colour of its own,
+   A page is cards of warm glass in the app's frame, which stands lit on the darker stage and casts a shadow on it.
+   Nothing below the token blocks names a colour of its own,
    and every type size, radius and duration there is a token too; spacing keeps to the scale where the layout of
    a page allows it:
      space   4 · 8 · 12 · 16 · 24 · 32: 4 inside a group, 8 between rows, 12 between the blocks of a card and inside
@@ -14,7 +15,13 @@
              (`lv-red`, `lv-yellow`, `lv-green`, `lv-grey`), so a tile has one colour; a shape a level colours
              whole, a check's square, takes the level's fill (`--red-f`, `--amber-f`, `--green-f`): one pastel in
              both themes, the dark theme's word colour;
-     state   no drop shadows; hover a wash over whatever the fill is (`--wash`), a press gives a little; picked is
+     depth   a card is glass that stands off the frame: the frame's light (`--glow`) shows through it, under a
+             sheen from its top edge, and it casts a shadow (`--sh-card`); a tile of a red, amber or green level
+             is that glass tinted with the level's pale ground, and its shadow is in the level's fill; a filled
+             button stands a little off its card (`--raise`), a well sits a little into it (`--sunk`), and what
+             floats over the page casts the longest shadow (`--sh-float`); every shadow is a token, and a sheet
+             draws none of its own;
+     state   hover a wash over whatever the fill is (`--wash`), a press gives a little; picked is
              the light surface (`--hi`) with a ring of `--ink2`; off is `--ink2` and no surface, never opacity.
    tests/test_page_tokens.py holds every pair of a word and its ground to 4.5:1 in both themes.
 
@@ -31,6 +38,18 @@
   --grey-b: #e3e0dd; --grey: #57534f;
   --blue-b: #dfe5f8; --blue: #3d52ad;
   --red-f: #f59a9a; --amber-f: #ebc982; --green-f: #7fd6c4;
+  --sheen: rgba(255, 255, 255, .43);
+  --glow-a: rgba(240, 190, 120, .34); --glow-b: rgba(150, 175, 235, .26); --glow-c: rgba(127, 214, 196, .20);
+  --tint-top: 70%; --tint-foot: 25%; --tint-edge: 0%; --tint-glow: 65%;
+  --hl: inset 0 1px 0 rgba(255, 255, 255, .9);
+  --sh-near: 0 1px 2px rgba(70, 50, 30, .08);
+  --sh-far: 0 6px 14px -8px rgba(70, 50, 30, .24);
+  --sh-float: 0 2px 6px rgba(70, 50, 30, .08), 0 20px 44px -14px rgba(70, 50, 30, .32);
+  --sh-frame: 0 16px 32px -20px rgba(40, 30, 20, .45);
+  --raise: inset 0 1px 0 rgba(255, 255, 255, .85), 0 1px 2px rgba(70, 50, 30, .10);
+  --raise-btn: inset 0 1px 0 rgba(255, 255, 255, .16), 0 1px 2px rgba(0, 0, 0, .25), 0 8px 18px -8px rgba(0, 0, 0, .45);
+  --sunk: inset 0 1px 3px rgba(70, 50, 30, .08);
+  --sh-sq: inset 0 1px 0 rgba(255, 255, 255, .5), 0 1px 2px rgba(70, 50, 30, .14);
   --wash: rgba(0, 0, 0, .05); --wash-on-btn: rgba(255, 255, 255, .14); --scrim: rgba(0, 0, 0, .18);
   --st-wait: color-mix(in srgb, var(--fill) 32%, var(--track));
   color-scheme: light;
@@ -47,6 +66,18 @@
     --grey-b: #2c2a29; --grey: #b3aea9;
     --blue-b: #252b40; --blue: #a9b9f7;
     --red-f: #f59a9a; --amber-f: #ebc982; --green-f: #7fd6c4;
+    --sheen: rgba(255, 255, 255, .02);
+    --glow-a: rgba(235, 201, 130, .04); --glow-b: rgba(169, 185, 247, .04); --glow-c: rgba(127, 214, 196, .04);
+    --tint-top: 70%; --tint-foot: 30%; --tint-edge: 20%; --tint-glow: 25%;
+    --hl: inset 0 1px 0 rgba(255, 255, 255, .07);
+    --sh-near: 0 1px 2px rgba(0, 0, 0, .35);
+    --sh-far: 0 6px 14px -8px rgba(0, 0, 0, .6);
+    --sh-float: 0 2px 6px rgba(0, 0, 0, .45), 0 24px 48px -12px rgba(0, 0, 0, .75);
+    --sh-frame: 0 20px 40px -24px rgba(0, 0, 0, .8);
+    --raise: inset 0 1px 0 rgba(255, 255, 255, .06), 0 1px 2px rgba(0, 0, 0, .4);
+    --raise-btn: inset 0 -1px 0 rgba(0, 0, 0, .10), 0 8px 20px -8px rgba(0, 0, 0, .8);
+    --sunk: inset 0 1px 3px rgba(0, 0, 0, .35);
+    --sh-sq: inset 0 1px 0 rgba(255, 255, 255, .28), 0 1px 2px rgba(0, 0, 0, .45);
     --wash: rgba(255, 255, 255, .06); --wash-on-btn: rgba(0, 0, 0, .12); --scrim: rgba(0, 0, 0, .5);
     --st-wait: color-mix(in srgb, var(--fill) 22%, var(--track));
     color-scheme: dark;
@@ -63,6 +94,18 @@
     --grey-b: #2c2a29; --grey: #b3aea9;
     --blue-b: #252b40; --blue: #a9b9f7;
     --red-f: #f59a9a; --amber-f: #ebc982; --green-f: #7fd6c4;
+    --sheen: rgba(255, 255, 255, .02);
+    --glow-a: rgba(235, 201, 130, .04); --glow-b: rgba(169, 185, 247, .04); --glow-c: rgba(127, 214, 196, .04);
+    --tint-top: 70%; --tint-foot: 30%; --tint-edge: 20%; --tint-glow: 25%;
+    --hl: inset 0 1px 0 rgba(255, 255, 255, .07);
+    --sh-near: 0 1px 2px rgba(0, 0, 0, .35);
+    --sh-far: 0 6px 14px -8px rgba(0, 0, 0, .6);
+    --sh-float: 0 2px 6px rgba(0, 0, 0, .45), 0 24px 48px -12px rgba(0, 0, 0, .75);
+    --sh-frame: 0 20px 40px -24px rgba(0, 0, 0, .8);
+    --raise: inset 0 1px 0 rgba(255, 255, 255, .06), 0 1px 2px rgba(0, 0, 0, .4);
+    --raise-btn: inset 0 -1px 0 rgba(0, 0, 0, .10), 0 8px 20px -8px rgba(0, 0, 0, .8);
+    --sunk: inset 0 1px 3px rgba(0, 0, 0, .35);
+    --sh-sq: inset 0 1px 0 rgba(255, 255, 255, .28), 0 1px 2px rgba(0, 0, 0, .45);
     --wash: rgba(255, 255, 255, .06); --wash-on-btn: rgba(0, 0, 0, .12); --scrim: rgba(0, 0, 0, .5);
     --st-wait: color-mix(in srgb, var(--fill) 22%, var(--track));
     color-scheme: dark;
@@ -75,6 +118,27 @@
 :root {
   --st-on: var(--fill); --st-sleep: color-mix(in srgb, var(--fill) 64%, var(--track)); --st-kernel: var(--track);
   --st-on-t: var(--btnt); --st-sleep-t: var(--btnt); --st-wait-t: var(--ink); --st-kernel-t: var(--ink);
+}
+/* Depth, from each theme's tokens. The frame's light is three pools, warm, cool and teal, over its first screen, the
+   way a panel lit from above is; each fades out inside that screen. It is a layer of its own under the frame's
+   content (`.page::before`): painted with the cards, it was painted again under every one of them whenever the theme
+   changed. A card's glass is its `--card` under a sheen that
+   fades from its top edge, and the light shows through it. Nothing blurs what is behind a card: the light is soft
+   already, and a blur under every card cost a moving page its frames. A card's shadow is a hairline of light along its
+   top over the shadow it casts (`--sh-out`), a near one and a far one; a tile of a level casts its far one (`--sh-lv`)
+   in the level's fill. Every shadow is short, a blur of 16 px at most under a card: a long one made the browser paint
+   for longer than a frame whenever the theme changed. The shadow reaches `--sh-side` past a card's sides and
+   `--sh-foot` below it, and what moves a card leaves it that room (`motion.glide`, `motion.morph`). The glass is the look of the pages, so it stays where the
+   system asks for less transparency; every word reads at 4.5:1 on it all the same (`tokens.pairs`). */
+:root {
+  --glow: radial-gradient(40% 35% at 12% 30%, var(--glow-a), transparent 70%),
+    radial-gradient(40% 35% at 90% 75%, var(--glow-b), transparent 70%),
+    radial-gradient(30% 25% at 64% 20%, var(--glow-c), transparent 70%);
+  --glass: linear-gradient(180deg, var(--sheen), transparent);
+  --sh-out: var(--sh-near), var(--sh-far);
+  --sh-card: var(--hl), var(--sh-out);
+  --sh-lv: 0 6px 16px -8px;
+  --sh-side: 8px; --sh-foot: 16px;
 }
 /* Names that are no colour of their own: the type, the space, the shapes. */
 :root {
@@ -123,14 +187,18 @@ code.nw { white-space: nowrap; }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 svg.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
-/* The frame: the app is a panel lit from above, a hairline at its edge, on the darker stage; on it the glass of the
-   cards reads as glass. A page with the pill at its foot keeps room for it in the frame (`kit.pill`). The frame is at
+/* The frame: the app is a panel lit from above, a hairline at its edge, on the darker stage, which it casts a shadow
+   on; the pools of its light (`--glow`) over its first screen show through the glass of the cards, so the glass reads
+   as glass. A page with
+   the pill at its foot keeps room for it in the frame (`kit.pill`). The frame is at
    least as tall as the screen less the stage around it: a page shorter than that ends in the frame, not on the stage. */
 html:has(> body > .page) { background: var(--stage); }
 body:has(> .page) { padding: var(--s4) var(--s6) var(--s6); }
 .page { max-width: 1440px; margin-inline: auto; padding: var(--s5) var(--gutter-r) var(--s8) var(--gutter-l);
   background: linear-gradient(180deg, var(--app), var(--app2)); border: 1px solid var(--cardb); border-radius: var(--r-l);
-  min-height: calc(100vh - var(--s4) - var(--s6)); }
+  box-shadow: var(--sh-frame); min-height: calc(100vh - var(--s4) - var(--s6)); position: relative; isolation: isolate; }
+.page::before { content: ""; position: absolute; inset: 0 0 auto; height: 100vh; max-height: 100%; z-index: -1; border-radius: inherit;
+  background: var(--glow); pointer-events: none; will-change: transform; }
 .page.no-dock { padding-bottom: var(--s5); }
 .page .wide { max-width: none; }
 @media (max-width: 760px) {
@@ -171,7 +239,7 @@ img.appi { display: block; object-fit: contain; }
 .phone small { display: block; color: var(--ink2); font-size: var(--t-xs); }
 /* the switch between the themes: a sun in the light theme and a moon in the dark one; All settings beside it */
 .theme, .ib { flex: none; width: var(--h-l); height: var(--h-l); border: 0; border-radius: var(--r-m); background: var(--cell); color: var(--ink2);
-  display: grid; place-items: center; cursor: pointer; }
+  box-shadow: var(--raise); display: grid; place-items: center; cursor: pointer; }
 .theme:hover, .ib:hover { color: var(--ink); }
 .theme .moon { display: none; }
 :root[data-theme="dark"] .theme .sun { display: none; }
@@ -191,7 +259,7 @@ img.appi { display: block; object-fit: contain; }
 .page:has(> .rail) > .rail { grid-column: 1; grid-row: 2; position: sticky; top: var(--s5); z-index: 25; }
 /* the gap from an icon to the group's edge is 4 with the border; the group's corner follows the icon's at that gap */
 .rail .grp { display: flex; flex-direction: column; gap: var(--s1); padding: calc(var(--s1) - 1px); border-radius: calc(var(--r-m) + var(--s1));
-  background: var(--card); border: 1px solid var(--cardb); }
+  background: var(--glass) var(--card); border: 1px solid var(--cardb); box-shadow: var(--sh-card); }
 .rl { position: relative; width: var(--h-l); height: var(--h-l); border-radius: var(--r-m); display: grid; place-items: center; color: var(--ink);
   text-decoration: none; }
 .rl:not([aria-disabled="true"]):hover { box-shadow: inset 0 0 0 999px var(--wash); }
@@ -241,8 +309,9 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 0; }
 /* a screen of one column: its headline on the ground, every block under it a tile */
 .sheet.stack { gap: var(--s5); }
 .sheet > :first-child { padding: var(--s2) var(--s1) var(--s2); }
-.sheet > * + * { background: var(--card); border: 1px solid var(--cardb); border-radius: var(--r-l); padding: var(--s4); }
-.sheet > .callout { gap: 0 var(--s3); background: var(--card); border-radius: var(--r-l); padding: var(--s4); }
+.sheet > * + * { background: var(--glass) var(--card); border: 1px solid var(--cardb); border-radius: var(--r-l); padding: var(--s4);
+  box-shadow: var(--sh-card); }
+.sheet > .callout { gap: 0 var(--s3); background: var(--glass) var(--card); border-radius: var(--r-l); padding: var(--s4); }
 
 /* type */
 .h1 { font-size: var(--t-2xl); line-height: 1.15; font-weight: 400; letter-spacing: -.01em; text-wrap: balance; overflow-wrap: anywhere; }
@@ -257,14 +326,25 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 0; }
 .measure { max-width: 68ch; }
 
 /* a tile, and what every tile is made of */
-.tile { background: var(--card); border: 1px solid var(--cardb); border-radius: var(--r-l); padding: var(--s4); display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+.tile { background: var(--glass) var(--card); border: 1px solid var(--cardb); border-radius: var(--r-l); padding: var(--s4); display: flex; flex-direction: column; gap: var(--s3); min-width: 0;
+  box-shadow: var(--sh-card); }
+/* a tile of a level: its glass tinted with the level's pale ground, more at its top than at its foot, and its far
+   shadow in the level's fill; in the dark theme its edge takes the fill too (`--lv-edge`) */
+.tile:is(.lv-red, .lv-yellow, .lv-green) {
+  --lv-glow: color-mix(in srgb, var(--tint-fill) var(--tint-glow), transparent);
+  --lv-edge: color-mix(in srgb, var(--tint-fill) var(--tint-edge), var(--cardb));
+  --sh-out: var(--sh-near), var(--sh-lv) var(--lv-glow);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tint-soft) var(--tint-top), transparent),
+    color-mix(in srgb, var(--tint-soft) var(--tint-foot), transparent)), var(--glass) var(--card);
+  border-color: var(--lv-edge);
+  box-shadow: var(--hl), var(--sh-out); }
 .tile > * { min-width: 0; }
 .t-head { display: flex; align-items: flex-start; gap: var(--s3); }
 .t-head > div { flex: 1; min-width: 0; }
 .ic { width: 38px; height: 38px; border-radius: var(--r-m); display: grid; place-items: center; flex: none; background: var(--tint-soft, var(--cell)); color: var(--tint-ink, var(--ink2)); }
 .t-title { font-size: var(--t-md); line-height: 1.15; font-weight: 500; letter-spacing: -.005em; overflow-wrap: anywhere; text-wrap: balance; }
 .t-sub { margin-top: 2px; color: var(--ink2); font-size: var(--t-sm); overflow-wrap: anywhere; }
-.well { background: var(--cell); border-radius: var(--r-m); padding: var(--s3); display: grid; gap: var(--s3); }
+.well { background: var(--cell); box-shadow: var(--sunk); border-radius: var(--r-m); padding: var(--s3); display: grid; gap: var(--s3); }
 .tip { background: var(--btn); color: var(--btnt); border-radius: var(--r-m); padding: var(--s3); font-size: var(--t-sm); line-height: 1.45; }
 .tip b { font-weight: 500; }
 .n-big { font-size: var(--t-xl); line-height: 1.15; font-weight: 500; letter-spacing: -.01em; }
@@ -329,7 +409,8 @@ html:has(.drawer.on), .no-js:has(.drawer:target) { overflow: hidden; }
 .dr-sh { position: absolute; inset: 0; background: var(--scrim); cursor: default; }
 .dr-p { position: absolute; top: var(--s4); right: var(--s4); max-height: calc(100% - 2 * var(--s4) - env(safe-area-inset-bottom, 0px));
   width: min(420px, calc(100% - 2 * var(--s4))); display: flex; flex-direction: column; gap: var(--s3); padding: var(--s5);
-  overflow: auto; overscroll-behavior: contain; border-radius: var(--r-l); background: var(--app); border: 1px solid var(--cardb); }
+  overflow: auto; overscroll-behavior: contain; border-radius: var(--r-l); background: var(--app); border: 1px solid var(--cardb);
+  box-shadow: var(--sh-float); }
 .dr-h { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
 .dr-t { font-size: var(--t-md); line-height: 1.15; font-weight: 500; overflow-wrap: anywhere; text-wrap: balance; }
 .dr-b { display: grid; gap: var(--s3); color: var(--ink2); min-width: 0; }
@@ -362,13 +443,14 @@ html:has(.drawer.on), .no-js:has(.drawer:target) { overflow: hidden; }
 .quiet-list .ico { margin-top: var(--s1); }
 .quiet-list p { color: var(--ink2); font-size: var(--t-sm); }
 
-/* buttons: black is what the reader does; the rest are filled with the cell's glass, and a ring of --ink2 is a
-   button that cannot be pressed */
+/* buttons: black is what the reader does; the rest are filled with the cell's glass; both stand a little off their
+   card, a quiet one lies flat on it, and a ring of --ink2 is a button that cannot be pressed */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); min-height: var(--h-l); padding: 0 var(--s4); border: 0; border-radius: var(--r-m);
   background: var(--cell); color: var(--ink); font-size: var(--t-sm); line-height: 1.15; font-weight: 500; white-space: nowrap; text-decoration: none; cursor: pointer; }
-.btn:hover { box-shadow: inset 0 0 0 999px var(--wash); }
-.btn.primary { background: var(--btn); color: var(--btnt); }
-.btn.primary:hover { box-shadow: inset 0 0 0 999px var(--wash-on-btn); }
+.btn:not(.quiet) { box-shadow: var(--raise); }
+.btn:hover { box-shadow: var(--raise), inset 0 0 0 999px var(--wash); }
+.btn.primary { background: var(--btn); color: var(--btnt); box-shadow: var(--raise-btn); }
+.btn.primary:hover { box-shadow: var(--raise-btn), inset 0 0 0 999px var(--wash-on-btn); }
 .btn.quiet { background: transparent; color: var(--ink2); padding-inline: var(--s3); }
 .btn.quiet:hover { box-shadow: inset 0 0 0 999px var(--wash); color: var(--ink); }
 .btn:disabled, .btn.primary:disabled { background: none; color: var(--ink2); box-shadow: inset 0 0 0 1px var(--ink2); cursor: not-allowed; }
@@ -423,7 +505,8 @@ html:has(.drawer.on), .no-js:has(.drawer:target) { overflow: hidden; }
 
 /* exact figures on hover and on focus */
 #tip { position: fixed; z-index: 60; max-width: min(320px, calc(100vw - 16px)); padding: 10px var(--s3); border-radius: var(--r-m);
-  background: var(--app); border: 1px solid var(--cardb); color: var(--ink); font-size: var(--t-xs); line-height: 1.5; pointer-events: none; }
+  background: var(--app); border: 1px solid var(--cardb); box-shadow: var(--sh-float); color: var(--ink); font-size: var(--t-xs); line-height: 1.5;
+  pointer-events: none; }
 #tip strong { display: block; font-family: var(--mono); font-weight: 500; overflow-wrap: anywhere; margin-bottom: 2px; }
 
 /* a whole cut in parts: the piece that was found against the rest */
@@ -497,10 +580,11 @@ code.at { overflow-wrap: break-word; }
 /* A tile can carry a ring of its own: the one a square or a link of the page leads to. */
 .tile { position: relative; }
 .m-ring { position: absolute; inset: 0; z-index: 2; border-radius: inherit; box-shadow: 0 0 0 2px var(--ink2); opacity: 0; pointer-events: none; }
-/* A box whose height changed glides to it (`motion.glide`): growing, its new part is uncovered; shrinking, a skirt
-   of its own colour follows its bottom edge up; what left it fades where it stood. */
+/* A box whose height changed glides to it (`motion.glide`): growing, its new part is uncovered; shrinking, a
+   stand-in behind its content with its glass, its edge and its shadow comes up from its old foot to its new one (the
+   script gives it the box's look and size); what left it fades where it stood. */
 .m-glide { isolation: isolate; }
-.m-skirt { position: absolute; left: 0; right: 0; z-index: -1; background: inherit; border-radius: 0 0 var(--r-l) var(--r-l); pointer-events: none; }
+.m-skirt { position: absolute; z-index: -1; pointer-events: none; }
 .m-ghost { position: absolute; margin: 0; pointer-events: none; }
 /* Every piece that moves in a sequence keeps its resting transform or clip all the time: a browser lays the page out
    again when a transform or a clip comes or goes, and with the resting one always there, the start and the end of a
@@ -516,13 +600,33 @@ code.at { overflow-wrap: break-word; }
 ::view-transition-group(*) { animation-duration: var(--d); animation-timing-function: var(--ease); }
 ::view-transition-image-pair(*) { animation-duration: var(--d); }
 ::view-transition-old(*), ::view-transition-new(*) { animation-duration: var(--d); animation-timing-function: var(--ease); }
-::view-transition-group(*.m-tile) { border-radius: var(--r-l); overflow: clip; background: var(--card); }
+/* The new pictures of a box are its content alone (`motion.morph` takes its glass, its edge and its shadow off once the
+   old ones are taken), and its group draws them at the group's size: a tile's glass, its hairline edge and its shadow, a tile
+   of a level's tinted and in its fill (`motion.morph` names the level). */
+::view-transition-group(*.m-tile) { border-radius: var(--r-l); overflow: clip; background: var(--glass) var(--card);
+  box-shadow: inset 0 0 0 1px var(--cardb), var(--sh-card); }
+::view-transition-group(*.m-red) { --tint-fill: var(--red-f); --tint-soft: var(--red-b); }
+::view-transition-group(*.m-yellow) { --tint-fill: var(--amber-f); --tint-soft: var(--amber-b); }
+::view-transition-group(*.m-green) { --tint-fill: var(--green-f); --tint-soft: var(--green-b); }
+::view-transition-group(*.m-lv) {
+  --lv-glow: color-mix(in srgb, var(--tint-fill) var(--tint-glow), transparent);
+  --lv-edge: color-mix(in srgb, var(--tint-fill) var(--tint-edge), var(--cardb));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tint-soft) var(--tint-top), transparent),
+    color-mix(in srgb, var(--tint-soft) var(--tint-foot), transparent)), var(--glass) var(--card);
+  box-shadow: inset 0 0 0 1px var(--lv-edge), var(--hl), var(--sh-near), var(--sh-lv) var(--lv-glow); }
 ::view-transition-old(*.m-tile), ::view-transition-new(*.m-tile) { inline-size: auto; block-size: auto; inset: 0 auto auto 0; }
-/* the box that opens rides above its neighbours, and its content changes over in the first half of the move */
+/* the box that opens rides above its neighbours, and its content changes over early in the move: what it held leaves
+   in the first two fifths, and what it holds comes in after the first quarter, so two texts hardly ever lie one over
+   the other on its glass */
 ::view-transition-group(*.m-box) { z-index: 2; }
-::view-transition-old(*.m-box), ::view-transition-new(*.m-box) { animation-duration: var(--d); }
+::view-transition-old(*.m-box) { animation-duration: calc(var(--d) * .4); animation-fill-mode: both; }
+::view-transition-new(*.m-box) { animation-duration: calc(var(--d) * .75); animation-delay: calc(var(--d) * .25); animation-fill-mode: both; }
+/* a neighbour only travels, its content as it was: from the first frame it is its new picture alone, its content over
+   its group's glass, and its old picture, which carries a glass of its own, is not drawn over it */
+::view-transition-old(*.m-peer) { animation: none; opacity: 0; }
+::view-transition-new(*.m-peer) { animation: none; opacity: 1; }
 ::view-transition-group(*.m-pill) { animation: none; z-index: 3; }
-::view-transition-group(*.m-float) { background: var(--app); }
+::view-transition-group(*.m-float) { background: var(--app); box-shadow: inset 0 0 0 1px var(--cardb), var(--sh-float); }
 /* the new theme spreads from its switch, as a circle (at once where motion is reduced) */
 :root.vt-theme::view-transition-old(root), :root.vt-theme::view-transition-new(root) { mix-blend-mode: normal; }
 :root.vt-theme::view-transition-old(root) { animation: none; }
@@ -621,6 +725,9 @@ code.at { overflow-wrap: break-word; }
   .needs-js, .theme, .lang, .dr-o:not(.dr-face) { display: none !important; }
   html, body, html:has(> body > .page) { background: var(--app); }
   body:has(> .page) { padding: 0; }
-  .page { border: 0; padding-inline: 0; }
+  .page { border: 0; padding-inline: 0; background: none; box-shadow: none; }
+  .page::before { content: none; }
   .tile { break-inside: avoid; }
+  /* paper has no light behind the glass and no depth: a card is its colour and its hairline */
+  :is(.tile, .tile:is(.lv-red, .lv-yellow, .lv-green), .sheet > * + *, .rail .grp) { box-shadow: none; }
 }

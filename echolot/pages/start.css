@@ -24,8 +24,11 @@
 .dash-cols.one > .dash-col { display: contents; }
 .dash-cols.one > .dash-col > * { grid-column: 1 / -1; }
 .dash-cols.one > .dash-col > .dash-kpis { grid-column: 1; }
-.dash-card { background: var(--card); border: 1px solid var(--cardb); border-radius: var(--r-l); padding: var(--s4);
+.dash-card { background: var(--glass) var(--card); border: 1px solid var(--cardb); border-radius: var(--r-l); padding: var(--s4);
+  box-shadow: var(--sh-card);
   display: grid; gap: var(--s5); min-width: 0; }
+/* on paper a card gives up its shadow, as a tile does (`base.css`) */
+@media print { .dash-card { box-shadow: none; } }
 .dash-card > * { min-width: 0; }
 /* a card's title is the card's size, not a section's */
 .dash-card .h2 { font-size: var(--t-md); line-height: 1.3; letter-spacing: 0; }

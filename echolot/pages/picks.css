@@ -55,7 +55,7 @@
 /* the pill: once something is ticked and the tile is out of view */
 .pill { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 20; transform: translate(-50%, 0);
   display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 18px; border-radius: var(--r-o); background: var(--app); border: 1px solid var(--cardb);
-  max-width: calc(100vw - 24px); }
+  box-shadow: var(--sh-float); max-width: calc(100vw - 24px); }
 /* the words give way before the buttons do, where a language's are long for a phone's width */
 .pill-t { font-weight: 500; white-space: nowrap; margin-right: 6px; min-width: 0; overflow-x: clip; overflow-y: visible;
   text-overflow: ellipsis; }
@@ -70,7 +70,7 @@ html:has(#pill) { scroll-padding-bottom: 96px; }
 
 /* the request to the agent: a tile that floats */
 dialog.ask { border: 0; padding: 0; width: min(600px, calc(100vw - 32px)); max-width: none; max-height: min(88vh, 820px); overflow: auto;
-  border-radius: var(--r-l); background: var(--app); border: 1px solid var(--cardb); color: var(--ink); }
+  border-radius: var(--r-l); background: var(--app); border: 1px solid var(--cardb); box-shadow: var(--sh-float); color: var(--ink); }
 dialog.ask::backdrop { background: var(--scrim); }
 .ask-in { display: grid; gap: 18px; padding: 26px 26px var(--s5); }
 .ask-in > * { min-width: 0; }
@@ -91,7 +91,7 @@ pre.req { margin: 0; padding: 14px var(--s4); border-radius: var(--r-m); backgro
 /* the token that carries a tick to where Dig deeper keeps it: its row in the tile, or the pill's count (`motion.fly`) */
 .m-fly { position: fixed; left: 0; top: 0; z-index: 40; pointer-events: none; display: inline-flex; align-items: center; gap: 10px;
   max-width: min(320px, calc(100vw - 16px)); padding: 6px 14px 6px 9px; border-radius: var(--r-o); background: var(--app); border: 1px solid var(--cardb);
-  font: 500 var(--t-sm)/1.35 var(--sans); color: var(--ink); white-space: nowrap; will-change: transform, opacity; }
+  box-shadow: var(--sh-float); font: 500 var(--t-sm)/1.35 var(--sans); color: var(--ink); white-space: nowrap; will-change: transform, opacity; }
 .m-fly > span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .m-fly > svg { flex: none; }
 @media (max-width: 699px) { .m-fly { max-width: min(240px, calc(100vw - 32px)); } }
