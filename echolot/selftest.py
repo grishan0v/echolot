@@ -19247,7 +19247,8 @@ def _old_report_served_check(_report):
 
 
 @logic("ui: with several scenarios, the rail's Report and Comparison lead to the report and comparison of the "
-       "scenario the page is on, and each is off where that scenario has none")
+       "scenario the page is on, and each is off where that scenario has none; the start page's top line names "
+       "the scenario of the report its head is about (#1792)")
 def _rail_of_scenario_check(_report):
     """The rail of a page about one of several scenarios (the one picked
     under Check on the start page, the one its address names on a report
@@ -19295,6 +19296,16 @@ def _rail_of_scenario_check(_report):
             assert rail(path) == mine, (path, rail(path))
         assert rail("report/feedScroll") == {"Report": "report/feedScroll", "Comparison": None}
         assert rail("report") == {"Report": "report", "Comparison": "after"}, "the address that names none"
+        # With the second scenario's report alone, one that names no
+        # scenario of its own, the start page's top line names the scenario
+        # its head is about, not the one the config is about (#1792).
+        for name in ("report.json", "comparison.json"):
+            (cold / name).unlink()
+        (feed / "report.json").write_text(json_mod.dumps({**made(800.0), "scenario": None}), encoding="utf-8")
+        page = ui.answer(site, "GET", "/selftest/", {"Host": site.host}).body
+        crumb = re.search(r'<span class="crumb">(.*?)</span>\s*</', page, re.S)
+        top = re.sub(r"<[^>]+>", "", crumb.group(1)) if crumb else page
+        assert "feedScroll" in top and "coldStart" not in top, top
 
 
 @logic("ui: a run the reader started and watched says how it ended: a recording that ends in a report is ready, one "

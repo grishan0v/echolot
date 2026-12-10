@@ -1771,6 +1771,28 @@ def test_a_project_with_several_scenarios(project):
           each["frame_jank"])
 
 
+
+@pytest.mark.parametrize("lang", ["en", "ru"])
+def test_a_report_with_no_scenario_of_its_own_heads_the_page_under_its_own_name(project, lang):
+    """#1792: with two scenarios and the last report the second one's, a
+    report written before reports named their scenario, the start page's
+    head said "feedScroll" and its top line "coldStart", the scenario the
+    config is about. The top line names the scenario of the report the head
+    is about, and the report's own page names no other."""
+    project.app().config(SEVERAL).agents().doctor().traces("feedScroll")
+    data = known()
+    data.pop("scenario", None)
+    project.report(".echolot/out/feedScroll", data=data)
+    site = site_of(project)
+    cookie = {"Cookie": f"echolot-lang={lang}"}
+    page = read(get(site, **cookie).body)
+    crumb = page.one("span", "crumb").text
+    check("the head is about the second scenario's report", page.one("h1").text.startswith("feedScroll"),
+          page.one("h1").text)
+    check("the top line names it, and not the other", "feedScroll" in crumb and "coldStart" not in crumb, crumb)
+    opened = read(get(site, "report/feedScroll", **cookie).body).one("span", "crumb").text
+    check("its page names no other scenario", "coldStart" not in opened, opened)
+
 THREE = SEVERAL + """  openCart:
     start: {name: cart_open_start}
     end: {name: cart_open_end}
