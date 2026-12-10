@@ -19699,21 +19699,28 @@ def _far_report_head_check(_report):
     assert not lay.headline.numbers.get("far"), lay
 
 
-@logic("ui: while an investigation works, the last run's card ends at Done. and leaves the comparison to the Before "
-       "and after card, and the counts to the board (#1719)")
+@logic("ui: beside an open investigation the run that ended done has no card, a recording under way keeps its "
+       "own, and the Before and after card has the comparison the run's card would say (#1719, #1753)")
 def _hunting_run_card_check(_report):
-    from .pages import dash, i18n, start_page
+    from .pages import dash, start_page
     run = {"status": "done", "title": "Done. The short version:", "counts": {"red": 1}, "compare": "Slower by 0.29 s."}
     found = {"run": run}
     hunting = dash.Layout(dash.HUNTING, dash.Headline("dash.head.hunting", {}), None, (),
                           dash.Cards((), ("compare",), ()), frozenset())
-    with i18n.use("ru"):
-        shown = start_page._beside(found, hunting, compared=True)["run"]
-    assert shown["title"] == "Готово." and not shown["counts"] and not shown["compare"], shown
+    for compared in (True, False):
+        assert start_page._beside(found, hunting, compared=compared)["run"] is None, compared
     regress = dash.Layout(dash.REGRESS, dash.Headline("dash.head.worse", {}), None, (), dash.Cards((), (), ()),
                           frozenset())
     assert start_page._beside(found, regress, compared=False) is found
+    shown = start_page._beside(found, regress, compared=True)["run"]
+    assert not shown["compare"] and shown["title"] == run["title"], shown
     assert start_page._beside({"run": {**run, "status": "running"}}, hunting, compared=True)["run"]["compare"]
+    # A recording under way beside an open investigation is the page's state,
+    # and its card the run's.
+    view = {"investigations": [{"n": 1, "current": True, "status": "open", "reports": []}]}
+    going = dash.layout(view, {"run": {"status": "running", "rows": []}}, None, None, [])
+    assert going.state == dash.RECORDING and "run" in going.cards.left, going
+    assert dash.layout(view, {"run": run}, None, None, []).state == dash.HUNTING
 
 
 @logic("ui: the Steps card names a folder of recordings from elsewhere by a short path, the whole one on hover "
