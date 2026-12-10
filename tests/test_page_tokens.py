@@ -49,6 +49,7 @@ CHOSEN = {
     "--grey-b": ("#e3e0dd", "#2c2a29"), "--grey": ("#57534f", "#b3aea9"),
     "--blue-b": ("#dfe5f8", "#252b40"), "--blue": ("#3d52ad", "#a9b9f7"),
     "--wash": ("rgba(0, 0, 0, .05)", "rgba(255, 255, 255, .06)"),
+    "--red-f": ("#f59a9a", "#f59a9a"), "--amber-f": ("#ebc982", "#ebc982"), "--green-f": ("#7fd6c4", "#7fd6c4"),
 }
 
 
@@ -117,6 +118,35 @@ def test_the_dark_wait_step_carries_a_readable_word():
     light = tokens.colours("light")
     check("the light theme's wait step is as it was", [round(x, 6) for x in tokens.states("light")["wait"][:3]]
           == [round(0.32 * f + 0.68 * t, 6) for f, t in zip(light["--fill"][:3], light["--track"][:3], strict=True)])
+
+
+def test_a_checks_square_is_filled_with_its_levels_pastel_in_both_themes():
+    """#1817: the report's overview filled a red, amber or green square with
+    the level's word colour, so in the light theme a card of fine checks was
+    a dark wall and an amber square was brown. A square takes its level's
+    fill, the dark theme's word colour in both themes. The words keep their
+    own colours, a grey square its pale ground and ring, and the dark theme
+    draws every square as it did."""
+    light, dark = tokens.colours("light"), tokens.colours("dark")
+    for level in ("red", "amber", "green"):
+        fill = f"--{level}-f"
+        check(f"{fill} is one colour in both themes, the dark theme's word colour",
+              light[fill] == dark[fill] == dark[f"--{level}"], (light[fill], dark[fill], dark[f"--{level}"]))
+        check(f"the light theme's word --{level} is its own, not the fill", light[f"--{level}"] != light[fill])
+    base = {selector: dict(declarations(body)) for _, selector, body in rules(kit.asset("base.css"))}
+    for tint, level in (("lv-red", "red"), ("lv-yellow", "amber"), ("lv-green", "green")):
+        check(f".{tint} carries its level's fill", base[f".{tint}"].get("--tint-fill") == f"var(--{level}-f)", base[f".{tint}"])
+    check(".lv-grey has no fill: a grey square is not filled", "--tint-fill" not in base[".lv-grey"], base[".lv-grey"])
+    report = {selector: dict(declarations(body)) for _, selector, body in rules(kit.asset("report.css"))}
+    filled = report[".dots a.lv-red, .dots a.lv-yellow, .dots a.lv-green"]
+    check("a red, amber or green square is its level's fill, with no ring", filled == {"background": "var(--tint-fill)",
+                                                                                      "box-shadow": "none"}, filled)
+    check("and the ring it sends as it lands is the fill too",
+          report[".dots a:is(.lv-red, .lv-yellow, .lv-green)::after"].get("box-shadow") == "0 0 0 1.5px var(--tint-fill)")
+    square = report[".dots a"]
+    check("any other square is its level's pale ground with a ring of its word colour",
+          square.get("background") == "var(--tint-soft)" and square.get("box-shadow") == "inset 0 0 0 1.5px var(--tint)",
+          square)
 
 
 def test_the_ratio_is_wcag_s():

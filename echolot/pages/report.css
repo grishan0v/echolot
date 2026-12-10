@@ -65,9 +65,10 @@
 
 .dots { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: var(--s2); }
 .dots a { position: relative; aspect-ratio: 1; border-radius: var(--r-m); background: var(--tint-soft); box-shadow: inset 0 0 0 1.5px var(--tint); }
-.dots a.lv-red, .dots a.lv-yellow, .dots a.lv-green { background: var(--tint); box-shadow: none; }
-/* a square can send a faint ring as it lands */
+.dots a.lv-red, .dots a.lv-yellow, .dots a.lv-green { background: var(--tint-fill); box-shadow: none; }
+/* a square can send a faint ring as it lands: a filled square's in its fill, a grey square's in its ring's grey */
 .dots a::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 1.5px var(--tint); opacity: 0; pointer-events: none; }
+.dots a:is(.lv-red, .lv-yellow, .lv-green)::after { box-shadow: 0 0 0 1.5px var(--tint-fill); }
 .runs-c { display: inline-flex; align-items: center; min-height: var(--h-p); padding: 0 var(--s2); border-radius: var(--r-o); background: var(--cell);
   color: var(--ink2); font-size: var(--t-sm); font-weight: 500; white-space: nowrap; }
 .mb { display: grid; gap: var(--s3); }
