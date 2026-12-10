@@ -11,7 +11,9 @@
              1.15 for figures and titles and 1.45 for text, tabular figures everywhere;
      colour  ink for words; black pills for what the reader does; red, amber, green and grey for a level, and
              blue for what is running, each a word on its own pale ground; a level's tint is set on its tile
-             (`lv-red`, `lv-yellow`, `lv-green`, `lv-grey`), so a tile has one colour;
+             (`lv-red`, `lv-yellow`, `lv-green`, `lv-grey`), so a tile has one colour; a shape a level colours
+             whole, a check's square, takes the level's fill (`--red-f`, `--amber-f`, `--green-f`): one pastel in
+             both themes, the dark theme's word colour;
      state   no drop shadows; hover a wash over whatever the fill is (`--wash`), a press gives a little; picked is
              the light surface (`--hi`) with a ring of `--ink2`; off is `--ink2` and no surface, never opacity.
    tests/test_page_tokens.py holds every pair of a word and its ground to 4.5:1 in both themes.
@@ -28,6 +30,7 @@
   --green-b: #d5ebe5; --green: #0b6a5c;
   --grey-b: #e3e0dd; --grey: #57534f;
   --blue-b: #dfe5f8; --blue: #3d52ad;
+  --red-f: #f59a9a; --amber-f: #ebc982; --green-f: #7fd6c4;
   --wash: rgba(0, 0, 0, .05); --wash-on-btn: rgba(255, 255, 255, .14); --scrim: rgba(0, 0, 0, .18);
   --st-wait: color-mix(in srgb, var(--fill) 32%, var(--track));
   color-scheme: light;
@@ -43,6 +46,7 @@
     --green-b: #1d3230; --green: #7fd6c4;
     --grey-b: #2c2a29; --grey: #b3aea9;
     --blue-b: #252b40; --blue: #a9b9f7;
+    --red-f: #f59a9a; --amber-f: #ebc982; --green-f: #7fd6c4;
     --wash: rgba(255, 255, 255, .06); --wash-on-btn: rgba(0, 0, 0, .12); --scrim: rgba(0, 0, 0, .5);
     --st-wait: color-mix(in srgb, var(--fill) 22%, var(--track));
     color-scheme: dark;
@@ -58,6 +62,7 @@
     --green-b: #1d3230; --green: #7fd6c4;
     --grey-b: #2c2a29; --grey: #b3aea9;
     --blue-b: #252b40; --blue: #a9b9f7;
+    --red-f: #f59a9a; --amber-f: #ebc982; --green-f: #7fd6c4;
     --wash: rgba(255, 255, 255, .06); --wash-on-btn: rgba(0, 0, 0, .12); --scrim: rgba(0, 0, 0, .5);
     --st-wait: color-mix(in srgb, var(--fill) 22%, var(--track));
     color-scheme: dark;
@@ -272,9 +277,9 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 0; }
 .pillink .i { width: 16px; height: 16px; }
 
 /* a level: its tint for a whole tile; an icon with its own shape and a word on that tint */
-.lv-red { --tint: var(--red); --tint-ink: var(--red); --tint-soft: var(--red-b); }
-.lv-yellow { --tint: var(--amber); --tint-ink: var(--amber); --tint-soft: var(--amber-b); }
-.lv-green { --tint: var(--green); --tint-ink: var(--green); --tint-soft: var(--green-b); }
+.lv-red { --tint: var(--red); --tint-ink: var(--red); --tint-soft: var(--red-b); --tint-fill: var(--red-f); }
+.lv-yellow { --tint: var(--amber); --tint-ink: var(--amber); --tint-soft: var(--amber-b); --tint-fill: var(--amber-f); }
+.lv-green { --tint: var(--green); --tint-ink: var(--green); --tint-soft: var(--green-b); --tint-fill: var(--green-f); }
 .lv-grey { --tint: var(--grey); --tint-ink: var(--grey); --tint-soft: var(--grey-b); }
 .lv-time { --tint: var(--fill); --tint-ink: var(--fill); --tint-soft: var(--cell); }
 .lv-act { --tint: var(--btn); --tint-ink: var(--ink); --tint-soft: var(--cell); }

@@ -16018,6 +16018,24 @@ def _(report):
     assert kit.asset("base.css").count('--sans: "Outfit",') == 1
 
 
+@logic("pages: a check's square in the report's overview is filled with its level's pastel, one colour in the "
+       "light theme and the dark, and a grey square keeps its pale ground and ring")
+def _(report):
+    """The overview's squares (#1817): the level's word colour as a square's
+    fill made a light card of fine checks a dark wall. A square takes its
+    level's fill, the dark theme's word colour in both themes; the words
+    keep their own."""
+    from .pages import kit, tokens
+    light, dark = tokens.colours("light"), tokens.colours("dark")
+    for level in ("red", "amber", "green"):
+        fill = f"--{level}-f"
+        assert light[fill] == dark[fill] == dark[f"--{level}"], (level, light[fill], dark[f"--{level}"])
+        assert light[f"--{level}"] != light[fill], level
+    css = kit.asset("report.css")
+    assert ".dots a.lv-red, .dots a.lv-yellow, .dots a.lv-green { background: var(--tint-fill); box-shadow: none; }" in css
+    assert "background: var(--tint-soft); box-shadow: inset 0 0 0 1.5px var(--tint); }" in css
+
+
 @logic("pages: the app is a lit frame on the darker stage, a secondary button is filled and only one that "
        "cannot be pressed has a ring, a card's title is 16 px and the page's title 30 px at weight 400")
 def _(report):
