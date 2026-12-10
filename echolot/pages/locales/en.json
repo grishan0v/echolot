@@ -1616,7 +1616,7 @@
   "report.miss.either": "where {who} starts or ends",
   "report.miss.or": "{a} or {b}",
   "dig.consent.title": "Before the agent starts",
-  "dig.consent.question": "The question it gets: {question}",
+  "dig.consent.question": "The question it gets: “{question}”",
   "dig.consent.worse": "From the checks that got worse since the report before it:",
   "dig.consent.ticked": "From the checks you flagged:",
   "dig.back": "Back to the report",

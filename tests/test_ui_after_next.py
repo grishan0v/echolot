@@ -142,9 +142,9 @@ def test_dig_deeper_into_what_got_worse_asks_about_the_change(project):
     site, claude, echolot = serving(project)
     sent = {**ticked(*WORSE), "about": dig.CHANGE}
     consent = page(press(site, "dig/ask", sent))
-    check("the question is the change", consent.one("p", "lead").text == "The question it gets: coldStart got worse "
+    check("the question is the change", consent.one("p", "lead").text == "The question it gets: “coldStart got worse "
           "since the report before it, in the checks below, as echolot compare found them. Find what made them "
-          "worse, and where that is in the code.", consent.one("p", "lead").text)
+          "worse, and where that is in the code.”", consent.one("p", "lead").text)
     check("from the checks that got worse", "From the checks that got worse since the report before it:"
           in consent.text and [li.text for li in consent.one("ul", "dig-list").all("li")]
           == ["Heavy work on the main thread", "The same work done twice"])
@@ -165,7 +165,7 @@ def test_a_question_about_the_change_needs_a_comparison_that_finds_it(project):
     site, _, _ = serving(project)
     consent = page(press(site, "dig/ask", {**ticked("main_thread_waits"), "about": dig.CHANGE}))
     check("no comparison beside the report: the report's own question, and nothing sent on",
-          consent.one("p", "lead").text.startswith("The question it gets: coldStart takes")
+          consent.one("p", "lead").text.startswith("The question it gets: “coldStart takes")
           and "about" not in fields(consent.one("form", id="dig-start-form")), consent.one("p", "lead").text)
     reply = press(site, "dig/ask", {**ticked("main_thread_waits"), "about": "elsewhere"})
     check("and a value echolot does not know is no press", reply.status == 400

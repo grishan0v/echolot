@@ -36,6 +36,12 @@ a.lnk { color: var(--ink); font-weight: 500; text-decoration: underline; text-de
    on a line of its own with Copy beside it (`kit.command`) */
 .dig-why-t { min-width: 0; }
 .dig-why-t p { overflow-wrap: anywhere; }
+/* why it cannot start names the paths to act on, and each is a pill, a shade lighter than the callout's ground
+   (`base.css` takes a callout's pills away); against a bracket or a mark, without the padding on that side */
+#dig-why p code { padding: 1px var(--s1); background: var(--hi); }
+#dig-why p code.in-p { padding-inline: 0; }
+#dig-why p code.in-r { padding-right: 0; }
+#dig-why p code.in-l { padding-left: 0; }
 .dig-ways { display: grid; gap: var(--s3); padding-left: 18px; list-style: disc; }
 .dig-ways.one { padding-left: 0; list-style: none; }
 .dig-ways li { min-width: 0; }
