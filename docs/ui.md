@@ -986,7 +986,7 @@ stays grey while that scenario has no report, or no comparison beside it.
 
 The top bar says what the page is about: the app, then the scenario. On
 the start page that is the scenario of the report under the heading,
-which, where the config names several, may not be the one it is about. Beside
+which may differ from the config's first scenario. Beside
 them, on the start page, a chip names the phone a check records on by its
 model, with its Android version under it. The version is asked of the phone
 once while the server runs, and not while a check records on it: then the
