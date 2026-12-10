@@ -20425,6 +20425,28 @@ def _about_compared_with_check(_report):
         assert f"<dt>{label}</dt>" in about, about
 
 
+@logic("comparison page: a reading of \"After\" again is dated as the pages say a day, local with no zone, "
+       "the moment itself on hover (#1794)")
+def _again_day_check(_report):
+    import re as _re
+    from datetime import datetime, timedelta, timezone
+
+    from .pages import compare_page, i18n
+
+    stamp = "2026-10-15T15:47:33+00:00"
+    with i18n.use("ru"):
+        said = compare_page._again({"at": stamp}, None)
+    assert f'<time datetime="{stamp}" title="{stamp}">' in said, said
+    head = _re.sub(r"<[^>]+>", "", said.split("</b>")[0])
+    assert _re.fullmatch(r"Прочитано заново 15 октября( 2026)?, \d\d:\d\d\.", head), head
+    now = datetime.now(timezone.utc) - timedelta(seconds=1)
+    with i18n.use("en"):
+        said = compare_page._again({"at": now.isoformat()}, None)
+    assert _re.sub(r"<[^>]+>", "", said.split("</b>")[0]).startswith("Read again today, "), said
+    with i18n.use("en"):
+        assert "Read again since." in compare_page._again({"at": None}, None)
+
+
 @logic("answer page: every way an agent's run ends with no answer is a sentence of the catalogs, its English the "
        "engine's own word for word, said in the page's language with the client's name and the minutes in it (#1657)")
 def _agent_card_ends_check(_report):

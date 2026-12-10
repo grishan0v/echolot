@@ -126,7 +126,7 @@ def test_a_fold_opens_to_what_it_holds(chrome, tmp_path):
         said = tab.eval(f"document.querySelector('{body}').innerText")
         check("closed, it is not shown; opened, it says what Dig deeper ticks, that the After was read again and what "
               "a colour means", shut is False and "What got worse: Heavy work on the main thread" in said
-              and "Read again at" in said and "A colour on this page says which way something moved" in said,
+              and "Read again on" in said and "A colour on this page says which way something moved" in said,
               (shut, said))
         tab.eval("document.querySelector('#next details.foot > summary').click()")
         said = tab.eval("document.querySelector('#next details.foot .tg-b').innerText")

@@ -44,7 +44,7 @@ from .. import merge as merge_mod
 from .. import render as render_mod
 from .. import when as when_mod
 from ..words import Said, said_from
-from . import i18n, kit, md, report_page
+from . import answer_page, i18n, kit, md, report_page
 from .i18n import markup, t
 from .kit import e
 from ..words import is_number as _is_number
@@ -123,6 +123,9 @@ def _colours(noted: bool) -> str:
     return t("cmp.colours_noted" if noted else "cmp.colours")
 
 
+_SLOT = "\x00when\x00"
+
+
 def _again(again: dict[str, Any] | None, made: Any) -> str:
     """Where the latest report is this comparison's "After" read again, the
     same recordings with the same config: when, whose agent where an
@@ -133,7 +136,11 @@ def _again(again: dict[str, Any] | None, made: Any) -> str:
     if not again:
         return ""
     at = when_mod.local(again.get("at"), seconds=False)
-    head = t("cmp.again.at", at=at) if at else t("cmp.again.since")
+    day, today = answer_page._day(again.get("at"), True)
+    if day:   # the day as the pages say a day, the moment itself on hover (#1794)
+        head = e(t("cmp.again.at_today" if today else "cmp.again.at", at=_SLOT)).replace(_SLOT, day)
+    else:
+        head = e(t("cmp.again.since"))
     who = t("cmp.again.who_hunt", n=again["hunt"]) if again.get("hunt") else t("cmp.again.who")
     then = when_mod.local(made, seconds=False)
     if at and then[:11] == at[:11]:
@@ -144,7 +151,7 @@ def _again(again: dict[str, Any] | None, made: Any) -> str:
     else:
         read = t("cmp.again.read", who=who)
         holds = t("cmp.again.holds_made", then=then) if then else t("cmp.again.holds")
-    return f'<p class="small sub" id="cmp-again"><b>{e(head)}</b> {e(read)} {e(holds)}</p>'
+    return f'<p class="small sub" id="cmp-again"><b>{head}</b> {e(read)} {e(holds)}</p>'
 
 
 def _emulator(cmp: dict[str, Any]) -> str:
