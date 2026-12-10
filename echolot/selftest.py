@@ -19132,7 +19132,7 @@ def _dash_scenarios_check(_report):
     near = rep("coldStart", 1919.0, 520.0, "needs_attention")
     near["verdict"]["ratio"] = round(1919.0 / 520.0, 3)
     assert '>1.92 s <span class="sc-x">· 3.7×</span><' in start_page._to_limit(near), start_page._to_limit(near)
-    assert start_page._to_limit(dict(by_ratio, verdict={"level": "no_limit"})) == '<span class="sc-p"><span class="sc-v">—</span></span>'
+    assert start_page._to_limit(dict(by_ratio, verdict={"level": "no_limit"})) == '<span class="sc-p sc-none"><span class="sc-v">—</span></span>'
     # Several: the table has the scenarios' reports, and the list none; one: the list, as before.
     assert start_page._reports(view, link, own=False) == ""
     one = {"latest": [dict(rep("coldStart", 1920.0, 500.0, "needs_attention"), key=None, plain="", notes=[])],
@@ -19141,14 +19141,17 @@ def _dash_scenarios_check(_report):
 
 
 @logic("ui: the Scenarios table says no time under To the limit where no limit is set, a whole recording's length "
-       "included, and says when the recordings of each report were made, one or a set")
+       "included, and says when the recordings of each report were made, one or a set; on a phone's width, with no "
+       "column head over it, the row drops the dash (#1789)")
 def _dash_scenarios_unlimited_check(_report):
     from datetime import datetime, timedelta, timezone
 
     from . import ready
-    from .pages import start_page
+    from .pages import kit, start_page
 
-    dash = '<span class="sc-p"><span class="sc-v">—</span></span>'
+    dash = '<span class="sc-p sc-none"><span class="sc-v">—</span></span>'
+    narrow = (Path(kit.__file__).with_name("start.css")).read_text(encoding="utf-8").split("@media (max-width: 760px)")
+    assert any(".sc tbody td.sc-to:has(.sc-none) { display: none; }" in part.split("\n}\n")[0] for part in narrow[1:])
     for took in (700.0, 20000.0):
         row = {"took_ms": took, "verdict": {"level": "no_limit", "budget_ms": None, "ratio": None}}
         assert start_page._to_limit(row) == dash, start_page._to_limit(row)

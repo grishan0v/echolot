@@ -240,7 +240,9 @@ it was recorded, and **Report ›**, which opens it. Over the limit the bar is
 full, and beside the time stands how many times the limit it takes, as the
 verdict says it, in red as the bar is: "1.9 s · 3.8×". With no limit the
 cell is a dash: a time with no limit to go to is no distance to one, and of a
-`window: whole` scenario it is only the recording's length. On a wide screen the
+`window: whole` scenario it is only the recording's length. At a phone's
+width, where no column head stands over it, the row leaves the dash out:
+the pill already says there is no limit. On a wide screen the
 bar is at most 200 px. A scenario with no report
 yet, or with a file that does not read, says so in its pill and has no link.
 A scenario whose report is still the one from before the config named several

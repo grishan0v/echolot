@@ -1098,12 +1098,14 @@ def _to_limit(rep: dict[str, Any]) -> str:
     verdict's ratio to one decimal, as its sentence says it ("3.8 times as
     long"). With no limit, a dash: a time with no limit to go to is no
     distance to one, and of a whole recording it is the recording's length;
-    the pill says there is no limit. With a limit and no time, nothing."""
+    the pill says there is no limit. On a phone's width, where no column
+    head stands over it, the row drops the dash (#1789). With a limit and no
+    time, nothing."""
     verdict = rep["verdict"]
     budget, ratio, took = verdict.get("budget_ms"), verdict.get("ratio"), rep.get("took_ms")
     has = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool)  # noqa: E731
     if not has(budget) or budget <= 0:
-        return '<span class="sc-p"><span class="sc-v">—</span></span>'
+        return '<span class="sc-p sc-none"><span class="sc-v">—</span></span>'
     if not has(took) and has(ratio):
         took = budget * ratio
     if not has(took):

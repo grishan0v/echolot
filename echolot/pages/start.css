@@ -454,6 +454,8 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
   .sc tbody :is(th, td) { padding: 0; border: 0; }
   .sc tbody td.sc-to { grid-column: 1 / -1; width: auto; }
   .sc tbody td.sc-to:empty { display: none; }
+  /* With no column head over it, a dash says nothing: the pill says there is no limit. */
+  .sc tbody td.sc-to:has(.sc-none) { display: none; }
   .sc tr.sc-old { display: block; padding-top: 0; border-top: 0; }
 }
 
