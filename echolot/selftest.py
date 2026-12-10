@@ -20675,3 +20675,15 @@ def _running_words_in_the_pages_language_check(_report):
         assert i18n.said(refused).startswith("Идёт проверка сценария `coldStart`. Это нажатие ничего не запустило"), \
             i18n.said(refused)
         assert not _re_english(i18n.said(refused)), i18n.said(refused)
+
+
+@logic("report: the Checks card's line and its Details say what needs attention comes first, in the start page's "
+       "words, never that a check needs or waits for the reader (#1756)")
+def _report_checks_card_says_attention_check(_report):
+    from .pages import i18n
+
+    for code, said, never in (("en", "needs attention first", "need you"), ("ru", "то, что требует внимания", "требуют вас")):
+        with i18n.use(code):
+            lines = i18n.t("dash.board.sub", n=2), i18n.t("report.checks_sub"), i18n.t("report.checks_said", n=2)
+        for line in lines:
+            assert said in line and never not in line, line
