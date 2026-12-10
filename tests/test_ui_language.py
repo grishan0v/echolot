@@ -495,7 +495,7 @@ def test_the_russian_report_says_where_its_perfetto_links_open_in_russian(marker
     said = _perfetto_links(page)
     check("every moment has its words", len([s for s in said if re.search(r"\d(\s|\u00a0)(мс|с),", s)]) >= len(found), said)
     # A time over a second is in seconds, under one in whole milliseconds (#1787).
-    window = [s.replace("\u00a0", " ") for s in said if "окно сценария" in s]
+    window = [s.replace("\u00a0", " ") for s in said if "измерение сценария" in s]
     check("the window of 1005 ms is 1,01 с, not 1 005 мс", window and all("1,01 с" in s for s in window), window)
     check("no time under a second keeps a tenth", not any(re.search(r"\d,\d+(\s|\u00a0)мс", s) for s in said), said)
     body = re.sub(r"<(script|style)\b.*?</\1>", "", _without_markdown(page), flags=re.S)
