@@ -20425,8 +20425,8 @@ def _about_compared_with_check(_report):
         assert f"<dt>{label}</dt>" in about, about
 
 
-@logic("comparison page: a reading of \"After\" again is dated as the pages say a day, local with no zone, "
-       "the moment itself on hover (#1794)")
+@logic("comparison page: a reading of \"After\" again, and when the comparison was made, are dated as the pages "
+       "say a day, local with no zone, the moment itself on hover (#1794)")
 def _again_day_check(_report):
     import re as _re
     from datetime import datetime, timedelta, timezone
@@ -20445,6 +20445,13 @@ def _again_day_check(_report):
     assert _re.sub(r"<[^>]+>", "", said.split("</b>")[0]).startswith("Read again today, "), said
     with i18n.use("en"):
         assert "Read again since." in compare_page._again({"at": None}, None)
+    with i18n.use("ru"):
+        said = compare_page._again({"at": stamp}, "2026-10-15T12:23:02+00:00")
+        later = compare_page._again({"at": stamp, "limit": True}, "2026-10-12T12:23:02+00:00")
+    assert '<time datetime="2026-10-15T12:23:02+00:00" title="2026-10-15T12:23:02+00:00">' in said, said
+    assert _re.search(r"сделанное в \d\d:\d\d, по-прежнему", _re.sub(r"<[^>]+>", "", said)), said
+    assert _re.search(r"сделано 12 октября( 2026)?, \d\d:\d\d, до того", _re.sub(r"<[^>]+>", "", later)), later
+    assert "CET" not in said + later and "UTC" not in said + later, said + later
 
 
 @logic("answer page: every way an agent's run ends with no answer is a sentence of the catalogs, its English the "

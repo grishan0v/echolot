@@ -42,7 +42,6 @@ from .. import compare as compare_mod
 from .. import files, moves, plain
 from .. import merge as merge_mod
 from .. import render as render_mod
-from .. import when as when_mod
 from ..words import Said, said_from
 from . import answer_page, i18n, kit, md, report_page
 from .i18n import markup, t
@@ -132,26 +131,41 @@ def _again(again: dict[str, Any] | None, made: Any) -> str:
     investigation filed it, and that the comparison still holds. Read again
     with a new time limit (`limit`), that the comparison was made before the
     limit changed: what it measured holds, what it says of the limit is of
-    the old one. Nothing otherwise."""
+    the old one. Nothing otherwise. Both moments are said as the pages say a
+    day, the moment itself on hover (#1794)."""
     if not again:
         return ""
-    at = when_mod.local(again.get("at"), seconds=False)
     day, today = answer_page._day(again.get("at"), True)
-    if day:   # the day as the pages say a day, the moment itself on hover (#1794)
+    if day:
         head = e(t("cmp.again.at_today" if today else "cmp.again.at", at=_SLOT)).replace(_SLOT, day)
     else:
         head = e(t("cmp.again.since"))
     who = t("cmp.again.who_hunt", n=again["hunt"]) if again.get("hunt") else t("cmp.again.who")
-    then = when_mod.local(made, seconds=False)
-    if at and then[:11] == at[:11]:
-        then = then[11:]   # the same day: its date is said once
+    then = _made(made, again.get("at"))
     if again.get("limit"):
         read = t("cmp.again.read_limit", who=who)
-        holds = t("cmp.again.limit_made", then=then) if then else t("cmp.again.limit")
+        holds = e(t("cmp.again.limit_made", then=_SLOT)).replace(_SLOT, then) if then else e(t("cmp.again.limit"))
     else:
         read = t("cmp.again.read", who=who)
-        holds = t("cmp.again.holds_made", then=then) if then else t("cmp.again.holds")
-    return f'<p class="small sub" id="cmp-again"><b>{head}</b> {e(read)} {e(holds)}</p>'
+        holds = e(t("cmp.again.holds_made", then=_SLOT)).replace(_SLOT, then) if then else e(t("cmp.again.holds"))
+    return f'<p class="small sub" id="cmp-again"><b>{head}</b> {e(read)} {holds}</p>'
+
+
+def _made(made: Any, read: Any) -> str:
+    """When the comparison was made, as markup for the sentence after the
+    reading again: on the day of that reading, its clock alone, "at 11:05",
+    the day said once; on another, the day as the pages say a day, "on 7
+    December, 11:05", "today, 11:05". The moment itself on hover; nothing
+    for no moment."""
+    at, then = answer_page._at(read), answer_page._at(made)
+    if then is None:
+        return ""
+    if at is not None and at.astimezone().date() == then.astimezone().date():
+        iso = e(then.isoformat())
+        clock = f'<time datetime="{iso}" title="{iso}">{e(then.astimezone().strftime("%H:%M"))}</time>'
+        return e(t("cmp.again.made_at", time=_SLOT)).replace(_SLOT, clock)
+    day, today = answer_page._day(made, True)
+    return e(t("cmp.again.made_today" if today else "cmp.again.made_on", day=_SLOT)).replace(_SLOT, day)
 
 
 def _emulator(cmp: dict[str, Any]) -> str:

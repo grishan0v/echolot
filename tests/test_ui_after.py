@@ -308,13 +308,40 @@ def test_a_reading_again_is_dated_as_people_say_it(project, lang, today, day):
     line = said()
     check("another day: its day and month, the local clock, no zone", line.one("b").text.startswith(day)
           and not re.search(r"\d{4}-\d\d-\d\d|CES?T|UTC", line.one("b").text), line.text)
-    stamp = line.one("time").attrs
+    stamp = line.one("b").one("time").attrs
     check("the moment itself on hover", stamp.get("title") == "2026-10-15T15:47:33+00:00" == stamp.get("datetime"),
           stamp)
     now = datetime.now(timezone.utc).replace(microsecond=0)
     read_again(folder, after, generated_at=now.isoformat())
     clock = now.astimezone().strftime("%H:%M")
     check("today: says so", said().one("b").text == f"{today}{clock}.", said().text)
+
+
+@pytest.mark.parametrize("lang, same_day, other_day", [
+    ("en", "This comparison, made at {clock}, still holds.", "This comparison, made on 12 October, {clock}, still holds."),
+    ("ru", "Это сравнение, сделанное в {clock}, по-прежнему в силе.",
+     "Это сравнение, сделанное 12 октября, {clock}, по-прежнему в силе.")])
+def test_when_the_comparison_was_made_is_dated_as_the_reading_again_is(project, lang, same_day, other_day):
+    """#1794: after "Read again today, 09:34." the same line said the
+    comparison was "made at 2026-12-10 09:05 CET". It says that moment as
+    the pages say a day too: on the day of the reading, its clock alone;
+    on another, the day and the clock; the moment itself on hover."""
+    from datetime import datetime
+
+    folder, after = compared_recordings(project.ready())
+    site = site_of(project)
+    read_again(folder, after)
+    cmp_path = folder / "comparison.json"
+    for made, want in (("2026-10-15T15:44:00+00:00", same_day), ("2026-10-12T15:44:00+00:00", other_day)):
+        found = json.loads(cmp_path.read_text(encoding="utf-8"))
+        cmp_path.write_text(json.dumps({**found, "generated_at": made}), encoding="utf-8")
+        line = read(get(site, "after", **{"Accept-Language": lang}).body).one("p", id="cmp-again")
+        clock = datetime.fromisoformat(made).astimezone().strftime("%H:%M")
+        year = "" if datetime.now().year == 2026 else " 2026"
+        check(f"made {made[:10]}: said as a day is said", line.text.endswith(want.format(clock=clock).replace(
+            "12 October", f"12 October{year}").replace("12 октября", f"12 октября{year}")), line.text)
+        stamp = line.all("time")[-1].attrs
+        check("the moment itself on hover", stamp.get("title") == made == stamp.get("datetime"), stamp)
 
 
 def test_an_investigations_reading_of_the_same_recordings_names_it(project):
