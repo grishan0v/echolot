@@ -1,5 +1,5 @@
 # environment
-.venv/
+.venv
 .venv-3.10/
 __pycache__/
 *.py[cod]
