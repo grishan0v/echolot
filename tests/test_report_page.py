@@ -600,14 +600,14 @@ def test_no_check_at_all():
     rep = plain.annotate(make([]))
     page = page_of(rep)
     check("it says so", page.one("p", "none").text == "No check ran on these recordings.")
-    check("0 checks", "0 checks, the ones" in page.one("main").text)
+    check("0 checks", "0 checks, what needs attention first" in page.one("main").text)
 
 
 def test_checks_switched_off_in_the_config_are_counted():
     rep = known()
     rep["summary"]["absent_ids"] = ["frame_jank", "anr"]
     check("as the terminal view counts them",
-          "6 checks, the ones that need you first." in page_of(rep).text
+          "6 checks, what needs attention first." in page_of(rep).text
           and "2 more checks are switched off in the config." in page_of(rep).text)
 
 
@@ -1173,7 +1173,7 @@ def test_how_the_colours_are_chosen_says_the_rule_with_its_numbers():
     fold = page_of(known()).one("article", "sum").one("details", "foot")
     check("under the overview's Details, closed, after what every check says",
           "open" not in fold.attrs and fold.one("summary").text == "Details"
-          and fold.all("p")[0].text.startswith("6 checks, the ones that need you first.")
+          and fold.all("p")[0].text.startswith("6 checks, what needs attention first.")
           and fold.one("h4").text == "How the colours are chosen", fold.text[:200])
     said = {li.one("b").text: li.one("p").text for li in fold.all("li")}
     check("the five levels, in order",

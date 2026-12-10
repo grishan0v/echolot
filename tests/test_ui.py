@@ -2468,6 +2468,25 @@ def test_what_a_reader_gets_with_script_switched_off(project):
           .attrs["href"] == "#settings-at")
 
 
+@pytest.mark.parametrize("lang, sub, said", [
+    ("en", "What needs attention first", "checks, what needs attention first. Each says"),
+    ("ru", "Сначала то, что требует внимания", "проверок, сначала то, что требует внимания. Каждая говорит"),
+])
+def test_the_reports_checks_card_says_what_needs_attention_first_as_the_start_page_does(project, lang, sub, said):
+    """The served report's Checks card and its Details say what comes first in
+    the start page's words, "needs attention" / «требует внимания», and no
+    catalog says that a check needs or waits for the reader."""
+    project.ready().traces().report()
+    card = read(get(site_of(project), "report", Cookie=f"{i18n.COOKIE}={lang}").body).one("article", "sum")
+    check("the card's line under its title", card.one("p", "t-sub").text == sub, card.one("p", "t-sub").text)
+    details = card.one("details", "foot").all("p")[0].text
+    check("and its Details, in the same words", said in details, details)
+    left = {(path.name, hit) for path in sorted((PAGES / "locales").glob("*.json"))
+            for hit in ("требуют вас", "ждёт вас", "need you", "wait for you")
+            if hit in path.read_text(encoding="utf-8")}
+    check("no catalog says a check needs or waits for the reader", not left, sorted(left))
+
+
 # --- the command ------------------------------------------------------------------------------
 
 def serve(project: Project, monkeypatch, capsys, *, opener=None, port=None, open_browser=True, stop=None):
