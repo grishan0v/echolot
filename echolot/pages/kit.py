@@ -682,16 +682,18 @@ def beside(times: Sequence[float], head: str) -> list[str]:
     return [said_ms(x) for x in said]
 
 
-def one_unit(times: Sequence[float], head: str | None = None) -> list[str]:
+def one_unit(times: Sequence[float], head: str | None = None, *, whole_ms: bool = False) -> list[str]:
     """Times in the unit, and to the digits, the head says its time in
     (`head`, as `plain` says it), or `plain.hum` says the largest in: one
     precision on the page, "0.9 s" beside "1.2 s". A time above zero that
     would read as none at those digits is under their least step ("under
-    0.1 s")."""
+    0.1 s"), or, with `whole_ms`, in whole milliseconds ("20 ms"): a move,
+    which takes a sign, and whose figure is what it says."""
     number, unit = (head or plain.hum(max(times))).split(" ")
     digits = max(len(number.partition(".")[2]), 1 if unit == "s" else 0)
     least = said_ms(in_unit(10 ** (3 if unit == "s" else 0) * 10 ** -digits, unit, digits))
-    return [t("dash.launches.under", least=least) if 0 < ms and float(in_unit(ms, unit, digits).split(" ")[0]) == 0
+    under = (lambda ms: said_ms(in_unit(ms, "ms", 0))) if whole_ms else (lambda _: t("dash.launches.under", least=least))
+    return [under(ms) if 0 < ms and float(in_unit(ms, unit, digits).split(" ")[0]) == 0
             else said_ms(in_unit(ms, unit, digits)) for ms in times]
 
 

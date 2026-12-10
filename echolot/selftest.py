@@ -19945,6 +19945,33 @@ def _before_after_card_check(_report):
     assert 'id="run-compare"' not in start_page._after(run, lambda *a, **k: "/after", compared=False)
 
 
+@logic("ui: the Before and after card says a move the head's digits would say only as under their least step in whole "
+       "milliseconds with its sign, \"−20 ms (−3%)\", in every language; a larger move keeps the head's unit and "
+       "digits, and the Launches cells keep \"under 0.1 s\" (#1701)")
+def _before_after_small_move_check(_report):
+    import re as re_
+
+    from .pages import i18n, kit, start_page
+
+    def moved(before, after, code="en"):
+        cmp = {"confidence": 0.95, "plain": {"verdict": {"movement": "no_change"}, "window": {
+            "noun": "launch", "budget_ms": 500.0, "before": {"ms": before, "runs": 5},
+            "after": {"ms": after, "runs": 5}}}}
+        with i18n.use(code):
+            card = start_page._before_after(cmp, "/after", ()).replace("&nbsp;", " ").replace(" ", " ")
+        found = re_.search(r'<span id="ba-moved">([^<]*)</span>', card)
+        assert found, card
+        return found[1]
+
+    for code, said in (("en", "−20 ms (−3%)"), ("ru", "−20 мс (−3 %)")):
+        assert moved(710.0, 690.0, code) == said, (code, moved(710.0, 690.0, code))
+    assert moved(690.0, 710.0) == "+20 ms (+3%)", moved(690.0, 710.0)
+    assert moved(1210.0, 1420.0) == "+0.2 s (+17%)", moved(1210.0, 1420.0)
+    with i18n.use("en"):
+        assert kit.one_unit([800.0, 20.0], "1.0 s", whole_ms=True) == ["0.8 s", "20 ms"]
+        assert kit.one_unit([800.0, 20.0], "1.0 s") == ["0.8 s", "under 0.1 s"]
+
+
 @logic("ui: the start page's Investigation card says the question, the rounds, the launches they recorded and the "
        "causes, the last rounds as steps that open their reports, and the round an agent is on, in every language "
        "(#1462)")

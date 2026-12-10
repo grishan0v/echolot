@@ -1292,8 +1292,9 @@ def _before_after(cmp: dict[str, Any] | None, href: str | None, kpis: Sequence[d
     in a card. Its two medians as bars on one axis that ends at the limit,
     or past it where a time is over, with the limit's line across both, and
     each median at the end of its row, the one after in the move's colour;
-    under them, in words, the move in the head's unit and digits
-    (`kit.one_unit`) and how sure the comparison is of it (`_sure`), or,
+    under them, in words, the move in the head's unit and digits, or in
+    whole milliseconds where those digits would say it as under their least
+    step (`kit.one_unit`), and how sure the comparison is of it (`_sure`), or,
     where both sides are the same recordings, that there is nothing to
     compare; and what differed between the two recordings as a pill
     (`_caveat`). The line under the title counts the launches of each side,
@@ -1323,7 +1324,7 @@ def _before_after(cmp: dict[str, Any] | None, href: str | None, kpis: Sequence[d
     said_b, said_a = kit.beside([before, after], head)
     delta = after - before
     sign = "+" if delta > 0 else "−" if delta < 0 else ""
-    by = sign + kit.one_unit([abs(delta)], head)[0]
+    by = sign + kit.one_unit([abs(delta)], head, whole_ms=True)[0]
     pct = f"{sign}{abs(delta) / before * 100:.0f}"
     mark = (f'<i class="ba-lim" style="left:{budget / top * 100:.2f}%"></i>' if budget and budget < top else "")
     rows = "".join(

@@ -303,7 +303,10 @@ both sides read one set of recordings) and, where the two were not recorded alik
 launches of each side, and names the investigation's round where that is
 "Before", the one the answer's **Check again** compared with. **More ›**
 says how a move is called and opens the comparison's page. Where this card
-stands, the Check card does not say the comparison again.
+stands, the Check card does not say the comparison again. The move is in the
+unit and to the digits of the head's time, and in whole milliseconds where
+those digits would say it only as under their least step: "−20 ms (−3%)",
+not "−under 0.1 s".
 
 A comparison that holds a change for the worse is the page's news whether or
 not the report crossed a limit, and with no limit set, as every project starts
