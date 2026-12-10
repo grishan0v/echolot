@@ -1616,7 +1616,7 @@
   "report.miss.either": "где {who} начинается или заканчивается",
   "report.miss.or": "{a} или {b}",
   "dig.consent.title": "Перед запуском агента",
-  "dig.consent.question": "Вопрос, который он получит: {question}",
+  "dig.consent.question": "Вопрос, который он получит: «{question}»",
   "dig.consent.worse": "Из проверок, которые стали хуже с предыдущего отчёта:",
   "dig.consent.ticked": "Из отмеченных вами проверок:",
   "dig.back": "Назад к отчёту",
