@@ -860,7 +860,7 @@ def _perfetto_link_words_check(_report):
     with i18n.use("en"):
         # A page says a time as it says one in every language (#1787).
         assert [timeline_page.words(m) for m in (window, longest, ticked)] == [
-            "the scenario window, 415 ms, in `coldStart_iter000`", "the longest of `binder transaction`, 12 ms, in "
+            "the scenario's measurement, 415 ms, in `coldStart_iter000`", "the longest of `binder transaction`, 12 ms, in "
             "`coldStart_iter001`", "the longest of `Store'Repository`, 109 ms, in `coldStart_iter001`"]
     ranged = timeline.moments({**report, "window": {**report["window"], "defined_by": "range"}})[0]
     assert str(timeline.label(ranged)).startswith("the range, 415.2 ms, in "), timeline.label(ranged)
@@ -6489,7 +6489,7 @@ def _(report):
     from . import plain
     from . import render as render_mod
     from . import report as report_mod
-    from .pages import report_page
+    from .pages import i18n, report_page
     one = _recorded(surface="unjudged")
     runs = [copy.deepcopy(one) for _ in range(3)]
     del runs[2]["window"]["frames"]["unjudged"]
@@ -6507,7 +6507,8 @@ def _(report):
     plain.annotate(quiet)
     assert jank["attention"] == plain.FINE, jank["attention"]
     shown = next(c for c in report_page._checks(quiet) if c["id"] == "frame_jank")["said"]
-    assert shown == f"{jank['plain']['clean']} {jank['plain']['also']}", shown
+    # The page says the frames it checked in its words, "the app's 24 frames" (#1801).
+    assert shown == f"{jank['plain']['clean']} {i18n.said(jank['plain']['also'])}", shown
     lines = plain.render(quiet, width=100)
     assert " ok Frames that came late" in lines and "Hardly any frame came late. This " \
         "checked the 24 frames" in lines.replace("\n    ", " "), lines
@@ -16222,7 +16223,8 @@ def catalog_faults() -> list[str]:
     lacks, or one English does not have; a message whose placeholders are
     not English's; a count whose forms are not the ones its language's rule
     names, or a rule that does not read; a word a script asks for that
-    English lacks."""
+    English lacks; a report's English under `@was` for a key English does
+    not have, or with other placeholders or forms than its message."""
     from .pages import i18n
     faults: list[str] = []
 
@@ -16255,6 +16257,12 @@ def catalog_faults() -> list[str]:
             if names(message) != names(en[key]):
                 faults.append(f"{code}: {key} has {', '.join('{' + n + '}' for n in sorted(names(message)))} where en "
                               f"has {', '.join('{' + n + '}' for n in sorted(names(en[key])))}")
+    for key, english in i18n.was().items():
+        if key not in en:
+            faults.append(f"en: @was holds {key}, which en lacks")
+        elif isinstance(english, dict) != isinstance(en[key], dict) or names(english) != names(en[key]) or (
+                isinstance(english, dict) and set(english) != set(en[key])):
+            faults.append(f"en: @was says {key} with other placeholders or forms than its message")
     pages = Path(i18n.__file__).parent
     asked = i18n.script_keys(p.read_text(encoding="utf-8") for p in sorted(pages.glob("*.js")))
     faults += [f"a script asks for {key}, which en lacks" for key in asked if key not in en]
@@ -18590,7 +18598,8 @@ def _verdict_from_facts_check(_report):
         headline = "The window changed" if reason == "window" else v["headline"]
         assert str(head) == headline and str(text) == v["text"], (head, text)
         with i18n.use("en"):
-            assert i18n.said(head) == headline and i18n.said(text) == v["text"]
+            # "The measurement changed" in the pages' word (#1801).
+            assert i18n.said(head) == headline.replace("window", "measurement") and i18n.said(text) == v["text"]
         with i18n.use("ru"):
             said = f"{i18n.said(head)} {i18n.said(text)}"
         assert not _re.search(r"[A-Za-z]{3,}|\bms\b|\d\.\d", said), (case, said)
@@ -18952,7 +18961,8 @@ def _board_no_phone_state_check(_report):
 
 
 @logic("ui: a row's caption under its bar is said in the page's language, phrase by phrase, its numbers with the "
-       "language's decimal sign; a name from the trace stays, and in English the caption is the report's (#1558)")
+       "language's decimal sign; a name from the trace stays, and in English the caption is the report's, in the "
+       "pages' word for what was measured (#1558, #1801)")
 def _caption_said_check(_report):
     from . import render
     from .pages import i18n
@@ -19003,7 +19013,7 @@ def _caption_said_check(_report):
     for did, texts in captions.items():
         for text in texts:
             ru = i18n.caption(text, did, "ru")
-            assert i18n.caption(text, did, "en") == text, text
+            assert i18n.caption(text, did, "en") == text.replace(" the window ", " the measurement "), text
             names = re.sub(r"\b(?:Self Jank|Lock contention on a monitor lock \(owner tid: 4201\))", "", ru)
             assert not english.search(names), (did, ru)
             assert not re.search(r"\d\.\d", ru), ru
@@ -19875,6 +19885,22 @@ def _measurement_word_check(_report):
         assert i18n.said(made).endswith("с измерением `coldStart`."), i18n.said(made)
         assert i18n.t("timeline.moment.window") == "измерение сценария"
         assert "окн" not in i18n.t("dig.question.the_window")
+
+
+@logic("ui: a report keeps its own sentences of the \"window\", and a page reads them back by that English "
+       "(`@was`) and says them as a measurement, «измерение», in English too (#1801)")
+def _report_window_read_back_check(_report):
+    from . import needs
+    from .pages import i18n
+    from .words import Said
+    for code, said in (("en", "before the measurement by 12.0 ms"), ("ru", "за 12 мс до измерения")):
+        assert i18n.caption("before the window by 12.0 ms", "anr", code) == said, (code, said)
+    assert i18n.reason(needs.NO_PROCESS_START, "en").startswith("The measurement holds no start of the app's")
+    assert i18n.reason(needs.NO_PROCESS_START, "ru").startswith("За время измерения не было старта")
+    checked = Said("plain.found.unjudged.checked", "This checked the 24 frames of the app's windows.", n=24)
+    assert i18n.english(checked) == str(checked), i18n.english(checked)
+    assert i18n.said(checked, "en") == "This checked the app's 24 frames.", i18n.said(checked, "en")
+    assert i18n.said(checked, "ru") == "Проверены 24 кадра приложения.", i18n.said(checked, "ru")
 
 
 @logic("ui: how long a scenario takes is said in Russian with one verb, «длится», on the answer page, in the "

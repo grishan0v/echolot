@@ -27,7 +27,7 @@ from echolot import render as render_mod  # noqa: E402
 from echolot import report as report_mod  # noqa: E402
 from echolot.analyze import analyze_trace  # noqa: E402
 from echolot.config import Config  # noqa: E402
-from echolot.pages import report_page  # noqa: E402
+from echolot.pages import i18n, report_page  # noqa: E402
 from tests.support import check  # noqa: E402
 
 LISTED = {"surface": fixture.SURFACE, "thread": "Thread-7", "call": "QueuePresentKHR",
@@ -112,8 +112,9 @@ def test_a_fine_check_says_it_beside_its_clean_sentence(tmp_path: Path) -> None:
     check("fine: the timeline's frames were on time", det["attention"] == plain.FINE,
           det["attention"])
     shown = next(c for c in report_page._checks(got) if c["id"] == "frame_jank")["said"]
-    check("the page does not stop at fine",
-          shown == f"{det['plain']['clean']} {det['plain']['also']}", shown)
+    check("the page does not stop at fine, and says the frames in its words (#1801)",
+          shown == f"{det['plain']['clean']} {i18n.said(det['plain']['also'])}"
+          and shown.startswith("Hardly any frame came late. This checked the app's 24 frames. The app drew"), shown)
     lines = plain.render(got, width=100)
     check("nor does report --plain", " ok Frames that came late" in lines, lines)
 

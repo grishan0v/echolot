@@ -152,8 +152,10 @@ def test_a_key_is_written_out_where_it_is_named():
 
 def test_a_sentence_written_out_whole_is_en_jsons_to_the_letter():
     """Every `Said(key, "text")` whose text has nothing to fill in, held to
-    `en.json` from the source: the ones no page state below happens to draw."""
-    en, held = i18n.catalog("en"), []
+    `en.json` from the source: the ones no page state below happens to draw.
+    A sentence the pages word otherwise is held to its report's English
+    there (`i18n.was`)."""
+    en, held = {**i18n.catalog("en"), **i18n.was()}, []
     for path in MODULES.values():
         for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "Said"

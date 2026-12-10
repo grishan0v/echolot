@@ -141,6 +141,13 @@ key goes into every catalog, `en.json`'s message the engine's English to the
 letter, or into `ENGLISH_ON_PURPOSE` with why, and is written out whole where
 it is named: `tests/test_engine_words.py` holds all three.
 
+Where the pages word a sentence otherwise than the report does, as they say
+"measurement" for the report's "window", `en.json`'s message is the page's,
+and its `@was` keeps the report's English under the same key (`i18n.was`).
+A page reads a report back by that English, the reports written before
+included, and says the message, in English too; the report and the CLI keep
+their words. `tests/test_report_measurement.py` holds each such sentence.
+
 ## The documentation site
 
 `docs/` is also published as a site, with search, a tab for each group and a sidebar, to GitHub
