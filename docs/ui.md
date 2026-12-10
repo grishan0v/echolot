@@ -1420,7 +1420,9 @@ while the project's commands for Claude Code, which `echolot init` installs,
 come in. The request says that nobody is at the keyboard, which investigation
 is open for it (every `collect` and `analyze` goes into it with `--hunt <n>`)
 and on which recordings, what it may do, and to close the investigation with
-its verdict.
+its verdict. Where **Start** is pressed on a page in another language than
+English, it asks for the prose of the answer in the page's language, with the
+code, commands and paths in it left as they are: the answer is read there.
 
 **While it works**, its investigation's page is where the browser goes. The
 rounds come in as they always do (each report it files, round by round), and

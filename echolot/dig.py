@@ -69,7 +69,7 @@ from . import when as when_mod
 from .check import Refusal, _stops_recording
 from .config import DEFAULT_PREFIX, PACKAGE, Config, ConfigError
 from .mark import allowed_entry
-from .pages import answer_page, compare_page, report_page
+from .pages import answer_page, compare_page, i18n, report_page
 from .pages.i18n import t
 from .words import Figure, Said, is_ms, joined
 
@@ -907,14 +907,31 @@ def _installed(n: int, build: Build) -> list[str]:
     return [out, compiled]
 
 
+def answer_in(language: str | None) -> str | None:
+    """What an agent started from a page in another language than English
+    is told of the language of its answer: the page's, since the person
+    reads the answer there, for its prose, with the code and every value
+    echolot checks left as they are. None for English, and for a language
+    there is no catalog for: the request is in English already."""
+    if i18n.known(language) is None or language == i18n.SOURCE:
+        return None
+    return (f"- Answer in {i18n.name(language)} (`{language}`), the language of the page that started you: the "
+            "person reads your answer there. Write its prose in that language: the summary, each cause's title, "
+            "mechanism, `cost_of`, fix and `confidence_why`, the suggestions, what you ruled out, what else you "
+            "measured, what is left open, and every other sentence of your answer. Code, commands, flags, paths and "
+            "the names in the code stay as they are, and so do the values echolot checks: every `location` and "
+            "`detector`, `confidence`, `cleanup`, and `against.what` where this request gives it.")
+
+
 def facts(n: int, aside: tuple[str, int] | None, ref: Reference | None = None,
-          build: Build | None = None) -> list[str]:
+          build: Build | None = None, language: str | None = None) -> list[str]:
     """The facts of the hunt as every client started from the page is told
     them: the investigation open for it and how to file a round in it, its
     first evidence, and after which change, with the report it is set
     against where the page filed one (`ref`), and none otherwise; then,
     with `build`, how a later round's build gets on the phone and how the
-    app is to be compiled for it (`_installed`).
+    app is to be compiled for it (`_installed`); last, with `language`, the
+    page's, the language its answer is written in (`answer_in`).
 
     The evidence is the round after the reference, round 1 with none, and
     every later round records anew: told only not to record the recordings
@@ -966,15 +983,16 @@ def facts(n: int, aside: tuple[str, int] | None, ref: Reference | None = None,
         evidence,
         change,
         *(_installed(n, build) if build is not None else []),
+        *filter(None, [answer_in(language)]),
     ]
 
 
 def unattended(n: int, aside: tuple[str, int] | None, paths: Sequence[str], ref: Reference | None = None,
-               build: Build | None = None) -> str:
+               build: Build | None = None, language: str | None = None) -> str:
     """What an agent started from the page is told beyond the request a
     person would copy: that nobody can answer it, which investigation it
-    works in, on which recordings and against which report, what it may do,
-    and how it ends."""
+    works in, on which recordings and against which report, in which
+    language it answers, what it may do, and how it ends."""
     where = _listed([p or "." for p in paths])
     return "\n".join([
         "This run was started from echolot ui, and nobody is at the keyboard. Nothing you ask can be answered: "
@@ -982,7 +1000,7 @@ def unattended(n: int, aside: tuple[str, int] | None, paths: Sequence[str], ref:
         "Decide with what you have, and say in your answer what you would have asked.",
         # The facts come from one place for every client: Codex's request once
         # kept a copy of its own, and it missed `--hunt` when that came in here.
-        *facts(n, aside, ref, build),
+        *facts(n, aside, ref, build, language),
         f"- You may run `echolot`, `./gradlew` and `adb` without asking, and edit files under {where}, and "
         f"`{VERDICT}`. Everything else is refused: git, any other program, any other file. Do not commit "
         "anything.",
@@ -1316,8 +1334,10 @@ def start(project: Path, st: dict[str, Any], lines: list[dict[str, Any]], report
                           "again.", 500)
         ref = replace(ref, report=int(filed.stem))
     aside = _aside(project, name, began)
+    # The request is in English, and the answer in the language of the page
+    # pressed, where the person reads it.
     text = (request_text(project, report, picks, where, cfg.temp_prefix, change, ref) + "\n\n"
-            + agent.unattended(n, aside, paths, ref, build_of(cfg, report)))
+            + agent.unattended(n, aside, paths, ref, build_of(cfg, report), i18n.active()))
     # The page's own folder first in its PATH: the `echolot` it runs is the
     # page's, as far as its shell keeps that order (`runs_own`).
     step = {"id": STEP, "argv": agent.argv(str(client.program), text, paths, project),
@@ -1786,8 +1806,8 @@ class ClaudeCode:
         return shown(rules(paths))
 
     def unattended(self, n: int, aside: tuple[str, int] | None, paths: Sequence[str],
-                   ref: Reference | None = None, build: Build | None = None) -> str:
-        return unattended(n, aside, paths, ref, build)
+                   ref: Reference | None = None, build: Build | None = None, language: str | None = None) -> str:
+        return unattended(n, aside, paths, ref, build, language)
 
     def idle(self, n: int) -> dict[str, Any] | None:
         return None

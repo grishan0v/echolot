@@ -381,6 +381,33 @@ def test_the_question_the_press_asked_is_said_in_the_page_s_language_and_unit(pr
         check("and the start page's Investigation card", said in card and "1,920" not in card, card)
 
 
+@pytest.mark.parametrize("code", ["en", "ru"])
+def test_an_agent_started_from_a_page_in_russian_is_asked_to_answer_in_russian(project, code):
+    """The request is in English, and the answer is read on the page that was
+    pressed: one pressed in Russian asks for the prose of the answer in
+    Russian, with the code and the values echolot checks left as they are.
+    One pressed in English asks nothing of the kind (#1723)."""
+    site, claude, _ = serving(project, {"do": "nothing"})
+    press(site, "dig/start", ticked("main_thread_waits"), Cookie=f"echolot-lang={code}")
+    handed = claude.argv[2]
+    check("the request itself stays in English", handed.startswith("/echolot-hunt `coldStart` takes 1,920 ms")
+          and "This run was started from echolot ui, and nobody is at the keyboard." in handed, handed)
+    lines = handed.split("\n")
+    asked = [line for line in lines if line.startswith("- Answer in ")]
+    if code == "en":
+        check("an English page asks for no language", not asked, asked)
+        return
+    check("a Russian page asks for its language, by its name and code", asked == [dig.answer_in("ru")]
+          and asked[0].startswith("- Answer in Русский (`ru`), the language of the page that started you"), asked)
+    check("for the prose of the answer, the parts its page shows named",
+          all(part in asked[0] for part in ("the summary", "each cause's title", "mechanism", "`cost_of`", "fix")),
+          asked[0])
+    check("with the code and what echolot checks as they are", "Code, commands, flags, paths" in asked[0]
+          and "every `location` and `detector`, `confidence`, `cleanup`" in asked[0], asked[0])
+    check("among the facts, before what it may do", lines.index(asked[0]) < next(
+        i for i, line in enumerate(lines) if line.startswith("- You may run")), lines)
+
+
 def test_a_limit_set_at_520_ms_is_said_as_it_was_set():
     """One unit for both times, to the digits the limit needs: "0.5 s" is a
     limit nobody set (#1601)."""
