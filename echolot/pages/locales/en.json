@@ -1162,7 +1162,7 @@
   "answer.loop.none_many": {"one": "Nothing was recorded in this investigation: its {n} round read recordings made before it opened, or outside it.", "other": "Nothing was recorded in this investigation: its {n} rounds read recordings made before it opened, or outside it."},
   "answer.loop.fills": "While an agent works, this list is what fills in.",
   "answer.about.asked": "Asked",
-  "answer.about.since": "After which change",
+  "answer.about.since": "Compared with",
   "answer.about.since_unknown": "unknown",
   "answer.about.since_before": "what changed since the report before it, from {at}",
   "answer.about.since_before_today": "what changed since the report before it, from {at}",

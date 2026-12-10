@@ -963,7 +963,7 @@ def test_after_which_change_is_said_in_the_pages_language(states):
         with i18n.use(code):
             page = read(answer_page.render(hunt, reports))
         about = [dd.text for dt, dd in zip(page.all("dt"), page.all("dd"), strict=True)
-                 if dt.text in ("After which change", "После какой правки")]
+                 if dt.text in ("Compared with", "С чем сравнивали")]
         return about[0] if about else None
 
     hunt, reports = copy.deepcopy(states["many"])
@@ -1044,8 +1044,8 @@ def test_about_this_investigation(states):
     YEAR = "" if datetime.now(timezone.utc).year == 2026 else " 2026"
     page = page_of(states["many"])
     about = [(d.one("dt").text, d.one("dd").text) for d in fold(page, "About this investigation").one("dl", "props").all("div")]
-    check("what was asked, after which change, where and when, and where the files are",
-          about == [("Asked", fx.QUESTION), ("After which change", "the 2.4 release"), ("Scenario", "coldStart"),
+    check("what was asked, what it was compared with, where and when, and where the files are",
+          about == [("Asked", fx.QUESTION), ("Compared with", "the 2.4 release"), ("Scenario", "coldStart"),
                     ("Opened", f"2 March{YEAR}, 09:00 UTC"), ("Closed", f"2 March{YEAR}, 09:18 UTC, after 18 min 35 s"),
                     ("Rounds", "2 rounds, 10 recordings in all"),
                     ("Files", "The reports of the rounds are in the folder reports beside this page. "

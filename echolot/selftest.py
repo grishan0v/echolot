@@ -20402,6 +20402,18 @@ def _about_touched_check(_report):
     assert "2026-10-15 15:51" not in text, text
 
 
+@logic("answer page: About's row for what the investigation was set against is labelled «С чем сравнивали» / "
+       "\"Compared with\" (#1795)")
+def _about_compared_with_check(_report):
+    from .pages import answer_page, i18n
+
+    hunt = {"n": 3, "status": "concluded", "since": "the 2.4 release"}
+    for code, label in (("ru", "С чем сравнивали"), ("en", "Compared with")):
+        with i18n.use(code):
+            about = answer_page._about(hunt, [], False)
+        assert f"<dt>{label}</dt>" in about, about
+
+
 @logic("answer page: every way an agent's run ends with no answer is a sentence of the catalogs, its English the "
        "engine's own word for word, said in the page's language with the client's name and the minutes in it (#1657)")
 def _agent_card_ends_check(_report):

@@ -2264,6 +2264,21 @@ def test_about_says_when_an_open_investigation_was_last_worked_on_as_people_say_
           stamp)
 
 
+@pytest.mark.parametrize("lang, label", [("en", "Compared with"), ("ru", "С чем сравнивали")])
+def test_about_says_what_the_investigation_was_compared_with(project, lang, label):
+    """#1795: About's row for what the investigation set its builds against
+    was labelled "After which change" / «После какой правки». It says what
+    the comparison was against, so it is "Compared with" /
+    «С чем сравнивали», and the old label is gone."""
+    project.ready().report(within=True)
+    project.hunt(5, "why is it slow", reports=1, conclusion="the lock is held over a read",
+                 closed_at="2026-11-15T09:18:00+00:00", since="the 2.4 release")
+    page = read(get(site_of(project), "hunt/5/answer", **{"Accept-Language": lang}).body)
+    rows = {d.one("dt").text: d.one("dd").text for d in page.one("dl", "props").all("div")}
+    check("the row is labelled by what it holds", rows.get(label) == "the 2.4 release", rows)
+    check("and the old label is gone", not {"After which change", "После какой правки"} & set(rows), rows)
+
+
 def test_the_investigations_and_what_each_filed(project):
     project.ready().traces().report()
     project.hunt(1, "why is it <slow>", reports=3, conclusion="the lock is held over a read", closed_at="2026-11-11T11:00:00+00:00")
