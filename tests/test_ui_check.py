@@ -1696,6 +1696,22 @@ def test_stopped_while_reading_or_before_it(project):
           == "Stopped. The new report is ready, and no comparison was made.")
 
 
+
+def test_a_step_stopped_while_reading_is_named_by_a_noun_in_russian(project):
+    """#1790: a check stopped while it read the recordings said «Читаем
+    записи остановлено», a verb in the present tense that the state after
+    it does not agree with. Each step is named by a noun, «Чтение
+    записей», and its state reads after it."""
+    a_run(project.ready().traces(), "analyze", done=3, end="stopped")
+    os.utime(project.root / ".echolot" / "log" / "check.json")
+    page = read(get(site_of(project), Cookie="echolot-lang=ru").body)
+    steps = [" ".join(li.text.split()) for li in page.one("ol", id="run-rows").all("li")]
+    check("the reading stopped, said with a noun", "Чтение записей остановлено" in steps, steps)
+    from echolot.pages import i18n
+    names = {k: v for k, v in i18n.catalog("ru").items() if k.startswith("start.step.") and not k.endswith(("_now", "done"))}
+    present = {k: v for k, v in names.items() if re.match(r"\w+(ем|им|ют|ут|ет|ит)\b", v)}
+    check("no step is named by a verb in the present tense", not present, present)
+
 # --- a run that failed --------------------------------------------------------------------------
 
 def test_a_recording_that_fails_shows_what_collect_said(project):
