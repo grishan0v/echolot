@@ -459,6 +459,24 @@ def test_an_investigation_reading_the_compared_recordings_again_leaves_the_compa
     check("the step leads there", leads_after(site))
 
 
+def stamp_of(report: Path) -> float:
+    """When a report was written, by the stamp it carries, to the second."""
+    from datetime import datetime
+    return datetime.fromisoformat(json.loads(report.read_text(encoding="utf-8"))["generated_at"]).timestamp()
+
+
+def until_stamped_after(stamp: float) -> None:
+    """Until a report written now carries a stamp after `stamp`. A report is
+    stamped to the second, and a reading again is told from the one compared
+    by its stamp (`compare.side_of`): one in the same second is that report
+    itself, and the page says nothing of a reading again (#1804). The wait
+    is for the next second the stamp can say, at most one."""
+    deadline = time.monotonic() + 5
+    while time.time() < stamp + 1:
+        check("the clock reaches the next second", time.monotonic() < deadline, stamp)
+        time.sleep(0.01)
+
+
 def test_a_new_time_limit_keeps_the_comparison_of_the_two_checks(project):
     """Two checks compared, then a time limit set as the page's form sets it
     and the same recordings read again: the limit changes the verdict, not
@@ -492,7 +510,11 @@ def test_a_new_time_limit_keeps_the_comparison_of_the_two_checks(project):
     check("the page can set the limit", found is not None and found["can"], found)
     time_limit.write(project.root, "echolot.yml", {"limit_ms": 2000, "scenario": None, "seen": found["seen"],
                                                    "rest": found["rest"], "back": "start"})
+    compared_at = stamp_of(project.root / ".echolot/out/report.json")
+    until_stamped_after(compared_at)
     echolot("analyze", *newer, "-c", "echolot.yml", "--html")
+    check("the reading again is a report of its own, stamped after the one compared (#1804)",
+          stamp_of(project.root / ".echolot/out/report.json") > compared_at)
     reply = get(site, "after")
     check("the comparison of the two checks is still drawn", reply.status == 200
           and read(reply.body).one("h1").text == first.one("h1").text, (reply.status, reply.body[:400]))
