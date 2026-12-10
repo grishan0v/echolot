@@ -37,7 +37,7 @@ POLICY = f"{kit.SERVED}; frame-src {timeline_mod.UI}"
 def words(m: "timeline_mod.Moment") -> str:
     """What a moment is, how long and in which trace (`timeline.label`), in
     the page's language: its time as a page says one, "415 мс", "12 мс",
-    "1,005 с" (`words.time_figure`), in English too (#1787)."""
+    "1,01 с" (`words.time_figure`), in English too (#1787)."""
     return str(i18n.said(timeline_mod.label(m), times=True))
 
 

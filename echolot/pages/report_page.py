@@ -411,7 +411,19 @@ def _figure(c: dict[str, Any]) -> str:
         said = f"{found.group(1)} {found.group(2)}"
         held = next((x for x in c.get("times") or () if str(x) == said), None)
         ms = held.ms if held is not None else float(found.group(1)) * (1000 if found.group(2) == "s" else 1)
-    return _said_ms(ms) if ms > 0 else ""
+    return _lead_said(c).get(ms) or _said_ms(ms) if ms > 0 else ""
+
+
+def _lead_said(c: dict[str, Any]) -> dict[float, str]:
+    """The times of a check's bars, its three largest own rows, by their
+    milliseconds: those of a second or more at one precision
+    (`words.times_figures`, #1787), the rest in whole milliseconds, where a
+    bar of 40 ms said in seconds beside one of 1.2 s would read "0.0 s".
+    The tile's figure takes its row's, so the two agree."""
+    values = list(dict.fromkeys(sorted((_value(r) for r in c["lead"]), reverse=True)[:3]))
+    long = [v for v in values if v >= 1000]
+    said = dict(zip(long, words.times_figures(long), strict=True))
+    return {v: said.get(v) or words.time_figure(v) for v in values}
 
 
 def _runs_chip(row: dict[str, Any], ctx: Any) -> str:
@@ -435,13 +447,14 @@ def _bars(c: dict[str, Any], ctx: Any) -> str:
     biggest = sorted(rows, key=lambda r: -_value(r))
     top = _value(biggest[0]) or 1.0
     out = []
+    figures = _lead_said(c)
     for r in biggest[:3]:
         name = plain.where_said(c["id"], r, ctx)
         word, said = plain.is_word(name), str(i18n.said(name))
         short = said if word else short_name(said)
         tip = f' title="{e(said)}"' if short != said else ""
         out.append(f'<div class="mb-r"><span class="mb-n{" mb-w" if word else ""}"{tip}>{e(short)}</span>'
-                   f'<span class="mb-v">{e(i18n.figure(words.time_figure(_value(r))))}</span>'
+                   f'<span class="mb-v">{e(i18n.figure(figures[_value(r)]))}</span>'
                    f'<span class="mb-t"><i style="width:{_value(r) / top * 100:.1f}%"></i></span></div>')
     if len(rows) > 3:
         out.append(f'<p class="mb-more">{e(t("report.bars.more", n=len(rows) - 3))}</p>')

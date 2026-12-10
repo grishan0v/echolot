@@ -40,7 +40,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Mapping
 
-from ..words import Figure, Said, Time, ms_figure, seconds_figure, time_figure
+from ..words import Figure, Said, Time, ms_figure, time_figure, times_figures
 
 LOCALES = Path(__file__).parent / "locales"
 SOURCE = "en"
@@ -258,7 +258,7 @@ def figure(value: Any, code: str | None = None) -> Any:
 
 def _ms(ms: float, code: str) -> str:
     """Milliseconds as a page's bars write them (`words.time_figure`): "180 ms",
-    "57 мс", "1,005 с" in Russian."""
+    "57 мс", "1,01 с" in Russian."""
     said = time_figure(ms)
     if code == SOURCE:
         return said
@@ -406,11 +406,13 @@ def _said(text: Said, code: str, times: bool | Callable[[float], str]) -> str:
     if isinstance(held, dict):
         cat = category(code, text.args.get("n"))
         held = held.get(cat) or next(iter(held.values()))
-    # The times of one sentence in one unit: seconds for all where one is a
-    # second or more, "1,92 с при лимите 0,5 с", not "… 500 мс" (#1787).
-    held_ms = list(_times_in(text))
-    if times is True and held_ms and max(held_ms) >= 1000 > min(held_ms):
-        times = seconds_figure
+    # The times of one sentence in one unit and at one precision: seconds for
+    # all where one is a second or more, "1,9 с при лимите 0,5 с", not
+    # "… 500 мс" (#1787, `words.times_figures`).
+    held_ms = list(dict.fromkeys(_times_in(text)))
+    if times is True and len(held_ms) > 1 and max(held_ms) >= 1000:
+        said_as = dict(zip(held_ms, times_figures(held_ms), strict=True))
+        times = said_as.__getitem__
     params = {k: _said(v, code, times) if isinstance(v, Said) else (_time(v, code, times) if times else figure(str(v), code))
               if isinstance(v, Time) else figure(v, code) for k, v in text.args.items()}
     return _PLACE.sub(lambda m: str(params[m.group(1)]), str(held))

@@ -19008,7 +19008,7 @@ def _sentence_times_check(_report):
     # Without `times`, a page says it as the engine does: the comparison, the board.
     assert str(i18n.said(said, "en")) == str(said) and " 0,2 с " in str(i18n.said(said, "ru")).replace("\u00a0", " ")
     time = words.Time("1.9 s", 1919.25)
-    assert time == "1.9 s" and i18n.figure(time, "en") == "1.919 s" and i18n.figure(time, "ru").replace("\u00a0", " ") == "1,919 с"
+    assert time == "1.9 s" and i18n.figure(time, "en") == "1.92 s" and i18n.figure(time, "ru").replace("\u00a0", " ") == "1,92 с"
 
 
 @logic("ui: a tile's headline writes its first row's time as its bars do, \"180 мс\" over a bar of \"180 мс\", "
@@ -19804,7 +19804,7 @@ def _dig_ask_language_check(_report):
     assert str(q).startswith("`s` takes 1,920 ms against a time limit of 500 ms."), q
     with i18n.use("ru"):
         said = i18n.said(q, times=True).replace("\u00a0", " ")
-        assert said.startswith("Сценарий `s` занимает 1,92 с при лимите 0,5 с."), said
+        assert said.startswith("Сценарий `s` занимает 1,9 с при лимите 0,5 с."), said
 
 
 @logic("ui: the question on the screen before an agent starts is in one unit, as the answer's page says it, and "
@@ -20860,15 +20860,21 @@ def _page_time_units_check(_report):
     from .pages import dash
 
     assert [words.time_figure(v) for v in (0.444, 9.0, 56.5, 999.4, 1005.0, 1200.0, 2000.0)] == [
-        "0.44 ms", "9 ms", "57 ms", "999 ms", "1.005 s", "1.2 s", "2.0 s"]
+        "0.44 ms", "9 ms", "57 ms", "999 ms", "1.01 s", "1.2 s", "2.0 s"]
+    # Said together: the fewest digits one takes, more only to tell two apart,
+    # the thousandth only for two under 10 ms apart.
+    assert words.times_figures([1920.0, 500.0]) == ["1.9 s", "0.5 s"]
+    assert words.times_figures([1250.0, 1210.0]) == ["1.25 s", "1.21 s"]
+    assert words.times_figures([1005.0, 1009.0]) == ["1.005 s", "1.009 s"]
+    assert words.times_figures([670.0, 750.0]) == ["670 ms", "750 ms"]
     with i18n.use("ru"):
         assert i18n.figure(words.Time("56.5 ms", 56.5)) == "57 мс"
-        assert i18n.figure(words.Time("1005.0 ms", 1005.0)).replace(" ", " ") == "1,005 с"
+        assert i18n.figure(words.Time("1005.0 ms", 1005.0)).replace(" ", " ") == "1,01 с"
         took, limit = words.Time("1,920 ms", 1920.0), words.Time("500 ms", 500.0)
         takes = words.Said("report.ask.takes", f"`s` takes {took}", name="`s`", took=took)
         both = words.Said("report.ask.over", f"{takes} against a time limit of {limit}.", takes=takes, limit=limit)
         said = str(i18n.said(both, times=True)).replace(" ", " ")
-        assert "1,92 с" in said and "0,5 с" in said and "мс" not in said, said
+        assert "1,9 с" in said and "0,5 с" in said and "мс" not in said, said
     # Under a second, the head, its limit and the cards are whole milliseconds.
     assert kit.limits_unit(710.0, 500.0) == ("ms", 0) and kit.limits_unit(1209.6, 2000.0) == ("s", 1)
     assert kit.page_time(690.0) == "690 ms" and kit.page_time(1423.0) == "1.4 s"

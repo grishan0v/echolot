@@ -63,8 +63,11 @@ second in seconds to a tenth; the report's page says its launches and its
 main thread in the same unit, and so does the start page's Launches card
 and its Before and after card, both sides and the move. Any other time a
 page says, in a sentence, a check's figure and bars or a Perfetto link, is
-whole milliseconds under a second, "57 ms", and seconds from one, "1.005 s";
-the times of one sentence share a unit, "1.92 s against a limit of 0.5 s".
+whole milliseconds under a second, "57 ms", and seconds from one, to the
+hundredth at most, "1.01 s". Times said together, in one sentence or one
+check's bars, share a unit and a precision: the fewest digits one of them
+takes, "1.9 s against a limit of 0.5 s", one more where two different times
+would read alike, and the thousandth only for two under 10 ms apart.
 The figures
 under it are that time with where it stands against the limit, the limit,
 how many checks need attention and how many launches the report read; a
