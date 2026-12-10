@@ -17981,14 +17981,13 @@ def _dash_report_check(_report):
                 phone["tone"] = tone
                 out = dash.layout(view, {"offer": offer, "run": run}, None, None, report(level))
                 assert out.state == want, (level, run, tone, out.state)
-                # The head says the time, the verdict's ratio of its limit; over
-                # the limit no figure says it again, and the limit leads them.
+                # The head says the time, the verdict's ratio of its limit; no
+                # figure says it again, and the limit leads them.
                 took = out.headline.numbers.get("took")
                 assert out.headline.key == "dash.head.took" and abs(took - 600) < 1e-6, out.headline
                 assert out.headline.numbers["noun"] == "run", out.headline
                 figures = [k.key for k in out.kpis]
-                assert figures == (["dash.kpi.limit"] if want == dash.REGRESS
-                                   else ["dash.kpi.took.run", "dash.kpi.limit"]), out.kpis
+                assert figures == ["dash.kpi.limit"], out.kpis
     # A file that is there and does not read is no report: the page is ready.
     unread = [{"key": None, "scenario": "coldStart", "path": None, "verdict": None}]
     phone["tone"] = "green"
@@ -18020,8 +18019,10 @@ def _(report):
     out = dash.layout(view, {"offer": offer, "run": None}, None, None, latest)
     assert out.state == dash.REPORT_OK and "launches" in out.cards.right and "check" in out.cards.wide, out
     with i18n.use("en"):
-        card = start_page._spread_card(latest[0], out.kpis)
-        head = start_page._kpi_values(out.kpis)[0]
+        # The head's time, which the figures leave to it, is the one the card says by.
+        timed = start_page._timed(out)
+        card = start_page._spread_card(latest[0], timed)
+        head = start_page._kpi_values(timed)[0]
     said = re.findall(r'<li class="ln-c[^"]*"><span>(\w+)</span><b>([\d.]+) (s|ms)</b></li>', card)
     assert [x[0] for x in said] == ["fastest", "median", "slowest"], card
     # The head's unit; its digits would read the fastest as the median, "1.0 · 1.0 · 1.3 s",
@@ -18182,8 +18183,8 @@ def _just_now_check(_report):
 
 
 @logic("ui: a report's head is the time it judges with its unit, the line under it how that stands to the limit and "
-       "when, never the app, the scenario or a figure; four figures within the limit, the pill in the verdict's "
-       "words, and over it none that says the time again, an icon on the "
+       "when, never the app, the scenario or a figure; within the limit and over it no figure that says the time "
+       "again, nor its pill, an icon on the "
        "primary but Set it up, no skip link to a button that is off, and no button where nothing can press it")
 def _dash_report_head_check(_report):
     from .pages import dash, start_page
@@ -18205,15 +18206,11 @@ def _dash_report_head_check(_report):
             assert start_page._headline(lay, {"coldStart": "Cold start"}) == "Cold start — 1.2 s"
             sub = start_page._subtitle(lay, {**view, "latest": [rep]}, check)
             assert sub == [against, "2 hours ago"], sub
-            # Within the limit, four figures, the time's pill in the verdict's
-            # words. Over it, the head says the time and how many times the
-            # limit it is: the figures say neither again, the limit in the
-            # head's unit and digits.
+            # Within the limit and over it, the head says the time and how it
+            # stands to the limit: the figures say neither again, the limit
+            # in the head's unit and digits.
             kpis = start_page._kpis(lay.kpis, lay.headline.numbers["took"])
-            if level == "fine":
-                assert kpis.count('class="dash-kpi"') == 4 and ">Within the limit<" in kpis, kpis
-            else:
-                assert kpis.count('class="dash-kpi"') == 3 and "1.2 s" not in kpis and 'class="st ' not in kpis, kpis
+            assert kpis.count('class="dash-kpi"') == 3 and "1.2 s" not in kpis and 'class="st ' not in kpis, kpis
             assert "<dd>2.0 s</dd>" in kpis, kpis
         # A project ready to check says what a press makes, not the crumb.
         check["offer"]["choices"][0].update(counted=True, launches=5)

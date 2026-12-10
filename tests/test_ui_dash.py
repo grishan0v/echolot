@@ -212,10 +212,11 @@ def test_report_ok(many):
     # limit and how it stands to it, the verdict's ratio.
     assert out.headline == dash.Headline("dash.head.took", {"scenario": "coldStart", "noun": "launch",
                                                             "took": 1209.6, "limit": 2000, "ratio": 0.605})
-    # Four figures: the time and where it stands, the limit, the checks that
-    # need attention (none: the run counted no red) and the launches.
-    assert out.kpis == (Kpi("dash.kpi.took.launch", 1209.6, "took", "fine"), Kpi("dash.kpi.limit", 2000, "limit"),
-                        Kpi("dash.kpi.attention", 0), Kpi("dash.kpi.runs.launch", 5))
+    # The head says the time and how it stands to the limit (#1807): the
+    # figures are the limit, the checks that need attention (none: the run
+    # counted no red) and the launches.
+    assert out.kpis == (Kpi("dash.kpi.limit", 2000, "limit"), Kpi("dash.kpi.attention", 0),
+                        Kpi("dash.kpi.runs.launch", 5))
 
 
 @pytest.mark.parametrize("lang, said", [("en", "checks need attention"), ("ru", "требуют внимания")])
@@ -241,7 +242,8 @@ def test_a_report_that_names_no_window_is_a_run_of_its_verdict():
     rep = {**reports()[0]}
     del rep["noun"], rep["took_ms"], rep["runs"], rep["attention"]
     out = dash.layout(view(), check(run={"status": "done", "report": True, "rows": []}), None, None, [rep])
-    assert out.kpis == (Kpi("dash.kpi.took.run", 1210.0, "took", "fine"), Kpi("dash.kpi.limit", 2000, "limit"))
+    assert out.headline.numbers["took"] == 1210.0 and out.headline.numbers["noun"] == "run", out.headline
+    assert out.kpis == (Kpi("dash.kpi.limit", 2000, "limit"),)
     # No time to say: the headline says where the report stands, in words.
     del rep["verdict"]["ratio"]
     out = dash.layout(view(), check(run={"status": "done", "report": True, "rows": []}), None, None, [rep])

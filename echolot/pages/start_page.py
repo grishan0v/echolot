@@ -2083,7 +2083,7 @@ def _against(ratio: float) -> str:
 
 def _timed(lay: dash.Layout) -> tuple[dash.Kpi, ...]:
     """The figures the page says its times by: the row's, and the time the
-    head says where the row leaves it to the head (over the limit), so the
+    head says where the row leaves it to the head, so the
     limit and the cards say their times in its unit and digits."""
     n = lay.headline.numbers
     if (lay.headline.key != "dash.head.took" or any(k.unit == "took" for k in lay.kpis)

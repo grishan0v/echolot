@@ -71,9 +71,9 @@ would read alike, and the thousandth only for two under 10 ms apart.
 The figures
 under it are that time with where it stands against the limit, the limit,
 how many checks need attention and how many launches the report read; a
-figure the report does not have is left out. Over the limit, where the
-head says the time and how many times the limit it is, the figures leave
-the time to it and keep the rest. They are not said again in the
+figure the report does not have is left out. Where the head says the
+time and how it stands to the limit, within the limit as over it, the
+figures leave the time to it and keep the rest. They are not said again in the
 cards. While a check records, the figures give way to the card
 **Launches**, which follows it launch by launch.
 

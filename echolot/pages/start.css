@@ -507,6 +507,12 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
 .ba-ax { position: relative; display: flex; justify-content: space-between; color: var(--ink2); font-size: var(--t-xs);
   margin-top: calc(var(--s2) * -1); min-height: 16px; }
 .ba-at { position: absolute; top: 0; translate: -50% 0; white-space: nowrap; }
+/* On a phone the scale is too short for the limit's label between its ends:
+   it stands on a line of its own under them. */
+@media (max-width: 760px) {
+  .ba-ax:has(.ba-at) { padding-bottom: calc(var(--t-xs) * 1.5); }
+  .ba-at { top: auto; bottom: 0; }
+}
 .ba-notes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .ba-d { color: var(--ink2); font-size: var(--t-xs); }
 

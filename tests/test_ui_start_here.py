@@ -31,7 +31,7 @@ from tests.support import check  # noqa: E402
 from tests.test_ui import HEAD, SEVERAL, WITHIN, Adb, Project, get, site_of  # noqa: E402
 from tests.test_agent_layer_routes import _layer  # noqa: E402
 from tests.test_ui_after import compared  # noqa: E402
-from tests.test_ui_check import a_run  # noqa: E402
+from tests.test_ui_check import a_run, press, serving  # noqa: E402
 from tests.test_report_page import entry, known, make, read  # noqa: E402
 from tests import browser  # noqa: E402
 
@@ -269,6 +269,16 @@ def _within(project: Project) -> Project:
                                                                     budget=2000.0)))
 
 
+def _slower_within(project: Project) -> ui.Site:
+    """A check whose launch, 400 ms, is within its limit of 5 s and slower
+    than the report before it, 170 ms: the head says the change, and the
+    figures the time with its pill."""
+    project.ready().traces().report(data=known(budget=5000.0, duration=170.0))
+    site, _ = serving(project, window=400.0, budget=5000.0)
+    press(site, fields={"what": "record:coldStart"})
+    return site
+
+
 def _site(project: Project, adb, state: str) -> ui.Site:
     if state == dash.SETUP:
         return site_of(project.app())
@@ -440,10 +450,10 @@ def test_a_project_with_older_files_hears_to_bring_them_up_to_date(project):
 @pytest.mark.parametrize("state", [dash.REPORT_OK, dash.REGRESS])
 def test_the_head_s_figures_name_what_was_measured_and_read_as_the_verdict_says_them(project, adb, state):
     """The launch and its limit, over the board, read as the report's
-    verdict says them: one number reads the same in both places. Over the
-    limit the head says the time and how many times the limit it is, and
-    the limit leads the figures: none says the time again. The board's
-    foot leaves the sentence to the head (#1516)."""
+    verdict says them: one number reads the same in both places. Within the
+    limit and over it the head says the time and how it stands to the
+    limit, and the limit leads the figures: none says the time again
+    (#1807). The board's foot leaves the sentence to the head (#1516)."""
     site = _site(project, adb, state)
     page = read(get(site).body)
     figures = page.one("dl", "dash-kpis")
@@ -452,14 +462,30 @@ def test_the_head_s_figures_name_what_was_measured_and_read_as_the_verdict_says_
     verdict = read(get(site, "report").body).one("main").text
     check("the board's foot does not say the sentence again",
           not page.one("section", id="board").all("div", "bd-made"), page.one("section", id="board").text)
-    if state == dash.REGRESS:
-        took = page.one("h1").text.rpartition(" — ")[2]
-        check("the limit leads the figures, and none says the launch's time", named[0] == "limit"
-              and "launch" not in named and took not in said, (named, said, took))
-        said = [took, said[0]]
-    else:
-        check("named by what was measured", named[:2] == ["launch", "limit"], named)
+    took = page.one("h1").text.rpartition(" — ")[2]
+    check("the limit leads the figures, and none says the launch's time", named[0] == "limit"
+          and "launch" not in named and took not in said, (named, said, took))
+    said = [took, said[0]]
     check("said as the verdict says them", all(f" {x}" in verdict for x in said[:2]), (said, verdict))
+
+
+@pytest.mark.parametrize("lang, head, limit", [("en", "412 ms", "500 ms"), ("ru", "412 мс", "500 мс")])
+def test_within_its_limit_the_launch_s_time_is_said_once(project, lang, head, limit):
+    """#1807: within the limit, the head said "coldStart — 0,4 с" and the
+    figures under it "0,4 с запуск · В пределах лимита" again. The head says
+    the time in every state it says it in, and the figures keep the limit,
+    the checks and the launches."""
+    project.ready().traces().report(data=plain.annotate(make([entry("gc_pressure", [])], duration=412.0,
+                                                             budget=500.0)))
+    page = read(get(site_of(project), Cookie=f"echolot-lang={lang}").body)
+    check("the page is report_ok", page.one("div", "dash").attrs["data-state"] == dash.REPORT_OK)
+    said = page.one("h1").text.replace("\u00a0", " ")
+    check("the head says the time", said.endswith(f" — {head}"), said)
+    figures = page.one("dl", "dash-kpis")
+    text = figures.text.replace("\u00a0", " ")
+    check("the figures do not say it again, nor its pill", head not in text and not figures.all("span", "st")
+          and len(figures.all("div", "dash-kpi")) == 3, text)
+    check("and keep the limit", _figure(figures.all("dd")[0]).replace("\u00a0", " ") == limit, text)
 
 
 def _launched(project: Project, low: float, mid: float, high: float, level_budget: float = 2000.0) -> ui.Site:
@@ -497,7 +523,7 @@ def test_report_ok_has_the_launches_card_in_the_head_s_unit(project, low, mid, h
     said = [c.one("b").text for c in cells]
     check("three cells, the median marked", words == ["fastest", "median", "slowest"]
           and "ln-md" in cells[1].attrs["class"], (words, [c.attrs for c in cells]))
-    head = _figure(page.one("dl", "dash-kpis").all("dd")[0])
+    head = page.one("h1").text.rpartition(" — ")[2]
     got = [_seconds(x) for x in said]
     _, unit, digits = _seconds(head)
     scale = 1000 if unit == "s" else 1
@@ -737,12 +763,13 @@ def test_the_launches_cells_keep_their_own_height_beside_a_taller_card(project, 
 def test_a_figures_pill_never_runs_into_the_figure_beside_it(project, tmp_path, width):
     """The pill beside the report's time says the verdict's words, which in
     Russian ("В пределах лимита") are longer than the cell of a figure at
-    390: it goes under the time rather than over the limit (#1506)."""
+    390: it goes under the time rather than over the limit (#1506). The
+    time has a figure where the head says the change, not the time."""
     chrome_at = browser.find()
     if chrome_at is None:
         pytest.skip("no Chrome here to run the page")
     page = tmp_path / "start.html"
-    page.write_text(get(site_of(_within(project)), Cookie="echolot-lang=ru").body, encoding="utf-8")
+    page.write_text(get(_slower_within(project), Cookie="echolot-lang=ru").body, encoding="utf-8")
     chrome = browser.Chrome(chrome_at)
     try:
         tab = chrome.page(width, 900, reduce=True)
@@ -802,29 +829,30 @@ KPIS = """[...document.querySelectorAll('.dash-kpi')].map(k => {
 @pytest.mark.parametrize("lang", ["en", "ru"])
 @pytest.mark.parametrize("width", [1280, 390])
 def test_the_figures_keep_their_lines_whatever_the_pill_says(project, tmp_path, lang, width):
-    """Within the limit, in English and in Russian, the time's pill stands
-    on a line of its own under the time, in one line; within it and over
-    it, where the head says the time and no figure has a pill, the figures
-    of a row share their top line and their labels one baseline: "В
-    пределах лимита" beside "1,9 с" wrapped under it and pushed "запуск"
-    down (#1543)."""
+    """Under a head on the change, within the limit, in English and in
+    Russian, the time's pill stands on a line of its own under the time, in
+    one line; there, and within the limit and over it, where the head says
+    the time and no figure has a pill, the figures of a row share their top
+    line and their labels one baseline: "В пределах лимита" beside "1,9 с"
+    wrapped under it and pushed "запуск" down (#1543)."""
     chrome_at = browser.find()
     if chrome_at is None:
         pytest.skip("no Chrome here to run the page")
     chrome = browser.Chrome(chrome_at)
     try:
-        for state, made in (("within", _within), ("over", lambda p: p.ready().traces().report())):
+        for state, made in (("slower", _slower_within), ("within", lambda p: site_of(_within(p))),
+                            ("over", lambda p: site_of(p.ready().traces().report()))):
             root = tmp_path / state
             root.mkdir()
             page = root / "start.html"
-            page.write_text(get(site_of(made(Project(root))), Cookie=f"echolot-lang={lang}").body, encoding="utf-8")
+            page.write_text(get(made(Project(root)), Cookie=f"echolot-lang={lang}").body, encoding="utf-8")
             tab = chrome.page(width, 900, reduce=True)
             tab.goto(page.as_uri())
             kpis = tab.eval(KPIS)
             tab.close()
             rows = [kpis[i:i + (4 if width > 760 else 2)] for i in range(0, len(kpis), 4 if width > 760 else 2)]
             pills = [k for k in kpis if k["pill"]]
-            if state == "within":
+            if state == "slower":
                 check(f"{state}: the pill under its time, in one line",
                       len(pills) == 1 and pills[0]["under"] and pills[0]["pill_lines"] == 1, pills)
             else:
