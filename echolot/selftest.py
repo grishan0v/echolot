@@ -17182,6 +17182,32 @@ def _(report):
         assert handed.startswith(copied + "\n\n") and "- The investigation is open: #3" in handed, handed
 
 
+@logic("ui: an agent started from a page in another language than English is asked for its answer in that "
+       "language, with the code and the values echolot checks left as they are")
+def _(report):
+    """The request an agent is handed is in English, and its answer is read
+    on the page that started it. A page in Russian asks for the answer's
+    prose in Russian, the language named as its catalog names it; the code,
+    the commands, the paths and every value echolot checks the verdict
+    against stay as they are. English, a language there is no catalog for,
+    and none ask nothing. Claude Code and Codex are told it alike, as one of
+    the facts (`dig.facts`)."""
+    from . import dig, dig_codex
+    asked = dig.answer_in("ru")
+    assert asked is not None and asked.startswith("- Answer in Русский (`ru`), the language of the page"), asked
+    for part in ("the summary", "each cause's title", "`cost_of`", "Code, commands, flags, paths",
+                 "every `location` and `detector`, `confidence`, `cleanup`"):
+        assert part in asked, part
+    for none in ("en", "xx", "../en", "", None):
+        assert dig.answer_in(none) is None, none
+        assert dig.facts(2, None, language=none) == dig.facts(2, None), none
+    assert dig.facts(2, None, language="ru") == [*dig.facts(2, None), asked]
+    for told in (dig.unattended, dig_codex.unattended):
+        lines = told(2, None, ["app/src/main"], language="ru").split("\n")
+        assert lines.count(asked) == 1, (told, lines)
+        assert asked not in told(2, None, ["app/src/main"]), told
+
+
 @logic("ui: Dig deeper starts no agent whose shell runs another echolot than the page's own, says "
        "which and what to do, and puts the page's own first in the agent's PATH")
 def _(report):

@@ -414,6 +414,17 @@ def test_a_press_opens_the_investigation_then_starts_codex_in_it(project, monkey
           and "echolot.yml" in noted["files"] and not any(f.startswith("app/src/main/") for f in noted["files"]))
 
 
+def test_codex_started_from_a_page_in_russian_is_asked_to_answer_in_russian(project):
+    """The language of the answer is one of the facts every client is told
+    alike (`dig.facts`): Codex gets the very line Claude Code does (#1723)."""
+    site, codex_, _ = serving(project, {"do": "nothing"})
+    press(site, "dig/with/codex/start", ticked("main_thread_waits"), Cookie="echolot-lang=ru")
+    lines = codex_.argv[-1].split("\n")
+    check("the line Claude Code gets, once, among the facts", lines.count(dig.answer_in("ru")) == 1
+          and lines.index(dig.answer_in("ru")) < next(i for i, line in enumerate(lines)
+                                                     if line.startswith("- The rules in")), lines)
+
+
 # --- Codex at work -----------------------------------------------------------------------------------
 
 def test_codex_at_work_says_its_name_and_its_phase(project):
