@@ -1705,7 +1705,7 @@ def test_a_run_on_the_start_page_names_its_stages_steps_and_times_in_the_readers
     with i18n.use("ru"):
         ru = _shown(_runs_on_the_start_page())
     check("ru: the stages, the steps and the times in Russian", all(word in ru for word in (
-        "Запускаем", "Собираем приложение", "Читаем записи", "Сравниваем с раундом 1 расследования #4",
+        "Запускаем", "Собираем приложение", "Чтение записей", "Сравнение с раундом 1 расследования #4",
         "Собрано 5 записей", "уже 1\u00a0мин 35\u00a0с", "Не завершено", "Запись идёт…")), ru)
 
 

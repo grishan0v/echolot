@@ -16905,7 +16905,8 @@ def _(report):
 
 
 @logic("ui: every stage, step and time of a run on the start page is said in the reader's language, "
-       "and none in English on a page in another")
+       "and none in English on a page in another; a step is named by a noun, so the state after it agrees with it "
+       "(#1790)")
 def _(report):
     """The block of a run said "Launching", "Reading the recordings" and
     "уже 2 min 48 s" on a Russian page: the engine's words, shown as they
@@ -16934,7 +16935,7 @@ def _(report):
             assert not said, (code, said)
     with i18n.use("ru"):
         html = start_page.live(rows)
-    assert "Запускаем" in html and "Читаем записи" in html and ">уже <time" in html and ">2\u00a0мин 48\u00a0с</time>" in html, html
+    assert "Запускаем" in html and "Чтение записей" in html and ">уже <time" in html and ">2\u00a0мин 48\u00a0с</time>" in html, html
 
 
 def _dig_project(root: Path, allowed: str | None) -> dict:
