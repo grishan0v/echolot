@@ -315,17 +315,17 @@ def test_the_folders_report_on_the_russian_start_page_says_when_and_from_what_in
     report.write_text(json.dumps(data), encoding="utf-8")
     scenario = data.get("scenario") or "сценария"
     said = _far_entry(project, "ru")
-    check("the Russian sentence", f"Сделан 10 минут назад из 5 записей в /tmp/far, с окном {scenario}. Отдельный "
+    check("the Russian sentence", f"Сделан 10 минут назад из 5 записей в /tmp/far, с измерением {scenario}. Отдельный "
           "отчёт: отчёты ваших сценариев остались прежними." in said, said)
     for english in ("Made", "from 5 recordings", "A report of its own", "minutes ago"):
         check(f"{english!r} is not said", english not in said, said)
     english = _far_entry(project, "en")
     check("the English page says it as the engine does", f"Made 10 minutes ago from 5 recordings in /tmp/far, with "
-          f"the window of {data.get('scenario') or 'the scenario'}. A report of its own: your scenarios' reports stay "
+          f"the measurement {data.get('scenario') or 'the scenario'}. A report of its own: your scenarios' reports stay "
           "as they were." in english, english)
     data["traces"] = ["/tmp/far/run-0.perfetto-trace", "/tmp/near/run-1.perfetto-trace"]
     report.write_text(json.dumps(data), encoding="utf-8")
-    check("recordings of two folders: no folder named", "Сделан 10 минут назад из 2 записей, с окном "
+    check("recordings of two folders: no folder named", "Сделан 10 минут назад из 2 записей, с измерением "
           in _far_entry(project, "ru"))
     report.write_text("{", encoding="utf-8")
     said = _far_entry(project, "ru")

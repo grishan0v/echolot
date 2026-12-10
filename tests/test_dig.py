@@ -695,14 +695,14 @@ def test_a_start_missed_in_some_recordings_is_one_question_with_no_time():
           "echolot did not find where `coldStart` starts in 1 of 5 recordings" in asked
           and opened == "What is behind what the report found in coldStart? echolot did not find where coldStart "
                         "starts in 1 of 5 recordings.", (asked, opened))
-    check("and neither says the window is missing, or a time", "no measured window" not in asked
+    check("and neither says the window is missing, or a time", "no measurement" not in asked
           and not any(" ms" in q or " s " in q for q in (asked, opened)), (asked, opened))
     every = copy.deepcopy(known())
     every["window"]["start_anchor"] = {"glob": "bindApplication", "matches": 0, "missed": "5/5"}
     every = plain.annotate(every)
     asked, opened = report_page.question(every), dig.hunt_question(every)
     check("missed in every recording: no window, and still no time", asked.startswith(
-          "`coldStart` has no measured window: echolot did not find where it starts, so the rows")
+          "`coldStart` has no measurement: echolot did not find where it starts, so the rows")
           and opened == "What is behind what the report found in coldStart? echolot did not find where coldStart "
                         "starts." and "ms" not in asked + opened, (asked, opened))
 
