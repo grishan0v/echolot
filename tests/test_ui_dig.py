@@ -370,7 +370,7 @@ def test_the_question_the_press_asked_is_said_in_the_page_s_language_and_unit(pr
         "key": "dig.question.over", "question": record["question"], "scenario": "coldStart",
         "took_ms": 1920, "budget_ms": 500}, record.get("asked"))
     for headers, said in (({}, "What makes coldStart take 1.9 s against a time limit of 0.5 s?"),
-                          ({"Cookie": "echolot-lang=ru"}, "Почему coldStart занимает 1,9 с при лимите 0,5 с?")):
+                          ({"Cookie": "echolot-lang=ru"}, "Почему coldStart длится 1,9 с при лимите 0,5 с?")):
         answer = page(get(site, "hunt/1/answer", **headers))
         head = answer.one("h1").text
         check("the head says it", head == said, head)
@@ -389,13 +389,13 @@ def test_a_limit_set_at_520_ms_is_said_as_it_was_set():
     hunt = {"question": english, "asked": {"key": "dig.question.over", "question": english,
                                            "scenario": "coldStart", "took_ms": 1920, "budget_ms": 520}}
     for code, said in (("en", "What makes coldStart take 1.92 s against a time limit of 0.52 s?"),
-                       ("ru", "Почему coldStart занимает 1,92 с при лимите 0,52 с?")):
+                       ("ru", "Почему coldStart длится 1,92 с при лимите 0,52 с?")):
         with i18n.use(code):
             check(code, answer_page.asked(hunt).replace("\u00a0", " ") == said, answer_page.asked(hunt))
     round_one = {"question": english, "asked": {**hunt["asked"], "budget_ms": 500}}
     with i18n.use("ru"):
         check("a round limit keeps a tenth", answer_page.asked(round_one).replace("\u00a0", " ")
-              == "Почему coldStart занимает 1,9 с при лимите 0,5 с?", answer_page.asked(round_one))
+              == "Почему coldStart длится 1,9 с при лимите 0,5 с?", answer_page.asked(round_one))
 
 
 def test_a_question_typed_in_is_said_as_it_was_typed(project):
@@ -1954,7 +1954,7 @@ def test_the_screen_before_the_start_is_russian_on_a_russian_page(project, monke
                                                     "adb любую команду на телефоне"], may)
     lead = consent.one("p", "lead").text.replace("\u00a0", " ")
     check("the question in Russian too, its times in the page's units (#1713)", lead.startswith(
-        "Вопрос, который он получит: «Сценарий coldStart занимает 1,9 с (медиана по 3 запускам) при лимите "
+        "Вопрос, который он получит: «Сценарий coldStart длится 1,9 с (медиана по 3 запускам) при лимите "
         "0,5 с. Найдите, что делает его медленнее лимита") and "Find what" not in lead, lead)
     check("the stop button has the name the head's button has", "Кнопка «Остановить»" in consent.text
           and read_ru("dash.primary.stop") == "Остановить")
@@ -2009,7 +2009,7 @@ def test_the_russian_screen_s_question_follows_the_unit_rules_and_its_paths_are_
     consent = page(press(site, "dig/ask", ticked("main_thread_waits"), **ru))
     lead = consent.one("p", "lead").text.replace("\u00a0", " ")
     check("the question in one unit, to the digits the limit needs, as the answer's page says it, and quoted",
-          lead.startswith("Вопрос, который он получит: «Сценарий coldStart занимает 1,9 с (медиана по 3 запускам) "
+          lead.startswith("Вопрос, который он получит: «Сценарий coldStart длится 1,9 с (медиана по 3 запускам) "
                           "при лимите 0,5 с. Найдите, что делает его медленнее лимита") and lead.endswith("в коде.»")
           and "мс" not in lead, lead)
     blocks = {b.one("h2").text: b.text for b in consent.all("section", "dig-block")}
@@ -2042,7 +2042,7 @@ def test_the_russian_screen_s_question_follows_the_unit_rules_and_its_paths_are_
     reply = press(site, "dig/ask", ticked("main_thread_waits"), **ru)
     older = page(reply)
     check("the question is set off after its colon there too", older.one("p", "lead").text.replace("\u00a0", " ")
-          .startswith("Вопрос, который он получит: «Сценарий coldStart занимает 1,9 с"), older.one("p", "lead").text)
+          .startswith("Вопрос, который он получит: «Сценарий coldStart длится 1,9 с"), older.one("p", "lead").text)
     why = older.one("div", id="dig-why")
     named = {c.text for p in why.all("p") for c in p.all("code")}
     check("every path of the warning is code", {"~/.local/bin/echolot", "~/.zprofile", "~/.zshrc", "~/.local/bin"}

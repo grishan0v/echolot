@@ -1851,3 +1851,27 @@ def test_the_pages_call_what_they_measured_a_measurement_not_a_window():
     asked = str(report_page.question({"window": {}}))
     check("and in English, the question of a report with no measured time", asked.startswith(
         "The recording has no measurement. Find what is behind the rows below"), asked)
+
+
+# How long a scenario takes, in each message that says it.
+LASTS = ("answer.fact.takes.launch", "answer.fact.takes.run", "dig.question.over", "report.ask.takes",
+         "report.ask.takes_n.launch", "report.ask.takes_n.run", "report.ask.takes_n.recording",
+         "plain.verdict.takes.launch", "plain.verdict.takes_within.launch", "report.ask.whole",
+         "setup.limit.hint", "ready.set.limit.none", "report.limit.sub.launch")
+
+
+def test_how_long_a_scenario_takes_is_said_with_one_verb_in_russian():
+    """#1791: the investigation's round said «Запуск занимает …» and the
+    report «Запуск длится …»: one idea in two verbs. Every message that says
+    how long a scenario takes says «длится», and none says a scenario's time,
+    `{took}`, with «занимает»."""
+    ru = list(_page_words("ru"))
+    held = {key for key, text in ru if key in LASTS and re.search(r"\bдли(тся|ться)\b", text)}
+    check("each says «длится»", held == set(LASTS), sorted(set(LASTS) - held))
+    took = sorted({key for key, text in ru if re.search(r"занима\w*\s+\{took\}", text)
+                   or (key in LASTS and "занима" in text)})
+    check("none says a scenario's time with «занимает»", not took, took)
+    with i18n.use("ru"):
+        check("the round's fact and the report's verdict in one verb",
+              i18n.t("answer.fact.takes.launch", took="1,9 с").split()[1] == "длится"
+              and i18n.t("plain.verdict.takes.launch", took="1,9 с").split()[1] == "длится")
