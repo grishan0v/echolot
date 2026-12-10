@@ -18891,6 +18891,28 @@ def _ticket_place_check(_report):
         assert lines == [f'<p class="tk-d">{said}</p>', '<p class="tk-d"><code>StoreWorker</code></p>'], lines
 
 
+@logic("ui: a check on the start page's board whose recordings carry no phone state says so on its tile in the "
+       "page's language, in all of them or in some; in English, the engine's words (#1715)")
+def _board_no_phone_state_check(_report):
+    import html
+
+    from . import needs, plain
+    from .pages import i18n, report_page, start_page
+
+    held = needs.verdict(("platform_state",), {"platform_state": needs.NO_PLATFORM_STATE})
+    for lacking, end in ((3, "читать."), (2, "читать (2 из 3 записей).")):
+        reason = needs.merged([held] * lacking + [{"checked": True}] * (3 - lacking))["reason"]
+        report = plain.annotate({"detectors": [{"id": "io_wait", "rows": [], "checked": False, "reason": reason}]})
+        for code in ("ru", "en"):
+            with i18n.use(code):
+                line = start_page._ticket_said(i18n.localised(report_page.board(report))[0])
+            said = re.sub(r"<[^>]+>", "", line)
+            if code == "en":
+                assert html.unescape(said) == reason, (said, reason)
+            else:
+                assert said.startswith("В записи нет состояния самого телефона") and said.endswith(end), said
+
+
 @logic("ui: a row's caption under its bar is said in the page's language, phrase by phrase, its numbers with the "
        "language's decimal sign; a name from the trace stays, and in English the caption is the report's (#1558)")
 def _caption_said_check(_report):

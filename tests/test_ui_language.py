@@ -596,6 +596,31 @@ def test_the_russian_report_says_what_each_check_found_in_russian(marker_report,
           in html.unescape(get(site).body).replace("\xa0", " "))
 
 
+@pytest.mark.parametrize("lacking, ru_end", [(3, "нечего было читать."), (2, "нечего было читать (2 из 3 записей).")])
+def test_the_russian_boards_tile_says_the_recordings_carry_no_phone_state_in_russian(marker_report, project,
+                                                                                    lacking, ru_end):
+    """#1715: a check whose recordings carry no phone state says so on its
+    tile of the start page's board, in the page's language: the reason the
+    engine writes for a set of three (`needs.merged`), in all of them or in
+    some."""
+    report = json.loads(json.dumps(plain.annotate(json.loads(json.dumps(marker_report)))))
+    held = needs.verdict(("platform_state",), {"platform_state": needs.NO_PLATFORM_STATE})
+    reason = needs.merged([held] * lacking + [{"checked": True}] * (3 - lacking))["reason"]
+    io_wait = next(d for d in report["detectors"] if d["id"] == "io_wait")
+    io_wait.update(rows=[], checked=False, reason=reason)
+    report["summary"]["fired_ids"] = [d for d in report["summary"]["fired_ids"] if d != "io_wait"]
+    site = site_of(project.ready().traces().report(data=json.loads(json.dumps(plain.annotate(report)))))
+
+    def tile(**headers: str) -> str:
+        board = read(get(site, **headers).body).one("section", id="board")
+        return " ".join(board.one("li", id="tk-io_wait").one("p", "tk-d").text.split())
+
+    ru = tile(**RU)
+    check("the tile says it in Russian", ru.startswith("В записи нет состояния самого телефона") and ru.endswith(ru_end)
+          and "phone" not in ru, ru)
+    check("in English, the engine's words as they are", tile() == reason, (tile(), reason))
+
+
 def test_the_start_page_in_russian(project):
     site = site_of(project.ready().traces().report(within=True))
     page = read(get(site, **{"Cookie": "echolot-lang=ru"}).body)
