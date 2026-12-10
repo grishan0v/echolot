@@ -793,3 +793,35 @@ def test_the_check_card_leaves_the_comparison_to_the_before_and_after_card(proje
     check("the Before and after card is drawn", page.all("section", id="before-after"))
     check("and the Check card has no line on the comparison",
           page.all("section", id="check") and not page.all("p", id="run-compare"))
+
+
+@pytest.mark.parametrize("lang", ["en", "ru"])
+@pytest.mark.parametrize("width", [390, 1280])
+def test_the_scale_s_labels_never_run_into_each_other(project, tmp_path, lang, width):
+    """#1812: at 390, a limit close to the scale's end set its label, «лимит
+    1,6 с», over the end's, «2,4 с». The limit's label stands on a line of its
+    own under the scale's, so no two labels of the axis touch."""
+    from tests import browser
+    chrome_at = browser.find()
+    if chrome_at is None:
+        pytest.skip("no Chrome here to run the page")
+    folder = compared(project.ready(), worse=True)
+    chrome = browser.Chrome(chrome_at)
+    try:
+        for budget in (1200.0, 1500.0, 1600.0, 1680.0):
+            patched(folder, budget=budget)
+            page = tmp_path / f"start-{budget:.0f}.html"
+            page.write_text(get(site_of(project), "", Cookie=f"echolot-lang={lang}").body, encoding="utf-8")
+            tab = chrome.page(width, 900, reduce=True)
+            tab.goto(page.as_uri())
+            labels = tab.eval("[...document.querySelectorAll('#before-after .ba-ax > span')]"
+                              ".filter(s => s.textContent).map(s => { const r = s.getBoundingClientRect();"
+                              " return [s.textContent, r.left, r.top, r.right, r.bottom]; })")
+            tab.close()
+            check(f"{budget}: the limit's label and the scale's end are both there",
+                  len(labels) >= 2 and any(s[0].startswith(("limit", "лимит")) for s in labels), labels)
+            touching = [(a[0], b[0]) for i, a in enumerate(labels) for b in labels[i + 1:]
+                        if a[1] < b[3] and b[1] < a[3] and a[2] < b[4] and b[2] < a[4]]
+            check(f"{budget}: no two labels of the scale touch", not touching, labels)
+    finally:
+        chrome.close()
