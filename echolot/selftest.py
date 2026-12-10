@@ -19765,6 +19765,30 @@ def _dig_ask_language_check(_report):
         said = i18n.said(q, times=True).replace("\u00a0", " ")
         assert said.startswith("Сценарий `s` занимает 1 920 мс при лимите 500 мс."), said
 
+
+@logic("ui: the question on the screen before an agent starts is in one unit, as the answer's page says it, and "
+       "quoted; the cap is said as the page says money; the paths of why it cannot start are pills (#1751)")
+def _dig_ask_units_check(_report):
+    from importlib import resources
+    from .pages import dig_page, i18n, report_page
+    from .words import Figure
+    rep = {"scenario": "s", "budget_ms": 520.0, "window": {"duration_ms": 1920.0}, "verdict": {"budget_ms": 520.0},
+           "detectors": []}
+    q = report_page.question(rep)
+    assert str(q).startswith("`s` takes 1,920 ms against a time limit of 520 ms."), q
+    assert dig_page._question(q).startswith("<code>s</code> takes 1.92 s against a time limit of 0.52 s."), q
+    with i18n.use("ru"):
+        round_limit = {**rep, "budget_ms": 500.0, "verdict": {"budget_ms": 500.0}}
+        said = dig_page._question(report_page.question(round_limit)).replace("\u00a0", " ")
+        assert said.startswith("Сценарий <code>s</code> занимает 1,9 с при лимите 0,5 с."), said
+        assert i18n.markup("dig.consent.question", question=i18n.Html("Сценарий")) == (
+            "Вопрос, который он получит: «Сценарий»")
+        assert i18n.t("dig.cost.usd", usd=Figure("10")) == "10\u00a0$"
+    assert i18n.markup("dig.consent.question", question=i18n.Html("q")) == "The question it gets: “q”"
+    assert dig_page._question("A question typed in") == "A question typed in"
+    css = resources.files("echolot.pages").joinpath("dig.css").read_text(encoding="utf-8")
+    assert "#dig-why p code { padding: 1px var(--s1); background: var(--hi); }" in css
+
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
     """[(check name, None if it passed else why)] — the judging half.
 

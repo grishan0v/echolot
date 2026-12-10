@@ -1292,6 +1292,10 @@ coldStart take 1.9 s against a time limit of 0.5 s?", «Почему coldStart
 to hundredths of a second: a limit set at 520 ms reads "0.52 s", and the time
 beside it "1.92 s". A question typed in at `echolot hunt`,
 or one that names what echolot did not find, is said as it was written.
+The screen before the start says the question the agent gets by the same
+rule, in quotes after its label: "The question it gets: “coldStart takes
+1.9 s, the median of 3 launches, against a time limit of 0.5 s. …”". The
+request the agent gets keeps the CLI's English, "1,920 ms" and "500 ms".
 
 The dialog has **Copy the request**, for an agent of your own, and, where
 the page can start one, **Start it from here**. echolot has no model of its
