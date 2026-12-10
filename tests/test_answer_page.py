@@ -689,6 +689,8 @@ def test_an_investigation_closed_with_a_text_shows_the_text_and_its_rounds(state
 
 
 def test_an_open_investigation_shows_its_rounds_as_its_progress(states):
+    from datetime import datetime, timezone
+
     page = page_of(states["open"], again=fx.AGAIN)
     state = top(page)
     check("in progress, with the rounds so far",
@@ -704,7 +706,10 @@ def test_an_open_investigation_shows_its_rounds_as_its_progress(states):
           and [d.one("summary").text for d in page.all("details")] == ["Details", "About this investigation"]
           and section.one("details").one("p").text.startswith("One round is one pass of the same loop"))
     about = dict((d.one("dt").text, d.one("dd").text) for d in page.one("dl", "props").all("div"))
-    check("when it was last worked on, and no closing", about["Last worked on"] == "2026-03-02 09:16 UTC" and "Closed" not in about)
+    # A day as people say it, in UTC in a file, the year only where it is another (#1786).
+    year = "" if datetime.now(timezone.utc).year == 2026 else " 2026"
+    check("when it was last worked on, and no closing",
+          about["Last worked on"] == f"2 March{year}, 09:16 UTC" and "Closed" not in about, about)
     empty = page_of(states["open-empty"])
     check("before the first round it says so", top(empty)[1].text == "no round yet"
           and "No round is on record yet." in empty.one("section").text and not empty.all("ol"))
@@ -1061,9 +1066,16 @@ def test_how_long_something_took(seconds, said):
 
 
 def test_a_moment_reads_the_same_in_every_time_zone():
-    check("in the one zone that needs no clock", answer_page._stamp("2026-03-02T10:00:00+01:00") == "2026-03-02 09:00 UTC")
-    check("a stamp with no zone is taken as written", answer_page._stamp("2026-03-02T09:00:00") == "2026-03-02 09:00 UTC")
-    check("and one that does not parse is shown as it is", answer_page._stamp("last Tuesday") == "last Tuesday")
+    import re
+    from datetime import datetime, timezone
+
+    def said(stamp):
+        return re.sub(r"<[^>]+>", "", answer_page._when(stamp, False))
+
+    year = "" if datetime.now(timezone.utc).year == 2026 else " 2026"
+    check("in the one zone that needs no clock", said("2026-03-02T10:00:00+01:00") == f"2 March{year}, 09:00 UTC")
+    check("a stamp with no zone is taken as written", said("2026-03-02T09:00:00") == f"2 March{year}, 09:00 UTC")
+    check("and one that does not parse is shown as it is", said("last Tuesday") == "last Tuesday")
     check("an end before its start is no span", answer_page._between("2026-03-02T09:00:00+00:00", "2026-03-01T09:00:00+00:00") is None)
 
 

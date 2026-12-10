@@ -47,7 +47,6 @@ from ..config import DEFAULT_PREFIX
 from .. import merge as merge_mod
 from .. import render as render_mod
 from .. import verdict as verdict_mod
-from .. import when as when_mod
 from . import i18n, kit, report_page
 from .i18n import Html, markup, message, t
 from .kit import e
@@ -145,19 +144,6 @@ def _at(stamp: Any) -> datetime | None:
     except ValueError:
         return None
     return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
-
-
-def _stamp(stamp: Any, local: bool = False) -> str:
-    """A moment as the record holds it. On a page `echolot ui` serves, in the
-    local time of this machine with its zone, as the start page and `hunt
-    --show` say the same moment (#734). In a file, in the one zone that needs
-    no clock of this machine: the same file reads the same wherever the page
-    is written."""
-    at = _at(stamp)
-    if at is None:
-        return _str(stamp)
-    return when_mod.local(at.isoformat(), seconds=False) if local else \
-        at.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
 
 def _between(start: Any, end: Any) -> float | None:
@@ -924,9 +910,9 @@ def _since(hunt: dict[str, Any], reports: verdict_mod.Reports | None, local: boo
 
 
 def _when(stamp: Any, local: bool) -> str:
-    """When the investigation opened or closed, as markup: the day as the
-    rows beside it say a day (`_day`), the moment itself on hover; a stamp
-    that is no moment, as the record holds it."""
+    """When the investigation opened, was last worked on or closed, as
+    markup: the day as the rows beside it say a day (`_day`), the moment
+    itself on hover; a stamp that is no moment, as the record holds it."""
     return _day(stamp, local)[0] or e(_str(stamp))
 
 
@@ -945,7 +931,7 @@ def _about(hunt: dict[str, Any], rounds: list[tuple[int, dict[str, Any] | None]]
     if hunt.get("opened_at"):
         rows.append((t("answer.about.opened"), _when(hunt["opened_at"], local)))
     if is_open and hunt.get("touched_at"):
-        rows.append((t("answer.about.touched"), e(_stamp(hunt["touched_at"], local))))
+        rows.append((t("answer.about.touched"), _when(hunt["touched_at"], local)))
     if not is_open and hunt.get("closed_at"):
         took = _between(hunt.get("opened_at"), hunt["closed_at"])
         rows.append((t("answer.about.closed"), _when(hunt["closed_at"], local)

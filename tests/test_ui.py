@@ -2245,6 +2245,25 @@ def test_about_says_when_the_investigation_opened_and_closed_as_people_say_it(pr
           [rows[k].text for k in keys])
 
 
+@pytest.mark.parametrize("lang, key, day", [("en", "Last worked on", "15 October"),
+                                            ("ru", "Последняя работа", "15 октября")])
+def test_about_says_when_an_open_investigation_was_last_worked_on_as_people_say_it(project, berlin, lang, key, day):
+    """#1786: while an investigation is open, About said when it opened as
+    people say a day (#1758) and when it was last worked on as a stamp,
+    "2026-10-15 17:51 CEST". The row says it as the rows above it do: in
+    local time with no zone, and the moment itself in the `<time>`'s title."""
+    project.ready().report(within=True)
+    project.hunt(5, "why is it slow", "open", reports=1, current=True,
+                 opened_at="2026-10-15T15:38:00+00:00", touched_at="2026-10-15T15:51:00+00:00")
+    page = read(get(site_of(project), "hunt/5/answer", **{"Accept-Language": lang}).body)
+    rows = {d.one("dt").text: d.one("dd") for d in page.one("dl", "props").all("div")}
+    year = "" if datetime.now().year == 2026 else " 2026"
+    check("the day and month, the local clock, no zone", rows[key].text == f"{day}{year}, 17:51", rows[key].text)
+    stamp = rows[key].one("time").attrs
+    check("the moment itself on hover", stamp.get("title") == "2026-10-15T15:51:00+00:00" == stamp.get("datetime"),
+          stamp)
+
+
 def test_the_investigations_and_what_each_filed(project):
     project.ready().traces().report()
     project.hunt(1, "why is it <slow>", reports=3, conclusion="the lock is held over a read", closed_at="2026-11-11T11:00:00+00:00")

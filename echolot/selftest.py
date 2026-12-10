@@ -20372,6 +20372,23 @@ def _about_dates_check(_report):
         about = answer_page._about({**hunt, "opened_at": "the day before"}, [], False)
     assert "the day before" in about and "15 October" in about, about
 
+@logic("answer page: while an investigation is open, About says when it was last worked on as it says when it "
+       "opened, the moment itself on hover (#1786)")
+def _about_touched_check(_report):
+    import re as _re
+
+    from .pages import answer_page, i18n
+
+    hunt = {"n": 3, "status": "open", "opened_at": "2026-10-15T15:38:00+00:00",
+            "touched_at": "2026-10-15T15:51:00+00:00"}
+    with i18n.use("ru"):
+        about = answer_page._about(hunt, [], True)
+    assert f'<time datetime="{hunt["touched_at"]}" title="{hunt["touched_at"]}">' in about, about
+    text = _re.sub(r"<[^>]+>", "", about)
+    assert _re.search(r"Последняя работа.{0,40}15 октября( 2026)?, 15:51 UTC", text), text
+    assert "2026-10-15 15:51" not in text, text
+
+
 @logic("answer page: every way an agent's run ends with no answer is a sentence of the catalogs, its English the "
        "engine's own word for word, said in the page's language with the client's name and the minutes in it (#1657)")
 def _agent_card_ends_check(_report):
