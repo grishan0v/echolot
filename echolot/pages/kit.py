@@ -181,19 +181,23 @@ HEAD_SCRIPT = """<script>
 """
 
 
-# A number and the unit after it, in a page's text: "1.2 s", "280 ms", "1,919 ms", "64 MB", "2 КБ". The CLI's words
-# join them with a plain space (`plain.hum`), which is right for a terminal; on a page the line may break between them
-# and leave "1.2" at a line's end and "s" at the next one's start (#1167).
-_UNIT = re.compile(r"(?<=\d) (?=(?:ns|µs|ms|s|min|h|KB|kB|KiB|MB|MiB|GB|GiB|КБ|МБ|ГБ|Hz|fps)(?![\w]))")
+# A number and the unit or sign after it, in a page's text, in either language: "1.2 s", "280 ms", "64 MB", «57 мс»,
+# «1,2 с», «2 КБ», «−3 %». The CLI's words and the catalogs join them with a plain space (`plain.hum`), which is right
+# for a terminal; on a page the line may break between them and leave "1.2" at a line's end and "s" at the next one's
+# start (#1167, #1793). Russian «с» after a number is also the preposition of «3 с каждой стороны» and «2 с половиной
+# минуты», which the catalog says, and those are left as they are.
+_UNIT = re.compile(r"(?<=\d) (?=(?:(?:ns|µs|ms|s|min|h|KB|kB|KiB|MB|MiB|GB|GiB|Hz|fps|нс|мкс|мс|мин|ч|КБ|МБ|ГБ|Гц)(?!\w)"
+                   r"|с(?!\w)(?! (?:каждой|половиной)\b)|%))")
 # A tag, a comment, or what an element holds that is not a reader's text: a script's, a style's, or code a reader may
 # copy, where a no-break space would go along into a terminal.
 _RAW = re.compile(r"<(script|style|textarea|pre|code)\b[^>]*>.*?</\1\s*>|<!--.*?-->|<[^>]*>", re.S | re.I)
 
 
 def keep_units(html: str) -> str:
-    """The page's text with each number and its unit joined by a no-break
-    space, so that a line never breaks between them; tags, attributes,
-    scripts, styles and code are left as they are."""
+    """The page's text with each number and its unit or «%» joined by a
+    no-break space, so that a line never breaks between them: the one place
+    a page sets it (#1793). Tags, attributes, scripts, styles and code are
+    left as they are."""
     out, at = [], 0
     for m in _RAW.finditer(html):
         out.append(_UNIT.sub("&nbsp;", html[at:m.start()]))

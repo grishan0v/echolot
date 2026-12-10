@@ -16208,6 +16208,12 @@ def _(report):
     assert said == ('<p data-tip="2 s">took 2&nbsp;s and 30&nbsp;ms, <code>sleep 5 s</code></p>'
                     '<script>x = "1 s"</script>'), said
     assert kit.keep_units("<p>the 5 traces, 3 sittings</p>") == "<p>the 5 traces, 3 sittings</p>"
+    # In Russian too, and «%» in either language (#1793); the preposition «с»
+    # after a number is no unit.
+    assert kit.keep_units("<p>−20 мс (−3 %), 1,2 с при лимите 0,5 с, 2 КБ</p>") == (
+        "<p>−20&nbsp;мс (−3&nbsp;%), 1,2&nbsp;с при лимите 0,5&nbsp;с, 2&nbsp;КБ</p>")
+    assert kit.keep_units("<p>3 с каждой стороны, 2 с половиной минуты, 5 сек</p>") == (
+        "<p>3 с каждой стороны, 2 с половиной минуты, 5 сек</p>")
 
 
 def catalog_faults() -> list[str]:

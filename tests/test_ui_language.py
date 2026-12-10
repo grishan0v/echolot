@@ -432,7 +432,7 @@ def test_a_russian_tiles_headline_gives_its_time_as_its_bars_do_and_every_percen
 
     two = {k: (big, bar) for k, (big, bar) in pairs.items() if big != bar and abs(ms(big) - ms(bar)) < 50}
     check("a headline writes its first bar's time as the bar does", not two, two)
-    check("the heavy work's is 180 мс", pairs["check-main_thread_block"] == ("180 мс", "180 мс"), pairs)
+    check("the heavy work's is 180 мс", pairs["check-main_thread_block"] == ("180\u00a0мс", "180\u00a0мс"), pairs)
     russian = [kid for n in page.walk() if n.tag not in ("style", "script") and not n.inside("style") and not n.inside("script")
                for kid in [*n.kids, *(v for a, v in n.attrs.items() if a in ("title", "data-tip", "aria-label"))]
                if isinstance(kid, str) and re.search(r"[а-яё]", kid, re.I)]
