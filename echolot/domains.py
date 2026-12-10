@@ -15,11 +15,14 @@ is cheaper than discovering it on the loop's third round.
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import json
 import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, Iterator
 
 SOURCE_EXT = (".kt", ".java")
 # C and C++ under an app's `src/main/cpp`, inside the very paths `scan` writes
@@ -153,15 +156,65 @@ def submodules(root: Path) -> list[Path]:
     return []
 
 
-def _walk(root: Path, wanted, *, under_src: bool = False) -> list[Path]:
-    found: list[Path] = []
+# What one reading of a repository keeps of it while it lasts (`once`): the
+# pruned walk of each root, and whatever else a caller files under a key of
+# its own. None outside of one, where every walk reads the disk again.
+_ONCE: contextvars.ContextVar[dict[Any, Any] | None] = contextvars.ContextVar("once", default=None)
+
+
+@contextlib.contextmanager
+def once() -> Iterator[None]:
+    """One reading of a repository: inside it the tree is walked once for
+    each root, and the walks that follow take the folders and names from
+    that one.
+
+    `scan.describe` looks for several kinds of file and reads the same
+    build code for many modules: it does all of that inside one reading
+    (#1339). A file that comes or goes while the reading lasts is not seen
+    by it, as it is not by a walk that has already passed its folder. A
+    reading inside another is the outer one's.
+    """
+    if _ONCE.get() is not None:
+        yield
+        return
+    token = _ONCE.set({})
+    try:
+        yield
+    finally:
+        _ONCE.reset(token)
+
+
+def kept(key: Any, make):
+    """`make()`, or what it gave for this key earlier in the same reading
+    (`once`); made anew outside of one."""
+    memo = _ONCE.get()
+    if memo is None:
+        return make()
+    if key not in memo:
+        memo[key] = make()
+    return memo[key]
+
+
+def _listing(root: Path) -> list[tuple[Path, bool, list[str]]]:
+    """Each folder of the pruned walk, whether it is under a `src` folder
+    of the root, and the names of its files, in the walk's order."""
+    out: list[tuple[Path, bool, list[str]]] = []
+    top = os.fspath(root)
     for base, dirs, names in os.walk(root):
         here = Path(base)
         dirs[:] = [d for d in dirs
                    if d not in SKIP_DIRS and not _is_worktree(here / d)]
         # Relative to the root: a checkout inside a directory named `src`
-        # counted that one.
-        if under_src and "src" not in here.relative_to(root).parts:
+        # counted that one. `base` is the root's path and the folders under
+        # it, as `os.walk` joins them.
+        out.append((here, "src" in base[len(top):].split(os.sep), names))
+    return out
+
+
+def _walk(root: Path, wanted, *, under_src: bool = False) -> list[Path]:
+    found: list[Path] = []
+    for here, in_src, names in kept(("walk", root), lambda: _listing(root)):
+        if under_src and not in_src:
             continue
         found += [here / n for n in names if wanted(n)]
     return sorted(found)
