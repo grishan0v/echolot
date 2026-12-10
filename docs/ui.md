@@ -1080,8 +1080,9 @@ bar's own figure, "56 ms" beside "56 ms", a tile's headline and its
 sentence write the first row's time as the bar under them does, "180 ms"
 over "180 ms" and "180 ms of its own work" where the report says "0.2 s of
 its own work", and a
-Russian page puts a no-break space before every percent sign, the colour
-key's included, "39 %". A run on the start page is the
+page joins every number and its unit or percent sign with a no-break space,
+in either language and the colour key's included, "57 ms", «1,2 с»,
+«−3 %», so that a line never breaks between them. A run on the start page is the
 page's own: its stages, its steps, how each stands and how long it has taken
 are said in the page's language (`1 мин 5 с`). So is what the start page says
 of the project, though echolot composes it: the ready lines and their states,
