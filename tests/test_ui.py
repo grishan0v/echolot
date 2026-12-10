@@ -2177,11 +2177,50 @@ def test_one_moment_reads_the_same_on_the_start_page_and_the_answer_page(project
           "2026-10-15 17:38 CEST" in start and "It ended on 2026-10-15 17:42 CEST" in start, start)
     reply = get(site, "hunt/5/answer")
     about = dict((d.one("dt").text, d.one("dd").text) for d in read(reply.body).one("dl", "props").all("div"))
-    check("the answer page says the same moments", reply.status == 200 and about["Opened"] == "2026-10-15 17:38 CEST"
-          and about["Closed"].startswith("2026-10-15 17:42 CEST"), about)
+    # The answer page says the day as people say it, on the same clock (#1758).
+    check("the answer page says the same moments", reply.status == 200 and about["Opened"].startswith("15 October")
+          and about["Opened"].endswith(", 17:38") and ", 17:42, after " in about["Closed"], about)
     check("and no time in UTC", "UTC" not in read(own_face(reply.body)).text)
     shown = said_by(["hunt", "--show", "5"])
     check("the clock hunt --show reads", "17:38" in shown and "17:42" in shown, shown)
+
+
+@pytest.mark.parametrize("lang, opened, closed, today", [
+    ("en", "15 October", "15 October", "today"),
+    ("ru", "15 октября", "15 октября", "сегодня"),
+])
+def test_about_says_when_the_investigation_opened_and_closed_as_people_say_it(project, berlin, lang, opened, closed,
+                                                                             today):
+    """#1758: About's Opened and Closed read "2026-10-15 17:38 CEST", while
+    the line on the report it is set against and the row "After which
+    change" say a day as people do (#1736, #1744). They say it the same way:
+    "15 October, 17:38" or "today, 17:38", in local time with no zone, and
+    the moment itself in the `<time>`'s title."""
+    project.ready().report(within=True)
+    project.hunt(5, "why is it slow", reports=1, conclusion="the lock is held over a read",
+                 opened_at="2026-10-15T15:38:00+00:00", closed_at="2026-10-15T15:42:03+00:00")
+    now = datetime.now(timezone.utc).replace(second=0, microsecond=0).isoformat()
+    project.hunt(6, "and since", reports=1, conclusion="the lock is held over a read", opened_at=now, closed_at=now)
+    site = site_of(project)
+
+    def about(n):
+        page = read(get(site, f"hunt/{n}/answer", **{"Accept-Language": lang}).body)
+        return {d.one("dt").text: d.one("dd") for d in page.one("dl", "props").all("div")}
+
+    rows = about(5)
+    keys = ("Opened", "Closed") if lang == "en" else ("Открыто", "Закрыто")
+    year = "" if datetime.now().year == 2026 else " 2026"
+    check("opened: the day and month, the local clock, no zone",
+          rows[keys[0]].text == f"{opened}{year}, 17:38", rows[keys[0]].text)
+    check("closed: the same, and how long it took",
+          rows[keys[1]].text.startswith(f"{closed}{year}, 17:42, "), rows[keys[1]].text)
+    for key, iso in zip(keys, ("2026-10-15T15:38:00+00:00", "2026-10-15T15:42:03+00:00"), strict=True):
+        stamp = rows[key].one("time").attrs
+        check(f"{key}: the moment itself on hover", stamp.get("title") == iso == stamp.get("datetime"), stamp)
+    rows = about(6)
+    clock = datetime.fromisoformat(now).astimezone().strftime("%H:%M")
+    check("a day that is today says so", [rows[k].text for k in keys] == [f"{today}, {clock}"] * 2,
+          [rows[k].text for k in keys])
 
 
 def test_the_investigations_and_what_each_filed(project):

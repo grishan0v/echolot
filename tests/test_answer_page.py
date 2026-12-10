@@ -1033,11 +1033,15 @@ def test_what_was_ruled_out_and_what_else_was_measured(states):
 
 
 def test_about_this_investigation(states):
+    from datetime import datetime, timezone
+
+    # In a file, a day as people say it, in UTC, the year only where it is another (#1758).
+    YEAR = "" if datetime.now(timezone.utc).year == 2026 else " 2026"
     page = page_of(states["many"])
     about = [(d.one("dt").text, d.one("dd").text) for d in fold(page, "About this investigation").one("dl", "props").all("div")]
     check("what was asked, after which change, where and when, and where the files are",
           about == [("Asked", fx.QUESTION), ("After which change", "the 2.4 release"), ("Scenario", "coldStart"),
-                    ("Opened", "2026-03-02 09:00 UTC"), ("Closed", "2026-03-02 09:18 UTC, after 18 min 35 s"),
+                    ("Opened", f"2 March{YEAR}, 09:00 UTC"), ("Closed", f"2 March{YEAR}, 09:18 UTC, after 18 min 35 s"),
                     ("Rounds", "2 rounds, 10 recordings in all"),
                     ("Files", "The reports of the rounds are in the folder reports beside this page. "
                               "echolot hunt --show 3 prints this investigation as text, and "

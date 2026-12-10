@@ -20318,6 +20318,27 @@ def _since_words_check(_report):
         said = answer_page._since(hunt, reports, False)
     assert said.startswith("what changed since the report before it, from <time"), said
 
+@logic("answer page: About says when the investigation opened and closed as it says the day of its reference, "
+       "the moment itself on hover, and a stamp that is no moment as the record holds it (#1758)")
+def _about_dates_check(_report):
+    import re as _re
+
+    from .pages import answer_page, i18n
+
+    hunt = {"n": 3, "status": "concluded", "opened_at": "2026-10-15T15:38:00+00:00",
+            "closed_at": "2026-10-15T15:42:03+00:00"}
+    with i18n.use("ru"):
+        about = answer_page._about(hunt, [], False)
+    for iso in (hunt["opened_at"], hunt["closed_at"]):
+        assert f'<time datetime="{iso}" title="{iso}">' in about, about
+    text = _re.sub(r"<[^>]+>", "", about)
+    assert _re.search(r"Открыто.{0,40}15 октября( 2026)?, 15:38 UTC", text), text
+    assert _re.search(r"Закрыто.{0,40}15 октября( 2026)?, 15:42 UTC, через 4\u00a0мин 3\u00a0с", text), text
+    assert "2026-10-15 15:38" not in text, text
+    with i18n.use("en"):
+        about = answer_page._about({**hunt, "opened_at": "the day before"}, [], False)
+    assert "the day before" in about and "15 October" in about, about
+
 @logic("answer page: every way an agent's run ends with no answer is a sentence of the catalogs, its English the "
        "engine's own word for word, said in the page's language with the client's name and the minutes in it (#1657)")
 def _agent_card_ends_check(_report):

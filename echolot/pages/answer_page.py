@@ -923,6 +923,13 @@ def _since(hunt: dict[str, Any], reports: verdict_mod.Reports | None, local: boo
     return e(said).replace(_SLOT, at)
 
 
+def _when(stamp: Any, local: bool) -> str:
+    """When the investigation opened or closed, as markup: the day as the
+    rows beside it say a day (`_day`), the moment itself on hover; a stamp
+    that is no moment, as the record holds it."""
+    return _day(stamp, local)[0] or e(_str(stamp))
+
+
 def _about(hunt: dict[str, Any], rounds: list[tuple[int, dict[str, Any] | None]], is_open: bool,
            local: bool = False, on_disk: int | None = None, reports: verdict_mod.Reports | None = None) -> str:
     """What the investigation was: its question, when it ran, its rounds and
@@ -936,12 +943,12 @@ def _about(hunt: dict[str, Any], rounds: list[tuple[int, dict[str, Any] | None]]
     if _str(hunt.get("scenario")):
         rows.append((t("answer.about.scenario"), f"<code>{e(_str(hunt['scenario']))}</code>"))
     if hunt.get("opened_at"):
-        rows.append((t("answer.about.opened"), e(_stamp(hunt["opened_at"], local))))
+        rows.append((t("answer.about.opened"), _when(hunt["opened_at"], local)))
     if is_open and hunt.get("touched_at"):
         rows.append((t("answer.about.touched"), e(_stamp(hunt["touched_at"], local))))
     if not is_open and hunt.get("closed_at"):
         took = _between(hunt.get("opened_at"), hunt["closed_at"])
-        rows.append((t("answer.about.closed"), e(_stamp(hunt["closed_at"], local))
+        rows.append((t("answer.about.closed"), _when(hunt["closed_at"], local)
                      + (e(t("answer.about.closed_after", took=kit.lasted(took))) if took else "")))
     recordings = sum(_runs(report) for _, report in rounds if report is not None)
     work = _count(len(rounds), "round") + (t("answer.about.in_all", recordings=_count(recordings, "recording"))
