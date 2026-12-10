@@ -292,7 +292,8 @@ def test_the_head_of_a_timed_report_says_its_time_once(lang):
     """Over its limit, the head says the time and how it stands to the
     limit, and the figures under it said both again, "0.7 s launch · Over
     the limit · 0.5 s limit". The figures leave the time to the head and
-    keep what it does not say, the limit among them, in the head's unit."""
+    keep what it does not say, the limit among them, in the head's unit:
+    whole milliseconds, where both are under a second (#1787)."""
     import re
 
     lay, page = drawn(timed(), lang)
@@ -302,10 +303,10 @@ def test_the_head_of_a_timed_report_says_its_time_once(lang):
     assert lay.kpis == (Kpi("dash.kpi.limit", 500, "limit"), Kpi("dash.kpi.attention", 2),
                         Kpi("dash.kpi.runs.launch", 5))
     head = re.search(r'<h1 class="h1">[^<]* — ([^<]*)</h1>', page)
-    assert head and head.group(1) == ("0.7 s" if lang == "en" else "0,7 с"), head
+    assert head and head.group(1) == ("712 ms" if lang == "en" else "712 мс"), head
     figures = re.search(r'<dl class="dash-kpis".*?</dl>', page).group(0)
     assert figures.count('class="dash-kpi"') == 3 and head.group(1) not in figures, figures
-    assert ("0.5 s" if lang == "en" else "0,5 с") in figures and 'class="st ' not in figures, figures
+    assert ("500 ms" if lang == "en" else "500 мс") in figures and 'class="st ' not in figures, figures
 
 
 def test_a_head_that_does_not_say_the_time_leaves_it_to_the_figures():

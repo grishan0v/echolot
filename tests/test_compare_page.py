@@ -775,7 +775,7 @@ def test_a_check_judged_by_its_main_thread_says_so_in_sight():
     card = rows_of(read(compare_page.render(cmp)))["mv-monitor_contention"]
     check("worse, while the whole sum went down: the main thread's, in sight",
           (card.one("span", "ba-b").text, card.one("span", "ba-a").text, pill_of(card).text, held_of(card))
-          == ("8.64 s", "4.66 s", "Worse", "On the main thread: 20.5 ms → 350 ms."),
+          == ("8.64 s", "4.66 s", "Worse", "On the main thread: 21 ms → 351 ms."),
           (card.one("span", "ba-b").text, card.one("span", "ba-a").text, pill_of(card).text, held_of(card)))
 
 

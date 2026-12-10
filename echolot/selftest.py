@@ -858,13 +858,16 @@ def _perfetto_link_words_check(_report):
                        "the longest of `Store'Repository`, 109.0 ms, in `coldStart_iter001`"], english
     assert all(i18n.english(timeline.label(m)) == said for m, said in zip((window, longest, ticked), english, strict=True)), english
     with i18n.use("en"):
-        assert [timeline_page.words(m) for m in (window, longest, ticked)] == english
+        # A page says a time as it says one in every language (#1787).
+        assert [timeline_page.words(m) for m in (window, longest, ticked)] == [
+            "the scenario window, 415 ms, in `coldStart_iter000`", "the longest of `binder transaction`, 12 ms, in "
+            "`coldStart_iter001`", "the longest of `Store'Repository`, 109 ms, in `coldStart_iter001`"]
     ranged = timeline.moments({**report, "window": {**report["window"], "defined_by": "range"}})[0]
     assert str(timeline.label(ranged)).startswith("the range, 415.2 ms, in "), timeline.label(ranged)
     with i18n.use("ru"):
         ru = [timeline_page.words(m) for m in (window, longest, ticked, ranged)]
     assert ru == ["измерение сценария, 415 мс, в `coldStart_iter000`",
-                  "самый долгий `binder transaction`, 11,9 мс, в `coldStart_iter001`",
+                  "самый долгий `binder transaction`, 12 мс, в `coldStart_iter001`",
                   "самый долгий `Store'Repository`, 109 мс, в `coldStart_iter001`",
                   "заданный диапазон, 415 мс, в `coldStart_iter000`"], ru
 
@@ -18135,14 +18138,19 @@ def _dash_head_check(_report):
     kpis = (dash.Kpi("dash.kpi.took.run", 61.6, "took"), dash.Kpi("dash.kpi.limit", 80, "limit"))
     assert start_page._kpi_values(kpis) == ["62 ms", "80 ms"], start_page._kpi_values(kpis)
     # A time and its limit are in one unit, the limit's, at one precision:
-    # never "1005 ms" or "620 ms" beside "0.5 s", never "1.21 s" beside "2.0 s".
-    for took, limit, said in ((1005, 300, ["1.0 s", "0.3 s"]), (620, 500, ["0.6 s", "0.5 s"]),
+    # never "1005 ms" or "620 ms" beside "0.5 s", never "1.21 s" beside "2.0 s";
+    # both under a second, whole milliseconds (#1787).
+    for took, limit, said in ((1005, 300, ["1.0 s", "0.3 s"]), (620, 500, ["620 ms", "500 ms"]),
                               (1209.6, 2000, ["1.2 s", "2.0 s"]), (1919.4, 500, ["1.9 s", "0.5 s"])):
         kpis = (dash.Kpi("dash.kpi.took.launch", took, "took"), dash.Kpi("dash.kpi.limit", limit, "limit"))
         assert start_page._kpi_values(kpis) == said, (took, limit, start_page._kpi_values(kpis))
     # One digit more only where the time would read as its limit and is not.
     kpis = (dash.Kpi("dash.kpi.took.launch", 520, "took"), dash.Kpi("dash.kpi.limit", 500, "limit"))
-    assert start_page._kpi_values(kpis) == ["0.52 s", "0.50 s"], start_page._kpi_values(kpis)
+    assert start_page._kpi_values(kpis) == ["520 ms", "500 ms"], start_page._kpi_values(kpis)
+    kpis = (dash.Kpi("dash.kpi.took.launch", 500.4, "took"), dash.Kpi("dash.kpi.limit", 500, "limit"))
+    assert start_page._kpi_values(kpis) == ["500.4 ms", "500.0 ms"], start_page._kpi_values(kpis)
+    kpis = (dash.Kpi("dash.kpi.took.launch", 1520, "took"), dash.Kpi("dash.kpi.limit", 1500, "limit"))
+    assert start_page._kpi_values(kpis) == ["1.52 s", "1.50 s"], start_page._kpi_values(kpis)
     # With no limit, the time as `plain` says it.
     kpis = (dash.Kpi("dash.kpi.took.launch", 1209.6, "took"), dash.Kpi("dash.kpi.took.run", 61.6, "took"))
     assert [start_page._kpi_values(kpis[i:i + 1])[0] for i in (0, 1)] == ["1.2 s", "62 ms"], kpis
@@ -18513,7 +18521,7 @@ def _report_whole_ms_check(_report):
     assert kit.limits_unit(423.0, None) == ("ms", 0), kit.limits_unit(423.0, None)
     assert kit.limits_unit(1423.0, None) == ("s", 1), kit.limits_unit(1423.0, None)
     assert kit.limits_unit(0.4, None) == ("ms", 1), kit.limits_unit(0.4, None)
-    assert kit.limits_unit(423.0, 500.0) == ("s", 1), kit.limits_unit(423.0, 500.0)
+    assert kit.limits_unit(423.0, 500.0) == ("ms", 0), kit.limits_unit(423.0, 500.0)
     head = kit.in_unit(423.0, *kit.limits_unit(423.0, None))
     assert head == "423 ms", head
     assert kit.beside([413.0, 423.0, 438.0], head) == ["413 ms", "423 ms", "438 ms"]
@@ -18705,7 +18713,7 @@ def _decimal_sign_check(_report):
         assert i18n.figure("1.9 s") == "1,9\u00a0с" and i18n.figure("480 ms") == "480 мс", i18n.figure("1.9 s")
         assert i18n.figure(Figure("3.8")) == "3,8" and i18n.figure("0.19.0") == "0.19.0"
         assert i18n.t("dash.scenarios.times", n=Figure("3.8")) == "· 3,8×"
-        assert kit.ms(1919) == "1\u00a0919" and kit.ms(61.6) == "61,6" and kit.exact(0.5) == "0,50", kit.ms(1919)
+        assert kit.ms(1919) == "1\u00a0919" and kit.ms(61.6) == "62" and kit.exact(0.5) == "0,50", kit.ms(1919)
         assert kit.figure("1.92 s").count("1,92\u00a0с") == 1
     with i18n.use("en"):
         assert i18n.figure("1.9 s") == "1.9 s" and kit.ms(1919) == "1,919" and kit.exact(0.5) == "0.50"
@@ -19000,7 +19008,7 @@ def _sentence_times_check(_report):
     # Without `times`, a page says it as the engine does: the comparison, the board.
     assert str(i18n.said(said, "en")) == str(said) and " 0,2 с " in str(i18n.said(said, "ru")).replace("\u00a0", " ")
     time = words.Time("1.9 s", 1919.25)
-    assert time == "1.9 s" and i18n.figure(time, "en") == "1,919 ms" and i18n.figure(time, "ru") == "1\u00a0919 мс"
+    assert time == "1.9 s" and i18n.figure(time, "en") == "1.919 s" and i18n.figure(time, "ru").replace("\u00a0", " ") == "1,919 с"
 
 
 @logic("ui: a tile's headline writes its first row's time as its bars do, \"180 мс\" over a bar of \"180 мс\", "
@@ -19054,12 +19062,12 @@ def _block_beside_binder_check(_report):
             {"location": "inflate", "self_ms": 44.8, "total_ms": 44.8, "count": 1}]
     found, tile = block(main, rest)
     assert found.startswith("The heaviest piece is `StoreRepository.load`: 56 ms") and "binder" not in found, found
-    assert '<span class="n-big">56.5 ms</span>' in tile and "binder transaction" not in tile, tile
+    assert '<span class="n-big">57 ms</span>' in tile and "binder transaction" not in tile, tile
     for binder_rows, block_rows, params in ((pool, rest, None), ([], rest, None), (main, rest[:1], None),
                                             (main, rest, {"name_glob": "binder reply*"})):
         found, tile = block(binder_rows, block_rows, params)
         assert found.startswith("The heaviest piece is `binder transaction`: 72 ms of its own work"), found
-        assert '<span class="n-big">72.1 ms</span>' in tile, tile
+        assert '<span class="n-big">72 ms</span>' in tile, tile
     assert plain.own_rows({"id": "binder_txn", "rows": main}, {"detectors": []}) == main
 
 
@@ -19070,7 +19078,7 @@ def _one_way_check(_report):
     from . import words
     from .pages import i18n, kit
 
-    assert [words.ms_figure(v) for v in (9.0, 9.04, 43.5, 0.444, 1919.25)] == ["9", "9", "43.5", "0.44", "1,919"]
+    assert [words.ms_figure(v) for v in (9.0, 9.04, 43.5, 0.444, 1919.25)] == ["9", "9", "44", "0.44", "1,919"]
     with i18n.use("ru"):
         assert kit.ms(9.0) == "9" and kit.ms(1919.25) == "1\u00a0919"
     said = i18n.caption("Self Jank · 5 of 24 frames · longest 56.0 ms", "frame_jank", "ru")
@@ -19119,7 +19127,7 @@ def _dash_scenarios_check(_report):
     assert [r.split('"')[1] for r in rows] == ["coldStart", "feedScroll", "openCart"], rows
     # Over the limit, how many times the limit: the verdict's ratio to one decimal.
     assert 'class="sc-bar over"' in rows[0] and "width:100.0%" in rows[0] and '>1.9 s <span class="sc-x">· 3.8×</span><' in rows[0], rows[0]
-    assert 'class="sc-bar"' in rows[1] and "width:60.0%" in rows[1] and ">0.3 s<" in rows[1], rows[1]
+    assert 'class="sc-bar"' in rows[1] and "width:60.0%" in rows[1] and ">300 ms<" in rows[1], rows[1]
     # A test's words over its id, the id alone in mono where there are none.
     assert '"sc-nm">The feed<' in rows[1] and '"sc-id mono">feedScroll<' in rows[1], rows[1]
     assert '"sc-nm mono">coldStart<' in rows[0], rows[0]
@@ -19153,7 +19161,7 @@ def _dash_scenarios_unlimited_check(_report):
         row = {"took_ms": took, "verdict": {"level": "no_limit", "budget_ms": None, "ratio": None}}
         assert start_page._to_limit(row) == dash, start_page._to_limit(row)
     limited = {"took_ms": 300.0, "verdict": {"level": "fine", "budget_ms": 500.0, "ratio": 0.6}}
-    assert ">0.3 s<" in start_page._to_limit(limited) and "width:60.0%" in start_page._to_limit(limited)
+    assert ">300 ms<" in start_page._to_limit(limited) and "width:60.0%" in start_page._to_limit(limited)
     assert start_page._to_limit(dict(limited, took_ms=None, verdict={"budget_ms": 500.0})) == ""
 
     def stamp(minutes, z=True):
@@ -19796,7 +19804,7 @@ def _dig_ask_language_check(_report):
     assert str(q).startswith("`s` takes 1,920 ms against a time limit of 500 ms."), q
     with i18n.use("ru"):
         said = i18n.said(q, times=True).replace("\u00a0", " ")
-        assert said.startswith("Сценарий `s` занимает 1 920 мс при лимите 500 мс."), said
+        assert said.startswith("Сценарий `s` занимает 1,92 с при лимите 0,5 с."), said
 
 
 @logic("ui: the question on the screen before an agent starts is in one unit, as the answer's page says it, and "
@@ -20841,3 +20849,29 @@ def _report_checks_card_says_attention_check(_report):
             lines = i18n.t("dash.board.sub", n=2), i18n.t("report.checks_sub"), i18n.t("report.checks_said", n=2)
         for line in lines:
             assert said in line and never not in line, line
+
+
+@logic("ui: a page says a time under a second in whole milliseconds and one of a second or more in seconds, in a "
+       "sentence, a tile's figure, a bar and a Perfetto link; a head, its limit and the cards beside them share one "
+       "unit, and so do the times of one sentence (#1787)")
+def _page_time_units_check(_report):
+    from . import words
+    from .pages import i18n, kit, start_page
+    from .pages import dash
+
+    assert [words.time_figure(v) for v in (0.444, 9.0, 56.5, 999.4, 1005.0, 1200.0, 2000.0)] == [
+        "0.44 ms", "9 ms", "57 ms", "999 ms", "1.005 s", "1.2 s", "2.0 s"]
+    with i18n.use("ru"):
+        assert i18n.figure(words.Time("56.5 ms", 56.5)) == "57 мс"
+        assert i18n.figure(words.Time("1005.0 ms", 1005.0)).replace(" ", " ") == "1,005 с"
+        took, limit = words.Time("1,920 ms", 1920.0), words.Time("500 ms", 500.0)
+        takes = words.Said("report.ask.takes", f"`s` takes {took}", name="`s`", took=took)
+        both = words.Said("report.ask.over", f"{takes} against a time limit of {limit}.", takes=takes, limit=limit)
+        said = str(i18n.said(both, times=True)).replace(" ", " ")
+        assert "1,92 с" in said and "0,5 с" in said and "мс" not in said, said
+    # Under a second, the head, its limit and the cards are whole milliseconds.
+    assert kit.limits_unit(710.0, 500.0) == ("ms", 0) and kit.limits_unit(1209.6, 2000.0) == ("s", 1)
+    assert kit.page_time(690.0) == "690 ms" and kit.page_time(1423.0) == "1.4 s"
+    kpis = (dash.Kpi("dash.kpi.took.launch", 710.0, "took"), dash.Kpi("dash.kpi.limit", 500.0, "limit"))
+    assert start_page._kpi_values(kpis) == ["710 ms", "500 ms"], start_page._kpi_values(kpis)
+    assert kit.beside([670.0, 690.0, 750.0], "690 ms") == ["670 ms", "690 ms", "750 ms"]

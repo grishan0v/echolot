@@ -493,7 +493,11 @@ def test_the_russian_report_says_where_its_perfetto_links_open_in_russian(marker
         page = report_page.render(report, timeline=lambda i: f"/t/timeline/{i}")
         opened = timeline_page.render(found[-1], "/t/timeline/1/trace")
     said = _perfetto_links(page)
-    check("every moment has its words", len([s for s in said if "мс" in s]) >= len(found), said)
+    check("every moment has its words", len([s for s in said if re.search(r"\d(\s|\u00a0)(мс|с),", s)]) >= len(found), said)
+    # A time over a second is in seconds, under one in whole milliseconds (#1787).
+    window = [s.replace("\u00a0", " ") for s in said if "окно сценария" in s]
+    check("the window of 1005 ms is 1,005 с, not 1 005 мс", window and all("1,005 с" in s for s in window), window)
+    check("no time under a second keeps a tenth", not any(re.search(r"\d,\d+(\s|\u00a0)мс", s) for s in said), said)
     body = re.sub(r"<(script|style)\b.*?</\1>", "", _without_markdown(page), flags=re.S)
     shown = " ".join([*said, html.unescape(re.sub(r"<[^>]+>", " ", body))])
     for english in ("the longest of", "the scenario window", ", in ", " ms"):
@@ -508,9 +512,11 @@ def test_the_russian_report_says_where_its_perfetto_links_open_in_russian(marker
           and " в " in bar and not re.search(r"\d\.\d", bar), bar)
     english = _perfetto_links(report_page.render(report, timeline=lambda i: f"/t/timeline/{i}"))
     words = [md.inline(timeline_mod.label(m)) for m in found]
-    check("in English, the engine's words as report.md has them",
-          all(any(re.sub(r"<[^>]+>", "", html.unescape(w)) == s for s in english) for w in words), (words, english))
-    check("with a decimal point", any(re.search(r"the scenario window, \d+\.\d ms, in ", s) for s in english), english)
+    # In English the page says a time as it does in Russian (#1787); report.md
+    # keeps the engine's words.
+    check("in English, a second or more in seconds", any("the scenario window, 1.005 s, in " in s for s in english), english)
+    check("and none under a second keeps a tenth", not any(re.search(r"\d\.\d ms", s) for s in english), english)
+    check("report.md keeps the engine's words", any("1005.0 ms" in w for w in words), words)
 
 
 def _no_english_title(page: str) -> list[str]:

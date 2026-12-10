@@ -1385,7 +1385,7 @@ def test_a_held_slowdown_with_no_limit_lays_out_the_regression(project, code):
           and f"+289 {unit}" not in card.text.replace("\u00a0", " ") and few not in card.text, card.text)
 
 
-@pytest.mark.parametrize("code, moved", [("en", "+0.3 s (+68%)"), ("ru", "+0,3 с (+68 %)")])
+@pytest.mark.parametrize("code, moved", [("en", "+289 ms (+68%)"), ("ru", "+289 мс (+68 %)")])
 def test_a_slowdown_over_the_limit_keeps_the_move_at_the_card_s_foot(project, code, moved):
     """#1729: a report over its limit heads with its time, not the change,
     so the Before and after card's foot says the move and how sure, as
@@ -2896,3 +2896,29 @@ def test_an_investigation_opened_from_a_terminal_heads_the_page_over_the_check_b
     check("and the card's foot does not say it again", not card.all("a", "bd-go"), card.text)
     check("with the investigation's card, and no regression's board", page.all("section", id="investigation")
           and not page.all("section", id="board"), [s.attrs.get("id") for s in page.all("section")])
+
+
+@pytest.mark.parametrize("code, head, cells, sides, moved", [
+    ("en", "coldStart — 690 ms", ["670 ms", "690 ms", "750 ms"], ["710 ms", "690 ms"], "−20 ms"),
+    ("ru", "coldStart — 690 мс", ["670 мс", "690 мс", "750 мс"], ["710 мс", "690 мс"], "−20 мс")])
+def test_times_under_a_second_are_whole_milliseconds_on_every_card_of_the_start_page(project, code, head, cells,
+                                                                                     sides, moved):
+    """#1787: a launch of 0.71 s and then 0.69 s against a limit of 0.5 s.
+    The head said «0,7 с», the Launches card «0,67 с», Before and after
+    «0,71 с / 0,69 с» beside a move of «−20 мс»: three precisions and two
+    units for times of one scale. A time under a second is whole
+    milliseconds, on the head and on every card, its limit too."""
+    project.ready().traces().report(data=known(budget=500.0, duration=710.0))
+    site, _ = serving(project, window=690.0, budget=500.0)
+    press(site, fields={"what": "record:coldStart"})
+    page = read(get(site, Cookie=f"echolot-lang={code}").body)
+    plain_ = lambda node: node.text.replace(" ", " ")  # noqa: E731
+    check("the head in whole milliseconds", plain_(page.one("h1")) == head, plain_(page.one("h1")))
+    limit = plain_(page.one("dl", "dash-kpis"))
+    check("and its limit beside it", ("500 ms" if code == "en" else "500 мс") in limit, limit)
+    spread = [plain_(b) for b in page.one("section", id="spread").all("b")][:3]
+    check("the Launches card in whole milliseconds", spread == cells, spread)
+    card = page.one("section", id="before-after")
+    said = plain_(card)
+    check("Before and after in whole milliseconds, both sides and the move",
+          all(x in said for x in sides) and moved in said and (" с" not in said and " s " not in said), said)

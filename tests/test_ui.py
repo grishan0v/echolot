@@ -1830,7 +1830,7 @@ def test_several_scenarios_are_a_table_of_their_last_reports(project):
           and rows[0].one("span", "sc-bar").attrs["class"] == "sc-bar" and "width:60.0%" in rows[0].one("i").attrs["style"],
           [r.raw() for r in rows[:2]])
     check("the times as the head and the verdict say them; with no limit, a dash and no bar",
-          [r.one("span", "sc-v").text for r in rows] == ["0.3 s", "1.9 s · 3.8×", "—"] and not rows[2].all("span", "sc-bar"),
+          [r.one("span", "sc-v").text for r in rows] == ["300 ms", "1.9 s · 3.8×", "—"] and not rows[2].all("span", "sc-bar"),
           [r.text for r in rows])
     check("how many times the limit is red, as the bar is", rows[1].one("span", "sc-x").text == "· 3.8×"
           and ".sc-x { color: var(--red); }" in page.one("style").text and not rows[0].all("span", "sc-x"))
@@ -1895,8 +1895,8 @@ def test_over_the_limit_a_row_says_how_many_times_the_limit_it_takes(project):
     check("the time and the ratio the verdict says: 1.92 s against 0.52 s, 3.7 times as long",
           said[2] == "1.92 s · 3.7×" and json.loads((project.root / ".echolot/out/openCart/report.json").read_text())
           ["verdict"]["text"].endswith("takes 1.92 s. You allowed 0.52 s, so it takes 3.7 times as long."), said)
-    check("a little over says it too", said[1] == "0.6 s · 1.3×", said)
-    check("at the limit, within it: no ratio", said[0] == "0.5 s", said)
+    check("a little over says it too, under a second in whole milliseconds", said[1] == "640 ms · 1.3×", said)
+    check("at the limit, within it: no ratio", said[0] == "500 ms", said)
     check("both bars full", [r.one("i").attrs["style"] for r in rows[1:]] == ["width:100.0%"] * 2)
     ru = read(get(site_of(project), **{"Accept-Language": "ru"}).body).one("table", "sc").one("tbody").all("tr")[2]
     ru = ru.one("span", "sc-v").text
@@ -2040,7 +2040,8 @@ def test_the_report_is_drawn_from_the_file_when_it_is_asked_for(project):
     data["window"]["duration_ms"] = 400.0
     del data["verdict"]
     project.report(data=data)
-    check("a new report is a new page at once", read(get(site, "report").body).one("h1").text == "The launch takes 0.4 s")
+    check("a new report is a new page at once", read(get(site, "report").body).one("h1").text == "The launch takes 400 ms",
+          read(get(site, "report").body).one("h1").text)
 
 
 def test_how_a_report_was_made_is_said_in_sentences(project):

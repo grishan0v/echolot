@@ -441,9 +441,9 @@ def test_two_times_of_the_verdict_and_its_range_never_read_alike():
     """#709: 478.51 ms against 460 ms read "takes 0.5 s, you allowed 0.5 s, 4% over", and the
     range under it "from 0.5 to 0.5 s"."""
     main_ = page_of(plain.annotate(make([entry("gc_pressure", [])], duration=478.51, budget=460.0))).one("main")
-    check("the window", main_.one("h1").text == "The launch takes 0.48 s", main_.one("h1").text)
+    check("the window", main_.one("h1").text == "The launch takes 479 ms", main_.one("h1").text)
     check("the limit, as it was set (#868), and the range", told(main_)
-          == "You allowed 0.46 s, so it runs 4% over. Measured on 3 launches, from 459 to 539 ms.",
+          == "You allowed 460 ms, so it runs 4% over. Measured on 3 launches, from 459 to 539 ms.",
           told(main_))
 
 
@@ -1287,8 +1287,8 @@ def test_an_axis_ends_at_a_round_number_that_quarters_into_round_ticks(value, to
     check(f"{value} is held by {top}", kit.nice_top(value) == top, kit.nice_top(value))
 
 
-@pytest.mark.parametrize("value, said", [(1919.4, "1,919"), (427.51, "428"), (61.6, "61.6"), (3.0, "3"),
-                                         (0.44, "0.44"), (0.5, "0.5"), (0.0, "0")])
+@pytest.mark.parametrize("value, said", [(1919.4, "1,919"), (427.51, "428"), (61.6, "62"), (56.5, "57"),
+                                         (3.0, "3"), (0.44, "0.44"), (0.5, "0.5"), (0.0, "0")])
 def test_a_figure_keeps_the_digits_that_say_something(value, said):
     check(f"{value} reads {said}", kit.ms(value) == said, kit.ms(value))
 
@@ -1866,10 +1866,12 @@ def test_the_heavy_work_tile_leaves_the_binder_tiles_calls_to_it():
     tile, report = heavy_work(BINDER_ON_MAIN)
     binder = page_of(report).one("article", id="check-binder_txn").one("span", "n-big").text
     head = tile.one("div", "num-row")
-    check("the binder tile's figure is the calls'", binder.replace("\xa0", " ") == "72.1 ms", binder)
+    check("the binder tile's figure is the calls'", binder.replace("\xa0", " ") == "72 ms", binder)
     check("the heavy-work tile's headline is not the binder tile's figure",
           head.one("span", "n-big").text != binder, head.text)
     check("it names the heaviest of the rest", head.one("code").text == "activityStart", head.text)
+    # 56.5 ms of its own work, a time under a second: whole milliseconds (#1787).
+    check("its figure in whole milliseconds", head.one("span", "n-big").text.replace("\xa0", " ") == "57 ms", head.text)
     bars = [b.text for b in tile.one("div", "mb").all("span", "mb-n")]
     check("its bars leave the calls out", bars == ["activityStart", "makeApplication"], bars)
     check("its headline is its first bar's figure",
@@ -1895,7 +1897,7 @@ def test_without_the_binder_tile_on_the_main_thread_the_heavy_work_tile_leads_wi
     bars = [b.text for b in tile.one("div", "mb").all("span", "mb-n")]
     check("its bars keep them", bars == ["binder transaction", "activityStart", "makeApplication"], bars)
     check("and so does its sentence", tile.one("p", "c-said").text.startswith(
-        "The heaviest piece is binder transaction: 72.1 ms of its own work"), tile.one("p", "c-said").text)
+        "The heaviest piece is binder transaction: 72 ms of its own work"), tile.one("p", "c-said").text)
 
 
 def test_a_heavy_work_tile_of_nothing_but_calls_still_tells_them():
@@ -1924,6 +1926,6 @@ def test_a_heavy_work_tile_read_from_its_file_says_what_its_sentence_says():
     tile = page_of(report).one("article", id="check-main_thread_block")
     head = tile.one("div", "num-row")
     check("another version's sentence: its row leads", head.one("code").text == "binder transaction"
-          and head.one("span", "n-big").text.replace("\xa0", " ") == "72.1 ms", head.text)
+          and head.one("span", "n-big").text.replace("\xa0", " ") == "72 ms", head.text)
     bars = [b.text for b in tile.one("div", "mb").all("span", "mb-n")]
     check("with every row on its bars", bars == ["binder transaction", "activityStart", "makeApplication"], bars)

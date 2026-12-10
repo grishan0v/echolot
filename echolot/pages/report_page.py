@@ -47,6 +47,7 @@ from .kit import e
 from ..files import runs as _runs
 from ..plain import found_in as _seen
 from ..plain import with_reading as _read
+from .. import words
 from ..words import Figure, Said, Time, joined
 from ..words import is_number as _is_number
 
@@ -271,7 +272,7 @@ def _mark(row: dict[str, Any], ctx: Any, subs: list[str], several: bool,
         notes.append(t("report.threads", n=threads))
         tip.append(t("report.tip.threads", n=threads))
     mark = {"name": name, "mono": mono, "subs": subs, "value": value, "dots": dots,
-            "figure": f"{kit.ms(value)} ms", "notes": notes, "tip": tip}
+            "figure": words.time_figure(value), "notes": notes, "tip": tip}
     return mark, [value, *dots]
 
 
@@ -373,10 +374,8 @@ def short_name(name: str) -> str:
 
 
 def _said_ms(v: float) -> str:
-    """A row's figure in a tile: milliseconds under a second, seconds above."""
-    if v < 1000:
-        return f"{v:.0f} ms" if v >= 10 else f"{v:.1f} ms"
-    return f"{v / 1000:.2f}".rstrip("0").rstrip(".") + " s"
+    """A row's figure in a tile, as a page says a time (`words.time_figure`)."""
+    return words.time_figure(v)
 
 
 def _first(said: str) -> tuple[str, str]:
@@ -404,8 +403,15 @@ def _figure(c: dict[str, Any]) -> str:
     moments, not stretches, measured no duration (`anr`), and "0.0 ms" would
     read as a freeze that took none."""
     found = _TIME.search(re.sub(r"`[^`]*`", "", _first(c.get("english") or "")[0]))
-    figure = f"{found.group(1)} {found.group(2)}" if found else _said_ms(_value(c["lead"][0]))
-    return figure if float(figure.split(" ")[0]) > 0 else ""
+    if not found:
+        ms = _value(c["lead"][0])
+    else:
+        # The time as the sentence holds it, by its milliseconds where it is
+        # a `Time` ("0.2 s" of a row of 180 ms), and said as a page says one.
+        said = f"{found.group(1)} {found.group(2)}"
+        held = next((x for x in c.get("times") or () if str(x) == said), None)
+        ms = held.ms if held is not None else float(found.group(1)) * (1000 if found.group(2) == "s" else 1)
+    return _said_ms(ms) if ms > 0 else ""
 
 
 def _runs_chip(row: dict[str, Any], ctx: Any) -> str:
@@ -435,7 +441,7 @@ def _bars(c: dict[str, Any], ctx: Any) -> str:
         short = said if word else short_name(said)
         tip = f' title="{e(said)}"' if short != said else ""
         out.append(f'<div class="mb-r"><span class="mb-n{" mb-w" if word else ""}"{tip}>{e(short)}</span>'
-                   f'<span class="mb-v">{e(i18n.figure(f"{kit.ms(_value(r))} ms"))}</span>'
+                   f'<span class="mb-v">{e(i18n.figure(words.time_figure(_value(r))))}</span>'
                    f'<span class="mb-t"><i style="width:{_value(r) / top * 100:.1f}%"></i></span></div>')
     if len(rows) > 3:
         out.append(f'<p class="mb-more">{e(t("report.bars.more", n=len(rows) - 3))}</p>')
@@ -475,14 +481,6 @@ def _check_tile(c: dict[str, Any], ctx: Any, several: bool, placed: str = "", at
     head += f'<p class="c-since">{since}</p>' if since else ""
     where = plain.where_said(c["id"], row, ctx) if row is not None else ""
     big = _figure(c) if row is not None else ""
-    # The headline's time as its bars and its sentence write it (#1597,
-    # #1612): "180 ms" over a bar of 180 ms, not "0.2 s"; a time its sentence
-    # holds as a `Time` by its milliseconds, the first row's where none says.
-    held = next((t for t in c.get("times") or () if str(t) == big), None)
-    if held is not None:
-        big = f"{kit.ms(held.ms)} ms"
-    elif big and big == _said_ms(_value(row)):
-        big = f"{kit.ms(_value(row))} ms"
     said = str(i18n.said(where))
     # With no figure the line names its row only where the sentence under it
     # does not: a freeze's reason said twice, once alone, reads as two things.
@@ -551,6 +549,31 @@ def _group(kind: str, items: list[dict[str, Any]], ctx: Any, several: bool, link
 _LEAD = re.compile(r"(.*?\btakes) (\S+ (?:ms|s))\.?$")
 
 
+def _in_unit(part: Any, unit: tuple[str, int], exact: Sequence[float]) -> Any:
+    """A part of the verdict with each of its times (`plain._time`) in the
+    page's unit and digits (`kit.limits_unit`): "You allowed 460 ms" under a
+    head of "479 ms", not "0.46 s" (#1787). A time the sentence rounded is
+    said from the one of `exact` it is, the window or its limit: "0.48 s" of
+    a window of 478.51 ms is "479 ms", not "480 ms"."""
+    if not isinstance(part, Said):
+        return part
+    if part.key in ("plain.unit.s", "plain.unit.ms"):
+        shown = str(part.args.get("n") or "0")
+        scale = 1000 if part.key == "plain.unit.s" else 1
+        step = 10 ** -len(shown.partition(".")[2]) * scale
+        ms = float(shown) * scale
+        ms = next((x for x in exact if abs(x - ms) <= step / 2), ms)
+        return kit.in_unit(ms, *unit)
+    if part.key is None:
+        return joined([_in_unit(p, unit, exact) for p in part.parts], part.sep) if part.parts else part
+    args = {k: _in_unit(v, unit, exact) for k, v in part.args.items()}
+    text = str(part)
+    for k, v in part.args.items():
+        if str(v) != str(args[k]):
+            text = text.replace(str(v), str(args[k]), 1)
+    return Said(part.key, text, **args)
+
+
 def _told(report: dict[str, Any], ctx: Any) -> tuple[str, str, str, str]:
     """The verdict in the page's language (#1513): its first sentence with no
     full stop, the words of it before the time and the time, where it says
@@ -560,12 +583,18 @@ def _told(report: dict[str, Any], ctx: Any) -> tuple[str, str, str, str]:
     text = plain.said_verdict(report, ctx).get("text") or ""
     parts = text.parts if isinstance(text, Said) and text.key is None else (text,) if isinstance(text, Said) else ()
     parts = tuple(plain.for_page(part) for part in parts)
+    budget = (report.get("verdict") or {}).get("budget_ms")
+    if parts and ctx.window_ms > 0 and _is_number(budget) and budget > 0:
+        unit, exact = kit.limits_unit(ctx.window_ms, float(budget)), (ctx.window_ms, float(budget))
+        parts = tuple(_in_unit(part, unit, exact) for part in parts)
     if parts:
         first = parts[0]
         headline = str(i18n.said(first)).strip().rstrip(".")
         rest = str(i18n.said(joined(parts[1:]))) if len(parts) > 1 else ""
-        took = str(i18n.said(first.args.get("took")) or "") if isinstance(first, Said) and first.key and \
-            first.key.startswith("plain.verdict.takes.") else ""
+        held = first.args.get("took") if isinstance(first, Said) and first.key and \
+            first.key.startswith("plain.verdict.takes.") else None
+        # A time `_in_unit` said in the page's unit is a plain "479 ms".
+        took = str(i18n.said(held) if isinstance(held, Said) else i18n.figure(held) if held else "")
         words = headline[:-len(took)].strip() if took and headline.endswith(took) else ""
         return headline, words, took if words else "", rest
     m = _FIRST_SENTENCE.fullmatch(str(text).strip())
@@ -1502,7 +1531,7 @@ def _technical(report: dict[str, Any], ctx: Any, several: bool,
     if window:
         states = [(_budget_label(key, label), float(budget.get(key) or 0)) for key, label in render_mod.BUDGET_LABELS]
         states = [(label, v) for label, v in states if v / window * 100 >= 1]
-        marks = [{"name": label, "mono": False, "value": v, "figure": f"{kit.ms(v)} ms",
+        marks = [{"name": label, "mono": False, "value": v, "figure": words.time_figure(v),
                   "notes": [t("report.tech.of_window", share=f"{v / window * 100:.0f}")],
                   "tip": [label, f"{kit.exact(v)} ms", _share_of(v, window)]}
                  for label, v in states]
@@ -1518,7 +1547,7 @@ def _technical(report: dict[str, Any], ctx: Any, several: bool,
             said = t("report.tech.before_process")
             marks.append({"name": said, "mono": False, "value": late, "quiet": True,
                           "subs": [t("report.tech.before_process_sub")],
-                          "figure": f"{kit.ms(late)} ms",
+                          "figure": words.time_figure(late),
                           "notes": [t("report.tech.of_window", share=f"{late / window * 100:.0f}")],
                           "tip": [said, f"{kit.exact(late)} ms", _share_of(late, window)]})
         # A main thread asleep since before the recording has no state until
@@ -1529,7 +1558,7 @@ def _technical(report: dict[str, Any], ctx: Any, several: bool,
             said = t("report.tech.asleep_before")
             marks.append({"name": said, "mono": False, "value": asleep, "quiet": True,
                           "subs": [t("report.tech.asleep_before_sub")],
-                          "figure": f"{kit.ms(asleep)} ms",
+                          "figure": words.time_figure(asleep),
                           "notes": [t("report.tech.of_window", share=f"{asleep / window * 100:.0f}")],
                           "tip": [said, f"{kit.exact(asleep)} ms", _share_of(asleep, window)]})
         if marks:

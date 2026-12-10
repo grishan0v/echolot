@@ -31,12 +31,31 @@ def figure(value: float) -> str:
 
 
 def ms_figure(v: float) -> str:
-    """Milliseconds in the precision a page writes them, in English: 1,919
-    from 100 up, one digit from 1 (61.6, 9 for 9.0), two below (0.44)."""
-    if v >= 100:
-        return f"{v:,.0f}"
-    text = f"{v:.1f}" if v >= 1 else f"{v:.2f}"
+    """Milliseconds in the precision a page writes them, in English: whole
+    from 1 up, rounded half up (57 for 56.5, 1,919), two digits below (0.44).
+    A tenth of a millisecond is no figure a reader of a launch weighs (#1787)."""
+    if v >= 1:
+        return f"{math.floor(v + 0.5):,}"
+    text = f"{v:.2f}"
     return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+def time_figure(v: float) -> str:
+    """A time of `v` milliseconds as a page writes one, in English, with its
+    unit: in milliseconds under a second (`ms_figure`, "57 ms"), in seconds
+    from one, to the thousandth it has ("1.005 s", "1.2 s", "2.0 s"), never
+    "1,005 ms" (#1787). Every time a page says alone, in a sentence, a
+    tile's figure, a bar or a link, is said here."""
+    return f"{ms_figure(v)} ms" if v < 1000 else seconds_figure(v)
+
+
+def seconds_figure(v: float) -> str:
+    """A time of `v` milliseconds in seconds, to the thousandth it has
+    ("1.005 s", "0.5 s", "2.0 s"): a time over a second, or one under it in a
+    sentence that says another over it, so that one sentence says its times
+    in one unit, "1.92 s against a limit of 0.5 s" (#1787)."""
+    text = f"{v / 1000:.3f}".rstrip("0")
+    return f"{text}0 s" if text.endswith(".") else f"{text} s"
 
 
 def counted(n: int, one: str, many: str | None = None) -> str:
