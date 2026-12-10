@@ -1349,7 +1349,7 @@ def question(report: dict[str, Any], change: bool = False) -> str:
     the report before it, in the checks it names."""
     report = _read(report)
     w = report.get("window") or {}
-    name = f"`{report['scenario']}`" if report.get("scenario") else "The window"
+    name = f"`{report['scenario']}`" if report.get("scenario") else "The recording"
     # The page says the question in its language (`i18n.said`, with times),
     # the request the agent gets in English, word for word (#1713).
     named = name if report.get("scenario") else Said("report.ask.the_window", name)
@@ -1366,11 +1366,11 @@ def question(report: dict[str, Any], change: bool = False) -> str:
                         "everything the app did in the recording, and they are part of the numbers. Find what is "
                         "behind the rows, and where that is in the code.", words=words)
         it = not_found(report)[0]
-        return Said("report.ask.missed", f"{name} has no measured window: echolot did not find {it}, so the rows "
+        return Said("report.ask.missed", f"{name} has no measurement: echolot did not find {it}, so the rows "
                     "below are about everything the app did in the recording. Find what is behind them, and where "
                     "that is in the code.", name=named, words=it)
     if not (_is_number(window) and window > 0):
-        return Said("report.ask.no_window", f"{name} has no measured window. Find what is behind the rows below, and "
+        return Said("report.ask.no_window", f"{name} has no measurement. Find what is behind the rows below, and "
                     "where that is in the code.", name=named)
     ctx = plain._Ctx(report)
     n = _runs(report)

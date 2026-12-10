@@ -498,7 +498,7 @@ def test_the_russian_report_says_where_its_perfetto_links_open_in_russian(marker
     shown = " ".join([*said, html.unescape(re.sub(r"<[^>]+>", " ", body))])
     for english in ("the longest of", "the scenario window", ", in ", " ms"):
         check(f"{english!r} is not said", english not in shown, [s for s in said if english in s][:3])
-    check("the window and the longest occurrence in Russian", any(s.startswith("окно сценария, ") for s in said)
+    check("the window and the longest occurrence in Russian", any(s.startswith("измерение сценария, ") for s in said)
           and any(s.startswith("самый долгий ") for s in said), said)
     times = [m.group(0) for s in said for m in re.finditer(r"\d[\d .,]*[  ]мс", s)]
     check("a time with a decimal comma or in whole ms", times and all(re.fullmatch(r"\d[\d ]*(?:,\d)?[  ]мс", t)
@@ -1802,3 +1802,46 @@ def test_all_settings_says_scans_verdict_on_each_build_in_the_pages_language(pro
           and "нет — отладочная, в ней среда выполнения работает медленнее и иначе" in shown["ru"], shown["ru"][:600])
     check("and in English as scan says them", "Measure on it: yes — release-like and profileable." in shown["en"]
           and "no — debuggable: the runtime runs slower and differently;" in shown["en"], shown["en"][:600])
+
+
+# The English of the report's own sentences, which the catalog holds to the
+# letter so that a page can read a report back, the ones written before
+# included (`i18n.engine`, `_caption_phrases`, `test_engine_words`): the report
+# keeps its word for the stretch it measured, and the page in English says
+# "measurement" over it where it says the sentence itself (#1635).
+REPORTS_WINDOW = frozenset({
+    "plain.verdict.after_some.launch", "plain.verdict.after_some.run", "plain.verdict.after_some.recording",
+    "plain.window.before_start", "plain.found.unjudged.checked", "needs.process_start", "timeline.moment.window",
+    "cmp.verdict.window_changed", "cmp.verdict.window_changed_text", "cmp.said.unlike_piece.anchors",
+    "caption.anr.before", "caption.anr.after", "caption.anr.inside"})
+
+
+def _page_words(code: str) -> Iterable[tuple[str, str]]:
+    """Each message of a catalog, every plural form apart, without its code
+    spans (`window: launch`), which name the config's keys as they are."""
+    for key, held in json.loads((PAGES / "locales" / f"{code}.json").read_text(encoding="utf-8")).items():
+        for text in (held.values() if isinstance(held, dict) else held if isinstance(held, list) else [held]):
+            if isinstance(text, str):
+                yield key, re.sub(r"`[^`]*`", "", text)
+
+
+def test_the_pages_call_what_they_measured_a_measurement_not_a_window():
+    """#1788: «с окном `coldStart`» on the start page's line of the folder's
+    report (#1774) and «окно сценария» (#1777) brought back the word the pages
+    had left for «измерение» / "measurement". No Russian message says «окн»;
+    no English one says "window" but in code, and the report's own sentences
+    the page reads back (`REPORTS_WINDOW`)."""
+    russian = sorted({key for key, text in _page_words("ru") if re.search("окн", text, re.I)})
+    check("no Russian message says «окно»", not russian, russian)
+    english = sorted({key for key, text in _page_words("en")
+                      if re.search(r"\bwindows?\b", text, re.I) and key not in REPORTS_WINDOW})
+    check("no English message the page says itself says \"window\"", not english, english)
+    check("and each one let through still says it", all(any(
+        re.search(r"\bwindows?\b", text, re.I) for k, text in _page_words("en") if k == key) for key in REPORTS_WINDOW))
+    with i18n.use("ru"):
+        line = i18n.said(Said("elsewhere.latest.made", "Made x from y, with the measurement `coldStart`.", made="x",
+                              runs="y", window="coldStart"))
+    check("the folder's report on the start page, in Russian", line.endswith("с измерением `coldStart`."), line)
+    asked = str(report_page.question({"window": {}}))
+    check("and in English, the question of a report with no measured time", asked.startswith(
+        "The recording has no measurement. Find what is behind the rows below"), asked)

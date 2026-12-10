@@ -997,8 +997,8 @@ def test_the_request_of_a_report_named_by_hand_and_of_one_with_no_budget():
                               "behind the rows below, and where that is in the code."
           and ask["data-tail"] == "Traces: the one behind /tmp/before.json. After which change: unknown.", ask)
     rep["scenario"] = None
-    check("a report with no scenario names the window",
-          question_of(page_of(rep).one("dialog", "ask").attrs).startswith("/echolot-hunt The window takes 2,000 ms"))
+    check("a report with no scenario names the recording",
+          question_of(page_of(rep).one("dialog", "ask").attrs).startswith("/echolot-hunt The recording takes 2,000 ms"))
     within = plain.annotate(make([entry("main_thread_waits", [row("worker", 700.0)])], budget=3000))
     check("one within its limit is asked what is behind the rows",
           "and stays within its time limit of 3,000 ms. Find what is behind the rows below"
@@ -1006,7 +1006,7 @@ def test_the_request_of_a_report_named_by_hand_and_of_one_with_no_budget():
     none = plain.annotate(make([entry("main_thread_waits", [row("worker", 700.0)])], duration=0))
     check("and one with no window says so",
           question_of(page_of(none).one("dialog", "ask").attrs)
-          == "/echolot-hunt `coldStart` has no measured window. Find what is behind the rows below, and where that is "
+          == "/echolot-hunt `coldStart` has no measurement. Find what is behind the rows below, and where that is "
              "in the code.")
 
 
@@ -1572,7 +1572,7 @@ def test_a_missed_end_is_one_banner_in_the_pages_language(code):
 
 def test_the_request_does_not_lead_with_a_time_of_the_whole_recording():
     q = report_page.question(missed_report())
-    check("no 'takes'", "takes" not in q and "no measured window" in q, q)
+    check("no 'takes'", "takes" not in q and "no measurement" in q, q)
 
 
 # --- the small things of #556 ------------------------------------------------------

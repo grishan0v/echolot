@@ -863,7 +863,7 @@ def _perfetto_link_words_check(_report):
     assert str(timeline.label(ranged)).startswith("the range, 415.2 ms, in "), timeline.label(ranged)
     with i18n.use("ru"):
         ru = [timeline_page.words(m) for m in (window, longest, ticked, ranged)]
-    assert ru == ["окно сценария, 415 мс, в `coldStart_iter000`",
+    assert ru == ["измерение сценария, 415 мс, в `coldStart_iter000`",
                   "самый долгий `binder transaction`, 11,9 мс, в `coldStart_iter001`",
                   "самый долгий `Store'Repository`, 109 мс, в `coldStart_iter001`",
                   "заданный диапазон, 415 мс, в `coldStart_iter000`"], ru
@@ -16700,7 +16700,7 @@ def _question_in_the_page_s_words_check(_report):
                                          "limit of 520 ms?", took_ms=1920, budget_ms=520))
             assert odd == {"en": "What makes coldStart take 1.92 s against a time limit of 0.52 s?",
                            "ru": "Почему coldStart занимает 1,92\u00a0с при лимите 0,52\u00a0с?"}[code], odd
-            assert ("the window" if code == "en" else "окно") in window, window
+            assert ("the measurement" if code == "en" else "измерение") in window, window
     typed = {**over, "question": "Why is coldStart slow?"}
     with i18n.use("ru"):
         assert answer_page.asked(typed) == "Why is coldStart slow?"
@@ -17546,11 +17546,11 @@ def _far_report_line_check(_report):
     def line(**report) -> str:
         return joined([elsewhere._made_from(project, report, made), elsewhere.OWN])
     said = {n: line(traces=traces[:n], scenario="coldStart") for n in (1, 2, 5)}
-    assert said[5] == ("Made 10 minutes ago from 5 recordings in `/tmp/far`, with the window of `coldStart`. "
+    assert said[5] == ("Made 10 minutes ago from 5 recordings in `/tmp/far`, with the measurement `coldStart`. "
                        "A report of its own: your scenarios' reports stay as they were."), said[5]
     assert str(said[1]).startswith("Made 10 minutes ago from one recording in"), said[1]
     apart = line(traces=["/tmp/a/0.perfetto-trace", "/tmp/b/1.perfetto-trace"])
-    assert str(apart).startswith("Made 10 minutes ago from 2 recordings, with the window of `the scenario`."), apart
+    assert str(apart).startswith("Made 10 minutes ago from 2 recordings, with the measurement `the scenario`."), apart
     with tempfile.TemporaryDirectory() as tmp:
         path = elsewhere.report_path(Path(tmp))
         path.parent.mkdir(parents=True)
@@ -17559,10 +17559,10 @@ def _far_report_line_check(_report):
     assert str(unread["plain"]).startswith("A report of recordings from elsewhere is there and does not read"), unread
     with i18n.use("ru"):
         ru = {n: i18n.said(s) for n, s in said.items()}
-        assert ru[5] == ("Сделан 10 минут назад из 5 записей в `/tmp/far`, с окном `coldStart`. "
+        assert ru[5] == ("Сделан 10 минут назад из 5 записей в `/tmp/far`, с измерением `coldStart`. "
                          "Отдельный отчёт: отчёты ваших сценариев остались прежними."), ru[5]
         assert ru[1].startswith("Сделан 10 минут назад из одной записи в") and "из 2 записей" in ru[2], ru
-        assert i18n.said(apart).startswith("Сделан 10 минут назад из 2 записей, с окном `сценария`."), apart
+        assert i18n.said(apart).startswith("Сделан 10 минут назад из 2 записей, с измерением `сценария`."), apart
         card = elsewhere_page.card({"plain": said[5], "verdict": None}, lambda *_a, **_k: "")
         drawn = elsewhere_page.card(unread, lambda *_a, **_k: "")
     assert "Сделан 10 минут назад" in card and "Made" not in card, card
@@ -19810,6 +19810,19 @@ def _dig_ask_units_check(_report):
     assert dig_page._question("A question typed in") == "A question typed in"
     css = resources.files("echolot.pages").joinpath("dig.css").read_text(encoding="utf-8")
     assert "#dig-why p code { padding: 1px var(--s1); background: var(--hi); }" in css
+
+
+@logic("ui: the pages call the stretch a report measured a measurement, «измерение», not a window: the start "
+       "page's line of a folder's report and the timeline's moment, in every language (#1788)")
+def _measurement_word_check(_report):
+    from .pages import i18n
+    from .words import Said
+    made = Said("elsewhere.latest.made", "Made x from y, with the measurement `coldStart`.", made="x", runs="y",
+                window="coldStart")
+    with i18n.use("ru"):
+        assert i18n.said(made).endswith("с измерением `coldStart`."), i18n.said(made)
+        assert i18n.t("timeline.moment.window") == "измерение сценария"
+        assert "окн" not in i18n.t("dig.question.the_window")
 
 def run_checks(report: dict, checks) -> list[tuple[str, str | None]]:
     """[(check name, None if it passed else why)] — the judging half.

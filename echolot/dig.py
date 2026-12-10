@@ -777,7 +777,7 @@ def asking(report: dict[str, Any], change: bool = False,
     find)."""
     data = report_page._read(report)
     window = (data.get("window") or {}).get("duration_ms")
-    name = data.get("scenario") or "the window"
+    name = data.get("scenario") or "the measurement"
 
     def asked(key: str, english: str, **ms: float) -> tuple[str, dict[str, Any]]:
         return english, {"key": key, "question": english, "scenario": data.get("scenario"), **ms}

@@ -584,9 +584,9 @@ def _made_from(project: Path, report: dict[str, Any], made: str) -> Said:
     folders = {str(Path(t).parent) for t in traces}
     if len(folders) == 1:
         folder = shown(project, Path(folders.pop()))
-        return Said("elsewhere.latest.made_in", f"Made {made} from {runs} in `{folder}`, with the window of "
+        return Said("elsewhere.latest.made_in", f"Made {made} from {runs} in `{folder}`, with the measurement "
                     f"`{window}`.", made=made, runs=runs, folder=folder, window=window)
-    return Said("elsewhere.latest.made", f"Made {made} from {runs}, with the window of `{window}`.", made=made,
+    return Said("elsewhere.latest.made", f"Made {made} from {runs}, with the measurement `{window}`.", made=made,
                 runs=runs, window=window)
 
 
