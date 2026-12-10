@@ -252,8 +252,8 @@ def test_the_screen_before_it_starts_says_what_a_person_agrees_to(project, monke
     monkeypatch.setattr(dig, "changed_files", lambda root: 2)
     site, _, _ = serving(project)
     consent = page(press(site, "dig/ask", ticked("main_thread_waits")))
-    check("the question it gets", consent.one("p", "lead").text.startswith("The question it gets: coldStart takes "
-          "1,920 ms, the median of 3 launches, against a time limit of 500 ms."))
+    check("the question it gets", consent.one("p", "lead").text.startswith("The question it gets: “coldStart takes "
+          "1.9 s, the median of 3 launches, against a time limit of 0.5 s."))
     check("the ticked checks", [li.text for li in consent.one("ul", "dig-list").all("li")]
           == ["The screen waits for background work"])
     blocks = {b.one("h2").text: b.text for b in consent.all("section", "dig-block")}
@@ -1954,8 +1954,8 @@ def test_the_screen_before_the_start_is_russian_on_a_russian_page(project, monke
                                                     "adb любую команду на телефоне"], may)
     lead = consent.one("p", "lead").text.replace("\u00a0", " ")
     check("the question in Russian too, its times in the page's units (#1713)", lead.startswith(
-        "Вопрос, который он получит: Сценарий coldStart занимает 1 920 мс (медиана по 3 запускам) при лимите "
-        "500 мс. Найдите, что делает его медленнее лимита") and "Find what" not in lead, lead)
+        "Вопрос, который он получит: «Сценарий coldStart занимает 1,9 с (медиана по 3 запускам) при лимите "
+        "0,5 с. Найдите, что делает его медленнее лимита") and "Find what" not in lead, lead)
     check("the stop button has the name the head's button has", "Кнопка «Остановить»" in consent.text
           and read_ru("dash.primary.stop") == "Остановить")
     check("and the tab and the way back say the button's words", consent.one("title").text == "echolot: копать глубже"
@@ -1992,3 +1992,71 @@ def read_ru(key: str) -> str:
     from echolot.pages import i18n
     with i18n.use("ru"):
         return i18n.t(key)
+
+
+def test_the_russian_screen_s_question_follows_the_unit_rules_and_its_paths_are_code(project, monkeypatch):
+    """#1751: on a Russian page the screen before an agent starts said the
+    question's times as a bar writes a row's, "1 920 мс … 500 мс", where the
+    answer's page says the same question in one unit, "1,9 с … 0,5 с"; put
+    the dollar before the cap's number, "около $10"; ran the question on
+    after its colon with a capital, "получит: Сценарий …"; and drew the paths
+    of another echolot in the shell as plain mono on the callout's ground.
+    Now the times follow the unit rules, the cap is "10 $", the question is
+    quoted, and the paths are pills. The English screen says it the same way
+    in its own words, and the request the agent gets stays as it was."""
+    ru = {"Cookie": "echolot-lang=ru"}
+    site, _, _ = serving(project, {"do": "verdict"})
+    consent = page(press(site, "dig/ask", ticked("main_thread_waits"), **ru))
+    lead = consent.one("p", "lead").text.replace("\u00a0", " ")
+    check("the question in one unit, to the digits the limit needs, as the answer's page says it, and quoted",
+          lead.startswith("Вопрос, который он получит: «Сценарий coldStart занимает 1,9 с (медиана по 3 запускам) "
+                          "при лимите 0,5 с. Найдите, что делает его медленнее лимита") and lead.endswith("в коде.»")
+          and "мс" not in lead, lead)
+    blocks = {b.one("h2").text: b.text for b in consent.all("section", "dig-block")}
+    who = next(text for head, text in blocks.items() if "около" in text)
+    check("the cap after its number, as the page says money", "около 10 $" in who and "$10" not in who, who)
+
+    en = page(press(site, "dig/ask", ticked("main_thread_waits")))
+    check("the English screen: the same question in one unit, quoted", en.one("p", "lead").text ==
+          "The question it gets: “coldStart takes 1.9 s, the median of 3 launches, against a time limit of 0.5 s. Find "
+          "what makes it slower than the limit, and where that is in the code.”", en.one("p", "lead").text)
+    check("its cap before the number", "it has spent about $10, by its own estimate" in en.text)
+    check("and the request the agent gets keeps its own words", en.one("pre", id="dig-request").text.startswith(
+        "/echolot-hunt `coldStart` takes 1,920 ms, the median of 3 launches, against a time limit of 500 ms."))
+
+    home = project.root / "home"
+    other = home / ".local" / "pipx" / "venvs" / "echolot" / "bin" / "echolot"
+    other.parent.mkdir(parents=True)
+    other.write_text("#!/bin/sh\n", encoding="utf-8")
+    (home / ".local" / "bin").mkdir()
+    (home / ".local" / "bin" / "echolot").symlink_to(other)
+    (home / ".zprofile").write_text("# the login shell's own\n", encoding="utf-8")
+    (home / ".zshrc").write_text('export PATH="$HOME/.local/bin:$PATH"\n', encoding="utf-8")
+    monkeypatch.setattr(dig.Path, "home", classmethod(lambda cls: home))
+    monkeypatch.setenv("SHELL", "/bin/zsh")
+
+    def shell(argv, cwd, env):
+        said = "echolot 0.14.1\n" if argv[1:] == ["--version"] else f"{dig._AT}{home}/.local/bin/echolot\n"
+        return subprocess.CompletedProcess(argv, 0, stdout=said, stderr="")
+    monkeypatch.setattr(dig, "_shell", shell)
+    reply = press(site, "dig/ask", ticked("main_thread_waits"), **ru)
+    older = page(reply)
+    check("the question is set off after its colon there too", older.one("p", "lead").text.replace("\u00a0", " ")
+          .startswith("Вопрос, который он получит: «Сценарий coldStart занимает 1,9 с"), older.one("p", "lead").text)
+    why = older.one("div", id="dig-why")
+    named = {c.text for p in why.all("p") for c in p.all("code")}
+    check("every path of the warning is code", {"~/.local/bin/echolot", "~/.zprofile", "~/.zshrc", "~/.local/bin"}
+          <= named and not bare_paths(why), (named, bare_paths(why)))
+    pills = re.search(r"#dig-why p code \{([^}]*)\}", reply.body)
+    check("and a pill on the callout's ground, which takes the others' away", pills is not None
+          and "background: var(--hi)" in pills.group(1), pills and pills.group(1))
+
+
+def bare_paths(node) -> list[str]:
+    """The paths a node writes outside <code> and <pre>."""
+    out = []
+    for n in [node, *node.walk()]:
+        if n.tag in ("code", "pre") or n.inside("code") or n.inside("pre"):
+            continue
+        out += [p for kid in n.kids if isinstance(kid, str) for p in re.findall(r"(?<![\w.])[~/][\w.~/-]*\w", kid)]
+    return out

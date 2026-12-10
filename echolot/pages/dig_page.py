@@ -24,7 +24,8 @@ from __future__ import annotations
 
 from typing import Any, Callable, Sequence
 
-from . import dash, i18n, kit
+from ..words import Figure, Said, Time
+from . import answer_page, dash, i18n, kit
 from .i18n import Html, markup, t
 from .kit import e
 
@@ -140,6 +141,26 @@ def report_parts(checks: Sequence[dict[str, Any]], action: str, can: bool, why: 
 # the screen before anything starts
 
 
+def _ms_in(text: Any) -> list[float]:
+    """The milliseconds of each time a sentence says, in its order: the
+    time, then the limit."""
+    if isinstance(text, Time):
+        return [text.ms]
+    if not isinstance(text, Said):
+        return []
+    return [ms for part in (*text.parts, *text.args.values()) for ms in _ms_in(part)]
+
+
+def _question(question: Any) -> str:
+    """The question the agent gets as the screen says it, markup: in the
+    page's language, its times in one unit to the digits the limit needs,
+    as the answer's page says the same question (`answer_page.question_times`):
+    "1.9 s … 0.5 s". Its label quotes it (`dig.consent.question`)."""
+    ms = list(dict.fromkeys(_ms_in(question)))
+    said = dict(zip(ms, answer_page.question_times(ms), strict=True))
+    return kit.prose(i18n.said(question, times=lambda v: said[v]))
+
+
 def _picked(picks: Sequence[dict[str, Any]]) -> str:
     return '<ul class="dig-list">' + "".join(
         f"<li>{kit.icon(c['kind'])}<span>{e(c['title'])}</span></li>" for c in picks) + "</ul>"
@@ -204,7 +225,7 @@ def consent(c: dict[str, Any], link: Link, steps: kit.Steps = ()) -> str:
     name = "Codex" if client.key == "codex" else "Claude Code"
     # The question in the page's language; the request the agent gets says
     # it in English (#1713).
-    asked = Html(kit.prose(i18n.said(c["question"], times=True)))
+    asked = Html(_question(c["question"]))
     head = (f'<div class="stack gap-3"><h1 class="h1">{e(t("dig.consent.title"))}</h1>'
             f'<p class="lead">{markup("dig.consent.question", question=asked)}</p></div>')
     ticked = t("dig.consent.worse") if c.get("about") else t("dig.consent.ticked")
@@ -303,7 +324,8 @@ def _claude_terms(c: dict[str, Any], where: str, folders: str = "") -> list[str]
     who = "Claude Code" + (f" {client.version}" if client.version else "")
     account = Html(markup("dig.claude.account", account=Html(f"<b>{e(client.account)}</b>")) if client.account else "")
     # The number is in the sentence about what it costs, and nowhere else.
-    money = Html(markup("dig.claude.money", budget=Html(f"<b>${e(c['budget'])}</b>")))
+    cap = t("dig.cost.usd", usd=Figure(f"{c['budget']:g}"))
+    money = Html(markup("dig.claude.money", budget=Html(f"<b>{e(cap)}</b>")))
     allow_more = ""
     if c.get("own_allow"):
         allow_more = f'<p>{markup("dig.claude.allow_more", list=Html(_code_list(c["own_allow"])))}</p>'
