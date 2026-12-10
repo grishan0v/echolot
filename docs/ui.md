@@ -74,7 +74,9 @@ fastest, the median and the slowest launch with how the main thread spent the
 window, and **Before and after** once there is a comparison. Within the limit
 **For the agent** is not there and **Dig deeper** waits on the report page.
 While an investigation is open the left column is its card, and beside the
-agent's answer it is **Causes**.
+agent's answer it is **Causes**. Beside an open investigation the card
+**Launches** of the check before it is not there: the investigation says
+what it found. A check that records has its card.
 
 <p>
   <img alt="The same start page at a phone's width: one column, and the pages' icons in a bar at the bottom." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ui-dash-phone.png" width="300">

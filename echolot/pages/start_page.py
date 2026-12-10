@@ -1007,16 +1007,16 @@ def _run_card(found: dict[str, Any], link: Link, above: str = "", head: str = ""
 
 def _beside(found: dict[str, Any], layout: dash.Layout, compared: bool) -> dict[str, Any]:
     """The run on show as its card says it beside the rest of the page: with
-    the Before and after card drawn, the comparison is that card's, and while
-    an investigation works, a run that ended has said what it found and ends
-    at "Done." (#1719)."""
+    the Before and after card drawn, the comparison is that card's, and
+    beside an open investigation a run that ended done has no card: the
+    investigation says what it found. A recording under way keeps its card,
+    on a page of its own state (`dash.RECORDING`)."""
     run = found.get("run")
     if not run or run.get("status") != "done" or not (compared or layout.state == dash.HUNTING):
         return found
-    run = {**run, "compare": None}
     if layout.state == dash.HUNTING:
-        run = {**run, "counts": None, "title": t("check.end.done")}
-    return {**found, "run": run}
+        return {**found, "run": None}
+    return {**found, "run": {**run, "compare": None}}
 
 
 def _launches(offer: dict[str, Any]) -> tuple[str, str] | None:

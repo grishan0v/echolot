@@ -2835,8 +2835,8 @@ def test_while_the_agent_works_the_last_runs_card_does_not_say_the_comparison_ag
     """#1719: with an investigation at work after a check that found the
     launch slower, the start page kept the run's card under Before and after,
     and it said the comparison again, in other figures, and the board's counts
-    with no board on the page. The Before and after card says the comparison;
-    the run's card ends at "Done."."""
+    with no board on the page. The Before and after card says the comparison,
+    and the run that ended has no card beside the investigation (#1753)."""
     from tests import test_ui_dig as ui_dig
     project.ready().traces().report(data=known(budget=None, duration=423.0))
     site, _ = serving(project, window=712.0, no_limit=True)
@@ -2845,11 +2845,30 @@ def test_while_the_agent_works_the_last_runs_card_does_not_say_the_comparison_ag
     page = read(get(site, Cookie=f"echolot-lang={code}").body)
     check("the agent is at work", page.one("div", "dash").attrs["data-state"] == "hunting")
     check("the Before and after card says the comparison", page.all("section", id="before-after"))
+    check("and no card of the run says it again", not page.all("section", id="run-card")
+          and not page.all("p", id="run-compare"), [s.attrs.get("id") for s in page.all("section")])
+
+
+@pytest.mark.parametrize("code", ["en", "ru"])
+def test_beside_an_open_investigation_the_finished_checks_card_is_gone(project, code):
+    """#1753: an investigation open, and the check before it done: the start
+    page drew the check's Launches card, ending at "Done.", beside the
+    investigation, which says what it found. It is not drawn. A recording
+    that runs has its card."""
+    site, _ = serving(project.ready(), budget=500.0)
+    press(site, fields={"what": "record:coldStart"})
+    check("the check ended", page_of(site).one("div", "dash").attrs["data-state"] == "regress")
+    project.hunt(1, "why is the launch slow", "open", current=True)
+    page = read(get(site, Cookie=f"echolot-lang={code}").body)
+    check("the investigation heads the page", page.one("div", "dash").attrs["data-state"] == "hunting"
+          and page.all("section", id="investigation"))
+    check("and no card of the check before it", not page.all("section", id="run-card")
+          and not page.all("p", id="run-end"), [s.attrs.get("id") for s in page.all("section")])
+    a_run(project, "collect", done=1)
+    page = read(get(site, Cookie=f"echolot-lang={code}").body)
     card = page.one("section", id="run-card")
-    end = card.one("p", id="run-end").text
-    check("the run's card ends at Done., and says no comparison and no counts",
-          end == {"en": "Done.", "ru": "Готово."}[code] and not card.all("p", id="run-compare")
-          and not card.all("ul", "counts"), card.text)
+    check("a recording that runs has its Launches card", page.one("div", "dash").attrs["data-state"] == "recording"
+          and card.one("h2").text == {"en": "Launches", "ru": "Запуски"}[code], card.text)
 
 
 @pytest.mark.parametrize("code, head", [("en", "Looking for the cause"), ("ru", "Ищем причину")])
