@@ -17,6 +17,7 @@ that is not enough the fact is left out and the note says so.
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -30,7 +31,7 @@ from .config import DEFAULT_PREFIX
 from .runner import KEEP_INSTALLED, SIGNING, signing_args
 from .words import Said
 from .sets import CLASS_ARG
-from .domains import SKIP_DIRS, constants, declared_constants, gradle_module, source_files, submodules
+from .domains import SKIP_DIRS, constants, declared_constants, gradle_module, kept, once, source_files, submodules
 
 # --- reading a build script as text -------------------------------------------
 
@@ -38,8 +39,12 @@ _STRING = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'')
 _SPACE = re.compile(r"\s*")
 
 
+@functools.lru_cache(maxsize=4096)
 def _strip(text: str) -> str:
-    """Comments out, strings kept: braces inside either must not count."""
+    """Comments out, strings kept: braces inside either must not count.
+
+    Kept by its text: `describe` strips the same script and the same build
+    code once for every module that reads it (#1339)."""
     out = []
     i, n = 0, len(text)
     while i < n:
@@ -1225,6 +1230,9 @@ class BuildCode:
     # are not changed after they are read, and `test_modules` follows the
     # build code from every module's script.
     index: tuple[dict, dict, dict] | None = field(default=None, repr=False, compare=False)
+    # What `_applied` found in a text, by the text: `reached` asks it of the
+    # same convention plugins from every module's script (#1339).
+    applied: dict[str, list[str]] = field(default_factory=dict, repr=False, compare=False)
 
 
 def build_code_dirs(root: Path, gradle: Path | None = None) -> list[Path]:
@@ -1248,8 +1256,14 @@ def build_code_dirs(root: Path, gradle: Path | None = None) -> list[Path]:
 def build_code(root: Path, gradle: Path | None = None) -> BuildCode:
     """`buildSrc` and every build `settings.gradle(.kts)` includes, read
     once, with the version catalogs and the `ext` of the root build script:
-    of the Gradle build in `gradle`, the root's by default."""
+    of the Gradle build in `gradle`, the root's by default. Inside one
+    reading (`domains.once`) the same build's code is read once for all
+    who ask (#1339)."""
     gradle = gradle or root
+    return kept(("build_code", root, gradle), lambda: _read_build_code(root, gradle))
+
+
+def _read_build_code(root: Path, gradle: Path) -> BuildCode:
     texts: dict[str, str] = {}
     for d in build_code_dirs(root, gradle):
         for base, subdirs, names in os.walk(d):
@@ -1642,6 +1656,14 @@ def _applied(text: str, code: BuildCode | None) -> list[str]:
     catalog, `alias(libs.plugins.app.flavors)`, by the id the catalog gives it,
     and a constant of the build code, `id(SomePlugins.Library.android)`, by the
     id it holds (#1250). A constant not found applies nothing read here."""
+    if code is None:
+        return _applied_ids(text, None)
+    if text not in code.applied:
+        code.applied[text] = _applied_ids(text, code)
+    return list(code.applied[text])
+
+
+def _applied_ids(text: str, code: BuildCode | None) -> list[str]:
     out = []
     for m in _APPLIED.finditer(text):
         if m.group(5):
@@ -5956,6 +5978,16 @@ def _app_and_benchmarks(root: Path) -> Facts:
 
 
 def describe(root: Path, *, devices: bool = True) -> Facts:
+    """What the repository says about itself, read in one walk of the tree
+    (`domains.once`, #1339), with the devices adb lists when `devices`."""
+    with once():
+        facts = _describe(root)
+    if devices:
+        ask_devices(facts)
+    return facts
+
+
+def _describe(root: Path) -> Facts:
     # Before the notes: which flavour a benchmark module runs against
     # decides the variant the applicationId note reads.
     facts = _app_and_benchmarks(root)
@@ -5973,8 +6005,6 @@ def describe(root: Path, *, devices: bool = True) -> Facts:
     _profileable_note(facts)
     _id_note(facts)
     facts.allowed = drafted_allowed(root, gradle, facts)
-    if devices:
-        ask_devices(facts)
     return facts
 
 
