@@ -2441,7 +2441,11 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
             f'{_settings(view, launches, limit, "" if "ready" in on_page else parts["ready"], ran)}</div></main>')
     # The first stop of Tab leads to the button, where there is one to press.
     skip = f'<a class="skip" href="#{go_id}">{e(t("dash.skip"))}</a>' if go_id else ""
-    crumbs = [name, ran or view.get("scenario")]
+    # The top line names the scenario of the report the head is about, the
+    # one its row lists it under, not the one the config is about: a report
+    # with no scenario of its own heads the page under another's name
+    # otherwise (#1792).
+    crumbs = [name, ran or layout.headline.numbers.get("scenario") or view.get("scenario")]
     page = f'<div class="page no-dock">{skip}{kit.topbar(crumbs, steps, view.get("chip"), mark)}{main}</div>'
     return kit.document("echolot" + (f": {name}" if name else ""), page, css=css, js=js, policy=kit.SERVED,
                         head_html=_REFRESH if going else "")
