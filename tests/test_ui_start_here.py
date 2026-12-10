@@ -929,7 +929,7 @@ def test_with_a_limit_the_scenarios_table_still_says_the_time_to_it(project):
     project.report(".echolot/out/feedScroll", _made("feedScroll", 900.0, None, 5))
     rows = read(get(site_of(project)).body).one("section", id="scenarios").one("table", "sc").one("tbody").all("tr")
     check("the bar and the time to the limit", "width:60.0%" in rows[0].one("i").attrs["style"]
-          and rows[0].one("span", "sc-v").text == "0.3 s", rows[0].raw())
+          and rows[0].one("span", "sc-v").text == "300 ms", rows[0].raw())
     check("and a dash where there is no limit", rows[1].one("td", "sc-to").text == "—"
           and not rows[1].all("span", "sc-bar"), rows[1].raw())
 

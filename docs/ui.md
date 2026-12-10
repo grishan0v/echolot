@@ -47,8 +47,8 @@ says what each says.
 | is ready | "Ready to check the app" · "5 launches to record", or "5 recordings to read" for a set copied in | **Check the app**, or **Read the recordings** |
 | is being checked | "Recording the app" · "Launch 3 of 5"; "Checking the app" while no launch is under way | **Stop** |
 | ended a check short | "The recording stopped short" · "At launch 3, after 2 launches recorded", or "The reading did not finish" | **Check again** |
-| has a report within its limit, or no limit | "coldStart — 0.4 s" · "84% of the limit"; with no limit, "coldStart — 423 ms" · "No time limit" | **Check again** |
-| has a report over its limit | "coldStart — 0.7 s" · "1.4 times as long as the limit"; after a check that got faster than the one before, where the comparison has the launches to be sure of it, also "29% faster than the report before" | **Dig deeper** |
+| has a report within its limit, or no limit | "coldStart — 420 ms" · "84% of the limit"; with no limit, "coldStart — 423 ms" · "No time limit" | **Check again** |
+| has a report over its limit | "coldStart — 710 ms" · "1.4 times as long as the limit"; after a check that got faster than the one before, where the comparison has the launches to be sure of it, also "29% faster than the report before" | **Dig deeper** |
 | has an investigation open, from the page or a terminal, even over the check before it | "Looking for the cause" · "Round 2" | **Stop** while the page's agent works; **Open the investigation** for one opened from a terminal, whose own agent works in it, and the card's foot does not say it again; else **Dig deeper** |
 | has the agent's answer | "The agent has an answer" · "After 3 rounds" | **Check again** |
 
@@ -56,9 +56,18 @@ The headline of a report is its scenario and the time the verdict judges,
 the median of the launches, in the limit's unit as the limit was set:
 seconds for a limit of 100 ms and more, to a tenth or to as many digits as
 the limit has, whole milliseconds under that, so a time and its limit never
-read as "620 ms" and "0.5 s". With no limit, a time under a second is said
-in whole milliseconds, "423 ms", and from a second in seconds to a tenth;
-the report's page says its launches and its main thread in the same unit.
+read as "620 ms" and "0.5 s". Where the time and its limit are both under a
+second, both are whole milliseconds, "710 ms" and "500 ms". With no limit, a
+time under a second is said in whole milliseconds, "423 ms", and from a
+second in seconds to a tenth; the report's page says its launches and its
+main thread in the same unit, and so does the start page's Launches card
+and its Before and after card, both sides and the move. Any other time a
+page says, in a sentence, a check's figure and bars or a Perfetto link, is
+whole milliseconds under a second, "57 ms", and seconds from one, to the
+hundredth at most, "1.01 s". Times said together, in one sentence or one
+check's bars, share a unit and a precision: the fewest digits one of them
+takes, "1.9 s against a limit of 0.5 s", one more where two different times
+would read alike, and the thousandth only for two under 10 ms apart.
 The figures
 under it are that time with where it stands against the limit, the limit,
 how many checks need attention and how many launches the report read; a

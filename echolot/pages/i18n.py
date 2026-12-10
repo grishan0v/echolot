@@ -40,7 +40,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Mapping
 
-from ..words import Figure, Said, Time, ms_figure
+from ..words import Figure, Said, Time, ms_figure, time_figure, times_figures
 
 LOCALES = Path(__file__).parent / "locales"
 SOURCE = "en"
@@ -257,11 +257,14 @@ def figure(value: Any, code: str | None = None) -> Any:
 
 
 def _ms(ms: float, code: str) -> str:
-    """Milliseconds as a page's bars write them (`words.ms_figure`): "180 ms",
-    "1 919 мс" in Russian, its thousands apart by a no-break space."""
-    number = decimal(ms_figure(ms).replace(",", "\u00a0"), code) if code != SOURCE else ms_figure(ms)
-    held = catalog(code).get("dash.unit.ms") if known(code) else None
-    return str(held or catalog(SOURCE)["dash.unit.ms"]).replace("{n}", number)
+    """Milliseconds as a page's bars write them (`words.time_figure`): "180 ms",
+    "57 мс", "1,01 с" in Russian."""
+    said = time_figure(ms)
+    if code == SOURCE:
+        return said
+    number, unit = said.split(" ")
+    held = catalog(code).get("unit.s" if unit == "s" else "dash.unit.ms") if known(code) else None
+    return str(held or catalog(SOURCE)["unit.s" if unit == "s" else "dash.unit.ms"]).replace("{n}", decimal(number, code))
 
 
 def message(key: str, code: str | None = None) -> tuple[Any, str]:
@@ -383,6 +386,16 @@ def _time(value: Time, code: str, times: bool | Callable[[float], str]) -> Any:
     return figure(times(value.ms), code) if callable(times) else figure(value, code)
 
 
+def _times_in(text: Any) -> Iterator[float]:
+    """The milliseconds of every `words.Time` a sentence says, in the
+    sentences it is made of too."""
+    if isinstance(text, Time):
+        yield text.ms
+    elif isinstance(text, Said):
+        for part in (*text.parts, *text.args.values()):
+            yield from _times_in(part)
+
+
 def _said(text: Said, code: str, times: bool | Callable[[float], str]) -> str:
     if text.key is None:
         return text.sep.join(str(_said(p, code, times) if isinstance(p, Said) else _time(p, code, times) if times
@@ -393,6 +406,13 @@ def _said(text: Said, code: str, times: bool | Callable[[float], str]) -> str:
     if isinstance(held, dict):
         cat = category(code, text.args.get("n"))
         held = held.get(cat) or next(iter(held.values()))
+    # The times of one sentence in one unit and at one precision: seconds for
+    # all where one is a second or more, "1,9 с при лимите 0,5 с", not
+    # "… 500 мс" (#1787, `words.times_figures`).
+    held_ms = list(dict.fromkeys(_times_in(text)))
+    if times is True and len(held_ms) > 1 and max(held_ms) >= 1000:
+        said_as = dict(zip(held_ms, times_figures(held_ms), strict=True))
+        times = said_as.__getitem__
     params = {k: _said(v, code, times) if isinstance(v, Said) else (_time(v, code, times) if times else figure(str(v), code))
               if isinstance(v, Time) else figure(v, code) for k, v in text.args.items()}
     return _PLACE.sub(lambda m: str(params[m.group(1)]), str(held))

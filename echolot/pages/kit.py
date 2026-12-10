@@ -630,7 +630,8 @@ def limits_unit(took: float, limit: float | None) -> tuple[str, int]:
     as it was set (`plain.hum_limit`): seconds from a 100 ms limit, to a
     tenth or to as many digits as the limit has, whole milliseconds under
     it; so the time and its limit are never "620 ms" and "0.5 s", nor
-    "1.21 s" and "2.0 s". One digit more, up to whole milliseconds, only
+    "1.21 s" and "2.0 s". Where both are under a second, whole milliseconds,
+    "710 ms" and "500 ms" (#1787). One digit more, up to whole milliseconds, only
     where the time would read as its limit and is not it. Without a limit,
     whole milliseconds under a second, as `plain.hum_pair` says two times
     there ("423 ms", not "0.4 s" beside a median of "0.42 s"), and from a
@@ -640,6 +641,13 @@ def limits_unit(took: float, limit: float | None) -> tuple[str, int]:
             return "ms", 0
         number, unit = plain.hum(took).split(" ")
         return unit, len(number.split(".")[1]) if "." in number else 0
+    if took < 1000 and limit < 1000:
+        # Both under a second: whole milliseconds, as a page says such a
+        # time (#1787), "710 ms" against "500 ms", not "0.7 s" and "0.5 s".
+        digits = len(f"{limit:g}".partition(".")[2]) if limit < 100 else 0
+        while digits < 1 and in_unit(took, "ms", digits) == in_unit(limit, "ms", digits) and took != limit:
+            digits += 1
+        return "ms", digits
     number, unit = plain.hum_limit(limit).split(" ")
     digits = len(number.split(".")[1]) if "." in number else 0
     if unit == "s":
@@ -648,6 +656,14 @@ def limits_unit(took: float, limit: float | None) -> tuple[str, int]:
     while digits < most and in_unit(took, unit, digits) == in_unit(limit, unit, digits) and took != limit:
         digits += 1
     return unit, digits
+
+
+def page_time(ms: float) -> str:
+    """A time with no limit beside it as a page's head says one, as `plain`
+    writes it: whole milliseconds under a second ("690 ms"), from a second
+    in seconds to a tenth (`limits_unit`). The unit a card follows where the
+    head says no time of its own (#1787)."""
+    return in_unit(ms, *limits_unit(ms, None))
 
 
 def in_unit(ms: float, unit: str, digits: int) -> str:

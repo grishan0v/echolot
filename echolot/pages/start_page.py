@@ -1152,7 +1152,7 @@ def _spread_card(rep: dict[str, Any] | None, kpis: Sequence[dash.Kpi]) -> str:
         words, times = zip(*rep["spread"], strict=True)
         cells = "".join(
             f'<li class="ln-c{" ln-md" if said == "median" else ""}"><span>{e(t("report.runs." + said))}</span>'
-            f'<b>{e(x)}</b></li>' for said, x in zip(words, kit.beside(times, head or plain.hum(max(times))), strict=True))
+            f'<b>{e(x)}</b></li>' for said, x in zip(words, kit.beside(times, head or kit.page_time(max(times))), strict=True))
         cells = f'<ul class="ln-cells" style="--n:{len(times)}">{cells}</ul>'
     budget = rep.get("main_thread") or {}
     window = float(budget.get("window_ms") or 0)
@@ -1316,8 +1316,7 @@ def _before_after(cmp: dict[str, Any] | None, href: str | None, kpis: Sequence[d
     noun = window.get("noun") if window.get("noun") in ("launch", "run") else "run"
     budget = _ms(window.get("budget_ms"))
     headed = _head_time(kpis)
-    head = headed or (f"{max(before, after):.0f} ms" if changed and max(before, after) < 1000
-                      else plain.hum(max(before, after)))
+    head = headed or kit.page_time(max(before, after))
     movement = (reading.get("verdict") or {}).get("movement")
     top = budget if budget and budget >= max(before, after) else kit.nice_top(max(before, after))
     tone = _MOVED.get(movement, "")

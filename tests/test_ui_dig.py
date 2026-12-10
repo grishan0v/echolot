@@ -1617,7 +1617,7 @@ def test_a_lane_with_more_shows_three_and_the_rest_behind_n_more(boarded):
     flag = title.one("label", "fl")
     check("the flag sits beside the title, not inside it", flag.parent is title and not link.all("label"))
     check("where it was found, then how much, in the head's units",
-          ticket.one("p", "tk-d").text == "DefaultDispatcher-worker-#" and ticket.one("p", "tk-f").one("b").text == "0.4 s",
+          ticket.one("p", "tk-d").text == "DefaultDispatcher-worker-#" and ticket.one("p", "tk-f").one("b").text == "400 ms",
           ticket.text)
 
 

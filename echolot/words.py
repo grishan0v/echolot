@@ -10,8 +10,9 @@ twice again.
 
 from __future__ import annotations
 
+import decimal
 import math
-from typing import Any
+from typing import Any, Sequence
 
 
 def is_number(value: Any) -> bool:
@@ -31,12 +32,58 @@ def figure(value: float) -> str:
 
 
 def ms_figure(v: float) -> str:
-    """Milliseconds in the precision a page writes them, in English: 1,919
-    from 100 up, one digit from 1 (61.6, 9 for 9.0), two below (0.44)."""
-    if v >= 100:
-        return f"{v:,.0f}"
-    text = f"{v:.1f}" if v >= 1 else f"{v:.2f}"
+    """Milliseconds in the precision a page writes them, in English: whole
+    from 1 up, rounded half up (57 for 56.5, 1,919), two digits below (0.44).
+    A tenth of a millisecond is no figure a reader of a launch weighs (#1787)."""
+    if v >= 1:
+        return f"{math.floor(v + 0.5):,}"
+    text = f"{v:.2f}"
     return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+def time_figure(v: float) -> str:
+    """A time of `v` milliseconds as a page writes one, in English, with its
+    unit: in milliseconds under a second (`ms_figure`, "57 ms"), in seconds
+    from one, to the hundredth at most ("1.01 s", "1.2 s", "2.0 s"), never
+    "1,005 ms" (#1787). Every time a page says alone, in a sentence, a
+    tile's figure, a bar or a link, is said here; several said together, by
+    `times_figures`."""
+    return f"{ms_figure(v)} ms" if v < 1000 else seconds_figure(v)
+
+
+def seconds_in(v: float, digits: int) -> str:
+    """`v` milliseconds in seconds to `digits` decimals, rounded half up."""
+    step = decimal.Decimal(1).scaleb(-digits)
+    return f"{(decimal.Decimal(repr(float(v))) / 1000).quantize(step, decimal.ROUND_HALF_UP):f} s"
+
+
+def seconds_figure(v: float) -> str:
+    """A time of `v` milliseconds in seconds, to the hundredth at most and as
+    few digits as it has ("1.01 s" for 1005 ms, "0.5 s", "2.0 s")."""
+    number = seconds_in(v, 2).split(" ")[0].rstrip("0")
+    return f"{number}0 s" if number.endswith(".") else f"{number} s"
+
+
+def times_figures(values: Sequence[float]) -> list[str]:
+    """Times said together, in one sentence or one tile, as a page writes
+    them (#1787): in milliseconds where all are under a second, else all in
+    seconds ("1.9 s against a limit of 0.5 s"), at one precision: the fewest
+    digits one of them takes (`seconds_figure`), one more up to the hundredth
+    where two different times would read alike, and the thousandth only for
+    two under 10 ms apart that read alike at the hundredth."""
+    if not values or max(values) < 1000:
+        return [time_figure(v) for v in values]
+    digits = min(len(seconds_figure(v).split(" ")[0].partition(".")[2]) for v in values)
+
+    def alike(d: int) -> list[tuple[float, float]]:
+        return [(a, b) for i, a in enumerate(values) for b in values[i + 1:]
+                if a != b and seconds_in(a, d) == seconds_in(b, d)]
+
+    while digits < 2 and alike(digits):
+        digits += 1
+    if digits == 2 and alike(2) and all(abs(a - b) < 10 for a, b in alike(2)):
+        digits = 3
+    return [seconds_in(v, digits) for v in values]
 
 
 def counted(n: int, one: str, many: str | None = None) -> str:
