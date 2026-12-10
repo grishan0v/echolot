@@ -90,7 +90,10 @@ def test_every_catalog_has_every_key_of_english_with_its_placeholders_and_plural
 
 
 def test_the_self_check_names_what_a_catalog_gets_wrong(tmp_path, monkeypatch):
-    shutil.copy(PAGES / "locales" / "en.json", tmp_path / "en.json")
+    en = json.loads((PAGES / "locales" / "en.json").read_text(encoding="utf-8"))
+    en["@was"] = {**en["@was"], "start.gone": "The window", "caption.anr.before": "before the window by {n} ms",
+                  "plain.found.unjudged.checked": "This checked the {n} frames of the app's windows."}
+    (tmp_path / "en.json").write_text(json.dumps(en, ensure_ascii=False), encoding="utf-8")
     ru = json.loads((PAGES / "locales" / "ru.json").read_text(encoding="utf-8"))
     ru.pop("start.refresh")
     ru["start.extra"] = "лишний"
@@ -106,7 +109,10 @@ def test_the_self_check_names_what_a_catalog_gets_wrong(tmp_path, monkeypatch):
     finally:
         i18n.catalog.cache_clear(), i18n.rules.cache_clear()
     for said in ("ru: no start.refresh", "ru: start.extra is no key of en", "ru: start.cell.launch has {n}, {said}",
-                 "ru: start.head.recorded has the forms one, other", "xx: the plural rule does not read"):
+                 "ru: start.head.recorded has the forms one, other", "xx: the plural rule does not read",
+                 "en: @was holds start.gone, which en lacks",
+                 "en: @was says caption.anr.before with other placeholders or forms than its message",
+                 "en: @was says plain.found.unjudged.checked with other placeholders or forms than its message"):
         check(f"it says {said!r}", said in faults, faults)
 
 
@@ -279,8 +285,8 @@ def test_every_technical_title_and_reason_is_in_every_catalog():
     en = i18n.catalog("en")
     check("en.json says each title as the header does",
           all(en.get(f"detector.{did}.technical") == title for did, title in titles.items()))
-    check("and each sentence of a reason as `needs` does",
-          all(en.get(key) == text for key, text in needs.SENTENCES.items()))
+    check("and each sentence of a reason as `needs` does, where the pages word it otherwise in its report English",
+          all({**en, **i18n.was()}.get(key) == text for key, text in needs.SENTENCES.items()))
     check("for every kind of record a check reads", {k.rsplit(".", 1)[1] for k in needs.SENTENCES
                                                       if k.startswith("needs.not_asked.")} == set(needs.CATEGORIES))
     for code in i18n.languages():
@@ -375,11 +381,12 @@ def test_the_russian_reports_details_say_their_captions_and_unit_in_russian(mark
             worded += 1
             left += [was] if was in shown else []
             unsaid += [] if " ".join(ru.split()) in shown else [ru]  # `text` makes a no-break space a space
-            kept += [] if was in english else [was]
+            # In the pages' word for the stretch measured, "measurement" (#1801).
+            kept += [] if was.replace(" the window ", " the measurement ") in english else [was]
     check("the fixture's rows have captions of words", worded >= 15, worded)
     check("no caption under a bar is the English one", not left, left)
     check("each is said in Russian", not unsaid, unsaid)
-    check("the English page keeps them as the report writes them", not kept, kept)
+    check("the English page keeps them as the report writes them, in its own word", not kept, kept)
     units = [n.text for did in panels for n in panels[did].walk()
              if n.tag in ("span", "p", "b") and re.search(r"(?<![\w])ms\b", n.text)]
     check("no unit in Details is ms", not units, units)
@@ -514,7 +521,8 @@ def test_the_russian_report_says_where_its_perfetto_links_open_in_russian(marker
     words = [md.inline(timeline_mod.label(m)) for m in found]
     # In English the page says a time as it does in Russian (#1787); report.md
     # keeps the engine's words.
-    check("in English, a second or more in seconds", any("the scenario window, 1.01 s, in " in s for s in english), english)
+    check("in English, a second or more in seconds, and the measurement in the pages' word (#1801)",
+          any("the scenario's measurement, 1.01 s, in " in s for s in english), english)
     check("and none under a second keeps a tenth", not any(re.search(r"\d\.\d ms", s) for s in english), english)
     check("report.md keeps the engine's words", any("1005.0 ms" in w for w in words), words)
 
@@ -1813,23 +1821,14 @@ def test_all_settings_says_scans_verdict_on_each_build_in_the_pages_language(pro
           and "no — debuggable: the runtime runs slower and differently;" in shown["en"], shown["en"][:600])
 
 
-# The English of the report's own sentences, which the catalog holds to the
-# letter so that a page can read a report back, the ones written before
-# included (`i18n.engine`, `_caption_phrases`, `test_engine_words`): the report
-# keeps its word for the stretch it measured, and the page in English says
-# "measurement" over it where it says the sentence itself (#1635).
-REPORTS_WINDOW = frozenset({
-    "plain.verdict.after_some.launch", "plain.verdict.after_some.run", "plain.verdict.after_some.recording",
-    "plain.window.before_start", "plain.found.unjudged.checked", "needs.process_start", "timeline.moment.window",
-    "cmp.verdict.window_changed", "cmp.verdict.window_changed_text", "cmp.said.unlike_piece.anchors",
-    "caption.anr.before", "caption.anr.after", "caption.anr.inside"})
-
-
 def _page_words(code: str) -> Iterable[tuple[str, str]]:
     """Each message of a catalog, every plural form apart, without its code
-    spans (`window: launch`), which name the config's keys as they are."""
+    spans (`window: launch`), which name the config's keys as they are. Not
+    what the catalog says of itself (`@name`, `@was`): no page says that."""
     for key, held in json.loads((PAGES / "locales" / f"{code}.json").read_text(encoding="utf-8")).items():
-        for text in (held.values() if isinstance(held, dict) else held if isinstance(held, list) else [held]):
+        if key.startswith("@"):
+            continue
+        for text in (held.values() if isinstance(held, dict) else [held]):
             if isinstance(text, str):
                 yield key, re.sub(r"`[^`]*`", "", text)
 
@@ -1838,15 +1837,13 @@ def test_the_pages_call_what_they_measured_a_measurement_not_a_window():
     """#1788: «с окном `coldStart`» on the start page's line of the folder's
     report (#1774) and «окно сценария» (#1777) brought back the word the pages
     had left for «измерение» / "measurement". No Russian message says «окн»;
-    no English one says "window" but in code, and the report's own sentences
-    the page reads back (`REPORTS_WINDOW`)."""
+    no English one says "window" but in code (#1801): the report's own
+    sentences that do, which a page reads back, are `en.json`'s `@was`
+    (`test_report_measurement`)."""
     russian = sorted({key for key, text in _page_words("ru") if re.search("окн", text, re.I)})
     check("no Russian message says «окно»", not russian, russian)
-    english = sorted({key for key, text in _page_words("en")
-                      if re.search(r"\bwindows?\b", text, re.I) and key not in REPORTS_WINDOW})
-    check("no English message the page says itself says \"window\"", not english, english)
-    check("and each one let through still says it", all(any(
-        re.search(r"\bwindows?\b", text, re.I) for k, text in _page_words("en") if k == key) for key in REPORTS_WINDOW))
+    english = sorted({key for key, text in _page_words("en") if re.search(r"\bwindows?\b", text, re.I)})
+    check("no English message says \"window\"", not english, english)
     with i18n.use("ru"):
         line = i18n.said(Said("elsewhere.latest.made", "Made x from y, with the measurement `coldStart`.", made="x",
                               runs="y", window="coldStart"))

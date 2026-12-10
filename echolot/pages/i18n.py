@@ -11,6 +11,9 @@ or, for a sentence that counts something, its plural forms:
                (`n`, `%`, `=`, `!=`, `a..b`, lists, `and`, `or`)
     "@decimal": the sign between a number's whole part and its fraction,
                "," in Russian; a point where the catalog names none
+    "@was":    in `en.json` alone, for a key whose message the pages word
+               otherwise than a report's sentence does, that sentence's
+               English: the old text a page reads the report back by (`was`)
     "start.reports.title": "Reports"
     "start.recorded": {"one": "{n} launch recorded", "other": "{n} launches recorded"}
 
@@ -80,6 +83,24 @@ def catalog(code: str) -> dict[str, Any]:
     if not _CODE.fullmatch(code):
         raise KeyError(code)
     return json.loads((LOCALES / f"{code}.json").read_text(encoding="utf-8"))
+
+
+def was() -> dict[str, Any]:
+    """The report's English of each sentence the pages word otherwise
+    (#1801), by its key: the message as the report says it, a string or its
+    plural forms. A report keeps its words, the ones written before
+    included, and the CLI says them; a page reads the report back by them
+    and says the key's message, in English too."""
+    held = catalog(SOURCE).get("@was")
+    return held if isinstance(held, dict) else {}
+
+
+def _englishes() -> Iterator[tuple[str, Any]]:
+    """Each message of `en.json` by its key, and then each English a report
+    says one of them in besides (`was`): every text a page reads a report's
+    sentence back by."""
+    yield from ((key, held) for key, held in catalog(SOURCE).items() if not key.startswith("@"))
+    yield from was().items()
 
 
 def name(code: str) -> str:
@@ -360,7 +381,10 @@ def said(text: Any, code: str | None = None, times: bool | Callable[[float], str
     that is a `Said` said in the same language. In English, and for a key the
     language has no message for, the engine's own English, as it is: the
     page in English reads exactly what it read before the engine named its
-    messages. Anything that is not a `Said` comes back as it is. With
+    messages; but a sentence the pages word otherwise than the report
+    (`was`) is said as its message in English too, "measurement" where the
+    report says "window" (#1801). Anything that is not a `Said` comes back
+    as it is. With
     `times`, a `words.Time` in it is written as a page's bars write a row's
     time, "180 ms", in English too (#1612); else as the engine says it. A
     `times` that is a function writes each from its milliseconds, in English,
@@ -369,8 +393,39 @@ def said(text: Any, code: str | None = None, times: bool | Callable[[float], str
         return text
     code = code or active()
     if code == SOURCE:
-        return _said(text, code, times) if times and _timed(text) else text
+        if times and _timed(text):
+            return _said(text, code, times)
+        return _in_page_words(text) if _reworded(text) else text
     return _said(text, code, times)
+
+
+def _reworded(value: Any) -> bool:
+    """Whether a value holds a sentence the pages word otherwise than the
+    report (`was`): through the sentences it is made of, and through dicts,
+    lists and tuples."""
+    if isinstance(value, Said):
+        return value.key in was() or any(_reworded(v) for v in (*value.parts, *value.args.values()))
+    if isinstance(value, dict):
+        return any(_reworded(v) for v in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(_reworded(v) for v in value)
+    return False
+
+
+def _in_page_words(text: Said) -> Any:
+    """A sentence in English as a page says it: the engine's own words, but
+    each sentence of it that the pages word otherwise (`was`) said as its
+    message. A sentence whose own English is not its message's, as a
+    comparison's verdict is not (`moves.said_verdict`), keeps it, and only
+    what of it is such a sentence's report English is said anew."""
+    if not _reworded(text):
+        return text
+    if text.key in was():
+        return _said(text, SOURCE, False)
+    if text.key is None:
+        return text.sep.join(str(_in_page_words(p)) if isinstance(p, Said) else str(p) for p in text.parts)
+    said = _page_english(str(text), ("",))
+    return text if said == str(text) else said
 
 
 def _timed(text: Any) -> bool:
@@ -396,11 +451,14 @@ def _times_in(text: Any) -> Iterator[float]:
             yield from _times_in(part)
 
 
-def _said(text: Said, code: str, times: bool | Callable[[float], str]) -> str:
+def _said(text: Said, code: str, times: bool | Callable[[float], str], report: bool = False) -> str:
+    """`text` from `code`'s catalog; with `report`, in English, each sentence
+    the pages word otherwise by its report's English (`was`)."""
     if text.key is None:
-        return text.sep.join(str(_said(p, code, times) if isinstance(p, Said) else _time(p, code, times) if times
-                                 and isinstance(p, Time) else str(p)) for p in text.parts)
-    held = catalog(code).get(text.key) if code == SOURCE or known(code) else None
+        return text.sep.join(str(_said(p, code, times, report) if isinstance(p, Said) else _time(p, code, times)
+                                 if times and isinstance(p, Time) else str(p)) for p in text.parts)
+    held = (was().get(text.key) if report else None) or (
+        catalog(code).get(text.key) if code == SOURCE or known(code) else None)
     if held is None:
         return str(text)
     if isinstance(held, dict):
@@ -413,15 +471,53 @@ def _said(text: Said, code: str, times: bool | Callable[[float], str]) -> str:
     if times is True and len(held_ms) > 1 and max(held_ms) >= 1000:
         said_as = dict(zip(held_ms, times_figures(held_ms), strict=True))
         times = said_as.__getitem__
-    params = {k: _said(v, code, times) if isinstance(v, Said) else (_time(v, code, times) if times else figure(str(v), code))
-              if isinstance(v, Time) else figure(v, code) for k, v in text.args.items()}
+    params = {k: _said(v, code, times, report) if isinstance(v, Said) else (_time(v, code, times) if times
+              else figure(str(v), code)) if isinstance(v, Time) else figure(v, code) for k, v in text.args.items()}
     return _PLACE.sub(lambda m: str(params[m.group(1)]), str(held))
 
 
 def english(text: Said) -> str:
-    """A `Said` as `en.json` says it, for the check that the catalog's
-    English is the engine's to the letter."""
-    return _said(text, SOURCE, times=False)
+    """A `Said` as `en.json` says it in a report: a sentence the pages word
+    otherwise by its report's English (`was`). For the check that the
+    catalog's English is the engine's to the letter."""
+    return _said(text, SOURCE, times=False, report=True)
+
+
+@functools.lru_cache(maxsize=None)
+def _was_phrases(prefixes: tuple[str, ...]) -> tuple[tuple[str, re.Pattern[str]], ...]:
+    """The report's English of each sentence the pages word otherwise
+    (`was`) whose key opens with one of `prefixes`, the longest first, as
+    the pattern it matches inside a text: a number as a number, and a name
+    or a phrase never past the end of a sentence."""
+    out = []
+    for key, english in was().items():
+        if not key.startswith(prefixes):
+            continue
+        for sample in sorted({english} if isinstance(english, str) else set(english.values())):
+            rx = ""
+            for i, bit in enumerate(_PLACE.split(sample)):
+                if i % 2 == 0:
+                    rx += re.escape(bit)
+                elif _NUMBER.fullmatch(bit):
+                    rx += rf"(?P<{bit}><1|-?\d+(?:\.\d+)?)"
+                else:
+                    rx += rf"(?P<{bit}>(?:(?!\. ).)+?)"
+            out.append((key, re.compile(r"(?<!\w)" + rx, re.S), len(_PLACE.sub("", sample))))
+    return tuple((key, rx) for key, rx, _ in sorted(out, key=lambda o: (-o[2], o[0])))
+
+
+def _page_english(text: str, prefixes: tuple[str, ...]) -> str:
+    """A report's English text as a page in English says it: its own words,
+    but each sentence of it that the pages word otherwise (`was`) said as
+    its message (#1801), with its names and numbers as the report has them."""
+    for key, rx in _was_phrases(prefixes):
+        def say(m: re.Match[str], key: str = key) -> str:
+            held, _ = message(key, SOURCE)
+            if isinstance(held, dict):
+                held = held.get(category(SOURCE, m.groupdict().get("n"))) or next(iter(held.values()))
+            return _PLACE.sub(lambda p: m.group(p.group(1)), str(held))
+        text = rx.sub(say, text)
+    return text
 
 
 # A reason a check did not run, as the report keeps it: sentences of
@@ -435,11 +531,16 @@ def reason(text: Any, code: str | None = None) -> Any:
     """Why a check did not run, in the page's language (#1541): each
     sentence of it that is a message's English said as that message, and
     how many of the recordings it was. In English, and for a reason with a
-    sentence no catalog holds, the report's words as they are."""
+    sentence no catalog holds, the report's words as they are, but for a
+    sentence the pages word otherwise (`was`), said as its message."""
     code = code or active()
-    if code == SOURCE or not isinstance(text, str) or not text:
+    if not isinstance(text, str) or not text:
         return text
     some = _SOME.fullmatch(text)
+    if code == SOURCE:
+        if not some:
+            return _page_english(text, _REASONS)
+        return _page_english(some.group(1) + ".", _REASONS)[:-1] + text[some.end(1):]
     said = _sentences(some.group(1) + "." if some else text, code)
     if said is None:
         return text
@@ -455,8 +556,7 @@ def reason(text: Any, code: str | None = None) -> Any:
 def _sentences(text: str, code: str) -> str | None:
     """`text` as the messages whose English it is made of, one after another,
     each said in `code`; None where a piece of it is no such message."""
-    english = {v: k for k, v in catalog(SOURCE).items()
-               if k.startswith(_REASONS) and k != "needs.some" and isinstance(v, str)}
+    english = {v: k for k, v in _englishes() if k.startswith(_REASONS) and k != "needs.some" and isinstance(v, str)}
     held = catalog(code) if known(code) else {}
     out, rest = [], text
     while rest:
@@ -483,7 +583,7 @@ def _caption_phrases(det_id: str) -> tuple[tuple[str, re.Pattern[str]], ...]:
     """The phrases a caption of `det_id` can hold, the longest first, each
     as the pattern its English matches: a pattern for each plural form."""
     out = []
-    for key, english in catalog(SOURCE).items():
+    for key, english in _englishes():
         if not key.startswith((f"caption.{det_id}.", "caption.any.")):
             continue
         for sample in sorted({english} if isinstance(english, str) else set(english.values())):
@@ -509,10 +609,13 @@ def caption(text: Any, det_id: str, code: str | None = None) -> Any:
     that is a phrase of its detector's said as that phrase's message, its
     numbers with the language's decimal sign. A name from the trace, and a
     piece no catalog holds, stay as they are; in English, the caption
-    itself."""
+    itself, but for a phrase the pages word otherwise (`was`), said as its
+    message."""
     code = code or active()
-    if code == SOURCE or not isinstance(text, str) or not text:
+    if not isinstance(text, str) or not text:
         return text
+    if code == SOURCE:
+        return _page_english(text, (f"caption.{det_id}.", "caption.any."))
     phrases = _caption_phrases(det_id)
     return _CAPTION.join(_phrase(piece, phrases, code) for piece in text.split(_CAPTION))
 
@@ -587,7 +690,7 @@ def _engine_phrases(prefix: str | None = None) -> tuple[tuple[str, re.Pattern[st
     # An amount is a time with its unit or one in words, never a stretch of the sentence.
     amount = "|".join([r"[<+-]?\d[\d,]*(?:\.\d+)? m?s", *(re.escape(w) for w in _amount_words())])
     out = []
-    for key, english in catalog(SOURCE).items():
+    for key, english in _englishes():
         if prefix is None and (not key.startswith(_ENGINE) or key.startswith(_NOT_SENTENCES)
                                or key == "needs.some"):
             continue
@@ -614,9 +717,14 @@ def engine(text: Any, code: str | None = None) -> Any:
     the language's units and its numbers with its decimal sign, a name from
     the trace as it is. All or nothing: a text with a piece no catalog holds,
     a report's own words among them, stays in English, as does every text in
-    English."""
+    English, but for a sentence the pages word otherwise (`was`), said as
+    its message."""
     code = code or active()
-    if code == SOURCE or not isinstance(text, str) or not text or not known(code):
+    if not isinstance(text, str) or not text:
+        return text
+    if code == SOURCE:
+        return _page_english(text, (*_ENGINE, _UNLIKE_PIECE))
+    if not known(code):
         return text
     said = _read_back(text, code)
     return text if said is None else said
@@ -681,7 +789,7 @@ def _engine_value(name: str, value: str, code: str) -> str | None:
 def _engine_word(value: str, code: str) -> str | None:
     """A word or phrase of a comparison's sentence, `cmp.said.word.…` or an
     item of the list of what differed, `cmp.said.unlike.…`, in `code`."""
-    for key, english in catalog(SOURCE).items():
+    for key, english in _englishes():
         if key.startswith((_SAID_WORD, "cmp.said.unlike.")) and english == value:
             held, _ = message(key, code)
             return str(held)
@@ -711,8 +819,9 @@ def detector(det_id: str, field: str, english: str, code: str | None = None) -> 
 def localised(value: Any) -> Any:
     """What the engine handed a page, with every `Said` in it said in the
     page's language: through dicts, lists and tuples, anything else as it
-    is. In English, the value itself."""
-    if active() == SOURCE:
+    is. In English, the value itself, unless it holds a sentence the pages
+    word otherwise (`was`)."""
+    if active() == SOURCE and not _reworded(value):
         return value
     if isinstance(value, Said):
         return said(value)
