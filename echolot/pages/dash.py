@@ -340,9 +340,13 @@ def _report(rep: dict[str, Any], run: dict[str, Any], offer: dict[str, Any], man
     figures say the numbers, named by what it measured: the launch (or the
     run, or the recording) with where it stands against the limit, the
     limit, how many checks need attention (after a run of the page's own,
-    as it counted them) and how many launches the report read. Beside the
-    checks, the Launches card: the fastest, the median and the slowest
-    launch, and how the main thread spent the window."""
+    as it counted them) and how many launches the report read. Over the
+    limit, the head says the time and how many times the limit it is, and
+    the figures say only what it does not: the limit, the checks and the
+    launches; under a head on the change, which says no time of its own,
+    they keep the time. Beside the checks, the Launches card: the fastest,
+    the median and the slowest launch, and how the main thread spent the
+    window."""
     verdict = rep["verdict"]
     budget, ratio = verdict.get("budget_ms"), verdict.get("ratio")
     took = rep.get("took_ms")
@@ -387,6 +391,10 @@ def _report(rep: dict[str, Any], run: dict[str, Any], offer: dict[str, Any], man
         head = "dash.head.worse"
         numbers.update(worse)
     if over or worse is not None:
+        if head == "dash.head.took":
+            # Over the limit, the head says the time and how many times the
+            # limit it is: no figure says them again.
+            kpis = [k for k in kpis if k.unit != "took"]
         # Dig deeper is the head's one press; Check again is the Check card's,
         # under the columns, as the prototype has it.
         return Layout(REGRESS, Headline(head, numbers), Primary("dash.primary.dig", "dig-ask"),

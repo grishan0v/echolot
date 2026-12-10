@@ -17971,8 +17971,14 @@ def _dash_report_check(_report):
                 phone["tone"] = tone
                 out = dash.layout(view, {"offer": offer, "run": run}, None, None, report(level))
                 assert out.state == want, (level, run, tone, out.state)
-                took = out.kpis[0]
-                assert took.key == "dash.kpi.took.run" and abs(took.value - 600) < 1e-6, out.kpis
+                # The head says the time, the verdict's ratio of its limit; over
+                # the limit no figure says it again, and the limit leads them.
+                took = out.headline.numbers.get("took")
+                assert out.headline.key == "dash.head.took" and abs(took - 600) < 1e-6, out.headline
+                assert out.headline.numbers["noun"] == "run", out.headline
+                figures = [k.key for k in out.kpis]
+                assert figures == (["dash.kpi.limit"] if want == dash.REGRESS
+                                   else ["dash.kpi.took.run", "dash.kpi.limit"]), out.kpis
     # A file that is there and does not read is no report: the page is ready.
     unread = [{"key": None, "scenario": "coldStart", "path": None, "verdict": None}]
     phone["tone"] = "green"
@@ -18161,7 +18167,8 @@ def _just_now_check(_report):
 
 
 @logic("ui: a report's head is the time it judges with its unit, the line under it how that stands to the limit and "
-       "when, never the app, the scenario or a figure; four figures, the pill in the verdict's words, an icon on the "
+       "when, never the app, the scenario or a figure; four figures within the limit, the pill in the verdict's "
+       "words, and over it none that says the time again, an icon on the "
        "primary but Set it up, no skip link to a button that is off, and no button where nothing can press it")
 def _dash_report_head_check(_report):
     from .pages import dash, start_page
@@ -18183,9 +18190,16 @@ def _dash_report_head_check(_report):
             assert start_page._headline(lay, {"coldStart": "Cold start"}) == "Cold start — 1.2 s"
             sub = start_page._subtitle(lay, {**view, "latest": [rep]}, check)
             assert sub == [against, "2 hours ago"], sub
-            kpis = start_page._kpis(lay.kpis)
-            pill = "Within the limit" if level == "fine" else "Over the limit"
-            assert kpis.count('class="dash-kpi"') == 4 and f">{pill}<" in kpis, kpis
+            # Within the limit, four figures, the time's pill in the verdict's
+            # words. Over it, the head says the time and how many times the
+            # limit it is: the figures say neither again, the limit in the
+            # head's unit and digits.
+            kpis = start_page._kpis(lay.kpis, lay.headline.numbers["took"])
+            if level == "fine":
+                assert kpis.count('class="dash-kpi"') == 4 and ">Within the limit<" in kpis, kpis
+            else:
+                assert kpis.count('class="dash-kpi"') == 3 and "1.2 s" not in kpis and 'class="st ' not in kpis, kpis
+            assert "<dd>2.0 s</dd>" in kpis, kpis
         # A project ready to check says what a press makes, not the crumb.
         check["offer"]["choices"][0].update(counted=True, launches=5)
         lay = dash.layout(view, check, None, None, [])

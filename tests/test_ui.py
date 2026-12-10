@@ -1978,7 +1978,10 @@ def test_the_reports_verdict_is_said_in_the_pages_language(project):
     site = site_of(project)
     ru = read(get(site, **{"Accept-Language": "ru"}).body)
     card = board_card(ru)
-    check("the pill is Russian", ru.one("span", "st").text == "За пределами лимита", ru.one("span", "st").text)
+    # Over the limit the head's line says how it stands to it, and no figure
+    # has a pill to say it again.
+    sub = ru.one("p", "dash-sub").text
+    check("the head's line is Russian", "в 3,8 раза дольше лимита" in sub and not ru.all("span", "st"), sub)
     check("no English verdict is left on the card", not any(
         said in card.text for said in ("Over the limit", "The launch takes", "You allowed", "times as long")),
           card.text)
@@ -1998,7 +2001,8 @@ def test_the_report_is_drawn_from_the_file_when_it_is_asked_for(project):
     page = read(get(site).body)
     card = board_card(page)
     check("the start page gives its first line and its level",
-          page.one("span", "st").text == "Over the limit" and "1.9 s" in page.one("h1").text, page.one("h1").text)
+          "3.8 times as long as the limit" in page.one("p", "dash-sub").text and "1.9 s" in page.one("h1").text,
+          page.one("h1").text)
     check("the board's foot does not say again how many launches, which the head's figures give; how many checks "
           "found something is the board's lanes", "Made from" not in card.one("div", "bd-foot").text
           and "checks found" not in card.text and card.one("p", "sc-sub").text.startswith("6 checks"), card.text)
@@ -2110,7 +2114,7 @@ def test_a_report_from_before_the_plain_keys(project):
     project.ready().traces().report(data=old)
     site = site_of(project)
     home = read(get(site).body)
-    check("it is read as `report --plain` reads it", home.one("span", "st").text == "Over the limit"
+    check("it is read as `report --plain` reads it", "times as long as the limit" in home.one("p", "dash-sub").text
           and "1.9 s" in home.one("h1").text and "0.5 s" in home.one("dl", "dash-kpis").text
           and board_card(home).all("div", "lanes"), home.one("h1").text)
     page = read(get(site, "report").body)

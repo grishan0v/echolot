@@ -2079,11 +2079,22 @@ def _against(ratio: float) -> str:
     return t("dash.sub.share", n=f"{ratio * 100:.0f}")
 
 
-def _kpi_values(kpis: Sequence[dash.Kpi]) -> list[str]:
+def _timed(lay: dash.Layout) -> tuple[dash.Kpi, ...]:
+    """The figures the page says its times by: the row's, and the time the
+    head says where the row leaves it to the head (over the limit), so the
+    limit and the cards say their times in its unit and digits."""
+    n = lay.headline.numbers
+    if (lay.headline.key != "dash.head.took" or any(k.unit == "took" for k in lay.kpis)
+            or not isinstance(n.get("took"), (int, float)) or n.get("limit") is None):
+        return lay.kpis
+    return (dash.Kpi(f"dash.kpi.took.{n['noun']}", n["took"], "took"), *lay.kpis)
+
+
+def _kpi_values(kpis: Sequence[dash.Kpi], took: float | None = None) -> list[str]:
     """Each figure as the page says it: a time and its limit in one unit and
     with the same digits (`kit.took_said`), as the head and the cards say them;
-    a count as it is."""
-    took = next((k.value for k in kpis if k.unit == "took"), None)
+    a count as it is. `took` is the head's time, where no figure says it."""
+    took = next((k.value for k in kpis if k.unit == "took"), took)
     limit = next((k.value for k in kpis if k.unit == "limit"), None)
     said = {}
     if took is not None:
@@ -2091,10 +2102,11 @@ def _kpi_values(kpis: Sequence[dash.Kpi]) -> list[str]:
     return [said[k.unit] if k.unit in said else str(k.value) for k in kpis]
 
 
-def _kpis(kpis: Sequence[dash.Kpi]) -> str:
+def _kpis(kpis: Sequence[dash.Kpi], took: float | None = None) -> str:
     """Up to four figures, each over its label, on the left column's four
     columns; a time with a pill that says where it stands against its
-    limit."""
+    limit. A limit with no time beside it is said in the unit and digits of
+    the head's time (`took`)."""
     if not kpis:
         return ""
     kpis = kpis[:4]
@@ -2102,7 +2114,7 @@ def _kpis(kpis: Sequence[dash.Kpi]) -> str:
     # The pill says the verdict in the words the report's card says it in.
     items = "".join(f'<div class="dash-kpi"><dt>{e(t(k.key, n=k.value))}</dt>'
                     f'<dd>{e(v)}{kit.verdict_pill(k.against) if k.against else ""}</dd></div>'
-                    for k, v in zip(kpis, _kpi_values(kpis), strict=True))
+                    for k, v in zip(kpis, _kpi_values(kpis, took), strict=True))
     return f'<dl class="dash-kpis" aria-label="{e(t("dash.kpis"))}">{items}</dl>'
 
 
@@ -2294,8 +2306,11 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     launches: list[tuple[str, str]] = []
     going = False
     focus = _focus(layout, check, view)
+    # The figures and the head's time where the row leaves it to the head:
+    # what the cards and the limit say their times by.
+    timed = _timed(layout)
     after = (link("after-of", scenario=focus["key"]) if focus and focus.get("key") else link("after"))
-    parts["compare"] = (_before_after(compared, after, layout.kpis, layout.headline.key == "dash.head.worse",
+    parts["compare"] = (_before_after(compared, after, timed, layout.headline.key == "dash.head.worse",
                                       _stepper_at(check if "check" in named else None))
                         if compared else "")
     if check is not None and link("check"):
@@ -2394,7 +2409,7 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     # Where the board is the folder's report, the list does not say it again (#1677).
     parts["reports"] = _reports(view, link, "" if layout.headline.numbers.get("far") else far_card,
                                 own=not several and not parts.get("board"))
-    parts["launches"] = _spread_card(focus, layout.kpis)
+    parts["launches"] = _spread_card(focus, timed)
     on_page = {name for column in drawn_parts(layout.cards, parts) for _, name in column}
     if lost and "board" not in on_page and "reports" in on_page:
         parts["reports"] += f'<p class="small measure">{kit.prose(view["hunt_unreadable"])}.</p>'
@@ -2413,7 +2428,7 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
             f'{kit.heading(_headline(layout, titles, compared))}</h1>'
             + (f'<p class="dash-sub">{" · ".join(f"<span>{kit.heading(x)}</span>" for x in sub)}</p>' if sub else "")
             + "</div>" + (f'<div class="dash-act">{button}</div>' if button else "") + "</div>")
-    grid = _grid(layout.cards, parts, _kpis(layout.kpis))
+    grid = _grid(layout.cards, parts, _kpis(layout.kpis, next((k.value for k in timed if k.unit == "took"), None)))
     # What the page says when it answers a recording the reader watched end.
     ended = dash.chime(dash.RECORDING, layout.state,
                        stopped=((check or {}).get("run") or {}).get("status") == "stopped")

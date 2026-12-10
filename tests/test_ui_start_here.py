@@ -345,14 +345,17 @@ def _figure(dd) -> str:
 
 @pytest.mark.parametrize("state", list(HEADS))
 def test_the_head_says_the_state_in_one_line_with_one_primary_button_after_the_skip_link(project, adb, state):
-    reply = get(_site(project, adb, state))
+    site = _site(project, adb, state)
+    reply = get(site)
     check("the start page is drawn", reply.status == 200, reply.body[:300])
     page = read(reply.body)
     head, said = HEADS[state]
     with i18n.use("en"):
         label = i18n.t(said) if said else None
         if head == "dash.head.took":
-            took = _figure(page.one("dl", "dash-kpis").all("dd")[0])
+            # The time as the report's own head says it: over the limit no
+            # figure says it.
+            took = read(get(site, "report").body).one("h1").one("span", "pg-num").text
             words = i18n.t(head, what="coldStart", took=took)
         else:
             words = i18n.t(head)
@@ -372,7 +375,7 @@ def test_the_head_says_the_state_in_one_line_with_one_primary_button_after_the_s
             return x.split(" ")[-1], len(x.split(" ")[-2].partition(".")[2])
 
         times = [page.one("h1").text.rsplit(" — ", 1)[-1]] + [
-            _figure(dd) for dd in page.one("dl", "dash-kpis").all("dd")[:2]] + [
+            x for x in (_figure(dd) for dd in page.one("dl", "dash-kpis").all("dd")[:2]) if " " in x] + [
             b.text for ul in page.all("ul", "ln-key") for b in ul.all("b")]
         cells = [b.text for ul in page.all("ul", "ln-cells") for b in ul.all("b")]
         forms = {form(x) for x in times}
@@ -437,18 +440,26 @@ def test_a_project_with_older_files_hears_to_bring_them_up_to_date(project):
 @pytest.mark.parametrize("state", [dash.REPORT_OK, dash.REGRESS])
 def test_the_head_s_figures_name_what_was_measured_and_read_as_the_verdict_says_them(project, adb, state):
     """The launch and its limit, over the board, read as the report's
-    verdict says them: one number reads the same in both places. The
-    board's foot leaves the sentence to the head (#1516)."""
+    verdict says them: one number reads the same in both places. Over the
+    limit the head says the time and how many times the limit it is, and
+    the limit leads the figures: none says the time again. The board's
+    foot leaves the sentence to the head (#1516)."""
     site = _site(project, adb, state)
     page = read(get(site).body)
     figures = page.one("dl", "dash-kpis")
-    named = [dt.text for dt in figures.all("dt")][:2]
-    said = [_figure(dd) for dd in figures.all("dd")][:2]
+    named = [dt.text for dt in figures.all("dt")]
+    said = [_figure(dd) for dd in figures.all("dd")]
     verdict = read(get(site, "report").body).one("main").text
     check("the board's foot does not say the sentence again",
           not page.one("section", id="board").all("div", "bd-made"), page.one("section", id="board").text)
-    check("named by what was measured", named == ["launch", "limit"], named)
-    check("said as the verdict says them", all(f" {x}" in verdict for x in said), (said, verdict))
+    if state == dash.REGRESS:
+        took = page.one("h1").text.rpartition(" — ")[2]
+        check("the limit leads the figures, and none says the launch's time", named[0] == "limit"
+              and "launch" not in named and took not in said, (named, said, took))
+        said = [took, said[0]]
+    else:
+        check("named by what was measured", named[:2] == ["launch", "limit"], named)
+    check("said as the verdict says them", all(f" {x}" in verdict for x in said[:2]), (said, verdict))
 
 
 def _launched(project: Project, low: float, mid: float, high: float, level_budget: float = 2000.0) -> ui.Site:
@@ -791,10 +802,11 @@ KPIS = """[...document.querySelectorAll('.dash-kpi')].map(k => {
 @pytest.mark.parametrize("lang", ["en", "ru"])
 @pytest.mark.parametrize("width", [1280, 390])
 def test_the_figures_keep_their_lines_whatever_the_pill_says(project, tmp_path, lang, width):
-    """Within the limit and over it, in English and in Russian, the time's
-    pill stands on a line of its own under the time, in one line, and the
-    figures of a row share their top line and their labels one baseline:
-    "В пределах лимита" beside "1,9 с" wrapped under it and pushed "запуск"
+    """Within the limit, in English and in Russian, the time's pill stands
+    on a line of its own under the time, in one line; within it and over
+    it, where the head says the time and no figure has a pill, the figures
+    of a row share their top line and their labels one baseline: "В
+    пределах лимита" beside "1,9 с" wrapped under it and pushed "запуск"
     down (#1543)."""
     chrome_at = browser.find()
     if chrome_at is None:
@@ -811,8 +823,12 @@ def test_the_figures_keep_their_lines_whatever_the_pill_says(project, tmp_path, 
             kpis = tab.eval(KPIS)
             tab.close()
             rows = [kpis[i:i + (4 if width > 760 else 2)] for i in range(0, len(kpis), 4 if width > 760 else 2)]
-            pill = next(k for k in kpis if k["pill"])
-            check(f"{state}: the pill under its time, in one line", pill["under"] and pill["pill_lines"] == 1, pill)
+            pills = [k for k in kpis if k["pill"]]
+            if state == "within":
+                check(f"{state}: the pill under its time, in one line",
+                      len(pills) == 1 and pills[0]["under"] and pills[0]["pill_lines"] == 1, pills)
+            else:
+                check(f"{state}: no figure says the time the head says, nor its pill", not pills, kpis)
             check(f"{state}: no label wraps", all(k["label_lines"] == 1 for k in kpis), kpis)
             check(f"{state}: the figures of a row share their top line, their labels one baseline",
                   all(len({k["top"] for k in row}) == 1 and len({k["base"] for k in row}) == 1 for row in rows), rows)
