@@ -1872,13 +1872,47 @@ def test_the_scenarios_table_keeps_to_the_screen(chrome, project, width):
             check("nothing runs past the screen", past == [] and tab.eval("document.documentElement.scrollWidth") <= width, past)
             # A line is the cells whose middles stand within a few pixels of each other.
             lines = tab.eval("[...document.querySelectorAll('table.sc tbody tr')].map(tr => [...tr.children]"
-                             ".filter(c => c.firstChild).map(c => { const r = c.firstElementChild ? "
+                             ".filter(c => c.firstChild && c.getClientRects().length).map(c => { const r = c.firstElementChild ? "
                              "c.firstElementChild.getBoundingClientRect() : c.getBoundingClientRect(); "
                              "return r.top + r.height / 2; }).sort((a, b) => a - b)"
                              ".filter((y, i, ys) => !i || y - ys[i - 1] > 4).length)")
-            check("a row is one line at a desk, three on a phone", lines == [1 if width > 760 else 3] * 3, lines)
+            # On a phone the row with no limit drops its dash (#1789): two lines.
+            check("a row is one line at a desk, three on a phone", lines == ([1] * 3 if width > 760 else [3, 3, 2]),
+                  lines)
         finally:
             tab.close()
+
+
+@pytest.mark.parametrize("lang", ["en", "ru"])
+def test_on_a_phone_no_value_of_the_scenarios_table_stands_without_its_label(chrome, project, lang):
+    """#1789: at 390 px the table's column heads are not shown, and the
+    dash a scenario with no limit has under To the limit stood on a line of
+    its own, saying nothing. The row drops it there; the pill says there is
+    no limit. At a desk, under its head, it stays."""
+    project.app().config(THREE).agents().doctor()
+    for name, took, budget in (("coldStart", 380.0, 500.0), ("feedScroll", 640.0, 500.0), ("openCart", 480.0, None)):
+        project.report(f".echolot/out/{name}", scenario_report(name, took, budget, 2))
+    shown = ("[...document.querySelectorAll('table.sc tbody :is(th, td)')]"
+             ".filter(c => c.getClientRects().length && c.offsetParent).map(c => c.innerText.trim())")
+    with running(project) as server:
+        base = f"http://{ui.HOST}:{server.site.port}/{server.site.token}/"
+        for width in (390, 1280):
+            tab = chrome.page(width, 900, reduce=True)
+            try:
+                tab.goto(base)
+                tab.eval(f"document.cookie = 'echolot-lang={lang}; path=/'")
+                tab.goto(base)
+                cells = tab.eval(shown)
+                bare = [c for c in cells if c in ("—", "-", "–")]
+                if width == 390:
+                    check("no cell is a dash alone", not bare, cells)
+                    pill = tab.eval("document.querySelector('tr[data-scenario=openCart] .st').innerText")
+                    from echolot.pages import i18n
+                    check("the pill says there is no limit", pill == i18n.catalog(lang)["level.no_limit"], pill)
+                else:
+                    check("at a desk the dash stays, under its head", bare == ["—"], cells)
+            finally:
+                tab.close()
 
 
 def test_over_the_limit_a_row_says_how_many_times_the_limit_it_takes(project):
