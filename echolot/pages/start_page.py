@@ -1093,8 +1093,7 @@ def _scenarios(view: dict[str, Any], link: Link, titles: dict[str, str]) -> str:
 
 def _to_limit(rep: dict[str, Any]) -> str:
     """How far a report's time goes to its limit: a bar, red over the limit,
-    and the time as the head says it (`_head_time`), in the digits its
-    launches take beside it (`spread`). Over the limit the bar
+    and the time as the head says it (`_kpi_values`). Over the limit the bar
     is full, and how many times the limit the time is stands beside it, the
     verdict's ratio to one decimal, as its sentence says it ("3.8 times as
     long"). With no limit, a dash: a time with no limit to go to is no
@@ -1110,7 +1109,7 @@ def _to_limit(rep: dict[str, Any]) -> str:
     if not has(took):
         return ""
     ratio = ratio if has(ratio) else round(took / budget, 3)
-    said = e(kit.took_said(took, budget, [ms for _, ms in rep.get("spread") or ()])[0])
+    said = e(kit.took_said(took, budget)[0])
     if took > budget:
         times = Html(f'<span class="sc-x">{e(t("dash.scenarios.times", n=Figure(f"{ratio:.1f}")))}</span>')
         said = markup("dash.scenarios.over", took=Html(said), times=times)
@@ -1125,29 +1124,21 @@ def _to_limit(rep: dict[str, Any]) -> str:
 _STATES = (("on_cpu", "ln-on"), ("sleeping", "ln-sleep"), ("waiting_for_cpu", "ln-wait"), ("in_kernel", "ln-kernel"))
 
 
-def _head_time(lay: dash.Layout) -> str | None:
-    """The report's time as the page says it, as `plain` says it: the time
-    the head says, or under a head that says none, the figure's. In the
-    unit and the digits of its limit where there is one, and those its
-    launches take beside it (`kit.limits_unit`, the headline's `spread`):
-    the head, the figures and the cards say it, and the median of the
-    launches, alike. None where the page says no time."""
-    n = lay.headline.numbers
-    took = next((k.value for k in lay.kpis if k.unit == "took"), None)
-    if took is None and lay.headline.key == "dash.head.took":
-        took = n.get("took")
-    if not isinstance(took, (int, float)) or took <= 0:
+def _head_time(kpis: Sequence[dash.Kpi]) -> str | None:
+    """The time the head says, as `plain` says it (`_kpi_values`): against
+    its limit where there is one. None where the head says no time."""
+    took = next((k.value for k in kpis if k.unit == "took"), None)
+    limit = next((k.value for k in kpis if k.unit == "limit"), None)
+    if took is None or took <= 0:
         return None
-    limit = next((k.value for k in lay.kpis if k.unit == "limit"), n.get("limit"))
-    return kit.in_unit(took, *kit.limits_unit(took, limit, n.get("spread") or ()))
+    return kit.in_unit(took, *kit.limits_unit(took, limit))
 
 
-def _spread_card(rep: dict[str, Any] | None, kpis: Sequence[dash.Kpi], head: str | None = None) -> str:
+def _spread_card(rep: dict[str, Any] | None, kpis: Sequence[dash.Kpi]) -> str:
     """The Launches card of the report the page is about: the fastest, the
     median and the slowest launch in cells (`ready.latest`'s `spread`), in
-    the unit and with the digits of the head's time (`head`, `_head_time`,
-    which has the digits that keep them apart), so the median reads as the
-    head does; under them how the main thread spent the
+    the unit and with the digits of the head's time (`kit.beside`), so the
+    median reads as the head does; under them how the main thread spent the
     window, one bar of its states' shares, and their key, its times in the
     head's unit and digits too (`kit.one_unit`). The line under its title says how many launches and
     the limit only where the figures beside it do not (`kpis`): no number
@@ -1155,6 +1146,7 @@ def _spread_card(rep: dict[str, Any] | None, kpis: Sequence[dash.Kpi], head: str
     neither cells nor a bar."""
     if rep is None:
         return ""
+    head = _head_time(kpis)
     cells = ""
     if rep.get("spread"):
         words, times = zip(*rep["spread"], strict=True)
@@ -1294,14 +1286,14 @@ def _caveat(reading: dict[str, Any]) -> str:
     return f'<span class="st yellow" id="ba-caveat">{kit.icon("yellow")}{e(said)}</span>'
 
 
-def _before_after(cmp: dict[str, Any] | None, href: str | None, headed: str | None = None,
+def _before_after(cmp: dict[str, Any] | None, href: str | None, kpis: Sequence[dash.Kpi],
                   changed: bool = False, stepper: tuple[int, int] | None = None) -> str:
     """Before and after: the comparison beside the report the page is about,
     in a card. Its two medians as bars on one axis that ends at the limit,
     or past it where a time is over, with the limit's line across both, and
     each median at the end of its row, the one after in the move's colour;
-    under them, in words, the move in the unit and digits of the report's
-    time (`headed`, `_head_time`; `kit.one_unit`) and how sure the comparison is of it (`_sure`), or,
+    under them, in words, the move in the head's unit and digits
+    (`kit.one_unit`) and how sure the comparison is of it (`_sure`), or,
     where both sides are the same recordings, that there is nothing to
     compare; and what differed between the two recordings as a pill
     (`_caveat`). The line under the title counts the launches of each side,
@@ -1322,6 +1314,7 @@ def _before_after(cmp: dict[str, Any] | None, href: str | None, headed: str | No
         return ""
     noun = window.get("noun") if window.get("noun") in ("launch", "run") else "run"
     budget = _ms(window.get("budget_ms"))
+    headed = _head_time(kpis)
     head = headed or (f"{max(before, after):.0f} ms" if changed and max(before, after) < 1000
                       else plain.hum(max(before, after)))
     movement = (reading.get("verdict") or {}).get("movement")
@@ -1969,12 +1962,12 @@ _ICONS = {"dash.primary.check": "play", "dash.primary.read": "play", "dash.prima
 
 def _headline(lay: dash.Layout, titles: dict[str, str], compared: dict[str, Any] | None = None) -> str:
     """The headline in words. A report's is what it measured and the time
-    the verdict judges, said as the page says it (`_head_time`): the
+    the verdict judges, said as the figures say it (`kit.took_said`): the
     scenario by its title where the card has one, else by its name, else
     the launch, run or recording. A time the verdict did not judge is the
     launch's, run's or recording's alone, as its figure names it: it is not
     the scenario's (#1540). With no limit, a time under a second is in
-    whole milliseconds (`kit.limits_unit`). A report worse than the one before it, with no
+    whole milliseconds (#1686). A report worse than the one before it, with no
     limit crossed, heads with the change, as the comparison's page heads
     ("Slower by 289 ms", #1690)."""
     n, key = lay.headline.numbers, lay.headline.key
@@ -1986,7 +1979,11 @@ def _headline(lay: dash.Layout, titles: dict[str, str], compared: dict[str, Any]
     scenario = n.get("scenario") if n.get("judged", True) and not n.get("far") else None
     what = (t("elsewhere.card") if n.get("far") else None) or titles.get(scenario) or scenario \
         or t(f"dash.what.{n['noun']}")
-    return t(key, what=str(what), took=kit.said_ms(_head_time(lay) or plain.hum(n["took"])))
+    if n.get("unlimited") and n["took"] < 1000:
+        # A time under a second with no limit beside it, in whole
+        # milliseconds, as the comparison says one (#1686).
+        return t(key, what=str(what), took=kit.said_ms(f"{n['took']:.0f} ms"))
+    return t(key, what=str(what), took=kit.took_said(n["took"], n["limit"])[0])
 
 
 def _subtitle(lay: dash.Layout, view: dict[str, Any], check: dict[str, Any] | None,
@@ -2082,29 +2079,34 @@ def _against(ratio: float) -> str:
     return t("dash.sub.share", n=f"{ratio * 100:.0f}")
 
 
-def _kpi_values(kpis: Sequence[dash.Kpi], head: str | None = None) -> list[str]:
+def _timed(lay: dash.Layout) -> tuple[dash.Kpi, ...]:
+    """The figures the page says its times by: the row's, and the time the
+    head says where the row leaves it to the head (over the limit), so the
+    limit and the cards say their times in its unit and digits."""
+    n = lay.headline.numbers
+    if (lay.headline.key != "dash.head.took" or any(k.unit == "took" for k in lay.kpis)
+            or not isinstance(n.get("took"), (int, float)) or n.get("limit") is None):
+        return lay.kpis
+    return (dash.Kpi(f"dash.kpi.took.{n['noun']}", n["took"], "took"), *lay.kpis)
+
+
+def _kpi_values(kpis: Sequence[dash.Kpi], took: float | None = None) -> list[str]:
     """Each figure as the page says it: a time and its limit in one unit and
-    with the same digits, those of the report's time as the head and the
-    cards say it (`head`, `_head_time`), else the figure's time against its
-    limit (`kit.took_said`); a count as it is."""
-    took = next((k.value for k in kpis if k.unit == "took"), None)
+    with the same digits (`kit.took_said`), as the head and the cards say them;
+    a count as it is. `took` is the head's time, where no figure says it."""
+    took = next((k.value for k in kpis if k.unit == "took"), took)
     limit = next((k.value for k in kpis if k.unit == "limit"), None)
-    if head is None and took is not None:
-        head = kit.in_unit(took, *kit.limits_unit(took, limit))
     said = {}
-    if head is not None:
-        number, unit = head.split(" ")
-        said["took"] = kit.said_ms(head)
-        if limit is not None:
-            said["limit"] = kit.said_ms(kit.in_unit(limit, unit, len(number.partition(".")[2])))
+    if took is not None:
+        said["took"], said["limit"] = kit.took_said(took, limit)
     return [said[k.unit] if k.unit in said else str(k.value) for k in kpis]
 
 
-def _kpis(kpis: Sequence[dash.Kpi], head: str | None = None) -> str:
+def _kpis(kpis: Sequence[dash.Kpi], took: float | None = None) -> str:
     """Up to four figures, each over its label, on the left column's four
     columns; a time with a pill that says where it stands against its
-    limit. A time and its limit in the digits of the report's time (`head`,
-    `_kpi_values`)."""
+    limit. A limit with no time beside it is said in the unit and digits of
+    the head's time (`took`)."""
     if not kpis:
         return ""
     kpis = kpis[:4]
@@ -2112,7 +2114,7 @@ def _kpis(kpis: Sequence[dash.Kpi], head: str | None = None) -> str:
     # The pill says the verdict in the words the report's card says it in.
     items = "".join(f'<div class="dash-kpi"><dt>{e(t(k.key, n=k.value))}</dt>'
                     f'<dd>{e(v)}{kit.verdict_pill(k.against) if k.against else ""}</dd></div>'
-                    for k, v in zip(kpis, _kpi_values(kpis, head), strict=True))
+                    for k, v in zip(kpis, _kpi_values(kpis, took), strict=True))
     return f'<dl class="dash-kpis" aria-label="{e(t("dash.kpis"))}">{items}</dl>'
 
 
@@ -2304,10 +2306,11 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     launches: list[tuple[str, str]] = []
     going = False
     focus = _focus(layout, check, view)
-    # The report's time as the head, the figures and the cards say it.
-    headed = _head_time(layout)
+    # The figures and the head's time where the row leaves it to the head:
+    # what the cards and the limit say their times by.
+    timed = _timed(layout)
     after = (link("after-of", scenario=focus["key"]) if focus and focus.get("key") else link("after"))
-    parts["compare"] = (_before_after(compared, after, headed, layout.headline.key == "dash.head.worse",
+    parts["compare"] = (_before_after(compared, after, timed, layout.headline.key == "dash.head.worse",
                                       _stepper_at(check if "check" in named else None))
                         if compared else "")
     if check is not None and link("check"):
@@ -2406,7 +2409,7 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
     # Where the board is the folder's report, the list does not say it again (#1677).
     parts["reports"] = _reports(view, link, "" if layout.headline.numbers.get("far") else far_card,
                                 own=not several and not parts.get("board"))
-    parts["launches"] = _spread_card(focus, layout.kpis, headed)
+    parts["launches"] = _spread_card(focus, timed)
     on_page = {name for column in drawn_parts(layout.cards, parts) for _, name in column}
     if lost and "board" not in on_page and "reports" in on_page:
         parts["reports"] += f'<p class="small measure">{kit.prose(view["hunt_unreadable"])}.</p>'
@@ -2425,7 +2428,7 @@ def render(view: dict[str, Any], link: Link, steps: Steps = (), check: dict[str,
             f'{kit.heading(_headline(layout, titles, compared))}</h1>'
             + (f'<p class="dash-sub">{" · ".join(f"<span>{kit.heading(x)}</span>" for x in sub)}</p>' if sub else "")
             + "</div>" + (f'<div class="dash-act">{button}</div>' if button else "") + "</div>")
-    grid = _grid(layout.cards, parts, _kpis(layout.kpis, headed))
+    grid = _grid(layout.cards, parts, _kpis(layout.kpis, next((k.value for k in timed if k.unit == "took"), None)))
     # What the page says when it answers a recording the reader watched end.
     ended = dash.chime(dash.RECORDING, layout.state,
                        stopped=((check or {}).get("run") or {}).get("status") == "stopped")

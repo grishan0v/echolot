@@ -335,19 +335,18 @@ def _report(rep: dict[str, Any], run: dict[str, Any], offer: dict[str, Any], man
     """A report on disk: within its limit, or over it, or worse than the
     report before it, where the comparison beside it holds a change for the
     worse (`compared`, #1690). The headline is the
-    time the verdict judges, the median over the repeats, with the launches
-    it is the median of (`spread`), whose digits the page says it in; the
-    line under it says how it stands to the limit (`ratio`, the verdict's),
-    and the figures say the numbers, named by what it measured: the launch
-    (or the run, or the recording) with where it stands against the limit,
-    the limit, how many checks need attention (after a run of the page's
-    own, as it counted them) and how many launches the report read. Over
-    the limit, the head says the time and how many times the limit it is,
-    and the figures say only what it does not: the limit, the checks and
-    the launches; under a head on the change, which says no time of its
-    own, they keep the time. Beside the checks, the Launches card: the
-    fastest, the median and the slowest launch, and how the main thread
-    spent the window."""
+    time the verdict judges, the median over the repeats; the line under it
+    says how it stands to the limit (`ratio`, the verdict's), and the
+    figures say the numbers, named by what it measured: the launch (or the
+    run, or the recording) with where it stands against the limit, the
+    limit, how many checks need attention (after a run of the page's own,
+    as it counted them) and how many launches the report read. Over the
+    limit, the head says the time and how many times the limit it is, and
+    the figures say only what it does not: the limit, the checks and the
+    launches; under a head on the change, which says no time of its own,
+    they keep the time. Beside the checks, the Launches card: the fastest,
+    the median and the slowest launch, and how the main thread spent the
+    window."""
     verdict = rep["verdict"]
     budget, ratio = verdict.get("budget_ms"), verdict.get("ratio")
     took = rep.get("took_ms")
@@ -391,9 +390,6 @@ def _report(rep: dict[str, Any], run: dict[str, Any], offer: dict[str, Any], man
         # head says the change, and its line the two times (`start_page`).
         head = "dash.head.worse"
         numbers.update(worse)
-    if "took" in numbers and rep.get("spread"):
-        # The launches beside the time set the digits it is said in.
-        numbers["spread"] = tuple(ms for _, ms in rep["spread"])
     if over or worse is not None:
         if head == "dash.head.took":
             # Over the limit, the head says the time and how many times the

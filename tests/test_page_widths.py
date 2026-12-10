@@ -40,9 +40,6 @@ def a_launch(window_ms: float, budget_ms: float | None) -> dict:
     inside each segment it fits whole, and one recording left out because
     `project.process` took another build's process."""
     rep = make([], duration=window_ms, budget=budget_ms, runs=20)
-    # Twenty launches that a tenth of a second tells apart: the page says
-    # its times to the limit's digits, "working · 0.9 s".
-    rep["window"] |= {"duration_ms_min": window_ms * 0.9, "duration_ms_max": window_ms * 1.25}
     rep["window"]["main_thread"] = {"on_cpu": 2131.0, "sleeping": 1132.0, "waiting_for_cpu": 227.0,
                                     "in_kernel": 999.0, "window_ms": window_ms}
     rep["no_window"] = [{"trace": "coldStart_iter000.perfetto-trace", "said": (

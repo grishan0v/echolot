@@ -1808,7 +1808,7 @@ def test_several_scenarios_are_a_table_of_their_last_reports(project):
           and rows[0].one("span", "sc-bar").attrs["class"] == "sc-bar" and "width:60.0%" in rows[0].one("i").attrs["style"],
           [r.raw() for r in rows[:2]])
     check("the times as the head and the verdict say them; with no limit, a dash and no bar",
-          [r.one("span", "sc-v").text for r in rows] == ["0.30 s", "1.92 s · 3.8×", "—"] and not rows[2].all("span", "sc-bar"),
+          [r.one("span", "sc-v").text for r in rows] == ["0.3 s", "1.9 s · 3.8×", "—"] and not rows[2].all("span", "sc-bar"),
           [r.text for r in rows])
     check("how many times the limit is red, as the bar is", rows[1].one("span", "sc-x").text == "· 3.8×"
           and ".sc-x { color: var(--red); }" in page.one("style").text and not rows[0].all("span", "sc-x"))
@@ -1873,8 +1873,8 @@ def test_over_the_limit_a_row_says_how_many_times_the_limit_it_takes(project):
     check("the time and the ratio the verdict says: 1.92 s against 0.52 s, 3.7 times as long",
           said[2] == "1.92 s · 3.7×" and json.loads((project.root / ".echolot/out/openCart/report.json").read_text())
           ["verdict"]["text"].endswith("takes 1.92 s. You allowed 0.52 s, so it takes 3.7 times as long."), said)
-    check("a little over says it too", said[1] == "0.64 s · 1.3×", said)
-    check("at the limit, within it: no ratio", said[0] == "0.50 s", said)
+    check("a little over says it too", said[1] == "0.6 s · 1.3×", said)
+    check("at the limit, within it: no ratio", said[0] == "0.5 s", said)
     check("both bars full", [r.one("i").attrs["style"] for r in rows[1:]] == ["width:100.0%"] * 2)
     ru = read(get(site_of(project), **{"Accept-Language": "ru"}).body).one("table", "sc").one("tbody").all("tr")[2]
     ru = ru.one("span", "sc-v").text
@@ -1987,7 +1987,7 @@ def test_the_reports_verdict_is_said_in_the_pages_language(project):
           card.text)
     head = read(get(site, "report", **{"Accept-Language": "ru"}).body)
     check("the report's head says it in Russian too, its time apart",
-          head.one("h1").text == "Запуск длится 1,92 с" and head.one("h1").one("span", "pg-num").text == "1,92 с"
+          head.one("h1").text == "Запуск длится 1,9 с" and head.one("h1").one("span", "pg-num").text == "1,9 с"
           and head.one("p", "pg-sub").all("span")[0].text == "За пределами лимита", head.one("h1").text)
     english = board_card(read(get(site).body))
     check("in English the board's foot leaves the sentence to the head, which shows the time (#1516)",
@@ -2001,7 +2001,7 @@ def test_the_report_is_drawn_from_the_file_when_it_is_asked_for(project):
     page = read(get(site).body)
     card = board_card(page)
     check("the start page gives its first line and its level",
-          "3.8 times as long as the limit" in page.one("p", "dash-sub").text and "1.92 s" in page.one("h1").text,
+          "3.8 times as long as the limit" in page.one("p", "dash-sub").text and "1.9 s" in page.one("h1").text,
           page.one("h1").text)
     check("the board's foot does not say again how many launches, which the head's figures give; how many checks "
           "found something is the board's lanes", "Made from" not in card.one("div", "bd-foot").text
@@ -2011,7 +2011,7 @@ def test_the_report_is_drawn_from_the_file_when_it_is_asked_for(project):
           setting(page, "Recordings and reports").text, setting(page, "Recordings and reports").text)
     body = get(site, "report").body
     check("the page is the report's, not the file beside it", "an old page on disk" not in body
-          and "What echolot checked" in body and read(body).one("h1").text == "The launch takes 1.92 s")
+          and "What echolot checked" in body and read(body).one("h1").text == "The launch takes 1.9 s")
     check("the request for an agent names the report as the project does", ".echolot/out/report.json" in body
           and "the last report" in body)
     data = known()
@@ -2115,7 +2115,7 @@ def test_a_report_from_before_the_plain_keys(project):
     site = site_of(project)
     home = read(get(site).body)
     check("it is read as `report --plain` reads it", "times as long as the limit" in home.one("p", "dash-sub").text
-          and "1.92 s" in home.one("h1").text and "0.50 s" in home.one("dl", "dash-kpis").text
+          and "1.9 s" in home.one("h1").text and "0.5 s" in home.one("dl", "dash-kpis").text
           and board_card(home).all("div", "lanes"), home.one("h1").text)
     page = read(get(site, "report").body)
     check("and its page has a level for every check", len(rows_of(page)) == 6
@@ -2224,7 +2224,7 @@ def test_the_investigations_and_what_each_filed(project):
           and "Its report is on disk and does not read as a report." in card.text, card.text)
     check("an investigation that filed none links to its page alone", [a.text for a in items[0].all("a")] == ["Its rounds"])
     archived = read(get(site, "hunt/1/report/2").body)
-    check("an archived report is a report page", archived.one("h1").text == "The launch takes 1.92 s")
+    check("an archived report is a report page", archived.one("h1").text == "The launch takes 1.9 s")
     check("that says which one it is", "investigation 1, report 2" in archived.one("span", "crumb").text)
     check("its request names the file, and not as the last report",
           ".echolot/hunts/1/reports/002.json" in archived.one("dialog", "ask").attrs["data-tail"]

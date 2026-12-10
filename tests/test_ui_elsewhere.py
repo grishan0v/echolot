@@ -415,7 +415,7 @@ def test_a_finished_reading_shows_its_report_on_the_start_page(project, scenario
     press(site, "elsewhere/read", {"folder": str(folder), "group": "coldStart", "scenario": "coldStart"})
     page = page_of(site)
     head = page.one("h1").text
-    check("the head is the folder's report, its time named", head == "Recordings from elsewhere — 1.92 s", head)
+    check("the head is the folder's report, its time named", head == "Recordings from elsewhere — 1.9 s", head)
     check("the line under it says how it stands to the limit, not what a press records",
           page.one("p", "dash-sub").text == "3.8 times as long as the limit", page.one("p", "dash-sub").text)
     see = page.one("section", id="board").one("a", "bd-go")
@@ -428,7 +428,7 @@ def test_a_finished_reading_shows_its_report_on_the_start_page(project, scenario
           not page.one("section", id="run-card").all("ul", "counts") and not [
               a for a in page.one("section", id="check").all("a") if a.text == "See the report"])
     ru = read(get(site, Cookie="echolot-lang=ru").body)
-    check("in Russian", ru.one("h1").text == "Записи из другой папки — 1,92 с", ru.one("h1").text)
+    check("in Russian", ru.one("h1").text == "Записи из другой папки — 1,9 с", ru.one("h1").text)
 
 
 def button_of(page) -> str:

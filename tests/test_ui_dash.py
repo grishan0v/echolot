@@ -268,8 +268,7 @@ def test_regress(many):
 
 def timed(level: str = "needs_attention") -> dict[str, Any]:
     """`ready.latest`'s entry of a cold start of 712 ms against a 0.5 s
-    limit, its launches close enough that the head's tenths read two of
-    them alike."""
+    limit, of five launches."""
     return {**reports(level=level)[0], "took_ms": 712.0, "attention": 2, "plain": "Over its limit.",
             "verdict": {"level": level, "budget_ms": 500, "ratio": 1.424},
             "spread": [("fastest", 688.0), ("median", 712.0), ("slowest", 741.0)]}
@@ -292,26 +291,21 @@ def drawn(rep: dict[str, Any], lang: str, compared: dict[str, Any] | None = None
 def test_the_head_of_a_timed_report_says_its_time_once(lang):
     """Over its limit, the head says the time and how it stands to the
     limit, and the figures under it said both again, "0.7 s launch · Over
-    the limit · 0.5 s limit", beside a Launches card whose median read
-    "0.71 s". The figures leave the time to the head and keep what it does
-    not say, the limit among them; the median reads as the head does."""
+    the limit · 0.5 s limit". The figures leave the time to the head and
+    keep what it does not say, the limit among them, in the head's unit."""
     import re
 
     lay, page = drawn(timed(), lang)
+    page = page.replace("&nbsp;", " ").replace("\u00a0", " ")
     assert lay.state == dash.REGRESS and lay.headline.key == "dash.head.took"
     assert not any(k.key.startswith("dash.kpi.took.") for k in lay.kpis), lay.kpis
     assert lay.kpis == (Kpi("dash.kpi.limit", 500, "limit"), Kpi("dash.kpi.attention", 2),
                         Kpi("dash.kpi.runs.launch", 5))
     head = re.search(r'<h1 class="h1">[^<]* — ([^<]*)</h1>', page)
-    median = re.search(r'<li class="ln-c ln-md"><span>[^<]*</span><b>([^<]*)</b></li>', page)
-    assert head and median and head.group(1) == median.group(1), (head, median)
-    # The launches stay apart, one precision through the page: the limit in
-    # the head's digits too.
-    cells = re.findall(r'<li class="ln-c[^"]*"><span>[^<]*</span><b>([^<]*)</b></li>', page)
-    assert len(set(cells)) == 3, cells
+    assert head and head.group(1) == ("0.7 s" if lang == "en" else "0,7 с"), head
     figures = re.search(r'<dl class="dash-kpis".*?</dl>', page).group(0)
-    assert head.group(1) not in figures and ("0.50" if lang == "en" else "0,50") in figures, figures
-    assert figures.count('class="dash-kpi"') == 3, figures
+    assert figures.count('class="dash-kpi"') == 3 and head.group(1) not in figures, figures
+    assert ("0.5 s" if lang == "en" else "0,5 с") in figures and 'class="st ' not in figures, figures
 
 
 def test_a_head_that_does_not_say_the_time_leaves_it_to_the_figures():

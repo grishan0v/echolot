@@ -18009,19 +18009,17 @@ def _(report):
     offer = {"why": None, "choices": [{"name": "coldStart", "chosen": True, "do": "record", "why": None}]}
     out = dash.layout(view, {"offer": offer, "run": None}, None, None, latest)
     assert out.state == dash.REPORT_OK and "launches" in out.cards.right and "check" in out.cards.wide, out
-    head = start_page._head_time(out)
     with i18n.use("en"):
-        card = start_page._spread_card(latest[0], out.kpis, head)
-        headline = start_page._headline(out, {})
+        card = start_page._spread_card(latest[0], out.kpis)
+        head = start_page._kpi_values(out.kpis)[0]
     said = re.findall(r'<li class="ln-c[^"]*"><span>(\w+)</span><b>([\d.]+) (s|ms)</b></li>', card)
     assert [x[0] for x in said] == ["fastest", "median", "slowest"], card
-    # The limit's tenths would read the fastest as the median, "1.0 · 1.0 · 1.3 s", so
-    # all three take one more and the spread stays, and the head's time takes it too:
-    # the median reads as the head does.
+    # The head's unit; its digits would read the fastest as the median, "1.0 · 1.0 · 1.3 s",
+    # so all three take one more and the spread stays (#1522), the median still the head's.
     assert {x[2] for x in said} == {head.split(" ")[1]} and len({x[1] for x in said}) == 3, (said, head)
-    assert {len(x[1].partition(".")[2]) for x in said} == {len(head.split(" ")[0].partition(".")[2])} == {2}, \
+    assert {len(x[1].partition(".")[2]) for x in said} == {len(head.split(" ")[0].partition(".")[2]) + 1}, \
         (said, head)
-    assert f"{said[1][1]} {said[1][2]}" == head and headline.endswith(" — " + head), (said, head, headline)
+    assert f"{float(said[1][1]):.{len(head.split(' ')[0].partition('.')[2])}f} {said[1][2]}" == head, (said, head)
     # The key in one unit, the largest time's: no "88 ms" beside "0.8 s".
     units = re.findall(r'</i>[^<]*<b>[\d.]+ (s|ms)</b></li>', card)
     assert len(set(units)) == 1, units
@@ -18033,7 +18031,7 @@ def _(report):
     budget = w["main_thread"]
     keyed = re.findall(r'<i class="ln-sw (ln-\w+)"></i>', card)
     assert keyed == [cls for k, cls in start_page._STATES if budget.get(k)], (keyed, budget)
-    assert 'role="img" aria-label="How the main thread spent the 1.00 s"' in card, card
+    assert 'role="img" aria-label="How the main thread spent the 1.0 s"' in card, card
 
 
 @logic("ui: the dashboard's head names the step that sets a project up: echolot's files to bring up to date, "
@@ -18195,8 +18193,8 @@ def _dash_report_head_check(_report):
             # Within the limit, four figures, the time's pill in the verdict's
             # words. Over it, the head says the time and how many times the
             # limit it is: the figures say neither again, the limit in the
-            # head's digits.
-            kpis = start_page._kpis(lay.kpis, start_page._head_time(lay))
+            # head's unit and digits.
+            kpis = start_page._kpis(lay.kpis, lay.headline.numbers["took"])
             if level == "fine":
                 assert kpis.count('class="dash-kpi"') == 4 and ">Within the limit<" in kpis, kpis
             else:
@@ -18335,11 +18333,11 @@ def _dash_only_its_cards_check(_report):
     sides = {"before": {"ms": 423.0, "runs": 3}, "after": {"ms": 712.0, "runs": 3}, "noun": "launch"}
     told = {"plain": {**cmp["plain"], "window": sides}}
     assert start_page._subtitle(worse, view, None, told)[-1] == "too few launches to be sure", told
-    card = start_page._before_after(told, "/after", None, changed=True)
+    card = start_page._before_after(told, "/after", (), changed=True)
     # Nor the move: the head's line says it (#1729). Under any other head
     # the card's foot keeps both.
     assert 'class="ba-d"' not in card and 'id="ba-moved"' not in card and 'id="ba-sure"' not in card, card
-    kept = start_page._before_after(told, "/after", None)
+    kept = start_page._before_after(told, "/after", ())
     assert 'id="ba-moved"' in kept and 'id="ba-sure"' in kept, kept
     # A comparison whose reading has no window says nothing of how sure.
     assert start_page._sure_of(None) is None and start_page._sure_of({"plain": {"verdict": {}}}) is None
@@ -18520,34 +18518,6 @@ def _report_whole_ms_check(_report):
     assert head == "423 ms", head
     assert kit.beside([413.0, 423.0, 438.0], head) == ["413 ms", "423 ms", "438 ms"]
     assert kit.one_unit([297.0, 92.0, 3.0], head) == ["297 ms", "92 ms", "3 ms"]
-
-
-@logic("ui: a report's time takes the digits its launches need to stay apart beside it, and its limit with it, so "
-       "the median of the launches reads as the time does")
-def _time_beside_its_launches_check(_report):
-    from .pages import kit
-
-    launches = [688.0, 712.0, 741.0]
-    # The limit's tenths read two launches alike: the time, its limit and
-    # the launches take hundredths, and the median is the time as said.
-    assert kit.limits_unit(712.0, 500.0) == ("s", 1)
-    assert kit.limits_unit(712.0, 500.0, launches) == ("s", 2), kit.limits_unit(712.0, 500.0, launches)
-    assert kit.took_said(712.0, 500.0, launches) == ("0.71 s", "0.50 s"), kit.took_said(712.0, 500.0, launches)
-    head = kit.in_unit(712.0, *kit.limits_unit(712.0, 500.0, launches))
-    assert kit.beside(launches, head) == ["0.69 s", "0.71 s", "0.74 s"], kit.beside(launches, head)
-    # Launches the limit's digits keep apart change nothing; two the same read alike.
-    assert kit.limits_unit(712.0, 500.0, [610.0, 712.0, 905.0]) == ("s", 1)
-    assert kit.limits_unit(712.0, 500.0, [712.0, 712.0, 905.0]) == ("s", 1)
-    # As many digits as they need, up to whole milliseconds, in one go: the
-    # head said with them, `beside` adds none.
-    close = [1201.0, 1204.0, 1300.0]
-    assert kit.limits_unit(1204.0, 2000.0, close) == ("s", 3), kit.limits_unit(1204.0, 2000.0, close)
-    head = kit.in_unit(1204.0, *kit.limits_unit(1204.0, 2000.0, close))
-    assert kit.beside(close, head) == ["1.201 s", "1.204 s", "1.300 s"] and head == "1.204 s", head
-    assert kit.digits_apart([1201.2, 1201.4], "s", 1) == 3
-    # With no limit, in whole milliseconds, a tenth of one where they need it.
-    assert kit.limits_unit(423.0, None, [413.0, 423.0, 438.0]) == ("ms", 0)
-    assert kit.limits_unit(423.0, None, [422.6, 423.0, 438.0]) == ("ms", 1)
 
 
 @logic("ui: a comparison's verdict is said on a page in its language from the verdict's facts, its times in the "
@@ -19913,13 +19883,13 @@ def _before_after_card_check(_report):
         "verdict": {"movement": "worse"},
         "notes": [{"id": "unlike", "warnings": ["environment-thermal"]}]}}
 
-    def drawn(movement="worse", runs=5, code="en", headed=None, reason=None):
+    def drawn(movement="worse", runs=5, code="en", kpis=(), reason=None):
         cmp = copy.deepcopy(base)
         cmp["plain"]["verdict"].update(movement=movement, **({"reason": reason} if reason else {}))
         for side in ("before", "after"):
             cmp["plain"]["window"][side]["runs"] = runs
         with i18n.use(code):
-            return start_page._before_after(cmp, "/after", headed).replace("&nbsp;", " ").replace("\u00a0", " ")
+            return start_page._before_after(cmp, "/after", kpis).replace("&nbsp;", " ").replace("\u00a0", " ")
 
     def sure(html):
         found = re_.search(r'<p class="ba-d"><span id="ba-moved">([^<]*)</span> · <span id="ba-sure">([^<]*)</span>', html)
@@ -19938,23 +19908,23 @@ def _before_after_card_check(_report):
     unsettled["plain"]["verdict"]["movement"] = "no_change"
     unsettled["window"] = {"change": "grew", "holds": False,
                            "shift": {"low_ms": -167.0, "high_ms": 370.0, "more_runs": {"before": 8, "after": 8}}}
-    assert sure(start_page._before_after(unsettled, "/after", None))[1] == "too few launches to be sure"
+    assert sure(start_page._before_after(unsettled, "/after", ()))[1] == "too few launches to be sure"
     # With how many a side would settle it, that number (#1735).
     unsettled["window"]["shift"]["runs_needed"] = 16
-    assert sure(start_page._before_after(unsettled, "/after", None))[1] == "16 launches a side to be sure"
+    assert sure(start_page._before_after(unsettled, "/after", ()))[1] == "16 launches a side to be sure"
     # Over the Check card's field at 5 of 20, the line names it (#1738); at
     # 16 already, or with a number past what it takes, it does not.
-    told = start_page._before_after(unsettled, "/after", None, stepper=(5, 20))
+    told = start_page._before_after(unsettled, "/after", (), stepper=(5, 20))
     assert sure(told)[1] == "16 launches a side to be sure: set 16 in Launches", sure(told)
     for stepper in ((16, 20), (5, 12), None):
-        told = start_page._before_after(unsettled, "/after", None, stepper=stepper)
+        told = start_page._before_after(unsettled, "/after", (), stepper=stepper)
         assert sure(told)[1] == "16 launches a side to be sure", (stepper, sure(told))
     offer = {"most": 20, "choices": [{"chosen": True, "asks": True, "launches": 5}]}
     assert start_page._stepper_at({"offer": offer}) == (5, 20) and start_page._stepper_at(None) is None
     offer["choices"][0]["asks"] = False
     assert start_page._stepper_at({"offer": offer}) is None
     unsettled["window"]["shift"]["more_runs"] = None
-    assert sure(start_page._before_after(unsettled, "/after", None))[1] == "no clear change"
+    assert sure(start_page._before_after(unsettled, "/after", ()))[1] == "no clear change"
     assert sure(drawn("not_compared"))[1] == "not compared"
     for code, said in (("en", "The same recordings on both sides: nothing to compare"),
                        ("ru", "С обеих сторон те же записи — сравнивать нечего")):
@@ -19968,7 +19938,7 @@ def _before_after_card_check(_report):
     assert not re_.search(r">[^<]*\b(Before|After|sure|limit)\b", russian), russian
     nothing = copy.deepcopy(base)
     nothing["plain"]["window"]["after"] = {}
-    assert start_page._before_after(nothing, "/after", None) == ""
+    assert start_page._before_after(nothing, "/after", ()) == ""
     # Where it is drawn, the Check card does not say the comparison again.
     run = {"compare": "Slower by 0.7 s.", "compared": "reading"}
     assert 'id="run-compare"' in start_page._after(run, lambda *a, **k: "/after")

@@ -345,15 +345,17 @@ def _figure(dd) -> str:
 
 @pytest.mark.parametrize("state", list(HEADS))
 def test_the_head_says_the_state_in_one_line_with_one_primary_button_after_the_skip_link(project, adb, state):
-    reply = get(_site(project, adb, state))
+    site = _site(project, adb, state)
+    reply = get(site)
     check("the start page is drawn", reply.status == 200, reply.body[:300])
     page = read(reply.body)
     head, said = HEADS[state]
     with i18n.use("en"):
         label = i18n.t(said) if said else None
         if head == "dash.head.took":
-            # The time the figures leave to the head, as the Launches card's median says it.
-            took = page.one("section", id="spread").one("li", "ln-md").one("b").text
+            # The time as the report's own head says it: over the limit no
+            # figure says it.
+            took = read(get(site, "report").body).one("h1").one("span", "pg-num").text
             words = i18n.t(head, what="coldStart", took=took)
         else:
             words = i18n.t(head)
@@ -365,21 +367,23 @@ def test_the_head_says_the_state_in_one_line_with_one_primary_button_after_the_s
         check("the headline holds the report's time, in its unit", took.split(" ")[-1] in ("s", "ms")
               and took in page.one("h1").text, (took, page.one("h1").text))
     if head == "dash.head.took":
-        # The head's time, the figures and the Launches card: one unit, the
-        # limit's, and one precision, one digit more than the limit's where
-        # two launches would read alike at its digits: "1.18 · 1.20 · 1.26 s"
-        # under a head of "1.20 s", beside a limit of "2.00 s".
+        # The head's time, the figures and the Launches card's key: one
+        # unit, the limit's, and one precision ("1.2 s" beside "2.0 s",
+        # "under 0.1 s"). Its cells too, or one digit more where two would
+        # read alike (#1522): "1.18 · 1.20 · 1.26 s".
         def form(x: str) -> tuple[str, int]:
             return x.split(" ")[-1], len(x.split(" ")[-2].partition(".")[2])
 
-        cells = [b.text for ul in page.all("ul", "ln-cells") for b in ul.all("b")]
         times = [page.one("h1").text.rsplit(" — ", 1)[-1]] + [
-            x for x in (_figure(dd) for dd in page.one("dl", "dash-kpis").all("dd")) if " " in x] + [
-            b.text for ul in page.all("ul", "ln-key") for b in ul.all("b")] + cells
+            x for x in (_figure(dd) for dd in page.one("dl", "dash-kpis").all("dd")[:2]) if " " in x] + [
+            b.text for ul in page.all("ul", "ln-key") for b in ul.all("b")]
+        cells = [b.text for ul in page.all("ul", "ln-cells") for b in ul.all("b")]
         forms = {form(x) for x in times}
         check("every time on the page in one unit and to one precision", len(forms) == 1, times)
-        check("the cells apart, the median the head's time", len(set(cells)) == len(cells)
-              and cells[1] == times[0], (times, cells))
+        unit, digits = forms.pop()
+        check("the cells in that unit, to its digits or one more where two would read alike",
+              {form(x) for x in cells} <= {(unit, digits), (unit, digits + 1)} and len({form(x) for x in cells}) <= 1
+              and (form(cells[0]) == (unit, digits) or len(set(cells)) == len(cells)), (times, cells))
     crumb = [n.text for n in page.one("span", "crumb").all("span", "mono") + page.one("span", "crumb").all("b")]
     sub = page.all("p", "dash-sub")
     check("the line under the headline does not say the crumb again",
@@ -435,29 +439,27 @@ def test_a_project_with_older_files_hears_to_bring_them_up_to_date(project):
 
 @pytest.mark.parametrize("state", [dash.REPORT_OK, dash.REGRESS])
 def test_the_head_s_figures_name_what_was_measured_and_read_as_the_verdict_says_them(project, adb, state):
-    """The launch and its limit, over the board, in the unit and digits of
-    the head's time, which reads as the report's launches say it. Over the
-    limit the head says the time and how many times the limit it is, and the
-    limit leads the figures: none says the time again. The board's foot
-    leaves the sentence to the head (#1516)."""
+    """The launch and its limit, over the board, read as the report's
+    verdict says them: one number reads the same in both places. Over the
+    limit the head says the time and how many times the limit it is, and
+    the limit leads the figures: none says the time again. The board's
+    foot leaves the sentence to the head (#1516)."""
     site = _site(project, adb, state)
     page = read(get(site).body)
     figures = page.one("dl", "dash-kpis")
     named = [dt.text for dt in figures.all("dt")]
     said = [_figure(dd) for dd in figures.all("dd")]
-    took = page.one("h1").text.rpartition(" — ")[2]
     verdict = read(get(site, "report").body).one("main").text
     check("the board's foot does not say the sentence again",
           not page.one("section", id="board").all("div", "bd-made"), page.one("section", id="board").text)
     if state == dash.REGRESS:
+        took = page.one("h1").text.rpartition(" — ")[2]
         check("the limit leads the figures, and none says the launch's time", named[0] == "limit"
               and "launch" not in named and took not in said, (named, said, took))
         said = [took, said[0]]
     else:
         check("named by what was measured", named[:2] == ["launch", "limit"], named)
-        check("the launch's figure is the head's time", said[0] == took, (said, took))
-    check("the limit in the head's unit and digits", _seconds(said[1])[1:] == _seconds(took)[1:], (said, took))
-    check("the head's time as the report says its median", took in verdict, (took, verdict))
+    check("said as the verdict says them", all(f" {x}" in verdict for x in said[:2]), (said, verdict))
 
 
 def _launched(project: Project, low: float, mid: float, high: float, level_budget: float = 2000.0) -> ui.Site:
@@ -482,10 +484,9 @@ def test_report_ok_has_the_launches_card_in_the_head_s_unit(project, low, mid, h
     """The Launches card beside the checks (#1505): the report's fastest,
     median and slowest launch in three cells, in the unit and with the
     digits of the head's time, so the one median reads one way on the page;
-    where two would read alike at the limit's digits, the three and the
-    head's time to one digit more, so the spread stays and the median is
-    still the head's as written; and how the main thread spent the window,
-    with its key in the head's unit and digits (#1506)."""
+    where two would then read alike, all three to one digit more, so the
+    spread stays (#1522); and how the main thread spent the window, with
+    its key in the head's unit and digits (#1506)."""
     page = read(get(_launched(project, low, mid, high)).body)
     check("the page is report_ok", page.one("div", "dash").attrs["data-state"] == dash.REPORT_OK)
     card = page.one("section", id="spread")
@@ -496,14 +497,16 @@ def test_report_ok_has_the_launches_card_in_the_head_s_unit(project, low, mid, h
     said = [c.one("b").text for c in cells]
     check("three cells, the median marked", words == ["fastest", "median", "slowest"]
           and "ln-md" in cells[1].attrs["class"], (words, [c.attrs for c in cells]))
-    head = page.one("h1").text.rpartition(" — ")[2]
+    head = _figure(page.one("dl", "dash-kpis").all("dd")[0])
     got = [_seconds(x) for x in said]
     _, unit, digits = _seconds(head)
-    check("the median in the card is the head's, as written", said[1] == head, (said, head))
-    # The limit, 2.0 s, says the time to a tenth; one more where a tenth reads two launches alike.
-    alike = len({f"{v / 1000:.1f}" for v in (low, mid, high)}) < 3
-    check("in the limit's unit, one digit more where two would read alike at its tenths, and then apart",
-          unit == "s" and digits == (2 if alike else 1) and len(set(said)) == 3, (said, head))
+    scale = 1000 if unit == "s" else 1
+    if len({f"{v / scale:.{digits}f}" for v in (low, mid, high)}) < 3:
+        check("two would read alike at the head's digits: all three to one more, apart, the median the head's",
+              len(set(said)) == 3 and f"{got[1][0] / scale:.{digits}f} {unit}" == head, (said, head))
+        digits += 1
+    else:
+        check("the median in the card is the head's, as written", said[1] == head, (said, head))
     half = 0.5 * 10 ** -digits * (1000 if unit == "s" else 1)
     check("the figures are the report's min, median and max",
           all(abs(v - want) <= half + 1e-9 for (v, _, _), want in zip(got, (low, mid, high), strict=True)),
@@ -512,8 +515,7 @@ def test_report_ok_has_the_launches_card_in_the_head_s_unit(project, low, mid, h
     key = [li.text for li in card.one("ul", "ln-key").all("li")]
     check("the main thread's bar, with its key in the head's unit and digits",
           card.one("div", "ln-bar").attrs["role"] == "img" and len(card.one("div", "ln-bar").all("i")) == 3
-          and key == (["working 0.92 s", "asleep or idle 0.19 s", "waiting for a free core 0.01 s"] if alike else
-                      ["working 0.9 s", "asleep or idle 0.2 s", "waiting for a free core under 0.1 s"]), key)
+          and key == ["working 0.9 s", "asleep or idle 0.2 s", "waiting for a free core under 0.1 s"], key)
     check("and the stepper stays in the Check card", page.one("form", id="check-form").one("input", id="launches")
           is not None)
 
@@ -846,8 +848,8 @@ def test_a_missed_end_anchor_s_head_sets_no_time_against_the_limit(project, lang
     site = site_of(project.ready().traces().report(data=missed_report()))
     page = read(get(site, Cookie=f"echolot-lang={lang}").body)
     head = page.one("div", "dash-head").text
-    words = {"en": ("The recording — 1.92 s", "Not checked against the limit", ("times as long", "of the limit")),
-             "ru": ("Запись — 1,92 с", "С лимитом не сравнивалось", ("раза дольше", "% лимита"))}[lang]
+    words = {"en": ("The recording — 1.9 s", "Not checked against the limit", ("times as long", "of the limit")),
+             "ru": ("Запись — 1,9 с", "С лимитом не сравнивалось", ("раза дольше", "% лимита"))}[lang]
     check("the head names the recording and its time", head.startswith(words[0]), head)
     check("and says it was not checked against the limit, with no ratio to it",
           words[1] in head and not any(ratio in head for ratio in words[2]), head)
@@ -927,7 +929,7 @@ def test_with_a_limit_the_scenarios_table_still_says_the_time_to_it(project):
     project.report(".echolot/out/feedScroll", _made("feedScroll", 900.0, None, 5))
     rows = read(get(site_of(project)).body).one("section", id="scenarios").one("table", "sc").one("tbody").all("tr")
     check("the bar and the time to the limit", "width:60.0%" in rows[0].one("i").attrs["style"]
-          and rows[0].one("span", "sc-v").text == "0.30 s", rows[0].raw())
+          and rows[0].one("span", "sc-v").text == "0.3 s", rows[0].raw())
     check("and a dash where there is no limit", rows[1].one("td", "sc-to").text == "—"
           and not rows[1].all("span", "sc-bar"), rows[1].raw())
 
@@ -959,7 +961,7 @@ def test_a_report_from_before_several_scenarios_opens_from_every_link_to_it(proj
     for path in ("report/coldStart", "report"):
         reply = get(site, path)
         check(f"/{path} is that report", reply.status == 200
-              and read(reply.body).one("h1").text == "The launch takes 1.421 s", reply.body[:300])
+              and read(reply.body).one("h1").text == "The launch takes 1.42 s", reply.body[:300])
     for path in ("after/coldStart", "after"):
         reply = get(site, path)
         check(f"/{path} is its comparison", reply.status == 200
@@ -973,13 +975,13 @@ def test_a_scenario_s_own_report_is_read_before_the_one_from_before(project):
                                                              budget=2000.0)))
     project.config(SEVERAL)
     check("the one from before is the scenario's while it has none",
-          read(get(site_of(project), "report/coldStart").body).one("h1").text == "The launch takes 1.20 s")
+          read(get(site_of(project), "report/coldStart").body).one("h1").text == "The launch takes 1.2 s")
     project.report(".echolot/out/coldStart")
     site = site_of(project)
     for path in ("report/coldStart", "report"):
         reply = get(site, path)
         check(f"/{path} is the scenario's own report", reply.status == 200
-              and read(reply.body).one("h1").text == "The launch takes 1.92 s", reply.body[:300])
+              and read(reply.body).one("h1").text == "The launch takes 1.9 s", reply.body[:300])
     links = _served(site, read(get(site).body))
     check("and every link of the start page to it opens", links and all(status == 200 for _, status in links), links)
 

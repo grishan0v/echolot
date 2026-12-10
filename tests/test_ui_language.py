@@ -601,11 +601,7 @@ def test_the_start_page_in_russian(project):
     page = read(get(site, **{"Cookie": "echolot-lang=ru"}).body)
     steps = [a.text for a in ways(page)]
     check("the rail", steps == ["Обзор", "Отчёт"], steps)
-    # In hundredths: at tenths two of its launches would read alike, and the
-    # median beside it reads as the head does.
-    check("the headline", page.one("h1").text == "coldStart — 1,92 с", page.one("h1").text)
-    median = page.one("section", id="spread").one("li", "ln-md").one("b").text
-    check("its time, as the Launches card's median says it", median == "1,92 с", median)
+    check("the headline", page.one("h1").text == "coldStart — 1,9 с", page.one("h1").text)
     check("the report, at the board's foot (#1516)", page.one("section", id="board").one("div", "bd-foot")
           .one("a", "bd-go").text == "Открыть отчёт", page.one("section", id="board").text)
     check("the part that checks the app", page.one("h2", id="check-h").text == "Проверка")

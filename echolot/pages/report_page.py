@@ -587,28 +587,19 @@ def spread(report: dict[str, Any]) -> list[tuple[str, float]]:
     return [("fastest", low), ("slowest", high)] if n == 2 else [("fastest", low), ("median", mid), ("slowest", high)]
 
 
-def _beside_it(report: dict[str, Any]) -> list[float]:
-    """The launches' times said beside the page's time, as the start page's
-    Launches card says them (`spread`)."""
-    return [x for _, x in spread(report)]
-
-
 def _times(report: dict[str, Any], ctx: Any) -> tuple[str, str, str]:
-    """The page's time and its limit, by the start page's rule (`kit.took_said`):
-    in the limit's unit and digits, and those its launches need to stay
-    apart beside it (`_beside_it`), one unit and one precision for every
-    time the page says of the launch, the median of the launches as the
-    head says the time. The time as `plain` writes it ("1.0 s"), for what is
-    said beside it (`kit.beside`, `kit.one_unit`), and the time and the
-    limit in the page's language. Empty where there is no time; the limit,
-    where there is none."""
+    """The page's time and its limit, by the start page's rule (`kit.took_said`,
+    #1530): in the limit's unit and digits, one unit and one precision for
+    every time the page says of the launch. The time as `plain` writes it
+    ("1.0 s"), for what is said beside it (`kit.beside`, `kit.one_unit`), and
+    the time and the limit in the page's language. Empty where there is no
+    time; the limit, where there is none."""
     budget = (report.get("verdict") or {}).get("budget_ms")
     budget = float(budget) if _is_number(budget) and budget > 0 else None
     if ctx.window_ms <= 0:
         return "", "", kit.said_ms(plain.hum_limit(budget)) if budget else ""
-    beside_it = _beside_it(report)
-    head = kit.in_unit(ctx.window_ms, *kit.limits_unit(ctx.window_ms, budget, beside_it))
-    took, limit = kit.took_said(ctx.window_ms, budget, beside_it)
+    head = kit.in_unit(ctx.window_ms, *kit.limits_unit(ctx.window_ms, budget))
+    took, limit = kit.took_said(ctx.window_ms, budget)
     return head, took, limit
 
 
@@ -1184,8 +1175,7 @@ def _notes_head(report: dict[str, Any]) -> str | None:
     if not _is_number(took) or took <= 0:
         return None
     budget = (report.get("verdict") or {}).get("budget_ms")
-    return kit.in_unit(float(took), *kit.limits_unit(float(took), float(budget) if _is_number(budget) and budget > 0 else None,
-                                                     _beside_it(report)))
+    return kit.in_unit(float(took), *kit.limits_unit(float(took), float(budget) if _is_number(budget) and budget > 0 else None))
 
 
 def window_notes(report: dict[str, Any]) -> list[str]:
