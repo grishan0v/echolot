@@ -1399,6 +1399,22 @@ def test_a_slowdown_over_the_limit_keeps_the_move_at_the_card_s_foot(project, co
           == moved and foot.all("span", id="ba-sure"), foot.text)
 
 
+@pytest.mark.parametrize("code, moved", [("en", "−20 ms (−3%)"), ("ru", "−20 мс (−3 %)")])
+def test_a_move_under_the_heads_least_step_is_said_in_whole_milliseconds(project, code, moved):
+    """#1701: a launch 20 ms faster than the report before, 0.71 s and then
+    0.69 s, both over the limit, put "−under 0.1 s" at the foot of the
+    Before and after card: a minus before "under", and a figure the page
+    has hidden. A move the head's digits would say only as under their
+    least step is said in whole milliseconds."""
+    project.ready().traces().report(data=known(budget=500.0, duration=710.0))
+    site, _ = serving(project, window=690.0, budget=500.0)
+    press(site, fields={"what": "record:coldStart"})
+    card = read(get(site, **{"Cookie": f"echolot-lang={code}"}).body).one("section", id="before-after")
+    said = card.one("p", "ba-d").one("span", id="ba-moved").text.replace("\u00a0", " ")
+    check("the move in whole milliseconds, with its sign", said == moved, said)
+    check("and nothing is under a step", "under" not in card.text and "меньше" not in card.text, card.text)
+
+
 @pytest.mark.parametrize("code, head, sub", [("en", "coldStart — 423 ms", "No time limit"),
                                               ("ru", "coldStart — 423 мс", "Без лимита времени")])
 def test_a_report_with_no_limit_heads_with_its_time_on_the_start_page(project, code, head, sub):
