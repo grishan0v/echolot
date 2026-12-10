@@ -282,11 +282,66 @@ def test_the_same_recordings_read_again_are_still_what_was_compared(project):
           and page.one("h1").text == first.one("h1").text == "Faster by 0.7 s", reply.status)
     said = page.one("p", id="cmp-again").text
     check("and the page says the latest report is its After read again, and that it holds",
-          said.startswith("Read again at 2026-10-15 ") and 'The recordings of "After" were read again with the '
+          said.startswith("Read again on 15 October") and 'The recordings of "After" were read again with the '
           "same config, and the latest report comes from that reading." in said and "still holds." in said, said)
     check("the step still leads there, from every page", leads_after(site))
     check("a comparison of the report itself says nothing of the kind",
           not first.all("p", id="cmp-again"))
+
+
+@pytest.mark.parametrize("lang, today, day", [("en", "Read again today, ", "Read again on 15 October"),
+                                              ("ru", "Прочитано заново сегодня, ", "Прочитано заново 15 октября")])
+def test_a_reading_again_is_dated_as_people_say_it(project, lang, today, day):
+    """#1794: the comparison said "Read again at 2026-12-10 09:34 CET" while
+    the pages say a day as people do (#1736). It says "today, 09:34" or "15
+    October, 17:47", in local time with no zone, and the moment itself in
+    the `<time>`'s title."""
+    from datetime import datetime, timezone
+
+    folder, after = compared_recordings(project.ready())
+    site = site_of(project)
+
+    def said():
+        return read(get(site, "after", **{"Accept-Language": lang}).body).one("p", id="cmp-again")
+
+    read_again(folder, after)
+    line = said()
+    check("another day: its day and month, the local clock, no zone", line.one("b").text.startswith(day)
+          and not re.search(r"\d{4}-\d\d-\d\d|CES?T|UTC", line.one("b").text), line.text)
+    stamp = line.one("b").one("time").attrs
+    check("the moment itself on hover", stamp.get("title") == "2026-10-15T15:47:33+00:00" == stamp.get("datetime"),
+          stamp)
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    read_again(folder, after, generated_at=now.isoformat())
+    clock = now.astimezone().strftime("%H:%M")
+    check("today: says so", said().one("b").text == f"{today}{clock}.", said().text)
+
+
+@pytest.mark.parametrize("lang, same_day, other_day", [
+    ("en", "This comparison, made at {clock}, still holds.", "This comparison, made on 12 October, {clock}, still holds."),
+    ("ru", "Это сравнение, сделанное в {clock}, по-прежнему в силе.",
+     "Это сравнение, сделанное 12 октября, {clock}, по-прежнему в силе.")])
+def test_when_the_comparison_was_made_is_dated_as_the_reading_again_is(project, lang, same_day, other_day):
+    """#1794: after "Read again today, 09:34." the same line said the
+    comparison was "made at 2026-12-10 09:05 CET". It says that moment as
+    the pages say a day too: on the day of the reading, its clock alone;
+    on another, the day and the clock; the moment itself on hover."""
+    from datetime import datetime
+
+    folder, after = compared_recordings(project.ready())
+    site = site_of(project)
+    read_again(folder, after)
+    cmp_path = folder / "comparison.json"
+    for made, want in (("2026-10-15T15:44:00+00:00", same_day), ("2026-10-12T15:44:00+00:00", other_day)):
+        found = json.loads(cmp_path.read_text(encoding="utf-8"))
+        cmp_path.write_text(json.dumps({**found, "generated_at": made}), encoding="utf-8")
+        line = read(get(site, "after", **{"Accept-Language": lang}).body).one("p", id="cmp-again")
+        clock = datetime.fromisoformat(made).astimezone().strftime("%H:%M")
+        year = "" if datetime.now().year == 2026 else " 2026"
+        check(f"made {made[:10]}: said as a day is said", line.text.endswith(want.format(clock=clock).replace(
+            "12 October", f"12 October{year}").replace("12 октября", f"12 октября{year}")), line.text)
+        stamp = line.all("time")[-1].attrs
+        check("the moment itself on hover", stamp.get("title") == made == stamp.get("datetime"), stamp)
 
 
 def test_an_investigations_reading_of_the_same_recordings_names_it(project):
