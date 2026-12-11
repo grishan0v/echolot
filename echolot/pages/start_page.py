@@ -1139,8 +1139,9 @@ def _head_time(kpis: Sequence[dash.Kpi]) -> str | None:
 def _spread_card(rep: dict[str, Any] | None, kpis: Sequence[dash.Kpi]) -> str:
     """The Launches card of the report the page is about: the fastest, the
     median and the slowest launch in cells (`ready.latest`'s `spread`), in
-    the unit and with the digits of the head's time (`kit.beside`), so the
-    median reads as the head does; under them how the main thread spent the
+    the unit and with the digits of the head's time (`kit.beside`); where
+    the fastest and the slowest take a digit more, the median keeps the
+    head's, so it reads as the head does; under them how the main thread spent the
     window, one bar of its states' shares, and their key, its times in the
     head's unit and digits too (`kit.one_unit`). The line under its title says how many launches and
     the limit only where the figures beside it do not (`kpis`): no number
@@ -1152,9 +1153,16 @@ def _spread_card(rep: dict[str, Any] | None, kpis: Sequence[dash.Kpi]) -> str:
     cells = ""
     if rep.get("spread"):
         words, times = zip(*rep["spread"], strict=True)
+        said = kit.beside(times, head or kit.page_time(max(times)))
+        if head:
+            # The median is the head's time: it takes the head's digits
+            # where the cells beside it took one more (#1779).
+            unit, digits = head.split(" ")[1], len(head.split(" ")[0].partition(".")[2])
+            said = [kit.said_ms(kit.in_unit(ms, unit, digits)) if w == "median" else x
+                    for w, ms, x in zip(words, times, said, strict=True)]
         cells = "".join(
-            f'<li class="ln-c{" ln-md" if said == "median" else ""}"><span>{e(t("report.runs." + said))}</span>'
-            f'<b>{e(x)}</b></li>' for said, x in zip(words, kit.beside(times, head or kit.page_time(max(times))), strict=True))
+            f'<li class="ln-c{" ln-md" if w == "median" else ""}"><span>{e(t("report.runs." + w))}</span>'
+            f'<b>{e(x)}</b></li>' for w, x in zip(words, said, strict=True))
         cells = f'<ul class="ln-cells" style="--n:{len(times)}">{cells}</ul>'
     budget = rep.get("main_thread") or {}
     window = float(budget.get("window_ms") or 0)

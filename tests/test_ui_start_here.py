@@ -166,7 +166,7 @@ def test_a_check_that_ended_done_keeps_the_page_on_its_scenario(project, ran):
     check("the top bar and the head name the scenario", crumb == shown and head.startswith(shown), (crumb, head))
     check("its card is the chosen one", chosen == [f"record:{shown}"], chosen)
     check("the board is its report's", board == {shown}, board)
-    median = {"coldStart": "median1.20 s", "feedScroll": "median0.90 s"}[shown]
+    median = {"coldStart": "median1.2 s", "feedScroll": "median0.9 s"}[shown]
     check("and so is the Launches card", median in spread, spread)
     check("no run has a card of its own: the board says what it found", not page.all("section", id="run-card"))
 
@@ -380,7 +380,8 @@ def test_the_head_says_the_state_in_one_line_with_one_primary_button_after_the_s
         # The head's time, the figures and the Launches card's key: one
         # unit, the limit's, and one precision ("1.2 s" beside "2.0 s",
         # "under 0.1 s"). Its cells too, or one digit more where two would
-        # read alike (#1522): "1.18 · 1.20 · 1.26 s".
+        # read alike (#1522), the median still the head's (#1779):
+        # "1.18 · 1.2 · 1.26 s".
         def form(x: str) -> tuple[str, int]:
             return x.split(" ")[-1], len(x.split(" ")[-2].partition(".")[2])
 
@@ -391,9 +392,11 @@ def test_the_head_says_the_state_in_one_line_with_one_primary_button_after_the_s
         forms = {form(x) for x in times}
         check("every time on the page in one unit and to one precision", len(forms) == 1, times)
         unit, digits = forms.pop()
-        check("the cells in that unit, to its digits or one more where two would read alike",
-              {form(x) for x in cells} <= {(unit, digits), (unit, digits + 1)} and len({form(x) for x in cells}) <= 1
-              and (form(cells[0]) == (unit, digits) or len(set(cells)) == len(cells)), (times, cells))
+        edges = {form(x) for x in cells[::2]}
+        check("the cells in that unit: the median to its digits, the fastest and the slowest to them or one more "
+              "where two would read alike",
+              form(cells[1]) == (unit, digits) and edges <= {(unit, digits), (unit, digits + 1)} and len(edges) <= 1
+              and (edges == {(unit, digits)} or len(set(cells)) == len(cells)), (times, cells))
     crumb = [n.text for n in page.one("span", "crumb").all("span", "mono") + page.one("span", "crumb").all("b")]
     sub = page.all("p", "dash-sub")
     check("the line under the headline does not say the crumb again",
@@ -510,8 +513,9 @@ def test_report_ok_has_the_launches_card_in_the_head_s_unit(project, low, mid, h
     """The Launches card beside the checks (#1505): the report's fastest,
     median and slowest launch in three cells, in the unit and with the
     digits of the head's time, so the one median reads one way on the page;
-    where two would then read alike, all three to one digit more, so the
-    spread stays (#1522); and how the main thread spent the window, with
+    where two would then read alike, the fastest and the slowest to one
+    digit more, so the spread stays (#1522), and the median as the head
+    says it (#1779); and how the main thread spent the window, with
     its key in the head's unit and digits (#1506)."""
     page = read(get(_launched(project, low, mid, high)).body)
     check("the page is report_ok", page.one("div", "dash").attrs["data-state"] == dash.REPORT_OK)
@@ -527,23 +531,38 @@ def test_report_ok_has_the_launches_card_in_the_head_s_unit(project, low, mid, h
     got = [_seconds(x) for x in said]
     _, unit, digits = _seconds(head)
     scale = 1000 if unit == "s" else 1
+    check("the median in the card is the head's, as written (#1779)", said[1] == head, (said, head))
     if len({f"{v / scale:.{digits}f}" for v in (low, mid, high)}) < 3:
-        check("two would read alike at the head's digits: all three to one more, apart, the median the head's",
-              len(set(said)) == 3 and f"{got[1][0] / scale:.{digits}f} {unit}" == head, (said, head))
-        digits += 1
+        check("two would read alike at the head's digits: the fastest and the slowest to one more, all apart",
+              len(set(said)) == 3, (said, head))
+        edges = digits + 1
     else:
-        check("the median in the card is the head's, as written", said[1] == head, (said, head))
-    half = 0.5 * 10 ** -digits * (1000 if unit == "s" else 1)
+        edges = digits
+    places = (edges, digits, edges)
     check("the figures are the report's min, median and max",
-          all(abs(v - want) <= half + 1e-9 for (v, _, _), want in zip(got, (low, mid, high), strict=True)),
-          (said, head))
-    check("written in the head's unit, to one precision", {(u, d) for _, u, d in got} == {(unit, digits)}, (said, head))
+          all(abs(v - want) <= 0.5 * 10 ** -d * scale + 1e-9
+              for (v, _, _), want, d in zip(got, (low, mid, high), places, strict=True)), (said, head))
+    check("written in the head's unit, each to its precision",
+          [(u, d) for _, u, d in got] == [(unit, d) for d in places], (said, head))
     key = [li.text for li in card.one("ul", "ln-key").all("li")]
     check("the main thread's bar, with its key in the head's unit and digits",
           card.one("div", "ln-bar").attrs["role"] == "img" and len(card.one("div", "ln-bar").all("i")) == 3
           and key == ["working 0.9 s", "asleep or idle 0.2 s", "waiting for a free core under 0.1 s"], key)
     check("and the stepper stays in the Check card", page.one("form", id="check-form").one("input", id="launches")
           is not None)
+
+
+@pytest.mark.parametrize("low, mid, high, limit", [(690.0, 712.0, 740.0, 500.0), (1415.0, 1421.0, 1438.0, 2000.0)],
+                         ids=["under a second", "seconds"])
+def test_the_launches_card_says_the_median_as_the_head_does(project, low, mid, high, limit):
+    """#1779: the head's time is the median launch, and the card's median
+    cell says it with the head's digits, though the fastest and the slowest
+    beside it take one more to stay apart (#1522)."""
+    page = read(get(_launched(project, low, mid, high, limit)).body)
+    head = page.one("h1").text.rpartition(" — ")[2]
+    said = [b.text for b in page.one("section", id="spread").one("ul", "ln-cells").all("b")]
+    check("the median cell is the head's time, as written", said[1] == head, (said, head))
+    check("the three cells read apart", len(set(said)) == 3, said)
 
 
 def test_regress_has_the_launches_card_too(project):
