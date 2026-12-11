@@ -787,6 +787,8 @@
   "timeline.moment.longest": "самый долгий `{name}`",
   "report.doc_title": "Отчёт echolot",
   "report.doc_title_of": "Отчёт echolot: {scenario}",
+  "report.worse_since": "Хуже, чем в прошлой проверке",
+  "report.worse_than_round": "Хуже, чем в раунде {round} расследования #{n}",
   "report.hero_label": "Запуск",
   "report.the_window": "Что измерено",
   "report.noscript.lead": "Скрипты в этом браузере выключены.",

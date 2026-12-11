@@ -802,6 +802,8 @@
   "timeline.moment.longest": "the longest of `{name}`",
   "report.doc_title": "echolot report",
   "report.doc_title_of": "echolot report: {scenario}",
+  "report.worse_since": "Worse since the last check",
+  "report.worse_than_round": "Worse than round {round} of investigation #{n}",
   "report.hero_label": "The launch",
   "report.the_window": "What was measured",
   "report.noscript.lead": "Script is switched off in this browser.",
