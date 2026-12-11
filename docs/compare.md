@@ -2027,6 +2027,7 @@ Linux and macOS runners.
 | `traces` | — | the repeats of one test: paths or globs, one per line, relative to the workspace; `**` reaches into subdirectories; a line whose matches are all directories names them |
 | `config` | `echolot.yml` | the project's config |
 | `scenario` | the config's first | which of the config's `scenarios:` the traces are, and `analyze` measures; a name the config lacks fails the step |
+| `test` | the scenario's | which test of a benchmark's output directory named in `traces` is read, passed to `analyze` as `--test`: as `analyze` lists it, such as `StartupBenchmark_startup`, or `Class#method`; empty is the one the scenario's `runner.gradle_args` runs, else the only one there |
 | `baseline` | — | a `report.json` to compare against, in place of the lookup |
 | `baseline-branch` | the base branch, or else the default branch | whose last good run holds the baseline |
 | `baseline-workflow` | this workflow | the workflow file whose runs keep the baseline, such as `nightly.yml`, for a pull request job that compares against a nightly |
@@ -2151,14 +2152,15 @@ jobs:
       # … check out, start the device, run the benchmark's ${{ matrix.test }} …
       - uses: grishan0v/echolot@v0.23.0
         with:
-          traces: app/benchmark/build/outputs/**/${{ matrix.test }}_iter*.perfetto-trace
+          traces: app/benchmark/build/outputs/connected_android_test_additional_output/*/connected/*
+          test: ${{ matrix.test }}
           scenario: ${{ matrix.scenario }}
           artifact-name: echolot-${{ matrix.scenario }}
 ```
 
 When one benchmark run writes the traces of both scenarios, call the action
-twice in that job instead, a step for each scenario, each with its own
-`artifact-name`. Two calls under one name fail, since a run keeps one
+twice in that job instead, a step for each scenario, each naming the same
+directory with its own `test` and its own `artifact-name`. Two calls under one name fail, since a run keeps one
 artifact of each name. A baseline of another scenario, found under a name
 the two once shared, is refused by `compare`: the report is kept without a
 comparison, and the summary says so.

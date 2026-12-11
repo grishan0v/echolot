@@ -179,6 +179,54 @@ def test_analyze_reads_a_benchmarks_directory_as_analyze_does(tmp_path: Path, mo
           f"report={out / 'report.json'}" in (tmp_path / "outputs").read_text(encoding="utf-8"))
 
 
+
+def test_the_test_input_picks_the_test_analyze_reads(tmp_path: Path, monkeypatch,
+                                                      capfd) -> None:
+    """The `test` input reaches `echolot analyze` as `--test`, and an empty one
+    passes none, so a directory of two tests is refused with the commands that
+    read each, as `analyze` refuses it (#1825)."""
+    from echolot import fixture
+    trace = fixture.build()
+    device = tmp_path / "connected" / "phone_a"
+    device.mkdir(parents=True)
+    for name in ("StartupBenchmark_startup_iter000_2026-11-26-17-50-03",
+                 "ScrollBenchmark_feed_iter000_2026-11-26-17-55-03",
+                 "ScrollBenchmark_feed_iter001_2026-11-26-17-56-03"):
+        (device / f"{name}.perfetto-trace").write_bytes(trace)
+    config = tmp_path / "echolot.yml"
+    config.write_text(TWO_SCENARIOS)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "outputs"))
+
+    def analyze(test: str, traces: str = "connected/*") -> tuple[int, Path, str]:
+        out = tmp_path / f"out-{test or 'none'}"
+        capfd.readouterr()
+        code = ci.main(["analyze", "--echolot", _echolot(tmp_path), "--config", str(config),
+                        "--out", str(out), "--traces", traces, "--test", test,
+                        "--root", str(tmp_path)])
+        said = capfd.readouterr()
+        return code, out / "report.json", said.out + said.err
+
+    code, path, said = analyze("ScrollBenchmark_feed")
+    read = json.loads(path.read_text(encoding="utf-8"))["directories"] if code == 0 else None
+    check("the input's test, and only its traces", code == 0 and "test ScrollBenchmark_feed"
+          in said and [(r["test"], r["read"]) for r in read] == [("ScrollBenchmark_feed", 2)],
+          (code, read, said[-600:]))
+
+    code, path, said = analyze("")
+    check("without it, two tests are refused, with the command that reads each",
+          code == 2 and not path.exists() and "holds the traces of 2 Macrobenchmark tests"
+          in said and "--test StartupBenchmark_startup" in said
+          and not any(line.startswith("test ") for line in said.splitlines()),
+          (code, said[-600:]))
+
+    code, path, said = analyze("StartupBenchmark_startup",
+                               "connected/phone_a/StartupBenchmark_*.perfetto-trace")
+    check("and a test with trace files named, no directory, is refused by `analyze`",
+          code == 2 and not path.exists()
+          and "it picks a test in a Macrobenchmark's directory, and none was named" in said,
+          (code, said[-600:]))
+
+
 # --- the baseline -----------------------------------------------------------
 
 def _archive(**files: bytes) -> bytes:

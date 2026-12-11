@@ -7,7 +7,7 @@ wheel. Each subcommand is one step of the action, and passes what the next
 step needs through $GITHUB_OUTPUT:
 
     ci.py analyze   the traces or the directory the input names, then
-                    `echolot analyze` of the scenario it names
+                    `echolot analyze` of the scenario and the test it names
     ci.py baseline  the report.json the last good run on a branch kept
     ci.py compare   `echolot compare` against it, when there is one
     ci.py summary   the comparison, and the report, in the job summary
@@ -112,12 +112,18 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     scenario = ["--scenario", args.scenario] if args.scenario else []
     if scenario:
         print(f"scenario {args.scenario}")
+    # The same for the test of a benchmark's directory (#1825): `analyze`
+    # refuses `--test` with no such directory named, as it should a `test`
+    # input that has none to pick from.
+    test = ["--test", args.test] if args.test else []
+    if test:
+        print(f"test {args.test}")
     # Out before echolot's own output. A runner's stdout is a pipe, which
     # Python buffers, and the list of traces came out under the report, or
     # under the error it was the input of.
     sys.stdout.flush()
     done = subprocess.run([args.echolot, "analyze", "-c", args.config, "-o", str(out),
-                           *scenario, *map(str, named)], check=False)
+                           *scenario, *test, *map(str, named)], check=False)
     if done.returncode != 0:
         return done.returncode
     output(report=str(out / "report.json"))
@@ -505,6 +511,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--out", required=True)
     p.add_argument("--traces", required=True)
     p.add_argument("--scenario", default="")
+    p.add_argument("--test", default="")
     p.add_argument("--root", default=os.environ.get("GITHUB_WORKSPACE", "."))
     p.set_defaults(func=cmd_analyze)
 

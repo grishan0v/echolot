@@ -36,6 +36,14 @@ inputs:
       measures. Empty: the first, or the config's one `scenario:`.
     required: false
     default: ""
+  test:
+    description: >-
+      Which test of a benchmark's output directory named in `traces` is read,
+      passed to `analyze` as `--test`: as `analyze` lists it, such as
+      `StartupBenchmark_startup`, or `Class#method`. Empty: the one the
+      scenario's `runner.gradle_args` runs, else the only one there.
+    required: false
+    default: ""
   baseline:
     description: >-
       A report.json to compare against. Left empty, the action fetches the one
@@ -234,11 +242,12 @@ runs:
         CONFIG: ${{ inputs.config }}
         TRACES: ${{ inputs.traces }}
         SCENARIO: ${{ inputs.scenario }}
+        TEST: ${{ inputs.test }}
         OUT: ${{ steps.where.outputs.out }}
       run: >-
         "$PY" "$GITHUB_ACTION_PATH/action/ci.py" analyze
         --echolot "$ECHOLOT" --config "$CONFIG" --out "$OUT" --traces "$TRACES"
-        --scenario "$SCENARIO"
+        --scenario "$SCENARIO" --test "$TEST"
 
     - name: Find the baseline
       id: baseline
