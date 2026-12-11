@@ -15533,6 +15533,20 @@ def _(report):
 # --- the report as a page --------------------------------------------------
 
 
+@logic("report page: what a check the comparison found worse is worse than is said in the page's language")
+def _(report):
+    from . import check
+    from .pages import i18n
+    last = {"before": {"path": "/p/.echolot/out/coldStart/report.json"}}
+    filed = {"before": {"path": "/p/.echolot/hunts/3/reports/2.json"}}
+    with i18n.use("en"):
+        assert [check.worse_since(c) for c in (last, filed)] == [
+            "Worse since the last check", "Worse than round 2 of investigation #3"]
+    with i18n.use("ru"):
+        said = [check.worse_since(c) for c in (last, filed)]
+    assert said == ["Хуже, чем в прошлой проверке", "Хуже, чем в раунде 2 расследования #3"], said
+
+
 @logic("report page: a detector's plain title and the threshold its line is drawn at "
        "are what its file says now, not what it said at the first page")
 def _(report):

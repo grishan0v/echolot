@@ -55,7 +55,7 @@ from . import benchmodes, job, ready, recorder, runner, stabilize, state, stats,
 from .config import LAUNCH, NO_ANCHOR, PACKAGE, Config, ConfigError
 from .runner import DURATION_MS, GRADLE_LOG, ITERATIONS, MODE
 from .stabilize import COOLDOWN
-from .pages import compare_page, report_page
+from .pages import compare_page, i18n, report_page
 from .words import Said, joined
 from .words import counted as _counted
 from .words import lasted
@@ -1460,10 +1460,10 @@ def comparison(report_dir: Path) -> dict[str, Any] | None:
 def worse_since(cmp: dict[str, Any]) -> str:
     """What a check the comparison found worse is worse than, as the report
     marks it: the last check, or the round of an investigation that the
-    answer's Check again compared with (`against`)."""
+    answer's Check again compared with (`against`), in the page's language."""
     filed = compare_page.filed_round(cmp)
-    return (f"Worse than round {filed[1]} of investigation #{filed[0]}" if filed
-            else "Worse since the last check")
+    return (i18n.t("report.worse_than_round", round=filed[1], n=filed[0]) if filed
+            else i18n.t("report.worse_since"))
 
 
 def compare_reads(report_dir: Path, since: float) -> tuple[str, str] | None:
