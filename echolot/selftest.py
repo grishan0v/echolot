@@ -15533,6 +15533,24 @@ def _(report):
 # --- the report as a page --------------------------------------------------
 
 
+@logic("check: in a worktree that reads the main checkout's config, a check's steps name no config, "
+       "so collect records where analyze reads")
+def _(report):
+    from . import check
+    with tempfile.TemporaryDirectory() as tmp:
+        main, wt = Path(tmp).resolve() / "main", Path(tmp).resolve() / "wt"
+        (main / ".git" / "worktrees" / "wt").mkdir(parents=True)
+        wt.mkdir()
+        (wt / ".git").write_text(f"gitdir: {main}/.git/worktrees/wt\n", encoding="utf-8")
+        (main / "echolot.yml").write_text("project:\n  package: com.example.app\n", encoding="utf-8")
+        choice = {"name": "coldStart", "mode": "launch"}
+        lent = check.steps(wt, str(main / "echolot.yml"), choice, check.RECORD, 5, None, False)
+        assert all("-c" not in step["argv"] for step in lent), lent
+        (wt / "echolot.yml").write_text("project:\n  package: com.example.app\n", encoding="utf-8")
+        own = check.steps(wt, str(wt / "echolot.yml"), choice, check.RECORD, 5, None, False)
+        assert all("-c" in step["argv"] for step in own), own
+
+
 @logic("report page: what a check the comparison found worse is worse than is said in the page's language")
 def _(report):
     from . import check

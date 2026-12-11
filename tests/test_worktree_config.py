@@ -155,3 +155,35 @@ def test_c_and_root_win_over_the_main_checkouts_config(tmp_path: Path) -> None:
           (got.found, got.folder, got.root) == ("named", main_tree, wt), got)
     check("and that config is the main checkout's own again",
           project_mod.owner(main_tree / "echolot.yml") == main_tree)
+
+
+def test_a_checks_steps_record_where_they_read_in_a_worktree(tmp_path: Path) -> None:
+    """#1838: the page in a worktree with the main checkout's config ran
+    `collect -c <main>/echolot.yml`, which named the main checkout as the
+    project, so the traces went to its `.echolot/` while `analyze` read the
+    worktree's. The steps run in the project's folder and find the lent
+    config there by themselves: each one's project is the worktree."""
+    from echolot import check as check_mod
+    main_tree, wt = _checkouts(tmp_path)
+    found = project_mod.resolve(None, here=wt)
+    choice = {"name": "coldStart", "mode": "launch"}
+    plan = check_mod.steps(wt, str(found.config), choice, check_mod.RECORD, 5,
+                           wt / ".echolot/out/before.json", False)
+    check("collect, analyze and compare", [s["id"] for s in plan] == ["collect", "analyze", "compare"], plan)
+    parser = build_parser()
+    for step in plan:
+        argv = [a for a in step["argv"][3:] if isinstance(a, str)]
+        check(f"{step['id']} names no config: the worktree finds the main checkout's itself",
+              "-c" not in argv and "-c" not in step["shown"].split(), step)
+        if step["id"] == "analyze":
+            argv.insert(1, "x.perfetto-trace")
+        ran = project_mod.resolve(parser.parse_args(argv), here=wt)
+        check(f"{step['id']} runs as the worktree's, on the main checkout's config",
+              (ran.folder, ran.config, ran.found) == (wt, main_tree / "echolot.yml", "main"), ran)
+    glob = next(a for a in plan[1]["argv"] if isinstance(a, dict))["glob"]
+    check("and analyze reads the traces from the worktree's .echolot, where collect writes them",
+          Path(glob).parent == wt / ".echolot" / "traces", glob)
+    (wt / "echolot.yml").write_text(CONFIG, encoding="utf-8")
+    own = check_mod.steps(wt, str(wt / "echolot.yml"), choice, check_mod.RECORD, 5, None, False)
+    check("a worktree with a config of its own still names it with -c",
+          all("-c" in step["argv"] for step in own), own)
