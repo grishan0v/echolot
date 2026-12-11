@@ -51,6 +51,7 @@ from typing import Any, Callable, NamedTuple
 
 from . import compare as compare_mod
 from . import files as files_mod
+from . import project as project_mod
 from . import benchmodes, job, ready, recorder, runner, stabilize, state, stats, when
 from .config import LAUNCH, NO_ANCHOR, PACKAGE, Config, ConfigError
 from .runner import DURATION_MS, GRADLE_LOG, ITERATIONS, MODE
@@ -759,17 +760,32 @@ def _shown(project: Path, path: Path) -> str:
         return str(path)
 
 
+def _lent(project: Path, config: Path) -> bool:
+    """`config` is the main checkout's, which `project`, a linked worktree
+    with no config of its own, reads in its place (`project.resolve`)."""
+    if project_mod.nearest(project) is not None:
+        return False
+    worktree = project_mod.linked(project)
+    return worktree is not None and config.resolve() == (worktree[1] / project_mod.CONFIG).resolve()
+
+
 def steps(project: Path, config: str, choice: dict[str, Any], do: str, launches: int | None,
           before: Path | None, several: bool) -> list[dict[str, Any]]:
     """The commands of one press, each as the job runs it (`argv`) and as a
     person would type it in the project's folder (`shown`)."""
     echolot = [sys.executable, "-m", "echolot"]
     named = ["--scenario", choice["name"]] if several else []
-    shown_c = ["-c", Path(config).name]
+    # A step runs in the project's folder. A worktree that reads the main
+    # checkout's config finds it there by itself, and names the worktree as
+    # the run's project; -c with that config would name the main checkout
+    # instead, and the traces would go where analyze does not look (#1838).
+    lent = _lent(project, Path(config))
+    given = [] if lent else ["-c", config]
+    shown_c = [] if lent else ["-c", Path(config).name]
     out = []
     if do == RECORD:
         n = ["-n", str(launches)] if launches and choice["mode"] != "gradle" else []
-        out.append({"id": "collect", "argv": [*echolot, "collect", "-c", config, *n, *named],
+        out.append({"id": "collect", "argv": [*echolot, "collect", *given, *n, *named],
                     "shown": shlex.join(["echolot", "collect", *shown_c, *n, *named])})
     # Each recording by name, as a shell would put them there for this
     # pattern: the files `collect` names after the scenario, and no other
@@ -777,11 +793,11 @@ def steps(project: Path, config: str, choice: dict[str, Any], do: str, launches:
     traces = project / ".echolot" / "traces"
     pattern = f"{choice['name']}_iter*.perfetto-trace"
     files = str(Path(glob_mod.escape(str(traces))) / (glob_mod.escape(choice["name"]) + "_iter*.perfetto-trace"))
-    out.append({"id": "analyze", "argv": [*echolot, "analyze", {"glob": files}, "-c", config, *named, "--html"],
+    out.append({"id": "analyze", "argv": [*echolot, "analyze", {"glob": files}, *given, *named, "--html"],
                 "shown": " ".join(["echolot", "analyze", f".echolot/traces/{pattern}",
                                    shlex.join([*shown_c, *named, "--html"])])})
     if before is not None:
-        out.append({"id": "compare", "argv": [*echolot, "compare", str(before), "-c", config, *named, "--html"],
+        out.append({"id": "compare", "argv": [*echolot, "compare", str(before), *given, *named, "--html"],
                     "shown": shlex.join(["echolot", "compare", _shown(project, before), *shown_c, *named, "--html"])})
     return out
 
