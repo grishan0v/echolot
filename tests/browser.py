@@ -98,9 +98,11 @@ class Chrome:
         return json.loads(one)
 
     def page(self, width: int, height: int, *, reduce: bool = False, dark: bool = False,
-             script: bool = True, watch: bool = False) -> "Tab":
+             script: bool = True, watch: bool = False, opaque: bool = False) -> "Tab":
         """A new tab at that size, in the light or the dark scheme. `watch`
-        notes every request it sends (`Tab.requests`)."""
+        notes every request it sends (`Tab.requests`). `opaque` asks for less
+        transparency; without it the tab asks for none, whatever the machine
+        it runs on is set to: headless Chrome follows the system's setting."""
         target = self.send("Target.createTarget", {"url": "about:blank"})["targetId"]
         session = self.send("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
         tab = Tab(self, target, session)
@@ -112,6 +114,7 @@ class Chrome:
                                                         "mobile": width < 700})
         tab.send("Emulation.setEmulatedMedia", {"features": [
             {"name": "prefers-reduced-motion", "value": "reduce" if reduce else "no-preference"},
+            {"name": "prefers-reduced-transparency", "value": "reduce" if opaque else "no-preference"},
             {"name": "prefers-color-scheme", "value": "dark" if dark else "light"}]})
         if not script:
             tab.send("Emulation.setScriptExecutionDisabled", {"value": True})

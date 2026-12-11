@@ -50,7 +50,10 @@ a.lnk { color: var(--ink); font-weight: 500; text-decoration: underline; text-de
 
 /* the agent at work, on its investigation's page as wide as the tiles around it: what it does now, with a dot that
    breathes, and Stop; its lines keep a reading length */
-.dig { position: relative; padding: var(--s4); border-radius: var(--r-l); background: var(--card); border: 1px solid var(--cardb); }
+.dig { position: relative; padding: var(--s4); border-radius: var(--r-l); background: var(--glass) var(--card); border: 1px solid var(--cardb);
+  box-shadow: var(--sh-card); }
+/* on paper the card gives up its shadow, as a tile does (`base.css`) */
+@media print { .dig { box-shadow: none; } }
 .dig > * { min-width: 0; max-width: 68ch; }
 .dig-now { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: center; gap: 0 10px; }
 .dig-now p { overflow-wrap: anywhere; }

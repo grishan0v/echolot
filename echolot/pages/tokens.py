@@ -3,7 +3,8 @@ a word and the ground it is set on are, in WCAG's contrast ratio.
 
 A theme's tokens are its block on `:root` in `base.css`: the first one for
 the light theme, the one on `:root[data-theme="dark"]` for the dark one. A
-ground that is glass (`--card`, `--cell`) is laid over what is under it, as
+ground that is glass (`--card`, `--cell`), the frame's light (`--glow-*`), a
+card's sheen (`--sheen`) or a level's tint is laid over what is under it, as
 the browser lays it, before a word is measured on it.
 """
 
@@ -15,13 +16,21 @@ from typing import Sequence
 from . import kit
 
 THEMES = ("light", "dark")
-# Where a word stands: the app's ground at its top and at its foot, a card on
-# either, a cell on a card, and the selected surface. Each is a stack of
-# tokens, the lowest first.
-GROUNDS: tuple[tuple[str, ...], ...] = (
-    ("--app",), ("--app2",), ("--app", "--card"), ("--app2", "--card"),
-    ("--app", "--card", "--cell"), ("--app2", "--card", "--cell"), ("--hi",))
+# The frame's light where a word stands: none, or the middle of one of its
+# pools, where it is strongest.
+LIGHTS: tuple[tuple[str, ...], ...] = ((), ("--glow-a",), ("--glow-b",), ("--glow-c",))
+# Where a word stands: the app's ground at its top and at its foot, under the
+# frame's light or none; a card on either, at its top under the sheen or at
+# its foot without it; a cell on a card; and the selected surface. Each is a
+# stack of tokens, the lowest first.
+GROUNDS: tuple[tuple[str, ...], ...] = tuple(
+    (under, *light, *over) for under in ("--app", "--app2") for light in LIGHTS
+    for over in ((), ("--card",), ("--card", "--sheen"), ("--card", "--cell"), ("--card", "--sheen", "--cell"))) + (("--hi",),)
 LEVELS = ("red", "amber", "green", "grey", "blue")
+# The levels whose tile is tinted with their pale ground, `--tint-top` of it at
+# the tile's top and `--tint-foot` at its foot; a layer `--red-b@--tint-top` is
+# the pale ground at that share.
+TINTED = ("red", "amber", "green")
 MINIMUM = 4.5
 
 _OPENERS = {"light": ":root {", "dark": ':root[data-theme="dark"] {'}
@@ -57,6 +66,12 @@ def colours(theme: str) -> dict[str, Colour]:
     return out
 
 
+def shares(theme: str) -> dict[str, float]:
+    """How much of a level's pale ground tints its tile in a theme, and how
+    much of its fill its edge and its shadow take: each `--tint-*`, 0 to 1."""
+    return {name: int(pct) / 100 for name, pct in re.findall(r"(--tint-[a-z]+):\s*(\d+)%\s*;", _block(theme))}
+
+
 def states(theme: str) -> dict[str, Colour]:
     """The colours of the main thread's states in a theme, by state: each
     the bar's fill, its track, or the fill mixed into the track by its
@@ -90,11 +105,18 @@ def reads(theme: str) -> dict[str, bool]:
 
 def ground(theme: str, stack: Sequence[str]) -> Colour:
     """What the browser draws where the tokens of `stack` lie one over the
-    other, the lowest first: one opaque colour."""
-    tok = colours(theme)
-    r, g, b, _ = tok[stack[0]]
+    other, the lowest first: one opaque colour. A layer `--red-b@--tint-top`
+    is the colour at that share of it, as `color-mix` with `transparent`
+    gives it."""
+    tok, share = colours(theme), shares(theme)
+
+    def layer(name: str) -> Colour:
+        colour, _, part = name.partition("@")
+        r, g, b, a = tok[colour]
+        return (r, g, b, a * share[part] if part else a)
+    r, g, b, _ = layer(stack[0])
     for name in stack[1:]:
-        fr, fg, fb, a = tok[name]
+        fr, fg, fb, a = layer(name)
         r, g, b = fr * a + r * (1 - a), fg * a + g * (1 - a), fb * a + b * (1 - a)
     return (r, g, b, 1.0)
 
@@ -115,15 +137,26 @@ def contrast(word: Colour, on: Colour) -> float:
 def pairs(theme: str) -> list[tuple[str, str, float]]:
     """Every word a page sets on a ground, as (word, ground, ratio): ink and
     ink2 on each ground of `GROUNDS` (ink alone on the selected surface,
-    where the second line takes the first colour), each level's word on its
-    own pale ground, the button's word on the button, a word on a bar's fill
-    and on its track, and a state's word on its segment (`states`)."""
+    where the second line takes the first colour); ink, ink2 and the level's
+    word on a tile of a level, at its top and at its foot, under the frame's
+    light or none, and on a cell in it; each level's word on its own pale
+    ground, the button's word on the button, a word on a bar's fill and on
+    its track, and a state's word on its segment (`states`)."""
     tok = colours(theme)
     out = []
     for stack in GROUNDS:
         under = ground(theme, stack)
         for word in ("--ink",) if stack == ("--hi",) else ("--ink", "--ink2"):
             out.append((word, " over ".join(reversed(stack)), contrast(tok[word], under)))
+    for level in TINTED:
+        for under in ("--app", "--app2"):
+            for light in LIGHTS:
+                for tile in ((under, *light, "--card", "--sheen", f"--{level}-b@--tint-top"),
+                             (under, *light, "--card", f"--{level}-b@--tint-foot")):
+                    for stack in (tile, (*tile, "--cell")):
+                        on = ground(theme, stack)
+                        for word in ("--ink", "--ink2", f"--{level}"):
+                            out.append((word, " over ".join(reversed(stack)), contrast(tok[word], on)))
     for word, on in [*((f"--{x}", f"--{x}-b") for x in LEVELS),
                      ("--btnt", "--btn"), ("--btnt", "--fill"), ("--ink", "--track")]:
         out.append((word, on, contrast(tok[word], tok[on])))

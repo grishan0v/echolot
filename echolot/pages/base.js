@@ -164,6 +164,32 @@
   function seen(r) { return !!r && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth; }
   function px(v) { return Math.round(v * 100) / 100 + 'px'; }
   function radius(el) { return getComputedStyle(el).borderTopLeftRadius || '0px'; }
+  // How far a box's shadow reaches past its sides and below it (`--sh-side`, `--sh-foot` in `base.css`); a box that
+  // casts none needs no room.
+  function reach(el) {
+    var cs = getComputedStyle(el);
+    if (cs.boxShadow === 'none') return [0, 0];
+    return [parseFloat(cs.getPropertyValue('--sh-side')) || 0, parseFloat(cs.getPropertyValue('--sh-foot')) || 0];
+  }
+  // A clip of a box `w` wide down to `e`, its foot rounded by `r` as the box's corners are, with `s` of room around its
+  // sides and its top for the shadow it casts.
+  function edge(w, e, r, s) {
+    var n = function (v) { return Math.round(v * 100) / 100; };
+    return 'path("M' + n(-s) + ' ' + n(-s) + 'H' + n(w + s) + 'V' + n(e - r) + 'H' + n(w) + 'A' + n(r) + ' ' + n(r) + ' 0 0 1 '
+      + n(w - r) + ' ' + n(e) + 'H' + n(r) + 'A' + n(r) + ' ' + n(r) + ' 0 0 1 0 ' + n(e - r) + 'H' + n(-s) + 'Z")';
+  }
+  // The level a tile is tinted with, as classes of its group in a morph, which casts the tile's shadow (`base.css`).
+  function level(el) {
+    var m = /\blv-(red|yellow|green)\b/.exec(typeof el.className === 'string' ? el.className : '');
+    return m ? ' m-lv m-' + m[1] : '';
+  }
+  // A box as its content alone, while something else draws its glass, its edge and its shadow: a morph's group, or
+  // the stand-in of a box that closes. Gives back what puts them back.
+  function bare(el) {
+    var s = el.style, was = [s.background, s.borderColor, s.boxShadow];
+    s.background = 'none'; s.borderColor = 'transparent'; s.boxShadow = 'none';
+    return function () { s.background = was[0]; s.borderColor = was[1]; s.boxShadow = was[2]; };
+  }
   // The height of one line of a rolling strip, from its style: a measured box
   // would carry the scale of a tile that is still arriving.
   function step(el) {
@@ -306,15 +332,28 @@
     });
     var dh = b1.height - b0.height;
     if (dh > .5) {
-      runs.push(anim(box, [{ clipPath: 'inset(0 0 ' + px(dh) + ' 0 round ' + R + ')' }, { clipPath: 'inset(0 round ' + R + ')' }],
-        { duration: dur, easing: C.move }).finished);
+      // A box that casts a shadow keeps it as it grows: the clip leaves room for it at the sides and the top, and once
+      // the edge is down it goes on over the foot, so the shadow under the edge comes in with it and not after it.
+      var room = reach(box), r = parseFloat(R) || 0;
+      var frames = room[0] || room[1]
+        ? [{ clipPath: edge(b1.width, b0.height, r, room[0]) }, { clipPath: edge(b1.width, b1.height, r, room[0]), offset: .95 },
+          { clipPath: edge(b1.width, b1.height + room[1], r, room[0]) }]
+        : [{ clipPath: 'inset(0 0 ' + px(dh) + ' 0 round ' + R + ')' }, { clipPath: 'inset(0 round ' + R + ')' }];
+      runs.push(anim(box, frames, { duration: dur, easing: C.move }).finished);
     } else if (dh < -.5) {
-      var k = document.createElement('i'), r = parseFloat(R) || 0;
+      // Shrinking, the box hands its glass, its edge and its shadow to a stand-in behind its content, as tall as it
+      // was, which comes up to its new foot: the edge brings its shadow up with it, and no second edge shows through.
+      var cs = getComputedStyle(box), k = document.createElement('i');
       k.className = 'm-skirt'; k.setAttribute('aria-hidden', 'true');
-      k.style.top = px(b1.height - r); k.style.height = px(-dh + r);
+      k.style.top = px(-(parseFloat(cs.borderTopWidth) || 0)); k.style.height = px(b0.height);
+      k.style.left = px(-(parseFloat(cs.borderLeftWidth) || 0)); k.style.right = px(-(parseFloat(cs.borderRightWidth) || 0));
+      k.style.backgroundImage = cs.backgroundImage; k.style.backgroundColor = cs.backgroundColor;
+      k.style.border = cs.borderTopWidth + ' ' + cs.borderTopStyle + ' ' + cs.borderTopColor;
+      k.style.borderRadius = cs.borderRadius; k.style.boxShadow = cs.boxShadow;
+      var dress = bare(box), done = function () { k.remove(); dress(); };
       box.appendChild(k);
-      runs.push(anim(k, [{ transform: 'none' }, { transform: 'translateY(' + px(dh) + ')' }], { duration: dur, easing: C.move, fill: 'forwards' }).finished
-        .then(function () { k.remove(); }, function () { k.remove(); }));
+      runs.push(anim(k, [{ height: px(b0.height) }, { height: px(b1.height) }], { duration: dur, easing: C.move, fill: 'forwards' }).finished
+        .then(done, done));
     }
     var end = function () { box.classList.remove('m-glide'); };
     settled(runs).then(end, end);
@@ -333,10 +372,10 @@
       M.glide(o.box, update, { watch: (o.peers || []).filter(function (el) { return near(el); }) });
       return null;
     }
-    var named = [], id = ++vtCount;
+    var named = [], dressed = [], id = ++vtCount;
     cands.forEach(function (el, i) {
       el.style.viewTransitionName = 'm' + id + '-' + i;
-      el.style.viewTransitionClass = (o.cls || 'm-tile') + (el === o.box ? ' m-box' : '');
+      el.style.viewTransitionClass = (o.cls || 'm-tile') + (el === o.box ? ' m-box' : ' m-peer') + level(el);
       named.push(el);
     });
     (o.over || []).forEach(function (el, i) {
@@ -346,10 +385,17 @@
       named.push(el);
     });
     root.classList.add('vt-live');
-    var vt = document.startViewTransition(update);
+    // Once the old pictures are taken, each box is its content alone for the new ones, and its group draws its glass,
+    // its edge and its shadow at the group's size: a new picture smaller than the group shows no edge of its own
+    // inside it. Taken off before, the boxes would be seen bare for the frame the old pictures are taken in.
+    var vt = document.startViewTransition(function () {
+      cands.forEach(function (el) { dressed.push(bare(el)); });
+      return update();
+    });
     var clean = function () {
       root.classList.remove('vt-live');
       named.forEach(function (el) { el.style.viewTransitionName = ''; el.style.viewTransitionClass = ''; });
+      dressed.forEach(function (dress) { dress(); });
     };
     quiet(vt.ready);
     vt.finished.then(clean, clean);

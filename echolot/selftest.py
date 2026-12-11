@@ -16032,8 +16032,54 @@ def _(report):
         assert light[fill] == dark[fill] == dark[f"--{level}"], (level, light[fill], dark[f"--{level}"])
         assert light[f"--{level}"] != light[fill], level
     css = kit.asset("report.css")
-    assert ".dots a.lv-red, .dots a.lv-yellow, .dots a.lv-green { background: var(--tint-fill); box-shadow: none; }" in css
+    assert ".dots a.lv-red, .dots a.lv-yellow, .dots a.lv-green { background: var(--tint-fill); box-shadow: var(--sh-sq); }" in css
     assert "background: var(--tint-soft); box-shadow: inset 0 0 0 1.5px var(--tint); }" in css
+
+
+@logic("pages: a card is glass that stands off the frame, a tile of a level is tinted with its pale ground, nothing "
+       "blurs behind a card, a card keeps its shadow while it moves, and on paper the light and the shadows are gone")
+def _(report):
+    """Depth (#1820): the frame's pools of light over its first screen show
+    through a card's glass under a sheen, and a card casts a shadow; a tile of
+    a level is that glass under its pale ground, its shadow in its fill.
+    Nothing blurs behind a card and the light is not tiled down the page:
+    both cost a moving page its frames. A growing tile's clip leaves its
+    shadow room; a morph's group, and a closing box's stand-in, draw its glass,
+    its edge and its shadow while the box is its content alone.
+    Every shadow is a token of each theme, and every word still reads at
+    4.5:1 on the new grounds, so the glass is the look whatever the system
+    asks for."""
+    from .pages import kit, tokens
+    base, script = kit.asset("base.css"), kit.asset("base.js")
+    for theme in tokens.THEMES:
+        tok, share = tokens.colours(theme), tokens.shares(theme)
+        assert {"--sheen", "--glow-a", "--glow-b", "--glow-c"} <= set(tok), (theme, sorted(tok))
+        assert set(share) == {"--tint-top", "--tint-foot", "--tint-edge", "--tint-glow"}, (theme, share)
+        assert share["--tint-top"] > share["--tint-foot"], (theme, share)
+        on_tint = [(w, g, r) for w, g, r in tokens.pairs(theme) if "@--tint-" in g]
+        assert on_tint and min(r for _, _, r in on_tint) >= tokens.MINIMUM, (theme, min(on_tint, key=lambda p: p[2]))
+    for name in ("--hl", "--sh-near", "--sh-far", "--sh-float", "--sh-frame", "--raise", "--raise-btn", "--sunk", "--sh-sq"):
+        assert base.count(f"\n  {name}: ") == 1 and base.count(f"\n    {name}: ") == 2, name
+    frame = base[base.index("\n.page {"):base.index("}", base.index("\n.page {"))]
+    assert "background: linear-gradient(180deg, var(--app), var(--app2));" in frame and "isolation: isolate;" in frame, frame
+    light = base[base.index(".page::before {"):base.index("}", base.index(".page::before {"))]
+    assert "background: var(--glow);" in light and "height: 100vh;" in light and "will-change: transform;" in light, light
+    assert "--sh-out: var(--sh-near), var(--sh-far);" in base and "--sh-card: var(--hl), var(--sh-out);" in base
+    assert "--sh-out: var(--sh-near), var(--sh-lv) var(--lv-glow);" in base
+    assert base.count("background: var(--glass) var(--card);") >= 2 and "color-mix(in srgb, var(--tint-soft) var(--tint-top), transparent)" in base
+    sheets = [name for name in ("base.css", "start.css", "dig.css", "picks.css", "report.css", "tiles.css", "answer.css", "compare.css")
+              if "backdrop-filter: var(" in kit.asset(name) or "prefers-reduced-transparency" in kit.asset(name)]
+    assert not sheets and "--blur" not in base, sheets
+    assert "box-shadow: inset 0 0 0 1px var(--cardb), var(--sh-card); }" in base and "::view-transition-old(*.m-peer) { animation: none; opacity: 0; }" in base
+    assert "+ level(el);" in script and "edge(b1.width, b0.height, r, room[0])" in script and "--sh-side" in script
+    assert "dressed.push(bare(el))" in script and "var dress = bare(box)" in script, "a moving box is its content alone while it moves"
+    paper = base[base.index("@media print"):]
+    assert ".rail .grp) { box-shadow: none; }" in paper, paper
+    for sheet, card in (("start.css", ".dash-card {"), ("dig.css", ".dig {")):
+        css = kit.asset(sheet)
+        rule = css[css.index(card):css.index("}", css.index(card))]
+        assert "var(--glass) var(--card)" in rule and "box-shadow: var(--sh-card)" in rule, rule
+        assert f"@media print {{ {card} box-shadow: none; }} }}" in css, sheet
 
 
 @logic("pages: the app is a lit frame on the darker stage, a secondary button is filled and only one that "

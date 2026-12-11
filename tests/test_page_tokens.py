@@ -50,7 +50,20 @@ CHOSEN = {
     "--blue-b": ("#dfe5f8", "#252b40"), "--blue": ("#3d52ad", "#a9b9f7"),
     "--wash": ("rgba(0, 0, 0, .05)", "rgba(255, 255, 255, .06)"),
     "--red-f": ("#f59a9a", "#f59a9a"), "--amber-f": ("#ebc982", "#ebc982"), "--green-f": ("#7fd6c4", "#7fd6c4"),
+    "--sheen": ("rgba(255, 255, 255, .43)", "rgba(255, 255, 255, .02)"),
+    "--glow-a": ("rgba(240, 190, 120, .34)", "rgba(235, 201, 130, .04)"),
+    "--glow-b": ("rgba(150, 175, 235, .26)", "rgba(169, 185, 247, .04)"),
+    "--glow-c": ("rgba(127, 214, 196, .20)", "rgba(127, 214, 196, .04)"),
 }
+# The depth every theme sets for itself (#1820): the glass's sheen and the frame's light, how much of a level's pale
+# ground tints its tile and how much of its fill its edge and its shadow take, and every shadow.
+DEPTH = ("--sheen", "--glow-a", "--glow-b", "--glow-c", "--tint-top", "--tint-foot", "--tint-edge", "--tint-glow", "--hl",
+         "--sh-near", "--sh-far", "--sh-float", "--sh-frame", "--raise", "--raise-btn", "--sunk", "--sh-sq")
+# What a card's glass is made of, in every sheet that draws one.
+CARDS = (("base.css", ".tile"), ("base.css", ".rail .grp"), ("base.css", ".sheet > * + *"), ("start.css", ".dash-card"),
+         ("dig.css", ".dig"))
+# What a tile, a tile of a level, a panel of a sheet and the rail's group give up on paper.
+GLASS = ":is(.tile, .tile:is(.lv-red, .lv-yellow, .lv-green), .sheet > * + *, .rail .grp)"
 
 
 # A radius: a pill's, a control's, a card's, round; a group's, its control's and the gap around it; a circle, a
@@ -139,14 +152,115 @@ def test_a_checks_square_is_filled_with_its_levels_pastel_in_both_themes():
     check(".lv-grey has no fill: a grey square is not filled", "--tint-fill" not in base[".lv-grey"], base[".lv-grey"])
     report = {selector: dict(declarations(body)) for _, selector, body in rules(kit.asset("report.css"))}
     filled = report[".dots a.lv-red, .dots a.lv-yellow, .dots a.lv-green"]
-    check("a red, amber or green square is its level's fill, with no ring", filled == {"background": "var(--tint-fill)",
-                                                                                      "box-shadow": "none"}, filled)
+    check("a red, amber or green square is its level's fill, with no ring: a light edge on top and a short shadow (#1820)",
+          filled == {"background": "var(--tint-fill)", "box-shadow": "var(--sh-sq)"}, filled)
     check("and the ring it sends as it lands is the fill too",
           report[".dots a:is(.lv-red, .lv-yellow, .lv-green)::after"].get("box-shadow") == "0 0 0 1.5px var(--tint-fill)")
     square = report[".dots a"]
     check("any other square is its level's pale ground with a ring of its word colour",
           square.get("background") == "var(--tint-soft)" and square.get("box-shadow") == "inset 0 0 0 1.5px var(--tint)",
           square)
+
+
+def _rules(sheet: str, at: str = "") -> dict[str, dict[str, str]]:
+    """A sheet's rules outside any at-rule, or inside the one that opens with
+    `at`, by selector, a later rule of a selector over an earlier one; each
+    value on one line."""
+    out: dict[str, dict[str, str]] = {}
+    for around, selector, body in rules(kit.asset(sheet)):
+        if any(a.startswith(at) for a in around) if at else not around:
+            out.setdefault(selector, {}).update((name, " ".join(value.split())) for name, value in declarations(body))
+    return out
+
+
+def test_a_card_is_glass_that_stands_off_the_frame():
+    """#1820: the pages were flat, a card white glass with nothing behind it.
+    The frame has pools of light over its first screen, a card lets them
+    through under a sheen and casts a shadow; a tile of a level is tinted with
+    the level's pale ground and casts its shadow in the fill; a filled button
+    stands off its card, a well sits into it, and what floats casts the
+    longest shadow. Every depth is a token of each theme. Nothing blurs what
+    is behind a card: a blur under every card, and the light tiled down the
+    whole page, cost a moving page its frames. The glass is the look, and
+    stays where the system asks for less transparency; on paper the light and
+    the shadows are gone."""
+    base = kit.asset("base.css")
+    blocks = re.findall(r":root(?::not\(\[data-theme=\"light\"\]\)|\[data-theme=\"dark\"\])? \{([^}]*color-scheme[^}]*)\}", base)
+    check("three theme blocks: the light one and the dark one twice", len(blocks) == 3, len(blocks))
+    for block in blocks:
+        names = set(re.findall(r"(--[a-z0-9-]+):", block))
+        check("each sets every depth of its own", names >= set(DEPTH), sorted(set(DEPTH) - names))
+    said = [dict(re.findall(r"(--[a-z0-9-]+):\s*([^;]+);", block)) for block in blocks]
+    check("the two dark blocks set the same depth", all(said[1][n] == said[2][n] for n in DEPTH),
+          {n: (said[1][n], said[2][n]) for n in DEPTH if said[1][n] != said[2][n]})
+    shared = _rules("base.css")
+    depth = next(d for sel, d in shared.items() if sel == ":root" and "--glow" in d)
+    check("the frame's light is its three pools", all(f"var(--glow-{x})" in depth["--glow"] for x in "abc")
+          and depth["--glow"].count("radial-gradient(") == 3, depth["--glow"])
+    check("a card's glass is a sheen fading from its top", depth["--glass"] == "linear-gradient(180deg, var(--sheen), transparent)")
+    check("its shadow a hairline of light over the shadow it casts, a near one and a far one",
+          depth["--sh-card"] == "var(--hl), var(--sh-out)" and depth["--sh-out"] == "var(--sh-near), var(--sh-far)", depth)
+    check("which reaches past its sides and below it as far as what moves a card leaves room for",
+          depth["--sh-side"] == "8px" and depth["--sh-foot"] == "16px", depth)
+    blurred = [f"{sheet}: {sel}" for sheet in SHEETS for sel, d in _rules(sheet).items()
+               if d.get("backdrop-filter", "none") != "none" or d.get("-webkit-backdrop-filter", "none") != "none"]
+    check("nothing blurs what is behind a card", not blurred and "--blur" not in base, blurred)
+    frame = shared[".page"]
+    check("the frame is its gradient and casts a shadow on the stage",
+          frame["background"] == "linear-gradient(180deg, var(--app), var(--app2))" and frame["box-shadow"] == "var(--sh-frame)"
+          and frame["position"] == "relative" and frame["isolation"] == "isolate", frame)
+    light = shared[".page::before"]
+    check("its light is a layer of its own over its first screen, under what the frame holds",
+          light.get("background") == "var(--glow)" and light.get("height") == "100vh" and light.get("z-index") == "-1"
+          and light.get("will-change") == "transform" and light.get("position") == "absolute", light)
+    for sheet, selector in CARDS:
+        card = _rules(sheet)[selector]
+        check(f"{sheet}: {selector} is glass that stands off the frame",
+              card.get("background") == "var(--glass) var(--card)" and card.get("box-shadow") == "var(--sh-card)", card)
+    level = shared[".tile:is(.lv-red, .lv-yellow, .lv-green)"]
+    tint = ("linear-gradient(180deg, color-mix(in srgb, var(--tint-soft) var(--tint-top), transparent), "
+            "color-mix(in srgb, var(--tint-soft) var(--tint-foot), transparent)), var(--glass) var(--card)")
+    check("a tile of a level is its glass under its pale ground, more at the top than at the foot",
+          level["background"] == tint and level["border-color"] == "var(--lv-edge)"
+          and level["--lv-edge"] == "color-mix(in srgb, var(--tint-fill) var(--tint-edge), var(--cardb))", level)
+    check("and casts its far shadow in its fill",
+          level["box-shadow"] == "var(--hl), var(--sh-out)" and level["--sh-out"] == "var(--sh-near), var(--sh-lv) var(--lv-glow)"
+          and level["--lv-glow"] == "color-mix(in srgb, var(--tint-fill) var(--tint-glow), transparent)", level)
+    check("a closing box's stand-in is placed behind its content, and the script gives it the box's look",
+          shared[".m-skirt"] == {"position": "absolute", "z-index": "-1", "pointer-events": "none"}, shared[".m-skirt"])
+    group, lv = shared["::view-transition-group(*.m-tile)"], shared["::view-transition-group(*.m-lv)"]
+    check("a morph's group draws the glass, the hairline edge and the shadow of the tile it clips, a level's in its colours",
+          group.get("background") == "var(--glass) var(--card)" and group.get("box-shadow") == "inset 0 0 0 1px var(--cardb), var(--sh-card)"
+          and lv.get("background") == tint
+          and lv.get("box-shadow") == "inset 0 0 0 1px var(--lv-edge), var(--hl), var(--sh-near), var(--sh-lv) var(--lv-glow)"
+          and [shared[f"::view-transition-group(*.m-{c})"] for c in ("red", "yellow", "green")]
+          == [{"--tint-fill": f"var(--{lv}-f)", "--tint-soft": f"var(--{lv}-b)"} for lv in ("red", "amber", "green")]
+          and shared["::view-transition-group(*.m-float)"].get("box-shadow") == "inset 0 0 0 1px var(--cardb), var(--sh-float)", group)
+    check("the box that opens changes its content over early, and a neighbour that travels is its new picture from the start",
+          shared["::view-transition-old(*.m-box)"]["animation-duration"] == "calc(var(--d) * .4)"
+          and shared["::view-transition-new(*.m-box)"]["animation-delay"] == "calc(var(--d) * .25)"
+          and shared["::view-transition-old(*.m-peer)"] == {"animation": "none", "opacity": "0"}
+          and shared["::view-transition-new(*.m-peer)"] == {"animation": "none", "opacity": "1"})
+    check("a filled button stands off its card, the black one further, and a quiet one lies flat",
+          shared[".btn:not(.quiet)"] == {"box-shadow": "var(--raise)"}
+          and shared[".btn.primary"].get("box-shadow") == "var(--raise-btn)" and "box-shadow" not in shared[".btn.quiet"]
+          and shared[".btn:hover"]["box-shadow"].startswith("var(--raise), "))
+    sunk = [("base.css", ".well"), ("report.css", ".lim-bar"), ("report.css", ".mb-t")]
+    check("a well and a bar's track sit into the card",
+          all(_rules(s)[sel].get("box-shadow") == "var(--sunk)" for s, sel in sunk), sunk)
+    floating = [("base.css", ".dr-p"), ("base.css", "#tip"), ("picks.css", ".pill"), ("picks.css", "dialog.ask"),
+                ("picks.css", ".m-fly")]
+    check("what floats over the page casts the longest shadow",
+          all(_rules(s)[sel].get("box-shadow") == "var(--sh-float)" for s, sel in floating), floating)
+    kept = [sheet for sheet in SHEETS if "prefers-reduced-transparency" in kit.asset(sheet)]
+    check("the glass stays where the system asks for less transparency: no sheet takes it away", not kept, kept)
+    paper = _rules("base.css", "@media print")
+    check("on paper: no light and no shadow",
+          paper[".page"].get("background") == "none" and paper[".page"].get("box-shadow") == "none"
+          and paper[".page::before"] == {"content": "none"} and paper[GLASS] == {"box-shadow": "none"}, paper)
+    for sheet, selector in CARDS[3:]:
+        check(f"{sheet}: {selector} gives up the same on paper, in its own sheet",
+              _rules(sheet, "@media print")[selector] == {"box-shadow": "none"})
 
 
 def test_the_ratio_is_wcag_s():
@@ -170,14 +284,16 @@ def test_the_sheets_take_type_radii_and_motion_from_the_tokens():
                 if name == "border-radius" and not (re.fullmatch(RADIUS, value)
                                                      or all(re.fullmatch(RADIUS, v) for v in value.split())):
                     radii.append(where)
-                if name == "box-shadow" and any(not re.match(r"(inset |0 0 0 [\d.]+px |none$)", part.strip())
+                if name == "box-shadow" and any(not re.match(r"(inset |0 0 0 [\d.]+px |none$|(var\(--[a-z0-9-]+\)\s*)+$)",
+                                                             part.strip())
                                                 for part in re.split(r",(?![^(]*\))", value)):
                     shadows.append(where)
                 if name == "transition" and value != "none" and WELCOME not in around:
                     moving.append(where)
     check("every type size is one of 12, 14, 16, 24 and 30", not sizes, sizes)
     check("every radius is a pill's, a control's, a card's or round", not radii, radii)
-    check("no shadow drops: a ring or a wash inside the box, and nothing else", not shadows, shadows)
+    check("a sheet drops no shadow of its own: a ring or a wash inside the box, or the depth's tokens (#1820)",
+          not shadows, shadows)
     check("and nothing changes over time where the reader asked for less motion", not moving, moving)
     base = kit.asset("base.css")
     check("one curve, 150 ms for a press and 250 ms for a thing coming in or going out",
@@ -208,10 +324,12 @@ def test_the_served_pages_are_set_in_outfit_and_ask_no_other_host(project, dark)
                       tab.eval("document.fonts.check('400 14px Outfit') && document.fonts.check('500 14px Outfit')")
                       and tab.eval("[...document.fonts].filter(f => f.family.replace(/\"/g, '') === 'Outfit'"
                                    " && f.status === 'loaded').length") >= 1)
-                check(f"{name}: in the theme's frame on its stage, in its ink",
-                      (tab.eval("getComputedStyle(document.documentElement).backgroundColor"),
-                       tab.eval("getComputedStyle(document.querySelector('.page')).backgroundImage"),
-                       tab.eval("getComputedStyle(document.body).color")) == (stage, frame, ink))
+                drawn = (tab.eval("getComputedStyle(document.documentElement).backgroundColor"),
+                         tab.eval("getComputedStyle(document.querySelector('.page')).backgroundImage"),
+                         tab.eval("getComputedStyle(document.body).color"),
+                         tab.eval("getComputedStyle(document.querySelector('.page'), '::before').backgroundImage"))
+                check(f"{name}: in the theme's frame, its three pools of light over it (#1820), on its stage, in its ink",
+                      (drawn[0], drawn[1], drawn[2], drawn[3].count("radial-gradient(")) == (stage, frame, ink, 3), drawn)
                 asked = tab.requests()
                 elsewhere = [u for u in asked if urlsplit(u).scheme != "data" and urlsplit(u).hostname != ui.HOST]
                 check(f"{name}: no request leaves the server it came from", asked and not elsewhere, elsewhere)
