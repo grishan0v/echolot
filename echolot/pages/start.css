@@ -319,7 +319,7 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
 .lx-cells li:is(.stopped, .cut) { box-shadow: inset 0 0 0 1px var(--ink2); }
 .lx-cells li:is(.failed, .stopped, .cut) > i { display: none; }
 .lx-cells li > u.warm { position: absolute; top: 4px; right: 4px; width: 9px; height: 9px; border-radius: 50%;
-  background: var(--amber); box-shadow: 0 0 0 1.5px var(--ink2); }
+  background: var(--amber-i); box-shadow: 0 0 0 1.5px var(--ink2); }
 /* the stages: a list where the column is narrow, a line of steps where it is wide. A stage's pieces are pieces of their
    own (`start_page._ladder`): in the list its mark, its name and its time share a line and what is said under it takes
    the next; in the line of steps each piece has a row of its own across every stage (a subgrid), so the marks share a
@@ -404,7 +404,7 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
 .cool-dot::before { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--fill); }
 .cool-ax { display: flex; justify-content: space-between; color: var(--ink2); font-size: var(--t-xs); margin-top: -2px; }
 .cool-w { font-weight: 500; font-variant-numeric: tabular-nums; }
-.cool-flat { margin-left: calc(20px + var(--s3)); padding-left: 10px; box-shadow: inset 2px 0 0 var(--amber); font-size: var(--t-xs); }
+.cool-flat { margin-left: calc(20px + var(--s3)); padding-left: 10px; box-shadow: inset 2px 0 0 var(--amber-i); font-size: var(--t-xs); }
 .cool-rest, .cool-why { color: var(--ink2); font-size: var(--t-xs); }
 /* While the phone works, the launch under way and the stage under way breathe; a fill moves on as far as the run got,
    gliding at an even pace within a step and settling when a step ends; a reading's dot glides to the next (`start.js`). */
@@ -541,7 +541,7 @@ details.rd[open] > summary .rd-go svg.i { rotate: 0deg; }
 .lh-c { color: var(--ink2); font-size: var(--t-xs); }
 .dt { display: inline-block; width: 8px; height: 8px; border-radius: var(--r-o); flex: none; background: var(--grey); }
 .dt-red { background: var(--red); }
-.dt-yellow { background: var(--amber); }
+.dt-yellow { background: var(--amber-i); }
 .dt-green { background: var(--green); }
 .tks { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: var(--s2); margin: 0;
   padding: 0; list-style: none; }

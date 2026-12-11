@@ -433,9 +433,9 @@ _SHAPE = {
     "red": ('<circle cx="8" cy="8" r="7" fill="var(--red)"/>'
             '<path d="M8 4.3v4.4" stroke="var(--app)" stroke-width="1.8" stroke-linecap="round"/>'
             '<circle cx="8" cy="11.4" r="1.05" fill="var(--app)"/>'),
-    "yellow": ('<path d="M8 1.7 15 14H1L8 1.7Z" fill="var(--amber)" stroke="var(--amber)" stroke-width="1.2" stroke-linejoin="round"/>'
-               '<path d="M8 6.1v3.6" stroke="var(--app)" stroke-width="1.6" stroke-linecap="round"/>'
-               '<circle cx="8" cy="11.9" r=".95" fill="var(--app)"/>'),
+    "yellow": ('<path d="M8 1.7 15 14H1L8 1.7Z" fill="var(--amber-i)" stroke="var(--amber-i)" stroke-width="1.2" stroke-linejoin="round"/>'
+               '<path d="M8 6.1v3.6" stroke="var(--amber-on)" stroke-width="1.6" stroke-linecap="round"/>'
+               '<circle cx="8" cy="11.9" r=".95" fill="var(--amber-on)"/>'),
     "green": ('<circle cx="8" cy="8" r="7" fill="var(--green)"/>'
               '<path d="m4.7 8.3 2.2 2.2 4.4-4.8" stroke="var(--app)" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'),
     "grey": ('<circle cx="8" cy="8" r="6.2" fill="none" stroke="var(--grey)" stroke-width="1.6"/>'

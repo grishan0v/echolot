@@ -141,7 +141,8 @@ def pairs(theme: str) -> list[tuple[str, str, float]]:
     word on a tile of a level, at its top and at its foot, under the frame's
     light or none, and on a cell in it; each level's word on its own pale
     ground, the button's word on the button, a word on a bar's fill and on
-    its track, and a state's word on its segment (`states`)."""
+    its track, the mark of the yellow triangle on it, and a state's word on
+    its segment (`states`)."""
     tok = colours(theme)
     out = []
     for stack in GROUNDS:
@@ -158,7 +159,7 @@ def pairs(theme: str) -> list[tuple[str, str, float]]:
                         for word in ("--ink", "--ink2", f"--{level}"):
                             out.append((word, " over ".join(reversed(stack)), contrast(tok[word], on)))
     for word, on in [*((f"--{x}", f"--{x}-b") for x in LEVELS),
-                     ("--btnt", "--btn"), ("--btnt", "--fill"), ("--ink", "--track")]:
+                     ("--btnt", "--btn"), ("--btnt", "--fill"), ("--ink", "--track"), ("--amber-on", "--amber-i")]:
         out.append((word, on, contrast(tok[word], tok[on])))
     scale = states(theme)
     for state, word in state_words().items():

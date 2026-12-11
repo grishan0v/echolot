@@ -44,12 +44,13 @@ CHOSEN = {
     "--btn": ("#0e0e0e", "#f1efed"), "--btnt": ("#ffffff", "#111111"),
     "--track": ("#dcd9d6", "#4a4744"), "--fill": ("#2a2a2a", "#e8e6e3"),
     "--red-b": ("#f4dada", "#3d2323"), "--red": ("#a33333", "#f59a9a"),
-    "--amber-b": ("#f4e7cb", "#3a3020"), "--amber": ("#71520f", "#ebc982"),
+    "--amber-b": ("#fcefc7", "#3d3112"), "--amber": ("#855400", "#f5c542"),
     "--green-b": ("#d5ebe5", "#1d3230"), "--green": ("#0b6a5c", "#7fd6c4"),
     "--grey-b": ("#e3e0dd", "#2c2a29"), "--grey": ("#57534f", "#b3aea9"),
     "--blue-b": ("#dfe5f8", "#252b40"), "--blue": ("#3d52ad", "#a9b9f7"),
     "--wash": ("rgba(0, 0, 0, .05)", "rgba(255, 255, 255, .06)"),
-    "--red-f": ("#f59a9a", "#f59a9a"), "--amber-f": ("#ebc982", "#ebc982"), "--green-f": ("#7fd6c4", "#7fd6c4"),
+    "--red-f": ("#f59a9a", "#f59a9a"), "--amber-f": ("#f5c542", "#f5c542"), "--green-f": ("#7fd6c4", "#7fd6c4"),
+    "--amber-i": ("#f5b000", "#f5b000"), "--amber-on": ("#2b2000", "#2b2000"),
     "--sheen": ("rgba(255, 255, 255, .43)", "rgba(255, 255, 255, .02)"),
     "--glow-a": ("rgba(240, 190, 120, .34)", "rgba(235, 201, 130, .04)"),
     "--glow-b": ("rgba(150, 175, 235, .26)", "rgba(169, 185, 247, .04)"),
@@ -93,7 +94,7 @@ def test_every_word_reads_on_its_ground(theme):
           {(w, g) for w, g, _ in measured} >= {("--ink", "--card over --app"), ("--ink2", "--card over --app"),
                                                ("--red", "--red-b"), ("--amber", "--amber-b"), ("--green", "--green-b"),
                                                ("--grey", "--grey-b"), ("--blue", "--blue-b"), ("--btnt", "--btn"),
-                                               ("--btnt", "--st-on"), ("--btnt", "--st-sleep"), ("--ink", "--st-kernel")},
+                                               ("--amber-on", "--amber-i"), ("--btnt", "--st-on"), ("--btnt", "--st-sleep"), ("--ink", "--st-kernel")},
           measured)
     low = [(w, g, round(r, 2)) for w, g, r in measured if r < tokens.MINIMUM and not g.startswith("--st-")]
     check(f"each at 4.5:1 or more in the {theme} theme", not low, low)
