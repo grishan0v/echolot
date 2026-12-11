@@ -153,7 +153,7 @@ def test_analyze_reads_a_benchmarks_directory_as_analyze_does(tmp_path: Path, mo
     from echolot import fixture
     trace = fixture.build()
     device = (tmp_path / "app" / "build" / "outputs" / "connected_android_test_additional_output"
-              / "release" / "connected" / "emulator-5554")
+              / "release" / "connected" / "phone_a")
     device.mkdir(parents=True)
     for n, when in (("000", "2026-11-20-10-00-00"), ("001", "2026-11-20-10-01-00"),
                     ("000", "2026-11-26-17-50-03"), ("001", "2026-11-26-17-51-03")):
