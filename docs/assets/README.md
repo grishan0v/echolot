@@ -120,14 +120,18 @@ code blocks.
 
 ## The screenshots of the page
 
-`ui-ready.png`, `ui-setup.png`, `ui-check.png`, `ui-report.png`,
-`ui-compare.png` and `ui-dig.png`, in English here and in Russian under `ru/`,
-are the six steps of the README's walk through `echolot ui`. No script draws
-them: they are taken by hand, from a real run, and taken again when the part
-of the page they show changes. `ui-dash.png`, `ui-dash-phone.png`, `ui-dash-check.png`,
-`ui-dash-report.png` and `ui-dash-compare.png` are
-[the page's own guide](../ui.md)'s, taken the same way; the phone's at 390 px
-wide, the first screen of it, and not scaled.
+`ui-dash-ready.png`, `ui-dash-setup.png`, `ui-dash-check.png`,
+`ui-dash-report.png`, `ui-dash-compare.png` and `ui-dash-dig.png`, in English
+here and in Russian under `ru/`, are the six steps of the README's walk
+through `echolot ui`. No script draws them: they are taken by hand, from a
+real run, and taken again when the part of the page they show changes.
+[The page's own guide](../ui.md) shows `ui-dash.png`, `ui-dash-phone.png`,
+`ui-dash-check.png`, `ui-dash-report.png` and `ui-dash-compare.png`, the last
+three the README's own; the phone's at 390 px wide, the first screen of it,
+and not scaled. `ui-ready.png`, `ui-setup.png`, `ui-check.png`,
+`ui-report.png`, `ui-compare.png` and `ui-dig.png` are the walk's pictures
+before the page became one screen: released READMEs still show them, so they
+stay, and nothing names them any more.
 
 - **A real app, never a private one.** A published open-source app checked on
   a real phone, or echolot's own demo app. Nothing on a screenshot may name a

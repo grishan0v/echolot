@@ -29,7 +29,7 @@ echolot ui --port 8123  # на конкретном порту вместо св
 ## Стартовая страница
 
 <p>
-  <img alt="Стартовая страница после проверки за пределами лимита: время запуска и во сколько раз оно дольше лимита, «Копать глубже», цифры, проверки по уровням, проверки, отмеченные для агента, и запуски." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ru/ui-dash.png" width="880">
+  <img alt="Стартовая страница после проверки за пределами лимита: время запуска и во сколько раз оно дольше лимита, «Копать глубже», цифры, проверки по уровням, проверки, отмеченные для агента, запуски и медиана до и после." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ru/ui-dash.png" width="880">
 </p>
 
 Стартовая страница — один экран, который говорит, где стоит проект и что
@@ -651,7 +651,7 @@ each, or less once it stops cooling, so at most 15 minutes more». Раунд
 проекта в этот момент и вернёт ту же причину отказа.
 
 <p>
-  <img alt="Проверка идёт: третий запуск из пяти открывает приложение, два запуска записаны, и этапы запуска с тем, сколько занял каждый." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ru/ui-dash-check.png" width="880">
+  <img alt="Проверка идёт: третий запуск из пяти записывается, два запуска записаны, и этапы запуска с тем, сколько занял каждый." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ru/ui-dash-check.png" width="880">
 </p>
 
 **Во время прогона** меняется шапка: под заголовком номер запуска («Запуск 2
@@ -1114,7 +1114,7 @@ Tab. Иконка ведёт на свою страницу, как только
 </p>
 
 <p>
-  <img alt="Страница сравнения: медленнее на 289 мс, запуск до и после и проверки, которые стали хуже." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ru/ui-dash-compare.png" width="880">
+  <img alt="Страница сравнения: медленнее на 287 мс, запуск до и после и проверки, которые стали хуже." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ru/ui-dash-compare.png" width="880">
 </p>
 
 - **Report** — последний отчёт выбранного на старте сценария.

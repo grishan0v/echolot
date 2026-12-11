@@ -145,11 +145,11 @@ def test_the_readme_shows_its_walk_through_the_page():
     for code, info in langs.items():
         readme = (ROOT / info["readme"]).read_text(encoding="utf-8")
         prefix = f"{RAW}docs/assets/" + ("" if code == default else f"{code}/")
-        shots = re.findall(r'<img alt="([^"]+)" src="' + re.escape(prefix) + r'(ui-[a-z]+\.png)"',
+        shots = re.findall(r'<img alt="([^"]+)" src="' + re.escape(prefix) + r'(ui-[a-z-]+\.png)"',
                            readme)
         assert [name for _, name in shots] == [
-            "ui-ready.png", "ui-setup.png", "ui-check.png", "ui-report.png",
-            "ui-compare.png", "ui-dig.png"], (info["readme"], shots)
+            "ui-dash-ready.png", "ui-dash-setup.png", "ui-dash-check.png", "ui-dash-report.png",
+            "ui-dash-compare.png", "ui-dash-dig.png"], (info["readme"], shots)
         for said, name in shots:
             assert said.endswith(".") and len(said) <= 120, (info["readme"], said)
             path = ASSETS / ("" if code == default else code) / name
@@ -258,7 +258,7 @@ def test_the_preview_is_the_readme(theme, phone):
     assert "Turns a huge Android trace into 20 rows of facts" in page
     assert RAW not in page, "a picture still read from GitHub"
     assert 'src="assets/detectors-wide.svg"' in page
-    assert 'src="assets/ui-ready.png"' in page
+    assert 'src="assets/ui-dash-ready.png"' in page
     narrow = re.search(r'<source media="([^"]+)" srcset="assets/detectors-narrow\.svg"', page)
     assert narrow.group(1) == ("all" if phone else "not all")
     assert f":root{{color-scheme:{theme}}}" in page
