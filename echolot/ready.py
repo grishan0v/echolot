@@ -206,6 +206,32 @@ def _sentence(text: str) -> str:
     return text if text.endswith((".", "!", "?")) else text + "."
 
 
+def device_said(e: runner.RunnerError) -> Said | None:
+    """Why no device can be recorded on (`runner.pick_device`, its `why`) as
+    a sentence a page says in its language; its English is the error's own,
+    word for word. None for any other failure, which keeps the CLI's words."""
+    why = e.why or ()
+    if why[:1] == ("none",):
+        said: Said = Said("ready.device.none", str(e))
+    elif why[:1] == ("missing",):
+        serial, listed = why[1], ", ".join(why[2])
+        said = (Said("ready.device.missing", str(e), serial=serial, found=listed) if listed
+                else Said("ready.device.missing_none", str(e), serial=serial))
+    elif why[:1] == ("states",):
+        said = joined([_state_said(*d) for d in why[1]], "; ")
+    else:
+        return None
+    return said if str(said) == str(e) else None
+
+
+def _state_said(serial: str, state: str, detail: str) -> Said:
+    """`runner._state_hint` as a sentence of the catalogs."""
+    english = runner._state_hint(serial, state, detail)
+    key = {"unauthorized": "ready.device.unauthorized", "offline": "ready.device.offline",
+           "no permissions": "ready.device.no_permissions"}.get(state, "ready.device.state")
+    return Said(key, english, serial=serial, state=state, detail=f" — {detail}" if detail else "")
+
+
 def _line(tone: str, lead: str, text: str, behind: list[tuple[str, str]]) -> dict[str, Any]:
     return {"tone": tone, "state": STATE[tone], "lead": lead, "text": text, "behind": behind}
 
@@ -280,7 +306,11 @@ def phone(cfg: Config | None, facts: scan_mod.Facts | None, said: dict[str, list
                         behind), "kind": "phone", "choice": choice(None)}
     except runner.RunnerError as e:
         gist = _sentence(e.gist)
-        line = {**_line(RED, PHONE, Said("ready.phone.not_ready", f"is not ready: {gist}", said=gist), behind),
+        # Said in the page's language where `runner.pick_device` said why,
+        # with the full stop `_sentence` adds.
+        why = device_said(e)
+        told: Any = gist if why is None else why if gist == str(why) else joined([why, "."], "")
+        line = {**_line(RED, PHONE, Said("ready.phone.not_ready", f"is not ready: {gist}", said=told), behind),
                 "kind": "phone"}
         # A device named that is not there, while others are: one of them
         # may be picked in its place, from the page.

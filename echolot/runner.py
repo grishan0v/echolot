@@ -355,6 +355,11 @@ class RunnerError(Exception):
     # What the traces of each test that failed in such a round say of the
     # scenario's end (`gradle_failed`), as {"test", "said"}; None for none.
     reached: list[dict[str, str]] | None = None
+    # Why no device can be recorded on, as data a page says in its own
+    # language (`ready.device_said`), where `pick_device` raised it: ("missing",
+    # the serial named, the serials connected), ("none",), or ("states",
+    # [(serial, state, detail), ...]). None for every other failure.
+    why: tuple[Any, ...] | None = None
 
     def __init__(self, message: str = "", gist: str | None = None):
         super().__init__(message)
@@ -1083,23 +1088,31 @@ def pick_device(serial: str | None = None) -> str:
         for d in found:
             if d["serial"] == serial:
                 if d["state"] != "device":
-                    raise RunnerError(_state_hint(d["serial"], d["state"], d["detail"]))
+                    err = RunnerError(_state_hint(d["serial"], d["state"], d["detail"]))
+                    err.why = ("states", [(d["serial"], d["state"], d["detail"])])
+                    raise err
                 return serial
-        raise RunnerError(
+        err = RunnerError(
             f"device {serial} is not among the connected ones: "
             f"{', '.join(d['serial'] for d in found) or 'none'}")
+        err.why = ("missing", serial, [d["serial"] for d in found])
+        raise err
 
     ready = [d["serial"] for d in found if d["state"] == "device"]
     if len(ready) == 1:
         return ready[0]
     if not ready:
         if not found:
-            raise RunnerError(
+            err = RunnerError(
                 "adb sees no devices at all. Plug in a phone or start an "
                 "emulator.")
+            err.why = ("none",)
+            raise err
         # The most common case with a real phone — and the fix is not ours.
-        raise RunnerError("; ".join(_state_hint(d["serial"], d["state"], d["detail"])
+        err = RunnerError("; ".join(_state_hint(d["serial"], d["state"], d["detail"])
                                     for d in found))
+        err.why = ("states", [(d["serial"], d["state"], d["detail"]) for d in found])
+        raise err
     raise SeveralDevices(ready)
 
 

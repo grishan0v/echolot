@@ -15564,6 +15564,36 @@ def _(report):
     assert " on " not in plain and "2026" not in plain, plain
 
 
+@logic("ready: why no phone can be recorded on is said in the page's language, and in the CLI's English as before")
+def _(report):
+    from . import ready, runner
+    from .pages import i18n
+
+    def refusal(listed: str, serial: str | None) -> runner.RunnerError:
+        saved = runner._run
+        runner._run = lambda *a, **k: "List of devices attached\n" + listed
+        try:
+            runner.pick_device(serial)
+        except runner.SeveralDevices:
+            raise AssertionError("one device or none was listed") from None
+        except runner.RunnerError as e:
+            return e
+        finally:
+            runner._run = saved
+        raise AssertionError("pick_device picked a device")
+
+    gone, none, locked = (refusal("", "PHONE01"), refusal("", None), refusal("PHONE02\tunauthorized\n", None))
+    assert [str(e) for e in (gone, none)] == [
+        "device PHONE01 is not among the connected ones: none",
+        "adb sees no devices at all. Plug in a phone or start an emulator."], [str(gone), str(none)]
+    assert str(locked).startswith("PHONE02: debugging not authorised."), str(locked)
+    with i18n.use("ru"):
+        said = [i18n.said(ready.device_said(e)) for e in (gone, none, locked)]
+    assert said[:2] == ["устройство PHONE01 не подключено, и других нет",
+                        "adb не видит ни одного устройства. Подключите телефон или запустите эмулятор."], said
+    assert said[2].startswith("PHONE02: отладка не разрешена."), said
+
+
 @logic("report page: a detector's plain title and the threshold its line is drawn at "
        "are what its file says now, not what it said at the first page")
 def _(report):
