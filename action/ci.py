@@ -6,15 +6,15 @@ the echolot the action installed, and it ships with the action, never with the
 wheel. Each subcommand is one step of the action, and passes what the next
 step needs through $GITHUB_OUTPUT:
 
-    ci.py analyze   the traces the input names, then `echolot analyze` of the
-                    scenario it names
+    ci.py analyze   the traces or the directory the input names, then
+                    `echolot analyze` of the scenario it names
     ci.py baseline  the report.json the last good run on a branch kept
     ci.py compare   `echolot compare` against it, when there is one
     ci.py summary   the comparison, and the report, in the job summary
     ci.py comment   the same on the pull request, one comment kept up to date
 
 Nothing here fails a job over what `compare` found. A step fails when the input
-names no trace or `analyze` cannot run. A baseline the token cannot read, or an
+names nothing or `analyze` cannot run. A baseline the token cannot read, or an
 artifact that is no archive, is a warning; one that does not exist yet, because
 no run on the branch has kept a report, is a line in the summary. The run's own
 report is kept either way.
@@ -65,46 +65,47 @@ def warn(text: str) -> None:
 # --- the traces -------------------------------------------------------------
 
 def expand(patterns: str, root: Path) -> tuple[list[Path], list[str]]:
-    """The files the input names, each once, in the order named; and the lines
-    that named none.
+    """The files and directories the input names, each once, in the order
+    named; and the lines that named none.
 
     One path or glob a line, relative to `root`; `**` reaches into
-    subdirectories. A directory names nothing yet: `analyze` takes the traces
-    of one test, and a benchmark's output directory holds every test it has
-    ever run (#154 is the directory form, with the test picked by name).
+    subdirectories. A line that matches files names those files. A line
+    whose matches are all directories names those directories, and
+    `analyze` reads each as the one set in it: of a benchmark's output
+    directory, one test's latest sitting, and what it left out said (#1824).
+    So `outputs/connected_android_test_additional_output/*/connected/*`
+    names the device's directory, whose name changes from runner to runner.
     """
-    files: list[Path] = []
+    named: list[Path] = []
     missed: list[str] = []
     for line in (raw.strip() for raw in patterns.splitlines()):
         if not line:
             continue
         where = line if os.path.isabs(line) else str(root / line)
         if any(c in line for c in "*?["):
-            found = sorted(Path(p) for p in glob.glob(where, recursive=True)
-                           if os.path.isfile(p))
+            matched = sorted(Path(p) for p in glob.glob(where, recursive=True))
         else:
-            found = [Path(where)] if os.path.isfile(where) else []
+            matched = [Path(where)] if os.path.exists(where) else []
+        found = [p for p in matched if p.is_file()] or [p for p in matched if p.is_dir()]
         if not found:
             missed.append(line)
-        files.extend(f for f in found if f not in files)
-    return files, missed
+        named.extend(f for f in found if f not in named)
+    return named, missed
 
 
 def cmd_analyze(args: argparse.Namespace) -> int:
-    files, missed = expand(args.traces, Path(args.root))
+    named, missed = expand(args.traces, Path(args.root))
     for line in missed:
-        hint = (" — it is a directory: name the traces of one test in it, "
-                "e.g. `<dir>/**/StartupBenchmark_startup_iter*.perfetto-trace`"
-                if os.path.isdir(line if os.path.isabs(line) else Path(args.root) / line)
-                else "")
-        print(f"::error title=echolot::`{line}` names no trace{hint}")
-    if missed or not files:
+        print(f"::error title=echolot::`{line}` names no trace and no directory")
+    if missed or not named:
         if not missed:
             print("::error title=echolot::the `traces` input is empty")
         return 1
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    print(f"{len(files)} trace(s):", *(f"  {f}" for f in files), sep="\n")
+    # A directory is listed as named: `analyze` says what it read of it.
+    print(f"{len(named)} path(s):", *(f"  {f}{'/' if f.is_dir() else ''}" for f in named),
+          sep="\n")
     # An empty input is no scenario. Passed on as `--scenario ""`, it is a
     # name no config has, and every workflow that never set the input would
     # stop at `analyze`.
@@ -116,7 +117,7 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     # under the error it was the input of.
     sys.stdout.flush()
     done = subprocess.run([args.echolot, "analyze", "-c", args.config, "-o", str(out),
-                           *scenario, *map(str, files)], check=False)
+                           *scenario, *map(str, named)], check=False)
     if done.returncode != 0:
         return done.returncode
     output(report=str(out / "report.json"))
