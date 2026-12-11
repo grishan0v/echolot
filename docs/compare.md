@@ -2072,9 +2072,9 @@ Its outputs are:
 All but the first are empty when there was nothing to compare against. They
 are read from `comparison.json`, never from the table's text.
 `.github/workflows/action.yml` runs the action this way on the demo app's
-traces for every pull request here, on the demo's planted change, where
-exactly the lock's two rows have to move and hold while the launch, 2%
-longer, reads as no clear change and its move does not hold, and on one of two scenarios in one config,
+traces for every pull request here, on a Linux and a macOS runner, on the
+demo's planted change, where exactly the lock's two rows have to move and
+hold while the launch, 2% longer, reads as no clear change and its move does not hold, and on one of two scenarios in one config,
 where the report has to be that scenario's.
 
 ### A change, or noise
