@@ -18155,7 +18155,8 @@ def _dash_report_check(_report):
 
 
 @check("ui: the dashboard's Launches card says the report's fastest, median and slowest launch in the unit "
-       "of the head's time, one digit more where two would read alike, and how its main thread spent the window")
+       "of the head's time, the median as the head says it, the other two a digit more where two would read alike, "
+       "and how its main thread spent the window")
 def _(report):
     """The card beside the checks of a report (#1505): the start page put
     the launch-count form there, and no figure of the launches. The fixture's
@@ -18185,11 +18186,12 @@ def _(report):
     said = re.findall(r'<li class="ln-c[^"]*"><span>(\w+)</span><b>([\d.]+) (s|ms)</b></li>', card)
     assert [x[0] for x in said] == ["fastest", "median", "slowest"], card
     # The head's unit; its digits would read the fastest as the median, "1.0 · 1.0 · 1.3 s",
-    # so all three take one more and the spread stays (#1522), the median still the head's.
+    # so the fastest and the slowest take one more and the spread stays (#1522); the median
+    # is the head's time and reads as the head does (#1779).
     assert {x[2] for x in said} == {head.split(" ")[1]} and len({x[1] for x in said}) == 3, (said, head)
-    assert {len(x[1].partition(".")[2]) for x in said} == {len(head.split(" ")[0].partition(".")[2]) + 1}, \
-        (said, head)
-    assert f"{float(said[1][1]):.{len(head.split(' ')[0].partition('.')[2])}f} {said[1][2]}" == head, (said, head)
+    digits = len(head.split(" ")[0].partition(".")[2])
+    assert [len(x[1].partition(".")[2]) for x in said] == [digits + 1, digits, digits + 1], (said, head)
+    assert f"{said[1][1]} {said[1][2]}" == head, (said, head)
     # The key in one unit, the largest time's: no "88 ms" beside "0.8 s".
     units = re.findall(r'</i>[^<]*<b>[\d.]+ (s|ms)</b></li>', card)
     assert len(set(units)) == 1, units
