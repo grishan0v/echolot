@@ -579,6 +579,15 @@ def _day(stamp: Any, local: bool, now: datetime | None = None) -> tuple[str, boo
     return f'<time datetime="{e(iso)}" title="{e(iso)}">{e(words)}</time>', today
 
 
+def day(stamp: Any) -> str:
+    """A moment of an investigation as a page `echolot ui` serves says it,
+    as markup: "today, 08:31", "9 December, 08:31", the moment itself on
+    hover (`_day`); nothing for a stamp that is no moment. The list of
+    investigations on the start page says when each opened so, as this
+    page's About does (#1758)."""
+    return _day(stamp, True)[0]
+
+
 def _against(verdict: dict[str, Any], kind: str | None, causes: bool = True,
              reports: dict[int, Any] | None = None, local: bool = False) -> tuple[str, str]:
     """What the build measured was set against, under the headline, and what

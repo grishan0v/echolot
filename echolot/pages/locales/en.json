@@ -1997,8 +1997,6 @@
   "ready.hunt.kept": {"one": " and {n} report was kept.", "other": " and {n} reports were kept."},
   "ready.hunt.open_for": "It is open, with {span} of work so far.",
   "ready.hunt.open": "It is open.",
-  "ready.hunt.ended_on_after": "It ended on {at}, after {span}.",
-  "ready.hunt.ended_on": "It ended on {at}.",
   "ready.hunt.ended_after": "It ended, after {span}.",
   "ready.hunt.ended": "It ended.",
   "ready.inv.answer": "Agent's answer",
