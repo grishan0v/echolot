@@ -27,7 +27,7 @@ command line.
 ## The start page
 
 <p>
-  <img alt="The start page after a check over the limit: the launch time and how far over the limit it is, Dig deeper, the figures, the checks by level, the checks flagged for the agent and the launches." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ui-dash.png" width="880">
+  <img alt="The start page after a check over the limit: the launch time and how far over the limit it is, Dig deeper, the figures, the checks by level, the checks flagged for the agent, the launches, and the median before and after." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ui-dash.png" width="880">
 </p>
 
 The start page is one screen that says where the project stands and what to
@@ -1114,7 +1114,7 @@ hidden.
 </p>
 
 <p>
-  <img alt="The comparison page: slower by 289 ms, the launch before and after, and the checks that got worse." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ui-dash-compare.png" width="880">
+  <img alt="The comparison page: slower by 287 ms, the launch before and after, and the checks that got worse." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ui-dash-compare.png" width="880">
 </p>
 
 - **Report** is the last report of the scenario the start page is about.

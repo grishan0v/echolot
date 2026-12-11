@@ -52,81 +52,83 @@ downloads, is in [Collecting traces](https://grishan0v.github.io/echolot/collect
 
 ## A walk through the page
 
-The screenshots are from [AntennaPod](https://github.com/AntennaPod/AntennaPod),
-an open-source podcast app, checked on a Samsung Galaxy A51.
+The screenshots are from [My Expenses](https://github.com/mtotschnig/MyExpenses),
+an open-source app for personal finances, checked on a Xiaomi Redmi 10C.
 
 ### 1. Is everything ready
 
 <p>
-  <img alt="The start page: this computer, the phone and the app, each on a line of its own." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ui-ready.png" width="880">
+  <img alt="The start page: ready to check the app, with this computer, the phone and the app all ready." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ui-dash-ready.png" width="880">
 </p>
 
-The start page opens with three lines: this computer, the phone and the app.
-Green is ready. Red says what is in the way and what to do about it, for
-example to allow USB debugging on the phone. Grey is what echolot has not
-checked yet: on a first visit, this computer, which the setup checks.
-With several devices attached, the phone's line shows each of them by model
-and marks the one echolot records on; press another to record on it.
-**Refresh** reads them again.
+The page opens on where things stand. **Readiness**, on the right, checks
+this computer, the phone and the app. A tick is ready. A red line says what
+is in the way, and **More** says what to do about it, for example to allow
+USB debugging on the phone. With several devices attached, it lists each by
+model and marks the one echolot records on; press another to record on it.
+When everything is ready, the head says so, and its button starts a check.
 
 ### 2. Set the project up
 
 <p>
-  <img alt="Setting a project up: the app and the build the page will measure." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ui-setup.png" width="880">
+  <img alt="Setting a project up: the one command to run, and what is not ready yet." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ui-dash-setup.png" width="880">
 </p>
 
-In a project echolot has not seen, the page asks **What do you want to
-check?** and offers **How the app opens**: from the tap on its icon to the
-first screen. It names the app and the build it will measure; check that they
-are yours. **What Set it up writes** lists every file, and a time limit is
-optional. **Set it up** writes `echolot.yml` and runs a self-check of this
-computer, which takes about a minute.
+In a project echolot has not seen, the head says **Set the project up**,
+and the card under it gives the one command to run: `echolot init`, in a
+terminal opened in the project's folder. It installs echolot's files for the
+agent and checks this computer; then press **Refresh**. Readiness says what
+else is in the way, such as a build of the app that cannot be measured yet,
+and how to put it right.
 
 ### 3. Check the app on the phone
 
 <p>
-  <img alt="A check under way: launch 3 of 5 is recording, two launches are done and two are to come." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ui-check.png" width="880">
+  <img alt="A check under way: launch 3 of 5 is recording, two launches are done and two are to come." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ui-dash-check.png" width="880">
 </p>
 
 **Check the app** launches the app on the phone a few times, records each
-launch and reads the recordings. Before you press it, the line beside the
-button says how many launches and about how long. While it runs, the page
-shows which launch it is on and the stages of that launch, from closing the
-app to saving the trace. Nothing in your code changes.
+launch and reads the recordings. The line beside **Launches** says how many
+and about how long. While it runs, the page shows which launch it is on and
+the stages of that launch, from closing the app to saving the trace, and
+**Stop** ends it. Nothing in your code changes.
 
 ### 4. Read the report
 
 <p>
-  <img alt="The report: how long the launch takes, and what took the time." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ui-report.png" width="880">
+  <img alt="The report: how long the launch takes against the limit, and the checks that need attention." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ui-dash-report.png" width="880">
 </p>
 
-The report opens as a page. Its first line is the answer: how long the launch
-takes, and whether that is within your limit. Under it, each check that found
-something says in plain words what it found and how much time it took.
-**Details** opens a check. **Open in Perfetto UI** opens the moment itself,
-with the recording already loaded.
+The report opens as a page. Its first line is the answer: how long the
+launch takes, and whether that is within your limit. Beside it are the
+fastest, the median and the slowest launch, and how the main thread spent
+the time. Each check that found something has a tile of its own: what it
+found in plain words, how much time it took, and **Details**. **Open in
+Perfetto UI** opens the recording itself.
 
 ### 5. Compare with an earlier run
 
 <p>
-  <img alt="The comparison: whether the app got faster or slower, and which checks moved." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ui-compare.png" width="880">
+  <img alt="The comparison: the launch got slower by 287 ms, and the two checks that got worse." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ui-dash-compare.png" width="880">
 </p>
 
 Change the code, install the new build and press **Check again**. The new
-report is compared with the one before it, and **Comparison** says whether the app got
-faster or slower, by how much, how sure that is across the launches, and
-which checks moved.
+report is compared with the one before it, and **Comparison** says whether
+the app got faster or slower, by how much and how sure that is across the
+launches, and which checks moved.
 
 ### 6. Ask the agent when the answer is not enough
 
 <p>
-  <img alt="Dig deeper: three checks ticked, and the button that starts an agent on them." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ui-dig.png" width="880">
+  <img alt="Dig deeper: the checks flagged for the agent, before it starts." src="https://raw.githubusercontent.com/grishan0v/echolot/main/docs/assets/ui-dash-dig.png" width="880">
 </p>
 
 A report says what is slow; an agent finds where in the code and what to
-change. **Tick** the checks to start from and press **Dig deeper**. The page
-starts your own Claude Code or Codex on them, on this computer, and shows its
-rounds as they come in. Its answer opens as a page too.
+change. **Flag** the checks to start from and press **Dig deeper**. Before
+anything starts, the page says what the agent will be asked and which checks
+it starts from, who runs it, how long it takes and what it does on the
+phone. **Start** runs your own Claude Code or Codex on this computer, and the
+page shows its rounds as they come in. Its answer opens as a page too.
 
 Every line and button of the page is in
 [The page in the browser](https://grishan0v.github.io/echolot/ui/).
