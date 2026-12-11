@@ -15547,6 +15547,23 @@ def _(report):
     assert said == ["Хуже, чем в прошлой проверке", "Хуже, чем в раунде 2 расследования #3"], said
 
 
+@logic("start page: the list of investigations says the day one opened as people say it, and how long it ran")
+def _(report):
+    from datetime import datetime
+    from . import ready
+    from .pages import answer_page, i18n
+    stamp = "2026-03-09T07:05:00+00:00"
+    with i18n.use("ru"):
+        said = answer_page.day(stamp)
+    local = datetime.fromisoformat(stamp).astimezone()
+    assert f"{local.day} марта" in said and f", {local:%H:%M}</time>" in said and f'title="{stamp}"' in said, said
+    assert "UTC" not in said and answer_page.day("not a moment") == "", said
+    ran = {"status": "concluded", "collects": 3, "reports": 3, "closed_at": "2026-03-09T09:05:00+00:00",
+           "opened_at": stamp}
+    plain = str(ready.hunt_words(ran))
+    assert " on " not in plain and "2026" not in plain, plain
+
+
 @logic("report page: a detector's plain title and the threshold its line is drawn at "
        "are what its file says now, not what it said at the first page")
 def _(report):

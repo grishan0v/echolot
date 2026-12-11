@@ -2222,16 +2222,18 @@ def berlin(monkeypatch):
 
 
 def test_one_moment_reads_the_same_on_the_start_page_and_the_answer_page(project, berlin):
-    """In local time with its zone, on both pages: the answer page said UTC,
-    two hours off what the start page and hunt --show said (#734)."""
+    """In local time on both pages: the answer page said UTC, two hours off
+    what the start page and hunt --show said (#734). Both say the day as
+    people say it, with no zone (#1758)."""
     # Within its limit, with two investigations: the page has the card of them (#1504).
     project.ready().report(within=True).hunt(4, "and before that", reports=1)
     project.hunt(5, "why is it slow", reports=1, conclusion="the lock is held over a read",
                  opened_at="2026-10-15T15:38:00+00:00", closed_at="2026-10-15T15:42:03+00:00")
     site = site_of(project)
     start = next(li.text for li in read(get(site).body).one("ul", "invs").all("li") if li.text.startswith("#5"))
-    check("the start page says when it opened and ended, with the zone",
-          "2026-10-15 17:38 CEST" in start and "It ended on 2026-10-15 17:42 CEST" in start, start)
+    check("the start page says the day it opened as people say it, and how long it ran",
+          "15 October" in start and ", 17:38 · concluded" in start and "It ended, after 4 minutes." in start, start)
+    check("with no zone and no ISO date", "CEST" not in start and "2026-10-15" not in start, start)
     reply = get(site, "hunt/5/answer")
     about = dict((d.one("dt").text, d.one("dd").text) for d in read(reply.body).one("dl", "props").all("div"))
     # The answer page says the day as people say it, on the same clock (#1758).
@@ -2327,9 +2329,8 @@ def test_the_investigations_and_what_each_filed(project):
     items = page.one("ul", "invs").all("li")
     check("newest first, as hunt --list has them", [i.one("b").text for i in items] == ["#2", "#1"])
     check("the open one is said to be open", card.one("p", "sc-sub").text.startswith("Open"), card.one("p", "sc-sub").text)
-    ended = when_mod.local("2026-11-11T11:00:00+00:00", seconds=False)
     check("what it did, in sentences, and what it came to", (
-        f"The app was recorded 3 times and 3 reports were kept. It ended on {ended}, after 2 hours.") in items[1].text
+        "The app was recorded 3 times and 3 reports were kept. It ended, after 2 hours.") in items[1].text
         and "the lock is held over a read" in items[1].text, items[1].text)
     check("one that never recorded", "The app was not recorded and no report was kept. It ended." in items[0].text,
           items[0].text)

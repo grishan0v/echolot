@@ -1843,7 +1843,7 @@ def _investigation(inv: dict[str, Any], link: Link) -> str:
     state = (t("start.inv.open_now") if inv["current"] and inv["status"] == "open"
              else t(said[inv["status"]]) if inv["status"] in said else inv["status"])
     head = (f'<p class="inv-h"><b>{e("#" + str(n) if n else t("start.inv.earlier"))}</b>'
-            f'<span class="small sub">{e(inv["when"])} · {e(state)}</span></p>')
+            f'<span class="small sub">{answer_page.day(inv["opened_at"]) or "—"} · {e(state)}</span></p>')
     question = f'<p>{e(answer_page.asked(inv))}</p>' if inv["question"] else ""
     did = f'<p class="small sub">{kit.prose(inv["plain"])}</p>'
     came = f'<p class="small">{e(inv["conclusion"])}</p>' if inv.get("conclusion") else ""

@@ -1982,8 +1982,6 @@
   "ready.hunt.kept": {"one": ", и сохранили {n} отчёт.", "few": ", и сохранили {n} отчёта.", "many": ", и сохранили {n} отчётов."},
   "ready.hunt.open_for": "Оно открыто; в работе — {span}.",
   "ready.hunt.open": "Оно открыто.",
-  "ready.hunt.ended_on_after": "Оно закрыто {at}; продолжалось: {span}.",
-  "ready.hunt.ended_on": "Оно закрыто {at}.",
   "ready.hunt.ended_after": "Оно закрыто; продолжалось: {span}.",
   "ready.hunt.ended": "Оно закрыто.",
   "ready.inv.answer": "Ответ агента",
