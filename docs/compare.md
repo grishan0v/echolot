@@ -1995,10 +1995,18 @@ It does five things:
    the job: nothing it computes can be trusted, and that is a fact about the
    runner, never about the app. A `trace_processor` that could not be
    downloaded fails it too, and the annotation says so.
-3. It runs `echolot analyze` over the traces. Name the repeats of one test.
-   The benchmark's output directory holds every test it ran, and `analyze`
-   merges whatever it is given as repeats of one scenario. A line that names
-   no trace fails the step.
+3. It runs `echolot analyze` over the traces. Name the repeats of one test,
+   or the directory the benchmark wrote them into. `analyze` merges the
+   files it is given as repeats of one scenario, and the benchmark's output
+   directory holds every test it ran, so a glob of files names one test's. A
+   line whose matches are all directories names them, and `analyze` reads
+   each as it reads one named on its command line: one test's latest
+   sitting, with what it left out said under the report's header
+   ([A directory the benchmark wrote by itself](collecting.md#a-directory-the-benchmark-wrote-by-itself)).
+   The device's directory is named after the device, which changes from
+   runner to runner, and a glob names it:
+   `app/benchmark/build/outputs/connected_android_test_additional_output/*/connected/*`.
+   A line that names nothing fails the step.
 4. It fetches the `report.json` that the last successful run of the same
    workflow kept on the base branch. That is the pull request's base, or the
    default branch for a push or a nightly. Then it runs `compare` against
@@ -2016,7 +2024,7 @@ Linux and macOS runners.
 
 | input | default | what it is |
 |---|---|---|
-| `traces` | — | the repeats of one test: paths or globs, one per line, relative to the workspace; `**` reaches into subdirectories |
+| `traces` | — | the repeats of one test: paths or globs, one per line, relative to the workspace; `**` reaches into subdirectories; a line whose matches are all directories names them |
 | `config` | `echolot.yml` | the project's config |
 | `scenario` | the config's first | which of the config's `scenarios:` the traces are, and `analyze` measures; a name the config lacks fails the step |
 | `baseline` | — | a `report.json` to compare against, in place of the lookup |

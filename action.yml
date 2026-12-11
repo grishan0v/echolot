@@ -22,7 +22,9 @@ inputs:
   traces:
     description: >-
       The repeats of one test: paths or globs, one per line, relative to the
-      workspace. `**` reaches into subdirectories.
+      workspace. `**` reaches into subdirectories. A line whose matches are
+      directories names them, and `analyze` reads the latest sitting of one
+      test out of a benchmark's output directory.
     required: true
   config:
     description: The project's echolot.yml.
