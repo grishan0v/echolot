@@ -15572,15 +15572,15 @@ def _(report):
     def refusal(listed: str, serial: str | None) -> runner.RunnerError:
         saved = runner._run
         runner._run = lambda *a, **k: "List of devices attached\n" + listed
+        caught: list[runner.RunnerError] = []
         try:
             runner.pick_device(serial)
-        except runner.SeveralDevices:
-            raise AssertionError("one device or none was listed") from None
         except runner.RunnerError as e:
-            return e
+            caught.append(e)
         finally:
             runner._run = saved
-        raise AssertionError("pick_device picked a device")
+        assert len(caught) == 1 and not isinstance(caught[0], runner.SeveralDevices), caught
+        return caught[0]
 
     gone, none, locked = (refusal("", "PHONE01"), refusal("", None), refusal("PHONE02\tunauthorized\n", None))
     assert [str(e) for e in (gone, none)] == [
