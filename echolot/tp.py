@@ -1601,8 +1601,8 @@ def samples_asked(path: Path) -> bool | None:
     with f:
         try:
             for body in _head_packets(f):
-                for field, config in _fields(body):
-                    if field != 33 or not isinstance(config, bytes):
+                for number, config in _fields(body):
+                    if number != 33 or not isinstance(config, bytes):
                         continue
                     found = True
                     for kind, source in _fields(config):
