@@ -19,6 +19,11 @@ name: action
 # action says. The first can only fail on the action breaking: what a pull
 # request changes in the report is that pull request's business, and the
 # comparison is in the job summary for whoever wants to read it.
+#
+# All three run on Linux and on macOS, the runners docs/compare.md says the
+# action runs on (#1826). The macOS leg keeps its reports under names of its
+# own, a suffix on each: one run keeps one artifact of a name, and the Linux
+# leg's names are the ones its baseline lookup has found on main all along.
 
 on:
   pull_request:
@@ -41,8 +46,17 @@ concurrency:
 
 jobs:
   demo:
-    name: the action on the demo
-    runs-on: ubuntu-latest
+    name: the action on the demo, ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      # A leg that fails says nothing about the other's runner.
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            suffix: ""
+          - os: macos-latest
+            suffix: "-macos"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -64,6 +78,7 @@ jobs:
         with:
           traces: demo/coldStart_iter*.perfetto-trace
           config: demo/echolot.yml
+          artifact-name: echolot-report${{ matrix.suffix }}
           python: python
 
       - name: The action on the change, against that report
@@ -73,7 +88,7 @@ jobs:
           traces: changed/coldStart_iter*.perfetto-trace
           config: changed/echolot.yml
           baseline: ${{ steps.base.outputs.report }}
-          artifact-name: echolot-report-changed
+          artifact-name: echolot-report-changed${{ matrix.suffix }}
           python: python
 
       # The demo's cold start, and a shorter window over the same traces: from
@@ -100,7 +115,7 @@ jobs:
           traces: demo/coldStart_iter*.perfetto-trace
           config: demo/two.yml
           scenario: activity_start
-          artifact-name: echolot-report-activity_start
+          artifact-name: echolot-report-activity_start${{ matrix.suffix }}
           python: python
 
       - name: What the action said
