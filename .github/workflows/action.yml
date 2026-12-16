@@ -20,10 +20,9 @@ name: action
 # request changes in the report is that pull request's business, and the
 # comparison is in the job summary for whoever wants to read it.
 #
-# All three run on Linux and on macOS, the runners docs/compare.md says the
-# action runs on (#1826). The macOS leg keeps its reports under names of its
-# own, a suffix on each: one run keeps one artifact of a name, and the Linux
-# leg's names are the ones its baseline lookup has found on main all along.
+# It runs on Linux alone, though docs/compare.md says the action runs on
+# macOS runners too: a macOS runner costs more and can queue for a quarter of
+# an hour before the job is cancelled, and no pull request should wait on it.
 
 on:
   pull_request:
@@ -46,17 +45,8 @@ concurrency:
 
 jobs:
   demo:
-    name: the action on the demo, ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      # A leg that fails says nothing about the other's runner.
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            suffix: ""
-          - os: macos-latest
-            suffix: "-macos"
+    name: the action on the demo
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -78,7 +68,6 @@ jobs:
         with:
           traces: demo/coldStart_iter*.perfetto-trace
           config: demo/echolot.yml
-          artifact-name: echolot-report${{ matrix.suffix }}
           python: python
 
       - name: The action on the change, against that report
@@ -88,7 +77,7 @@ jobs:
           traces: changed/coldStart_iter*.perfetto-trace
           config: changed/echolot.yml
           baseline: ${{ steps.base.outputs.report }}
-          artifact-name: echolot-report-changed${{ matrix.suffix }}
+          artifact-name: echolot-report-changed
           python: python
 
       # The demo's cold start, and a shorter window over the same traces: from
@@ -115,7 +104,7 @@ jobs:
           traces: demo/coldStart_iter*.perfetto-trace
           config: demo/two.yml
           scenario: activity_start
-          artifact-name: echolot-report-activity_start${{ matrix.suffix }}
+          artifact-name: echolot-report-activity_start
           python: python
 
       - name: What the action said
